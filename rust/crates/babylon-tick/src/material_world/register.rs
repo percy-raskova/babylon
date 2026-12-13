@@ -1055,15 +1055,11 @@ impl MaterialWorldRegister {
             })
             .transpose()?;
         // The close spent the orders the section held; it carries the book until the weighings of this close.
+        let applied = orders.map_or(&[][..], |orders| orders.share_dues.as_slice());
         let pay_fight_receipts = self
             .pay_fight
             .as_ref()
-            .map(|_| {
-                PayFightReceipts::of(
-                    &transition,
-                    orders.map_or(&[], |orders| orders.share_dues.as_slice()),
-                )
-            })
+            .map(|_| PayFightReceipts::of(&transition, applied))
             .transpose()?;
         let carried = self
             .pay_fight

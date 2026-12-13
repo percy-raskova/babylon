@@ -884,8 +884,25 @@ pub fn admit_public_venue_source(
 ) -> Result<AdmittedPublicVenueSource, PublicVenueEvidenceError> {
     use PublicVenueEvidenceError::{InvalidPolicy, InvalidPublicationAccess as Invalid};
     history.validate().map_err(|_| InvalidPolicy)?;
-    let policy = &history.policy;
-    let record = match proof {
+    let record = proven_record(&history.policy, proof)?;
+    if history
+        .records
+        .iter()
+        .filter(|published| **published == record)
+        .count()
+        != 1
+    {
+        return Err(Invalid);
+    }
+    Ok(AdmittedPublicVenueSource { record })
+}
+/// The record `proof` makes under `policy`, which the venue must have published exactly once.
+fn proven_record(
+    policy: &PublicVenuePolicy,
+    proof: PublicVenueSourceProof<'_>,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidPolicy;
+    Ok(match proof {
         PublicVenueSourceProof::InitialNotice => {
             babylon_practice_contract::initial_public_venue_notice(policy)
                 .map_err(|_| InvalidPolicy)?
@@ -974,17 +991,7 @@ pub fn admit_public_venue_source(
                 )
             },
         )?,
-    };
-    if history
-        .records
-        .iter()
-        .filter(|published| **published == record)
-        .count()
-        != 1
-    {
-        return Err(Invalid);
-    }
-    Ok(AdmittedPublicVenueSource { record })
+    })
 }
 /// `record` rebuilt by `rebuild` from the original evidence of its committed period, when it is
 /// of the kind the proof names (`proof_kind`) and rebuilds to exactly itself.

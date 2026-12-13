@@ -202,6 +202,26 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     {
         return Err(OrganizerError::InvalidConfig);
     }
+    validate_participants(config, &actors)?;
+    validate_time_binding(config)?;
+    super::strike_workplace::validate_county_workplaces(config)?;
+    super::organization::validate_terms(config)?;
+    super::agitation::validate_terms(config)?;
+    super::aid::validate_aid_bindings(config)?;
+    super::collection::validate_collection_config(config)?;
+    if config
+        .aid_bindings
+        .iter()
+        .any(|row| !label_valid(&row.partner.label))
+    {
+        return Err(OrganizerError::InvalidConfig);
+    }
+    validate_opening_observations(config)
+}
+
+/// Each participant is named once, in increasing order, and promises only hours it has to the
+/// campaign's own actors.
+fn validate_participants(config: &OrganizerConfig, actors: &[u64]) -> Result<(), OrganizerError> {
     let mut prior = None;
     for participant in &config.participants {
         if participant.contributor_id == 0
@@ -235,20 +255,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
             return Err(OrganizerError::InvalidConfig);
         }
     }
-    validate_time_binding(config)?;
-    super::strike_workplace::validate_county_workplaces(config)?;
-    super::organization::validate_terms(config)?;
-    super::agitation::validate_terms(config)?;
-    super::aid::validate_aid_bindings(config)?;
-    super::collection::validate_collection_config(config)?;
-    if config
-        .aid_bindings
-        .iter()
-        .any(|row| !label_valid(&row.partner.label))
-    {
-        return Err(OrganizerError::InvalidConfig);
-    }
-    validate_opening_observations(config)
+    Ok(())
 }
 
 fn validate_opening_observations(config: &OrganizerConfig) -> Result<(), OrganizerError> {

@@ -27,6 +27,9 @@ use babylon_practice_contract::{
 use super::pay_fight::{self, GroupWorkers, PayFightReceipts};
 use super::MaterialWorldError;
 
+/// A group's member slices at one workplace, in member order.
+type GroupSlices = Vec<(OrganizationMemberId, MemberSlice)>;
+
 /// The rows the meeting borrows as its [`OrganizationWorkplace`].
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct WorkplaceFacts {
@@ -204,11 +207,8 @@ fn split_over(
 }
 
 /// The member slices on the opening roster of each group at each workplace, in member order.
-fn slices_by_share(
-    reading: &Reading<'_>,
-) -> BTreeMap<([u8; 32], Place), Vec<(OrganizationMemberId, MemberSlice)>> {
-    let mut shares: BTreeMap<([u8; 32], Place), Vec<(OrganizationMemberId, MemberSlice)>> =
-        BTreeMap::new();
+fn slices_by_share(reading: &Reading<'_>) -> BTreeMap<([u8; 32], Place), GroupSlices> {
+    let mut shares: BTreeMap<([u8; 32], Place), GroupSlices> = BTreeMap::new();
     if let Some(book) = &reading.opening.organization {
         for member in book.roster.members() {
             if let Some(slice) = member.slice {
@@ -227,8 +227,8 @@ fn slices_by_share(
 fn slices_at(
     reading: &Reading<'_>,
     at: impl Fn(SiteId, UnitId) -> bool,
-) -> BTreeMap<[u8; 32], Vec<(OrganizationMemberId, MemberSlice)>> {
-    let mut groups: BTreeMap<[u8; 32], Vec<(OrganizationMemberId, MemberSlice)>> = BTreeMap::new();
+) -> BTreeMap<[u8; 32], GroupSlices> {
+    let mut groups: BTreeMap<[u8; 32], GroupSlices> = BTreeMap::new();
     if let Some(book) = &reading.opening.organization {
         for member in book.roster.members() {
             if let Some(slice) = member.slice.filter(|slice| {

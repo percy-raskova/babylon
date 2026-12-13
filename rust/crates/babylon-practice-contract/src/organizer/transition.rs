@@ -617,15 +617,8 @@ fn partner_for_choice(
 ) -> Option<&OrganizerPartner> {
     match choice {
         // The organizer asks about another workplace alone (ADR360 R7).
-        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => None,
-        OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => Some(&config.workplace_partner),
-        OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
-            Some(&config.neighborhood_partner)
-        }
-        OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
-            super::aid::aid_binding(config, choice).map(|row| &row.partner)
-        }
-        OrganizerChoice::PauseStanding
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_))
+        | OrganizerChoice::PauseStanding
         | OrganizerChoice::Collect
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
@@ -634,6 +627,13 @@ fn partner_for_choice(
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::DeclareDoctrine { .. } => None,
+        OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => Some(&config.workplace_partner),
+        OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
+            Some(&config.neighborhood_partner)
+        }
+        OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
+            super::aid::aid_binding(config, choice).map(|row| &row.partner)
+        }
     }
 }
 

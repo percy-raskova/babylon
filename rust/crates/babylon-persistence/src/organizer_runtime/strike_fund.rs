@@ -26,6 +26,9 @@ pub(super) type Organizer<'a> = (&'a OrganizerState, &'a OrganizerPeriodJournal)
 /// A group, and the workplace and unit of one of its member shares.
 type ShareKey = ([u8; 32], [u8; 32], [u8; 32]);
 
+/// A workplace: its site and its unit of hours.
+type Place = ([u8; 32], [u8; 32]);
+
 /// The households of each group's member share at each workplace (ADR348 R6, ADR360 R5), keyed by the group and
 /// the workplace and unit. With `closed`, the period whose receipts are read, the shares as the orders of that
 /// period named them: the slices that joined before its meeting and those its meeting let go. Without, the
@@ -88,9 +91,9 @@ fn households_of(shares: &BTreeMap<ShareKey, u64>, household: [u8; 32]) -> Optio
 fn households_at(
     shares: &BTreeMap<ShareKey, u64>,
     household: [u8; 32],
-    called: Option<([u8; 32], [u8; 32])>,
+    called: Option<Place>,
 ) -> Option<u64> {
-    let group: Vec<(([u8; 32], [u8; 32]), u64)> = shares
+    let group: Vec<(Place, u64)> = shares
         .range((household, [0; 32], [0; 32])..=(household, [0xff; 32], [0xff; 32]))
         .map(|((_, site, unit), households)| ((*site, *unit), *households))
         .collect();
@@ -108,7 +111,7 @@ fn households_at(
 fn called_workplace(
     config: &OrganizerConfig,
     organizer: Option<&OrganizerState>,
-) -> Option<([u8; 32], [u8; 32])> {
+) -> Option<Place> {
     let call = organizer?.strike_call?;
     let place = call.workplace.or(config.strike)?;
     Some((place.site_id, place.unit_id))

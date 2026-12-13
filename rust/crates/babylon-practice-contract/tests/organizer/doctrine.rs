@@ -8,10 +8,10 @@ use babylon_practice_contract::{
     OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineTerms,
     OrganizerError, OrganizerHearingMandate, OrganizerHearingOffer, OrganizerOutcome,
     OrganizerPeriodJournal, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
-    OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod, TreeKind,
-    TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
-    DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
-    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
+    OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
+    BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM, DOCTRINE_ADOPTION_CELL,
+    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, SERVE_THE_PEOPLE,
+    SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
 };
 use serde_json::Value;
 

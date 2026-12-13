@@ -10,7 +10,8 @@ use crate::organizer::{
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
 use babylon_practice_contract::{
-    OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast,
+    OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
     OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
@@ -35,21 +36,67 @@ const NOWHERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
     unit_id: [12; 32],
 };
 
+/// A workplace a fixture forecast is read at: its one household group deciding whole, the hours it has on the
+/// rolls, L and the employer's count already.
+#[derive(Clone, Copy)]
+struct Place {
+    household: [u8; 32],
+    hours: u64,
+    lost: i128,
+    count: i128,
+}
+
+/// An ask at `place` where its one household group stops whole: periods out with no strike pay and with our fund
+/// in `out`, every one a full stoppage costing the employer L.
 fn ask(
     asked_steps: u16,
     periods_needed: Option<u32>,
     out: (u32, u32),
     wins_after: Option<u32>,
+    place: Place,
 ) -> OrganizerStrikeAskForecast {
+    let periods = (1..=13_u32)
+        .map(|period| {
+            let count = place.count + place.lost * i128::from(period.min(out.1));
+            OrganizerStrikePeriodForecast {
+                withheld_hours: if period <= out.1 { place.hours } else { 0 },
+                count_if_no_profit_micros: count,
+                count_if_full_only_micros: count,
+            }
+        })
+        .collect();
     OrganizerStrikeAskForecast {
         asked_steps,
         year_of_ask_micros: i128::from(asked_steps) * 1_040_000_000,
         periods_needed,
-        out_without_fund: out.0,
-        out_with_fund: out.1,
+        struck_without_fund: out.0,
+        struck_with_fund: out.1,
+        deciders: vec![OrganizerStrikeDeciderForecast {
+            household: place.household,
+            members: None,
+            hours: place.hours,
+            out_without_fund: out.0,
+            out_with_fund: out.1,
+        }],
+        periods,
         wins_after,
+        wins_after_full_only: wins_after,
     }
 }
+
+const FOOD_PLANT: Place = Place {
+    household: [0x0a; 32],
+    hours: 40,
+    lost: 380_000_000,
+    count: 0,
+};
+
+const OTHER_PLANT: Place = Place {
+    household: [0x0b; 32],
+    hours: 50,
+    lost: 3_000_000_000,
+    count: 125_000_000,
+};
 
 /// The food plant: the employer loses $380 a period of stoppage against $1,000 of strikers' pay,
 /// so no ask wins.
@@ -63,8 +110,8 @@ fn losing() -> OrganizerStrikeForecast {
         unstruck_periods: 13,
         employer_count_micros: 0,
         asks: vec![
-            ask(1, Some(3), (1, 2), None),
-            ask(4, Some(11), (2, 4), None),
+            ask(1, Some(3), (1, 2), None, FOOD_PLANT),
+            ask(4, Some(11), (2, 4), None, FOOD_PLANT),
         ],
     }
 }
@@ -81,8 +128,8 @@ fn winning() -> OrganizerStrikeForecast {
         unstruck_periods: 1,
         employer_count_micros: 125_000_000,
         asks: vec![
-            ask(1, Some(1), (1, 2), Some(1)),
-            ask(4, Some(2), (2, 3), Some(2)),
+            ask(1, Some(1), (1, 2), Some(1), OTHER_PLANT),
+            ask(4, Some(2), (2, 3), Some(2), OTHER_PLANT),
         ],
     }
 }
@@ -216,10 +263,15 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
             "W, the strikers' pay · $1,000.00 a period: 40 hours on the rolls at $25.00 an hour",
             "L, the employer's loss · $380.00 a period with every waged hour there withheld",
             "L against W · the employer loses $0.38 for each $1 of pay the strikers give up",
-            "Ask 2.5% (1 step) · the employer gives way after 3 periods of full stoppage · its households stay out 1 period with no strike pay, 2 periods with our fund · LOSES",
+            "Ask 2.5% (1 step) · the employer gives way after 3 periods of full stoppage · hours are withheld there 1 period with no strike pay, 2 periods with our fund · LOSES",
+            "  Household group 0a0a0a0a, deciding whole · 40 hours a period · out 1 period with no strike pay, 2 periods with our fund",
+            "  Hours withheld each period, with our fund · 40 · 40",
+            "  The employer's count at each close · $380.00 · $760.00",
             "Another workplace of our members (site 15151515)",
             "L against W · the employer loses $3.00 for each $1 of pay the strikers give up",
-            "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · its households stay out 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods",
+            "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods",
+            "  The employer's count at each close · $3,125.00 · $6,125.00 · $9,125.00",
+            "3. A period with every waged hour there withheld makes the workplace no profit. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as no profit and as the usual profit.",
             "5. It looks one year ahead, the year the households and the employer count within.",
         ],
     );
@@ -238,7 +290,8 @@ fn the_full_view_adds_what_each_figure_is_read_from_and_the_rules() {
         &[
             "Read from · the mean profit of 13 unstruck periods; stoppages there have cost the employer $0.00 within the year",
             "Read from · the mean profit of 1 unstruck period; stoppages there have cost the employer $125.00 within the year",
-            "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · its households stay out 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods · a year of the ask: $4,160.00",
+            "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods · a year of the ask: $4,160.00",
+            "  Hours withheld each period, with our fund · 50 · 50 · 50 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0",
             "RULES · FULL VIEW",
         ],
     );
@@ -250,6 +303,81 @@ fn the_full_view_adds_what_each_figure_is_read_from_and_the_rules() {
     assert_eq!(
         reading(&app, Perspective::FullObserver, GodMode::Off),
         known(&app)
+    );
+}
+
+/// A part stoppage elsewhere: our member share of one household stops with our fund, ten of the forty hours there,
+/// and the rest of its group never does. PF7 counts each such period struck, at a cost the forecast cannot know, so
+/// the reading shows the employer's count both ways and the call's outcome each way.
+fn part_stoppage() -> OrganizerStrikeForecast {
+    let household = [0x0c; 32];
+    let lost: i128 = 1_000_000_000;
+    OrganizerStrikeForecast {
+        workplace: ELSEWHERE,
+        rate_micros_per_hour: 25_000_000,
+        hours: 40,
+        strikers_pay_micros: 1_000_000_000,
+        lost_profit_micros: lost,
+        unstruck_periods: 13,
+        employer_count_micros: 0,
+        asks: vec![OrganizerStrikeAskForecast {
+            asked_steps: 8,
+            year_of_ask_micros: 2_600_000_000,
+            periods_needed: Some(3),
+            struck_without_fund: 0,
+            struck_with_fund: 13,
+            deciders: vec![
+                OrganizerStrikeDeciderForecast {
+                    household,
+                    members: None,
+                    hours: 30,
+                    out_without_fund: 0,
+                    out_with_fund: 0,
+                },
+                OrganizerStrikeDeciderForecast {
+                    household,
+                    members: Some(1),
+                    hours: 10,
+                    out_without_fund: 0,
+                    out_with_fund: 13,
+                },
+            ],
+            periods: (1..=13)
+                .map(|period| OrganizerStrikePeriodForecast {
+                    withheld_hours: 10,
+                    count_if_no_profit_micros: lost * period,
+                    count_if_full_only_micros: 0,
+                })
+                .collect(),
+            wins_after: Some(3),
+            wins_after_full_only: None,
+        }],
+    }
+}
+
+#[test]
+fn a_part_stoppage_shows_who_stops_and_the_employers_count_both_ways() {
+    let app = fixture(
+        Some(notice(None)),
+        vec![ELSEWHERE],
+        vec![losing(), part_stoppage()],
+    );
+    let body = known(&app);
+    assert_lines(
+        &body,
+        &[
+            "Ask 20% (8 steps) · the employer gives way after 3 periods of full stoppage · hours are withheld there 0 periods with no strike pay, 13 periods with our fund · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit",
+            "  Our members, 1 household of household group 0c0c0c0c · 10 hours a period · out 0 periods with no strike pay, 13 periods with our fund",
+            "  1 other decider there, 30 hours a period, never stops",
+            "  Hours withheld each period, with our fund · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10",
+            "  The employer's count at each close, if a part stoppage makes no profit · $1,000.00 · $2,000.00 · $3,000.00 · $4,000.00 · $5,000.00 · $6,000.00 · $7,000.00 · $8,000.00 · $9,000.00 · $10,000.00 · $11,000.00 · $12,000.00 · $13,000.00",
+            "  The employer's count at each close, if a part stoppage makes the usual profit · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00",
+        ],
+    );
+    // The full view names every decider, the rest of the group too.
+    assert_lines(
+        &reading(&app, Perspective::FullObserver, GodMode::On),
+        &["  The rest of household group 0c0c0c0c · 30 hours a period · out 0 periods with no strike pay, 0 periods with our fund"],
     );
 }
 

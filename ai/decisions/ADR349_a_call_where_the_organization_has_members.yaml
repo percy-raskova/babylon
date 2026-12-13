@@ -81,10 +81,13 @@ ADR349_a_call_where_the_organization_has_members:
     - what stoppages there have already cost the employer within the year;
     - for each ask, from one step to the most a call may ask: a year of
       what is asked; the periods of full stoppage the employer needs
-      before it gives way; the periods every waged household there stays
-      out with no strike pay; the periods it stays out with the strike
-      fund's cash as the period opens; and whether the call wins, and
-      after how many periods.
+      before it gives way; each decider there (a group deciding whole, a
+      member share, or the rest of a group beside its share), its hours on
+      the rolls and the periods it stays out with no strike pay and with
+      the strike fund's cash as the period opens; the periods with any
+      hours withheld there, both ways; each period's hours withheld and
+      the employer's count at its close; and whether the call wins, and
+      at the close of which period (amended 2026-12-13, R9).
 
     The forecast is computed by the weighings' own code: the households'
     decisions through PF5's decider (with what the fund would pay each
@@ -99,7 +102,9 @@ ADR349_a_call_where_the_organization_has_members:
        last period with no hours withheld there, as PF7 fixes it when the
        call is first put (amended 2026-12-13, R8).
     3. A period with every waged hour there withheld makes the workplace no
-       profit. A period with only some hours withheld counts nothing.
+       profit. A period with only some hours withheld is struck too, and
+       its cost is shown both ways: as if it made no profit and as if it
+       made the usual profit (amended 2026-12-13, R9).
     4. The fund holds its cash as the period opens and takes nothing more.
     5. It looks one year ahead, the year PF5 and PF7 count within.
 
@@ -152,14 +157,50 @@ ADR349_a_call_where_the_organization_has_members:
     hours, as before. The book's bytes move to babylon.pay-fight-book.v3,
     which writes these hours after the asks, one row a workplace and unit
     where any were worked.
+
+    R9. AMENDMENT, 2026-12-13. A PART STOPPAGE IN THE FORECAST. As first
+    built, the forecast counted a period out only when every waged hour
+    there was withheld, and showed the periods every waged household there
+    stays out. PF7 does not read a stoppage so. The weighings' count takes
+    every period with any hours withheld at the workplace as struck, at a
+    cost of the mean of its last thirteen unstruck profits less that
+    period's own profit (sales less wages and inputs), never less than
+    nothing; and the employer gives way only at the close of a struck
+    period. PF5 decides each group, member share and rest of a group
+    apart. In the play the five-step call stopped 92% of the food plant's
+    hours and the six-step call 79%: PF7 counted both periods, and the
+    forecast read both calls as no period out.
+
+    The forecast now runs each ask period by period and shows what the
+    weighings would do: each decider at the workplace with its hours on the
+    rolls and the periods it stays out with no strike pay and with the
+    fund; the periods with any hours withheld (PF7's struck periods), with
+    no strike pay and with the fund; and, for each period of the year with
+    the fund behind the call, the hours withheld by the close's own
+    conversion of the orders and the employer's count at its close. These
+    run as if the employer never gave way, since the households decide on
+    their own costs and never on the employer's count.
+
+    The profit of a period with only some hours withheld is the one figure
+    the forecast cannot read: it would need a curve of output against
+    hours, which this record will not impose. So premise 3 shows that cost
+    both ways. Where such a period makes no profit it costs L; where it
+    makes the usual profit it costs nothing. The employer's count at each
+    close, and the period at whose close the call wins, are shown each way.
+    A part-struck period whose profit lies between nothing and the usual
+    profit costs the employer between the two. One that makes a loss costs
+    more than L (the lead reading on a struck workplace stands). Where
+    every struck period is a full stoppage the two ways agree. No new
+    number.
   lead_readings_for_the_director_to_check:
     - >-
-      A part stoppage counts nothing in the forecast. PF7 counts any period
-      with hours withheld at the workplace, its loss being the mean less its
+      A part stoppage is shown both ways (R9). PF7 counts any period with
+      hours withheld at the workplace, its loss being the mean less its
       actual profit. The forecast cannot know the profit of a period in
-      which some of the workplace works without a curve, so it counts only
-      full stoppages. A forecast that says "loses" may therefore lose more
-      slowly than the play does.
+      which some of the workplace works without a curve, so it shows the
+      employer's count and the win where such a period makes no profit and
+      where it makes the usual profit. The play's count lies between them
+      unless the part-struck workplace makes a loss.
     - >-
       A struck workplace makes no profit in the forecast. In play it may
       sell from stock (less loss) or bear running costs (more loss).
@@ -231,11 +272,20 @@ ADR349_a_call_where_the_organization_has_members:
     period. The roster held members only at the food plant (ADR348 R4), so
     every call went there: three, five and six steps, none won. The
     forecast there read L against W from 0.16 to 0.37 and "loses" at every
-    ask, except just after a stoppage (see the Director question on the ask
-    after a stoppage). The five-step call stopped 92% of the plant's hours
-    for one period and the six-step call 79%. The forecast counts a period
-    out only when every waged household there stays out (premise 3), so it
-    read both calls as no period out.
+    ask, except just after a stoppage, when it read the ask on the struck
+    period's hours (mended by R8). The five-step call stopped 92% of the
+    plant's hours for one period and the six-step call 79%. The forecast
+    then counted a period out only when every waged household there stayed
+    out, so it read both calls as no period out (mended by R9).
+
+    R8 and R9, 2026-12-13: the weighings' book keeps each workplace's last
+    unstruck hours, and a call and the forecast both ask on them. The
+    forecast shows each decider's periods out, the struck periods, each
+    period's hours withheld and the employer's count over the year both
+    ways premise 3 leaves open, and the win each way. The view carries
+    them, and "Where to strike" shows them: in the known view the deciders
+    who stop and the periods up to the last with hours withheld, in the
+    full view every decider and every period.
   contract_disposition: |
     The organizer's choice CallStrike gains an optional workplace and the
     standing call's record gains the same, each written only when it names
@@ -246,11 +296,19 @@ ADR349_a_call_where_the_organization_has_members:
     forecast. The register's bytes did not change as first built. R8 moves
     the pay fight book to babylon.pay-fight-book.v3, so every register of a
     world that weighs the pay fight changes its bytes, and the pins of the
-    shipped national campaign's adjusted session move with it.
+    shipped national campaign's adjusted session move with it. R9 changes
+    the forecast rows the view carries (each ask's deciders, periods, struck
+    periods and the win both ways). That list is this record's own and is
+    not yet merged, so no committed campaign carries it.
   verification: |
     The forecast equals what PF5 and PF7 then do when its premises hold: a
-    workplace where the call wins after the forecast's periods, and one where
-    it loses with the households back at work after the forecast's periods.
+    workplace where the call wins after the forecast's periods, one where
+    it loses with the households back at work after the forecast's periods,
+    and a part stoppage (a member share of one household stopping ten of
+    forty hours) played with the part-struck profit at nothing and at the
+    usual profit, whose deciders, struck periods, hours withheld, counts
+    and wins equal the forecast's each way (R9). After a part stoppage, a
+    call and the forecast ask on the hours worked before it (R8).
     A call at a workplace where the roster holds no member is refused. A
     call elsewhere moves money exactly: strike pay leaves the organization's
     account and reaches only its members there. Existing strike tests pass.

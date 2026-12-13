@@ -10,8 +10,9 @@
 //! 1. The economy is held as the period opens: each group's cash, its hours on the rolls and its rate.
 //! 2. The employer's ask is on the hours the workplace's waged people worked in its last period with no hours
 //!    withheld there, as PF7 fixes it when the call is first put.
-//! 3. A period with every waged hour there withheld makes the workplace no profit; a period with only some
-//!    withheld counts nothing.
+//! 3. A period with every waged hour there withheld makes the workplace no profit. A period with only some
+//!    withheld is a struck period, as PF7 counts it, whose profit the forecast cannot know: it shows the
+//!    employer's count both ways, where such a period makes no profit and where it makes the usual profit.
 //! 4. The fund holds its cash as the period opens and takes nothing more.
 //! 5. It looks one year ahead, the year PF5 and PF7 count within.
 //!
@@ -48,8 +49,38 @@ pub struct ForecastReading<'a> {
     pub shares: &'a [MemberShare],
 }
 
-/// The forecast of one ask.
+/// One decider at the workplace under one ask (PF5): a household group deciding whole, a member share of one, or
+/// the rest of a group beside its share.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeciderForecast {
+    /// The household group.
+    pub household: FinalDemandPrincipalId,
+    /// The households of the member share that decides; none for a group deciding whole, or for the rest of a
+    /// group beside its share.
+    pub members: Option<u64>,
+    /// Its hours on the rolls there a period.
+    pub hours: u64,
+    /// The periods of the year it stays out with no strike pay, were the employer never to give way.
+    pub out_without_fund: u64,
+    /// The same with the fund's cash as the period opens.
+    pub out_with_fund: u64,
+}
+
+/// One period of a call run with the fund behind it, were the employer never to give way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PeriodForecast {
+    /// The hours withheld at the workplace in it, by the close's own conversion of the households' orders.
+    pub withheld: u64,
+    /// What stoppages there have cost the employer within the year at its close where a period with any hours
+    /// withheld makes the workplace no profit: each such period costs it L.
+    pub count_if_no_profit: Currency,
+    /// The same where a period with only some hours withheld makes the workplace its usual profit: only a period
+    /// with every waged hour withheld costs it L.
+    pub count_if_full_only: Currency,
+}
+
+/// The forecast of one ask.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskForecast {
     /// The steps of pay asked.
     pub asked_steps: u16,
@@ -57,14 +88,22 @@ pub struct AskForecast {
     pub year_of_ask: Currency,
     /// The periods of full stoppage after which the employer gives way; none where a year of them would not.
     pub periods_needed: Option<u64>,
-    /// The periods every waged household there stays out with no strike pay, from the first, were the employer
-    /// never to give way.
-    pub out_without_fund: u64,
+    /// The periods of the year with any hours withheld there (PF7's struck periods) with no strike pay, were the
+    /// employer never to give way.
+    pub struck_without_fund: u64,
     /// The same with the fund's cash as the period opens.
-    pub out_with_fund: u64,
-    /// The period of the call, counted from the first, at whose close the employer gives way with the fund
-    /// behind the call; none where it would not within the year.
+    pub struck_with_fund: u64,
+    /// Each decider there, in household order: a group deciding whole, or the rest of a group and then its member
+    /// share.
+    pub deciders: Vec<DeciderForecast>,
+    /// Each period of the year with the fund behind the call, from the first.
+    pub periods: Vec<PeriodForecast>,
+    /// The period of the call, counted from the first, at whose struck close the employer gives way with the fund
+    /// behind the call, where a period with any hours withheld makes the workplace no profit; none where it would
+    /// not within the year.
     pub wins_after: Option<u64>,
+    /// The same where a period with only some hours withheld makes the workplace its usual profit.
+    pub wins_after_full_only: Option<u64>,
 }
 
 /// The forecast of a call at one workplace.
@@ -99,13 +138,27 @@ enum Funding {
     Unpaid,
 }
 
-/// How a call would go, as the forecast runs it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How a call would go, as the forecast runs it, were the employer never to give way.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Run {
-    /// The periods every waged household there stays out, from the first, were the employer never to give way.
-    out: u64,
-    /// The period of the call, counted from the first, at whose close the employer gives way.
+    /// The periods with any hours withheld there.
+    struck: u64,
+    /// The periods each decider stays out, by household and the households of its member share.
+    deciders: BTreeMap<(FinalDemandPrincipalId, Option<u64>), u64>,
+    /// Each period's hours withheld and the employer's count both ways.
+    periods: Vec<PeriodForecast>,
+    /// The period of the call, counted from the first, at whose struck close the employer gives way where a
+    /// struck period makes no profit.
     won: Option<u64>,
+    /// The same where a period with only some hours withheld makes the usual profit.
+    won_full_only: Option<u64>,
+}
+
+/// The employer's count as a run goes, both ways premise 3 leaves open: two copies of the book, of which only the
+/// workplace's own ledger is written.
+struct Counts {
+    no_profit: PayFightBook,
+    full_only: PayFightBook,
 }
 
 /// The held world a forecast runs in.
@@ -119,6 +172,8 @@ struct Held<'a> {
     members: BTreeMap<StaffingMemberId, (FinalDemandPrincipalId, Currency)>,
     shares: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), MemberShare>,
     lost_profit: Currency,
+    /// The waged hours on the rolls there: a period with all of them withheld is a full stoppage.
+    total_hours: u64,
 }
 
 /// The forecast of a call put now at `reading`'s workplace, for each ask in `asks`: none where nobody there is
@@ -172,38 +227,13 @@ pub fn forecast(
             .map(|share| ((share.household, share.site_id, share.unit_id), *share))
             .collect(),
         lost_profit: weighings::struck_period_cost(unstruck, Currency::from_micro_units(0))?,
+        total_hours,
     };
     let step = weighings::national_pay_step(rate)?;
     let hours_before = reading.book.hours_before(reading.site_id, reading.unit_id);
-    let mut forecasts = Vec::new();
-    for asked_steps in asks {
-        let rise = step
-            .micro_units()
-            .checked_mul(i128::from(asked_steps))
-            .map(Currency::from_micro_units)
-            .ok_or(PayFightError::Arithmetic)?;
-        let ask = Ask {
-            rate_before: rate,
-            asked_rate: between_periods::add(rate, rise)?,
-            hours_before,
-            since: reading
-                .state
-                .period
-                .checked_add(1)
-                .ok_or(PayFightError::Arithmetic)?,
-        };
-        let year_of_ask = weighings::year_of_ask(rise, hours_before)?;
-        let without = held.run(ask, year_of_ask, Funding::Unpaid)?;
-        let with = held.run(ask, year_of_ask, Funding::FromTheFund)?;
-        forecasts.push(AskForecast {
-            asked_steps,
-            year_of_ask,
-            periods_needed: held.periods_needed(year_of_ask)?,
-            out_without_fund: without.out,
-            out_with_fund: with.out,
-            wins_after: with.won,
-        });
-    }
+    let forecasts = asks
+        .map(|asked_steps| held.ask(asked_steps, step, rate, hours_before))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Some(SiteForecast {
         site_id: reading.site_id,
         unit_id: reading.unit_id,
@@ -221,6 +251,61 @@ pub fn forecast(
 }
 
 impl Held<'_> {
+    /// The forecast of one ask of `asked_steps` steps of `step` on `rate`, fixed on `hours_before`.
+    fn ask(
+        &self,
+        asked_steps: u16,
+        step: Currency,
+        rate: Currency,
+        hours_before: u64,
+    ) -> Result<AskForecast, PayFightError> {
+        let rise = step
+            .micro_units()
+            .checked_mul(i128::from(asked_steps))
+            .map(Currency::from_micro_units)
+            .ok_or(PayFightError::Arithmetic)?;
+        let ask = Ask {
+            rate_before: rate,
+            asked_rate: between_periods::add(rate, rise)?,
+            hours_before,
+            since: self
+                .reading
+                .state
+                .period
+                .checked_add(1)
+                .ok_or(PayFightError::Arithmetic)?,
+        };
+        let year_of_ask = weighings::year_of_ask(rise, hours_before)?;
+        let without = self.run(ask, year_of_ask, Funding::Unpaid)?;
+        let with = self.run(ask, year_of_ask, Funding::FromTheFund)?;
+        let deciders = with
+            .deciders
+            .iter()
+            .map(|(&(household, members), &out_with_fund)| DeciderForecast {
+                household,
+                members,
+                hours: self.decider_hours(household, members),
+                out_without_fund: without
+                    .deciders
+                    .get(&(household, members))
+                    .copied()
+                    .unwrap_or(0),
+                out_with_fund,
+            })
+            .collect();
+        Ok(AskForecast {
+            asked_steps,
+            year_of_ask,
+            periods_needed: self.periods_needed(year_of_ask)?,
+            struck_without_fund: without.struck,
+            struck_with_fund: with.struck,
+            deciders,
+            periods: with.periods,
+            wins_after: with.won,
+            wins_after_full_only: with.won_full_only,
+        })
+    }
+
     /// The periods decided for, from the first after the call would be put: one year of them.
     fn periods(&self) -> Result<RangeInclusive<u64>, PayFightError> {
         let first = self
@@ -252,7 +337,27 @@ impl Held<'_> {
         Ok(None)
     }
 
-    /// A period of full stoppage on the employer's count (premise 3).
+    /// The hours on the rolls there of one decider: a member share's own, the rest of its group's beside it, or a
+    /// group's deciding whole.
+    fn decider_hours(&self, household: FinalDemandPrincipalId, members: Option<u64>) -> u64 {
+        let group: u64 = self
+            .members
+            .iter()
+            .filter(|(_, (payee, _))| *payee == household)
+            .map(|(member, _)| self.hours.get(member).copied().unwrap_or(0))
+            .sum();
+        let share = self
+            .shares
+            .get(&(household, self.reading.site_id, self.reading.unit_id));
+        match (members, share) {
+            (Some(_), Some(share)) => share.hours,
+            (None, Some(share)) => group.saturating_sub(share.hours),
+            (_, None) => group,
+        }
+    }
+
+    /// A period that costs the employer L on its count: one with every waged hour withheld (premise 3), or, where a
+    /// part-struck period makes no profit, one with any withheld.
     fn count_full_stoppage(&self, book: &mut PayFightBook, period: u64) {
         let ledger = book.sites.entry(self.reading.site_id).or_default();
         if self.lost_profit.micro_units() > 0 {
@@ -264,9 +369,11 @@ impl Held<'_> {
     }
 
     /// The call run period by period for a year, with the fund's cash or with no strike pay as `funding` says:
-    /// the periods every waged household there stays out from the first, and the period at whose close the
-    /// employer gives way. The households decide on their own costs and the fund's money, never on the
-    /// employer's count, so the run keeps deciding after the employer would give way.
+    /// the periods with any hours withheld there, the periods each decider stays out, each period's hours withheld
+    /// and the employer's count at its close both ways premise 3 leaves open, and the period at whose struck close
+    /// the employer gives way each way. PF7 counts a period with any hours withheld as struck, and gives way only at
+    /// a struck close. The households decide on their own costs and the fund's money, never on the employer's
+    /// count, so the run keeps deciding after the employer would give way.
     fn run(&self, ask: Ask, year_of_ask: Currency, funding: Funding) -> Result<Run, PayFightError> {
         let key = (self.reading.site_id, self.reading.unit_id);
         let mut book = self.book.clone();
@@ -287,8 +394,11 @@ impl Held<'_> {
                 .map_err(|_| PayFightError::Funds)?;
             money.insert(fund.organization, cash.max(Currency::from_micro_units(0)));
         }
-        let mut run = Run { out: 0, won: None };
-        let mut out_so_far = true;
+        let mut counts = Counts {
+            no_profit: self.book.clone(),
+            full_only: self.book.clone(),
+        };
+        let mut run = Run::default();
         for (index, period) in (1_u64..).zip(self.periods()?) {
             let decided = between_periods::decide_households(
                 &mut book,
@@ -302,37 +412,63 @@ impl Held<'_> {
                 &self.shares,
             )?;
             money = decided.left.clone();
-            let mut at_site = decided
+            for row in decided
                 .decisions
                 .iter()
                 .filter(|row| (row.site_id, row.unit_id) == key)
-                .peekable();
-            let full =
-                at_site.peek().is_some() && at_site.all(|row| row.stoppage == Stoppage::Stops);
-            self.close(&mut book, period, &decided)?;
-            out_so_far &= full;
-            if out_so_far {
-                run.out = run.out.checked_add(1).ok_or(PayFightError::Arithmetic)?;
+            {
+                let out = run
+                    .deciders
+                    .entry((row.household, row.members))
+                    .or_insert(0);
+                if row.stoppage == Stoppage::Stops {
+                    *out = out.checked_add(1).ok_or(PayFightError::Arithmetic)?;
+                }
             }
-            if full {
-                self.count_full_stoppage(&mut book, period);
+            let withheld = self.close(&mut book, period, &decided)?;
+            let struck = withheld > 0;
+            if struck {
+                run.struck = run.struck.checked_add(1).ok_or(PayFightError::Arithmetic)?;
+                self.count_full_stoppage(&mut counts.no_profit, period);
             }
-            let count = book.employer_count(self.reading.site_id, period)?;
-            if run.won.is_none() && weighings::employer_gives_way(count, year_of_ask) {
+            if struck && withheld == self.total_hours {
+                self.count_full_stoppage(&mut counts.full_only, period);
+            }
+            let row = PeriodForecast {
+                withheld,
+                count_if_no_profit: counts
+                    .no_profit
+                    .employer_count(self.reading.site_id, period)?,
+                count_if_full_only: counts
+                    .full_only
+                    .employer_count(self.reading.site_id, period)?,
+            };
+            if struck
+                && run.won.is_none()
+                && weighings::employer_gives_way(row.count_if_no_profit, year_of_ask)
+            {
                 run.won = Some(index);
             }
+            if struck
+                && run.won_full_only.is_none()
+                && weighings::employer_gives_way(row.count_if_full_only, year_of_ask)
+            {
+                run.won_full_only = Some(index);
+            }
+            run.periods.push(row);
         }
         Ok(run)
     }
 
     /// The close of `period` as PF5's count reads it: each household's pay given up at the workplace, its hours
-    /// withheld by the close's own conversion of the orders at their rate, less what the fund paid it.
+    /// withheld by the close's own conversion of the orders at their rate, less what the fund paid it. Returns the
+    /// hours withheld there.
     fn close(
         &self,
         book: &mut PayFightBook,
         period: u64,
         decided: &Decided,
-    ) -> Result<(), PayFightError> {
+    ) -> Result<u64, PayFightError> {
         let key = (self.reading.site_id, self.reading.unit_id);
         let orders = PeriodOrders {
             withheld: decided.withheld.clone(),
@@ -342,6 +478,7 @@ impl Held<'_> {
         let ordered = OrderedHours::of(&orders);
         let mut given_up: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), (Currency, u64)> =
             BTreeMap::new();
+        let mut total: u64 = 0;
         for (member, (household, rate)) in &self.members {
             let capacity = self.hours.get(member).copied().unwrap_or(0);
             let withheld = ordered
@@ -350,6 +487,9 @@ impl Held<'_> {
             if withheld == 0 {
                 continue;
             }
+            total = total
+                .checked_add(withheld)
+                .ok_or(PayFightError::Arithmetic)?;
             let sum = given_up
                 .entry((*household, key.0, key.1))
                 .or_insert((Currency::from_micro_units(0), 0));
@@ -366,6 +506,7 @@ impl Held<'_> {
                 .or_insert(Currency::from_micro_units(0));
             *sum = between_periods::add(*sum, order.amount)?;
         }
-        between_periods::record_costs(book, period, given_up, paid)
+        between_periods::record_costs(book, period, given_up, paid)?;
+        Ok(total)
     }
 }

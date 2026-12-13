@@ -16,7 +16,9 @@ pub use between_periods::{
     MEMBER_DUES_BPS, STOPPAGE_SHARE_BPS,
 };
 pub use book_codec::PAY_FIGHT_BOOK_DOMAIN;
-pub use forecast::{forecast, AskForecast, ForecastReading, SiteForecast};
+pub use forecast::{
+    forecast, AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast,
+};
 pub use weighings::{
     employer_gives_way, household_stops, national_pay_step, struck_period_cost, year_of_ask,
     GoesWithout, HouseholdWeighing, PayFightError, Stoppage, NATIONAL_PAY_STEP_BPS, YEAR_PERIODS,

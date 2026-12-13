@@ -20,7 +20,8 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast,
+    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
     ORGANIZER_MAX_ASKED_STEPS,
 };
 use bevy::prelude::*;
@@ -37,10 +38,10 @@ pub(super) const QUESTION: &str = "Where do we call a stoppage, and would it win
 const ASKS: [u16; 3] = [1, 4, ORGANIZER_MAX_ASKED_STEPS];
 
 /// The forecast's premises, as ADR349 R5 states them on the screen.
-const PREMISES: &str = "The forecast holds the world to five premises:\n1. The economy is held as the period opens: each household's cash, its hours on the rolls and its rate stay as they are.\n2. The employer's ask is on the hours its waged people worked in the period that closed, as the employer fixes it when the call is first put.\n3. A period with every waged hour there withheld makes the workplace no profit. A period with only some hours withheld counts nothing.\n4. Our fund holds its cash as the period opens and takes nothing more.\n5. It looks one year ahead, the year the households and the employer count within.";
+const PREMISES: &str = "The forecast holds the world to five premises:\n1. The economy is held as the period opens: each household's cash, its hours on the rolls and its rate stay as they are.\n2. The employer's ask is on the hours its waged people worked in its last period with no hours withheld there, as the employer fixes it when the call is first put.\n3. A period with every waged hour there withheld makes the workplace no profit. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as no profit and as the usual profit.\n4. Our fund holds its cash as the period opens and takes nothing more.\n5. It looks one year ahead, the year the households and the employer count within.";
 
 /// The rules each figure comes from, in words (R6, the full view).
-const RULES: &str = "RULES · FULL VIEW\nA household stops, or stays out, while all three hold: something is asked there; it has money of its own, or a fund pays it, or it goes without already at full work; and what stoppages there have cost it within the last year, with what this period would cost it (its pay there less what a fund pays it, never less than nothing), is less than a year of what is asked on its own hours.\nThe employer gives way when what stoppages at the workplace have cost it within the last year, its lost profit, is more than a year of what is asked.\nA period's lost profit is the mean of the workplace's profit over its last unstruck periods, a year of them at most, less its profit in the struck period, never less than nothing.";
+const RULES: &str = "RULES · FULL VIEW\nA household stops, or stays out, while all three hold: something is asked there; it has money of its own, or a fund pays it, or it goes without already at full work; and what stoppages there have cost it within the last year, with what this period would cost it (its pay there less what a fund pays it, never less than nothing), is less than a year of what is asked on its own hours. A member share decides apart from the rest of its group.\nA period with any hours withheld at the workplace is struck. A struck period's lost profit is the mean of the workplace's profit over its last unstruck periods, a year of them at most, less its profit in the struck period, never less than nothing.\nThe employer gives way at the close of a struck period when what stoppages at the workplace have cost it within the last year, its lost profit, is more than a year of what is asked.";
 
 /// Whether the board offers the reading: the live view's campaign offers a call, as for the
 /// strike fund.
@@ -79,14 +80,17 @@ pub(super) fn control_visible(
     }
 }
 
-/// The first bytes of a workplace's site, in hex: the view names no workplace but our own.
+/// The first bytes of an id, in hex: the view names no workplace but our own, and no household group.
+fn id_words(id: &[u8; 32]) -> String {
+    id[..4].iter().fold(String::new(), |mut words, byte| {
+        let _ = write!(words, "{byte:02x}");
+        words
+    })
+}
+
+/// The first bytes of a workplace's site, in hex.
 fn site_words(terms: OrganizerStrikeTerms) -> String {
-    terms.site_id[..4]
-        .iter()
-        .fold(String::new(), |mut words, byte| {
-            let _ = write!(words, "{byte:02x}");
-            words
-        })
+    id_words(&terms.site_id)
 }
 
 /// The words for a workplace a call names: ours by its label, another by its site, since the view
@@ -173,7 +177,133 @@ enum Shown {
     Full,
 }
 
-/// How the call goes at one ask, from the forecast.
+/// Whether the call wins, at the close of which period, both ways premise 3 reads a period with only some hours
+/// withheld.
+fn outcome_words(ask: &OrganizerStrikeAskForecast) -> String {
+    match (ask.wins_after, ask.wins_after_full_only) {
+        (None, None) => "LOSES".into(),
+        (Some(first), Some(last)) if first == last => format!("WINS after {}", periods(first)),
+        (Some(first), Some(last)) => format!(
+            "WINS after {} if a part stoppage makes no profit, after {} if it makes the usual profit",
+            periods(first),
+            periods(last)
+        ),
+        (Some(first), None) => format!(
+            "WINS after {} if a part stoppage makes no profit; LOSES if it makes the usual profit",
+            periods(first)
+        ),
+        (None, Some(last)) => format!(
+            "LOSES if a part stoppage makes no profit; WINS after {} if it makes the usual profit",
+            periods(last)
+        ),
+    }
+}
+
+/// Who a decider is: a member share of a household group, the rest of a group beside its share, or a group
+/// deciding whole.
+fn decider_words(
+    ask: &OrganizerStrikeAskForecast,
+    decider: &OrganizerStrikeDeciderForecast,
+) -> String {
+    let group = id_words(&decider.household);
+    match decider.members {
+        Some(members) => format!(
+            "Our members, {} {} of household group {group}",
+            human_numbers::grouped(u128::from(members)),
+            if members == 1 {
+                "household"
+            } else {
+                "households"
+            }
+        ),
+        None if ask
+            .deciders
+            .iter()
+            .any(|other| other.household == decider.household && other.members.is_some()) =>
+        {
+            format!("The rest of household group {group}")
+        }
+        None => format!("Household group {group}, deciding whole"),
+    }
+}
+
+/// Each decider's periods out (PF5): in the known view those who stop at all, the rest summed; in the full view
+/// every one.
+fn decider_lines(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
+    let (mut rest, mut rest_hours) = (0_u128, 0_u128);
+    for decider in &ask.deciders {
+        if shown == Shown::Known && decider.out_without_fund == 0 && decider.out_with_fund == 0 {
+            rest += 1;
+            rest_hours += u128::from(decider.hours);
+            continue;
+        }
+        let _ = write!(
+            text,
+            "\n  {} · {} hours a period · out {} with no strike pay, {} with our fund",
+            decider_words(ask, decider),
+            human_numbers::grouped(u128::from(decider.hours)),
+            periods(decider.out_without_fund),
+            periods(decider.out_with_fund),
+        );
+    }
+    if rest > 0 {
+        let _ = write!(
+            text,
+            "\n  {} other {} there, {} hours a period, never {}",
+            human_numbers::grouped(rest),
+            if rest == 1 { "decider" } else { "deciders" },
+            human_numbers::grouped(rest_hours),
+            if rest == 1 { "stops" } else { "stop" },
+        );
+    }
+}
+
+/// The periods of the year with the fund behind the call, as the forecast runs them were the employer never to
+/// give way: the hours withheld at each and the employer's count at each close. The known view stops at the last
+/// period with hours withheld; the full view shows the year.
+fn period_lines(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
+    let shown_periods = match shown {
+        Shown::Full => ask.periods.len(),
+        Shown::Known => ask
+            .periods
+            .iter()
+            .rposition(|period| period.withheld_hours > 0)
+            .map_or(0, |last| last + 1),
+    };
+    let periods = &ask.periods[..shown_periods];
+    if periods.is_empty() {
+        text.push_str("\n  Nobody there stops, with our fund or without it.");
+        return;
+    }
+    let joined = |figure: &dyn Fn(&OrganizerStrikePeriodForecast) -> String| {
+        periods.iter().map(figure).collect::<Vec<_>>().join(" · ")
+    };
+    let _ = write!(
+        text,
+        "\n  Hours withheld each period, with our fund · {}",
+        joined(&|period| human_numbers::grouped(u128::from(period.withheld_hours)))
+    );
+    let part = periods
+        .iter()
+        .any(|period| period.count_if_no_profit_micros != period.count_if_full_only_micros);
+    if part {
+        let _ = write!(
+            text,
+            "\n  The employer's count at each close, if a part stoppage makes no profit · {}\n  The employer's count at each close, if a part stoppage makes the usual profit · {}",
+            joined(&|period| human_numbers::currency_to_cent(period.count_if_no_profit_micros)),
+            joined(&|period| human_numbers::currency_to_cent(period.count_if_full_only_micros)),
+        );
+    } else {
+        let _ = write!(
+            text,
+            "\n  The employer's count at each close · {}",
+            joined(&|period| human_numbers::currency_to_cent(period.count_if_no_profit_micros)),
+        );
+    }
+}
+
+/// How the call goes at one ask, from the forecast: the outcome, each decider's periods out and the employer's
+/// count over the year.
 fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
     let needed = ask.periods_needed.map_or_else(
         || "a year of full stoppage would not make the employer give way".into(),
@@ -184,16 +314,13 @@ fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
             )
         },
     );
-    let outcome = ask.wins_after.map_or_else(
-        || "LOSES".into(),
-        |count| format!("WINS after {}", periods(count)),
-    );
     let _ = write!(
         text,
-        "\n{} · {needed} · its households stay out {} with no strike pay, {} with our fund · {outcome}",
+        "\n{} · {needed} · hours are withheld there {} with no strike pay, {} with our fund · {}",
         ask_words(ask.asked_steps),
-        periods(ask.out_without_fund),
-        periods(ask.out_with_fund),
+        periods(ask.struck_without_fund),
+        periods(ask.struck_with_fund),
+        outcome_words(ask),
     );
     if shown == Shown::Full {
         let _ = write!(
@@ -202,6 +329,8 @@ fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
             human_numbers::currency_to_cent(ask.year_of_ask_micros)
         );
     }
+    decider_lines(text, ask, shown);
+    period_lines(text, ask, shown);
 }
 
 /// One workplace's forecast, or what is missing where the view carries none for it.

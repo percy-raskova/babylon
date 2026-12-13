@@ -7,10 +7,12 @@
 //! household group's workers as the next period opens, from which a member share's hours are read.
 //! The register does not keep those, so the forecast is read from the register and the receipts of
 //! the period it closed, and from nothing else.
-use babylon_material_circuit::{AskForecast, ForecastReading, SiteForecast, SiteId, UnitId};
+use babylon_material_circuit::{
+    AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast, SiteId, UnitId,
+};
 use babylon_practice_contract::{
-    OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast, OrganizerStrikeForecast,
+    OrganizerStrikePeriodForecast, OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
 };
 
 use super::pay_fight::{self, GroupWorkers};
@@ -126,8 +128,33 @@ fn ask(row: &AskForecast) -> Result<OrganizerStrikeAskForecast, MaterialWorldErr
         asked_steps: row.asked_steps,
         year_of_ask_micros: row.year_of_ask.micro_units(),
         periods_needed: row.periods_needed.map(count).transpose()?,
+        struck_without_fund: count(row.struck_without_fund)?,
+        struck_with_fund: count(row.struck_with_fund)?,
+        deciders: row
+            .deciders
+            .iter()
+            .map(decider)
+            .collect::<Result<Vec<_>, _>>()?,
+        periods: row.periods.iter().map(period).collect(),
+        wins_after: row.wins_after.map(count).transpose()?,
+        wins_after_full_only: row.wins_after_full_only.map(count).transpose()?,
+    })
+}
+
+fn decider(row: &DeciderForecast) -> Result<OrganizerStrikeDeciderForecast, MaterialWorldError> {
+    Ok(OrganizerStrikeDeciderForecast {
+        household: row.household.as_bytes(),
+        members: row.members,
+        hours: row.hours,
         out_without_fund: count(row.out_without_fund)?,
         out_with_fund: count(row.out_with_fund)?,
-        wins_after: row.wins_after.map(count).transpose()?,
     })
+}
+
+fn period(row: &PeriodForecast) -> OrganizerStrikePeriodForecast {
+    OrganizerStrikePeriodForecast {
+        withheld_hours: row.withheld,
+        count_if_no_profit_micros: row.count_if_no_profit.micro_units(),
+        count_if_full_only_micros: row.count_if_full_only.micro_units(),
+    }
 }

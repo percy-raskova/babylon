@@ -226,9 +226,10 @@ pub struct OrganizerStrikeFund {
 
 /// The forecast of a call put now at one workplace (ADR349 R5), read by the weighings' own code under the
 /// premises the record states: each group's cash, hours on the rolls and rate held as the period opens; the ask on
-/// the hours the workplace's waged people worked in the period that closed; a period with every waged hour there
-/// withheld makes the workplace no profit, and one with only some withheld counts nothing; the fund keeps its
-/// cash as the period opens and takes nothing more; one year ahead.
+/// the hours the workplace's waged people worked in its last period with no hours withheld there; a period with
+/// every waged hour there withheld makes the workplace no profit, and one with only some withheld is struck, its
+/// cost shown both where it makes no profit and where it makes the usual profit; the fund keeps its cash as the
+/// period opens and takes nothing more; one year ahead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeForecast {
@@ -256,23 +257,66 @@ pub struct OrganizerStrikeForecast {
 }
 
 /// The forecast of one ask at a workplace (ADR349 R5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeAskForecast {
     /// The steps of pay asked.
     pub asked_steps: u16,
-    /// A year of what is asked on the hours the workplace worked, in micros.
+    /// A year of what is asked on the hours the workplace worked in its last period with no hours withheld
+    /// there, in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub year_of_ask_micros: i128,
     /// The periods of full stoppage after which the employer gives way; none where a year of them would not
     /// make it.
     pub periods_needed: Option<u32>,
-    /// The periods every waged household there stays out with no strike pay.
-    pub out_without_fund: u32,
-    /// The periods every waged household there stays out with the fund's cash as the period opens.
-    pub out_with_fund: u32,
-    /// The periods out after which the call wins, with the fund; none where it loses.
+    /// The periods of the year with any hours withheld there, PF7's struck periods, with no strike pay.
+    pub struck_without_fund: u32,
+    /// The same with the fund's cash as the period opens.
+    pub struck_with_fund: u32,
+    /// Each household group, member share or rest of a group that decides there, and how long it stays out.
+    pub deciders: Vec<OrganizerStrikeDeciderForecast>,
+    /// Each period of the year with the fund behind the call: the hours withheld and the employer's count.
+    pub periods: Vec<OrganizerStrikePeriodForecast>,
+    /// The period of the call at whose close the employer gives way with the fund, where a period with any
+    /// hours withheld makes the workplace no profit; none where it does not within the year.
     pub wins_after: Option<u32>,
+    /// The same where a period with only some hours withheld makes the workplace its usual profit.
+    pub wins_after_full_only: Option<u32>,
+}
+
+/// One decider at a workplace under one ask (ADR349 R5, PF5): a household group deciding whole, a member share of
+/// one, or the rest of a group beside its share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeDeciderForecast {
+    /// The household group (`FinalDemandPrincipalId` bytes).
+    pub household: [u8; 32],
+    /// The households of the member share that decides; absent for a group deciding whole, or for the rest of a
+    /// group beside its share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<u64>,
+    /// Its hours on the rolls there a period.
+    pub hours: u64,
+    /// The periods of the year it stays out with no strike pay.
+    pub out_without_fund: u32,
+    /// The periods of the year it stays out with the fund's cash as the period opens.
+    pub out_with_fund: u32,
+}
+
+/// One period of a call run with the fund behind it (ADR349 R5): the hours withheld, and the employer's count at
+/// its close both ways the forecast reads a period with only some hours withheld.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikePeriodForecast {
+    /// The hours withheld at the workplace in the period.
+    pub withheld_hours: u64,
+    /// What stoppages there have cost the employer within the year at its close, where a period with any hours
+    /// withheld makes no profit, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub count_if_no_profit_micros: i128,
+    /// The same where a period with only some hours withheld makes the usual profit, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub count_if_full_only_micros: i128,
 }
 
 /// What the strike fund took and paid in the period that closed (PF3), from that period's committed receipts:

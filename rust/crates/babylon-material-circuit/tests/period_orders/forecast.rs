@@ -2,7 +2,9 @@
 //! premises, the weighings at each close do what the forecast said they would. The world is the small world's
 //! state after its first close, its period moved on and nothing else changed but the organization's cash, less
 //! the strike pay the weighings ordered. The workplace's profit is set: what it earns in a period it works, and
-//! nothing in a period every waged hour there is withheld.
+//! nothing in a period every waged hour there is withheld. A period with only some hours withheld is struck, as
+//! PF7 counts it; the world is held to each of the two ways the forecast reads it, no profit or the usual
+//! profit, and the weighings do what the forecast says of each.
 
 use super::support::{self, Period};
 use super::weighings;
@@ -11,11 +13,11 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     self as engine, AccountId, AskForecast, CircuitAccounting, FinalDemandPrincipalId,
     ForecastReading, FundPaymentReceipt, HistoricalCostBook, IncomeReceipt, LaborCompensation,
-    MaterialCircuitState, MemberLaborUseReceipt, MonetaryBook, PayFightAsked, PayFightBook,
-    PayFightReading, PayFightWeighings, PeriodOrders, SiteForecast, StaffingMemberId, Stoppage,
-    StrikeCall, StrikeFund, Weighed, WithheldReceipt,
+    MaterialCircuitState, MemberLaborUseReceipt, MemberShare, MonetaryBook, PayFightAsked,
+    PayFightBook, PayFightReading, PayFightWeighings, PeriodOrders, SiteForecast, StaffingMemberId,
+    Stoppage, StrikeCall, StrikeFund, Weighed, WithheldReceipt,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 const SHOP_A: Workplace = Workplace {
@@ -28,6 +30,26 @@ const HISTORY: RangeInclusive<u64> = 2..=5;
 /// The period the organization reads the forecast in and calls.
 const CALLED: u64 = 6;
 
+/// The profit of a period with only some of the workplace's waged hours withheld, as the held world sets it: the
+/// two ways the forecast's premise 3 reads such a period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PartStruck {
+    /// It makes no profit, as a full stoppage does.
+    NoProfit,
+    /// It makes the usual profit.
+    UsualProfit,
+}
+
+/// Who the fund pays and who decides apart: the shop's people as one member group, or a member share of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Members {
+    /// The shop's people's household group is a member whole.
+    Whole,
+    /// One of the shop's people's four households is a member share, with ten of their forty hours; the rest of
+    /// the group is not a member.
+    OneHousehold,
+}
+
 /// The small world after its first close, held.
 struct Held {
     after_first: MaterialCircuitState,
@@ -39,10 +61,22 @@ struct Held {
     /// The cash of the workplace's workers in every held period.
     savings: Currency,
     fund: StrikeFund,
+    shares: Vec<MemberShare>,
+    part_struck: PartStruck,
 }
 
 impl Held {
     fn new(workplace: Workplace, fund_dollars: i128, profit: Currency, savings: Currency) -> Self {
+        Self::of(workplace, fund_dollars, profit, savings, Members::Whole)
+    }
+
+    fn of(
+        workplace: Workplace,
+        fund_dollars: i128,
+        profit: Currency,
+        savings: Currency,
+        members: Members,
+    ) -> Self {
         let opening: Period = weighings::with_fund(fund_dollars);
         let closed = support::close(&opening, &PeriodOrders::none(opening.state.period))
             .expect("the first close");
@@ -64,8 +98,37 @@ impl Held {
                 site_id: workplace.site_id(),
                 unit_id: ids::hours_unit(),
                 organization: support::ORGANIZATION,
-                members: BTreeSet::from([workplace.workers().principal()]),
+                members: match members {
+                    Members::Whole => BTreeSet::from([workplace.workers().principal()]),
+                    Members::OneHousehold => BTreeSet::new(),
+                },
             },
+            shares: match members {
+                Members::Whole => Vec::new(),
+                Members::OneHousehold => vec![MemberShare {
+                    organization: support::ORGANIZATION,
+                    household: workplace.workers().principal(),
+                    site_id: workplace.site_id(),
+                    unit_id: ids::hours_unit(),
+                    households: 1,
+                    group_households: 4,
+                    hours: 10,
+                }],
+            },
+            part_struck: PartStruck::UsualProfit,
+        }
+    }
+
+    /// The same world with a period of only some hours withheld making `part_struck`.
+    fn reading_part_struck(&self, part_struck: PartStruck) -> Self {
+        Self {
+            after_first: self.after_first.clone(),
+            labor: self.labor.clone(),
+            income: self.income.clone(),
+            fund: self.fund.clone(),
+            shares: self.shares.clone(),
+            part_struck,
+            ..*self
         }
     }
 
@@ -208,11 +271,14 @@ impl Held {
     }
 }
 
-/// What the weighings did after a call: the periods every waged household stayed out, from the first, and the
-/// period of the call at whose close the employer gave way.
-#[derive(Debug, PartialEq, Eq)]
+/// What the weighings did after a call, close by close: the hours withheld at the workplace in each period of the
+/// call, the employer's count at each close (before a win clears it), the periods each decider stopped for, and
+/// the period of the call at whose close the employer gave way.
+#[derive(Debug, Default, PartialEq, Eq)]
 struct Played {
-    out: u64,
+    withheld: Vec<u64>,
+    counts: Vec<Currency>,
+    deciders: BTreeMap<(FinalDemandPrincipalId, Option<u64>), u64>,
     won: Option<u64>,
 }
 
@@ -238,10 +304,11 @@ fn weigh_close(
     let withheld = held.withheld(period, orders);
     let rolls: u64 = held.waged().iter().map(|(_, _, hours)| hours).sum();
     let out: u64 = withheld.iter().map(|row| row.withheld_hours).sum();
-    let profit = if out > 0 && out == rolls {
-        Currency::from_micro_units(0)
-    } else {
-        held.profit
+    let profit = match (out, held.part_struck) {
+        (0, _) => held.profit,
+        (out, _) if out == rolls => Currency::from_micro_units(0),
+        (_, PartStruck::NoProfit) => Currency::from_micro_units(0),
+        (_, PartStruck::UsualProfit) => held.profit,
     };
     let fund_payments: Vec<FundPaymentReceipt> = orders
         .fund_payments
@@ -275,6 +342,7 @@ fn weigh_close(
         &PayFightAsked {
             calls,
             funds: &funds,
+            shares: &held.shares,
             ..PayFightAsked::default()
         },
     )
@@ -309,7 +377,7 @@ fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
             site_id: held.workplace.site_id(),
             unit_id: ids::hours_unit(),
             fund: Some(&held.fund),
-            shares: &[],
+            shares: &held.shares,
         },
         1..=8,
     )
@@ -321,11 +389,11 @@ fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
 /// gives way.
 fn play(held: &Held, book: &PayFightBook, cash: Currency, steps: u16, funding: Funding) -> Played {
     let calls = [weighings::call(held.workplace, steps)];
+    let site = held.workplace.site_id();
     let mut book = book.clone();
     let mut orders = PeriodOrders::none(CALLED);
     let mut cash = cash;
-    let mut played = Played { out: 0, won: None };
-    let mut out_so_far = true;
+    let mut played = Played::default();
     for (closes, period) in (0_u64..).zip(CALLED..=CALLED + 13) {
         let paid: Currency = orders
             .fund_payments
@@ -335,20 +403,31 @@ fn play(held: &Held, book: &PayFightBook, cash: Currency, steps: u16, funding: F
             });
         cash = cash.checked_sub(paid).expect("the fund pays what it holds");
         let weighed = weigh_close(held, &book, period, cash, &orders, &calls, funding);
+        if closes > 0 {
+            played.withheld.push(
+                held.withheld(period, &orders)
+                    .iter()
+                    .map(|row| row.withheld_hours)
+                    .sum(),
+            );
+            played.counts.push(weighed.gave_way.first().map_or_else(
+                || weighed.book.employer_count(site, period).expect("a count"),
+                |row| row.count,
+            ));
+        }
         if !weighed.gave_way.is_empty() {
             played.won = Some(closes);
             break;
         }
         if period < CALLED + 13 {
             // The decisions for the next period: the forecast looks one year ahead, to `CALLED` + 13.
-            let mut at_site = weighed
-                .decisions
-                .iter()
-                .filter(|row| row.site_id == held.workplace.site_id())
-                .peekable();
-            out_so_far &=
-                at_site.peek().is_some() && at_site.all(|row| row.stoppage == Stoppage::Stops);
-            played.out += u64::from(out_so_far);
+            for row in weighed.decisions.iter().filter(|row| row.site_id == site) {
+                let out = played
+                    .deciders
+                    .entry((row.household, row.members))
+                    .or_insert(0);
+                *out += u64::from(row.stoppage == Stoppage::Stops);
+            }
         }
         book = weighed.book.clone();
         orders = weighed
@@ -360,11 +439,12 @@ fn play(held: &Held, book: &PayFightBook, cash: Currency, steps: u16, funding: F
 }
 
 fn ask(forecast: &SiteForecast, steps: u16) -> AskForecast {
-    *forecast
+    forecast
         .asks
         .iter()
         .find(|row| row.asked_steps == steps)
         .expect("each ask from one step to eight")
+        .clone()
 }
 
 /// The forecast of `held` as `CALLED` opens, the organization holding `cash`, after the history.
@@ -372,10 +452,30 @@ fn read(held: &Held, cash: Currency) -> SiteForecast {
     forecast(held, &history(held, cash), cash)
 }
 
-/// Each ask the forecast names against what the weighings then do: when the employer gives way in `held`, and
-/// how long the households stay out in `endless`, the same world with an employer who loses nothing to a
-/// stoppage and so never gives way. The households decide on their own costs and the fund, never on the
-/// employer, so they stay out as long in either.
+/// Each decider's periods out in a forecast's ask, by household and member share.
+fn deciders_out(
+    row: &AskForecast,
+    funding: Funding,
+) -> BTreeMap<(FinalDemandPrincipalId, Option<u64>), u64> {
+    row.deciders
+        .iter()
+        .map(|decider| {
+            (
+                (decider.household, decider.members),
+                match funding {
+                    Funding::FromTheFund => decider.out_with_fund,
+                    Funding::Unpaid => decider.out_without_fund,
+                },
+            )
+        })
+        .collect()
+}
+
+/// Each ask the forecast names against what the weighings then do. How long each decider stays out, and the
+/// hours withheld in each period, in `endless`, the same world with an employer who loses nothing to a stoppage and
+/// so never gives way: the households decide on their own costs and the fund, never on the employer, so they stay
+/// out as long in either. And, in `held` read each way premise 3 leaves open, when the employer gives way and its
+/// count at each close until then.
 fn check(held: &Held, endless: &Held, cash: Currency) -> SiteForecast {
     let forecast = read(held, cash);
     let book = history(held, cash);
@@ -385,29 +485,76 @@ fn check(held: &Held, endless: &Held, cash: Currency) -> SiteForecast {
         let row = ask(&forecast, steps);
         let same = ask(&unchanged, steps);
         assert_eq!(
-            (row.out_with_fund, row.out_without_fund),
-            (same.out_with_fund, same.out_without_fund),
+            (&row.deciders, row.struck_with_fund, row.struck_without_fund),
+            (
+                &same.deciders,
+                same.struck_with_fund,
+                same.struck_without_fund
+            ),
             "ask {steps}: the households stay out as long whatever the employer loses"
         );
         assert_eq!(
-            same.wins_after, None,
+            (same.wins_after, same.wins_after_full_only),
+            (None, None),
             "ask {steps}: an employer who loses nothing never gives way"
         );
+        let funded = play(endless, &endless_book, cash, steps, Funding::FromTheFund);
+        let unpaid = play(endless, &endless_book, cash, steps, Funding::Unpaid);
         assert_eq!(
-            row.wins_after,
-            play(held, &book, cash, steps, Funding::FromTheFund).won,
-            "ask {steps}: the employer gives way when the forecast says"
+            deciders_out(&row, Funding::FromTheFund),
+            funded.deciders,
+            "ask {steps}: each decider stays out with the fund as the forecast says"
         );
         assert_eq!(
-            row.out_with_fund,
-            play(endless, &endless_book, cash, steps, Funding::FromTheFund).out,
-            "ask {steps}: the households stay out with the fund as the forecast says"
-        );
-        assert_eq!(
-            row.out_without_fund,
-            play(endless, &endless_book, cash, steps, Funding::Unpaid).out,
+            deciders_out(&row, Funding::Unpaid),
+            unpaid.deciders,
             "ask {steps}: and without it"
         );
+        assert_eq!(
+            row.periods
+                .iter()
+                .map(|period| period.withheld)
+                .collect::<Vec<_>>(),
+            funded.withheld,
+            "ask {steps}: the hours withheld in each period are the forecast's"
+        );
+        assert_eq!(
+            (row.struck_with_fund, row.struck_without_fund),
+            (
+                funded.withheld.iter().filter(|hours| **hours > 0).count() as u64,
+                unpaid.withheld.iter().filter(|hours| **hours > 0).count() as u64,
+            ),
+            "ask {steps}: the struck periods are those with any hours withheld"
+        );
+        for part_struck in [PartStruck::NoProfit, PartStruck::UsualProfit] {
+            let world = held.reading_part_struck(part_struck);
+            let played = play(&world, &book, cash, steps, Funding::FromTheFund);
+            let (won, counts): (Option<u64>, Vec<Currency>) = match part_struck {
+                PartStruck::NoProfit => (
+                    row.wins_after,
+                    row.periods
+                        .iter()
+                        .map(|period| period.count_if_no_profit)
+                        .collect(),
+                ),
+                PartStruck::UsualProfit => (
+                    row.wins_after_full_only,
+                    row.periods
+                        .iter()
+                        .map(|period| period.count_if_full_only)
+                        .collect(),
+                ),
+            };
+            assert_eq!(
+                won, played.won,
+                "ask {steps}, {part_struck:?}: the employer gives way when the forecast says"
+            );
+            assert_eq!(
+                counts[..played.counts.len()],
+                played.counts[..],
+                "ask {steps}, {part_struck:?}: its count at each close is the forecast's"
+            );
+        }
     }
     forecast
 }
@@ -450,11 +597,12 @@ fn where_the_employer_loses_three_times_the_strikers_pay_the_call_wins_as_foreca
     assert_eq!(
         (
             eight.periods_needed,
-            eight.out_without_fund,
-            eight.out_with_fund,
-            eight.wins_after
+            eight.struck_without_fund,
+            eight.struck_with_fund,
+            eight.wins_after,
+            eight.wins_after_full_only
         ),
-        (Some(1), 2, 2, Some(1)),
+        (Some(1), 2, 2, Some(1), Some(1)),
         "{eight:?}"
     );
     // A year of three steps is less than a period's pay: nobody goes without it, though one period would do.
@@ -462,7 +610,7 @@ fn where_the_employer_loses_three_times_the_strikers_pay_the_call_wins_as_foreca
     assert_eq!(
         (
             three.periods_needed,
-            three.out_without_fund,
+            three.struck_without_fund,
             three.wins_after
         ),
         (Some(1), 0, None),
@@ -483,15 +631,89 @@ fn where_the_employer_loses_little_against_the_strikers_pay_the_call_loses_as_fo
     // The employer needs eight periods out at eight steps (8 × 1/3 > 2.6); the households stay out two.
     let eight = ask(&forecast, 8);
     assert_eq!(
-        (eight.periods_needed, eight.out_without_fund),
+        (eight.periods_needed, eight.struck_without_fund),
         (Some(8), 2),
         "{eight:?}"
     );
     // A fund with two periods of the strikers' pay keeps them out longer, and the call still loses.
     let funded = check(&held, &endless, times(pay, 2, 1));
     let eight = ask(&funded, 8);
-    assert!(eight.out_with_fund > eight.out_without_fund, "{eight:?}");
+    assert!(
+        eight.struck_with_fund > eight.struck_without_fund,
+        "{eight:?}"
+    );
     assert_eq!(eight.wins_after, None, "{eight:?}");
+}
+
+/// A part stoppage (the play's five-step call stopped 92% of the food plant's hours, its six-step call 79%): one of
+/// the shop's people's four households is a member share, with ten of their forty hours, and the fund pays it
+/// alone. The rest of the group holds no money and works; the share stops on its strike pay. So a quarter of the
+/// shop's hours are out in each period of the call, as the forecast says, and PF7 counts each such period as
+/// struck. Its profit is unknown to the forecast, which shows the employer's count both ways, and the weighings in
+/// a world held to either do what it says. The employer loses the strikers' whole pay a period in a full stoppage.
+#[test]
+fn a_part_stoppage_is_struck_and_the_forecast_counts_it_both_ways_as_the_weighings_do() {
+    let nothing = Currency::from_micro_units(0);
+    let pay = strikers_pay(SHOP_A, nothing);
+    let held = Held::of(SHOP_A, 0, pay, nothing, Members::OneHousehold);
+    let endless = Held::of(SHOP_A, 0, nothing, nothing, Members::OneHousehold);
+    let cash = support::dollars(100_000);
+    let forecast = check(&held, &endless, cash);
+    assert_eq!(
+        forecast.lost_profit, pay,
+        "L is the strikers' pay: L against W of one"
+    );
+    let group = SHOP_A.workers().principal();
+    for row in &forecast.asks {
+        assert_eq!(
+            row.deciders
+                .iter()
+                .map(|decider| (
+                    decider.members,
+                    decider.hours,
+                    decider.out_with_fund,
+                    decider.out_without_fund
+                ))
+                .collect::<Vec<_>>(),
+            vec![(None, 30, 0, 0), (Some(1), 10, 13, 0)],
+            "ask {}: the share stays out the year on its strike pay and the rest works",
+            row.asked_steps
+        );
+        assert!(row
+            .deciders
+            .iter()
+            .all(|decider| decider.household == group));
+        assert_eq!(
+            (row.struck_with_fund, row.struck_without_fund),
+            (13, 0),
+            "ask {}: every period of the call is struck with the fund, none without it",
+            row.asked_steps
+        );
+        assert!(
+            row.periods.iter().all(|period| period.withheld == 10),
+            "ask {}: a quarter of the forty hours out in each period: {:?}",
+            row.asked_steps,
+            row.periods
+        );
+        assert_eq!(
+            (row.wins_after_full_only, row.periods_needed.is_some()),
+            (None, true),
+            "ask {}: where a part-struck period makes its usual profit, nothing is counted and the call loses, \
+             though full stoppages would win",
+            row.asked_steps
+        );
+    }
+    // Where a part-struck period makes no profit each costs L, the strikers' whole pay: a year of eight steps is
+    // 2.6 periods of it, so the employer gives way at the third struck close; a year of one step at the first.
+    assert_eq!(ask(&forecast, 8).wins_after, Some(3));
+    assert_eq!(ask(&forecast, 1).wins_after, Some(1));
+    assert_eq!(
+        ask(&forecast, 8).periods[..3]
+            .iter()
+            .map(|period| period.count_if_no_profit)
+            .collect::<Vec<_>>(),
+        vec![pay, times(pay, 2, 1), times(pay, 3, 1)]
+    );
 }
 
 #[test]

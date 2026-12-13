@@ -739,7 +739,10 @@ fn the_declared_line_opens_agitation_and_the_strike() {
     let agitate = OrganizerChoice::Agitate {
         site: agitation::HEXAGON,
     };
-    let call = OrganizerChoice::CallStrike { asked_steps: 1 };
+    let call = OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: None,
+    };
     assert_eq!(
         agitation::refusal(&config, &empty, agitate),
         Some(OrganizerRefusal::DoctrineLineMissing),

@@ -9,16 +9,18 @@
 //!   gave the contact time. A review contact reaches a county position, which is no household.
 //! - A hearing invitation names the households that gave it time and the households of the
 //!   claimants' and the partner's bodies.
-//! - A strike call names the members at the struck workplace: the households of the
-//!   organization's own bodies and of the workplace partner's bodies, and every slice of a group
-//!   that works there (ADR348 R7).
+//! - A strike call at the organization's own workplace names the members at the struck
+//!   workplace: the households of the organization's own bodies and of the workplace partner's
+//!   bodies, and every slice of a group that works there (ADR348 R7). A call at another workplace
+//!   names every slice there and the households whose bodies gave the call time (ADR349 R4).
 //! - An act of agitation names the organizer alone.
 
 use std::collections::BTreeSet;
 
 use super::{
     OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerHouseholdBinding, OrganizerOutcome,
-    OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerTimeBindingMode,
+    OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerStrikeTerms,
+    OrganizerTimeBindingMode,
 };
 use crate::{OrganizationMemberId, OrganizationRoster};
 
@@ -88,12 +90,14 @@ fn giving_households(
         .collect()
 }
 
-/// The slices on the roster of groups that work at the campaign's struck workplace and unit.
+/// The slices on the roster of groups that work at the struck workplace and unit: the one the call
+/// names, or the campaign's own.
 fn slices_at_the_strike(
     config: &OrganizerConfig,
     roster: &OrganizationRoster,
+    workplace: Option<OrganizerStrikeTerms>,
 ) -> BTreeSet<OrganizationMemberId> {
-    let Some(terms) = config.strike else {
+    let Some(terms) = super::strike_workplace::workplace_of(config, workplace) else {
         return BTreeSet::new();
     };
     roster
@@ -126,8 +130,26 @@ fn named_members(
             households.extend(hearing_households(config)?);
             households
         }
+        (
+            OrganizerChoice::CallStrike {
+                workplace: Some(workplace),
+                ..
+            },
+            OrganizerOutcome::StrikeCalled,
+        ) => {
+            let mut named = slices_at_the_strike(config, roster, Some(workplace));
+            named.extend(
+                giving_households(config, receipt)?
+                    .into_iter()
+                    .map(|household| {
+                        OrganizationMemberId::derive(config.controlled_actor_id, household)
+                    })
+                    .filter(|member| roster.member(*member).is_some()),
+            );
+            return Ok(named);
+        }
         (OrganizerChoice::CallStrike { .. }, OrganizerOutcome::StrikeCalled) => {
-            let mut named = slices_at_the_strike(config, roster);
+            let mut named = slices_at_the_strike(config, roster, None);
             named.extend(
                 households_of_bodies(
                     config,

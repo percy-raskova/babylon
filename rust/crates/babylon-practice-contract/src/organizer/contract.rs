@@ -618,7 +618,11 @@ pub fn validate_organizer_pair(
     if let Some(review) = &state.pending_hearing_review {
         super::hearing::validate_review_shape(config, review)?;
     }
-    if state.strike_call.is_some() && config.strike.is_none() {
+    if state.strike_call.is_some() && config.strike.is_none()
+        || state
+            .strike_call
+            .is_some_and(|call| !super::strike_workplace::call_is_canonical(config, &call))
+    {
         return Err(OrganizerError::InvalidState);
     }
     super::organization::validate_book_pair(config, state)?;
@@ -1279,6 +1283,8 @@ pub fn organizer_view(
             .map_or_else(Vec::new, |book| book.rows().to_vec()),
         state_nodes_used: super::organization::state_nodes_used(state, journal)?,
         doctrine: super::doctrine::notice(config, state)?,
+        other_strike_workplaces: super::strike_workplace::other_strike_workplaces(config, state),
+        strike_forecast: Vec::new(),
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1371,8 +1377,9 @@ fn choice_refusal(
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
-/// at a time, a call asks a step in range, and only a standing call is withdrawn. Where the campaign has
-/// agitation terms, a call also needs the workplace's readiness (PER-56).
+/// at a time, a call asks a step in range, a call names a workplace where the organization has members
+/// (ADR349), and only a standing call is withdrawn. Where the campaign has agitation terms, a call also needs the
+/// readiness of the workplace's hex, wherever it is put (PER-56, ADR349 R3).
 fn strike_refusal(
     config: &OrganizerConfig,
     state: &OrganizerState,
@@ -1384,14 +1391,15 @@ fn strike_refusal(
         {
             Some(OrganizerRefusal::StrikeUnavailable)
         }
-        OrganizerChoice::CallStrike { asked_steps } if !asked_steps_in_range(asked_steps) => {
+        OrganizerChoice::CallStrike { asked_steps, .. } if !asked_steps_in_range(asked_steps) => {
             Some(OrganizerRefusal::InvalidCommand)
         }
         OrganizerChoice::CallStrike { .. } if state.strike_call.is_some() => {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
         }
-        OrganizerChoice::CallStrike { asked_steps } => {
-            super::agitation::call_refusal(config, state, asked_steps)
+        OrganizerChoice::CallStrike { asked_steps, .. } => {
+            super::strike_workplace::refusal(config, state, choice)
+                .or_else(|| super::agitation::call_refusal(config, state, asked_steps))
         }
         OrganizerChoice::WithdrawStrike if state.strike_call.is_none() => {
             Some(OrganizerRefusal::NoStrikeCalled)

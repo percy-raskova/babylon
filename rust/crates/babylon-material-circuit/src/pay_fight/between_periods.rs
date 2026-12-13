@@ -280,11 +280,11 @@ fn overflow<E>(_: E) -> PayFightError {
     PayFightError::Arithmetic
 }
 
-fn add(left: Currency, right: Currency) -> Result<Currency, PayFightError> {
+pub(super) fn add(left: Currency, right: Currency) -> Result<Currency, PayFightError> {
     left.checked_add(right).map_err(overflow)
 }
 
-fn times(rate: Currency, hours: u64) -> Result<Currency, PayFightError> {
+pub(super) fn times(rate: Currency, hours: u64) -> Result<Currency, PayFightError> {
     rate.micro_units()
         .checked_mul(i128::from(hours))
         .map(Currency::from_micro_units)
@@ -405,7 +405,18 @@ pub fn weigh(
         withheld_hours,
         fund_payments,
         decisions,
-    } = decide_households(&mut book, economy, next, asked.funds, fund_money, &shares)?;
+        ..
+    } = decide_households(
+        &mut book,
+        economy,
+        &hours_on_the_rolls(economy, next),
+        next,
+        &StrikeFunds {
+            funds: asked.funds,
+            money: fund_money,
+        },
+        &shares,
+    )?;
     let share_dues = share_dues(economy, asked.dues, &shares, &decisions)?;
     wage_shares.retain(|order| {
         !share_dues
@@ -640,6 +651,24 @@ fn count_households(
         let sum = paid.entry(row.order.household).or_insert(nothing);
         *sum = add(*sum, row.order.amount)?;
     }
+    record_costs(book, closed.period, given_up, paid)
+}
+
+/// What each household's pay given up at a workplace in `period` cost it (PF5's count): `given_up` holds, by
+/// household, workplace and unit, the pay its people's hours withheld there would have earned and those hours;
+/// `paid` what funds paid each household in the period. In increasing order of workplace and unit, what funds
+/// paid a household is set first against its member share's part (ADR348 R6), then against the rest of its
+/// group's. A period that cost a decider nothing is not kept.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn record_costs(
+    book: &mut PayFightBook,
+    period: u64,
+    given_up: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), (Currency, u64)>,
+    mut paid: BTreeMap<FinalDemandPrincipalId, Currency>,
+) -> Result<(), PayFightError> {
+    let nothing = Currency::from_micro_units(0);
     for (key, (pay, hours)) in given_up {
         let share_out = book
             .shares
@@ -650,13 +679,13 @@ fn count_households(
         let left = paid.entry(key.0).or_insert(nothing);
         if let Some(cost) = uncovered(share_pay, left)? {
             book.shares.entry(key).or_default().costs.push(Dated {
-                period: closed.period,
+                period,
                 amount: cost,
             });
         }
         if let Some(cost) = uncovered(rest_pay, left)? {
             book.households.entry(key).or_default().push(Dated {
-                period: closed.period,
+                period,
                 amount: cost,
             });
         }
@@ -863,19 +892,41 @@ fn put_calls(
 }
 
 /// What the households decided for the next period.
-struct Decided {
+pub(super) struct Decided {
     /// The hours withheld as a share of a member's hours, in member order.
-    withheld: Vec<WithheldOrder>,
+    pub(super) withheld: Vec<WithheldOrder>,
     /// The hours withheld exactly, where a member share and the rest of its group decided apart, in member order.
-    withheld_hours: Vec<WithheldHoursOrder>,
+    pub(super) withheld_hours: Vec<WithheldHoursOrder>,
     /// The strike pay, in order of organization and household.
-    fund_payments: Vec<FundPaymentOrder>,
+    pub(super) fund_payments: Vec<FundPaymentOrder>,
     /// Each decision, in workplace and household order, a member share's before the rest of its group's.
-    decisions: Vec<HouseholdDecision>,
+    pub(super) decisions: Vec<HouseholdDecision>,
+    /// The money each fund's organization has left after the strike pay ordered.
+    pub(super) left: BTreeMap<OrganizationAccountId, Currency>,
+}
+
+/// The funds behind the calls (PF3), and the money each one's organization holds for strike pay as the period
+/// decided for opens.
+pub(super) struct StrikeFunds<'a> {
+    pub(super) funds: &'a [StrikeFund],
+    pub(super) money: BTreeMap<OrganizationAccountId, Currency>,
+}
+
+/// Each member's hours on the rolls in `period`, as the state holds them.
+pub(super) fn hours_on_the_rolls(
+    economy: &MonetaryCircuit,
+    period: u64,
+) -> BTreeMap<StaffingMemberId, u64> {
+    economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == period)
+        .map(|row| (row.member_id, row.available_hours))
+        .collect()
 }
 
 /// The households with people paid a wage at a workplace and unit, each with its rate and its members there.
-fn waged_households(
+pub(super) fn waged_households(
     economy: &MonetaryCircuit,
     key: (SiteId, UnitId),
 ) -> BTreeMap<FinalDemandPrincipalId, (Currency, BTreeSet<StaffingMemberId>)> {
@@ -1159,34 +1210,29 @@ impl Deciding<'_> {
     }
 }
 
-/// PF5 for the next period: each household with people paid a wage where a call stands, and hours there, decides
-/// from its own cash, its people's hours there and their rate, what stoppages there have cost it within the year,
-/// what is asked, and what the call's fund pays it: where it is a member, the pay it would give up or what money
-/// the fund has left (`fund_money`, by organization), whichever is less. A member that stops is paid that, and the
-/// fund has that much less for the households after it. A group with a member share decides as two, the share and
-/// the rest (ADR348 R6). Whether it goes without at full work is not yet read.
-fn decide_households(
+/// PF5 for the period `next`: each household with people paid a wage where a call stands, and hours there
+/// (`hours`, each member's on the rolls in `next`), decides from its own cash, its people's hours there and their
+/// rate, what stoppages there have cost it within the year, what is asked, and what the call's fund pays it: where
+/// it is a member, the pay it would give up or what money the fund has left (`funds.money`, by organization),
+/// whichever is less. A member that stops is paid that, and the fund has that much less for the households after
+/// it. A group with a member share decides as two, the share and the rest (ADR348 R6). Whether it goes without at
+/// full work is not yet read.
+pub(super) fn decide_households(
     book: &mut PayFightBook,
     economy: &MonetaryCircuit,
+    hours: &BTreeMap<StaffingMemberId, u64>,
     next: u64,
-    funds: &[StrikeFund],
-    fund_money: BTreeMap<OrganizationAccountId, Currency>,
+    funds: &StrikeFunds<'_>,
     shares: &BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), MemberShare>,
 ) -> Result<Decided, PayFightError> {
     let nothing = Currency::from_micro_units(0);
-    let hours: BTreeMap<StaffingMemberId, u64> = economy
-        .member_labor
-        .iter()
-        .filter(|row| row.period == next)
-        .map(|row| (row.member_id, row.available_hours))
-        .collect();
     for ledger in book.shares.values_mut() {
         ledger.out_hours = 0;
     }
     let mut deciding = Deciding {
         strike_pay: StrikePay {
-            funds,
-            left: fund_money,
+            funds: funds.funds,
+            left: funds.money.clone(),
             ordered: BTreeMap::new(),
         },
         withheld: Vec::new(),
@@ -1250,6 +1296,7 @@ fn decide_households(
         withheld_hours,
         fund_payments,
         decisions,
+        left: strike_pay.left,
     })
 }
 

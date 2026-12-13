@@ -38,9 +38,9 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::PauseStanding => "Pause neighborhood work",
         OrganizerChoice::ResumeStanding => "Resume neighborhood work",
         // The calls the workspace offers state their ask in their names, at the national step of pay.
-        OrganizerChoice::CallStrike { asked_steps: 1 } => "Call a stoppage · ask 2.5%",
-        OrganizerChoice::CallStrike { asked_steps: 4 } => "Call a stoppage · ask 10%",
-        OrganizerChoice::CallStrike { asked_steps: 8 } => "Call a stoppage · ask 20%",
+        OrganizerChoice::CallStrike { asked_steps: 1, .. } => "Call a stoppage · ask 2.5%",
+        OrganizerChoice::CallStrike { asked_steps: 4, .. } => "Call a stoppage · ask 10%",
+        OrganizerChoice::CallStrike { asked_steps: 8, .. } => "Call a stoppage · ask 20%",
         OrganizerChoice::CallStrike { .. } => "Call a stoppage",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
@@ -157,6 +157,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         }
         OrganizerRefusal::StrikeAlreadyCalled => {
             "A call already stands at the workplace; one demand at a time."
+        }
+        OrganizerRefusal::StrikeWorkplaceWithoutMembers => {
+            "No member works there: a call goes only where we have members."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
         OrganizerRefusal::AgitationUnavailable => {
@@ -910,7 +913,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         }
         OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop the saved neighborhood routine\nStays paused until explicitly resumed\nResolves period {resolves}"),
         OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nAuthorize and attempt the saved routine\nContinues afterward while eligible\nResolves period {resolves} · partner decides"),
-        OrganizerChoice::CallStrike { asked_steps } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", view.workplace_label, asked(view, asked_steps)),
+        OrganizerChoice::CallStrike { asked_steps, .. } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", view.workplace_label, asked(view, asked_steps)),
         OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nResolves period {resolves}", view.workplace_label),
     }
 }
@@ -2146,15 +2149,24 @@ mod tests {
                 "Mutual aid · Manage resources / Population\nOrganize remote solidarity",
             ),
             (
-                OrganizerChoice::CallStrike { asked_steps: 1 },
+                OrganizerChoice::CallStrike {
+                    asked_steps: 1,
+                    workplace: None,
+                },
                 "Strike · Project power / Other actors\nCall a stoppage · ask 2.5%",
             ),
             (
-                OrganizerChoice::CallStrike { asked_steps: 4 },
+                OrganizerChoice::CallStrike {
+                    asked_steps: 4,
+                    workplace: None,
+                },
                 "Strike · Project power / Other actors\nCall a stoppage · ask 10%",
             ),
             (
-                OrganizerChoice::CallStrike { asked_steps: 8 },
+                OrganizerChoice::CallStrike {
+                    asked_steps: 8,
+                    workplace: None,
+                },
                 "Strike · Project power / Other actors\nCall a stoppage · ask 20%",
             ),
         ] {
@@ -3314,6 +3326,8 @@ mod tests {
             hearing_review: None,
             strike: None,
             aid_options: vec![],
+            other_strike_workplaces: Vec::new(),
+            strike_forecast: Vec::new(),
         }
     }
 
@@ -3390,7 +3404,13 @@ mod tests {
             (4, "Asked: 10% above the rate (4 steps of pay)\n"),
             (8, "Asked: 20% above the rate (8 steps of pay)\n"),
         ] {
-            let card = approach(view, OrganizerChoice::CallStrike { asked_steps: steps });
+            let card = approach(
+                view,
+                OrganizerChoice::CallStrike {
+                    asked_steps: steps,
+                    workplace: None,
+                },
+            );
             assert!(card.contains(asked), "{card}");
             assert!(
                 !card.contains("more a period"),
@@ -3421,7 +3441,13 @@ mod tests {
                 "Asked: 20% above the rate (8 steps of pay) · $3,219.19 more a period for your own households\n",
             ),
         ] {
-            let card = approach(view, OrganizerChoice::CallStrike { asked_steps: steps });
+            let card = approach(
+                view,
+                OrganizerChoice::CallStrike {
+                    asked_steps: steps,
+                    workplace: None,
+                },
+            );
             assert!(card.contains(asked), "{card}");
         }
         for (steps, name) in [
@@ -3430,13 +3456,19 @@ mod tests {
             (8, "Call a stoppage · ask 20%"),
         ] {
             assert_eq!(
-                choice(OrganizerChoice::CallStrike { asked_steps: steps }),
+                choice(OrganizerChoice::CallStrike {
+                    asked_steps: steps,
+                    workplace: None,
+                }),
                 name,
                 "the card's name states the share its terms state"
             );
         }
         assert_eq!(
-            choice(OrganizerChoice::CallStrike { asked_steps: 3 }),
+            choice(OrganizerChoice::CallStrike {
+                asked_steps: 3,
+                workplace: None,
+            }),
             "Call a stoppage",
             "a call the workspace does not offer keeps the plain name"
         );
@@ -3446,7 +3478,10 @@ mod tests {
     fn the_strike_cards_state_the_strike_fund_and_that_it_pays_the_people_out() {
         let mut client = inquiry_client(5);
         let view = client.view.clone().expect("the fixture value clones");
-        let call = OrganizerChoice::CallStrike { asked_steps: 3 };
+        let call = OrganizerChoice::CallStrike {
+            asked_steps: 3,
+            workplace: None,
+        };
         let unfunded = client_approach(&client, &view, call);
         assert!(
             !unfunded.contains("Strike fund"),

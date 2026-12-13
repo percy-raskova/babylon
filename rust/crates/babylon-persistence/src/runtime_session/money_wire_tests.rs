@@ -68,6 +68,8 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 positions: vec![],
                 aid_partners: vec![],
                 aid_options: vec![],
+                other_strike_workplaces: Vec::new(),
+                strike_forecast: Vec::new(),
             },
             pending: None,
             duration: CampaignDuration::Continuous,

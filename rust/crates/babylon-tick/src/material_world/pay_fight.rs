@@ -162,11 +162,15 @@ impl PayFightReceipts {
     }
 }
 
-/// The weighings' calls from the organization's own record (PF10): its call standing at the workplace captured for
-/// its members, asking the steps it wrote. None where the campaign has no strike terms or no call stands.
+/// The weighings' calls from the organization's own record (PF10): its call standing at the workplace it names, or
+/// at the workplace captured for its members where it names none (ADR349 R2), asking the steps it wrote. None where
+/// the campaign has no strike terms or no call stands.
 #[must_use]
 pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeCall> {
-    match (config.strike, state.strike_call) {
+    match (
+        babylon_practice_contract::standing_call_workplace(config, state),
+        state.strike_call,
+    ) {
         (Some(terms), Some(call)) => vec![StrikeCall {
             site_id: SiteId::from_bytes(terms.site_id),
             unit_id: UnitId::from_bytes(terms.unit_id),
@@ -221,14 +225,15 @@ pub fn member_households(
     )
 }
 
-/// The fund behind the organization's standing call (PF3, PF10): the account its collections fill, paying strike
-/// pay to its member households (`member_households`) and to its member shares. None where no call stands or the
-/// organization has no account of its own.
+/// The fund behind the organization's standing call (PF3, PF10) at the call's workplace (ADR349 R4): the account
+/// its collections fill, paying strike pay to its member households (`member_households`) and to its member shares
+/// there. None where no call stands or the organization has no account of its own.
 #[must_use]
 pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeFund> {
-    let (Some(terms), Some(_), Some(collection)) =
-        (config.strike, state.strike_call, &config.collection)
-    else {
+    let (Some(terms), Some(collection)) = (
+        babylon_practice_contract::standing_call_workplace(config, state),
+        &config.collection,
+    ) else {
         return Vec::new();
     };
     let members = member_households(config, state);

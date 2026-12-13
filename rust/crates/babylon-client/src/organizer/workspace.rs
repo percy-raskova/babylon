@@ -89,10 +89,17 @@ pub(super) const ALL_PRACTICES: [OrganizerChoice; 15] = [
     OrganizerChoice::Hold,
     OrganizerChoice::PauseStanding,
     OrganizerChoice::ResumeStanding,
-    OrganizerChoice::CallStrike { asked_steps: 1 },
-    OrganizerChoice::CallStrike { asked_steps: 4 },
+    OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: None,
+    },
+    OrganizerChoice::CallStrike {
+        asked_steps: 4,
+        workplace: None,
+    },
     OrganizerChoice::CallStrike {
         asked_steps: babylon_practice_contract::ORGANIZER_MAX_ASKED_STEPS,
+        workplace: None,
     },
     OrganizerChoice::WithdrawStrike,
 ];
@@ -495,7 +502,7 @@ pub(super) fn strike_refusal(
         OrganizerChoice::CallStrike { .. } if standing => {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
         }
-        OrganizerChoice::CallStrike { asked_steps }
+        OrganizerChoice::CallStrike { asked_steps, .. }
             if view.agitation.is_some_and(|notice| {
                 notice.workplace_readiness_after_fade < u32::from(asked_steps)
             }) =>
@@ -1521,7 +1528,10 @@ mod tests {
     #[test]
     fn the_call_of_a_stoppage_is_offered_only_where_the_campaign_weighs_the_pay_fight() {
         let (mut client, session) = super::super::tests::ready();
-        let call = OrganizerChoice::CallStrike { asked_steps: 1 };
+        let call = OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        };
         let withdraw = OrganizerChoice::WithdrawStrike;
         assert!(ALL_PRACTICES.contains(&call) && ALL_PRACTICES.contains(&withdraw));
         let shown = |client: &OrganizerClient, choice| {
@@ -1562,6 +1572,7 @@ mod tests {
             call: Some(OrganizerStrikeCall {
                 asked_steps: 1,
                 called_period: 1,
+                workplace: None,
             }),
             pay: None,
             fund: None,
@@ -1652,7 +1663,10 @@ mod tests {
             shown(
                 &client,
                 &session,
-                OrganizerChoice::CallStrike { asked_steps: steps },
+                OrganizerChoice::CallStrike {
+                    asked_steps: steps,
+                    workplace: None,
+                },
             )
         };
         assert_eq!(call(4).availability, ChoiceAvailability::Reviewable);
@@ -1675,7 +1689,7 @@ mod tests {
         let asks: Vec<u16> = ALL_PRACTICES
             .iter()
             .filter_map(|choice| match choice {
-                OrganizerChoice::CallStrike { asked_steps } => Some(*asked_steps),
+                OrganizerChoice::CallStrike { asked_steps, .. } => Some(*asked_steps),
                 _ => None,
             })
             .collect();
@@ -1695,7 +1709,10 @@ mod tests {
                     &client,
                     client.view.as_ref().expect("the view"),
                     &session,
-                    OrganizerChoice::CallStrike { asked_steps: steps },
+                    OrganizerChoice::CallStrike {
+                        asked_steps: steps,
+                        workplace: None,
+                    },
                 )
                 .availability,
                 ChoiceAvailability::Reviewable,

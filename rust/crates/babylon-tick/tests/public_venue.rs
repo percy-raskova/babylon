@@ -351,8 +351,13 @@ fn a_strike_call_requires_the_called_receipt_and_its_closed_debit() {
         .expect("public venue fixture supplies valid evidence");
     let mut session =
         organizer_aid_fixture::authored_session(foundation, config.clone(), false, false);
-    let accepted =
-        organizer_aid_fixture::commitment(&session, OrganizerChoice::CallStrike { asked_steps: 1 });
+    let accepted = organizer_aid_fixture::commitment(
+        &session,
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
+    );
     let candidate = organizer_aid_fixture::prepare(&session, Some(&accepted));
     let mut sink = CollectingSink::default();
     organizer_aid_fixture::commit(&mut session, &mut sink, candidate);

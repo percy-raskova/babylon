@@ -351,7 +351,10 @@ fn each_ask_states_the_readiness_it_needs_against_the_site_after_the_fade() {
         presentation::client_approach(
             client,
             view,
-            OrganizerChoice::CallStrike { asked_steps: steps },
+            OrganizerChoice::CallStrike {
+                asked_steps: steps,
+                workplace: None,
+            },
         )
     };
     for steps in [1, 4, 8] {

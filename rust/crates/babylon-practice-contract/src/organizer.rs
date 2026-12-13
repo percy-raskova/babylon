@@ -28,6 +28,9 @@ pub use organization::*;
 mod organization_period;
 pub use organization_period::*;
 
+mod strike_workplace;
+pub use strike_workplace::*;
+
 mod time_resources;
 
 mod transition;
@@ -54,9 +57,10 @@ pub use types::{
     OrganizerPauseReason, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
     OrganizerPeriodTimeWitness, OrganizerPosition, OrganizerPreview, OrganizerReceipt,
     OrganizerRefusal, OrganizerReport, OrganizerReviewConfig, OrganizerStandingWork,
-    OrganizerState, OrganizerStrikeCall, OrganizerStrikeFund, OrganizerStrikeFundClosed,
-    OrganizerStrikeFundFlows, OrganizerStrikeNotice, OrganizerStrikePay, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode, OrganizerTimeUse, OrganizerView, OrganizerWorkplaceFacts,
-    ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS, ORGANIZER_RECENT_OBSERVATIONS,
-    ORGANIZER_RECENT_RECEIPTS, ORGANIZER_SCHEMA_VERSION,
+    OrganizerState, OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast,
+    OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeFundFlows,
+    OrganizerStrikeNotice, OrganizerStrikePay, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    OrganizerTimeUse, OrganizerView, OrganizerWorkplaceFacts, ResolvedOrganizerPeriod,
+    ORGANIZER_MAX_ASKED_STEPS, ORGANIZER_RECENT_OBSERVATIONS, ORGANIZER_RECENT_RECEIPTS,
+    ORGANIZER_SCHEMA_VERSION,
 };

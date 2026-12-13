@@ -1,0 +1,511 @@
+//! The forecast of a call (ADR349 R5) against the weighings themselves: in a world held to the forecast's
+//! premises, the weighings at each close do what the forecast said they would. The world is the small world's
+//! state after its first close, its period moved on and nothing else changed but the organization's cash, less
+//! the strike pay the weighings ordered. The workplace's profit is set: what it earns in a period it works, and
+//! nothing in a period every waged hour there is withheld.
+
+use super::support::{self, Period};
+use super::weighings::{call, with_fund};
+use babylon_circuit_worlds::{ids, Kind, Place, Workplace};
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{
+    self as engine, AccountId, AskForecast, CircuitAccounting, ForecastReading, FundPaymentReceipt,
+    HistoricalCostBook, IncomeReceipt, LaborCompensation, MaterialCircuitState,
+    MemberLaborUseReceipt, MonetaryBook, PayFightAsked, PayFightBook, PayFightReading,
+    PayFightWeighings, PeriodOrders, SiteForecast, Stoppage, StrikeCall, StrikeFund, Weighed,
+    WithheldReceipt,
+};
+use std::collections::BTreeSet;
+
+const SHOP_A: Workplace = Workplace {
+    place: Place::A,
+    kind: Kind::Shop,
+};
+
+/// The periods of history the book holds before the forecast: closes 2 to 5, none struck.
+const HISTORY: std::ops::RangeInclusive<u64> = 2..=5;
+/// The period the organization reads the forecast in and calls.
+const CALLED: u64 = 6;
+
+/// The small world after its first close, held.
+struct Held {
+    after_first: MaterialCircuitState,
+    labor: Vec<MemberLaborUseReceipt>,
+    income: IncomeReceipt,
+    workplace: Workplace,
+    /// The workplace's profit in a period it works.
+    profit: Currency,
+    /// The cash of the workplace's workers in every held period.
+    savings: Currency,
+    fund: StrikeFund,
+}
+
+impl Held {
+    fn new(workplace: Workplace, fund_dollars: i128, profit: Currency, savings: Currency) -> Self {
+        let opening: Period = with_fund(fund_dollars);
+        let closed = support::close(&opening, &PeriodOrders::none(opening.state.period))
+            .expect("the first close");
+        let income = closed
+            .transition
+            .income
+            .iter()
+            .find(|row| row.account == AccountId::Site(workplace.site_id()))
+            .expect("the workplace's own income")
+            .clone();
+        Self {
+            after_first: closed.transition.state.clone(),
+            labor: closed.transition.member_labor_use.clone(),
+            income,
+            workplace,
+            profit,
+            savings,
+            fund: StrikeFund {
+                site_id: workplace.site_id(),
+                unit_id: ids::hours_unit(),
+                organization: support::ORGANIZATION,
+                members: BTreeSet::from([workplace.workers().principal()]),
+            },
+        }
+    }
+
+    /// The held state as `period` opens, the organization holding `cash` and the workers their savings.
+    fn state(&self, period: u64, cash: Currency) -> MaterialCircuitState {
+        let mut state = self.after_first.clone();
+        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+            panic!("the world holds money");
+        };
+        for row in &mut economy.member_labor {
+            if row.period == self.after_first.period {
+                row.period = period;
+            }
+        }
+        let mut snapshot = economy.book.snapshot();
+        let row = snapshot
+            .accounts
+            .iter_mut()
+            .find(|row| row.id == AccountId::Organization(support::ORGANIZATION))
+            .expect("the organization's account");
+        row.cash = cash;
+        let workers = snapshot
+            .accounts
+            .iter_mut()
+            .find(|row| row.id == AccountId::Household(self.workplace.workers().principal()))
+            .expect("the workers' account");
+        workers.cash = self.savings;
+        economy.book = MonetaryBook::open(snapshot.accounts).expect("the book opens");
+        let costs = economy.costs.snapshot();
+        economy.costs = HistoricalCostBook::open(
+            &economy.book,
+            costs.stocks,
+            costs.freight,
+            costs.equity,
+            costs.equipment,
+        )
+        .expect("the cost book opens again");
+        state.period = period;
+        state
+    }
+
+    /// The workplace's own income of a period with `profit`.
+    fn income(&self, period: u64, profit: Currency) -> IncomeReceipt {
+        let mut row = self.income.clone();
+        let operating = row
+            .statement
+            .operating_income()
+            .expect("an income statement");
+        row.statement.sales = row
+            .statement
+            .sales
+            .checked_sub(operating)
+            .and_then(|costs| costs.checked_add(profit))
+            .expect("a small sum");
+        row.period = period;
+        row
+    }
+
+    /// Each waged member at the workplace and its hours on the rolls in the held state.
+    fn waged(
+        &self,
+    ) -> Vec<(
+        engine::StaffingMemberId,
+        engine::FinalDemandPrincipalId,
+        u64,
+    )> {
+        let CircuitAccounting::Monetary(economy) = &self.after_first.accounting else {
+            panic!("the world holds money");
+        };
+        economy
+            .employment
+            .iter()
+            .filter(|terms| {
+                terms.site_id == self.workplace.site_id()
+                    && matches!(terms.compensation, LaborCompensation::Wage(_))
+            })
+            .map(|terms| {
+                let hours = economy
+                    .member_labor
+                    .iter()
+                    .find(|row| {
+                        row.member_id == terms.member_id && row.period == self.after_first.period
+                    })
+                    .map_or(0, |row| row.available_hours);
+                (terms.member_id, terms.payee, hours)
+            })
+            .collect()
+    }
+
+    /// The hours withheld in `period` by `orders`, as the close turns them into receipts.
+    fn withheld(&self, period: u64, orders: &PeriodOrders) -> Vec<WithheldReceipt> {
+        let mut rows = Vec::new();
+        for (member, payee, rolls) in self.waged() {
+            let withheld = orders
+                .withheld
+                .iter()
+                .find(|row| row.member_id == member)
+                .map(|row| {
+                    u64::try_from(u128::from(rolls) * u128::from(row.share_bps) / 10_000)
+                        .expect("hours")
+                })
+                .or_else(|| {
+                    orders
+                        .withheld_hours
+                        .iter()
+                        .find(|row| row.member_id == member)
+                        .map(|row| row.hours.min(rolls))
+                });
+            if let Some(withheld_hours) = withheld {
+                rows.push(WithheldReceipt {
+                    period,
+                    member_id: member,
+                    site_id: self.workplace.site_id(),
+                    payee,
+                    rolls_hours: rolls,
+                    withheld_hours,
+                });
+            }
+        }
+        rows.sort_by_key(|row| row.member_id);
+        rows
+    }
+
+    /// The hours the workplace's waged people worked in the first close: what a call fixes its ask on.
+    fn hours_worked(&self) -> u64 {
+        self.labor
+            .iter()
+            .filter(|row| {
+                row.site_id == self.workplace.site_id()
+                    && matches!(row.compensation, LaborCompensation::Wage(_))
+            })
+            .map(|row| row.attended_hours)
+            .sum()
+    }
+}
+
+/// What the weighings did after a call: the periods every waged household stayed out, from the first, and the
+/// period of the call at whose close the employer gave way.
+#[derive(Debug, PartialEq, Eq)]
+struct Played {
+    out: u64,
+    won: Option<u64>,
+}
+
+/// The weighings of one held close of `period`.
+fn weigh_close(
+    held: &Held,
+    book: &PayFightBook,
+    period: u64,
+    cash: Currency,
+    orders: &PeriodOrders,
+    calls: &[StrikeCall],
+    funded: bool,
+) -> Weighed {
+    let withheld = held.withheld(period, orders);
+    let rolls: u64 = held.waged().iter().map(|(_, _, hours)| hours).sum();
+    let out: u64 = withheld.iter().map(|row| row.withheld_hours).sum();
+    let profit = if out > 0 && out == rolls {
+        Currency::from_micro_units(0)
+    } else {
+        held.profit
+    };
+    let fund_payments: Vec<FundPaymentReceipt> = orders
+        .fund_payments
+        .iter()
+        .zip(0_u32..)
+        .map(|(order, transfer_ordinal)| FundPaymentReceipt {
+            period,
+            order: *order,
+            transfer_ordinal,
+        })
+        .collect();
+    let state = held.state(period + 1, cash);
+    let income = [held.income(period, profit)];
+    let funds: Vec<StrikeFund> = if funded && !calls.is_empty() {
+        vec![held.fund.clone()]
+    } else {
+        Vec::new()
+    };
+    engine::weigh_pay_fight(
+        book,
+        PayFightWeighings::On,
+        &PayFightReading {
+            period,
+            state: &state,
+            income: &income,
+            member_labor_use: &held.labor,
+            withheld: &withheld,
+            fund_payments: &fund_payments,
+        },
+        &PayFightAsked {
+            calls,
+            funds: &funds,
+            ..PayFightAsked::default()
+        },
+    )
+    .expect("the weighings")
+}
+
+/// The book after the history closes, none struck.
+fn history(held: &Held, cash: Currency) -> PayFightBook {
+    let mut book = PayFightBook::default();
+    for period in HISTORY {
+        book = weigh_close(
+            held,
+            &book,
+            period,
+            cash,
+            &PeriodOrders::none(period),
+            &[],
+            false,
+        )
+        .book;
+    }
+    book
+}
+
+/// The forecast read as period `CALLED` opens.
+fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
+    let state = held.state(CALLED, cash);
+    engine::forecast_strike(
+        &ForecastReading {
+            book,
+            state: &state,
+            site_id: held.workplace.site_id(),
+            unit_id: ids::hours_unit(),
+            hours_worked: held.hours_worked(),
+            fund: Some(&held.fund),
+            shares: &[],
+        },
+        1..=8,
+    )
+    .expect("the forecast")
+    .expect("the workplace pays a wage")
+}
+
+/// The call put at the close of `CALLED` asking `steps`, then a year of closes, or fewer where the employer
+/// gives way.
+fn play(held: &Held, book: &PayFightBook, cash: Currency, steps: u16, funded: bool) -> Played {
+    let calls = [call(held.workplace, steps)];
+    let mut book = book.clone();
+    let mut orders = PeriodOrders::none(CALLED);
+    let mut cash = cash;
+    let mut played = Played { out: 0, won: None };
+    let mut out_so_far = true;
+    for (closes, period) in (0_u64..).zip(CALLED..=CALLED + 13) {
+        let paid: Currency = orders
+            .fund_payments
+            .iter()
+            .fold(Currency::from_micro_units(0), |sum, row| {
+                sum.checked_add(row.amount).expect("a small sum")
+            });
+        cash = cash.checked_sub(paid).expect("the fund pays what it holds");
+        let weighed = weigh_close(held, &book, period, cash, &orders, &calls, funded);
+        if !weighed.gave_way.is_empty() {
+            played.won = Some(closes);
+            break;
+        }
+        if period < CALLED + 13 {
+            // The decisions for the next period: the forecast looks one year ahead, to `CALLED` + 13.
+            let mut at_site = weighed
+                .decisions
+                .iter()
+                .filter(|row| row.site_id == held.workplace.site_id())
+                .peekable();
+            out_so_far &=
+                at_site.peek().is_some() && at_site.all(|row| row.stoppage == Stoppage::Stops);
+            played.out += u64::from(out_so_far);
+        }
+        book = weighed.book.clone();
+        orders = weighed
+            .orders
+            .clone()
+            .unwrap_or_else(|| PeriodOrders::none(period + 1));
+    }
+    played
+}
+
+fn ask(forecast: &SiteForecast, steps: u16) -> AskForecast {
+    *forecast
+        .asks
+        .iter()
+        .find(|row| row.asked_steps == steps)
+        .expect("each ask from one step to eight")
+}
+
+/// The forecast of `held` as `CALLED` opens, the organization holding `cash`, after the history.
+fn read(held: &Held, cash: Currency) -> SiteForecast {
+    forecast(held, &history(held, cash), cash)
+}
+
+/// Each ask the forecast names against what the weighings then do: when the employer gives way in `held`, and
+/// how long the households stay out in `endless`, the same world with an employer who loses nothing to a
+/// stoppage and so never gives way. The households decide on their own costs and the fund, never on the
+/// employer, so they stay out as long in either.
+fn check(held: &Held, endless: &Held, cash: Currency) -> SiteForecast {
+    let forecast = read(held, cash);
+    let book = history(held, cash);
+    let endless_book = history(endless, cash);
+    let unchanged = read(endless, cash);
+    for steps in 1..=8 {
+        let row = ask(&forecast, steps);
+        let same = ask(&unchanged, steps);
+        assert_eq!(
+            (row.out_with_fund, row.out_without_fund),
+            (same.out_with_fund, same.out_without_fund),
+            "ask {steps}: the households stay out as long whatever the employer loses"
+        );
+        assert_eq!(
+            same.wins_after, None,
+            "ask {steps}: an employer who loses nothing never gives way"
+        );
+        assert_eq!(
+            row.wins_after,
+            play(held, &book, cash, steps, true).won,
+            "ask {steps}: the employer gives way when the forecast says"
+        );
+        assert_eq!(
+            row.out_with_fund,
+            play(endless, &endless_book, cash, steps, true).out,
+            "ask {steps}: the households stay out with the fund as the forecast says"
+        );
+        assert_eq!(
+            row.out_without_fund,
+            play(endless, &endless_book, cash, steps, false).out,
+            "ask {steps}: and without it"
+        );
+    }
+    forecast
+}
+
+/// W: the strikers' pay a period at the workplace.
+fn strikers_pay(workplace: Workplace, savings: Currency) -> Currency {
+    read(
+        &Held::new(workplace, 0, Currency::from_micro_units(0), savings),
+        Currency::from_micro_units(0),
+    )
+    .strikers_pay
+}
+
+/// A small sum the workers hold, so that they can go without their pay for a while (PF5's second condition).
+fn savings() -> Currency {
+    support::dollars(100)
+}
+
+fn times(amount: Currency, numerator: i128, denominator: i128) -> Currency {
+    Currency::from_micro_units(amount.micro_units() * numerator / denominator)
+}
+
+#[test]
+fn where_the_employer_loses_three_times_the_strikers_pay_the_call_wins_as_forecast() {
+    let pay = strikers_pay(SHOP_A, savings());
+    let held = Held::new(SHOP_A, 0, times(pay, 3, 1), savings());
+    let endless = Held::new(SHOP_A, 0, Currency::from_micro_units(0), savings());
+    let forecast = check(&held, &endless, Currency::from_micro_units(0));
+    assert_eq!(forecast.strikers_pay, pay);
+    assert_eq!(
+        forecast.lost_profit,
+        times(pay, 3, 1),
+        "L is the mean of the history's profit, no profit while struck"
+    );
+    assert_eq!(forecast.unstruck_periods, 4);
+    assert_eq!(forecast.employer_count, Currency::from_micro_units(0));
+    // A year of eight steps is 0.325 × 8 = 2.6 periods of the strikers' pay: they stay out two periods and the
+    // employer gives way after one.
+    let eight = ask(&forecast, 8);
+    assert_eq!(
+        (
+            eight.periods_needed,
+            eight.out_without_fund,
+            eight.out_with_fund,
+            eight.wins_after
+        ),
+        (Some(1), 2, 2, Some(1)),
+        "{eight:?}"
+    );
+    // A year of three steps is less than a period's pay: nobody goes without it, though one period would do.
+    let three = ask(&forecast, 3);
+    assert_eq!(
+        (
+            three.periods_needed,
+            three.out_without_fund,
+            three.wins_after
+        ),
+        (Some(1), 0, None),
+        "{three:?}"
+    );
+}
+
+#[test]
+fn where_the_employer_loses_little_against_the_strikers_pay_the_call_loses_as_forecast() {
+    let pay = strikers_pay(SHOP_A, savings());
+    // L/W of a third: the food plant's is at most 0.38.
+    let held = Held::new(SHOP_A, 0, times(pay, 1, 3), savings());
+    let endless = Held::new(SHOP_A, 0, Currency::from_micro_units(0), savings());
+    let forecast = check(&held, &endless, Currency::from_micro_units(0));
+    for row in &forecast.asks {
+        assert_eq!(row.wins_after, None, "{row:?} loses");
+    }
+    // The employer needs eight periods out at eight steps (8 × 1/3 > 2.6); the households stay out two.
+    let eight = ask(&forecast, 8);
+    assert_eq!(
+        (eight.periods_needed, eight.out_without_fund),
+        (Some(8), 2),
+        "{eight:?}"
+    );
+    // A fund with two periods of the strikers' pay keeps them out longer, and the call still loses.
+    let funded = check(&held, &endless, times(pay, 2, 1));
+    let eight = ask(&funded, 8);
+    assert!(eight.out_with_fund > eight.out_without_fund, "{eight:?}");
+    assert_eq!(eight.wins_after, None, "{eight:?}");
+}
+
+#[test]
+fn reading_the_forecast_changes_nothing_the_weighings_read() {
+    let held = Held::new(SHOP_A, 0, support::dollars(500), savings());
+    let cash = support::dollars(40);
+    let book = history(&held, cash);
+    let before = book.clone();
+    let first = forecast(&held, &book, cash);
+    assert_eq!(book, before, "the book is untouched");
+    assert_eq!(
+        forecast(&held, &book, cash),
+        first,
+        "and a second reading is the same"
+    );
+    // A workplace where nobody is paid a wage has no forecast.
+    let state = held.state(CALLED, cash);
+    assert_eq!(
+        engine::forecast_strike(
+            &ForecastReading {
+                book: &book,
+                state: &state,
+                site_id: engine::SiteId::from_bytes([0xee; 32]),
+                unit_id: ids::hours_unit(),
+                hours_worked: 1,
+                fund: None,
+                shares: &[],
+            },
+            1..=8,
+        ),
+        Ok(None)
+    );
+}

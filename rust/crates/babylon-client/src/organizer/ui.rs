@@ -5288,6 +5288,8 @@ pub(crate) mod tests {
                 hearing_review: None,
                 strike: None,
                 aid_options: Vec::new(),
+                other_strike_workplaces: Vec::new(),
+                strike_forecast: Vec::new(),
             }),
             ..default()
         };

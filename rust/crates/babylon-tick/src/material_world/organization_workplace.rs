@@ -165,12 +165,25 @@ fn slices_by_group(
     reading: &Reading<'_>,
     terms: &Terms,
 ) -> BTreeMap<[u8; 32], Vec<(OrganizationMemberId, MemberSlice)>> {
+    slices_at(reading, |site_id, unit_id| {
+        (site_id, unit_id) == (terms.site_id, terms.unit_id)
+    })
+}
+
+/// The member slices of each group at the workplaces `at` holds, on the opening roster, in member
+/// order.
+fn slices_at(
+    reading: &Reading<'_>,
+    at: impl Fn(SiteId, UnitId) -> bool,
+) -> BTreeMap<[u8; 32], Vec<(OrganizationMemberId, MemberSlice)>> {
     let mut groups: BTreeMap<[u8; 32], Vec<(OrganizationMemberId, MemberSlice)>> = BTreeMap::new();
     if let Some(book) = &reading.opening.organization {
         for member in book.roster.members() {
             if let Some(slice) = member.slice.filter(|slice| {
-                (slice.site_id, slice.unit_id)
-                    == (terms.site_id.as_bytes(), terms.unit_id.as_bytes())
+                at(
+                    SiteId::from_bytes(slice.site_id),
+                    UnitId::from_bytes(slice.unit_id),
+                )
             }) {
                 groups
                     .entry(member.household)
@@ -361,7 +374,8 @@ fn pay_of(compensation: LaborCompensation, hours: u64) -> Result<i128, MaterialW
 /// What the fund would pay an invited slice for a period out while the call stands (PF3, PF5): the
 /// pay of its hours or what the fund has left after the current members, whichever is less,
 /// counted only where PF5 would have the slice stop on it, with its households' part of its
-/// group's cash and nothing yet lost. None where no call stands at the workplace.
+/// group's cash and nothing yet lost. None where no call stands at the workplace: a call at
+/// another workplace pays no strike pay here (ADR349 R4).
 fn offer(
     reading: &Reading<'_>,
     economy: &MonetaryCircuit,
@@ -371,9 +385,10 @@ fn offer(
     hours: u64,
     fund_left: i128,
 ) -> Result<Option<i128>, MaterialWorldError> {
-    let (Some(call), LaborCompensation::Wage(rate)) =
-        (reading.call, rate_of(economy, terms, household))
-    else {
+    let (Some(call), LaborCompensation::Wage(rate)) = (
+        reading.call.filter(|call| call.workplace.is_none()),
+        rate_of(economy, terms, household),
+    ) else {
         return Ok(None);
     };
     let rise = if let Some(ask) = reading.book.asks().get(&(terms.site_id, terms.unit_id)) {
@@ -430,8 +445,10 @@ fn offer_receipt(period: u64, member: OrganizationMemberId, money: i128) -> [u8;
 }
 
 /// What the fund paid each member at the period's opening (PF3): a payment to a household that is
-/// a member whole is that member's; a payment to a group with slices at the workplace is split
-/// over its slices by their households. In member, period and receipt order.
+/// a member whole is that member's; a payment to a group with slices at the workplace where the
+/// call stood when the payment was ordered, the one asked in the weighings' book as the period
+/// opened (ADR349 R4), is split over its slices there by their households. In member, period and
+/// receipt order.
 fn strike_pay(
     reading: &Reading<'_>,
     terms: &Terms,
@@ -440,7 +457,10 @@ fn strike_pay(
         return Ok(Vec::new());
     };
     let organization = reading.config.controlled_actor_id;
-    let groups = slices_by_group(reading, terms);
+    let asks = reading.book.asks();
+    let groups = slices_at(reading, |site_id, unit_id| {
+        asks.contains_key(&(site_id, unit_id))
+    });
     let mut rows = Vec::new();
     for payment in reading
         .receipts

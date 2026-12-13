@@ -67,7 +67,10 @@ fn the_organizers_call_is_weighed_at_its_members_workplace() {
     let session = session(Some(PayFightRegister::opening()));
     let candidate = prepare(
         &session,
-        Some(OrganizerChoice::CallStrike { asked_steps: 2 }),
+        Some(OrganizerChoice::CallStrike {
+            asked_steps: 2,
+            workplace: None,
+        }),
     );
     let register = candidate.material().register();
     assert_eq!(
@@ -77,6 +80,7 @@ fn the_organizers_call_is_weighed_at_its_members_workplace() {
         Some(OrganizerStrikeCall {
             asked_steps: 2,
             called_period: 1,
+            workplace: None,
         }),
         "the organization writes what it asks as its own record"
     );
@@ -115,7 +119,10 @@ fn the_organizers_call_is_weighed_at_its_members_workplace() {
 fn equal_calls_close_to_equal_worlds_and_the_book_survives_a_checkpoint() {
     let mut first = session(Some(PayFightRegister::opening()));
     let second = session(Some(PayFightRegister::opening()));
-    let choice = Some(OrganizerChoice::CallStrike { asked_steps: 1 });
+    let choice = Some(OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: None,
+    });
     let one = prepare(&first, choice);
     let other = prepare(&second, choice);
     assert_eq!(one.identity(), other.identity(), "equal acts, equal close");
@@ -184,7 +191,13 @@ fn a_world_restores_only_with_the_same_switch() {
 #[test]
 fn without_the_switch_a_call_is_only_the_organizations_record() {
     let off = session(None);
-    let candidate = prepare(&off, Some(OrganizerChoice::CallStrike { asked_steps: 1 }));
+    let candidate = prepare(
+        &off,
+        Some(OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        }),
+    );
     let register = candidate.material().register();
     assert!(register.pay_fight().is_none());
     assert!(register
@@ -281,7 +294,10 @@ fn the_households_decision_is_an_outcome_of_the_call_in_the_period_it_is_put() {
     let session = session(Some(PayFightRegister::opening()));
     let candidate = prepare(
         &session,
-        Some(OrganizerChoice::CallStrike { asked_steps: 3 }),
+        Some(OrganizerChoice::CallStrike {
+            asked_steps: 3,
+            workplace: None,
+        }),
     );
     let events = candidate.events().events();
     assert_eq!(
@@ -328,8 +344,13 @@ fn the_households_decision_is_an_outcome_of_the_call_in_the_period_it_is_put() {
 /// put in the first and the employer gives way in the second. Returns the events of each.
 fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
     let mut session = session(Some(PayFightRegister::opening()));
-    let accepted =
-        organizer_aid_fixture::commitment(&session, OrganizerChoice::CallStrike { asked_steps: 1 });
+    let accepted = organizer_aid_fixture::commitment(
+        &session,
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
+    );
     let called = organizer_aid_fixture::prepare(&session, Some(&accepted));
     let stops = PayFightOutcomes {
         decisions: vec![household_decides(2, Stoppage::Stops)],
@@ -444,7 +465,10 @@ fn a_call_withdrawn_in_the_period_still_causes_what_its_stoppage_won() {
     let mut session = session(Some(PayFightRegister::opening()));
     let called = prepare(
         &session,
-        Some(OrganizerChoice::CallStrike { asked_steps: 1 }),
+        Some(OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        }),
     );
     let act = called.events().events()[0].event_id();
     let mut sink = CollectingSink::default();
@@ -497,7 +521,10 @@ fn an_outcome_of_the_pay_fight_with_no_call_to_cite_is_refused() {
 fn without_the_switch_or_without_a_call_the_period_has_no_pay_fight_event() {
     let off = prepare(
         &session(None),
-        Some(OrganizerChoice::CallStrike { asked_steps: 3 }),
+        Some(OrganizerChoice::CallStrike {
+            asked_steps: 3,
+            workplace: None,
+        }),
     );
     assert_eq!(
         off.events().events().len(),

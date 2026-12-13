@@ -127,6 +127,7 @@ fn the_organizations_standing_call_is_the_weighings_call_at_its_own_workplace() 
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 2,
         called_period: 4,
+        workplace: None,
     });
     assert_eq!(
         pay_fight::strike_calls(&config, &state),
@@ -181,6 +182,7 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 2,
         called_period: 4,
+        workplace: None,
     });
     assert_eq!(
         pay_fight::strike_funds(&config, &state),
@@ -197,6 +199,7 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 2,
         called_period: 4,
+        workplace: None,
     });
     assert!(
         pay_fight::strike_funds(&unbound, &state).is_empty(),
@@ -234,6 +237,7 @@ fn the_organizations_member_households_pay_dues_where_the_campaign_takes_them() 
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 2,
         called_period: 4,
+        workplace: None,
     });
     let asks = PayFightAsks::of(&config, &state);
     assert_eq!(
@@ -255,6 +259,7 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
     let call = Some(OrganizerStrikeCall {
         asked_steps: 1,
         called_period: 4,
+        workplace: None,
     });
     state.strike_call = call;
     let win = |site_id, unit_id| GaveWay {
@@ -294,6 +299,7 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 1,
         called_period: 4,
+        workplace: None,
     });
     let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
     state.organization = Some(OrganizationBook {

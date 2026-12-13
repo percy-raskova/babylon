@@ -292,7 +292,10 @@ fn the_organizer_adapter_files_each_choice_in_its_event_cell() {
         (OrganizerChoice::PauseStanding, None),
         (OrganizerChoice::ResumeStanding, None),
         (
-            OrganizerChoice::CallStrike { asked_steps: 2 },
+            OrganizerChoice::CallStrike {
+                asked_steps: 2,
+                workplace: None,
+            },
             Some((PracticeId::Strike, power_other)),
         ),
         (OrganizerChoice::WithdrawStrike, None),
@@ -345,7 +348,10 @@ fn an_act_of_agitation_happens_at_its_hex_and_costs_hours_and_no_money() {
 fn an_organizer_act_that_names_no_hex_has_no_site() {
     for choice in [
         OrganizerChoice::Reinforce,
-        OrganizerChoice::CallStrike { asked_steps: 2 },
+        OrganizerChoice::CallStrike {
+            asked_steps: 2,
+            workplace: None,
+        },
         OrganizerChoice::Hold,
     ] {
         let events = practice_contract::organizer_receipt_events(

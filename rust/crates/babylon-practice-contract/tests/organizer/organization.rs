@@ -1735,7 +1735,10 @@ fn a_strike_call_names_the_members_at_the_struck_workplace() {
     let resolved = next_period(
         &config,
         members,
-        OrganizerChoice::CallStrike { asked_steps: 1 },
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
         16,
     );
     let called = own_receipt(&resolved);
@@ -1789,7 +1792,13 @@ fn a_receipt_that_involves_no_member_names_nobody() {
                 site: agitation::HEXAGON,
             },
         ),
-        (&calling, OrganizerChoice::CallStrike { asked_steps: 1 }),
+        (
+            &calling,
+            OrganizerChoice::CallStrike {
+                asked_steps: 1,
+                workplace: None,
+            },
+        ),
     ] {
         let resolved = next_period(config, with_members(config, &[202, 203]), choice, 0);
         assert_eq!(

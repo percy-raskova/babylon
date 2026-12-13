@@ -319,7 +319,10 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         .starts_with(b"babylon.material-world-register.pf\0"));
     let authority =
         OpeningRegister::from_opening(live.material()).expect("the store walks the opening");
-    let call = OrganizerChoice::CallStrike { asked_steps: 1 };
+    let call = OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: None,
+    };
     assert_eq!(
         refused(&live, call),
         Some(OrganizerRefusal::ReadinessShort),
@@ -886,6 +889,7 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
     );
     let call = OrganizerChoice::CallStrike {
         asked_steps: ORGANIZER_MAX_ASKED_STEPS,
+        workplace: None,
     };
     // The largest call needs eight units of the workplace's readiness (PER-56). An act raises four and the
     // stock fades each period: it stands at 4, then 7, then 10, and the fade the call resolves behind leaves

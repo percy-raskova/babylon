@@ -119,7 +119,10 @@ pub(super) fn agitate_twice_then_call(session: &mut Session) -> PeriodEvents {
     assert_eq!(stoppage_cases(session.material()).len(), 0);
     let events = detention_fixture::advance_ordering(
         session,
-        Some(OrganizerChoice::CallStrike { asked_steps: 1 }),
+        Some(OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        }),
     );
     assert!(
         session

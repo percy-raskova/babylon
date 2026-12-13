@@ -242,10 +242,13 @@ pub(super) fn intent_for_authorized_commitment(
         ),
         // A strike targets the workplace's labor process and carries no figure (ADR234): what is asked is the
         // organization's own record.
-        OrganizerChoice::CallStrike { .. } => (
+        // A call elsewhere targets its workplace and unit under their own domain (ADR349).
+        OrganizerChoice::CallStrike { workplace, .. } => (
             PracticeId::Strike,
             PracticeTargetTag::LaborProcess,
-            config.workplace_process_id,
+            workplace.map_or(config.workplace_process_id, |workplace| {
+                super::strike_workplace::target(&workplace)
+            }),
             vec![],
         ),
         // Agitation addresses a class and carries no figure. The hex is where the act happens, not what it
@@ -1009,11 +1012,15 @@ pub fn resolve_organizer_practice_with_time(
             receipt.hours_spent = required;
             receipt.outcome = issued;
             match choice {
-                OrganizerChoice::CallStrike { asked_steps } => {
+                OrganizerChoice::CallStrike {
+                    asked_steps,
+                    workplace,
+                } => {
                     super::agitation::spend_for_call(config, &mut next, asked_steps)?;
                     next.strike_call = Some(OrganizerStrikeCall {
                         asked_steps,
                         called_period: facts.period,
+                        workplace,
                     });
                 }
                 OrganizerChoice::Agitate { site } => {

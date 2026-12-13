@@ -194,6 +194,7 @@ fn campaigns_without_agitation() -> Vec<(OrganizerConfig, OrganizerState)> {
                 state.strike_call = Some(OrganizerStrikeCall {
                     asked_steps: 2,
                     called_period: 0,
+                    workplace: None,
                 });
             }
             (config, state)
@@ -661,7 +662,10 @@ fn only_an_act_of_agitation_writes_that_agitation_was_held() {
     let config = agitating();
     let resolved = resolve(&config, &at_period(&config, 3), Some(agitate(HEXAGON)), 16);
     let mut receipt = resolved.journal.receipts[0].clone();
-    receipt.choice = OrganizerChoice::CallStrike { asked_steps: 1 };
+    receipt.choice = OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: None,
+    };
     assert_eq!(
         babylon_practice_contract::validate_organizer_receipt(&receipt),
         Err(OrganizerError::InvalidState)

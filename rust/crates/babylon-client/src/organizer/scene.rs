@@ -299,6 +299,8 @@ mod tests {
             hearing_review: None,
             strike: None,
             aid_options: vec![],
+            other_strike_workplaces: Vec::new(),
+            strike_forecast: Vec::new(),
         }
     }
 

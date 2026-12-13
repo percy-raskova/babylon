@@ -908,6 +908,66 @@ fn the_organization_may_call_only_where_its_roster_holds_members() {
         .contains(r#""workplace":{"site_id":"#));
 }
 
+/// A workplace where a whole member group is paid a wage, as the close writes it into the book.
+const WHOLE_ELSEWHERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
+    site_id: [0x55; 32],
+    unit_id: UNIT,
+};
+
+#[test]
+fn the_organization_may_call_where_a_whole_member_group_is_paid() {
+    let (config, mut first, journal, _, _) = slices_at_two_workplaces();
+    let own = config.strike.expect("the campaign offers a call");
+    let book = first.state.organization.as_mut().expect("the book");
+    book.whole_member_workplaces = vec![ELSEWHERE, WHOLE_ELSEWHERE];
+    let state = &first.state;
+    practice_contract::validate_organizer_pair(&config, state)
+        .expect("a book may keep where its whole members are paid");
+    assert_eq!(
+        practice_contract::strike_workplaces(&config, state),
+        vec![own, ELSEWHERE, WHOLE_ELSEWHERE],
+        "a workplace with a slice and a whole member's comes once, in site order"
+    );
+    assert_eq!(
+        practice_contract::organizer_view(&config, state, &journal, ORGANIZATION)
+            .expect("the view")
+            .other_strike_workplaces,
+        vec![ELSEWHERE, WHOLE_ELSEWHERE]
+    );
+    let refusal = practice_contract::preview_organizer(
+        &config,
+        state,
+        &support::command(&config, state, call_at(Some(WHOLE_ELSEWHERE))),
+    )
+    .expect("the choice previews")
+    .refusal;
+    assert_eq!(refusal, None, "a whole member group is paid there");
+    // The book never keeps its own workplace there, nor a workplace twice or out of order.
+    for places in [
+        vec![own],
+        vec![WHOLE_ELSEWHERE, ELSEWHERE],
+        vec![WHOLE_ELSEWHERE, WHOLE_ELSEWHERE],
+    ] {
+        let mut wrong = first.state.clone();
+        wrong
+            .organization
+            .as_mut()
+            .expect("the book")
+            .whole_member_workplaces = places;
+        assert!(practice_contract::validate_organizer_pair(&config, &wrong).is_err());
+    }
+    // A book with none keeps its bytes: the list is written only when it holds a workplace.
+    let mut none = first.state.clone();
+    none.organization
+        .as_mut()
+        .expect("the book")
+        .whole_member_workplaces
+        .clear();
+    assert!(!serde_json::to_string(&none)
+        .expect("encodes")
+        .contains("whole_member_workplaces"));
+}
+
 #[test]
 fn a_call_elsewhere_stands_there_and_names_the_members_there() {
     let (config, first, journal, at_home, elsewhere) = slices_at_two_workplaces();

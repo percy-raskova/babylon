@@ -382,7 +382,7 @@ pub enum OrganizerChoice {
     ReviewContact(PositionKey),
     /// Call a stoppage at a workplace where the organization has members and write what is asked, in steps
     /// of pay (PF10, ADR349). `workplace` is none for the organization's own workplace, and names another
-    /// workplace where its roster holds a member slice.
+    /// workplace where its roster holds a member slice or a whole member group is paid a wage (R10).
     CallStrike {
         asked_steps: u16,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -512,7 +512,8 @@ pub enum OrganizerRefusal {
     DoctrineFundsShort,
     /// No node the organization holds opens this act.
     DoctrineLineMissing,
-    /// The roster holds no member at the workplace the call names (ADR349).
+    /// The organization has no member at the workplace the call names: no member slice, and no whole member
+    /// group paid a wage there (ADR349 R1, R10).
     StrikeWorkplaceWithoutMembers,
 }
 
@@ -1011,8 +1012,8 @@ pub struct OrganizerView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<OrganizerDoctrineNotice>,
     /// The workplaces besides its own where the organization may call a stoppage: each workplace and unit
-    /// where its roster holds a member slice, in site and unit order (ADR349 R1). An empty list is not
-    /// written.
+    /// where its roster holds a member slice or a whole member group is paid a wage, in site and unit order
+    /// (ADR349 R1, R10). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_strike_workplaces: Vec<OrganizerStrikeTerms>,
     /// The forecast of a call at each workplace where the organization may call, its own first (ADR349 R5).

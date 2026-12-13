@@ -258,6 +258,172 @@ fn a_call_elsewhere_is_the_weighings_call_there_and_its_fund_is_the_organization
     assert!(state.strike_call.is_some());
 }
 
+/// The funded organizer whose own workplace is the retailer, where nobody is paid a wage, with a book whose roster
+/// holds the organizer and, whole, the donors' household group, paid a wage of $24 at the employer.
+fn whole_member_elsewhere() -> (OrganizerConfig, OrganizerState) {
+    let (mut config, mut state) = funded_organizer();
+    config.strike = Some(OrganizerStrikeTerms {
+        site_id: agency_control::site(agency_control::RETAILER).as_bytes(),
+        unit_id: agency_control::unit(90).as_bytes(),
+    });
+    config.dues = Some(OrganizerDuesTerms {
+        share_bps: MEMBER_DUES_BPS,
+    });
+    let organizer = OrganizationMember::new(1, [21; 32], 0, MemberRole::Organizer, 4);
+    let donors = OrganizationMember::new(
+        1,
+        agency_control::donor().as_bytes(),
+        2,
+        MemberRole::Supporter,
+        4,
+    );
+    state.organization = Some(OrganizationBook {
+        roster: OrganizationRoster::new(
+            1,
+            8,
+            [organizer, donors]
+                .into_iter()
+                .map(|member| (member.id, member))
+                .collect(),
+        )
+        .expect("the roster"),
+        slide_record: SlideRecord::new(),
+        agenda: vec![],
+        pending_invitations: vec![],
+        detentions: vec![],
+        cold: vec![],
+        brought: vec![],
+        contracts: vec![],
+        whole_member_workplaces: vec![],
+    });
+    (config, state)
+}
+
+/// ADR349 R10: a household group on the roster whole is a member wherever it is paid a wage as the period opens.
+/// The close reads where from the economy, never the organization's own workplace, and the organization may call
+/// there.
+#[test]
+fn a_whole_member_group_is_placed_where_it_is_paid_besides_the_organizations_own_workplace() {
+    let (_, world) = agency_control::opening_with_cash(20_000_000_000, 0);
+    let (config, mut state) = whole_member_elsewhere();
+    let own = config.strike.expect("the campaign offers a call");
+    assert_eq!(
+        pay_fight::whole_member_workplaces(&config, &state, &world),
+        Ok(vec![terms()]),
+        "the donors are paid a wage at the employer, so the organization has members there"
+    );
+    let (mut at_home, _) = whole_member_elsewhere();
+    at_home.strike = Some(terms());
+    assert_eq!(
+        pay_fight::whole_member_workplaces(&at_home, &state, &world),
+        Ok(Vec::new()),
+        "the organization's own workplace is never kept among the others"
+    );
+    let (unbound, _) = organizer(Some(own));
+    assert_eq!(
+        pay_fight::whole_member_workplaces(&unbound, &organizer(Some(own)).1, &world),
+        Ok(Vec::new()),
+        "a campaign that keeps no book has no whole members to place"
+    );
+    state
+        .organization
+        .as_mut()
+        .expect("the book")
+        .whole_member_workplaces = vec![terms()];
+    assert_eq!(
+        babylon_practice_contract::strike_workplaces(&config, &state),
+        vec![own, terms()]
+    );
+}
+
+/// ADR349 R10: a call where a whole member group is paid is the weighings' call there, its fund pays the roster's
+/// members, and only those paid there stop and are paid strike pay, out of the organization's account to the
+/// micro-unit; the dues stay the roster's.
+#[test]
+fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
+    let (catalog, world) = agency_control::opening_with_cash(20_000_000_000, 0);
+    let (config, mut state) = whole_member_elsewhere();
+    state
+        .organization
+        .as_mut()
+        .expect("the book")
+        .whole_member_workplaces = vec![terms()];
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 8,
+        called_period: 0,
+        workplace: Some(terms()),
+    });
+    let members = BTreeSet::from([
+        agency_control::donor(),
+        FinalDemandPrincipalId::from_bytes([21; 32]),
+    ]);
+    let asks = PayFightAsks::of(&config, &state);
+    assert_eq!(asks.calls, vec![employer_call(8)]);
+    assert_eq!(
+        asks.funds,
+        vec![StrikeFund {
+            site_id: agency_control::site(agency_control::EMPLOYER),
+            unit_id: agency_control::unit(90),
+            organization: OrganizationAccountId::from_bytes([96; 32]),
+            members: members.clone(),
+        }],
+        "the fund behind the call pays the roster's members"
+    );
+    assert_eq!(
+        asks.dues,
+        vec![MemberDues {
+            organization: OrganizationAccountId::from_bytes([96; 32]),
+            members,
+            share_bps: MEMBER_DUES_BPS,
+        }],
+        "the roster's members pay dues, as before"
+    );
+    let register = MaterialWorldRegister::try_new(&catalog, 0, world)
+        .expect("the paid world opens")
+        .with_pay_fight(&catalog, PayFightRegister::opening(), None)
+        .expect("the opening section fits");
+    let mut prepared = register.prepare_next(&catalog).expect("the close");
+    let outcomes = prepared
+        .weigh_pay_fight(&catalog, &asks, &resolver())
+        .expect("the weighings of the close");
+    let orders = prepared
+        .register()
+        .pay_fight()
+        .and_then(PayFightRegister::orders)
+        .expect("the weighings order the next period");
+    let paid: Vec<_> = orders
+        .fund_payments
+        .iter()
+        .map(|row| (row.organization, row.household))
+        .collect();
+    assert_eq!(
+        paid,
+        vec![(
+            OrganizationAccountId::from_bytes([96; 32]),
+            agency_control::donor()
+        )],
+        "strike pay goes from the organization's account to the members paid where the call stands, alone"
+    );
+    let pay = agency_control::money(640 * 24_000_000);
+    assert_eq!(
+        orders.fund_payments[0].amount, pay,
+        "the donors' pay given up, which the fund holds"
+    );
+    assert!(outcomes
+        .decisions
+        .iter()
+        .all(|decision| decision.household == agency_control::donor()));
+    assert_eq!(
+        orders
+            .wage_shares
+            .iter()
+            .map(|row| row.payer)
+            .collect::<Vec<_>>(),
+        vec![agency_control::donor()],
+        "the members paid a wage in the period pay their dues"
+    );
+}
+
 #[test]
 fn the_organizations_member_households_pay_dues_where_the_campaign_takes_them() {
     let (mut config, mut state) = funded_organizer();
@@ -363,6 +529,7 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
         cold: vec![],
         brought: vec![],
         contracts: vec![],
+        whole_member_workplaces: vec![],
     });
     let (site, unit) = (
         agency_control::site(agency_control::EMPLOYER),

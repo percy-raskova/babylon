@@ -18,7 +18,7 @@
 //!
 //! It reads the book and the state and writes nothing either keeps.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 use super::between_periods::{
@@ -27,8 +27,8 @@ use super::between_periods::{
 use super::weighings::{self, PayFightError, Stoppage};
 use crate::orders::OrderedHours;
 use crate::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitState, MonetaryCircuit,
-    OrganizationAccountId, PeriodOrders, SiteId, StaffingMemberId, UnitId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, LaborCompensation, MaterialCircuitState,
+    MonetaryCircuit, OrganizationAccountId, PeriodOrders, SiteId, StaffingMemberId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -248,6 +248,32 @@ pub fn forecast(
             .employer_count(reading.site_id, reading.state.period)?,
         asks: forecasts,
     }))
+}
+
+/// The workplaces and units where any of `households` has people paid a wage with hours on the rolls as `state`'s
+/// period opens, in workplace and unit order: where a call put now would be put to them (PF5), and where the
+/// forecast reads their pay.
+///
+/// # Errors
+/// `NotMonetary` for a state without money.
+pub fn waged_workplaces(
+    state: &MaterialCircuitState,
+    households: &BTreeSet<FinalDemandPrincipalId>,
+) -> Result<BTreeSet<(SiteId, UnitId)>, PayFightError> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(PayFightError::NotMonetary);
+    };
+    let hours = between_periods::hours_on_the_rolls(economy, state.period);
+    Ok(economy
+        .employment
+        .iter()
+        .filter(|terms| {
+            households.contains(&terms.payee)
+                && matches!(terms.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
+                && hours.get(&terms.member_id).is_some_and(|own| *own > 0)
+        })
+        .map(|terms| (terms.site_id, terms.unit_id))
+        .collect())
 }
 
 impl Held<'_> {

@@ -1,10 +1,11 @@
 //! Where the organization may call a stoppage (ADR349 R1, R2).
 //!
 //! The organization may call at its own workplace, the strike terms the campaign captured where
-//! the organizer's own household works, and at each other workplace and unit where its roster
-//! holds a member slice. A whole member's workplaces are not recorded on the roster, so a group
-//! that is a member whole adds none. A call names another workplace explicitly and its own by
-//! naming none, so a call at its own workplace keeps its bytes.
+//! the organizer's own household works, and at each other workplace and unit where it has
+//! members: where its roster holds a member slice, and where a household group on its roster
+//! whole is paid a wage with hours on the rolls as the period opens, which the book keeps from
+//! each close (ADR349 R10). A call names another workplace explicitly and its own by naming none,
+//! so a call at its own workplace keeps its bytes.
 
 use std::collections::BTreeSet;
 
@@ -16,8 +17,9 @@ use super::{
 };
 
 /// The workplaces besides its own where the organization may call: each workplace and unit where
-/// its roster holds a member slice, in site and unit order, once each. None where the campaign
-/// offers no call or keeps no book.
+/// its roster holds a member slice or a whole member group is paid a wage as the period opens
+/// (ADR349 R10), in site and unit order, once each. None where the campaign offers no call or
+/// keeps no book.
 #[must_use]
 pub fn other_strike_workplaces(
     config: &OrganizerConfig,
@@ -30,6 +32,11 @@ pub fn other_strike_workplaces(
         .roster
         .members()
         .filter_map(|member| member.slice.map(|slice| (slice.site_id, slice.unit_id)))
+        .chain(
+            book.whole_member_workplaces
+                .iter()
+                .map(|place| (place.site_id, place.unit_id)),
+        )
         .filter(|place| *place != (own.site_id, own.unit_id))
         .collect();
     places
@@ -81,8 +88,9 @@ pub(super) fn call_is_canonical(config: &OrganizerConfig, call: &OrganizerStrike
 }
 
 /// The refusal of a call's workplace (ADR349 R2): a call that names the organization's own
-/// workplace is not canonical, and one that names a workplace where the roster holds no member
-/// slice is refused. None for a call at its own workplace or where members work.
+/// workplace is not canonical, and one that names a workplace where the organization has no
+/// member (no member slice and no whole member group paid there, R10) is refused. None for a call
+/// at its own workplace or where members work.
 pub(super) fn refusal(
     config: &OrganizerConfig,
     state: &OrganizerState,

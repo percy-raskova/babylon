@@ -38,7 +38,8 @@ ADR349_a_call_where_the_organization_has_members:
     workplace always counts. A whole member's workplaces are not recorded on
     the roster, so a group that is a member whole adds none. One call stands
     at a time, as before. A call already standing must be withdrawn before
-    another is put.
+    another is put. (Amended 2026-12-13, R10: a whole member's
+    workplaces count.)
 
     R2. THE CALL NAMES ITS WORKPLACE. CallStrike gains an optional
     workplace (site and unit). None is the organization's own workplace,
@@ -192,7 +193,65 @@ ADR349_a_call_where_the_organization_has_members:
     more than L (the lead reading on a struck workplace stands). Where
     every struck period is a full stoppage the two ways agree. No new
     number.
+
+    R10. AMENDMENT, 2026-12-13. A WHOLE MEMBER'S WORKPLACES. An
+    interpretation of the Director's ruling of 2026-12-12 ("Choosing where
+    to strike: the org can call wherever it has members and sees a forecast
+    of the employer's profit against strikers' pay"). A household group on
+    the roster whole (the organizer's own, or one that joined by the
+    hearing or by aid) is a member wherever its people are paid a wage: it
+    pays dues on all its pay (PF3), and the fund pays it strike pay at any
+    workplace where a call stands (ADR348 R6). So the organization has
+    members there, and may call there. This answers the Director question
+    on whole members' workplaces as R1 first left it, and the question is
+    dropped.
+
+    The roster does not record where a whole group works, and the group's
+    workplaces change with hiring. So the organization's book keeps a list:
+    each workplace and unit, besides the organization's own, where a whole
+    member group has people paid a wage with hours on the rolls as the
+    period opens. The close writes it after the meeting, from the economy,
+    by the same reading the weighings and the forecast use (the employment
+    rows paid a wage, and their hours on the rolls). It is replaced at
+    each close. Where the organization may call (R1) is its own workplace,
+    each slice's workplace, and each workplace on this list. A call at one
+    is admitted, refused, weighed, funded and forecast as a call at a
+    slice's workplace (R2 to R7): the fund pays the roster's members there
+    and dues stay the roster's. A call put stands until withdrawn or won,
+    even if the group stops being paid there (PF10, as R2).
+
+    Before the first close the list is empty: no forecast exists then
+    either (R7). The call names the slices there and the households that
+    gave the call time, as R4 has it. It does not name the whole members
+    paid there, since the list records the workplace and not the member.
+    No new number.
   lead_readings_for_the_director_to_check:
+    - >-
+      A workplace run by its owners (found 2026-12-13). The economy places
+      working owners' and unpaid family members' hours, which carry no wage
+      (ADR267 R3, R4), at household-services sites. Wayne's household
+      enterprise (site 5a0e9063, "Wayne County: household_services (5)")
+      works 9.34 million such hours a period beside 32,000 to 44,000 waged
+      hours. Its profit, sales less inputs and the wages of its few waged
+      workers, is mostly what its owners and families earn by their own
+      work: $360 million in period 1 ($461 million sales, $101 million
+      inputs and wear), $293 million and $288 million after, three
+      quarters of it paid out to its owners. So L there is about $308
+      million and W about $1.3 million, and L against W is 199 to 256 over
+      the 24-period play.
+      The forecast reads L and W correctly. But premise 3, that a full
+      stoppage of the waged hours makes the workplace no profit, fails
+      there: the owners and families keep working (in period 2 they also
+      had 1.6 million hours idle), so in play a stoppage costs the employer
+      the swing of its profit from period to period, not L. The forecast
+      reads "wins after one period" at every ask, while the weighings
+      decide by that swing. In the country, 100 household-services sites
+      run so in period 2 (90% of their hours or more without a wage), with
+      L against W of 17 to 7,618 in one period (median 88); the other
+      1,192 have a median near nothing. Since R10 such a site can be a call
+      site: the organizer's own household group has a waged row at
+      Wayne's. Showing the waged share of a workplace's hours beside L, or
+      another premise for such a site, is for the Director.
     - >-
       A part stoppage is shown both ways (R9). PF7 counts any period with
       hours withheld at the workplace, its loss being the mean less its
@@ -221,11 +280,6 @@ ADR349_a_call_where_the_organization_has_members:
       where the employer's loss is large against the strikers' pay, the
       organization needs a way to reach households elsewhere. Should the
       readiness reach of ADR348 R3 go on to other workplaces, and which?
-    - >-
-      Whole members' workplaces. A household group that is a member whole
-      (by the hearing or by aid) may work at other workplaces. The roster
-      does not record where. Should those workplaces count as places where
-      the organization has members?
     - >-
       A workplace's hex. Should a workplace have a hex of its own, so a call
       there reads readiness there? That would be a new place for each site
@@ -286,6 +340,14 @@ ADR349_a_call_where_the_organization_has_members:
     them, and "Where to strike" shows them: in the known view the deciders
     who stop and the periods up to the last with hours withheld, in the
     full view every decider and every period.
+
+    R10, 2026-12-13: the organization's book keeps where its whole member
+    groups are paid a wage as the period opens (whole_member_workplaces,
+    written at each close after the meeting from the material circuit's
+    waged_workplaces), and those workplaces join where it may call. In the
+    shipped campaign the organizer's own group is paid only at the food
+    plant in the first two periods, so the list stays empty and the
+    shipped bytes are unchanged until a whole group is paid elsewhere.
   contract_disposition: |
     The organizer's choice CallStrike gains an optional workplace and the
     standing call's record gains the same, each written only when it names
@@ -300,6 +362,8 @@ ADR349_a_call_where_the_organization_has_members:
     the forecast rows the view carries (each ask's deciders, periods, struck
     periods and the win both ways). That list is this record's own and is
     not yet merged, so no committed campaign carries it.
+    R10 adds the book's list of whole members' workplaces, written only
+    when it holds a workplace, so a book with none keeps its bytes.
   verification: |
     The forecast equals what PF5 and PF7 then do when its premises hold: a
     workplace where the call wins after the forecast's periods, one where
@@ -310,6 +374,9 @@ ADR349_a_call_where_the_organization_has_members:
     and wins equal the forecast's each way (R9). After a part stoppage, a
     call and the forecast ask on the hours worked before it (R8).
     A call at a workplace where the roster holds no member is refused. A
+    whole member group's workplace is placed by the close, is a call site
+    with its forecast, and a call there pays the group strike pay from the
+    organization's account by the roster, to the micro-unit (R10). A
     call elsewhere moves money exactly: strike pay leaves the organization's
     account and reaches only its members there. Existing strike tests pass.
     Play: the shipped campaign's adjusted session, trade-union line, about

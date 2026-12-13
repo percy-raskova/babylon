@@ -391,9 +391,10 @@ ADR349_a_call_where_the_organization_has_members:
     A call at a workplace where the roster holds no member is refused. A
     whole member group's workplace is placed by the close, is a call site
     with its forecast, and a call there pays the group strike pay from the
-    organization's account by the roster, to the micro-unit (R10). A
-    call elsewhere moves money exactly: strike pay leaves the organization's
-    account and reaches only its members there. Existing strike tests pass.
+    organization's account by the roster, to the micro-unit, and the
+    period it is paid in conserves money (R10). A call elsewhere moves
+    money exactly: strike pay leaves the organization's account and
+    reaches only its members there. Existing strike tests pass.
     Play: the shipped campaign's adjusted session, trade-union line, about
     sixteen periods, with the forecast read each period.
   related:

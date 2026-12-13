@@ -189,8 +189,9 @@ pub(super) fn wage_shares_of(orders: &[OrderReceipt]) -> Vec<WageShareReceipt> {
 }
 
 /// A share row's own rule: of the tick, a share of 1 to 10,000 basis points, pay that is not below nothing, no more
-/// taken than the pay, a transfer exactly where something was taken, households and organizations in increasing
-/// order.
+/// taken than the pay, a transfer exactly where something was taken, households and organizations in order. A
+/// household with member shares at several workplaces pays an organization once for each (ADR360 R5), so a key may
+/// repeat; the shares' own orders say which workplace each row is.
 fn validate_wage_share_rows(rows: &[WageShareReceipt], tick: u64) -> Result<()> {
     let nothing = Currency::from_micro_units(0);
     if rows.iter().any(|row| {
@@ -203,7 +204,7 @@ fn validate_wage_share_rows(rows: &[WageShareReceipt], tick: u64) -> Result<()> 
             || row.transfer_ordinal == Some(NO_TRANSFER)
     }) || rows.windows(2).any(|pair| {
         (pair[0].order.payer, pair[0].order.organization)
-            >= (pair[1].order.payer, pair[1].order.organization)
+            > (pair[1].order.payer, pair[1].order.organization)
     }) {
         return Err(MaterialWorldError::Wire);
     }

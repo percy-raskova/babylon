@@ -124,21 +124,98 @@ pub(super) struct PayFightReceipts {
     pub(super) fund_payments: Vec<FundPaymentReceipt>,
     /// The shares of wages the close took, each household's dues and each member share's (ADR348).
     pub(super) wage_shares: Vec<WageShareReceipt>,
+    /// The pay of each member share's own hours as the close took its dues, by the workplace it works (ADR348 R6,
+    /// ADR360 R5).
+    pub(super) share_pay: Vec<SharePay>,
     /// Each household group's workers at each workplace as the next period opens.
     pub(super) workers: Vec<GroupWorkers>,
 }
 
+/// The pay of one member share's own hours in a closed period, net of the wage tax to come, as the close took its
+/// dues on it (ADR348 R6): the receipt of its share of wages, at the workplace of the member its order named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SharePay {
+    pub(super) household: FinalDemandPrincipalId,
+    pub(super) organization: OrganizationAccountId,
+    pub(super) site_id: SiteId,
+    pub(super) unit_id: UnitId,
+    pub(super) net_wages: Currency,
+}
+
+/// Each member share's pay of the period: the close's receipts of shares of wages paired with the share-dues orders
+/// it took them by (`applied`). The close writes one receipt for each order, among its payer's and organization's
+/// in member order, and no household pays an organization both whole and through shares (ADR348, ADR360 R5); the
+/// receipt names no member, so the order says at which workplace the share works.
+///
+/// # Errors
+/// `Wire` where the receipts do not answer the orders one for one, or an order names a member the economy does not
+/// employ.
+fn share_pay(
+    transition: &MaterialCircuitTransition,
+    wage_shares: &[WageShareReceipt],
+    applied: &[ShareDuesOrder],
+) -> Result<Vec<SharePay>, MaterialWorldError> {
+    if applied.is_empty() {
+        return Ok(Vec::new());
+    }
+    let CircuitAccounting::Monetary(economy) = &transition.state.accounting else {
+        return Err(MaterialWorldError::Wire);
+    };
+    let keys: BTreeSet<(FinalDemandPrincipalId, OrganizationAccountId)> = applied
+        .iter()
+        .map(|order| (order.payer, order.organization))
+        .collect();
+    let receipts: Vec<&WageShareReceipt> = wage_shares
+        .iter()
+        .filter(|row| keys.contains(&(row.order.payer, row.order.organization)))
+        .collect();
+    if receipts.len() != applied.len() {
+        return Err(MaterialWorldError::Wire);
+    }
+    let mut out = Vec::with_capacity(applied.len());
+    for (order, receipt) in applied.iter().zip(receipts) {
+        let terms = economy
+            .employment
+            .iter()
+            .find(|row| row.member_id == order.member_id)
+            .ok_or(MaterialWorldError::Wire)?;
+        if (receipt.order.payer, receipt.order.organization, receipt.order.share_bps)
+            != (order.payer, order.organization, order.share_bps)
+        {
+            return Err(MaterialWorldError::Wire);
+        }
+        out.push(SharePay {
+            household: order.payer,
+            organization: order.organization,
+            site_id: terms.site_id,
+            unit_id: terms.unit_id,
+            net_wages: receipt.net_wages,
+        });
+    }
+    Ok(out)
+}
+
 impl PayFightReceipts {
-    pub(super) fn of(transition: &MaterialCircuitTransition) -> Self {
-        Self {
-            wage_shares: transition
-                .orders
-                .iter()
-                .filter_map(|row| match row {
-                    OrderReceipt::WageShare(share) => Some(*share),
-                    _ => None,
-                })
-                .collect(),
+    /// The receipts of `transition` the weighings and the meeting read, its member shares' pay paired with the
+    /// share-dues orders the close took (`applied`).
+    ///
+    /// # Errors
+    /// `Wire` where the shares' receipts do not answer `applied`.
+    pub(super) fn of(
+        transition: &MaterialCircuitTransition,
+        applied: &[ShareDuesOrder],
+    ) -> Result<Self, MaterialWorldError> {
+        let wage_shares: Vec<WageShareReceipt> = transition
+            .orders
+            .iter()
+            .filter_map(|row| match row {
+                OrderReceipt::WageShare(share) => Some(*share),
+                _ => None,
+            })
+            .collect();
+        Ok(Self {
+            share_pay: share_pay(transition, &wage_shares, applied)?,
+            wage_shares,
             workers: transition
                 .staffing_members
                 .iter()
@@ -167,7 +244,7 @@ impl PayFightReceipts {
                     _ => None,
                 })
                 .collect(),
-        }
+        })
     }
 }
 
@@ -539,7 +616,8 @@ fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
             .windows(2)
             .all(|pair| pair[0].member_id < pair[1].member_id)
         && orders.share_dues.windows(2).all(|pair| {
-            (pair[0].payer, pair[0].organization) < (pair[1].payer, pair[1].organization)
+            (pair[0].payer, pair[0].organization, pair[0].member_id)
+                < (pair[1].payer, pair[1].organization, pair[1].member_id)
         });
     if only_ours && rates_ordered && withheld_ordered && payments_ordered && shares_ordered {
         Ok(())

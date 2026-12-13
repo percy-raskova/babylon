@@ -43,6 +43,7 @@ use babylon_material_circuit::HouseholdTierReceipt;
 use babylon_material_circuit::HouseholdWantReceipt;
 use babylon_material_circuit::MarketClearingReceipt;
 use babylon_material_circuit::OrganizationPaymentReceipt;
+use babylon_material_circuit::PeriodOrders;
 use babylon_material_circuit::PublicProgramReceipt;
 use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
@@ -977,16 +978,18 @@ impl MaterialWorldRegister {
         catalog: &MaterialCatalog,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         let transition = babylon_material_circuit::advance_material_circuit(catalog, &self.state)?;
-        self.prepare_transition(catalog, transition, None, &[])
+        self.prepare_transition(catalog, transition, None, &[], None)
     }
 
-    /// Seal the result of the shared closed-period planner on this exact opening.
+    /// Seal the result of the shared closed-period planner on this exact opening. `orders` are the orders the close
+    /// took (ADR323), whose member shares' dues the meeting reads each share's pay by.
     pub(crate) fn prepare_transition(
         &self,
         catalog: &MaterialCatalog,
         transition: MaterialCircuitTransition,
         commitment: Option<&OrganizerCommitment>,
         venue_sources: &[AdmittedPublicVenueSource],
+        orders: Option<&PeriodOrders>,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         if self.state.period.checked_add(1) != Some(transition.state.period) {
             return Err(MaterialWorldError::PeriodMismatch);
@@ -1055,7 +1058,13 @@ impl MaterialWorldRegister {
         let pay_fight_receipts = self
             .pay_fight
             .as_ref()
-            .map(|_| PayFightReceipts::of(&transition));
+            .map(|_| {
+                PayFightReceipts::of(
+                    &transition,
+                    orders.map_or(&[], |orders| orders.share_dues.as_slice()),
+                )
+            })
+            .transpose()?;
         let carried = self
             .pay_fight
             .as_ref()

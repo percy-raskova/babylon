@@ -473,6 +473,7 @@ impl MaterialBaseInputs<'_> {
                 transition,
                 self.commitment,
                 self.venue_sources,
+                self.orders,
             )?;
             let company_writes = world
                 .register()

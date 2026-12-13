@@ -389,6 +389,71 @@ fn strike_call_record(
     .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
 }
 
+/// Publish the contact the organizer made at another workplace of its county (ADR360 R8), after
+/// the organizer and time close.
+///
+/// A contact made at a workplace is public as the workplace contact is, so the venue's record of
+/// it carries the organizer's receipt and nothing else; which workplace stays the organization's
+/// own record. Inputs must come from the same admitted committed period, as for
+/// [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, a contact that was not made, or any missing/mismatched debit.
+pub fn publish_public_workplace_contact(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        matches!(choice, OrganizerChoice::OrganizeAt { .. })
+    })?;
+    committed_workplace_contact_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+// As `committed_contact_record`: the caller supplies the authority that these are the
+// authenticated original records.
+fn committed_workplace_contact_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    let receipt = committed_receipt(policy, config, organizer, entries, closed, receipt_id)?;
+    if !matches!(receipt.choice, OrganizerChoice::OrganizeAt { .. })
+        || receipt.outcome != OrganizerOutcome::WorkplaceContactMade
+        || receipt.partner_actor_id.is_some()
+        || receipt.partner_response != OrganizerPartnerResponse::NotRequested
+        || receipt.contact_product_id.is_some()
+        || receipt.hours_spent != config.contact_hours
+    {
+        return Err(Invalid);
+    }
+    validate_debits(
+        config,
+        organizer,
+        receipt,
+        closed,
+        DebitedHours {
+            actor: config.contact_hours,
+            partner: 0,
+        },
+    )?;
+    PublicVenueRecord::from_policy(
+        policy,
+        entries.period,
+        PublicVenueRecordKind::WorkplaceContactMade {
+            organizer_receipt_id: receipt.receipt_id,
+        },
+    )
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
+}
+
 /// The hours an act debits from the households of the organizer's and the partner's bodies.
 #[derive(Clone, Copy)]
 struct DebitedHours {
@@ -773,6 +838,24 @@ pub enum PublicVenueSourceProof<'a> {
         closed: &'a MaterialCircuitState,
         record: &'a PublicVenueRecord,
     },
+    /// The contact the organizer's accepted commitment made at another workplace of its county in
+    /// the period just closed (ADR360 R8).
+    WorkplaceContact {
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    },
+    /// Original committed contact at another workplace, under the same host duty as
+    /// `CommittedContact`.
+    CommittedWorkplaceContact {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
 }
 /// Verified source token. Only reconstruction from original proof can make one.
 /// The host publishes tokens only with the corresponding committed history.
@@ -790,8 +873,8 @@ impl AdmittedPublicVenueSource {
 ///
 /// The caller must authenticate the original committed envelope, marker and
 /// foundation; these joins alone cannot establish durable authority. The cold
-/// `CommittedContact`, `CommittedAgitation` and `CommittedStrikeCall` proofs do not re-admit or
-/// reconstruct a private command.
+/// `CommittedContact`, `CommittedAgitation`, `CommittedStrikeCall` and `CommittedWorkplaceContact`
+/// proofs do not re-admit or reconstruct a private command.
 ///
 /// # Errors
 /// Refuses a foreign policy, missing publication, or mismatched original proof.
@@ -865,6 +948,30 @@ pub fn admit_public_venue_source(
             |kind| matches!(kind, PublicVenueRecordKind::StrikeCalled { .. }),
             |receipt_id| {
                 committed_strike_call_record(policy, config, organizer, entries, closed, receipt_id)
+            },
+        )?,
+        PublicVenueSourceProof::WorkplaceContact {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        } => publish_public_workplace_contact(
+            policy, config, commitment, organizer, entries, closed,
+        )?,
+        PublicVenueSourceProof::CommittedWorkplaceContact {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::WorkplaceContactMade { .. }),
+            |receipt_id| {
+                committed_workplace_contact_record(
+                    policy, config, organizer, entries, closed, receipt_id,
+                )
             },
         )?,
     };

@@ -1,12 +1,13 @@
-//! What a closed period shows the organization's meeting of its workplace (ADR348): the household
-//! groups paid a wage there, what each member slice and each invited slice is paid, what membership
-//! would bring an invited slice while the call stands (the strike pay its fund would pay, and the
-//! rise the call asks, R10), the rise the call asks for each member slice weighing whether to stay
-//! (R10), and what the fund paid each member.
+//! What a closed period shows the organization's meeting of the workplaces of its slices (ADR348,
+//! ADR360): the household groups paid a wage where the period's contact was made, what each member
+//! slice and each invited slice is paid at its own workplace, what membership would bring an
+//! invited slice while a call stands at its workplace (the strike pay its fund would pay, and the
+//! rise the call asks, R10), the rise a call asks for each member slice where it stands, weighing
+//! whether to stay (R10), and what the fund paid each member.
 //!
 //! The rules live in `babylon_practice_contract::resolve_organization_period`. This module only
-//! reads the receipts of the close and splits a group's figures over its slices exactly, by
-//! cumulative floors in member order.
+//! reads the receipts of the close and splits a group's figures at a workplace over its slices
+//! there exactly, by cumulative floors in member order.
 use std::collections::BTreeMap;
 
 use babylon_kernel::content_digest;
@@ -20,7 +21,7 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     BenefitKind, MemberSlice, MembershipBenefit, OrganizationBrought, OrganizationMemberId,
     OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace, OrganizerConfig,
-    OrganizerState, OrganizerStrikeCall,
+    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
 };
 
 use super::pay_fight::{self, GroupWorkers, PayFightReceipts};
@@ -59,16 +60,47 @@ pub(super) struct Reading<'a> {
     pub(super) receipts: &'a PayFightReceipts,
     /// The weighings' book as the period opened: what is asked where a call stands.
     pub(super) book: &'a PayFightBook,
+    /// The workplace of the county the period's accepted act organized at (ADR360 R3), whose groups
+    /// a contact made there reaches; none for every other act, whose contact reaches the
+    /// organization's own workplace.
+    pub(super) organized_at: Option<OrganizerStrikeTerms>,
 }
 
-/// The organization's workplace and unit, and its account.
-struct Terms {
+/// A workplace and its unit of hours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
     site_id: SiteId,
     unit_id: UnitId,
-    organization: OrganizationAccountId,
 }
 
-/// The workplace's facts for the meeting of `reading.period`. A campaign without a book, strike
+impl Place {
+    const fn of(terms: OrganizerStrikeTerms) -> Self {
+        Self {
+            site_id: SiteId::from_bytes(terms.site_id),
+            unit_id: UnitId::from_bytes(terms.unit_id),
+        }
+    }
+
+    const fn of_slice(slice: &MemberSlice) -> Self {
+        Self {
+            site_id: SiteId::from_bytes(slice.site_id),
+            unit_id: UnitId::from_bytes(slice.unit_id),
+        }
+    }
+
+    fn holds(self, site_id: SiteId, unit_id: UnitId) -> bool {
+        (self.site_id, self.unit_id) == (site_id, unit_id)
+    }
+}
+
+/// The organization's account, and the workplace where the call standing after the period's
+/// practice stands, if one does.
+struct Terms {
+    organization: OrganizationAccountId,
+    called: Option<Place>,
+}
+
+/// The workplaces' facts for the meeting of `reading.period`. A campaign without a book, strike
 /// terms, dues or an account of its own, or a state without money, has none.
 ///
 /// # Errors
@@ -83,14 +115,17 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
     ) else {
         return Ok(WorkplaceFacts::default());
     };
+    let own = Place::of(strike);
     let terms = Terms {
-        site_id: SiteId::from_bytes(strike.site_id),
-        unit_id: UnitId::from_bytes(strike.unit_id),
         organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
+        called: reading
+            .call
+            .map(|call| call.workplace.map_or(own, Place::of)),
     };
-    let pools = pools(economy, &terms, &reading.receipts.workers)?;
+    let reached = reading.organized_at.map_or(own, Place::of);
+    let pools = pools(economy, reached, &reading.receipts.workers)?;
     let mut slices = member_slices(reading, economy, &terms)?;
-    slices.extend(invited_slices(reading, economy, &terms, &pools)?);
+    slices.extend(invited_slices(reading, economy, &terms)?);
     slices.sort_by_key(|row| row.member);
     Ok(WorkplaceFacts {
         strike_pay: strike_pay(reading, &terms)?,
@@ -99,19 +134,24 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
     })
 }
 
-/// The household groups paid a wage at the workplace with workers there as the next period opens,
-/// in principal order.
+/// Whether a group's row of workers is one of the groups paid a wage at `place` with workers there
+/// as the next period opens.
+fn working_there(economy: &MonetaryCircuit, place: Place, row: &GroupWorkers) -> bool {
+    place.holds(row.site_id, row.unit_id) && row.workers > 0 && waged(economy, place, row.household)
+}
+
+/// The household groups paid a wage at `place` with workers there as the next period opens, in
+/// principal order.
 fn pools(
     economy: &MonetaryCircuit,
-    terms: &Terms,
+    place: Place,
     workers: &[GroupWorkers],
 ) -> Result<Vec<OrganizationPoolFacts>, MaterialWorldError> {
     let mut groups: BTreeMap<FinalDemandPrincipalId, (u64, u64)> = BTreeMap::new();
-    for row in workers.iter().filter(|row| {
-        (row.site_id, row.unit_id) == (terms.site_id, terms.unit_id)
-            && row.workers > 0
-            && waged(economy, terms, row.household)
-    }) {
+    for row in workers
+        .iter()
+        .filter(|row| working_there(economy, place, row))
+    {
         let group = groups
             .entry(row.household)
             .or_insert((0, row.hours_per_worker));
@@ -125,8 +165,8 @@ fn pools(
         .map(
             |(household, (workers, hours_per_worker))| OrganizationPoolFacts {
                 household: household.as_bytes(),
-                site_id: terms.site_id.as_bytes(),
-                unit_id: terms.unit_id.as_bytes(),
+                site_id: place.site_id.as_bytes(),
+                unit_id: place.unit_id.as_bytes(),
                 workers,
                 hours_per_worker,
             },
@@ -134,10 +174,11 @@ fn pools(
         .collect())
 }
 
-/// Whether `household`'s people are paid a wage at the workplace.
-fn waged(economy: &MonetaryCircuit, terms: &Terms, household: FinalDemandPrincipalId) -> bool {
+/// Whether `household`'s people are paid a wage at `place`.
+fn waged(economy: &MonetaryCircuit, place: Place, household: FinalDemandPrincipalId) -> bool {
     economy.employment.iter().any(|row| {
-        (row.payee, row.site_id, row.unit_id) == (household, terms.site_id, terms.unit_id)
+        row.payee == household
+            && place.holds(row.site_id, row.unit_id)
             && matches!(row.compensation, LaborCompensation::Wage(_))
     })
 }
@@ -162,14 +203,23 @@ fn split_over(
         .collect()
 }
 
-/// The member slices of each group at the workplace on the opening roster, in member order.
-fn slices_by_group(
+/// The member slices on the opening roster of each group at each workplace, in member order.
+fn slices_by_share(
     reading: &Reading<'_>,
-    terms: &Terms,
-) -> BTreeMap<[u8; 32], Vec<(OrganizationMemberId, MemberSlice)>> {
-    slices_at(reading, |site_id, unit_id| {
-        (site_id, unit_id) == (terms.site_id, terms.unit_id)
-    })
+) -> BTreeMap<([u8; 32], Place), Vec<(OrganizationMemberId, MemberSlice)>> {
+    let mut shares: BTreeMap<([u8; 32], Place), Vec<(OrganizationMemberId, MemberSlice)>> =
+        BTreeMap::new();
+    if let Some(book) = &reading.opening.organization {
+        for member in book.roster.members() {
+            if let Some(slice) = member.slice {
+                shares
+                    .entry((member.household, Place::of_slice(&slice)))
+                    .or_default()
+                    .push((member.id, slice));
+            }
+        }
+    }
+    shares
 }
 
 /// The member slices of each group at the workplaces `at` holds, on the opening roster, in member
@@ -198,31 +248,29 @@ fn slices_at(
 }
 
 /// Each member slice's pay of the period, net of the wage tax to come: the pay of its share's own
-/// hours as the close took dues on it, split over the group's slices by their households. A share
-/// that was out was paid nothing. While a call stands at the workplace, each also carries the rise
-/// it asks, which a member weighing whether to stay counts as an invited slice does (ADR348 R10).
+/// hours at its workplace as the close took dues on it, split over the group's slices there by
+/// their households (ADR360 R5). A share that was out was paid nothing. While a call stands at the
+/// workplace, each also carries the rise it asks, which a member weighing whether to stay counts
+/// as an invited slice does (ADR348 R10).
 fn member_slices(
     reading: &Reading<'_>,
     economy: &MonetaryCircuit,
     terms: &Terms,
 ) -> Result<Vec<OrganizationSliceFacts>, MaterialWorldError> {
     let mut facts = Vec::new();
-    for (household, slices) in slices_by_group(reading, terms) {
-        let asked = asked_rise(
-            reading,
-            economy,
-            terms,
-            FinalDemandPrincipalId::from_bytes(household),
-        )?
-        .map(|(_, rise)| rise.micro_units())
-        .filter(|rise| *rise > 0);
+    for ((household, place), slices) in slices_by_share(reading) {
+        let principal = FinalDemandPrincipalId::from_bytes(household);
+        let asked = asked_rise(reading, economy, terms, place, principal)?
+            .map(|(_, rise)| rise.micro_units())
+            .filter(|rise| *rise > 0);
         let net = reading
             .receipts
-            .wage_shares
+            .share_pay
             .iter()
             .find(|row| {
-                row.order.payer.as_bytes() == household
-                    && row.order.organization == terms.organization
+                row.household == principal
+                    && row.organization == terms.organization
+                    && place.holds(row.site_id, row.unit_id)
             })
             .map_or(0, |row| row.net_wages.micro_units());
         for ((member, _), pay) in slices.iter().zip(split_over(net, &slices)?) {
@@ -237,38 +285,46 @@ fn member_slices(
     Ok(facts)
 }
 
-/// Each invited slice's pay of the period, net of the wage tax to come, and what the fund would pay
-/// it for the next period out while the call stands, where it would stop.
+/// Each invited slice's pay of the period at its own workplace, net of the wage tax to come, and
+/// what the fund would pay it for the next period out while a call stands there, where it would
+/// stop.
 fn invited_slices(
     reading: &Reading<'_>,
     economy: &MonetaryCircuit,
     terms: &Terms,
-    pools: &[OrganizationPoolFacts],
 ) -> Result<Vec<OrganizationSliceFacts>, MaterialWorldError> {
     let Some(book) = &reading.opening.organization else {
         return Ok(Vec::new());
     };
     let organization = reading.config.controlled_actor_id;
-    let fund_left = fund_after_members(reading, economy, terms)?;
     let mut facts = Vec::new();
     for invitation in &book.pending_invitations {
         let Some(slice) = invitation.slice else {
             continue;
         };
+        let place = Place::of_slice(&slice);
         let household = FinalDemandPrincipalId::from_bytes(invitation.household);
-        let hours_per_worker = pools
+        let hours_per_worker = reading
+            .receipts
+            .workers
             .iter()
-            .find(|pool| pool.household == invitation.household)
-            .map_or(0, |pool| pool.hours_per_worker);
+            .find(|row| row.household == household && working_there(economy, place, row))
+            .map_or(0, |row| row.hours_per_worker);
         let hours = slice
             .households
             .checked_mul(hours_per_worker)
             .ok_or(MaterialWorldError::Arithmetic)?;
-        let gross = hours_pay(reading, terms, household, hours)?;
+        let gross = hours_pay(reading, place, household, hours)?;
         let net = babylon_material_circuit::wages_net_of_tax(reading.state, household, gross)
             .map_err(|_| MaterialWorldError::Arithmetic)?;
         let member = invitation.member_id(organization);
-        let asked = asked_rise(reading, economy, terms, household)?;
+        let asked = asked_rise(reading, economy, terms, place, household)?;
+        // What the fund has left is read only where a call stands at the slice's workplace.
+        let fund_left = if asked.is_some() {
+            fund_after_members(reading, economy, terms, place)?
+        } else {
+            0
+        };
         facts.push(OrganizationSliceFacts {
             member,
             pay_per_period_micros: net.micro_units(),
@@ -288,18 +344,21 @@ fn invited_slices(
     Ok(facts)
 }
 
-/// The pay of `hours` of a group's hours at the workplace in the period: the wages its people
-/// there accrued, times `hours` over the hours they offered, rounded down.
+/// The pay of `hours` of a group's hours at `place` in the period: the wages its people there
+/// accrued, times `hours` over the hours they offered, rounded down.
 fn hours_pay(
     reading: &Reading<'_>,
-    terms: &Terms,
+    place: Place,
     household: FinalDemandPrincipalId,
     hours: u64,
 ) -> Result<Currency, MaterialWorldError> {
     let (mut wages, mut offered) = (0_i128, 0_u64);
-    for row in reading.receipts.member_labor_use.iter().filter(|row| {
-        (row.payee, row.site_id, row.unit_id) == (household, terms.site_id, terms.unit_id)
-    }) {
+    for row in reading
+        .receipts
+        .member_labor_use
+        .iter()
+        .filter(|row| row.payee == household && place.holds(row.site_id, row.unit_id))
+    {
         wages = wages
             .checked_add(row.accrued_wages.micro_units())
             .ok_or(MaterialWorldError::Arithmetic)?;
@@ -318,11 +377,12 @@ fn hours_pay(
 }
 
 /// What the organization's account would have left for strike pay after a period out of its
-/// current members at the workplace: its cash less their pay there, never less than nothing.
+/// current members at `place`: its cash less their pay there, never less than nothing.
 fn fund_after_members(
     reading: &Reading<'_>,
     economy: &MonetaryCircuit,
     terms: &Terms,
+    place: Place,
 ) -> Result<i128, MaterialWorldError> {
     let cash = economy
         .book
@@ -336,9 +396,11 @@ fn fund_after_members(
         &reading.receipts.workers,
     )?;
     let mut owed = 0_i128;
-    for terms_row in economy.employment.iter().filter(|row| {
-        (row.site_id, row.unit_id) == (terms.site_id, terms.unit_id) && whole.contains(&row.payee)
-    }) {
+    for terms_row in economy
+        .employment
+        .iter()
+        .filter(|row| place.holds(row.site_id, row.unit_id) && whole.contains(&row.payee))
+    {
         let hours = economy
             .member_labor
             .iter()
@@ -350,11 +412,11 @@ fn fund_after_members(
     }
     for share in shares
         .iter()
-        .filter(|row| (row.site_id, row.unit_id) == (terms.site_id, terms.unit_id))
+        .filter(|row| place.holds(row.site_id, row.unit_id))
     {
         owed = owed
             .checked_add(pay_of(
-                rate_of(economy, terms, share.household),
+                rate_of(economy, place, share.household),
                 share.hours,
             )?)
             .ok_or(MaterialWorldError::Arithmetic)?;
@@ -362,18 +424,16 @@ fn fund_after_members(
     Ok(cash.saturating_sub(owed).max(0))
 }
 
-/// The rate of an hour of `household`'s people at the workplace; no wage where they are paid none.
+/// The rate of an hour of `household`'s people at `place`; no wage where they are paid none.
 fn rate_of(
     economy: &MonetaryCircuit,
-    terms: &Terms,
+    place: Place,
     household: FinalDemandPrincipalId,
 ) -> LaborCompensation {
     economy
         .employment
         .iter()
-        .find(|row| {
-            (row.payee, row.site_id, row.unit_id) == (household, terms.site_id, terms.unit_id)
-        })
+        .find(|row| row.payee == household && place.holds(row.site_id, row.unit_id))
         .map_or(LaborCompensation::UnpaidFamily, |row| row.compensation)
 }
 
@@ -388,11 +448,11 @@ fn pay_of(compensation: LaborCompensation, hours: u64) -> Result<i128, MaterialW
     }
 }
 
-/// The rate of an hour of `household`'s people at the workplace, and what the call standing there
-/// asks an hour above it (PF10): what the weighings' book asks where the call has been weighed, or
-/// the steps the call wrote of the national step of pay on that rate where it was put in the
-/// period that closed. None where no call stands at the workplace, a call at another workplace
-/// asking nothing here (ADR349 R4), or where its people there are paid no wage.
+/// The rate of an hour of `household`'s people at `place`, and what the call standing there asks
+/// an hour above it (PF10): what the weighings' book asks where the call has been weighed, or the
+/// steps the call wrote of the national step of pay on that rate where it was put in the period
+/// that closed. None where no call stands at `place`, a call at another workplace asking nothing
+/// here (ADR349 R4), or where its people there are paid no wage.
 ///
 /// # Errors
 /// `PayFight` or `Arithmetic` on overflow.
@@ -400,15 +460,16 @@ fn asked_rise(
     reading: &Reading<'_>,
     economy: &MonetaryCircuit,
     terms: &Terms,
+    place: Place,
     household: FinalDemandPrincipalId,
 ) -> Result<Option<(Currency, Currency)>, MaterialWorldError> {
     let (Some(call), LaborCompensation::Wage(rate)) = (
-        reading.call.filter(|call| call.workplace.is_none()),
-        rate_of(economy, terms, household),
+        reading.call.filter(|_| terms.called == Some(place)),
+        rate_of(economy, place, household),
     ) else {
         return Ok(None);
     };
-    let rise = if let Some(ask) = reading.book.asks().get(&(terms.site_id, terms.unit_id)) {
+    let rise = if let Some(ask) = reading.book.asks().get(&(place.site_id, place.unit_id)) {
         ask.asked_rate
             .checked_sub(rate)
             .map_err(|_| MaterialWorldError::Arithmetic)?
@@ -423,12 +484,12 @@ fn asked_rise(
     Ok(Some((rate, rise)))
 }
 
-/// What the fund would pay an invited slice for a period out while the call stands (PF3, PF5): the
-/// pay of its hours or what the fund has left after the current members, whichever is less,
-/// counted only where PF5 would have the slice stop on it, with its households' part of its
-/// group's cash and nothing yet lost. None where no call stands at the workplace (`asked`, the
-/// rate there and what the call asks above it): a call at another workplace pays no strike pay
-/// here (ADR349 R4).
+/// What the fund would pay an invited slice for a period out while a call stands at its workplace
+/// (PF3, PF5): the pay of its hours or what the fund has left after the current members there,
+/// whichever is less, counted only where PF5 would have the slice stop on it, with its households'
+/// part of its group's cash and nothing yet lost. None where no call stands at its workplace
+/// (`asked`, the rate there and what the call asks above it): a call at another workplace pays no
+/// strike pay here (ADR349 R4).
 fn offer(
     reading: &Reading<'_>,
     economy: &MonetaryCircuit,

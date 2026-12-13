@@ -1365,7 +1365,7 @@ pub(super) fn decide_households(
 
 /// The dues of the next period of each member share whose organization takes dues and that works there (ADR348
 /// R6): `share_bps` of the pay of its own hours, through its group's one member at the workplace, in order of
-/// household and organization. A share that stops has no pay and owes nothing; a share with no hours or whose group
+/// household, organization and member: a group with shares at several workplaces owes each its own (ADR360 R5). A share that stops has no pay and owes nothing; a share with no hours or whose group
 /// has no member paid a wage there has no row.
 ///
 /// # Errors
@@ -1412,6 +1412,6 @@ fn share_dues(
             share_bps: terms.share_bps,
         });
     }
-    orders.sort_by_key(|row| (row.payer, row.organization));
+    orders.sort_by_key(|row| (row.payer, row.organization, row.member_id));
     Ok(orders)
 }

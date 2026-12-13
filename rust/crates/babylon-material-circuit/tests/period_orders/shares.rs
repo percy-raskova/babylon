@@ -10,8 +10,8 @@ use babylon_material_circuit::{
     self as engine, FinalDemandPrincipalId, HouseholdDecision, MemberDues, MemberShare,
     OrderReceipt, OrderedCloseError, OrganizationAccountId, PayFightAsked, PayFightBook,
     PayFightError, PayFightReading, PayFightWeighings, PeriodOrderError, PeriodOrders,
-    ShareDuesOrder, Stoppage, StrikeCall,
-    StrikeFund, WageShareReceipt, Weighed, WithheldHoursOrder, WithheldOrder, STOPPAGE_SHARE_BPS,
+    ShareDuesOrder, Stoppage, StrikeCall, StrikeFund, WageShareReceipt, Weighed,
+    WithheldHoursOrder, WithheldOrder, STOPPAGE_SHARE_BPS,
 };
 use std::collections::BTreeSet;
 
@@ -501,7 +501,12 @@ fn a_group_with_shares_at_two_workplaces_pays_dues_on_each_in_member_order() {
     assert_eq!(
         taken
             .iter()
-            .map(|row| (row.order.payer, row.order.organization, row.net_wages, row.amount))
+            .map(|row| (
+                row.order.payer,
+                row.order.organization,
+                row.net_wages,
+                row.amount
+            ))
             .collect::<Vec<_>>(),
         vec![
             (

@@ -55,6 +55,8 @@ mod organizer_support;
 
 mod organizer_time;
 
+#[cfg(test)]
+mod organize_at_tests;
 mod pay_fight;
 #[cfg(test)]
 mod pay_fight_tests;
@@ -66,7 +68,7 @@ pub use pay_fight::{
 mod recurring_receipt;
 
 mod strike_forecast;
-pub use strike_forecast::{strike_forecasts, StrikeForecastReceipts};
+pub use strike_forecast::{county_forecasts, strike_forecasts, StrikeForecastReceipts};
 
 mod service_receipt;
 

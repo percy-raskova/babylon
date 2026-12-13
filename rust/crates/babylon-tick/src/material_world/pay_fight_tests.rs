@@ -33,7 +33,7 @@ use super::{
 const REGISTER_V7: &[u8] = b"babylon.material-world-register.v7\0";
 const REGISTER_PAY_FIGHT: &[u8] = b"babylon.material-world-register.pf\0";
 
-fn resolver() -> StableElementResolver {
+pub(super) fn resolver() -> StableElementResolver {
     StableElementResolver::seal(
         &HypergraphStore::new(),
         "pay-fight/fixture",
@@ -44,7 +44,7 @@ fn resolver() -> StableElementResolver {
 }
 
 /// The donors' own work: the employer's site and its unit of hours, paid a wage of $24.
-fn terms() -> OrganizerStrikeTerms {
+pub(super) fn terms() -> OrganizerStrikeTerms {
     OrganizerStrikeTerms {
         site_id: agency_control::site(agency_control::EMPLOYER).as_bytes(),
         unit_id: agency_control::unit(90).as_bytes(),
@@ -144,7 +144,7 @@ fn the_organizations_standing_call_is_the_weighings_call_at_its_own_workplace() 
 
 /// The organizer with its own money account and each participant's hours bound to a household: participant 201
 /// gives its hours to the organization itself, 202 and 203 to its partners.
-fn funded_organizer() -> (OrganizerConfig, OrganizerState) {
+pub(super) fn funded_organizer() -> (OrganizerConfig, OrganizerState) {
     let (mut config, state) = organizer(Some(terms()));
     config.time_binding = OrganizerTimeBindingMode::Household {
         bindings: [(201, 21), (202, 22), (203, 23)]

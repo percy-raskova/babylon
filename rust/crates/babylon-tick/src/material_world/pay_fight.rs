@@ -179,8 +179,11 @@ fn share_pay(
             .iter()
             .find(|row| row.member_id == order.member_id)
             .ok_or(MaterialWorldError::Wire)?;
-        if (receipt.order.payer, receipt.order.organization, receipt.order.share_bps)
-            != (order.payer, order.organization, order.share_bps)
+        if (
+            receipt.order.payer,
+            receipt.order.organization,
+            receipt.order.share_bps,
+        ) != (order.payer, order.organization, order.share_bps)
         {
             return Err(MaterialWorldError::Wire);
         }

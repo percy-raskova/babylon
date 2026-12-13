@@ -1,4 +1,5 @@
-//! The forecast of a call at each workplace where the organization may call (ADR349 R5 to R7).
+//! The forecast of a call at each workplace where the organization may call (ADR349 R5 to R7), and
+//! at each other workplace of its county the campaign captured (ADR360 R7).
 //!
 //! The forecast is a reading. It writes nothing the register keeps, and the weighings never read
 //! it. It runs the weighings' own code (`babylon_material_circuit::forecast_strike`) on the
@@ -61,6 +62,43 @@ pub fn strike_forecasts(
     register: &MaterialWorldRegister,
     receipts: &StrikeForecastReceipts,
 ) -> Result<Vec<OrganizerStrikeForecast>, MaterialWorldError> {
+    forecasts_at(register, receipts, |config, state| {
+        babylon_practice_contract::strike_workplaces(config, state)
+    })
+}
+
+/// The forecast of a call put now at each workplace of the organization's county the campaign
+/// captured where it may not yet call, in site order (ADR360 R7): the reading of
+/// [`strike_forecasts`], at the workplaces an organize-at may name. It is what the organization
+/// would know of a workplace by investigating it; which of them the player is shown is the view's
+/// to decide. None where `strike_forecasts` has none.
+///
+/// # Errors
+/// As [`strike_forecasts`].
+pub fn county_forecasts(
+    register: &MaterialWorldRegister,
+    receipts: &StrikeForecastReceipts,
+) -> Result<Vec<OrganizerStrikeForecast>, MaterialWorldError> {
+    forecasts_at(register, receipts, |config, state| {
+        let callable = babylon_practice_contract::strike_workplaces(config, state);
+        config
+            .county_workplaces
+            .iter()
+            .map(|row| row.workplace)
+            .filter(|workplace| !callable.contains(workplace))
+            .collect()
+    })
+}
+
+/// The forecast at each workplace `places` names for the campaign's config and state.
+fn forecasts_at(
+    register: &MaterialWorldRegister,
+    receipts: &StrikeForecastReceipts,
+    places: impl FnOnce(
+        &babylon_practice_contract::OrganizerConfig,
+        &babylon_practice_contract::OrganizerState,
+    ) -> Vec<OrganizerStrikeTerms>,
+) -> Result<Vec<OrganizerStrikeForecast>, MaterialWorldError> {
     let (Some(config), Some(state), Some(section)) = (
         register.organizer_config(),
         register.organizer_state(),
@@ -73,7 +111,7 @@ pub fn strike_forecasts(
     }
     let shares = pay_fight::member_shares(config, state, register.state(), &receipts.workers)?;
     let mut forecasts = Vec::new();
-    for terms in babylon_practice_contract::strike_workplaces(config, state) {
+    for terms in places(config, state) {
         let (site_id, unit_id) = (
             SiteId::from_bytes(terms.site_id),
             UnitId::from_bytes(terms.unit_id),

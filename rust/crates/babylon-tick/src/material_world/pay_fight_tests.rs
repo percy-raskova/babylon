@@ -7,10 +7,11 @@ use std::collections::HashMap;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_material_circuit::{
-    AboveRollsCause, AboveRollsOrder, Employer, FinalDemandPrincipalId, FundPaymentOrder, GaveWay,
-    MaterialCatalog, MemberDues, OrganizationAccountId, PayFightBook, PeriodOrders, RateOrder,
-    StaffingMemberId, StrikeCall, StrikeFund, WageShareOrder, WithheldOrder, MEMBER_DUES_BPS,
-    PAY_FIGHT_BOOK_DOMAIN,
+    AboveRollsCause, AboveRollsOrder, CircuitAccounting, Employer, FinalDemandPrincipalId,
+    FundPaymentOrder, GaveWay, LaborCapacityRow, MaterialCatalog, MaterialCircuitState, MemberDues,
+    MemberLaborCapacityRow,
+    OrderReceipt, OrganizationAccountId, PayFightBook, PeriodOrders, RateOrder, StaffingMemberId,
+    StrikeCall, StrikeFund, WageShareOrder, WithheldOrder, MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
 };
 use babylon_practice_contract::{
     MemberRole, OrganizationBook, OrganizationContract, OrganizationMember, OrganizationRoster,
@@ -421,6 +422,80 @@ fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
             .collect::<Vec<_>>(),
         vec![agency_control::donor()],
         "the members paid a wage in the period pay their dues"
+    );
+    // The period the orders are given in pays the strike pay out of the organization's account to the donors and
+    // takes the dues from their pay, and makes and loses no money.
+    let opening = prepared.register().state();
+    let closed = babylon_material_circuit::close_material_period_with_orders(
+        &catalog, opening, None, orders,
+    )
+    .expect("the period of the orders closes");
+    // The fixture's hours, the same in the period after.
+    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+        panic!("the paid world keeps money");
+    };
+    let next_labor = opening
+        .labor
+        .iter()
+        .filter(|row| row.period == opening.period)
+        .map(|row| LaborCapacityRow {
+            period: closed.next_period(),
+            ..*row
+        })
+        .collect();
+    let member_labor = economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == opening.period)
+        .map(|row| MemberLaborCapacityRow {
+            period: closed.next_period(),
+            ..*row
+        })
+        .collect();
+    let next = closed
+        .finish_with_workforce(&catalog, next_labor, member_labor)
+        .expect("the period finishes");
+    let total = |state: &MaterialCircuitState| match &state.accounting {
+        CircuitAccounting::Monetary(economy) => economy
+            .book
+            .total_cash_and_reserves()
+            .expect("the book totals"),
+        CircuitAccounting::PhysicalControl => panic!("the paid world keeps money"),
+    };
+    assert_eq!(total(&next.state), total(opening), "money is conserved");
+    let strike_pay: Vec<_> = next
+        .orders
+        .iter()
+        .filter_map(|receipt| match receipt {
+            OrderReceipt::FundPayment(payment) => Some((
+                payment.order.organization,
+                payment.order.household,
+                payment.order.amount,
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        strike_pay,
+        vec![(
+            OrganizationAccountId::from_bytes([96; 32]),
+            agency_control::donor(),
+            pay
+        )],
+        "the strike pay is paid to the micro-unit"
+    );
+    let dues: i128 = next
+        .orders
+        .iter()
+        .filter_map(|receipt| match receipt {
+            OrderReceipt::WageShare(share) => Some(share.amount.micro_units()),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(
+        agency_control::cash(&next.state, agency_control::organization()),
+        agency_control::cash(opening, agency_control::organization()) - pay.micro_units() + dues,
+        "the organization's account pays the strike pay and takes the dues, and nothing else"
     );
 }
 

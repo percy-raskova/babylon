@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use babylon_bsl::identity_codec::StableBslValue;
 
 use babylon_graph::stable_element::StableElementKey;
-use babylon_graph::stable_state::StableGraphState;
 
 use babylon_tick::material_staffing::{StaffingComposition, STAFFING_COMPOSITION_ID};
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
@@ -18,6 +17,7 @@ use crate::production_observation::{
 use crate::stored_tick::StoredEvent;
 
 use super::members::{self, StaffingGraph, StaffingWitnesses};
+use crate::graph_keyframe::GraphNodeView;
 use crate::michigan_economy;
 use crate::production_observation::ProductionStaffingMemberAccount;
 use babylon_material_circuit::SiteId;
@@ -45,9 +45,9 @@ pub(in crate::production_projection) const INTEGER_FIELDS: [&str; 12] = [
 
 pub(crate) fn project_staffing_accounts(
     composition: &StaffingComposition,
-    graph: &StableGraphState,
+    graph: GraphNodeView<'_>,
     register: &MaterialWorldRegister,
-    opening: Option<&StableGraphState>,
+    opening: Option<GraphNodeView<'_>>,
     events: &[StoredEvent],
     period_receipts: Option<&MaterialTickReceipts>,
 ) -> Result<Vec<ProductionStaffingAccount>> {
@@ -56,7 +56,7 @@ pub(crate) fn project_staffing_accounts(
         || (tick == 0) != period_receipts.is_none()
         || (tick == 0 && !events.is_empty())
         || tick.checked_add(1) != Some(register.state().period)
-        || opening.is_some_and(|prior| prior.scenario_scope() != graph.scenario_scope())
+        || opening.is_some_and(|prior| prior.scope != graph.scope)
     {
         return Err(ProductionProjectionError::History);
     }
@@ -78,7 +78,7 @@ pub(crate) fn project_staffing_accounts(
         else {
             return Err(ProductionProjectionError::Content);
         };
-        if scenario != graph.scenario_scope() {
+        if scenario != graph.scope {
             return Err(ProductionProjectionError::State);
         }
         let closing = current_graph.stocks(binding)?;

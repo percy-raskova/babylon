@@ -818,6 +818,7 @@ mod tests {
             cold: vec![],
             brought: vec![],
             contracts: vec![],
+            whole_member_workplaces: vec![],
         });
         let row = |households, invited_period, decision| OrganizerMembershipRow {
             household: group,

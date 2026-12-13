@@ -1441,6 +1441,7 @@ pub fn resolve_organization_period(
         cold,
         brought,
         contracts: book.contracts.clone(),
+        whole_member_workplaces: book.whole_member_workplaces.clone(),
     });
     // The practice resolution wrote the period's witness before the meeting spent its hours.
     if let Some(witness) = &mut state.last_period_time_witness {

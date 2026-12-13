@@ -17,7 +17,8 @@ pub use between_periods::{
 };
 pub use book_codec::PAY_FIGHT_BOOK_DOMAIN;
 pub use forecast::{
-    forecast, AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast,
+    forecast, waged_workplaces, AskForecast, DeciderForecast, ForecastReading, PeriodForecast,
+    SiteForecast,
 };
 pub use weighings::{
     employer_gives_way, household_stops, national_pay_step, struck_period_cost, year_of_ask,

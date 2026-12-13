@@ -21,8 +21,8 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{Employer, GaveWay, HouseholdDecision, Stoppage, StrikeCall};
 use babylon_practice_contract::{
     CausalEvent, EventCause, EventError, EventKind, EventLog, EventPractice, OrganizerChoice,
-    OrganizerConfig, OrganizerOutcome, OrganizerStrikeCall, OrganizerStrikeTerms, PeriodEvents,
-    PeriodEventsError, PracticeId,
+    OrganizerConfig, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerStrikeCall,
+    OrganizerStrikeTerms, PeriodEvents, PeriodEventsError, PracticeId,
 };
 use babylon_tick::causal_events;
 use babylon_tick::material_world::{
@@ -190,6 +190,105 @@ fn the_forecast_of_a_call_is_read_from_the_close_and_changes_nothing() {
         material_world::strike_forecasts(register, &StrikeForecastReceipts::of(&receipts),),
         Ok(Vec::new()),
         "receipts of another period read nothing"
+    );
+}
+
+/// The fixture's campaign keeping an organization book: its own household group, the roster's organizer, is a
+/// member whole and is paid a wage at the fixture's three workplaces.
+fn session_with_book() -> Session {
+    let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+        .expect("the Michigan hex foundation builds");
+    let mut config = organizer();
+    config.organization = Some(OrganizerOrganizationTerms {
+        member_hours_cap: 16,
+        member_assignment_hours: 16,
+        struggle_hours_per_item: 2,
+        split_threshold: 1,
+    });
+    organizer_aid_fixture::try_session_with_pay_fight(
+        foundation,
+        &rules(),
+        organizer_aid_fixture::authored_materials(false, false, 0),
+        config,
+        Some(PayFightRegister::opening()),
+    )
+    .expect("the fixture opens a session")
+}
+
+/// ADR349 R10: where a household group on the roster whole is paid a wage, the organization has members and may
+/// call. The close writes each such workplace besides the organization's own into its book, the forecast reads
+/// each, and a call put at one is the weighings' call there.
+#[test]
+fn the_close_places_the_whole_members_and_the_organization_may_call_where_they_are_paid() {
+    let mut live = session_with_book();
+    let own = organizer().strike.expect("the call's terms");
+    let elsewhere = |site| OrganizerStrikeTerms {
+        site_id: organizer_aid_fixture::site(site).as_bytes(),
+        unit_id: organizer_aid_fixture::hours().as_bytes(),
+    };
+    let book = |live: &Session| {
+        live.material()
+            .organizer_state()
+            .and_then(|state| state.organization.clone())
+            .expect("the campaign keeps a book")
+    };
+    assert!(
+        book(&live).whole_member_workplaces.is_empty(),
+        "the opening places no one: the economy is read at each close"
+    );
+    let candidate = prepare(&live, None);
+    let receipts = material_world::decode_material_receipts(candidate.material().receipt_bytes())
+        .expect("the period's receipts read back");
+    organizer_aid_fixture::commit(&mut live, &mut CollectingSink::default(), candidate);
+    assert_eq!(
+        book(&live).whole_member_workplaces,
+        vec![elsewhere(2), elsewhere(3)],
+        "the organizer's household group is paid at the two other workplaces too"
+    );
+    let register = live.material();
+    let config = register.organizer_config().expect("the organizer");
+    let state = register.organizer_state().expect("its state");
+    assert_eq!(
+        babylon_practice_contract::strike_workplaces(config, state),
+        vec![own, elsewhere(2), elsewhere(3)]
+    );
+    let forecast =
+        material_world::strike_forecasts(register, &StrikeForecastReceipts::of(&receipts))
+            .expect("the forecast");
+    assert_eq!(
+        forecast.iter().map(|row| row.workplace).collect::<Vec<_>>(),
+        vec![own, elsewhere(2), elsewhere(3)],
+        "each workplace where the organization may call has its forecast"
+    );
+    assert!(forecast.iter().all(|row| row.strikers_pay_micros > 0));
+    let call = OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: Some(elsewhere(2)),
+    };
+    let candidate = prepare(&live, Some(call));
+    let register = candidate.material().register();
+    assert_eq!(
+        register
+            .organizer_state()
+            .and_then(|state| state.strike_call)
+            .map(|call| call.workplace),
+        Some(Some(elsewhere(2))),
+        "the call is admitted where the whole member is paid and stands there"
+    );
+    assert_eq!(
+        register
+            .pay_fight()
+            .expect("the world weighs the fight")
+            .book()
+            .asks()
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![(
+            organizer_aid_fixture::site(2),
+            organizer_aid_fixture::hours()
+        )],
+        "the weighings ask there, nowhere else"
     );
 }
 

@@ -294,6 +294,38 @@ pub fn strike_dues(config: &OrganizerConfig, state: &OrganizerState) -> Vec<Memb
     }]
 }
 
+/// Where the household groups on the organization's roster whole are paid a wage as the next period opens
+/// (ADR349 R10): each workplace and unit besides its own where one of them has people paid a wage with hours on
+/// the rolls, in site and unit order, which the close writes into its book so a call may be put there. None where
+/// the campaign offers no call or keeps no book.
+///
+/// # Errors
+/// `PayFight(NotMonetary)` for a state without money.
+pub(super) fn whole_member_workplaces(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    material: &MaterialCircuitState,
+) -> Result<Vec<OrganizerStrikeTerms>, MaterialWorldError> {
+    let (Some(own), Some(_)) = (config.strike, &state.organization) else {
+        return Ok(Vec::new());
+    };
+    let members = member_households(config, state);
+    if members.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(
+        babylon_material_circuit::waged_workplaces(material, &members)
+            .map_err(MaterialWorldError::PayFight)?
+            .into_iter()
+            .map(|(site_id, unit_id)| OrganizerStrikeTerms {
+                site_id: site_id.as_bytes(),
+                unit_id: unit_id.as_bytes(),
+            })
+            .filter(|place| *place != own)
+            .collect(),
+    )
+}
+
 /// The organization's member shares (ADR348 R6): for each household group with slices on the roster at a
 /// workplace, the slices' households, the group's households, and the share's hours there in the next period:
 /// one worker a household, as many as the group still employs there, at the group's hours a person. In order of

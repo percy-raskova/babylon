@@ -416,6 +416,7 @@ mod tests {
             detentions: vec![],
             brought: vec![],
             contracts: vec![],
+            whole_member_workplaces: vec![],
             // The detention began in period 3 and held one period only.
             cold: vec![ColdContacts {
                 member: supporter.id,

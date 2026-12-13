@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::nonnegative_decimal_i128;
 use super::{
     OrganizerConfig, OrganizerError, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
-    OrganizerRefusal, OrganizerState, OrganizerTimeUse,
+    OrganizerRefusal, OrganizerState, OrganizerStrikeTerms, OrganizerTimeUse,
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
@@ -134,6 +134,12 @@ pub struct OrganizationBook {
     /// An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contracts: Vec<OrganizationContract>,
+    /// The workplaces and units besides the organization's own where a household group on its roster
+    /// whole is paid a wage with hours on the rolls as the period opens, in site and unit order
+    /// (ADR349 R10). The close writes them from the economy after the meeting; an empty list is not
+    /// written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub whole_member_workplaces: Vec<OrganizerStrikeTerms>,
 }
 
 /// The contacts and agreements one detained member carried, quiet since the detention began.
@@ -424,6 +430,7 @@ pub(super) fn opening_book(
         cold: vec![],
         brought: vec![],
         contracts: vec![],
+        whole_member_workplaces: vec![],
     }))
 }
 
@@ -467,6 +474,7 @@ pub(super) fn validate_book_shape(state: &OrganizerState) -> Result<(), Organize
         || book.cold.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.brought.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.contracts.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.whole_member_workplaces.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.roster.len() > super::contract::MAX_ORGANIZER_ROWS
     {
         return Err(OrganizerError::SizeLimit);
@@ -624,6 +632,25 @@ fn validate_contracts(book_period: u64, book: &OrganizationBook) -> Result<(), O
     Ok(())
 }
 
+/// The workplaces of the book's whole members each name a site and unit, never the organization's
+/// own workplace, in strictly increasing site and unit order; a campaign that offers no call keeps
+/// none.
+fn whole_member_workplaces_valid(config: &OrganizerConfig, book: &OrganizationBook) -> bool {
+    let Some(own) = config.strike else {
+        return book.whole_member_workplaces.is_empty();
+    };
+    let mut last = None;
+    book.whole_member_workplaces.iter().all(|row| {
+        let key = (row.site_id, row.unit_id);
+        let valid = row.site_id != [0; 32]
+            && row.unit_id != [0; 32]
+            && *row != own
+            && last.is_none_or(|last| last < key);
+        last = Some(key);
+        valid
+    })
+}
+
 /// Check that the state keeps a book exactly when the config has terms, and that the book is
 /// this organization's under these terms.
 pub(super) fn validate_book_pair(
@@ -636,6 +663,7 @@ pub(super) fn validate_book_pair(
             if book.roster.organization() != config.controlled_actor_id
                 || book.roster.hours_cap() != terms.member_hours_cap
                 || (state.period == 0 && opening_book(config)?.as_ref() != Some(book))
+                || !whole_member_workplaces_valid(config, book)
             {
                 return Err(OrganizerError::InvalidState);
             }

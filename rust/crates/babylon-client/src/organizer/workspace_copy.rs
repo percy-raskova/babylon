@@ -190,7 +190,6 @@ const DOCTRINE_STUDY_BENEFIT: &str =
     "The hours go toward the node and are kept; we hold it once they are all paid.";
 
 pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
-    use babylon_persistence::runtime_session::OrganizerAllocation;
     if let Some(terms) = aid_card_terms(view, choice) {
         return terms;
     }
@@ -228,7 +227,20 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         RoutineEffect::Pauses => "Pauses neighborhood work",
         RoutineEffect::Resumes => "Resumes neighborhood work",
     };
-    let benefit = match choice.benefit {
+    let benefit = benefit_text(view, choice);
+    let resolution = choice.resolves_period.map_or_else(
+        || "Resolution unknown".into(),
+        |period| format!("Resolves P{period}"),
+    );
+    format!(
+        "Cost: {cost}\nPartner: {parties}\nTiming: {resolution}\nRoutine: {routine}\nOutcome: {benefit}"
+    )
+}
+
+/// What the act may bring about, as the card's outcome line states it.
+fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
+    use babylon_persistence::runtime_session::OrganizerAllocation;
+    match choice.benefit {
         PossibleBenefit::Report {
             observed_period: Some(period),
         } => format!("P{period} report if the partner participates."),
@@ -288,14 +300,7 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         ),
         PossibleBenefit::PauseRoutine => "Paused until explicitly resumed.".into(),
         PossibleBenefit::NoPractice => "No neighborhood practice will run.".into(),
-    };
-    let resolution = choice.resolves_period.map_or_else(
-        || "Resolution unknown".into(),
-        |period| format!("Resolves P{period}"),
-    );
-    format!(
-        "Cost: {cost}\nPartner: {parties}\nTiming: {resolution}\nRoutine: {routine}\nOutcome: {benefit}"
-    )
+    }
 }
 
 /// The readiness an act of agitation would add to, as its card states it (PER-56): the stock at the act's

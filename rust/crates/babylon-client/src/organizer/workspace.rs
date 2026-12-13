@@ -329,8 +329,13 @@ fn captured_parties<'a>(
 ) -> (Option<NamedSubject<'a>>, Option<NamedPartner<'a>>) {
     match choice {
         // An act at a workplace of the county names it, and no partner takes part (ADR360 R3, R7).
+        // An act of agitation addresses a hex, not a named party.
+        // A declaration is the organization working on itself.
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_))
-        | OrganizerChoice::OrganizeAt { .. } => (None, None),
+        | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::DeclareDoctrine { .. } => (None, None),
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => (
             Some(NamedSubject {
                 subject: OrganizerSubject::Workplace(view.workplace_id),
@@ -358,11 +363,6 @@ fn captured_parties<'a>(
             None,
             super::hearing::invitee(view).map(|partner| known_partner(view, partner.actor_id)),
         ),
-        // An act of agitation addresses a hex, not a named party.
-        // A declaration is the organization working on itself.
-        OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::Agitate { .. }
-        | OrganizerChoice::DeclareDoctrine { .. } => (None, None),
         OrganizerChoice::Collect => (
             client.collection_preview().map(|terms| NamedSubject {
                 subject: OrganizerSubject::Contributor(terms.contributor_id),
@@ -377,6 +377,37 @@ fn captured_parties<'a>(
                 .find(|partner| Some(partner.kind) == aid_kind(choice))
                 .map(|partner| known_partner(view, partner.actor_id)),
         ),
+    }
+}
+
+/// What `choice` may bring about, as the card names it.
+fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBenefit {
+    match choice {
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
+            PossibleBenefit::WorkplaceInvestigation
+        }
+        OrganizerChoice::OrganizeAt { .. } => PossibleBenefit::CountyContact,
+        OrganizerChoice::Inquiry(_) => PossibleBenefit::Report {
+            observed_period: (view.period > 0).then_some(view.period),
+        },
+        OrganizerChoice::Reinforce => PossibleBenefit::WorkplaceContact,
+        OrganizerChoice::Hold if !view.standing.authorized => PossibleBenefit::NoPractice,
+        OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
+            PossibleBenefit::NeighborhoodContact
+        }
+        OrganizerChoice::PauseStanding => PossibleBenefit::PauseRoutine,
+        OrganizerChoice::Collect => PossibleBenefit::Collection,
+        OrganizerChoice::InviteToHearing(_) => PossibleBenefit::Hearing,
+        OrganizerChoice::ReviewContact(_) => PossibleBenefit::ReviewContact,
+        OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
+        OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
+        OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
+        OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::studies(view, choice) => {
+            PossibleBenefit::DoctrineStudy
+        }
+        OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
+        OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
+        OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     }
 }
 
@@ -422,33 +453,7 @@ fn practice<'a>(
         _ if view.standing.authorized => RoutineEffect::ReplacesOnce,
         _ => RoutineEffect::RemainsPaused,
     };
-    let benefit = match choice {
-        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
-            PossibleBenefit::WorkplaceInvestigation
-        }
-        OrganizerChoice::OrganizeAt { .. } => PossibleBenefit::CountyContact,
-        OrganizerChoice::Inquiry(_) => PossibleBenefit::Report {
-            observed_period: (view.period > 0).then_some(view.period),
-        },
-        OrganizerChoice::Reinforce => PossibleBenefit::WorkplaceContact,
-        OrganizerChoice::Hold if !view.standing.authorized => PossibleBenefit::NoPractice,
-        OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
-            PossibleBenefit::NeighborhoodContact
-        }
-        OrganizerChoice::PauseStanding => PossibleBenefit::PauseRoutine,
-        OrganizerChoice::Collect => PossibleBenefit::Collection,
-        OrganizerChoice::InviteToHearing(_) => PossibleBenefit::Hearing,
-        OrganizerChoice::ReviewContact(_) => PossibleBenefit::ReviewContact,
-        OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
-        OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
-        OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
-        OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::studies(view, choice) => {
-            PossibleBenefit::DoctrineStudy
-        }
-        OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
-        OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
-        OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
-    };
+    let benefit = possible_benefit(view, choice);
     let (target, partner) = captured_parties(client, view, choice);
     PracticeChoice {
         allocation: client.draft.as_ref().map_or(

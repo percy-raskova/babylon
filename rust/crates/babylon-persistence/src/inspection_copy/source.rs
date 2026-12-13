@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 9] = [
+const SOURCES: [SourceSchema; 10] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -104,6 +104,17 @@ const SOURCES: [SourceSchema; 9] = [
             "a125c185d970a04d25f895a183a256d5bbe4900d5b354ef604fe880208ea9db7",
         ],
     },
+    // 4273ddec3 (dev after PER-410), 246 catalog objects: graph component digests and keyframes
+    // and the version 4 envelope; the last layout before observer history checkpoints.
+    SourceSchema {
+        marker: "2f9fd18247c97767fca28a29aa68872476a3fa1dc3685a6ffb58dd4bc78593fc",
+        footprints: [
+            "17282f5a8ff60ace2c6a5147f66f341c7fe75aa41871ac92b87475aabee1f3b5",
+            "3add1008299c4006f52765bb50365ee20d8d674bf44c0ce4756a73b7730eb6aa",
+            "689165de67799fdf7030bcc38ceadbf6aad5b35b974c13a05802d464c7c185ed",
+            "a20c714f0d69c5da92454b07e27172a30c17b8decac0996c4e8c1bd12a20160b",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -117,13 +128,13 @@ const SOURCES: [SourceSchema; 9] = [
 /// table the new layout adds is carried by the older ones; and only then set these constants to
 /// the new layout's values. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "2f9fd18247c97767fca28a29aa68872476a3fa1dc3685a6ffb58dd4bc78593fc";
+const CURRENT_MARKER: &str = "a0bdc08c70f77ce6c0eda3d1d6d34db41c27aec8a8d77a59df64e1611b49d3f1";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "17282f5a8ff60ace2c6a5147f66f341c7fe75aa41871ac92b87475aabee1f3b5",
-    "3add1008299c4006f52765bb50365ee20d8d674bf44c0ce4756a73b7730eb6aa",
-    "689165de67799fdf7030bcc38ceadbf6aad5b35b974c13a05802d464c7c185ed",
-    "a20c714f0d69c5da92454b07e27172a30c17b8decac0996c4e8c1bd12a20160b",
+    "d7fdb0d2aa4ba23222f525a1fcb8b303fe204c84707308f4cf9f94b31dfa060c",
+    "ef0527e298da065bed0323efd4438132cb57ae39de995f1339d99df854fbae81",
+    "8307fd39d831546d356f000ec9a3913f4e240cd1b994bcfdcae1b13da98b7e31",
+    "28b13de8982b8f3c17f2ff83941720447ff9d73600c5299c8cada40158a0f513",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -153,16 +164,28 @@ const BEFORE_MEMBER_MONEY: &str =
 /// holds membership money and the causal event tables.
 const BEFORE_KEYFRAME: &str = "16d8d8ba760695a9dccc557a3d0daaffcbe0c178cce4498abbfed8fd68b94647";
 
+/// The table the layout of stored observer history checkpoints added (observer load).
+const HISTORY_CHECKPOINT: &str = "babylon_state.history_checkpoint_v1";
+/// The layout that table replaced: the graph keyframe layout (PER-410). It holds the causal
+/// event tables, and neither membership money nor the wide graph tables.
+const BEFORE_HISTORY_CHECKPOINT: &str =
+    "2f9fd18247c97767fca28a29aa68872476a3fa1dc3685a6ffb58dd4bc78593fc";
+
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
 pub(super) fn carries(marker: &str, table: &str) -> bool {
+    let predecessor = SOURCES.iter().any(|source| source.marker == marker);
+    if table == HISTORY_CHECKPOINT {
+        return !predecessor;
+    }
     if table == MEMBER_MONEY {
-        return marker == BEFORE_KEYFRAME || !SOURCES.iter().any(|source| source.marker == marker);
+        return marker == BEFORE_KEYFRAME || !predecessor;
     }
     let lacks_member_values = table == MEMBER_VALUES && WITHOUT_MEMBER_VALUES.contains(&marker);
     let lacks_causal_events = CAUSAL_EVENT_TABLES.contains(&table)
-        && SOURCES.iter().any(|source| source.marker == marker)
+        && predecessor
         && marker != BEFORE_MEMBER_MONEY
-        && marker != BEFORE_KEYFRAME;
+        && marker != BEFORE_KEYFRAME
+        && marker != BEFORE_HISTORY_CHECKPOINT;
     !(lacks_member_values || lacks_causal_events)
 }
 
@@ -261,13 +284,38 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 4);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 5);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
         assert!(carries(CURRENT_MARKER, MEMBER_VALUES));
         assert!(carries("unknown marker", MEMBER_VALUES));
         assert!(carries("unknown marker", "babylon_state.tick_commit"));
+    }
+
+    #[test]
+    fn only_the_layout_of_history_checkpoints_carries_their_table() {
+        for source in &SOURCES {
+            assert!(
+                !carries(source.marker, HISTORY_CHECKPOINT),
+                "no admitted predecessor stored history checkpoints"
+            );
+        }
+        assert!(!carries(BEFORE_HISTORY_CHECKPOINT, HISTORY_CHECKPOINT));
+        assert!(carries(
+            "the layout of history checkpoints",
+            HISTORY_CHECKPOINT
+        ));
+        for table in CAUSAL_EVENT_TABLES {
+            assert!(
+                carries(BEFORE_HISTORY_CHECKPOINT, table),
+                "the graph keyframe layout holds {table}"
+            );
+        }
+        assert!(
+            !carries(BEFORE_HISTORY_CHECKPOINT, MEMBER_MONEY),
+            "the graph keyframe layout dropped membership money"
+        );
     }
 
     #[test]
@@ -284,13 +332,15 @@ mod tests {
     }
 
     #[test]
-    fn no_predecessor_but_the_last_two_carries_the_causal_event_tables() {
+    fn no_predecessor_but_the_last_three_carries_the_causal_event_tables() {
         for table in CAUSAL_EVENT_TABLES {
             for source in &SOURCES {
                 assert_eq!(
                     carries(source.marker, table),
-                    source.marker == BEFORE_MEMBER_MONEY || source.marker == BEFORE_KEYFRAME,
-                    "{table} came with the causal event layout, the last two predecessors"
+                    source.marker == BEFORE_MEMBER_MONEY
+                        || source.marker == BEFORE_KEYFRAME
+                        || source.marker == BEFORE_HISTORY_CHECKPOINT,
+                    "{table} came with the causal event layout, the last three predecessors"
                 );
             }
             assert!(

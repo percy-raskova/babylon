@@ -693,6 +693,7 @@ fn assert_no_maintenance_tick_rows(owner: &mut Client, campaign: CampaignId) {
     for table in [
         "tick_commit",
         "material_tick_v3",
+        "history_checkpoint_v1",
         "world_register_v1",
         "archive_dirty_receipt_v1",
         "tick_action_batch_v1",

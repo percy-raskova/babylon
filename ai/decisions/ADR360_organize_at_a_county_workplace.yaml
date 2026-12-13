@@ -40,11 +40,22 @@ ADR360_organize_at_a_county_workplace:
     so the campaign's capture writes them into the organizer configuration
     with their labels (county_workplaces), from the opening: the sites the
     opening places in the county of the organization's own workplace, each
-    unit any household is paid a wage at there. One predicate of the
-    capture decides whether a county workplace is a place the organization
-    may organize (and so later call) at; today it is "pays a wage". The
-    owner-run household enterprise of ADR349's lead reading is not decided
-    here: excluding it is a change to that one predicate.
+    unit there that passes the one test of where an organization may
+    target. That test is one function of the material circuit,
+    organizable_workplace, read on all the rows of employment at a
+    workplace and unit, each with the work it holds on the rolls; today it
+    passes where a row pays a wage above nothing to people on the rolls.
+    The capture reads it on the people each row employs at the opening.
+    ADR349 R10's call targets read the same function, on each row's hours
+    on the rolls as the period opens: a workplace where a whole member
+    group is paid a wage is a place to call only where it passes. Today
+    that is every such workplace, so R10 is unchanged. The owner-run
+    household enterprise of ADR349's lead reading is not decided here:
+    excluding it from both organize-at and call targets is a change to
+    that one function. As captured from the shipped source, Wayne has 24
+    such workplaces besides the organization's food store; the household
+    enterprise 5a0e9063 is not among them, because its wage rows employ no
+    one at the opening (its working owners and unpaid family do its work).
     OrganizeAt is admitted only in a campaign that offers a call and keeps
     a book with dues (the campaigns ADR348 R4 invites slices in); otherwise
     it is refused (OrganizeAtUnavailable). A workplace that is not on the
@@ -80,6 +91,9 @@ ADR360_organize_at_a_county_workplace:
     shares of wages, in its members' order. The meeting reads each slice's
     pay from the receipt of its own share. Strike pay is unchanged: one call
     stands at a time, so a group is paid for its slices at one workplace.
+    The receipts of shares of wages keep payer and organization order, a
+    key may repeat for such a group, and the transfers the rows name
+    increase, so no transfer is one share's twice.
 
     R6. THE CALL. A slice that joins at the named workplace makes it a place
     the organization may call (ADR349 R1): it is admitted, weighed, funded
@@ -106,17 +120,26 @@ ADR360_organize_at_a_county_workplace:
     R8. CITY PD. A completed workplace contact is published at the public
     venue today (ADR344 R4). A contact made at another workplace is
     published the same way, as a record of its own kind
-    (WorkplaceContactMade, carrying the organizer's receipt). City PD
-    documents it as it documents the others, so the State's threat counts
-    it among the public acts of the last 13 periods. It names no member:
-    the organizer alone gave its hours, and the organizer is never named.
-    An investigation is not public.
+    (WorkplaceContactMade), which names the organizer's receipt and nothing
+    else: which workplace stays the organization's own record. City PD
+    opens a case under it as it does for a workplace contact, so the
+    State's threat counts it among the public acts of the last 13 periods.
+    Like the workplace contact and the review contact, the receipt names
+    the roster members whose bodies gave the contact time (PER-401), so
+    City PD's file documents each of them under the record as one public
+    activity. It names no household at the named workplace: a slice its
+    contact invites is named only by acts that involve it later, as any
+    slice is. An investigation is not public.
 
     R9. WHAT THE PLAYER SEES. The organizer's verbs gain a workplace picker
-    for OrganizeAt and for the workplace question: each county workplace by
-    its label, whether the organization has investigated it, the slices'
-    households there, and, where known (R7), the forecast's W, L and L
-    against W and the least ask that wins. It is its own client module.
+    for OrganizeAt and for the workplace question: the board's "Where to
+    organize" reading, its own client module. It asks "Where do we organize
+    next, and what do we know of each workplace?" and lists each county
+    workplace by its label, our members' households there, the period the
+    organization investigated it, and, where known (R7), the forecast's W,
+    L, L against W and whether each ask wins; under each, "Investigate" and
+    "Organize here" draft the act at that workplace, with their hours. A
+    call card and "Where to strike" name a county workplace by its label.
 
     Designed numbers. None. The act costs the contact hours and the question
     the inquiry hours the campaign already writes; k is Derived from
@@ -154,7 +177,10 @@ ADR360_organize_at_a_county_workplace:
     it has a row. The investigate intent admits a third question value. The
     public venue gains a record kind. Share-dues orders and the receipts of
     shares of wages are ordered by payer, organization and member; a world
-    with one share a group keeps its bytes.
+    with one share a group keeps its bytes. The material circuit gains the
+    one test of where an organization may target (organizable_workplace,
+    organizable_workplaces and their WorkplaceRow), and waged_workplaces
+    keeps to the workplaces it passes, which today is every one it listed.
   verification: |
     Contract: OrganizeAt is admitted at a county workplace and refused
     outside the county, at a workplace that pays no wage, and at the

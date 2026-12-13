@@ -122,9 +122,10 @@ fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option
 /// The households of our member shares at `workplace`, as the meeting notice lists them, or
 /// `None` where it lists none there.
 fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u128> {
-    let mut slices = view.meeting.as_ref()?.slices.iter().filter(|slice| {
-        slice.site_id == workplace.site_id && slice.unit_id == workplace.unit_id
-    });
+    let mut slices =
+        view.meeting.as_ref()?.slices.iter().filter(|slice| {
+            slice.site_id == workplace.site_id && slice.unit_id == workplace.unit_id
+        });
     // A sum of at most the notice's rows of `u64` cannot leave `u128`; one that did would be no count.
     let households = slices.try_fold(0_u128, |sum, slice| {
         sum.checked_add(u128::from(slice.households))
@@ -156,7 +157,9 @@ fn append_forecast(
         || investigated(view, workplace).is_some()
         || view.other_strike_workplaces.contains(&workplace);
     if !known {
-        text.push_str("\nThe forecast of a call there · not known. Investigate the workplace to learn it.");
+        text.push_str(
+            "\nThe forecast of a call there · not known. Investigate the workplace to learn it.",
+        );
         return;
     }
     let Some(row) = forecast_at(view, workplace) else {
@@ -204,10 +207,8 @@ fn append_workplace(
             )
         },
     );
-    let investigation = investigated(view, workplace).map_or_else(
-        || "not yet".into(),
-        |period| format!("in period {period}"),
-    );
+    let investigation = investigated(view, workplace)
+        .map_or_else(|| "not yet".into(), |period| format!("in period {period}"));
     let _ = write!(
         text,
         "\n\n{}\nOur members there · {members}\nInvestigated · {investigation}",
@@ -250,7 +251,9 @@ pub(super) fn reading(
     }
     let _ = write!(text, "\n\n{ACTS}");
     if shown == Shown::Full {
-        text.push_str("\n\nFULL VIEW · the forecast is shown at every workplace, investigated or not.");
+        text.push_str(
+            "\n\nFULL VIEW · the forecast is shown at every workplace, investigated or not.",
+        );
     }
     text.push_str("\n\nThe forecast is a reading: it changes nothing the world keeps.");
     text

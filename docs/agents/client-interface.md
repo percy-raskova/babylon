@@ -375,6 +375,16 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   committed receipts, and the closing report repeats them for the final period. A figure the
   view does not carry is stated as not known, with what is missing (UI-07). Its word in the
   control protocol is `"StrikeFund"`.
+- **Where to organize** (ADR360) is the reading `OrganizerInspector::OrganizeSites`. The
+  board's "Where to organize" button opens it at the live period of a campaign that captured the
+  workplaces of its county. It answers "Where do we organize next, and what do we know of each
+  workplace?": each workplace of the county by its label, our members' households there, the
+  period we investigated it, and the forecast of a call there (W, L, L against W and whether each
+  ask wins). The known view shows the forecast only where we have investigated or have members;
+  the full view in god mode shows it at every workplace (UI-09). A forecast the view does not
+  carry is stated as not known (UI-07). Under each workplace, "Investigate" and "Organize here"
+  draft the act there; drafting one closes the reading. Its word in the control protocol is
+  `"OrganizeSites"`.
 - **The City PD detention notice** (PER-403) is the reading `OrganizerInspector::Detention`.
   A detention of a member that begins in the live period pauses play, as a new City PD
   check-in does, and the reading opens once through the board's own action. The board's "City

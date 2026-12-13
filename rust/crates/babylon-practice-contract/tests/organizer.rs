@@ -27,3 +27,6 @@ mod detention;
 
 #[path = "organizer/doctrine.rs"]
 mod doctrine;
+
+#[path = "organizer/admitted.rs"]
+mod admitted;

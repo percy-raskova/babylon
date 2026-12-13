@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
 use super::{
-    OrganizerConfig, OrganizerError, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
-    OrganizerInvestigatedWorkplace, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
+    OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
     OrganizerTimeUse,
 };
 use crate::{

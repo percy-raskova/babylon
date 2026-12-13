@@ -3,7 +3,8 @@ use babylon_practice_contract::{
     Band, CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdIntent, CityPdOutcome,
     CityPdReceipt, EventActor, EventCause, EventCost, EventError, EventId, EventKind, EventLog,
     EventPractice, GridCell, OrganizerChoice, OrganizerHearingOffer, OrganizerInquiry,
-    OrganizerOutcome, OrganizerPartnerResponse, OrganizerReceipt, PositionKey, PracticeId,
+    OrganizerOutcome, OrganizerPartnerResponse, OrganizerReceipt, OrganizerStrikeTerms,
+    PositionKey, PracticeId,
 };
 
 fn act(causes: Vec<EventCause>, period: u64, ordinal: u32) -> CausalEvent {
@@ -265,7 +266,17 @@ fn the_organizer_adapter_files_each_choice_in_its_event_cell() {
             Some((PracticeId::Investigate, manage_other)),
         ),
         (
+            OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(COUNTY_WORKPLACE)),
+            Some((PracticeId::Investigate, manage_other)),
+        ),
+        (
             OrganizerChoice::Reinforce,
+            Some((PracticeId::Organize, power_population)),
+        ),
+        (
+            OrganizerChoice::OrganizeAt {
+                workplace: COUNTY_WORKPLACE,
+            },
             Some((PracticeId::Organize, power_population)),
         ),
         (
@@ -314,6 +325,12 @@ fn the_organizer_adapter_files_each_choice_in_its_event_cell() {
 /// A resolution-7 H3 cell index: where the fixture's agitation happens.
 const AGITATION_SITE: u64 = 0x0872_8308_28ff_ffff;
 
+/// A workplace of the organization's county, which an organize-at or a workplace question names.
+const COUNTY_WORKPLACE: OrganizerStrikeTerms = OrganizerStrikeTerms {
+    site_id: [0x33; 32],
+    unit_id: [0x34; 32],
+};
+
 #[test]
 fn an_act_of_agitation_happens_at_its_hex_and_costs_hours_and_no_money() {
     let mut receipt = organizer_receipt(OrganizerChoice::Agitate {
@@ -348,6 +365,9 @@ fn an_act_of_agitation_happens_at_its_hex_and_costs_hours_and_no_money() {
 fn an_organizer_act_that_names_no_hex_has_no_site() {
     for choice in [
         OrganizerChoice::Reinforce,
+        OrganizerChoice::OrganizeAt {
+            workplace: COUNTY_WORKPLACE,
+        },
         OrganizerChoice::CallStrike {
             asked_steps: 2,
             workplace: None,

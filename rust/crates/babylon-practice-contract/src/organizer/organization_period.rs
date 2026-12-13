@@ -36,11 +36,11 @@ use super::{
     ColdContacts, OrganizationBook, OrganizationInvitation, OrganizerAidCashStatus,
     OrganizerAidSupportStatus, OrganizerAssignedWorkRow, OrganizerChoice, OrganizerCommitment,
     OrganizerConfig, OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow, OrganizerError,
-    OrganizerInquiry, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
-    OrganizerMeetingChoiceBasis, OrganizerMeetingChoiceRow, OrganizerMeetingReceipt,
-    OrganizerMembershipRow, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerPeriodJournalEntries, OrganizerPeriodTimeResources, OrganizerRefusal, OrganizerState,
-    OrganizerTimeBindingMode, OrganizerTimeUse, ResolvedOrganizerPeriod,
+    OrganizerInquiry, OrganizerInvestigatedWorkplace, OrganizerMeetingChoiceBasis,
+    OrganizerMeetingChoiceRow, OrganizerMeetingReceipt, OrganizerMembershipRow, OrganizerOutcome,
+    OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerPeriodTimeResources,
+    OrganizerRefusal, OrganizerState, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    OrganizerTimeUse, ResolvedOrganizerPeriod,
 };
 use super::{OrganizationBrought, OrganizationContract};
 use crate::{
@@ -672,13 +672,17 @@ fn completed_contact(
     config: &OrganizerConfig,
     entries: &OrganizerPeriodJournalEntries,
 ) -> Option<ContactReach> {
-    entries.receipts.iter().find_map(|receipt| {
-        match (receipt.choice, receipt.outcome) {
-            (OrganizerChoice::Reinforce, OrganizerOutcome::ContactCompleted) => Some(ContactReach {
-                receipt: receipt.receipt_id,
-                workplace: config.strike,
-                bound: true,
-            }),
+    entries
+        .receipts
+        .iter()
+        .find_map(|receipt| match (receipt.choice, receipt.outcome) {
+            (OrganizerChoice::Reinforce, OrganizerOutcome::ContactCompleted) => {
+                Some(ContactReach {
+                    receipt: receipt.receipt_id,
+                    workplace: config.strike,
+                    bound: true,
+                })
+            }
             (OrganizerChoice::OrganizeAt { workplace }, OrganizerOutcome::WorkplaceContactMade) => {
                 Some(ContactReach {
                     receipt: receipt.receipt_id,
@@ -687,8 +691,7 @@ fn completed_contact(
                 })
             }
             _ => None,
-        }
-    })
+        })
 }
 
 /// The readiness that is left after the bound households reaches into the contact's workplace
@@ -1386,7 +1389,9 @@ pub fn resolve_organization_period(
     reach_the_readied(
         config,
         &mut state,
-        contact.filter(|reach| reach.bound).map(|reach| reach.receipt),
+        contact
+            .filter(|reach| reach.bound)
+            .map(|reach| reach.receipt),
         &roster,
         &mut reached,
     )?;

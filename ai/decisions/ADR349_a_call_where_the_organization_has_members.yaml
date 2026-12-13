@@ -1,0 +1,200 @@
+ADR349_a_call_where_the_organization_has_members:
+  status: proposed
+  date: '2026-12-13'
+  title: The organization may call a stoppage at any workplace where it has members, and before it calls it sees a forecast of what a stoppage there costs the employer against what it costs the strikers
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-12 14:58Z, by decision card (verbatim): "Choosing
+      where to strike: the org can call wherever it has members and sees a
+      forecast of the employer's profit against strikers' pay; a site like the
+      food plant loses, correctly."
+    - ADR323 (the pay fight; PF5, PF7, PF10, PF15, PF16), ADR348 (member slices; R4, R6, R9), ADR344 R3 (City PD's case from a stoppage), ADR345 (Amendment AO)
+  context: |
+    The organization can call a stoppage only at its own workplace (its
+    strike terms, captured when the campaign opens). In the shipped Wayne
+    campaign that is the food plant.
+
+    PF5 puts the call to every household group paid a wage there. A group
+    with no strike pay stays out the k-th period only while k < 0.325 x the
+    steps asked (13 periods x 2.5% a step). PF7 has the employer give way
+    only when k x L > 0.325 x steps x W, where L is the workplace's mean
+    profit over its last 13 unstruck periods less its profit while struck
+    (floored at nothing), and W is the strikers' pay a period. At seven
+    steps that needs L/W of about 1.14. At the food plant L/W is at most
+    0.38, so a call there loses. The Director rules that this is correct.
+    What is missing is the choice: a call where the employer's loss is large
+    against the strikers' pay, and the means to see that before calling.
+
+    ADR348 R9 already keeps each member slice's workplace and unit on the
+    roster for this purpose. ADR348 R4 invites slices only at the
+    organization's own workplace, so in the shipped campaign the roster
+    holds members at that one workplace. This record does not change R4
+    (see the Director questions).
+  decision: |
+    R1. WHERE THE ORGANIZATION MAY CALL. At its own workplace, as before,
+    and at each other workplace and unit where its roster holds a member
+    slice. The organizer's own household works at its own workplace, so that
+    workplace always counts. A whole member's workplaces are not recorded on
+    the roster, so a group that is a member whole adds none. One call stands
+    at a time, as before. A call already standing must be withdrawn before
+    another is put.
+
+    R2. THE CALL NAMES ITS WORKPLACE. CallStrike gains an optional
+    workplace (site and unit). None is the organization's own workplace,
+    and a call there keeps its bytes. A call that names the organization's
+    own workplace is not canonical and is refused. The organizer's record of
+    the standing call keeps the workplace the same way. A call at a
+    workplace where the roster holds no member is refused (a new refusal:
+    no member works there). The admission and the period's transition
+    check it the same way. A call put stands until withdrawn or won, even
+    if the members there leave, as PF10 has it.
+
+    R3. READINESS. Sites have no hex in the economy: it places a workplace
+    by county only. Every call reads and spends readiness at the campaign's
+    workplace hex, wherever it is put. That is where the organization's
+    agitation readies people for the call, and every slice the organization
+    has was reached through it (ADR348 R3). No new number.
+
+    R4. THE WEIGHINGS FOLLOW THE CALL. The weighings' call, the fund behind
+    it, the end of a won call and the contract won are at the call's
+    workplace. Strike pay and dues follow the roster (ADR348 R6): the fund
+    pays the members at the call's workplace, whole or in slices, and the
+    meeting credits the strike pay to the slices of the paid group at the
+    workplace where the call stood. City PD opens a case from a stoppage
+    only for a call at the organization's own workplace, because its file
+    links only that workplace to the organization (ADR344 R3). The public
+    venue publishes every call, so the State's threat counts it. A call
+    elsewhere names the slices there and the households that gave the call
+    time. A strike call at the organization's own workplace names its
+    members there as before.
+
+    R5. THE FORECAST. Before calling, the organizer sees for each workplace
+    where it may call:
+    - the rate of an hour there and the hours its waged people have on the
+      rolls;
+    - W, the strikers' pay a period: those hours at their rates;
+    - L, what a period with every waged hour there withheld costs the
+      employer: PF7's struck period cost with no profit in the struck
+      period, over the unstruck periods the pay fight's book holds (their
+      number is shown);
+    - what stoppages there have already cost the employer within the year;
+    - for each ask, from one step to the most a call may ask: a year of
+      what is asked; the periods of full stoppage the employer needs
+      before it gives way; the periods every waged household there stays
+      out with no strike pay; the periods it stays out with the strike
+      fund's cash as the period opens; and whether the call wins, and
+      after how many periods.
+
+    The forecast is computed by the weighings' own code: the households'
+    decisions through PF5's decider (with what the fund would pay each
+    member), the close's conversion of hours withheld, PF5's count of each
+    household's costs within the year, PF7's struck period cost, a year of
+    what is asked, and PF7's test. Nothing in it is a second copy.
+
+    Its premises, stated on the screen:
+    1. The economy is held as the period opens: each group's cash, its hours
+       on the rolls and its rate stay as they are.
+    2. The employer's ask is on the hours its waged people worked in the
+       period that closed, as PF7 fixes it when the call is first put.
+    3. A period with every waged hour there withheld makes the workplace no
+       profit. A period with only some hours withheld counts nothing.
+    4. The fund holds its cash as the period opens and takes nothing more.
+    5. It looks one year ahead, the year PF5 and PF7 count within.
+
+    The forecast is a reading. It writes nothing the register keeps, and
+    the weighings never read it.
+
+    R6. WHAT IS KNOWN. The forecast is the organization's knowledge only at
+    workplaces where it has members: their pay is what they are paid, and
+    the employer's take there is what a union reads (PF16). It is shown in
+    the known view for those workplaces and is not computed for any other.
+    The full view (god mode) adds the inputs and rules each figure comes
+    from: the unstruck periods counted, the employer's count so far, the
+    year of each ask, and the PF5 and PF7 tests in words.
+
+    R7. HOW IT REACHES THE ORGANIZER. The register holds the pay fight's
+    book and the state as the period opens. A member slice's hours need its
+    group's workers and their hours a person, and the ask needs the hours
+    worked in the period that closed. Only the closed period's receipts hold
+    those. So the forecast follows the strike fund's closed figures
+    (PER-403): the runtime keeps those rows of the last period it committed
+    or restored, the view carries the forecast, and an audit from the
+    register alone carries it while an audit with the receipts recomputes
+    it. Before the first close there is no forecast.
+
+    Designed numbers. None. The asks run from one step to the most a call
+    may ask (ORGANIZER_MAX_ASKED_STEPS, existing). The horizon is
+    YEAR_PERIODS (existing).
+  lead_readings_for_the_director_to_check:
+    - >-
+      A part stoppage counts nothing in the forecast. PF7 counts any period
+      with hours withheld at the workplace, its loss being the mean less its
+      actual profit. The forecast cannot know the profit of a period in
+      which some of the workplace works without a curve, so it counts only
+      full stoppages. A forecast that says "loses" may therefore lose more
+      slowly than the play does.
+    - >-
+      A struck workplace makes no profit in the forecast. In play it may
+      sell from stock (less loss) or bear running costs (more loss).
+    - >-
+      The fund's cash as the period opens, with no dues coming in. Working
+      members keep paying dues in play, so the forecast's strike pay runs
+      out sooner than the play's.
+    - >-
+      Readiness for a call anywhere is read at the campaign's workplace hex
+      (R3).
+    - >-
+      City PD opens no case from a call elsewhere (R4).
+  director_questions:
+    - >-
+      Members elsewhere. ADR348 R4 invites slices only at the organization's
+      own workplace. The shipped campaign therefore offers one workplace,
+      the food plant, and its forecast shows the loss. To choose a workplace
+      where the employer's loss is large against the strikers' pay, the
+      organization needs a way to reach households elsewhere. Should the
+      readiness reach of ADR348 R3 go on to other workplaces, and which?
+    - >-
+      Whole members' workplaces. A household group that is a member whole
+      (by the hearing or by aid) may work at other workplaces. The roster
+      does not record where. Should those workplaces count as places where
+      the organization has members?
+    - >-
+      A workplace's hex. Should a workplace have a hex of its own, so a call
+      there reads readiness there? That would be a new place for each site
+      in the economy (a new primitive).
+    - >-
+      PF5 condition 2, second part. "Or it goes without already, at full
+      work: its pay no longer covers its needs" (with measure (a), call 41
+      of the design: one person's pay for a full period at the workplace's
+      rate, after the tax to come, against the cost of one person's needs
+      at posted prices). This is approved but was never built. The weighing
+      passes "does not go without" with a note that it is not yet read. A
+      group with no money and no strike pay can therefore never stop. It is
+      a missing part, not a slip in a built one. Building it needs a reading
+      of one person's needs at posted prices that the weighings do not have
+      (which seller's price, how a need counted by household is shared by
+      its persons, and the services needed). Should it be built next, as
+      its own change?
+  contract_disposition: |
+    The organizer's choice CallStrike gains an optional workplace and the
+    standing call's record gains the same, each written only when it names
+    another workplace, so every campaign's bytes are unchanged until a call
+    is put elsewhere. A new refusal names a workplace where no member works.
+    The organizer view gains two lists, each written only when it has a row:
+    the other workplaces where the organization may call, and the disclosed
+    forecast. The register's bytes do not change.
+  verification: |
+    The forecast equals what PF5 and PF7 then do when its premises hold: a
+    workplace where the call wins after the forecast's periods, and one where
+    it loses with the households back at work after the forecast's periods.
+    A call at a workplace where the roster holds no member is refused. A
+    call elsewhere moves money exactly: strike pay leaves the organization's
+    account and reaches only its members there. Existing strike tests pass.
+    Play: the shipped campaign's adjusted session, trade-union line, about
+    sixteen periods, with the forecast read each period.
+  related:
+    - ADR323_the_pay_fight
+    - ADR344_city_pd_detains_known_organizers
+    - ADR345_amendment_ao_designed_numbers_for_play
+    - ADR348_an_invitation_reaches_a_slice_of_a_pool

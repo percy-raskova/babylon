@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR349_a_call_where_the_organization_has_members:
+    title: The organization may call a stoppage at any workplace where it has members, and before it calls it sees a forecast of what a stoppage there costs the employer against what it costs the strikers
+    status: proposed
+    date: '2026-12-13'
+    file: ADR349_a_call_where_the_organization_has_members.yaml
   ADR348_an_invitation_reaches_a_slice_of_a_pool:
     title: An invitation reaches a few households of a workplace's household group; they join as a member share of the group, pay dues and are paid strike pay at that scale
     status: proposed

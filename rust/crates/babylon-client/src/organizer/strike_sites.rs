@@ -89,12 +89,13 @@ fn id_words(id: &[u8; 32]) -> String {
 }
 
 /// The first bytes of a workplace's site, in hex.
-fn site_words(terms: OrganizerStrikeTerms) -> String {
+pub(super) fn site_words(terms: OrganizerStrikeTerms) -> String {
     id_words(&terms.site_id)
 }
 
-/// The words for a workplace a call names: ours by its label, another by its site, since the view
-/// carries no other workplace's name.
+/// The words for a workplace a call names: ours by its label, another by the label the campaign
+/// captured for a workplace of its county (ADR360 R2), or by its site where the view carries no
+/// name for it.
 pub(super) fn workplace_name(
     view: &OrganizerView,
     workplace: Option<OrganizerStrikeTerms>,
@@ -102,10 +103,18 @@ pub(super) fn workplace_name(
     workplace.map_or_else(
         || view.workplace_label.clone(),
         |terms| {
-            format!(
-                "Another workplace of our members (site {})",
-                site_words(terms)
-            )
+            view.county_workplaces
+                .iter()
+                .find(|row| row.workplace == terms)
+                .map_or_else(
+                    || {
+                        format!(
+                            "Another workplace of our members (site {})",
+                            site_words(terms)
+                        )
+                    },
+                    |row| row.label.clone(),
+                )
         },
     )
 }
@@ -139,7 +148,7 @@ fn periods(count: u32) -> String {
 }
 
 /// An ask, as the board's cards name it: its share of the rate and its steps.
-fn ask_words(asked_steps: u16) -> String {
+pub(super) fn ask_words(asked_steps: u16) -> String {
     let steps = if asked_steps == 1 { "step" } else { "steps" };
     format!(
         "Ask {} ({asked_steps} {steps})",
@@ -149,7 +158,7 @@ fn ask_words(asked_steps: u16) -> String {
 
 /// L against W: what the employer loses for each dollar of pay the strikers give up, to the cent
 /// and rounded down. Not counted where the strikers give up nothing.
-fn loss_per_dollar(row: &OrganizerStrikeForecast) -> String {
+pub(super) fn loss_per_dollar(row: &OrganizerStrikeForecast) -> String {
     if row.strikers_pay_micros <= 0 {
         return "not counted. Nobody there gives up pay in a stoppage.".into();
     }
@@ -179,7 +188,7 @@ enum Shown {
 
 /// Whether the call wins, at the close of which period, both ways premise 3 reads a period with only some hours
 /// withheld.
-fn outcome_words(ask: &OrganizerStrikeAskForecast) -> String {
+pub(super) fn outcome_words(ask: &OrganizerStrikeAskForecast) -> String {
     match (ask.wins_after, ask.wins_after_full_only) {
         (None, None) => "LOSES".into(),
         (Some(first), Some(last)) if first == last => format!("WINS after {}", periods(first)),

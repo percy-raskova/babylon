@@ -27,8 +27,9 @@ use super::between_periods::{
 use super::weighings::{self, PayFightError, Stoppage};
 use crate::orders::OrderedHours;
 use crate::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, LaborCompensation, MaterialCircuitState,
-    MonetaryCircuit, OrganizationAccountId, PeriodOrders, SiteId, StaffingMemberId, UnitId,
+    AccountId, CircuitAccounting, EmploymentTerms, FinalDemandPrincipalId, LaborCompensation,
+    MaterialCircuitState, MonetaryCircuit, OrganizationAccountId, PeriodOrders, SiteId,
+    StaffingMemberId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -250,9 +251,49 @@ pub fn forecast(
     }))
 }
 
+/// One row of employment at a workplace, as the test of where an organization may organize reads it: what the
+/// row pays, and the work it holds on the rolls (hours in a period, or people at the opening).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkplaceRow {
+    pub compensation: LaborCompensation,
+    pub on_the_rolls: u64,
+}
+
+/// Whether a row pays a wage to people on the rolls.
+fn pays_a_wage(row: &WorkplaceRow) -> bool {
+    matches!(row.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
+        && row.on_the_rolls > 0
+}
+
+/// Whether an organization may organize at a workplace and call a stoppage there (ADR349 R10, ADR360 R2), read
+/// from all its rows of employment: today, where one of them pays a wage to people on the rolls. This is the one
+/// test of the workplaces a campaign may target; a rule that left out a workplace its owner and family run, most
+/// of its work unwaged, would be written here, on the rows' compensation and work.
+#[must_use]
+pub fn organizable_workplace(rows: &[WorkplaceRow]) -> bool {
+    rows.iter().any(pays_a_wage)
+}
+
+/// The workplaces and units among `rows` that pass [`organizable_workplace`] on all their rows, in workplace and
+/// unit order.
+#[must_use]
+pub fn organizable_workplaces(
+    rows: impl IntoIterator<Item = ((SiteId, UnitId), WorkplaceRow)>,
+) -> BTreeSet<(SiteId, UnitId)> {
+    let mut places: BTreeMap<(SiteId, UnitId), Vec<WorkplaceRow>> = BTreeMap::new();
+    for (place, row) in rows {
+        places.entry(place).or_default().push(row);
+    }
+    places
+        .into_iter()
+        .filter(|(_, rows)| organizable_workplace(rows))
+        .map(|(place, _)| place)
+        .collect()
+}
+
 /// The workplaces and units where any of `households` has people paid a wage with hours on the rolls as `state`'s
-/// period opens, in workplace and unit order: where a call put now would be put to them (PF5), and where the
-/// forecast reads their pay.
+/// period opens, among those an organization may target ([`organizable_workplace`]), in workplace and unit order:
+/// where a call put now would be put to them (PF5), and where the forecast reads their pay.
 ///
 /// # Errors
 /// `NotMonetary` for a state without money.
@@ -264,15 +305,22 @@ pub fn waged_workplaces(
         return Err(PayFightError::NotMonetary);
     };
     let hours = between_periods::hours_on_the_rolls(economy, state.period);
+    let row = |terms: &EmploymentTerms| WorkplaceRow {
+        compensation: terms.compensation,
+        on_the_rolls: hours.get(&terms.member_id).copied().unwrap_or(0),
+    };
+    let organizable = organizable_workplaces(
+        economy
+            .employment
+            .iter()
+            .map(|terms| ((terms.site_id, terms.unit_id), row(terms))),
+    );
     Ok(economy
         .employment
         .iter()
-        .filter(|terms| {
-            households.contains(&terms.payee)
-                && matches!(terms.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
-                && hours.get(&terms.member_id).is_some_and(|own| *own > 0)
-        })
+        .filter(|terms| households.contains(&terms.payee) && pays_a_wage(&row(terms)))
         .map(|terms| (terms.site_id, terms.unit_id))
+        .filter(|place| organizable.contains(place))
         .collect())
 }
 

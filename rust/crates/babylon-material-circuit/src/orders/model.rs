@@ -30,7 +30,8 @@ pub struct PeriodOrders {
     pub organization_payments: Vec<OrganizationPaymentOrder>,
     /// Key `member_id`; a member is here or in `withheld`, never both (ADR348).
     pub withheld_hours: Vec<WithheldHoursOrder>,
-    /// Key `(payer, organization)`; a pair is here or in `wage_shares`, never both (ADR348).
+    /// Key `(payer, organization, member_id)`: a group's shares at several workplaces each have a row (ADR360 R5).
+    /// A payer and organization are here or in `wage_shares`, never both (ADR348).
     pub share_dues: Vec<ShareDuesOrder>,
 }
 

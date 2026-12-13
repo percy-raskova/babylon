@@ -26,7 +26,11 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
     match value {
         OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost) => "Ask about work and output",
         OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived) => "Ask about maintenance",
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
+            "Investigate a workplace of the county"
+        }
         OrganizerChoice::Reinforce => "Reinforce workplace contact",
+        OrganizerChoice::OrganizeAt { .. } => "Organize at a workplace of the county",
         super::workspace::AGITATE_AT_WORKPLACE => "Agitate at the workplace",
         super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighbourhood",
         OrganizerChoice::Agitate { .. } => "Agitate at a hex",
@@ -84,7 +88,13 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived) => {
             "Ask what kept the work going, and what went unrepaired."
         }
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
+            "Find out who works there and what a stoppage there would cost the employer and the strikers."
+        }
         OrganizerChoice::Reinforce => "Keep a line open to the people at work.",
+        OrganizerChoice::OrganizeAt { .. } => {
+            "Talk with the people who work there; the households ready to act with us are invited to join."
+        }
         OrganizerChoice::Agitate { .. } => {
             "Talk it up on the street; readiness rises here and next door, and fades if left alone."
         }
@@ -163,6 +173,12 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "No member works there: a call goes only where we have members."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
+        OrganizerRefusal::OrganizeAtUnavailable => {
+            "This campaign keeps no workplaces of the county besides our own; there is nowhere else to organize."
+        }
+        OrganizerRefusal::NotACountyWorkplace => {
+            "That is not a workplace of our county where we may organize."
+        }
         OrganizerRefusal::AgitationUnavailable => {
             "No agitation here: this campaign has no streets to agitate."
         }
@@ -404,6 +420,7 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
     match choice {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
         OrganizerChoice::Reinforce
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. } => view.contact_hours,
@@ -896,6 +913,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::Collect => "Captured collection terms require the current runtime snapshot.".into(),
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid =>
             "Gift delivery and later mutual-aid practice require separate evidence. Review the captured material terms before admission.".into(),
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) => format!("{hours} organizer-hours\nTarget: {} · the organizer alone, no partner\nWhat a call there would cost the employer and the strikers becomes known to us\n{displacement}\nResolves period {resolves}", super::organize_sites::workplace_name(view, workplace)),
         OrganizerChoice::Inquiry(_) => {
             let report = if view.period == 0 {
                 "No completed-period report exists yet".into()
@@ -908,6 +926,10 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             let disclosure = if view.public_workplace_contact { "\nA completed contact is publicly recorded at the workplace desk" } else { "" };
             format!("{hours} organizer-hours\nTarget: {} · Partner: {}\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}{disclosure}\n{displacement}\nResolves period {resolves} · partner decides", view.workplace_label, view.workplace_partner_label)
         },
+        OrganizerChoice::OrganizeAt { workplace } => {
+            let disclosure = if view.public_workplace_contact { "\nA completed contact is publicly recorded at the workplace desk" } else { "" };
+            format!("{hours} organizer-hours\nTarget: {} · the households paid there\nThose ready to act with us, as readiness stands at our workplace, are invited to join; once members work there, a call may be put there{disclosure}\n{displacement}\nResolves period {resolves}", super::organize_sites::workplace_name(view, workplace))
+        }
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nResolves period {resolves}", agitation(view, site, &hours)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nResolves period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::Hold => {
@@ -999,6 +1021,8 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::StandingResumed
         | OrganizerOutcome::HearingInvitationIssued
         | OrganizerOutcome::ReviewContactMade
+        | OrganizerOutcome::WorkplaceContactMade
+        | OrganizerOutcome::WorkplaceInvestigated
         | OrganizerOutcome::StrikeCalled
         | OrganizerOutcome::StrikeWithdrawn
         | OrganizerOutcome::AgitationHeld
@@ -1039,6 +1063,8 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::StandingResumed
             | OrganizerOutcome::HearingInvitationIssued
             | OrganizerOutcome::ReviewContactMade
+            | OrganizerOutcome::WorkplaceContactMade
+            | OrganizerOutcome::WorkplaceInvestigated
             | OrganizerOutcome::StrikeCalled
             | OrganizerOutcome::StrikeWithdrawn
             | OrganizerOutcome::AgitationHeld
@@ -1486,6 +1512,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::RemoteAid
         | OrganizerChoice::Inquiry(_)
         | OrganizerChoice::Reinforce
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
@@ -1500,6 +1527,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::RemoteAid
         | OrganizerChoice::Inquiry(_)
         | OrganizerChoice::Reinforce
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
@@ -1650,6 +1678,12 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Call put to everyone who works there; each household decides whether to stop"
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
+        OrganizerOutcome::WorkplaceContactMade => {
+            "Contact made at the workplace; the households ready to act with us there are invited to join"
+        }
+        OrganizerOutcome::WorkplaceInvestigated => {
+            "Workplace investigated; what a call there would cost is known to us"
+        }
         OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
         OrganizerOutcome::DoctrineDeclared => "Declared: we hold the node from this period",
         OrganizerOutcome::DoctrineStudied => {
@@ -1760,6 +1794,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
+        OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Practices => "All practices",
@@ -1969,6 +2004,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::OrganizeSites {
+        inspector_body = super::organize_sites::reading(client, session, view_shown, god_mode);
     }
     if open == OrganizerInspector::Detention {
         inspector_body = super::detention::reading(client, session);
@@ -3339,6 +3377,9 @@ mod tests {
             aid_options: vec![],
             other_strike_workplaces: Vec::new(),
             strike_forecast: Vec::new(),
+            county_workplaces: Vec::new(),
+            investigated_workplaces: Vec::new(),
+            county_forecast: Vec::new(),
         }
     }
 

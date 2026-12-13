@@ -28,7 +28,9 @@ pub(crate) fn canonical(orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
         && increasing(&orders.wage_shares, |r| (r.payer, r.organization))
         && increasing(&orders.organization_payments, |r| (r.organization, r.payee))
         && increasing(&orders.withheld_hours, |r| r.member_id)
-        && increasing(&orders.share_dues, |r| (r.payer, r.organization));
+        && increasing(&orders.share_dues, |r| {
+            (r.payer, r.organization, r.member_id)
+        });
     // A member withholds a share of its hours or exact hours, never both; a household pays an organization
     // dues on its whole pay or on a member share's, never both (ADR348).
     let apart = orders.withheld_hours.iter().all(|row| {

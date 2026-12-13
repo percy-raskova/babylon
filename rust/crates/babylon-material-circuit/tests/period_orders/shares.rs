@@ -2,15 +2,16 @@
 //! organization's members decide apart from the rest of the group, are paid strike pay alone, withhold their own
 //! hours exactly and pay dues on the pay of their own hours. Every dollar is still a transfer of the circuit.
 
-use super::support::{self, Closed, Period};
+use super::support::{self, Closed, Period, Refused};
 use super::weighings::{self, NATIONAL_STEPS, SHOP_A};
-use babylon_circuit_worlds::ids;
+use babylon_circuit_worlds::{ids, Kind, Place, Workplace};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     self as engine, FinalDemandPrincipalId, HouseholdDecision, MemberDues, MemberShare,
-    OrderReceipt, OrganizationAccountId, PayFightAsked, PayFightBook, PayFightError,
-    PayFightReading, PayFightWeighings, PeriodOrders, ShareDuesOrder, Stoppage, StrikeCall,
-    StrikeFund, WageShareReceipt, Weighed, WithheldHoursOrder, WithheldOrder, STOPPAGE_SHARE_BPS,
+    OrderReceipt, OrderedCloseError, OrganizationAccountId, PayFightAsked, PayFightBook,
+    PayFightError, PayFightReading, PayFightWeighings, PeriodOrderError, PeriodOrders,
+    ShareDuesOrder, StaffingMemberId, Stoppage, StrikeCall, StrikeFund, WageShareReceipt, Weighed,
+    WithheldHoursOrder, WithheldOrder, STOPPAGE_SHARE_BPS,
 };
 use std::collections::BTreeSet;
 
@@ -460,4 +461,72 @@ fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused
         Err(PayFightError::Shares),
         "a share of an organization with no account"
     );
+}
+
+/// The farm of the shop's place: the shop's people have a member there too, with no one in it at the opening.
+const FARM_A: Workplace = Workplace {
+    place: Place::A,
+    kind: Kind::Farm,
+};
+
+/// Two percent dues on `hours` of the shop's people's hours through `member_id`.
+fn dues_through(member_id: StaffingMemberId, hours: u64) -> ShareDuesOrder {
+    ShareDuesOrder {
+        payer: SHOP_A.workers().principal(),
+        organization: support::ORGANIZATION,
+        member_id,
+        hours,
+        share_bps: 200,
+    }
+}
+
+/// The shop's people with a member share at the shop and one at the farm (ADR360 R5): one group, two workplaces,
+/// each share owing dues on the pay of its own hours there. The orders come in order of payer, organization and
+/// member; so do the receipts of the shares taken, one for each order, the pay of each share's own hours apart.
+#[test]
+fn a_group_with_shares_at_two_workplaces_pays_dues_on_each_in_member_order() {
+    let period = weighings::with_fund(1_000);
+    let money = weighings::total_money(&period.state);
+    let at_shop = dues_through(SHOP_A.member_id(), 10);
+    let at_farm = dues_through(FARM_A.pair_member_id(SHOP_A), 5);
+    assert!(at_shop.member_id < at_farm.member_id);
+    let orders = |share_dues: Vec<ShareDuesOrder>| PeriodOrders {
+        share_dues,
+        ..PeriodOrders::none(1)
+    };
+    let closed = support::close(&period, &orders(vec![at_shop, at_farm]))
+        .unwrap_or_else(|refused| panic!("the close takes both shares' dues: {refused:?}"));
+    let taken = wage_shares_of(&closed);
+    let dollars = support::dollars;
+    assert_eq!(
+        taken
+            .iter()
+            .map(|row| (
+                row.order.payer,
+                row.order.organization,
+                row.net_wages,
+                row.amount
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                at_shop.payer,
+                at_shop.organization,
+                dollars(80),
+                Currency::from_micro_units(1_600_000)
+            ),
+            // No one works the farm's member: its share's hours earned nothing, so it owes nothing.
+            (at_farm.payer, at_farm.organization, dollars(0), dollars(0)),
+        ]
+    );
+    assert_eq!(weighings::total_money(&closed.transition.state), money);
+    // Out of member order, or one member twice, the orders are not canonical.
+    for share_dues in [vec![at_farm, at_shop], vec![at_shop, at_shop]] {
+        assert_eq!(
+            support::close(&period, &orders(share_dues)).map(|_| ()),
+            Err(Refused::Close(OrderedCloseError::Order(
+                PeriodOrderError::NotCanonical
+            )))
+        );
+    }
 }

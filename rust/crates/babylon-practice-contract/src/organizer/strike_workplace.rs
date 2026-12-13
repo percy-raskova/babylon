@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 use babylon_kernel::content_digest;
 
 use super::{
-    OrganizerChoice, OrganizerConfig, OrganizerRefusal, OrganizerState, OrganizerStrikeCall,
-    OrganizerStrikeTerms,
+    OrganizerChoice, OrganizerConfig, OrganizerCountyWorkplace, OrganizerError, OrganizerInquiry,
+    OrganizerRefusal, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
 };
 
 /// The workplaces besides its own where the organization may call: each workplace and unit where
@@ -116,6 +116,101 @@ pub(super) fn refusal(
 /// A call at the organization's own workplace targets the workplace's labor process, as before.
 pub(super) fn target(workplace: &OrganizerStrikeTerms) -> [u8; 32] {
     let mut bytes = Vec::from(&b"babylon.organizer-strike-workplace.v1\0"[..]);
+    bytes.extend_from_slice(&workplace.site_id);
+    bytes.extend_from_slice(&workplace.unit_id);
+    content_digest::sha256_of(&bytes)
+}
+
+/// The workplace of the organization's county the campaign captured at `workplace` (ADR360 R2),
+/// where it captured one.
+#[must_use]
+pub fn county_workplace(
+    config: &OrganizerConfig,
+    workplace: OrganizerStrikeTerms,
+) -> Option<&OrganizerCountyWorkplace> {
+    config
+        .county_workplaces
+        .binary_search_by_key(&(workplace.site_id, workplace.unit_id), |row| {
+            (row.workplace.site_id, row.workplace.unit_id)
+        })
+        .ok()
+        .and_then(|index| config.county_workplaces.get(index))
+}
+
+/// The county workplace an act names: the workplace of an organize-at, or of the question about a
+/// workplace (ADR360 R1, R7). None for every other choice.
+#[must_use]
+pub const fn county_act_workplace(choice: OrganizerChoice) -> Option<OrganizerStrikeTerms> {
+    match choice {
+        OrganizerChoice::OrganizeAt { workplace }
+        | OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) => Some(workplace),
+        _ => None,
+    }
+}
+
+/// The refusal of an act at a county workplace (ADR360 R2, R7): none where the act names none.
+/// The act needs a campaign that invites slices (it offers a call, keeps a book and takes dues,
+/// ADR348 R4) and captured its county's workplaces; it names one of them, never the
+/// organization's own, which the workplace contact and the organization's own questions reach.
+pub(super) fn county_refusal(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+) -> Option<OrganizerRefusal> {
+    let workplace = county_act_workplace(choice)?;
+    if config.strike.is_none()
+        || config.dues.is_none()
+        || state.organization.is_none()
+        || config.county_workplaces.is_empty()
+    {
+        return Some(OrganizerRefusal::OrganizeAtUnavailable);
+    }
+    if Some(workplace) == config.strike {
+        return Some(OrganizerRefusal::InvalidCommand);
+    }
+    county_workplace(config, workplace)
+        .is_none()
+        .then_some(OrganizerRefusal::NotACountyWorkplace)
+}
+
+/// The county's workplaces a config captured each name a site and a unit with a label, never the
+/// organization's own workplace, in strictly increasing site and unit order; a campaign that
+/// offers no call captures none (ADR360 R2).
+///
+/// # Errors
+/// `InvalidConfig` for a list that breaks one of these, `SizeLimit` past the row bound.
+pub(super) fn validate_county_workplaces(config: &OrganizerConfig) -> Result<(), OrganizerError> {
+    if config.county_workplaces.len() > super::contract::MAX_ORGANIZER_ROWS {
+        return Err(OrganizerError::SizeLimit);
+    }
+    let Some(own) = config.strike else {
+        return if config.county_workplaces.is_empty() {
+            Ok(())
+        } else {
+            Err(OrganizerError::InvalidConfig)
+        };
+    };
+    let mut last = None;
+    for row in &config.county_workplaces {
+        let key = (row.workplace.site_id, row.workplace.unit_id);
+        if row.workplace.site_id == [0; 32]
+            || row.workplace.unit_id == [0; 32]
+            || row.workplace == own
+            || !super::contract::label_valid(&row.label)
+            || last.is_some_and(|last| last >= key)
+        {
+            return Err(OrganizerError::InvalidConfig);
+        }
+        last = Some(key);
+    }
+    Ok(())
+}
+
+/// The practice target of an act at a county workplace: its site and unit under the act's own
+/// `domain`, so a contact there and a question about it name different targets.
+pub(super) fn county_target(domain: &[u8], workplace: &OrganizerStrikeTerms) -> [u8; 32] {
+    let mut bytes = Vec::from(domain);
+    bytes.push(0);
     bytes.extend_from_slice(&workplace.site_id);
     bytes.extend_from_slice(&workplace.unit_id);
     content_digest::sha256_of(&bytes)

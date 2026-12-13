@@ -18,44 +18,45 @@ use babylon_tick::material_world::{
     self, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister, PayFightRegister,
     PreparedMaterialWorld, StrikeForecastReceipts,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The organizer's state and its journal, as the register that discloses the fund holds them.
 pub(super) type Organizer<'a> = (&'a OrganizerState, &'a OrganizerPeriodJournal);
 
-/// The households of each group's member share at the organization's workplace (ADR348 R6), keyed by the
-/// group. With `closed`, the period whose receipts are read, the share as the orders of that period named
-/// it: the slices that joined before its meeting and those its meeting let go. Without, the share as the
-/// roster holds it, which is the share the orders for the period that opens name. Empty where the campaign
-/// has no organization or call; `None` when a sum leaves `u64`.
+/// A group, and the workplace and unit of one of its member shares.
+type ShareKey = ([u8; 32], [u8; 32], [u8; 32]);
+
+/// A workplace: its site and its unit of hours.
+type Place = ([u8; 32], [u8; 32]);
+
+/// The households of each group's member share at each workplace (ADR348 R6, ADR360 R5), keyed by the group and
+/// the workplace and unit. With `closed`, the period whose receipts are read, the shares as the orders of that
+/// period named them: the slices that joined before its meeting and those its meeting let go. Without, the
+/// shares as the roster holds them, which are the shares the orders for the period that opens name. Empty where
+/// the campaign has no organization or call; `None` when a sum leaves `u64`.
 fn share_households(
     config: &OrganizerConfig,
     organizer: &OrganizerState,
     journal: Option<&OrganizerPeriodJournal>,
     closed: Option<u64>,
-) -> Option<BTreeMap<[u8; 32], u64>> {
+) -> Option<BTreeMap<ShareKey, u64>> {
     let mut shares = BTreeMap::new();
-    let (Some(strike), Some(book)) = (config.strike, organizer.organization.as_ref()) else {
+    let (Some(_), Some(book)) = (config.strike, organizer.organization.as_ref()) else {
         return Some(shares);
     };
-    let at_the_workplace = |slice: &babylon_practice_contract::MemberSlice| {
-        slice.site_id == strike.site_id && slice.unit_id == strike.unit_id
-    };
-    let mut add = |household: [u8; 32], households: u64| -> Option<()> {
-        let total = shares.entry(household).or_insert(0_u64);
-        *total = total.checked_add(households)?;
+    let mut add = |household: [u8; 32], slice: &babylon_practice_contract::MemberSlice| {
+        let total = shares
+            .entry((household, slice.site_id, slice.unit_id))
+            .or_insert(0_u64);
+        *total = total.checked_add(slice.households)?;
         Some(())
     };
     for member in book.roster.members() {
-        let Some(slice) = member
-            .slice
-            .as_ref()
-            .filter(|slice| at_the_workplace(slice))
-        else {
+        let Some(slice) = member.slice.as_ref() else {
             continue;
         };
         if closed.is_none_or(|period| member.joined_period < period) {
-            add(member.household, slice.households)?;
+            add(member.household, slice)?;
         }
     }
     let Some(period) = closed else {
@@ -68,18 +69,49 @@ fn share_households(
         .filter_map(|entries| entries.meeting.as_ref())
         .filter(|meeting| meeting.period == period);
     for row in meeting.flat_map(|meeting| &meeting.membership) {
-        if let Some(slice) = row.slice.as_ref().filter(|slice| at_the_workplace(slice)) {
+        if let Some(slice) = row.slice.as_ref() {
             if row.decision == MembershipDecision::Leave {
-                add(row.household, slice.households)?;
+                add(row.household, slice)?;
             }
         }
     }
     Some(shares)
 }
 
-/// The households one row of dues or strike pay names: a member share's, or one for a whole group.
-fn households_of(shares: &BTreeMap<[u8; 32], u64>, household: [u8; 32]) -> u64 {
-    shares.get(&household).copied().unwrap_or(1)
+/// The households `household`'s rows of dues name: its member shares' at every workplace, counted once for the
+/// group (a share of wages names no workplace, ADR360 R5), or one for a whole group. `None` when the sum leaves
+/// `u64`.
+fn households_of(shares: &BTreeMap<ShareKey, u64>, household: [u8; 32]) -> Option<u64> {
+    households_at(shares, household, None)
+}
+
+/// The households a payment of strike pay to `household` names: its member shares' at `called`, the workplace
+/// where the call stands, which is where the fund pays shares (ADR349 R4); its shares' at every workplace where it
+/// has none there or no call stands; one for a whole group. `None` when the sum leaves `u64`.
+fn households_at(
+    shares: &BTreeMap<ShareKey, u64>,
+    household: [u8; 32],
+    called: Option<Place>,
+) -> Option<u64> {
+    let group: Vec<(Place, u64)> = shares
+        .range((household, [0; 32], [0; 32])..=(household, [0xff; 32], [0xff; 32]))
+        .map(|((_, site, unit), households)| ((*site, *unit), *households))
+        .collect();
+    if group.is_empty() {
+        return Some(1);
+    }
+    let there = group.iter().any(|(place, _)| Some(*place) == called);
+    group
+        .iter()
+        .filter(|(place, _)| !there || Some(*place) == called)
+        .try_fold(0_u64, |sum, (_, households)| sum.checked_add(*households))
+}
+
+/// The workplace where the organizer's call stands, if one does: the one it names, or its own.
+fn called_workplace(config: &OrganizerConfig, organizer: Option<&OrganizerState>) -> Option<Place> {
+    let call = organizer?.strike_call?;
+    let place = call.workplace.or(config.strike)?;
+    Some((place.site_id, place.unit_id))
 }
 
 /// The receipts of one committed period that name a fund (PF3): the shares of wages taken as dues and the
@@ -146,6 +178,8 @@ pub(super) fn closed(
         }
         None => BTreeMap::new(),
     };
+    let called = called_workplace(config, organizer.map(|(state, _)| state));
+    let mut paid_dues = BTreeSet::new();
     let mut figures = OrganizerStrikeFundClosed {
         period: receipts.period,
         dues_households: 0,
@@ -163,9 +197,12 @@ pub(super) fn closed(
             return None;
         }
         if taken > 0 {
-            let households =
-                u32::try_from(households_of(&shares, row.order.payer.as_bytes())).ok()?;
-            figures.dues_households = figures.dues_households.checked_add(households)?;
+            // A group with shares at several workplaces has a row for each; its households count once.
+            if paid_dues.insert(row.order.payer) {
+                let households =
+                    u32::try_from(households_of(&shares, row.order.payer.as_bytes())?).ok()?;
+                figures.dues_households = figures.dues_households.checked_add(households)?;
+            }
             figures.dues_micros = figures.dues_micros.checked_add(taken)?;
         }
     }
@@ -178,8 +215,12 @@ pub(super) fn closed(
         if row.period != receipts.period || paid < 0 {
             return None;
         }
-        let households =
-            u32::try_from(households_of(&shares, row.order.household.as_bytes())).ok()?;
+        let households = u32::try_from(households_at(
+            &shares,
+            row.order.household.as_bytes(),
+            called,
+        )?)
+        .ok()?;
         figures.strike_pay_households = figures.strike_pay_households.checked_add(households)?;
         figures.strike_pay_micros = figures.strike_pay_micros.checked_add(paid)?;
     }
@@ -229,8 +270,10 @@ pub(super) fn carry_closed(
 }
 
 /// Put on the view the forecast of a call at each workplace where the organization may call (ADR349 R5, R7),
-/// read from `register` and `receipts`, where they are of the period the view is of. Receipts of another
-/// period, or none, disclose nothing, and so does a forecast the weighings' code refuses.
+/// and at each other workplace of its county the campaign captured (ADR360 R7), read from `register` and
+/// `receipts`, where they are of the period the view is of. Receipts of another period, or none, disclose
+/// nothing, and so does a forecast the weighings' code refuses. The view carries every county workplace's; the
+/// player's known view shows one only once the organization has investigated it.
 pub(super) fn disclose_forecast(
     view: &mut OrganizerView,
     register: &MaterialWorldRegister,
@@ -242,28 +285,39 @@ pub(super) fn disclose_forecast(
     if let Ok(rows) = material_world::strike_forecasts(register, &receipts.forecast) {
         view.strike_forecast = rows;
     }
+    if let Ok(rows) = material_world::county_forecasts(register, &receipts.forecast) {
+        view.county_forecast = rows;
+    }
 }
 
-/// Carry onto a view made from a register alone the forecast a disclosed view holds: the register keeps no
-/// receipt of a closed period, so [`forecast_answers`] answers for it. A view that read its own keeps it.
+/// Carry onto a view made from a register alone the forecasts a disclosed view holds: the register keeps no
+/// receipt of a closed period, so [`forecast_answers`] answers for them. A view that read its own keeps them.
 pub(super) fn carry_forecast(expected: &mut OrganizerView, disclosed: &OrganizerView) {
     if expected.strike_forecast.is_empty() {
         expected
             .strike_forecast
             .clone_from(&disclosed.strike_forecast);
     }
+    if expected.county_forecast.is_empty() {
+        expected
+            .county_forecast
+            .clone_from(&disclosed.county_forecast);
+    }
 }
 
-/// Whether the forecast on a disclosed view is the one `register` and `receipts` give. A view that carries
+/// Whether the forecasts on a disclosed view are the ones `register` and `receipts` give. A view that carries
 /// none claims nothing.
 pub(super) fn forecast_answers(
     register: &MaterialWorldRegister,
     receipts: &ClosedFundReceipts,
     disclosed: &OrganizerView,
 ) -> bool {
-    disclosed.strike_forecast.is_empty()
+    (disclosed.strike_forecast.is_empty()
         || material_world::strike_forecasts(register, &receipts.forecast)
-            .is_ok_and(|rows| rows == disclosed.strike_forecast)
+            .is_ok_and(|rows| rows == disclosed.strike_forecast))
+        && (disclosed.county_forecast.is_empty()
+            || material_world::county_forecasts(register, &receipts.forecast)
+                .is_ok_and(|rows| rows == disclosed.county_forecast))
 }
 
 /// Whether the closed period's figures on a disclosed notice are those of `receipts`. A notice that carries
@@ -315,7 +369,9 @@ pub(super) fn disclosed(
         None => BTreeMap::new(),
     };
     let orders = section.orders();
+    let called = called_workplace(config, organizer);
     let mut dues_households: u32 = 0;
+    let mut payers = BTreeSet::new();
     for payer in orders
         .into_iter()
         .flat_map(|orders| {
@@ -332,7 +388,11 @@ pub(super) fn disclosed(
         })
         .filter_map(|(paid_to, payer)| (paid_to == organization).then_some(payer))
     {
-        let households = u32::try_from(households_of(&shares, payer.as_bytes())).ok()?;
+        // A group ordered dues for shares at several workplaces counts its households once.
+        if !payers.insert(payer) {
+            continue;
+        }
+        let households = u32::try_from(households_of(&shares, payer.as_bytes())?).ok()?;
         dues_households = dues_households.checked_add(households)?;
     }
     let mut strike_pay_households: u32 = 0;
@@ -342,7 +402,8 @@ pub(super) fn disclosed(
         .flat_map(|orders| &orders.fund_payments)
         .filter(|order| order.organization == organization)
     {
-        let households = u32::try_from(households_of(&shares, order.household.as_bytes())).ok()?;
+        let households =
+            u32::try_from(households_at(&shares, order.household.as_bytes(), called)?).ok()?;
         strike_pay_households = strike_pay_households.checked_add(households)?;
         strike_pay_micros = strike_pay_micros.checked_add(order.amount.micro_units())?;
     }
@@ -819,6 +880,7 @@ mod tests {
             brought: vec![],
             contracts: vec![],
             whole_member_workplaces: vec![],
+            investigated_workplaces: vec![],
         });
         let row = |households, invited_period, decision| OrganizerMembershipRow {
             household: group,

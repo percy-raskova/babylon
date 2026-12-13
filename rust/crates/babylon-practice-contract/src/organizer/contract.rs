@@ -202,6 +202,26 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     {
         return Err(OrganizerError::InvalidConfig);
     }
+    validate_participants(config, &actors)?;
+    validate_time_binding(config)?;
+    super::strike_workplace::validate_county_workplaces(config)?;
+    super::organization::validate_terms(config)?;
+    super::agitation::validate_terms(config)?;
+    super::aid::validate_aid_bindings(config)?;
+    super::collection::validate_collection_config(config)?;
+    if config
+        .aid_bindings
+        .iter()
+        .any(|row| !label_valid(&row.partner.label))
+    {
+        return Err(OrganizerError::InvalidConfig);
+    }
+    validate_opening_observations(config)
+}
+
+/// Each participant is named once, in increasing order, and promises only hours it has to the
+/// campaign's own actors.
+fn validate_participants(config: &OrganizerConfig, actors: &[u64]) -> Result<(), OrganizerError> {
     let mut prior = None;
     for participant in &config.participants {
         if participant.contributor_id == 0
@@ -235,19 +255,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
             return Err(OrganizerError::InvalidConfig);
         }
     }
-    validate_time_binding(config)?;
-    super::organization::validate_terms(config)?;
-    super::agitation::validate_terms(config)?;
-    super::aid::validate_aid_bindings(config)?;
-    super::collection::validate_collection_config(config)?;
-    if config
-        .aid_bindings
-        .iter()
-        .any(|row| !label_valid(&row.partner.label))
-    {
-        return Err(OrganizerError::InvalidConfig);
-    }
-    validate_opening_observations(config)
+    Ok(())
 }
 
 fn validate_opening_observations(config: &OrganizerConfig) -> Result<(), OrganizerError> {
@@ -1285,6 +1293,12 @@ pub fn organizer_view(
         doctrine: super::doctrine::notice(config, state)?,
         other_strike_workplaces: super::strike_workplace::other_strike_workplaces(config, state),
         strike_forecast: Vec::new(),
+        county_workplaces: config.county_workplaces.clone(),
+        investigated_workplaces: state
+            .organization
+            .as_ref()
+            .map_or_else(Vec::new, |book| book.investigated_workplaces.clone()),
+        county_forecast: Vec::new(),
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1337,7 +1351,8 @@ pub(super) fn required_hours(
         OrganizerChoice::Reinforce
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::CallStrike { .. } => config.contact_hours,
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::OrganizeAt { .. } => config.contact_hours,
         OrganizerChoice::Hold if state.standing.authorized => config.contact_hours,
         OrganizerChoice::InviteToHearing(_) => config
             .hearing
@@ -1373,6 +1388,7 @@ fn choice_refusal(
         .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
         .or_else(|| super::doctrine::refusal(config, state, command.choice))
         .or_else(|| strike_refusal(config, state, command.choice))
+        .or_else(|| super::strike_workplace::county_refusal(config, state, command.choice))
         .or_else(|| super::agitation::refusal(config, command.choice))
 }
 
@@ -1453,6 +1469,7 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
             | OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Reinforce
+            | OrganizerChoice::OrganizeAt { .. }
             | OrganizerChoice::LocalAid
             | OrganizerChoice::RemoteAid
     )

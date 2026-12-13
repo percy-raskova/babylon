@@ -169,6 +169,9 @@ pub enum OrganizerInspector {
     /// Where to call a stoppage: the forecast of a call at each workplace where the
     /// organization has members, and the controls that draft a call there (ADR349).
     StrikeSites,
+    /// Where to organize: each workplace of the organization's county where it may organize, what
+    /// it knows of each, and the controls that draft an investigation or a contact there (ADR360).
+    OrganizeSites,
     /// City PD's detention of a member: who was taken, for how long, and whose contacts went
     /// cold (PER-403).
     Detention,

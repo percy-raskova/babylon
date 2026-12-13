@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
 use super::{
-    OrganizerConfig, OrganizerError, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
-    OrganizerRefusal, OrganizerState, OrganizerStrikeTerms, OrganizerTimeUse,
+    OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
+    OrganizerTimeUse,
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
@@ -140,6 +141,11 @@ pub struct OrganizationBook {
     /// written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub whole_member_workplaces: Vec<OrganizerStrikeTerms>,
+    /// The county workplaces the organization has investigated, each with the last period it did, in
+    /// site and unit order (ADR360 R7). The meeting writes them from its period's receipts; an empty
+    /// list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub investigated_workplaces: Vec<OrganizerInvestigatedWorkplace>,
 }
 
 /// The contacts and agreements one detained member carried, quiet since the detention began.
@@ -431,6 +437,7 @@ pub(super) fn opening_book(
         brought: vec![],
         contracts: vec![],
         whole_member_workplaces: vec![],
+        investigated_workplaces: vec![],
     }))
 }
 
@@ -475,6 +482,7 @@ pub(super) fn validate_book_shape(state: &OrganizerState) -> Result<(), Organize
         || book.brought.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.contracts.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.whole_member_workplaces.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.investigated_workplaces.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.roster.len() > super::contract::MAX_ORGANIZER_ROWS
     {
         return Err(OrganizerError::SizeLimit);
@@ -651,6 +659,24 @@ fn whole_member_workplaces_valid(config: &OrganizerConfig, book: &OrganizationBo
     })
 }
 
+/// The workplaces the book has investigated are each a county workplace the config captured, in
+/// strictly increasing site and unit order, each investigated no later than the state's period.
+fn investigated_workplaces_valid(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    book: &OrganizationBook,
+) -> bool {
+    let mut last = None;
+    book.investigated_workplaces.iter().all(|row| {
+        let key = (row.workplace.site_id, row.workplace.unit_id);
+        let valid = super::strike_workplace::county_workplace(config, row.workplace).is_some()
+            && row.period <= state.period
+            && last.is_none_or(|last| last < key);
+        last = Some(key);
+        valid
+    })
+}
+
 /// Check that the state keeps a book exactly when the config has terms, and that the book is
 /// this organization's under these terms.
 pub(super) fn validate_book_pair(
@@ -664,6 +690,7 @@ pub(super) fn validate_book_pair(
                 || book.roster.hours_cap() != terms.member_hours_cap
                 || (state.period == 0 && opening_book(config)?.as_ref() != Some(book))
                 || !whole_member_workplaces_valid(config, book)
+                || !investigated_workplaces_valid(config, state, book)
             {
                 return Err(OrganizerError::InvalidState);
             }

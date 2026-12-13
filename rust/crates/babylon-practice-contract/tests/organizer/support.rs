@@ -77,6 +77,7 @@ pub(crate) fn config() -> OrganizerConfig {
                 review_condition: "Review after resolution".into(),
             })
             .collect(),
+        county_workplaces: Vec::new(),
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,
@@ -938,8 +939,9 @@ pub(crate) fn inquiry_question_bytes_change_intent_identity_and_other_parameters
         practice_parameter_bytes_digest(&work).expect("the parameter bytes have a digest"),
         practice_parameter_bytes_digest(&maintenance).expect("the parameter bytes have a digest")
     );
+    // Byte 3 asks about another workplace of the county (ADR360 R7); the next is no question.
     let mut unknown = work.clone();
-    unknown.parameters[0].value_bytes[0] = 3;
+    unknown.parameters[0].value_bytes[0] = 4;
     assert_eq!(
         validate_practice_intent(&unknown),
         Err(PracticeIntentError::IntentParameterUnsupported)

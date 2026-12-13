@@ -36,3 +36,6 @@ mod doctrine_study;
 
 #[path = "organizer/admitted.rs"]
 mod admitted;
+
+#[path = "organizer/organize_at.rs"]
+mod organize_at;

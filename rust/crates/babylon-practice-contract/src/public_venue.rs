@@ -161,11 +161,16 @@ pub enum PublicVenueRecordKind {
     /// put, whatever the State holds, so the record names the organizer's receipt and nothing
     /// else: what the call asks stays the organization's own record (ADR234).
     StrikeCalled { organizer_receipt_id: [u8; 32] },
+    /// A contact the organizer made at another workplace of its county (ADR360 R8). It is public
+    /// as a workplace contact is, so the record names the organizer's receipt and nothing else:
+    /// which workplace stays the organization's own record.
+    WorkplaceContactMade { organizer_receipt_id: [u8; 32] },
 }
 
 impl PublicVenueRecordKind {
     /// The organizer's receipt for the act this record publishes: a completed contact, a held
-    /// agitation or a called strike. None for the desk's own notice and for City PD's check-in.
+    /// agitation, a called strike or a contact made at another workplace. None for the desk's own
+    /// notice and for City PD's check-in.
     #[must_use]
     pub const fn organizer_receipt_id(&self) -> Option<[u8; 32]> {
         match self {
@@ -178,6 +183,9 @@ impl PublicVenueRecordKind {
                 ..
             }
             | Self::StrikeCalled {
+                organizer_receipt_id,
+            }
+            | Self::WorkplaceContactMade {
                 organizer_receipt_id,
             } => Some(*organizer_receipt_id),
             Self::AuthoredInitialNotice | Self::PaidVisit { .. } => None,
@@ -273,6 +281,9 @@ impl PublicVenueRecord {
                 Ok(())
             }
             PublicVenueRecordKind::StrikeCalled {
+                organizer_receipt_id,
+            }
+            | PublicVenueRecordKind::WorkplaceContactMade {
                 organizer_receipt_id,
             } if self.period > 0 && *organizer_receipt_id != [0; 32] => Ok(()),
             _ => Err(PublicVenueError::InvalidRecord),

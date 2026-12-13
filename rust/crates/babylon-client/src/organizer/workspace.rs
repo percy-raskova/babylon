@@ -190,6 +190,10 @@ pub(super) enum PossibleBenefit {
     ReviewContact,
     StrikeCall,
     StrikeWithdrawal,
+    /// What a call at a workplace of the county would cost becomes known (ADR360 R7).
+    WorkplaceInvestigation,
+    /// The households ready to act with us at a workplace of the county are invited (ADR360 R3).
+    CountyContact,
     Agitation,
     Doctrine,
     /// A declaration whose hours next period would study the node, not complete it.
@@ -324,6 +328,14 @@ fn captured_parties<'a>(
     choice: OrganizerChoice,
 ) -> (Option<NamedSubject<'a>>, Option<NamedPartner<'a>>) {
     match choice {
+        // An act at a workplace of the county names it, and no partner takes part (ADR360 R3, R7).
+        // An act of agitation addresses a hex, not a named party.
+        // A declaration is the organization working on itself.
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_))
+        | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::DeclareDoctrine { .. } => (None, None),
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => (
             Some(NamedSubject {
                 subject: OrganizerSubject::Workplace(view.workplace_id),
@@ -351,11 +363,6 @@ fn captured_parties<'a>(
             None,
             super::hearing::invitee(view).map(|partner| known_partner(view, partner.actor_id)),
         ),
-        // An act of agitation addresses a hex, not a named party.
-        // A declaration is the organization working on itself.
-        OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::Agitate { .. }
-        | OrganizerChoice::DeclareDoctrine { .. } => (None, None),
         OrganizerChoice::Collect => (
             client.collection_preview().map(|terms| NamedSubject {
                 subject: OrganizerSubject::Contributor(terms.contributor_id),
@@ -373,6 +380,37 @@ fn captured_parties<'a>(
     }
 }
 
+/// What `choice` may bring about, as the card names it.
+fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBenefit {
+    match choice {
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
+            PossibleBenefit::WorkplaceInvestigation
+        }
+        OrganizerChoice::OrganizeAt { .. } => PossibleBenefit::CountyContact,
+        OrganizerChoice::Inquiry(_) => PossibleBenefit::Report {
+            observed_period: (view.period > 0).then_some(view.period),
+        },
+        OrganizerChoice::Reinforce => PossibleBenefit::WorkplaceContact,
+        OrganizerChoice::Hold if !view.standing.authorized => PossibleBenefit::NoPractice,
+        OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
+            PossibleBenefit::NeighborhoodContact
+        }
+        OrganizerChoice::PauseStanding => PossibleBenefit::PauseRoutine,
+        OrganizerChoice::Collect => PossibleBenefit::Collection,
+        OrganizerChoice::InviteToHearing(_) => PossibleBenefit::Hearing,
+        OrganizerChoice::ReviewContact(_) => PossibleBenefit::ReviewContact,
+        OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
+        OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
+        OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
+        OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::studies(view, choice) => {
+            PossibleBenefit::DoctrineStudy
+        }
+        OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
+        OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
+        OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
+    }
+}
+
 fn practice<'a>(
     client: &'a OrganizerClient,
     view: &'a OrganizerView,
@@ -386,6 +424,7 @@ fn practice<'a>(
     let hours = match choice {
         OrganizerChoice::Inquiry(_) => Some(view.inquiry_hours),
         OrganizerChoice::Reinforce
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. } => Some(view.contact_hours),
@@ -414,29 +453,7 @@ fn practice<'a>(
         _ if view.standing.authorized => RoutineEffect::ReplacesOnce,
         _ => RoutineEffect::RemainsPaused,
     };
-    let benefit = match choice {
-        OrganizerChoice::Inquiry(_) => PossibleBenefit::Report {
-            observed_period: (view.period > 0).then_some(view.period),
-        },
-        OrganizerChoice::Reinforce => PossibleBenefit::WorkplaceContact,
-        OrganizerChoice::Hold if !view.standing.authorized => PossibleBenefit::NoPractice,
-        OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
-            PossibleBenefit::NeighborhoodContact
-        }
-        OrganizerChoice::PauseStanding => PossibleBenefit::PauseRoutine,
-        OrganizerChoice::Collect => PossibleBenefit::Collection,
-        OrganizerChoice::InviteToHearing(_) => PossibleBenefit::Hearing,
-        OrganizerChoice::ReviewContact(_) => PossibleBenefit::ReviewContact,
-        OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
-        OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
-        OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
-        OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::studies(view, choice) => {
-            PossibleBenefit::DoctrineStudy
-        }
-        OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
-        OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
-        OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
-    };
+    let benefit = possible_benefit(view, choice);
     let (target, partner) = captured_parties(client, view, choice);
     PracticeChoice {
         allocation: client.draft.as_ref().map_or(
@@ -587,6 +604,7 @@ fn availability(
         return ChoiceAvailability::Refused(refusal);
     }
     if let Some(refusal) = strike_refusal(view, choice)
+        .or_else(|| super::organize_sites::refusal(view, choice))
         .or_else(|| agitation_refusal(view, choice))
         .or_else(|| super::doctrine::refusal(view, choice))
     {

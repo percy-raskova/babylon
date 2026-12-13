@@ -50,6 +50,7 @@ pub(crate) enum RenderMode {
     OrganizerClosingReport,
     OrganizerStrikeFund,
     OrganizerStrikeSites,
+    OrganizerOrganizeSites,
     OrganizerDetention,
     OrganizerDoctrine,
 }
@@ -88,6 +89,7 @@ impl RenderMode {
             Self::OrganizerClosingReport => "organizer-closing-report",
             Self::OrganizerStrikeFund => "organizer-strike-fund",
             Self::OrganizerStrikeSites => "organizer-strike-sites",
+            Self::OrganizerOrganizeSites => "organizer-organize-sites",
             Self::OrganizerDetention => "organizer-detention",
             Self::OrganizerDoctrine => "organizer-doctrine",
             Self::OrganizerFoodRun => "organizer-food-run",
@@ -247,6 +249,7 @@ fn sample_frames(
                     OrganizerInspector::ClosingReport => RenderMode::OrganizerClosingReport,
                     OrganizerInspector::StrikeFund => RenderMode::OrganizerStrikeFund,
                     OrganizerInspector::StrikeSites => RenderMode::OrganizerStrikeSites,
+                    OrganizerInspector::OrganizeSites => RenderMode::OrganizerOrganizeSites,
                     OrganizerInspector::Detention => RenderMode::OrganizerDetention,
                     OrganizerInspector::Doctrine => RenderMode::OrganizerDoctrine,
                 },

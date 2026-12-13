@@ -32,7 +32,10 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 column: GridCell::COLUMN_OTHER_ACTORS,
             },
         )),
+        // A contact at another workplace of the county is the same verb as the workplace contact
+        // (ADR360 R1).
         OrganizerChoice::Reinforce
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::InviteToHearing(_) => Some((
             PracticeId::Organize,
@@ -94,6 +97,7 @@ pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::DeclareDoctrine { .. } => None,
     }
 }

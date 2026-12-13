@@ -34,6 +34,7 @@ mod closing_report;
 mod decision_panel;
 mod detention;
 mod doctrine;
+mod organize_sites;
 pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
@@ -171,6 +172,9 @@ pub(crate) mod tests {
             aid_options: Vec::new(),
             other_strike_workplaces: Vec::new(),
             strike_forecast: Vec::new(),
+            county_workplaces: Vec::new(),
+            investigated_workplaces: Vec::new(),
+            county_forecast: Vec::new(),
         };
         (
             OrganizerClient {

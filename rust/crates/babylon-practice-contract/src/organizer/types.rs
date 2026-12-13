@@ -129,6 +129,10 @@ pub struct OrganizerConfig {
     /// Present only in a campaign whose organization plays the doctrine tree (PER-403).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<OrganizerDoctrineTerms>,
+    /// The workplaces of the organization's county besides its own where it may organize and investigate,
+    /// captured when the campaign opens, in site and unit order (ADR360 R2). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_workplaces: Vec<OrganizerCountyWorkplace>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -155,6 +159,23 @@ pub struct OrganizerReviewConfig {
 pub struct OrganizerStrikeTerms {
     pub site_id: [u8; 32],
     pub unit_id: [u8; 32],
+}
+
+/// A workplace of the organization's county where it may organize (ADR360 R2): the site and unit, and the
+/// label the economy's opening gives the site. Geography is fixed, so the campaign captures it when it opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerCountyWorkplace {
+    pub workplace: OrganizerStrikeTerms,
+    pub label: String,
+}
+
+/// A workplace the organization has investigated (ADR360 R7), and the last period it did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerInvestigatedWorkplace {
+    pub workplace: OrganizerStrikeTerms,
+    pub period: u64,
 }
 
 /// The dues of the organization's member households (PF3; the Director's ruling of 2026-12-10): each pays the
@@ -364,6 +385,10 @@ pub struct OrganizerStrikeFundFlows {
 pub enum OrganizerInquiry {
     WorkLost,
     MaintenanceReceived,
+    /// Investigate a workplace of the organization's county that is not its own (ADR360 R7): the organizer
+    /// alone, on the inquiry hours, learns what a call there would cost the employer and the strikers, and the
+    /// book keeps the workplace as investigated.
+    Workplace(OrganizerStrikeTerms),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -390,6 +415,12 @@ pub enum OrganizerChoice {
     },
     /// Withdraw the call standing at the workplace (PF10).
     WithdrawStrike,
+    /// Organize at a workplace of the organization's county that is not its own (ADR360): the organizer alone,
+    /// on the contact hours, makes a contact there whose reach invites slices of the household groups paid a wage
+    /// there (ADR348 R3).
+    OrganizeAt {
+        workplace: OrganizerStrikeTerms,
+    },
     /// Agitate at the hex `site`, an H3 cell index, among the class the campaign addresses (PER-56).
     Agitate {
         site: u64,
@@ -515,6 +546,12 @@ pub enum OrganizerRefusal {
     /// The organization has no member at the workplace the call names: no member slice, and no whole member
     /// group paid a wage there (ADR349 R1, R10).
     StrikeWorkplaceWithoutMembers,
+    /// The campaign invites no slice at a workplace: it offers no call, keeps no book or takes no dues
+    /// (ADR348 R4), or captured no workplace of its county (ADR360 R2).
+    OrganizeAtUnavailable,
+    /// The workplace named is not one of the county's workplaces the campaign captured: it lies outside the
+    /// county, or it pays no wage (ADR360 R2).
+    NotACountyWorkplace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -656,6 +693,10 @@ pub enum OrganizerOutcome {
     /// it, so nothing was declared and nothing was spent (PER-409).
     DoctrineFundsShort,
     NoAuthorizedPractice,
+    /// The organizer made a contact at another workplace of its county (ADR360 R1).
+    WorkplaceContactMade,
+    /// The organizer investigated a workplace of its county; the book keeps it as investigated (ADR360 R7).
+    WorkplaceInvestigated,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1021,6 +1062,20 @@ pub struct OrganizerView {
     /// discloses it from the period that closed. An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub strike_forecast: Vec<OrganizerStrikeForecast>,
+    /// The workplaces of the organization's county where it may organize and investigate, with their labels
+    /// (ADR360 R2). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_workplaces: Vec<OrganizerCountyWorkplace>,
+    /// The county workplaces the organization has investigated, in site and unit order (ADR360 R7). An empty
+    /// list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub investigated_workplaces: Vec<OrganizerInvestigatedWorkplace>,
+    /// The forecast of a call at each county workplace where the organization may not call yet, in site and
+    /// unit order (ADR360 R7). The known view shows one only where the organization has investigated; god
+    /// mode shows every one. Empty until the world that weighs the fight discloses it. An empty list is not
+    /// written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_forecast: Vec<OrganizerStrikeForecast>,
 }
 
 impl OrganizerView {

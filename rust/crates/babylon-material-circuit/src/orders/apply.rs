@@ -268,8 +268,8 @@ enum Taken<'a> {
 
 /// PF3, PF18: each share of wages, in key order: `share_bps` of the payer's wages of the period net of the taxes
 /// to come, household to organization, as mutual aid; for a member share (ADR348 R6), of the pay of its own hours.
-/// The receipts of both are shares of wages, in order of payer and organization. Nothing owed (no pay) moves
-/// nothing.
+/// The receipts of both are shares of wages, in order of payer and organization, a group's shares in member order
+/// (ADR360 R5): one receipt for each order. Nothing owed (no pay) moves nothing.
 ///
 /// # Errors
 /// The monetary book's refusal, `RowLimit`, `Arithmetic`, `PayrollInvariant` or `MonetaryInvariant` when the state
@@ -289,9 +289,11 @@ pub(crate) fn take_wage_shares(
         .map(Taken::Whole)
         .chain(orders.share_dues.iter().map(Taken::Share))
         .collect();
+    // A household pays an organization dues whole or through its shares, never both; its shares come in member
+    // order, one for each workplace where it has one (ADR360 R5).
     taken.sort_by_key(|row| match row {
-        Taken::Whole(order) => (order.payer, order.organization),
-        Taken::Share(order) => (order.payer, order.organization),
+        Taken::Whole(order) => (order.payer, order.organization, None),
+        Taken::Share(order) => (order.payer, order.organization, Some(order.member_id)),
     });
     let mut receipts = Vec::with_capacity(taken.len());
     for row in taken {

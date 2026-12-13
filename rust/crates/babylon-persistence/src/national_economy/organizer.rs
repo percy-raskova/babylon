@@ -7,8 +7,9 @@ use crate::national_economy::AidChildCapture;
 use crate::national_economy::NationalSupportClaimant;
 use crate::national_economy::{NationalAidCapture, NationalGamePolicy, NATIONAL_SCENARIO_ID};
 use babylon_material_circuit::AidMandate;
-use babylon_material_circuit::{EmploymentTerms, PayFightWeighings};
+use babylon_material_circuit::{EmploymentTerms, PayFightWeighings, WorkplaceRow};
 use babylon_practice_contract::OrganizerAgitationTerms;
+use babylon_practice_contract::OrganizerCountyWorkplace;
 use babylon_practice_contract::OrganizerDoctrineTerms;
 use babylon_practice_contract::OrganizerDuesTerms;
 use babylon_practice_contract::OrganizerHearingConfig;
@@ -27,7 +28,7 @@ use babylon_practice_contract::{
     OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerTimeBindingMode,
     ORGANIZER_SCHEMA_VERSION,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, EconomicCatalogError>;
 /// Digest of the exact current source frame with organizer field explicitly absent.
@@ -108,6 +109,51 @@ fn strike_terms(
         site_id: term.site_id.as_bytes(),
         unit_id: term.unit_id.as_bytes(),
     })
+}
+
+/// The workplaces of the organization's county an organize-at may name (ADR360 R2): each site in the county of the
+/// organization's own workplace, and each unit of hours there, that the circuit's one test of where an organization
+/// may target passes ([`babylon_material_circuit::organizable_workplace`]) on all its rows of employment, each with
+/// the people it employs at the opening; other than the organization's own workplace; in site and unit order; each
+/// labelled as the source labels its site. A campaign that offers no call captures none. Where the workplaces are
+/// does not change, so the list is captured once, at founding.
+fn county_workplaces(
+    opening: &EconomicOpening,
+    own: &EconomicSiteSeed,
+    strike: Option<OrganizerStrikeTerms>,
+) -> Vec<OrganizerCountyWorkplace> {
+    let Some(strike) = strike else {
+        return Vec::new();
+    };
+    let employed: BTreeMap<_, u64> = opening
+        .staffing
+        .iter()
+        .flat_map(|pool| &pool.members)
+        .map(|member| (member.member.member_id(), member.employed))
+        .collect();
+    let rows = opening.employment.iter().map(|term| {
+        let row = WorkplaceRow {
+            compensation: term.compensation,
+            on_the_rolls: employed.get(&term.member_id).copied().unwrap_or(0),
+        };
+        ((term.site_id, term.unit_id), row)
+    });
+    babylon_material_circuit::organizable_workplaces(rows)
+        .into_iter()
+        .filter_map(|(site_id, unit_id)| {
+            let workplace = OrganizerStrikeTerms {
+                site_id: site_id.as_bytes(),
+                unit_id: unit_id.as_bytes(),
+            };
+            let site = opening.sites.iter().find(|site| site.site_id == site_id)?;
+            (site.location == own.location && workplace != strike).then(|| {
+                OrganizerCountyWorkplace {
+                    workplace,
+                    label: site.label.clone(),
+                }
+            })
+        })
+        .collect()
 }
 
 /// The organization's own terms as its defines write them, or none in a world that writes none.
@@ -217,6 +263,7 @@ pub(crate) fn assemble(
     bindings.sort_unstable_by_key(|b| b.contributor_id);
     let aid_bindings = aid_bindings(campaign, aid, &policy)?;
     let collection = collection_mandate(campaign, source.digest(), aid, &policy)?;
+    let strike = strike_terms(&policy, term);
     let mut config = OrganizerConfig {
         doctrine: policy
             .organizer
@@ -226,7 +273,7 @@ pub(crate) fn assemble(
         agitation: agitation_terms(&policy)?,
         dues: dues_terms(&policy),
         organization: organization_terms(&policy),
-        strike: strike_terms(&policy, term),
+        strike,
         schema_version: ORGANIZER_SCHEMA_VERSION,
         campaign_id: campaign,
         controlled_actor_id: donor.actor,
@@ -243,6 +290,7 @@ pub(crate) fn assemble(
         time_binding: OrganizerTimeBindingMode::Household { bindings },
         aid_bindings,
         collection: Some(collection),
+        county_workplaces: county_workplaces(opening, site, strike),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

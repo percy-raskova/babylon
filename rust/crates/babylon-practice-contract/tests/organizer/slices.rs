@@ -18,24 +18,24 @@ use babylon_practice_contract::{
 use super::{agitation, aid, organization, support};
 
 const ORGANIZATION: u64 = organization::ORGANIZATION;
-const SITE: [u8; 32] = [21; 32];
-const UNIT: [u8; 32] = [22; 32];
+pub(super) const SITE: [u8; 32] = [21; 32];
+pub(super) const UNIT: [u8; 32] = [22; 32];
 /// The workplace's large household group: five thousand workers.
-const LARGE: [u8; 32] = [0xa1; 32];
+pub(super) const LARGE: [u8; 32] = [0xa1; 32];
 /// A smaller group at the same workplace: a thousand workers.
-const SMALL: [u8; 32] = [0xb2; 32];
-const HOURS_PER_WORKER: u64 = 160;
+pub(super) const SMALL: [u8; 32] = [0xb2; 32];
+pub(super) const HOURS_PER_WORKER: u64 = 160;
 const DUES_BPS: u16 = 200;
 /// A worker household's pay of a period at the workplace, net of the wage tax.
-const PAY_A_HOUSEHOLD: i128 = 3_000_000_000;
+pub(super) const PAY_A_HOUSEHOLD: i128 = 3_000_000_000;
 
 /// A year of the dues the close takes on `pay` of a period: two percent of it, thirteen times.
-const fn year_of_dues(pay: i128) -> i128 {
+pub(super) const fn year_of_dues(pay: i128) -> i128 {
     pay * DUES_BPS as i128 / 10_000 * TICKS_PER_YEAR as i128
 }
 
 /// The agitating campaign with an organization book, a strike site and dues of two percent.
-fn config() -> OrganizerConfig {
+pub(super) fn config() -> OrganizerConfig {
     let mut config = agitation::agitating();
     config.organization = Some(organization::terms());
     config.strike = Some(OrganizerStrikeTerms {
@@ -95,7 +95,7 @@ fn resources(config: &OrganizerConfig, period: u64) -> OrganizerPeriodTimeResour
 }
 
 /// One period with what its receipts show of the workplace.
-fn period_at(
+pub(super) fn period_at(
     config: &OrganizerConfig,
     opening: &OrganizerState,
     journal: &mut OrganizerPeriodJournal,
@@ -136,7 +136,7 @@ fn period_at(
     resolved
 }
 
-fn choose(
+pub(super) fn choose(
     config: &OrganizerConfig,
     state: &OrganizerState,
     choice: OrganizerChoice,
@@ -183,7 +183,9 @@ fn contact_at_a_ready_workplace(
     (third, journal)
 }
 
-fn invitations(resolved: &ResolvedOrganizerPeriod) -> Vec<([u8; 32], Option<MemberSlice>)> {
+pub(super) fn invitations(
+    resolved: &ResolvedOrganizerPeriod,
+) -> Vec<([u8; 32], Option<MemberSlice>)> {
     resolved
         .state
         .organization
@@ -195,7 +197,7 @@ fn invitations(resolved: &ResolvedOrganizerPeriod) -> Vec<([u8; 32], Option<Memb
         .collect()
 }
 
-fn workplace_readiness(config: &OrganizerConfig, state: &OrganizerState) -> u32 {
+pub(super) fn workplace_readiness(config: &OrganizerConfig, state: &OrganizerState) -> u32 {
     state
         .agitation
         .as_ref()

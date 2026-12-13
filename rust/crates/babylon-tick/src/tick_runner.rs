@@ -2133,6 +2133,8 @@ enum PublicAct {
     Contact,
     Agitation,
     StrikeCall,
+    /// A contact made at another workplace of the county (ADR360 R8).
+    WorkplaceContact,
 }
 
 impl PublicAct {
@@ -2147,6 +2149,10 @@ impl PublicAct {
             OrganizerChoice::CallStrike { .. } => {
                 Some((Self::StrikeCall, OrganizerOutcome::StrikeCalled))
             }
+            OrganizerChoice::OrganizeAt { .. } => Some((
+                Self::WorkplaceContact,
+                OrganizerOutcome::WorkplaceContactMade,
+            )),
             OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Collect
             | OrganizerChoice::LocalAid
@@ -2166,6 +2172,7 @@ impl PublicAct {
             Self::Contact => "contact",
             Self::Agitation => "agitation",
             Self::StrikeCall => "strike call",
+            Self::WorkplaceContact => "workplace contact",
         }
     }
 }
@@ -2173,9 +2180,10 @@ impl PublicAct {
 /// Publish at the public venue the act `commitment` completed in the period just sealed, and
 /// admit the record as a source City PD may read from the next period on.
 ///
-/// The venue publishes a completed workplace contact, a held agitation and a called strike: each
-/// is public from the period it happens, whatever the State holds (ADR344 R4). Every other act,
-/// and one of these that did not happen, leaves the venue as it was.
+/// The venue publishes a completed workplace contact, a held agitation, a called strike and a
+/// contact made at another workplace of the county (ADR360 R8): each is public from the period it
+/// happens, whatever the State holds (ADR344 R4). Every other act, and one of these that did not
+/// happen, leaves the venue as it was.
 fn publish_organizer_act(
     candidate: &mut PreparedMaterialWorld,
     catalog: &MaterialCatalog,
@@ -2210,6 +2218,7 @@ fn publish_organizer_act(
         PublicAct::Contact => crate::public_venue::publish_public_contact,
         PublicAct::Agitation => crate::public_venue::publish_public_agitation,
         PublicAct::StrikeCall => crate::public_venue::publish_public_strike_call,
+        PublicAct::WorkplaceContact => crate::public_venue::publish_public_workplace_contact,
     };
     let record = publish(
         &history.policy,
@@ -2253,6 +2262,13 @@ fn publish_organizer_act(
             closed,
         },
         PublicAct::StrikeCall => PublicVenueSourceProof::StrikeCall {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        },
+        PublicAct::WorkplaceContact => PublicVenueSourceProof::WorkplaceContact {
             config,
             commitment,
             organizer,

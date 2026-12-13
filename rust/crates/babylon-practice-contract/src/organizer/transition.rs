@@ -174,7 +174,15 @@ pub(super) fn intent_for_authorized_commitment(
         OrganizerChoice::Inquiry(question) => (
             PracticeId::Investigate,
             PracticeTargetTag::Facility,
-            target_identity(b"babylon.organizer-target.v1", config.workplace_id),
+            // A question about another workplace of the county targets that workplace (ADR360 R7).
+            if let OrganizerInquiry::Workplace(workplace) = question {
+                super::strike_workplace::county_target(
+                    b"babylon.organizer-investigated-workplace.v1",
+                    &workplace,
+                )
+            } else {
+                target_identity(b"babylon.organizer-target.v1", config.workplace_id)
+            },
             vec![PracticeParameter {
                 key_u8: 1,
                 value_kind_u8: 1,
@@ -182,8 +190,17 @@ pub(super) fn intent_for_authorized_commitment(
                 value_bytes: vec![match question {
                     OrganizerInquiry::WorkLost => 1,
                     OrganizerInquiry::MaintenanceReceived => 2,
+                    OrganizerInquiry::Workplace(_) => 3,
                 }],
             }],
+        ),
+        // A contact at another workplace of the county addresses the people paid a wage there and
+        // carries no figure (ADR360 R1).
+        OrganizerChoice::OrganizeAt { workplace } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::strike_workplace::county_target(b"babylon.organizer-organize-at.v1", &workplace),
+            vec![],
         ),
         OrganizerChoice::InviteToHearing(offer) => (
             PracticeId::Organize,
@@ -586,6 +603,10 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::ReviewContact(_) => Some(OrganizerOutcome::ReviewContactMade),
         OrganizerChoice::CallStrike { .. } => Some(OrganizerOutcome::StrikeCalled),
         OrganizerChoice::Agitate { .. } => Some(OrganizerOutcome::AgitationHeld),
+        OrganizerChoice::OrganizeAt { .. } => Some(OrganizerOutcome::WorkplaceContactMade),
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
+            Some(OrganizerOutcome::WorkplaceInvestigated)
+        }
         _ => None,
     }
 }
@@ -595,6 +616,17 @@ fn partner_for_choice(
     choice: OrganizerChoice,
 ) -> Option<&OrganizerPartner> {
     match choice {
+        // The organizer asks about another workplace alone (ADR360 R7).
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_))
+        | OrganizerChoice::PauseStanding
+        | OrganizerChoice::Collect
+        | OrganizerChoice::InviteToHearing(_)
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::DeclareDoctrine { .. } => None,
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => Some(&config.workplace_partner),
         OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
             Some(&config.neighborhood_partner)
@@ -602,14 +634,6 @@ fn partner_for_choice(
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             super::aid::aid_binding(config, choice).map(|row| &row.partner)
         }
-        OrganizerChoice::PauseStanding
-        | OrganizerChoice::Collect
-        | OrganizerChoice::InviteToHearing(_)
-        | OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::CallStrike { .. }
-        | OrganizerChoice::WithdrawStrike
-        | OrganizerChoice::Agitate { .. }
-        | OrganizerChoice::DeclareDoctrine { .. } => None,
     }
 }
 
@@ -857,6 +881,8 @@ fn inquiry_report(question: OrganizerInquiry, opening: &OrganizerState) -> Optio
             consumed_batches: facts.maintenance_consumed_batches,
             expired_batches: facts.maintenance_expired_batches,
         },
+        // A question about another workplace is no partner's report (ADR360 R7).
+        OrganizerInquiry::Workplace(_) => return None,
     })
 }
 
@@ -1180,6 +1206,8 @@ fn execute_practice(
             let allowed = match question {
                 OrganizerInquiry::WorkLost => partner.permits_work_report,
                 OrganizerInquiry::MaintenanceReceived => partner.permits_maintenance_report,
+                // Resolved alone before any partner is asked (ADR360 R7).
+                OrganizerInquiry::Workplace(_) => return Err(OrganizerError::InvalidCommitment),
             };
             if allowed && receipt.partner_response == OrganizerPartnerResponse::Participated {
                 if let Some(report) = inquiry_report(question, opening) {
@@ -1229,6 +1257,7 @@ fn execute_practice(
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::DeclareDoctrine { .. } => return Err(OrganizerError::InvalidCommitment),
     }
     Ok(())

@@ -270,6 +270,12 @@ pub(super) fn resolve(
                 call: resolved.state.strike_call,
                 receipts,
                 book: register.book(),
+                organized_at: inputs.commitment.and_then(|commitment| {
+                    match commitment.command.choice {
+                        OrganizerChoice::OrganizeAt { workplace } => Some(workplace),
+                        _ => None,
+                    }
+                }),
             })?
         }
         None => WorkplaceFacts::default(),
@@ -417,6 +423,7 @@ mod tests {
             brought: vec![],
             contracts: vec![],
             whole_member_workplaces: vec![],
+            investigated_workplaces: vec![],
             // The detention began in period 3 and held one period only.
             cold: vec![ColdContacts {
                 member: supporter.id,

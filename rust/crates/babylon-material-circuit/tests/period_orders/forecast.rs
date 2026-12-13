@@ -808,3 +808,35 @@ fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
         );
     }
 }
+
+/// The one test of where an organization may organize and call a stoppage (ADR349 R10, ADR360 R2): a workplace
+/// where a row of employment pays a wage to people on the rolls, and no other. A workplace its owner and family
+/// work with wage rows no one is on is not one.
+#[test]
+fn a_workplace_is_organizable_where_a_row_pays_a_wage_to_people_on_the_rolls() {
+    use engine::{SiteId, UnitId, WorkplaceRow};
+    let site = |byte| SiteId::from_bytes([byte; 32]);
+    let unit = UnitId::from_bytes([9; 32]);
+    let row = |compensation, on_the_rolls| WorkplaceRow {
+        compensation,
+        on_the_rolls,
+    };
+    let wage = LaborCompensation::Wage(Currency::from_micro_units(30_000_000));
+    let rows = [
+        ((site(1), unit), row(wage, 3)),
+        ((site(2), unit), row(wage, 0)),
+        ((site(3), unit), row(LaborCompensation::WorkingOwner, 57)),
+        ((site(3), unit), row(LaborCompensation::UnpaidFamily, 2)),
+        ((site(3), unit), row(wage, 0)),
+        (
+            (site(4), unit),
+            row(LaborCompensation::Wage(Currency::from_micro_units(0)), 5),
+        ),
+        ((site(5), unit), row(LaborCompensation::UnpaidFamily, 9)),
+        ((site(5), unit), row(wage, 1)),
+    ];
+    assert_eq!(
+        engine::organizable_workplaces(rows),
+        BTreeSet::from([(site(1), unit), (site(5), unit)])
+    );
+}

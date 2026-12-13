@@ -357,9 +357,12 @@ ADR349_a_call_where_the_organization_has_members:
     groups are paid a wage as the period opens (whole_member_workplaces,
     written at each close after the meeting from the material circuit's
     waged_workplaces), and those workplaces join where it may call. In the
-    shipped campaign the organizer's own group is paid only at the food
-    plant in the first two periods, so the list stays empty and the
-    shipped bytes are unchanged until a whole group is paid elsewhere.
+    shipped campaign the organization's one member at the opening, the
+    organizer's own household group, has a wage row at each of Wayne's 26
+    workplaces, but in each of the first 24 periods of the adjusted
+    session with no choice made it has hours on the rolls only at the food
+    plant. So the list stays empty and the shipped bytes are unchanged
+    until a group paid elsewhere joins whole.
   contract_disposition: |
     The organizer's choice CallStrike gains an optional workplace and the
     standing call's record gains the same, each written only when it names

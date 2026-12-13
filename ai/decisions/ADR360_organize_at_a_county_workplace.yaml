@@ -170,8 +170,26 @@ ADR360_organize_at_a_county_workplace:
       members' (for example Wayne's household enterprise, 5a0e9063, where L
       against W reads about 239 on the swing of its owners' profit) be left
       out?
+    - >-
+      Why a slice joins where no call stands. R3 has an organize-at slice
+      weigh its invitation as every slice does (ADR348 R5, R10): it joins
+      when what membership would bring it within a year is more than a
+      year of its dues, and the only thing membership offers before a
+      fight is the rise a call standing at its own workplace asks. A call
+      stands only where the organization has members (ADR349 R1), and it
+      has none at a workplace it has just begun to organize. So every
+      organize-at slice declines, and "organize, then strike" cannot
+      close. In the 30-period play below, seven contacts invited 42
+      households at two county workplaces and all 42 declined, each
+      weighing nothing brought against a year of dues of about $5,500 to
+      $10,900 for its six households. The rules are as the Director fixed
+      them; which reading should give a slice a reason to join before the
+      first call there (for example the forecast's winning ask, an
+      organizing demand of the organization, or a call put where it has
+      invited a slice) is the Director's.
   implementation_status: |
-    Being built on branch claude/organize-at (2026-12-13).
+    Built on branch claude/organize-at (2026-12-13): contract, circuit,
+    tick, persistence and the client's "Where to organize" reading.
   contract_disposition: |
     OrganizerChoice gains OrganizeAt, OrganizerInquiry gains Workplace,
     OrganizerOutcome gains WorkplaceContactMade and WorkplaceInvestigated,
@@ -203,6 +221,25 @@ ADR360_organize_at_a_county_workplace:
     session, trade-union line, about thirty periods on a fresh database:
     investigate, organize at the best forecast, call there when members
     exist, with the money check every period.
+
+    Play run (2026-12-13, adjusted/tick-third, trade-union line, 30
+    periods, scratch driver, fresh database): the organizer investigated
+    three county workplaces (periods 4 to 6), then agitated twice and
+    organized once in turn: seven contacts, four at energy_utilities
+    677b2cf2 and three at business_services 89556f7b, each spending the
+    six units of readiness the workplace hex held and inviting one slice
+    of six households. Every slice declined (the question above), so no
+    call site was added and no call was put; the roster stayed the
+    organizer's own group for all 30 periods. Money was exact every
+    period. City PD counted the contacts among the public acts of the
+    last 13 periods (up to 12), opened a case under each, and detained
+    no one. business_services 89556f7b read L against W of 0.10 to 0.78
+    and energy_utilities 677b2cf2 0.43 to 0.63, and no ask won at either.
+    Of the 24 organizable workplaces only capital_goods ec08d04a showed a
+    winning ask (four steps and up, after one period), in periods 6, 12,
+    20 and 29: in each its book held no hours worked in the period that
+    closed, so the year of the ask read zero (PF7's base, the pay-fight
+    book's worked hours, keeps no row for a workplace that worked none).
   related:
     - ADR344_city_pd_detains_known_organizers
     - ADR345_amendment_ao_designed_numbers_for_play

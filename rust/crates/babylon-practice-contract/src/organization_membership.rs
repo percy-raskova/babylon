@@ -259,28 +259,39 @@ pub fn weigh_invitation(
 /// Decide whether a member stays by PF8.
 ///
 /// The member leaves when a year of its dues is strictly more than what the organization brought
-/// it within the [`TICKS_PER_YEAR`] periods before `period`, or, whatever it was brought, when it
-/// took work the organization's people have stopped.
+/// it within the [`TICKS_PER_YEAR`] periods before `period` and what membership would bring it
+/// within the coming year (`offered`, read as [`weigh_invitation`] reads it: the rise a call
+/// standing at its workplace asks, ADR348 R10), or, whatever it was brought, when it took work the
+/// organization's people have stopped.
 ///
 /// # Errors
 ///
-/// `ZeroHousehold`, `NegativeMoney`, `ZeroReceipt`, `DuplicateReceipt` and `Overflow`.
+/// `ZeroHousehold`, `NegativeMoney`, `ZeroReceipt`, `DuplicateReceipt` (across both lists) and
+/// `Overflow`.
 pub fn weigh_staying(
     dues: OrganizationDues,
     standing: &HouseholdStanding,
+    offered: &[MembershipBenefit],
     received_last_year: &[MembershipBenefit],
     period: u64,
 ) -> Result<MembershipDecision, MembershipError> {
     validate_standing(standing)?;
     let year_of_dues = dues.year_owed_by(standing)?;
     let mut receipts = BTreeSet::new();
+    let year_end = period
+        .checked_add(TICKS_PER_YEAR)
+        .ok_or(MembershipError::Overflow)?;
+    let would_bring = sum_within(offered, period, year_end, &mut receipts)?;
     let brought = sum_within(
         received_last_year,
         last_year_start(period),
         period,
         &mut receipts,
     )?;
-    if standing.struck_work_taken.is_some() || year_of_dues > brought {
+    let total = would_bring
+        .checked_add(brought)
+        .ok_or(MembershipError::Overflow)?;
+    if standing.struck_work_taken.is_some() || year_of_dues > total {
         Ok(MembershipDecision::Leave)
     } else {
         Ok(MembershipDecision::Stay)

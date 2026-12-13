@@ -137,7 +137,7 @@ fn a_household_with_no_pay_owes_no_dues_and_any_positive_benefit_joins() {
         "nothing is not more than nothing"
     );
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &unpaid, &[], PERIOD),
+        practice_contract::weigh_staying(dues(), &unpaid, &[], &[], PERIOD),
         Ok(MembershipDecision::Stay),
         "a member with no pay owes nothing, so it has no dues to leave over"
     );
@@ -164,7 +164,7 @@ fn benefits_outside_the_window_do_not_count() {
         "a receipt older than a year, one not yet past and an offer past the year count nothing"
     );
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &working(2), &received, PERIOD),
+        practice_contract::weigh_staying(dues(), &working(2), &[], &received, PERIOD),
         Ok(MembershipDecision::Leave),
         "outside the last year the organization has brought the member nothing"
     );
@@ -177,7 +177,7 @@ fn benefits_outside_the_window_do_not_count() {
         year_of_dues + 1,
     )];
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &working(2), &received, PERIOD),
+        practice_contract::weigh_staying(dues(), &working(2), &[], &received, PERIOD),
         Ok(MembershipDecision::Stay),
         "the thirteenth period before is inside the last year"
     );
@@ -204,13 +204,13 @@ fn leaves_when_a_year_of_dues_is_more_than_what_was_brought() {
         year_of_dues - 1,
     )];
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &working(2), &short, PERIOD),
+        practice_contract::weigh_staying(dues(), &working(2), &[], &short, PERIOD),
         Ok(MembershipDecision::Leave),
         "a year of dues one micro more than what was brought makes the member leave"
     );
     let even = [benefit(8, PERIOD - 3, BenefitKind::AidPaid, year_of_dues)];
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &working(2), &even, PERIOD),
+        practice_contract::weigh_staying(dues(), &working(2), &[], &even, PERIOD),
         Ok(MembershipDecision::Stay),
         "a year of dues equal to what was brought is not more than it"
     );
@@ -229,7 +229,7 @@ fn leaves_after_taking_stopped_work_whatever_it_was_brought() {
         i128::from(u64::MAX),
     )];
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &taker, &large, PERIOD),
+        practice_contract::weigh_staying(dues(), &taker, &[], &large, PERIOD),
         Ok(MembershipDecision::Leave),
         "a member that takes work the organization's people stopped leaves it"
     );
@@ -247,12 +247,12 @@ fn refuses_negative_money_overflow_and_a_receipt_counted_twice() {
         ..working(5)
     };
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &negative_pay, &[], PERIOD),
+        practice_contract::weigh_staying(dues(), &negative_pay, &[], &[], PERIOD),
         Err(MembershipError::NegativeMoney)
     );
     let negative = [benefit(8, PERIOD - 1, BenefitKind::AidPaid, -1)];
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &working(2), &negative, PERIOD),
+        practice_contract::weigh_staying(dues(), &working(2), &[], &negative, PERIOD),
         Err(MembershipError::NegativeMoney)
     );
     let huge = [
@@ -260,7 +260,7 @@ fn refuses_negative_money_overflow_and_a_receipt_counted_twice() {
         benefit(9, PERIOD - 2, BenefitKind::AidPaid, 1),
     ];
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &working(2), &huge, PERIOD),
+        practice_contract::weigh_staying(dues(), &working(2), &[], &huge, PERIOD),
         Err(MembershipError::Overflow),
         "a sum of benefits past i128 is refused, not wrapped"
     );
@@ -270,7 +270,7 @@ fn refuses_negative_money_overflow_and_a_receipt_counted_twice() {
         ..working(2)
     };
     assert_eq!(
-        practice_contract::weigh_staying(all_of_pay, &richest, &[], PERIOD),
+        practice_contract::weigh_staying(all_of_pay, &richest, &[], &[], PERIOD),
         Err(MembershipError::Overflow),
         "a year of dues past i128 is refused"
     );
@@ -279,7 +279,7 @@ fn refuses_negative_money_overflow_and_a_receipt_counted_twice() {
         benefit(8, PERIOD - 2, BenefitKind::AidPaid, 1),
     ];
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &working(2), &twice, PERIOD),
+        practice_contract::weigh_staying(dues(), &working(2), &[], &twice, PERIOD),
         Err(MembershipError::DuplicateReceipt)
     );
     let offered = [benefit(8, PERIOD, BenefitKind::NamedPlace, 1)];
@@ -294,7 +294,7 @@ fn refuses_negative_money_overflow_and_a_receipt_counted_twice() {
         ..benefit(8, PERIOD - 1, BenefitKind::AidPaid, 1)
     }];
     assert_eq!(
-        practice_contract::weigh_staying(dues(), &working(2), &zero, PERIOD),
+        practice_contract::weigh_staying(dues(), &working(2), &[], &zero, PERIOD),
         Err(MembershipError::ZeroReceipt)
     );
 }
@@ -441,5 +441,40 @@ fn apply_decisions_never_removes_the_organizer_and_refuses_inconsistent_changes(
         ),
         Err(MembershipError::Overflow),
         "an ordinal past u32 is refused"
+    );
+}
+
+#[test]
+fn a_member_stays_while_what_a_standing_call_asks_and_what_it_was_brought_outweigh_its_dues() {
+    // ADR348 R10 as amended: a member weighing whether to stay counts what membership would bring it
+    // within the coming year, the rise a standing call asks, beside what it was brought.
+    let year_of_dues = DUES * year();
+    let asked = [benefit(9, PERIOD, BenefitKind::AskedRise, year_of_dues - 5)];
+    let received = [benefit(8, PERIOD - 1, BenefitKind::StrikePay, 5)];
+    assert_eq!(
+        practice_contract::weigh_staying(dues(), &working(2), &asked, &received, PERIOD),
+        Ok(MembershipDecision::Stay),
+        "the ask and the strike pay together equal a year of dues, which is not more than them"
+    );
+    assert_eq!(
+        practice_contract::weigh_staying(dues(), &working(2), &[], &received, PERIOD),
+        Ok(MembershipDecision::Leave),
+        "with no call standing, $5 of strike pay is less than a year of dues"
+    );
+    let past_the_year = [benefit(
+        9,
+        PERIOD + TICKS_PER_YEAR,
+        BenefitKind::AskedRise,
+        year_of_dues,
+    )];
+    assert_eq!(
+        practice_contract::weigh_staying(dues(), &working(2), &past_the_year, &[], PERIOD),
+        Ok(MembershipDecision::Leave),
+        "an ask dated past the coming year counts nothing"
+    );
+    assert_eq!(
+        practice_contract::weigh_staying(dues(), &working(2), &asked, &asked, PERIOD),
+        Err(MembershipError::DuplicateReceipt),
+        "a receipt counts once across both lists"
     );
 }

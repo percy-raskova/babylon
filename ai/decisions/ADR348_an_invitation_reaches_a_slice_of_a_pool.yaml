@@ -179,8 +179,9 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     within the last year or over the coming year of a standing call. No
     odds weight it: no rule supplies the chance that a call wins. It is a
     benefit of its own kind (asked rise), offered, never brought: it does
-    not enter the book's record of what the fund paid, and a member that
-    weighs staying counts only what the organization brought it (PF8).
+    not enter the book's record of what the fund paid. As first built, a
+    member that weighed staying counted only what the organization brought
+    it (PF8); the amendment below changes that.
 
     At the shipped figures a step is 2.5% of the rate and dues are 2% of pay
     net of the wage tax, so a year of one step on a slice's hours is more
@@ -189,6 +190,33 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     the dues a slice's ask outweighs grow with the ask in step: at dues of
     10% of pay, three steps are not enough and four are. How many slices
     are invited is still set by readiness (R3). No new number is added.
+
+    R10, AMENDED 2026-12-13 (an interpretation of the same ruling). STAYING
+    DURING THE FIGHT. "Slices join during a live fight" reads as slices
+    that stay while it lasts: a fight they joined for the rise it asks is
+    still asking that rise. As first built, a member slice weighing whether
+    to stay counted only what the organization had brought it. In the
+    24-period play a slice of four households joined at period 10 while a
+    three-step call stood and left at period 11, the call still standing:
+    the organization had brought it nothing, and the ask it joined for no
+    longer counted.
+
+    As amended, while a call stands at a member slice's workplace, the
+    stay weighing counts what membership would bring it within the coming
+    year, the rise the call asks, beside what the organization brought it
+    within the last year, exactly as the invitation does: the same reading
+    of the call's ask (the book's ask where the call has been weighed, or
+    its steps of the national step of pay where it was put in the period
+    that closed), the same valuation (the rise an hour on the slice's own
+    hours, one benefit for each of the coming thirteen periods), and the
+    same sum (each receipt once across both lists). The member leaves when a
+    year of its dues is more than that sum, or when it took struck work. A
+    slice that joined during a call therefore stays while the call stands
+    there, and once the call is withdrawn or ends without a gain it weighs
+    again only what it was brought, and may leave. A won call leaves it the
+    contract's rise (R5), which it counts as before. A group that is a
+    member whole weighs as before, joining and staying, as R10 counts the
+    ask for slices only. No new number.
 
     Designed numbers. One: a household of a slice is one worker at the
     workplace. Amendment AO: (1) it lets an invitation be counted, joined
@@ -200,12 +228,12 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     economy holds carries. Value 1, unit workers a household.
   lead_readings_for_the_director_to_check:
     - >-
-      R10 counts the asked rise for an invited slice only. A household group
-      invited whole (by the hearing or by local aid) weighs as before, and a
-      member weighing whether to stay counts only what the organization
-      brought it, as PF8 names; so a slice that joins during a fight and is
-      paid no strike pay leaves at the next meeting unless the fight brings
-      it something.
+      R10 counts the asked rise for slices only, invited and (as amended on
+      2026-12-13) member slices weighing whether to stay. A household group
+      invited whole (by the hearing or by local aid) weighs as before. A
+      slice that joined during a fight stays while the call stands at its
+      workplace, whether or not it is paid strike pay, and may leave once
+      the call has ended without a gain.
     - >-
       Offered strike pay. PF8 says a household joins when what membership
       would bring it within a year is more than a year of its dues, and
@@ -244,7 +272,9 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     net pay and accepts once its offered strike pay or its contract rise is
     more. Under R10: a slice that declines with no call joins while a call
     asking four steps stands at its workplace, and the dues its ask
-    outweighs scale with the ask. Roster: a recruit's group pays dues on
+    outweighs scale with the ask; under R10 as amended, a slice that joined
+    during a call stays while the call stands and leaves once it has ended
+    without a gain. Roster: a recruit's group pays dues on
     the slice's pay and is paid strike pay when the share stops; no member
     list outside the roster remains. City PD: a strike call names the slices at the workplace.
     Play: the shipped campaign's adjusted session, trade-union line, over

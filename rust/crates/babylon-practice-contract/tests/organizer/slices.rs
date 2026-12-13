@@ -557,13 +557,27 @@ fn the_dues_an_ask_outweighs_scale_with_the_ask() {
         .all(|(_, decision, _)| *decision == MembershipDecision::Join));
 }
 
-/// Period 5 or later for a state whose large slice joined in period 4.
+/// Period 5 or later for a state whose large slice joined in period 4, with no call standing at
+/// its workplace.
 fn member_period(
     config: &OrganizerConfig,
     state: &OrganizerState,
     journal: &mut OrganizerPeriodJournal,
     pay: i128,
     strike_pay: Option<i128>,
+) -> ResolvedOrganizerPeriod {
+    member_period_asked(config, state, journal, pay, strike_pay, None)
+}
+
+/// Period 5 or later for a state whose large slice joined in period 4, while a call asking
+/// `asked` micros an hour above its rate stands at its workplace (none for no call).
+fn member_period_asked(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &mut OrganizerPeriodJournal,
+    pay: i128,
+    strike_pay: Option<i128>,
+    asked: Option<i128>,
 ) -> ResolvedOrganizerPeriod {
     let member = slice_id(LARGE, &slice(2, 3));
     let paid: Vec<OrganizationBrought> = strike_pay
@@ -582,7 +596,7 @@ fn member_period(
         member,
         pay_per_period_micros: pay,
         offered: None,
-        asked_rise_micros_per_hour: None,
+        asked_rise_micros_per_hour: asked,
     }];
     let workplace = OrganizationWorkplace {
         pools: &POOLS,
@@ -596,6 +610,54 @@ fn member_period(
         Some(&choose(config, state, OrganizerChoice::PauseStanding)),
         &workplace,
     )
+}
+
+/// "Slices join during a live fight" (the Director's ruling of 2026-12-13), and stay while it
+/// lasts: a member slice weighing whether to stay counts the rise a call standing at its workplace
+/// asks, by the same valuation as an invited slice, beside what the organization brought it
+/// (ADR348 R10, amended). The large slice joins in period 4 while a call asks four steps. In
+/// period 5 it is at work, paid $6,000 and brought nothing: while the call stands, a year of the
+/// ask on its 320 hours, $8,320, outweighs a year of its dues, $1,560, and it stays; where the
+/// call has ended without a gain, nothing outweighs them and it leaves.
+#[test]
+fn a_slice_that_joined_during_a_call_stays_while_it_stands_and_may_leave_once_it_ends() {
+    let config = config();
+    let (third, mut journal) = contact_at_a_ready_workplace(&config);
+    let pay = 2 * PAY_A_HOUSEHOLD;
+    let mut facts = invited_facts(pay, None, None);
+    for row in &mut facts {
+        row.asked_rise_micros_per_hour = Some(4 * STEP_MICROS);
+    }
+    let fourth = the_slices_decide(&config, &third, &mut journal, &facts);
+    let joined = fourth.journal.meeting.as_ref().expect("met");
+    assert!(
+        joined
+            .membership
+            .iter()
+            .any(|row| row.household == LARGE && row.decision == MembershipDecision::Join),
+        "the large slice joins during the fight"
+    );
+    let mut kept = journal.clone();
+    let standing = member_period_asked(
+        &config,
+        &fourth.state,
+        &mut kept,
+        pay,
+        None,
+        Some(4 * STEP_MICROS),
+    );
+    let row = standing.journal.meeting.as_ref().expect("met").membership[0];
+    assert_eq!(
+        (row.decision, row.brought_micros),
+        (MembershipDecision::Stay, 0),
+        "it stays while the call stands, though the fight has brought it nothing yet"
+    );
+    let ended = member_period(&config, &fourth.state, &mut journal, pay, None);
+    assert_eq!(
+        ended.journal.meeting.as_ref().expect("met").membership[0].decision,
+        MembershipDecision::Leave,
+        "once the call has ended without a gain, it may leave"
+    );
 }
 
 #[test]

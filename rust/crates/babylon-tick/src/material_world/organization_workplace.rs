@@ -1,7 +1,8 @@
 //! What a closed period shows the organization's meeting of its workplace (ADR348): the household
 //! groups paid a wage there, what each member slice and each invited slice is paid, what membership
 //! would bring an invited slice while the call stands (the strike pay its fund would pay, and the
-//! rise the call asks, R10), and what the fund paid each member.
+//! rise the call asks, R10), the rise the call asks for each member slice weighing whether to stay
+//! (R10), and what the fund paid each member.
 //!
 //! The rules live in `babylon_practice_contract::resolve_organization_period`. This module only
 //! reads the receipts of the close and splits a group's figures over its slices exactly, by
@@ -88,7 +89,7 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
         organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
     };
     let pools = pools(economy, &terms, &reading.receipts.workers)?;
-    let mut slices = member_slices(reading, &terms)?;
+    let mut slices = member_slices(reading, economy, &terms)?;
     slices.extend(invited_slices(reading, economy, &terms, &pools)?);
     slices.sort_by_key(|row| row.member);
     Ok(WorkplaceFacts {
@@ -198,13 +199,23 @@ fn slices_at(
 
 /// Each member slice's pay of the period, net of the wage tax to come: the pay of its share's own
 /// hours as the close took dues on it, split over the group's slices by their households. A share
-/// that was out was paid nothing.
+/// that was out was paid nothing. While a call stands at the workplace, each also carries the rise
+/// it asks, which a member weighing whether to stay counts as an invited slice does (ADR348 R10).
 fn member_slices(
     reading: &Reading<'_>,
+    economy: &MonetaryCircuit,
     terms: &Terms,
 ) -> Result<Vec<OrganizationSliceFacts>, MaterialWorldError> {
     let mut facts = Vec::new();
     for (household, slices) in slices_by_group(reading, terms) {
+        let asked = asked_rise(
+            reading,
+            economy,
+            terms,
+            FinalDemandPrincipalId::from_bytes(household),
+        )?
+        .map(|(_, rise)| rise.micro_units())
+        .filter(|rise| *rise > 0);
         let net = reading
             .receipts
             .wage_shares
@@ -219,7 +230,7 @@ fn member_slices(
                 member: *member,
                 pay_per_period_micros: pay,
                 offered: None,
-                asked_rise_micros_per_hour: None,
+                asked_rise_micros_per_hour: asked,
             });
         }
     }

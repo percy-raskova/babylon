@@ -98,8 +98,8 @@ pub struct OrganizationSliceFacts {
     /// For an invited slice, what membership would bring it: the strike pay the organization's
     /// fund would pay it for the next period out while the call stands, where it would stop.
     pub offered: Option<MembershipBenefit>,
-    /// For an invited slice, the rise an hour above its rate that a call standing at its
-    /// workplace asks, in micros; none where no call stands there (ADR348 R10).
+    /// For an invited slice or a member slice, the rise an hour above its rate that a call
+    /// standing at its workplace asks, in micros; none where no call stands there (ADR348 R10).
     pub asked_rise_micros_per_hour: Option<i128>,
 }
 
@@ -841,10 +841,11 @@ impl Weighing<'_> {
         Ok(rises)
     }
 
-    /// The rise a call standing at an invited slice's workplace asks, `rise` micros an hour, on
-    /// the slice's own hours, one benefit for each period of the coming year: what membership
-    /// would bring it while the fight is live (ADR348 R10, the Director's ruling of 2026-12-13).
-    /// It is valued as a won contract's rise is, over the year its dues are counted over.
+    /// The rise a call standing at a slice's workplace asks, `rise` micros an hour, on the
+    /// slice's own hours, one benefit for each period of the coming year: what membership would
+    /// bring it while the fight is live (ADR348 R10, the Director's ruling of 2026-12-13), to an
+    /// invited slice weighing whether to join and to a member slice weighing whether to stay. It
+    /// is valued as a won contract's rise is, over the year its dues are counted over.
     fn asked_rises(
         &self,
         member: OrganizationMemberId,
@@ -921,15 +922,17 @@ impl Weighing<'_> {
             // No receipt yet shows a household taking work the organization's people stopped.
             struck_work_taken: None,
         };
+        // While a call stands at a slice's workplace, the rise it asks is what membership would
+        // bring the slice, whether it weighs joining or staying (ADR348 R10).
         let mut offered: Vec<MembershipBenefit> = offered.into_iter().collect();
-        if let (Some(_), Some(rise), Some(invited)) = (invited_by, asked_rise, slice.as_ref()) {
-            offered.extend(self.asked_rises(member, household, invited, rise)?);
+        if let (Some(rise), Some(slice)) = (asked_rise, slice.as_ref()) {
+            offered.extend(self.asked_rises(member, household, slice, rise)?);
         }
         let decision = match invited_by {
             Some(_) => {
                 crate::weigh_invitation(self.dues, &standing, &offered, &benefits, self.period)
             }
-            None => crate::weigh_staying(self.dues, &standing, &benefits, self.period),
+            None => crate::weigh_staying(self.dues, &standing, &offered, &benefits, self.period),
         }
         .map_err(|_| OrganizerError::InvalidState)?;
         let decision_receipt = match slice {

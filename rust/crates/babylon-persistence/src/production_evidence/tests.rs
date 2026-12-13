@@ -86,10 +86,11 @@ fn published_observations() -> &'static [ObserverEconomySnapshot] {
             .expect("the fixture set the optional field before this borrow")
             .staffing_accounts = staffing::project_staffing_accounts(
             &composition,
-            &session
+            (&session
                 .graph_session()
                 .stable_graph_state()
-                .expect("the fixture graph has a stable state"),
+                .expect("the fixture graph has a stable state"))
+                .into(),
             session.material(),
             None,
             &[],
@@ -130,6 +131,7 @@ fn published_observations() -> &'static [ObserverEconomySnapshot] {
                 families,
                 prepared.material().register().canonical_bytes(),
                 prepared.material().receipt_bytes(),
+                None,
             )
             .expect("the fixture call `compose` succeeds for the authored inputs");
             let (ack, _) = session
@@ -187,9 +189,9 @@ fn prepared_staffing(
         .collect::<Vec<_>>();
     staffing::project_staffing_accounts(
         composition,
-        report.result_stable_graph(),
+        report.result_stable_graph().into(),
         prepared.material().register(),
-        Some(opening),
+        Some(opening.into()),
         &events,
         Some(
             &babylon_tick::material_world::decode_material_receipts(

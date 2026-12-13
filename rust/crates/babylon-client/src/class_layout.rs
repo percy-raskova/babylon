@@ -7,7 +7,10 @@
 //! Each node is a ball that cannot pass through another ball. Each hyperedge is a hub that
 //! holds its members on springs, so one model serves a link of two nodes and a production
 //! relation of many. Every pair of nodes repels, and a weak pull keeps the whole near the
-//! origin. Equal graphs give equal positions, bit for bit: the first positions come from a
+//! origin. Where the settings give a class ring, each class is held still at its own point of
+//! a ring, and the other nodes settle among the classes they are joined to: a graph in which
+//! every class shares a relation with every other node does not fold its classes into one
+//! point. Equal graphs give equal positions, bit for bit: the first positions come from a
 //! hash of the ids, each step has a fixed length, the bodies enter Rapier in id order, and
 //! no clock or random source is read.
 
@@ -239,6 +242,11 @@ pub struct LayoutSettings {
     pub centring: f32,
     /// The linear damping of each body.
     pub linear_damping: f32,
+    /// The radius of the ring that holds the classes still and apart; `None` lets a class
+    /// move like any other node.
+    pub class_ring: Option<f32>,
+    /// The axis the class ring turns about. The ring lies in the plane square to it.
+    pub class_ring_axis: Vec3,
     /// The gap between a member and its hub for the lightest hyperedge.
     pub loose_gap: f32,
     /// The gap between a member and its hub for the heaviest hyperedge.
@@ -272,6 +280,8 @@ impl Default for LayoutSettings {
             repulsion_floor: 0.5,
             centring: 2.0,
             linear_damping: 2.0,
+            class_ring: None,
+            class_ring_axis: Vec3::Y,
             loose_gap: 1.2,
             tight_gap: 0.3,
             soft_stiffness: 6.0,
@@ -358,6 +368,55 @@ pub fn seed_position(id: &str, spread: f32) -> Vec3 {
         seed_coordinate(hash, 2) * spread,
         seed_coordinate(hash, 3) * spread,
     )
+}
+
+/// The point of the class ring for each class of `graph`, by node id.
+///
+/// The classes stand at equal angles around the ring in the plane square to the settings'
+/// axis, in id order. The first stands along the axis crossed with +X, or along +X
+/// when the axis is +Y or -Y. The map is empty when the settings give no ring.
+#[must_use]
+pub fn class_ring_points(graph: &LayoutGraph, settings: &LayoutSettings) -> BTreeMap<String, Vec3> {
+    let Some(radius) = settings.class_ring else {
+        return BTreeMap::new();
+    };
+    let classes: Vec<&LayoutNode> = graph
+        .nodes()
+        .filter(|node| node.kind == NodeKind::Class)
+        .collect();
+    let (first, second) = ring_basis(settings.class_ring_axis);
+    let mut points = BTreeMap::new();
+    let mut turn = 0.0_f32;
+    let step = std::f32::consts::TAU / ring_count(classes.len());
+    for node in classes {
+        let (along, across) = (radius * turn.cos(), radius * turn.sin());
+        points.insert(
+            node.id.clone(),
+            Vec3::new(
+                first.x * along + second.x * across,
+                first.y * along + second.y * across,
+                first.z * along + second.z * across,
+            ),
+        );
+        turn += step;
+    }
+    points
+}
+
+/// Two unit directions square to each other and to `axis`, which span the plane of the ring.
+fn ring_basis(axis: Vec3) -> (Vec3, Vec3) {
+    let axis = axis.try_normalize().unwrap_or(Vec3::Y);
+    let first = Vec3::Y.cross(axis).try_normalize().unwrap_or(Vec3::X);
+    (first, axis.cross(first))
+}
+
+/// The number of classes as the divisor of a full turn; one for no class.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a graph has a handful of classes, far below the 24 bits of an f32"
+)]
+fn ring_count(classes: usize) -> f32 {
+    classes.max(1) as f32
 }
 
 /// The 64-bit FNV-1a hash of the bytes of an id.
@@ -621,29 +680,35 @@ fn spawn_nodes<'graph>(
     positions: &mut LayoutPositions,
 ) -> BTreeMap<&'graph str, PlacedNode> {
     let largest = graph.largest_size();
+    let ring = class_ring_points(graph, settings);
     let mut placed = BTreeMap::new();
     for node in graph.nodes() {
         let radius = node_radius(node.size, largest, settings);
-        let seed = seed_position(&node.id, settings.spread);
-        let entity = commands
-            .spawn((
-                LayoutPart,
-                NodeBody {
-                    id: node.id.clone(),
-                    radius,
-                },
-                world,
-                Transform::from_translation(seed),
-                // The collider is larger than the drawn sphere by half the clearance, so two
-                // drawn spheres stay apart when the solver lets two colliders sink a little.
-                Collider::ball(radius + settings.clearance * 0.5),
-                ColliderMassProperties::Mass(BODY_MASS),
-                Friction::coefficient(0.0),
-                Restitution::coefficient(0.0),
-                ExternalForce::default(),
-                moving_body(settings),
-            ))
-            .id();
+        let held = ring.get(&node.id).copied();
+        let seed = held.unwrap_or_else(|| seed_position(&node.id, settings.spread));
+        let mut body = commands.spawn((
+            LayoutPart,
+            NodeBody {
+                id: node.id.clone(),
+                radius,
+            },
+            world,
+            Transform::from_translation(seed),
+            // The collider is larger than the drawn sphere by half the clearance, so two
+            // drawn spheres stay apart when the solver lets two colliders sink a little.
+            Collider::ball(radius + settings.clearance * 0.5),
+            ColliderMassProperties::Mass(BODY_MASS),
+            Friction::coefficient(0.0),
+            Restitution::coefficient(0.0),
+            ExternalForce::default(),
+            moving_body(settings),
+        ));
+        if held.is_some() {
+            // A class on the ring stays at its point. The springs of its hyperedges pull the
+            // other nodes towards it, and it pulls nothing.
+            body.insert(RigidBody::Fixed);
+        }
+        let entity = body.id();
         positions.nodes.insert(node.id.clone(), seed);
         positions.radii.insert(node.id.clone(), radius);
         placed.insert(

@@ -1,9 +1,9 @@
 ADR347_state_and_federal_forces_escalate:
-  status: proposed
+  status: accepted
   date: '2026-12-12'
   title: A state force and a federal force join City PD through State tree nodes 5 and 6, and god mode shows tier pages from county to nation
   issue: None yet; file one in Linear when the Director accepts this record
-  authority: Director ruling on 2026-12-12 at 14:58Z, "Tiers as escalating forces", for the 8 January 2027 Wayne campaign. The four questions in section G of the design await the Director. This record stays proposed until they are answered.
+  authority: Director ruling on 2026-12-12 at 14:58Z, "Tiers as escalating forces", for the 8 January 2027 Wayne campaign. The Director answered section G by card on 2026-12-13 at 00:09Z. G1, the federal force watches while any member yields; G2, a federal detention lasts 1 to 12 periods (Calibrated); G4, each force takes its own member, highest tier first. G3 (no support for a federal detainee, as 18 U.S.C. 3142(c)(2) provides) was decided under the ruling.
   evidence_class: Observed (state force positions), Derived (federal force positions), Calibrated (federal detention length), Designed (node costs and the approved detention terms, reused)
   design: docs/superpowers/specs/2026-12-12-state-and-federal-tiers-design.md
   context: |

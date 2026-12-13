@@ -214,6 +214,15 @@ impl Reconstruction<'_> {
                         record,
                     }
                 }
+                PublicVenueRecordKind::WorkplaceContactMade { .. } => {
+                    PublicVenueSourceProof::CommittedWorkplaceContact {
+                        config,
+                        organizer,
+                        entries,
+                        closed,
+                        record,
+                    }
+                }
                 PublicVenueRecordKind::AuthoredInitialNotice
                 | PublicVenueRecordKind::PaidVisit { .. } => return Err(invalid()),
             };

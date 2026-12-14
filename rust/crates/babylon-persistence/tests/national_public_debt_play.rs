@@ -63,15 +63,13 @@ fn agitate_from() -> Option<u64> {
         .and_then(|text| text.parse().ok())
 }
 
-/// The organizer's order of agitation at its workplace's cell, as the engine admits it, or why not.
-fn agitation(live: &MaterialReplaySession<HypergraphStore>) -> Result<OrganizerCommitment, String> {
+/// The organizer's order `choice` as the engine admits it, or why not.
+fn admit(
+    live: &MaterialReplaySession<HypergraphStore>,
+    choice: OrganizerChoice,
+) -> Result<OrganizerCommitment, String> {
     let config = live.material().organizer_config().ok_or("no organizer")?;
     let state = live.material().organizer_state().ok_or("no organizer")?;
-    let site = config
-        .agitation
-        .as_ref()
-        .ok_or("no agitation terms")?
-        .workplace_cell;
     babylon_practice_contract::admit_organizer(
         config,
         state,
@@ -86,10 +84,40 @@ fn agitation(live: &MaterialReplaySession<HypergraphStore>) -> Result<OrganizerC
             resource_digest: babylon_practice_contract::organizer_resource_digest()
                 .map_err(|error| format!("{error:?}"))?,
             nonce: [7; 16],
-            choice: OrganizerChoice::Agitate { site },
+            choice,
         },
     )
     .map_err(|error| format!("{error:?}"))
+}
+
+/// Agitation at the organizer's workplace cell; where the declared line does not open it yet, the declaration of
+/// the mass line's next node that does (social investigation, then from the masses to the masses).
+fn agitation(live: &MaterialReplaySession<HypergraphStore>) -> Result<OrganizerCommitment, String> {
+    let site = live
+        .material()
+        .organizer_config()
+        .and_then(|config| config.agitation.as_ref())
+        .ok_or("no agitation terms")?
+        .workplace_cell;
+    let refused = match admit(live, OrganizerChoice::Agitate { site }) {
+        Ok(accepted) => return Ok(accepted),
+        Err(why) => why,
+    };
+    let catalog = babylon_practice_contract::doctrine_tree_catalog();
+    for slug in [
+        babylon_practice_contract::SOCIAL_INVESTIGATION,
+        babylon_practice_contract::FROM_THE_MASSES_TO_THE_MASSES,
+    ] {
+        let node = babylon_practice_contract::TreeNodeId::new(slug)
+            .ok()
+            .and_then(|id| catalog.get(&id))
+            .ok_or("no such node")?
+            .identity();
+        if let Ok(accepted) = admit(live, OrganizerChoice::DeclareDoctrine { node }) {
+            return Ok(accepted);
+        }
+    }
+    Err(refused)
 }
 
 /// One period, with the organizer's agitation where asked; the receipts, whether it agitated, and the words of the
@@ -140,6 +168,11 @@ fn step(
             })
         })
         .map(|event| event.writes.join("+"))
+        .chain(
+            accepted
+                .as_ref()
+                .map(|a| format!("order:{:?}", a.command.choice)),
+        )
         .collect();
     live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
         Ok::<_, &str>(ReplayCommitDisposition::Committed)

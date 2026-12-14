@@ -12,8 +12,8 @@ use std::cmp::Ordering;
 use std::fmt::Write as _;
 
 use babylon_practice_contract::{
-    CountyDebtAct, CountyDebtChoiceBody, CountyDebtFundingBody, CountyDebtOrder, CountyDebtReadings,
-    DecisionKind, EventDecision,
+    CountyDebtAct, CountyDebtChoiceBody, CountyDebtFundingBody, CountyDebtOrder,
+    CountyDebtReadings, DecisionKind, EventDecision,
 };
 
 use crate::human_numbers;
@@ -67,7 +67,10 @@ fn readings_lines(text: &mut String, then: &CountyDebtReadings, now: &CountyDebt
     line(text, "City PD's documented threat");
     for ((name, was), is) in names.iter().zip(then.threat).zip(now.threat) {
         let (was, is) = (i128::from(was), i128::from(is));
-        line(text, &format!("  {name} · {was} → {is} · {}", change(was, is)));
+        line(
+            text,
+            &format!("  {name} · {was} → {is} · {}", change(was, is)),
+        );
     }
     line(text, "Its creditors' pressure");
     let (was, is) = (i128::from(then.skips), i128::from(now.skips));

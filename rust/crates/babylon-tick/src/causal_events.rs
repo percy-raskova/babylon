@@ -108,8 +108,9 @@ pub fn material_period_events_with_debt(
         push(&mut events, &mut ordinal, event)?;
     }
     if let Some(terms) = terms {
-        let county =
-            crate::county_debt_period_events::county_debt_period_events(opening, next, terms, ordinal)?;
+        let county = crate::county_debt_period_events::county_debt_period_events(
+            opening, next, terms, ordinal,
+        )?;
         for decision in county.decisions {
             decisions.insert(decision.digest, decision);
         }

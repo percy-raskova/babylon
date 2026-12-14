@@ -83,9 +83,12 @@ fn a_short_opening_files_the_county_s_payment_and_its_skip_and_unpaid_force() {
         force_paid_micros: 20_000_000,
         ..body
     };
-    assert!(county_debt_funding_events(&paid, 42, 3)
-        .expect("events")
-        .is_empty(), "a county that paid both claims files nothing");
+    assert!(
+        county_debt_funding_events(&paid, 42, 3)
+            .expect("events")
+            .is_empty(),
+        "a county that paid both claims files nothing"
+    );
 }
 
 #[test]

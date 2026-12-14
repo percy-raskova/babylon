@@ -245,7 +245,13 @@ pub fn county_debt_choice_event(
     actor: u64,
     ordinal: u32,
 ) -> Result<CausalEvent, EventError> {
-    let event = act(actor, body.period, ordinal, body.digest(), COUNTY_DEBT_ORDER);
+    let event = act(
+        actor,
+        body.period,
+        ordinal,
+        body.digest(),
+        COUNTY_DEBT_ORDER,
+    );
     crate::event::validate_shape(&event)?;
     Ok(event)
 }
@@ -263,7 +269,13 @@ pub fn county_debt_funding_events(
     if !body.skipped() && !body.force_unpaid() {
         return Ok(vec![]);
     }
-    let paid = act(actor, body.period, ordinal, body.digest(), COUNTY_DEBT_PAYMENT);
+    let paid = act(
+        actor,
+        body.period,
+        ordinal,
+        body.digest(),
+        COUNTY_DEBT_PAYMENT,
+    );
     crate::event::validate_shape(&paid)?;
     let cause = paid.event_id();
     let mut events = vec![paid];
@@ -374,7 +386,10 @@ pub fn county_debt_reasons(then: Option<&CountyDebtReadings>, now: &CountyDebtRe
         if grew {
             format!("{name} {verb}: {}", changes.join(", "))
         } else if changes.is_empty() {
-            format!("{name} did not {}", if verb == "grew" { "grow" } else { verb })
+            format!(
+                "{name} did not {}",
+                if verb == "grew" { "grow" } else { verb }
+            )
         } else {
             format!("{name} did not grow ({})", changes.join(", "))
         }

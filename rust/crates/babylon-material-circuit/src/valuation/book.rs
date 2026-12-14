@@ -87,7 +87,10 @@ impl HistoricalCostBook {
                 let owed = super::add(super::add(claim.principal, claim.arrears)?, claim.due)?;
                 for (account, value) in [
                     (AccountId::Site(claim.holder), owed),
-                    (AccountId::Public(debt.account), super::sub(super::zero(), owed)?),
+                    (
+                        AccountId::Public(debt.account),
+                        super::sub(super::zero(), owed)?,
+                    ),
                 ] {
                     let row = self
                         .accounts

@@ -2,8 +2,8 @@
 use super::accounting;
 use super::Cursor;
 use crate::{
-    DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, MaterialCircuitError, PublicAccountId, SiteId,
-    MAX_MATERIAL_CIRCUIT_ROWS,
+    DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, MaterialCircuitError, PublicAccountId,
+    SiteId, MAX_MATERIAL_CIRCUIT_ROWS,
 };
 
 /// Per book, in account order: the account, 32 bytes; the rate as u32; the skips as u16; the order as u8; the

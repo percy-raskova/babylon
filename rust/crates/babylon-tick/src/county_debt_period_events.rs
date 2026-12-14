@@ -111,7 +111,8 @@ pub fn county_debt_period_events(
         force_hours_paid: budget.hours,
         lapsed_nodes: lapsed,
     };
-    let paid_events = babylon_practice_contract::county_debt_funding_events(&funding, actor, ordinal)?;
+    let paid_events =
+        babylon_practice_contract::county_debt_funding_events(&funding, actor, ordinal)?;
     if !paid_events.is_empty() {
         filed.decisions.push(EventDecision::from_body(
             funding.digest(),
@@ -161,11 +162,13 @@ pub fn county_debt_period_events(
         .ok()
         .and_then(|count| ordinal.checked_add(count))
         .ok_or(EventError::Arithmetic)?;
-    filed.events.push(babylon_practice_contract::county_debt_choice_event(
-        &choice,
-        actor,
-        next_ordinal,
-    )?);
+    filed
+        .events
+        .push(babylon_practice_contract::county_debt_choice_event(
+            &choice,
+            actor,
+            next_ordinal,
+        )?);
     filed.decisions.push(EventDecision::from_body(
         choice.digest(),
         DecisionKind::CountyDebtDecision,

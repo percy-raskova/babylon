@@ -13,8 +13,8 @@ use babylon_material_circuit::{
     HistoricalCostBook, HouseholdTimeAccounting, InstitutionLocation, LogisticsNodeId,
     MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
     MonetaryBook, MonetaryCircuit, OrganizationAccountId, PublicAccountId, PublicAllocation,
-    PublicBudget, PublicDebtBorrower, PublicDebtTerms, PublicSpendingRule,
-    PublicTransferTreatment, SiteId, SiteLogisticsNode, UnitId,
+    PublicBudget, PublicDebtBorrower, PublicDebtTerms, PublicSpendingRule, PublicTransferTreatment,
+    SiteId, SiteLogisticsNode, UnitId,
 };
 use babylon_practice_contract::PerceivedThreat;
 
@@ -136,7 +136,14 @@ fn rows() -> Vec<PublicAllocation> {
             5,
         ),
     ];
-    rows.sort_by_key(|row| (row.public_account, row.priority, row.recipient, row.treatment));
+    rows.sort_by_key(|row| {
+        (
+            row.public_account,
+            row.priority,
+            row.recipient,
+            row.treatment,
+        )
+    });
     rows
 }
 
@@ -342,7 +349,11 @@ fn a_county_short_of_its_rows_turns_to_city_pd_as_its_threat_grows_skips_and_pay
         let before = total(&state);
         let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
             .expect("the period closes");
-        assert_eq!(total(&closed.state), before, "money is exact in period {period}");
+        assert_eq!(
+            total(&closed.state),
+            before,
+            "money is exact in period {period}"
+        );
         state = closed.state;
         let (paid, asked) = force_paid(&state);
         let turn = state_tree_turn_paid(

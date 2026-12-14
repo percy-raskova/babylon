@@ -292,7 +292,11 @@ pub(super) mod tests {
 
     /// The case City PD opened when its visit of `acquired` read the venue's record of the
     /// organization's public act of `observed`.
-    pub(in crate::material_world) fn documented(source: u8, observed: u64, acquired: u64) -> CityPdCase {
+    pub(in crate::material_world) fn documented(
+        source: u8,
+        observed: u64,
+        acquired: u64,
+    ) -> CityPdCase {
         let mut case = CityPdCase {
             source_id: [source; 32],
             source_kind: CityPdCaseSource::ObservedOrganizerReceipt,

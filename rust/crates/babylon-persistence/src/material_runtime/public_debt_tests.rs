@@ -98,17 +98,18 @@ fn wayne_opens_owing_its_bonds_to_its_businesses_in_proportion_to_their_idle_cas
                 .iter()
                 .find(|seed| seed.site_id == *lender)
                 .map_or(0, |seed| seed.opening_cash.micro_units());
-            let floor = babylon_material_circuit::lending_floor(
-                &opening.policies.replenishment,
-                *lender,
-            )
-            .micro_units();
+            let floor =
+                babylon_material_circuit::lending_floor(&opening.policies.replenishment, *lender)
+                    .micro_units();
             (cash - floor).max(0)
         })
         .collect();
     let total: i128 = idle.iter().sum();
     let owed: i128 = book.claims.iter().map(|c| c.principal.micro_units()).sum();
-    assert_eq!(owed, WAYNE_OPENING_DEBT_MICROS, "the claims add to the debt exactly");
+    assert_eq!(
+        owed, WAYNE_OPENING_DEBT_MICROS,
+        "the claims add to the debt exactly"
+    );
     for claim in &book.claims {
         let at = lenders
             .iter()

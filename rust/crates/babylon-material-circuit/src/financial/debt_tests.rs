@@ -209,8 +209,14 @@ fn an_opening_debt_is_split_over_the_lenders_idle_cash_exactly() {
     )
     .expect("a seeded book");
     assert_eq!(owed(&large), vec![(lenders[0], 3), (lenders[1], 7)]);
-    let none = DebtBook::seeded(account, &terms(), super::super::zero(), &lenders, &[0, 0, 0])
-        .expect("a book owing nothing");
+    let none = DebtBook::seeded(
+        account,
+        &terms(),
+        super::super::zero(),
+        &lenders,
+        &[0, 0, 0],
+    )
+    .expect("a book owing nothing");
     assert!(none.claims.is_empty());
     assert!(
         DebtBook::seeded(
@@ -249,7 +255,8 @@ fn an_opening_debt_is_its_holders_capital_and_the_account_s_charge() {
         &[10],
     )
     .expect("a seeded book");
-    let mut costs = HistoricalCostBook::open(&money, vec![], vec![], vec![], vec![]).expect("costs");
+    let mut costs =
+        HistoricalCostBook::open(&money, vec![], vec![], vec![], vec![]).expect("costs");
     costs
         .open_public_debt(std::slice::from_ref(&book))
         .expect("the debt opens");
@@ -270,7 +277,8 @@ fn an_opening_debt_is_its_holders_capital_and_the_account_s_charge() {
     )
     .expect("a seeded book");
     deep.account = account;
-    let mut costs = HistoricalCostBook::open(&money, vec![], vec![], vec![], vec![]).expect("costs");
+    let mut costs =
+        HistoricalCostBook::open(&money, vec![], vec![], vec![], vec![]).expect("costs");
     assert!(
         costs.open_public_debt(&[deep]).is_err(),
         "an account cannot open owing more than it holds"

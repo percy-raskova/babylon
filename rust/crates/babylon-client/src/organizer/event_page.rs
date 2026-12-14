@@ -268,10 +268,9 @@ fn summary(event: &CausalEvent) -> String {
             county_debt_words(event).map_or_else(|| practice_words(event.practice), Into::into)
         ),
         EventKind::Outcome if event.writes.is_empty() => "Outcome · wrote nothing named".into(),
-        EventKind::Outcome if county_debt_words(event).is_some() => format!(
-            "Outcome · {}",
-            county_debt_words(event).unwrap_or_default()
-        ),
+        EventKind::Outcome if county_debt_words(event).is_some() => {
+            format!("Outcome · {}", county_debt_words(event).unwrap_or_default())
+        }
         EventKind::Outcome => format!("Outcome · wrote {}", event.writes.join(", ")),
     }
 }

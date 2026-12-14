@@ -217,7 +217,7 @@ fn an_opening_debt_is_split_over_the_lenders_idle_cash_exactly() {
         &[0, 0, 0],
     )
     .expect("a book owing nothing");
-    assert!(none.claims.is_empty());
+    assert_eq!(none.claims, vec![]);
     assert!(
         DebtBook::seeded(
             account,

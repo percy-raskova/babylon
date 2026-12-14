@@ -266,9 +266,14 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
     rule is added; the county review rule's allowance reason gains "and set
     its order when short", which is governed text.
 
-    R12. THE NUMBERS. Base rate: the 2024 yield on long-term general
-    obligation bonds of local governments, Observed, a catalog policy row; its
-    source is to be captured before acceptance (see the lead reading). Legal
+    R12. THE NUMBERS. Base rate: 359 basis points a year, Observed, a
+    catalog policy row: 3.588 per cent, the 20-year tax-exempt municipal
+    benchmark yield (Bloomberg BVAL AAA callable curve) on 31 December 2024,
+    from the MSRB's 2024 Municipal Market Year in Review (January 2025),
+    Figure 5. The Bond Buyer 20-bond GO index was sought first; its free
+    series (FRED WSLB20) ended in 2016. A AAA benchmark is the price of a
+    sound borrower, so the base is the county's rate before any skip, and
+    the steps carry its distress. Legal
     highest rate: 18 per cent a year, Observed, a policy row (ADR314 A10): the
     Revised Municipal Finance Act caps the rate of a Michigan municipal
     security at 18 per cent a year, or a higher rate the Department of
@@ -353,11 +358,10 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
       Interest is booked by a holder as distribution income until the income
       statement gains an interest line, so no receipt changes width.
     - >-
-      The base rate is Observed but its source is not yet captured. The author
-      expects 3.5 to 4 per cent a year, the yield of long-term general
-      obligation bonds of local governments in 2024, from memory; it is not
-      used until a source is captured. The legal highest rate is captured: 18
-      per cent a year (MCL 141.2305(1)).
+      The base rate's source is captured: 3.588 per cent a year, the 20-year
+      AAA tax-exempt benchmark at the end of 2024 (MSRB, 2024 Municipal Market
+      Year in Review, Figure 5), written as 359 basis points. The legal
+      highest rate is captured: 18 per cent a year (MCL 141.2305(1)).
   director_questions:
     - >-
       Who lends. (a) The businesses of the county, from cash above their
@@ -396,7 +400,17 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
       against it: the bind from about period 26, with real interest at stake;
       about 2 more thread-days of data work, so after 8 January.
   implementation_status: |
-    Design only. Nothing is built. The build plan below is the estimate.
+    Built on branch claude/county-debt, pending Director approval; the status
+    stays proposed. Steps 1 to 3 of the build plan, and step 5's quiet line,
+    are built; step 4 (the client's ledger and the three event pages) is not.
+    Two places differ from the text: the county's memory of its readings (R6)
+    is kept in the debt book in the material state, not in a tail of the
+    county review frame; and a claim also holds the interest charged and not
+    yet due, booked when charged as the holder's distribution income, so
+    the cost book reconciles every period. The book is opened, owing
+    nothing, by the first funding under the switch, and the terms live in
+    the game policy's [credit.public_debt] table (content/scenarios/
+    national-rebuilt/game.toml).
   build_plan: |
     1. Material circuit, 1.5 thread-days. The book (claims, terms, the
     AgencyPayroll treatment), its checks and canonical order; the state

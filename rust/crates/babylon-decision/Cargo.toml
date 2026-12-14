@@ -1,0 +1,17 @@
+[package]
+name = "babylon-decision"
+description = "Recorded actor odds from a pinned local decision model (Amendment AN, PER-398)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+babylon-bsl = { path = "../babylon-bsl" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"

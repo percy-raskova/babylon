@@ -126,8 +126,8 @@ fn push_tax(
     Ok(())
 }
 
-/// Each funded public provider's grant, from its part's own body at priority 0; where the scenario has a
-/// place grant for the part, the fund pays the provider its part of the row and the body pays that much less.
+/// Each funded public provider's grant, from its part's own body at `PROVIDER_GRANT_PRIORITY`; where the scenario
+/// has a place grant for the part, the fund pays the provider its part of the row and the body pays that much less.
 fn provider_grants(
     builder: &mut Builder<'_>,
     grants: &[(FinancialDomainId, SiteId, Currency)],
@@ -167,7 +167,7 @@ fn provider_grants(
                     public_account: domain.public_account(),
                     recipient: AccountId::Site(*site),
                     treatment: PublicTransferTreatment::ProviderOperatingGrant,
-                    priority: 0,
+                    priority: PROVIDER_GRANT_PRIORITY,
                     amount_per_period: own,
                 });
             add_budget(budgets, *domain, own)?;
@@ -288,6 +288,12 @@ pub(in crate::national_economy) fn county_support_unit_price(
 }
 
 /// A county's prices are the policy's own: no scale.
+/// Designed (ADR291, amended 2026-12-14): the priority of a provider's grant in its own body's budget. Priority 0
+/// is the agency appropriation's (City PD, `city_pd::APPROPRIATION_PRIORITY`), so a short county pays its police
+/// first and its grants after. Household support stands at 1 as well; within a priority the recipient breaks the
+/// tie and a site comes before a household, so grants are still paid before support, as before the amendment.
+pub(in crate::national_economy) const PROVIDER_GRANT_PRIORITY: u32 = 1;
+
 const COUNTY_PRICE_SCALE_BPS: u16 = 10_000;
 
 type PrivateOwners = BTreeMap<FinancialDomainId, Vec<(FinalDemandPrincipalId, u64)>>;

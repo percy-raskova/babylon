@@ -1538,6 +1538,8 @@ fn a_scale_that_names_no_account_is_refused() {
 
 const WAYNE: &str = "26163";
 const PLACE_GRANT_PRIORITY: u32 = 256;
+/// A county's own grants stand after City PD's appropriation (ADR291, amended 2026-12-14).
+const PROVIDER_GRANT_PRIORITY: u32 = 1;
 
 fn fixture_text() -> &'static str {
     std::str::from_utf8(FIXTURE).expect("utf8")
@@ -1876,7 +1878,7 @@ fn wayne_part(
         .filter(|site| site.location == wayne)
         .map(|site| site.site_id)
         .collect();
-    let own = grants_at(base, None, 0);
+    let own = grants_at(base, None, PROVIDER_GRANT_PRIORITY);
     let (_, (body, _)) = own
         .iter()
         .filter(|(site, _)| wayne_sites.contains(site))
@@ -1909,13 +1911,13 @@ fn a_place_grant_is_paid_by_the_fund() {
         capture_text(&programmed_text("", &grant_row(&label, row))).expect("the grant admits");
     let fund = national_economy::fund_account();
     let from_fund = grants_at(&granted, Some(fund), PLACE_GRANT_PRIORITY);
-    let from_body = grants_at(&granted, Some(body), 0);
+    let from_body = grants_at(&granted, Some(body), PROVIDER_GRANT_PRIORITY);
     assert_eq!(
         from_fund.values().map(|(_, part)| *part).sum::<i128>(),
         row,
         "the fund's parts sum to the row"
     );
-    let own_before = grants_at(base, None, 0);
+    let own_before = grants_at(base, None, PROVIDER_GRANT_PRIORITY);
     for (site, (_, grant)) in own_before.iter().filter(|(_, (b, _))| *b == body) {
         let paid_by_fund = from_fund.get(site).map_or(0, |(_, part)| *part);
         let paid_by_body = from_body.get(site).map_or(0, |(_, part)| *part);
@@ -1947,8 +1949,8 @@ fn a_place_grant_is_paid_by_the_fund() {
                 "{other}"
             );
             assert_eq!(
-                grants_at(&granted, Some(domain.public_account()), 0),
-                grants_at(base, Some(domain.public_account()), 0),
+                grants_at(&granted, Some(domain.public_account()), PROVIDER_GRANT_PRIORITY),
+                grants_at(base, Some(domain.public_account()), PROVIDER_GRANT_PRIORITY),
                 "{other}"
             );
         }
@@ -2431,7 +2433,7 @@ fn a_public_provider_s_grant_covers_its_wear() {
     }
     // A site's grant is its body's part at priority 0 and, where the scenario has a place grant for the
     // part, the fund's part at the place grants' priority.
-    let mut grants = grants_at(catalog, None, 0);
+    let mut grants = grants_at(catalog, None, PROVIDER_GRANT_PRIORITY);
     for (site, (_, part)) in grants_at(catalog, None, PLACE_GRANT_PRIORITY) {
         grants
             .entry(site)

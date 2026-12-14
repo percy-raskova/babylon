@@ -11,7 +11,7 @@ use babylon_practice_contract::{
 };
 
 use crate::material_world::state_tree_turn;
-use crate::material_world::MaterialWorldRegister;
+use crate::material_world::{CityPdRegister, MaterialWorldRegister};
 
 /// The county's events of the period and the bodies they name.
 #[derive(Debug, Default)]
@@ -65,8 +65,49 @@ pub fn county_debt_period_events(
     ) else {
         return Ok(filed);
     };
-    let period = next.completed_tick();
     let actor = config.actor_id;
+    let funding = funding_body(opening, next, pd, (before, after), terms)?;
+    let paid_events =
+        babylon_practice_contract::county_debt_funding_events(&funding, actor, ordinal)?;
+    if !paid_events.is_empty() {
+        filed.decisions.push(EventDecision::from_body(
+            funding.digest(),
+            DecisionKind::CountyDebtDecision,
+            &funding,
+        )?);
+        filed.events.extend(paid_events);
+    }
+    let Some(choice) = choice_body(next, pd, before, after)? else {
+        return Ok(filed);
+    };
+    let next_ordinal = u32::try_from(filed.events.len())
+        .ok()
+        .and_then(|count| ordinal.checked_add(count))
+        .ok_or(EventError::Arithmetic)?;
+    filed
+        .events
+        .push(babylon_practice_contract::county_debt_choice_event(
+            &choice,
+            actor,
+            next_ordinal,
+        )?);
+    filed.decisions.push(EventDecision::from_body(
+        choice.digest(),
+        DecisionKind::CountyDebtDecision,
+        &choice,
+    )?);
+    Ok(filed)
+}
+
+/// The county's payment at this period's opening, from its book before and after.
+fn funding_body(
+    opening: &MaterialWorldRegister,
+    next: &MaterialWorldRegister,
+    pd: &CityPdRegister,
+    (before, after): (&DebtBook, &DebtBook),
+    terms: &PublicDebtTerms,
+) -> Result<CountyDebtFundingBody, PeriodEventsError> {
+    let period = next.completed_tick();
     let due = sum(before, |c| c.due.micro_units() + c.arrears.micro_units());
     let arrears_after = sum(after, |c| c.arrears.micro_units());
     let paid = (sum(before, |c| c.arrears.micro_units()) + sum(before, |c| c.due.micro_units())
@@ -93,7 +134,7 @@ pub fn county_debt_period_events(
             .collect()
     });
     let (force_paid, force_asked) = share.unwrap_or((0, 0));
-    let funding = CountyDebtFundingBody {
+    Ok(CountyDebtFundingBody {
         period,
         protects: order(before.protects),
         service_due_micros: due,
@@ -110,27 +151,28 @@ pub fn county_debt_period_events(
         force_hours_asked: full.hours,
         force_hours_paid: budget.hours,
         lapsed_nodes: lapsed,
-    };
-    let paid_events =
-        babylon_practice_contract::county_debt_funding_events(&funding, actor, ordinal)?;
-    if !paid_events.is_empty() {
-        filed.decisions.push(EventDecision::from_body(
-            funding.digest(),
-            DecisionKind::CountyDebtDecision,
-            &funding,
-        )?);
-        filed.events.extend(paid_events);
-    }
+    })
+}
+
+/// The county's choice at the session that closed the period, where it owed then.
+fn choice_body(
+    next: &MaterialWorldRegister,
+    pd: &CityPdRegister,
+    before: &DebtBook,
+    after: &DebtBook,
+) -> Result<Option<CountyDebtChoiceBody>, PeriodEventsError> {
+    let period = next.completed_tick();
+    let arrears_after = sum(after, |c| c.arrears.micro_units());
     // The choice: the county chose at the session of this period's end wherever it owed then.
     let Some(memory) = after.memory else {
-        return Ok(filed);
+        return Ok(None);
     };
     let owed = after
         .owed()
         .map_err(|_| EventError::Arithmetic)?
         .micro_units();
     if owed == 0 {
-        return Ok(filed);
+        return Ok(None);
     }
     let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
     let readings = |m: &babylon_material_circuit::DebtMemory| CountyDebtReadings {
@@ -150,29 +192,12 @@ pub fn county_debt_period_events(
     // The memory before this session; a change of order wrote `now` into it.
     let then = before.memory.as_ref().map(readings);
     debug_assert!(then.is_some() || readings(&memory) == now);
-    let choice = CountyDebtChoiceBody::new(
+    Ok(Some(CountyDebtChoiceBody::new(
         period,
         owed,
         then,
         now,
         order(before.protects),
         order(after.protects),
-    );
-    let next_ordinal = u32::try_from(filed.events.len())
-        .ok()
-        .and_then(|count| ordinal.checked_add(count))
-        .ok_or(EventError::Arithmetic)?;
-    filed
-        .events
-        .push(babylon_practice_contract::county_debt_choice_event(
-            &choice,
-            actor,
-            next_ordinal,
-        )?);
-    filed.decisions.push(EventDecision::from_body(
-        choice.digest(),
-        DecisionKind::CountyDebtDecision,
-        &choice,
-    )?);
-    Ok(filed)
+    )))
 }

@@ -209,35 +209,6 @@ fn world() -> (MaterialCatalog, MaterialCircuitState) {
         debt_books: vec![debt],
         ..FinancialInstitutions::empty()
     };
-    let good = GoodId::from_bytes([5; 32]);
-    let unit = UnitId::from_bytes([6; 32]);
-    let catalog = MaterialCatalogDefinition {
-        market_clearing: Some(policy(good, unit)),
-        capacity_policy: CapacitySupply::FiniteSchedule,
-        site_logistics_nodes: vec![SiteLogisticsNode {
-            site_id: site(),
-            node_id: LogisticsNodeId::from_bytes([1; 32]),
-        }],
-        process_outputs: vec![],
-        input_coefficients: vec![],
-        labor_coefficients: vec![],
-        commodities: vec![CommodityDefinition {
-            good_id: good,
-            unit_id: unit,
-            kind: CommodityKind::Storable { grams_per_unit: 1 },
-        }],
-        supplier_routes: vec![],
-        route_stages: vec![],
-        merchants: vec![],
-        handling_coefficients: vec![],
-        company_portfolios: None,
-        company_payouts: vec![],
-        maintenance_binding: None,
-        aid_mandates: vec![],
-        household_time_policy: vec![],
-        service_inputs: vec![],
-        household_needs: vec![],
-    };
     let state = MaterialCircuitState {
         period: 2,
         accounting: CircuitAccounting::Monetary(Box::new(MonetaryCircuit {
@@ -268,10 +239,41 @@ fn world() -> (MaterialCatalog, MaterialCircuitState) {
         maintenance_service: None,
         capacity_reservations: CapacityReservations::default(),
     };
-    (
-        MaterialCatalog::try_new(catalog).expect("the world's catalog is valid"),
-        state,
-    )
+    (catalog(), state)
+}
+
+/// The world's catalog: one good, the business's node, and the market policy with public debt on.
+fn catalog() -> MaterialCatalog {
+    let good = GoodId::from_bytes([5; 32]);
+    let unit = UnitId::from_bytes([6; 32]);
+    let catalog = MaterialCatalogDefinition {
+        market_clearing: Some(policy(good, unit)),
+        capacity_policy: CapacitySupply::FiniteSchedule,
+        site_logistics_nodes: vec![SiteLogisticsNode {
+            site_id: site(),
+            node_id: LogisticsNodeId::from_bytes([1; 32]),
+        }],
+        process_outputs: vec![],
+        input_coefficients: vec![],
+        labor_coefficients: vec![],
+        commodities: vec![CommodityDefinition {
+            good_id: good,
+            unit_id: unit,
+            kind: CommodityKind::Storable { grams_per_unit: 1 },
+        }],
+        supplier_routes: vec![],
+        route_stages: vec![],
+        merchants: vec![],
+        handling_coefficients: vec![],
+        company_portfolios: None,
+        company_payouts: vec![],
+        maintenance_binding: None,
+        aid_mandates: vec![],
+        household_time_policy: vec![],
+        service_inputs: vec![],
+        household_needs: vec![],
+    };
+    MaterialCatalog::try_new(catalog).expect("the world's catalog is valid")
 }
 
 fn economy(state: &MaterialCircuitState) -> &MonetaryCircuit {
@@ -331,17 +333,19 @@ fn force_paid(state: &MaterialCircuitState) -> (i128, i128) {
     debt(state).force_share().expect("the force was asked")
 }
 
-#[test]
-fn a_county_short_of_its_rows_turns_to_city_pd_as_its_threat_grows_skips_and_pays_more() {
+/// One row of the play: the order the county paid in, its rate and skips after, the force's pay, the State's nodes.
+type Row = (DebtOrder, u32, u32, i128, usize);
+
+/// Periods 2 to 6 on the tick's steps while the organization acts in public in each period of `acts`, and the
+/// county's book at the end.
+fn play(acts: &[u64]) -> (Vec<Row>, MaterialCircuitState) {
     let (catalog, mut state) = world();
     let force = config(1);
-    // The organization acts in public in periods 2, 3 and 4; City PD documents each act the period after.
-    let acts = [2, 3, 4];
     let mut tree = opening();
-    let mut rows_seen: Vec<(DebtOrder, u32, u32, i128, usize)> = Vec::new();
+    let mut rows = Vec::new();
     for period in 2..=6_u64 {
         // The county's session at the end of the period that closed reads City PD's file then.
-        let file = file_after(&acts, period - 1);
+        let file = file_after(acts, period - 1);
         let threat = PerceivedThreat::from_city_pd(&file, 0, period - 1);
         choose_debt_order(county(), threat, &mut state).expect("the county chooses");
         let protects = debt(&state).protects;
@@ -367,7 +371,7 @@ fn a_county_short_of_its_rows_turns_to_city_pd_as_its_threat_grows_skips_and_pay
         .expect("the State's turn");
         tree = turn.record;
         let after = debt(&state);
-        rows_seen.push((
+        rows.push((
             protects,
             after.rate_bps,
             after.skips_in_year(),
@@ -375,6 +379,13 @@ fn a_county_short_of_its_rows_turns_to_city_pd_as_its_threat_grows_skips_and_pay
             tree.holding.len(),
         ));
     }
+    (rows, state)
+}
+
+#[test]
+fn a_county_short_of_its_rows_turns_to_city_pd_as_its_threat_grows_skips_and_pays_more() {
+    // The organization acts in public in periods 2, 3 and 4; City PD documents each act the period after.
+    let (rows_seen, state) = play(&[2, 3, 4]);
     let force_in_full = dollars(20);
     assert_eq!(
         rows_seen,

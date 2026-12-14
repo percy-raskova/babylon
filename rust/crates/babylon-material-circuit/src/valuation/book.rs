@@ -6,6 +6,7 @@ use super::HistoricalCostSnapshot;
 use super::Result;
 use super::StockCarryingValue;
 use super::MAX_CARRYING_STOCKS;
+use crate::DebtBook;
 use crate::EquipmentAssetId;
 use crate::EquipmentCarryingValue;
 use crate::{AccountId, FreightLotId, GoodId, MaterialCircuitError, MonetaryBook, SiteId, UnitId};
@@ -81,7 +82,7 @@ impl HistoricalCostBook {
     /// # Errors
     /// `ValuationInvariant` for an account the book does not hold or one left with negative opening capital;
     /// `Arithmetic` on overflow.
-    pub fn open_public_debt(&mut self, books: &[crate::DebtBook]) -> Result<()> {
+    pub fn open_public_debt(&mut self, books: &[DebtBook]) -> Result<()> {
         for debt in books {
             for claim in &debt.claims {
                 let owed = super::add(super::add(claim.principal, claim.arrears)?, claim.due)?;

@@ -3,7 +3,8 @@
 //! Each is read from the county's debt book in the register the period opened from and the one it closed in.
 
 use babylon_material_circuit::{
-    CircuitAccounting, DebtBook, DebtOrder, MaterialCircuitState, PublicDebtTerms,
+    CircuitAccounting, DebtBook, DebtClaim, DebtMemory, DebtOrder, MaterialCircuitState,
+    PublicDebtTerms,
 };
 use babylon_practice_contract::{
     CausalEvent, CountyDebtChoiceBody, CountyDebtFundingBody, CountyDebtOrder, CountyDebtReadings,
@@ -38,7 +39,7 @@ const fn order(order: DebtOrder) -> CountyDebtOrder {
     }
 }
 
-fn sum(book: &DebtBook, part: impl Fn(&babylon_material_circuit::DebtClaim) -> i128) -> i128 {
+fn sum(book: &DebtBook, part: impl Fn(&DebtClaim) -> i128) -> i128 {
     book.claims.iter().map(part).sum()
 }
 
@@ -175,7 +176,7 @@ fn choice_body(
         return Ok(None);
     }
     let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
-    let readings = |m: &babylon_material_circuit::DebtMemory| CountyDebtReadings {
+    let readings = |m: &DebtMemory| CountyDebtReadings {
         threat: m.threat,
         skips: m.skips,
         arrears_micros: m.arrears.micro_units(),

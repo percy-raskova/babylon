@@ -13,7 +13,7 @@ use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
-    OrganizerMeetingOrder,
+    OrganizerMeetingOrder, TreeNodeId,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
@@ -108,7 +108,7 @@ fn agitation(live: &MaterialReplaySession<HypergraphStore>) -> Result<OrganizerC
         babylon_practice_contract::SOCIAL_INVESTIGATION,
         babylon_practice_contract::FROM_THE_MASSES_TO_THE_MASSES,
     ] {
-        let node = babylon_practice_contract::TreeNodeId::new(slug)
+        let node = TreeNodeId::new(slug)
             .ok()
             .and_then(|id| catalog.get(&id))
             .ok_or("no such node")?

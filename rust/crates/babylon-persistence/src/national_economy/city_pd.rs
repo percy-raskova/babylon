@@ -7,8 +7,8 @@ use babylon_kernel::economic_identity::{EconomicFunction, QcewOwnership};
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
-    AccountId, CashAccount, InstitutionLocation, LaborCompensation, OrganizationAccountId,
-    PublicAccountId, PublicAllocation, PublicTransferTreatment, SiteId,
+    AccountId, CashAccount, DebtBook, InstitutionLocation, LaborCompensation,
+    OrganizationAccountId, PublicAccountId, PublicAllocation, PublicTransferTreatment, SiteId,
 };
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenuePolicy;
@@ -556,7 +556,7 @@ fn add_public_debt(
         .as_ref()
         .and_then(|policy| policy.public_debt.as_ref())
         .ok_or(EconomicCatalogError::Identity)?;
-    let book = babylon_material_circuit::DebtBook::seeded(
+    let book = DebtBook::seeded(
         public,
         terms,
         terms.opening_debt,

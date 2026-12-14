@@ -6,6 +6,8 @@
 //! filled in only for a position in `contacted`.
 use serde::{Deserialize, Serialize};
 
+use crate::CountyDebtLedger;
+
 use super::away;
 use super::codec;
 use super::codec::CountyReviewState;
@@ -202,7 +204,7 @@ pub struct CountyReviewProjection {
     pub positions: Vec<PositionView>,
     /// The county's debt ledger, where its account keeps a debt book (ADR362 R8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub debt: Option<crate::CountyDebtLedger>,
+    pub debt: Option<CountyDebtLedger>,
 }
 
 fn checked_total(mut amounts: impl Iterator<Item = i128>) -> Result<i128, CountyReviewError> {

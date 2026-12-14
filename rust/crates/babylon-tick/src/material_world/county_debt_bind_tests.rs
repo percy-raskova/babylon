@@ -18,9 +18,9 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::PerceivedThreat;
 
-use super::county_review::choose_debt_order;
-use super::state_tree_turn::state_tree_turn_paid;
-use super::state_tree_turn::tests::{config, file_after, opening};
+use super::county_review;
+use super::state_tree_turn;
+use super::state_tree_turn::tests as tree_fixture;
 
 const fn dollars(n: i128) -> i128 {
     n * 1_000_000
@@ -340,14 +340,14 @@ type Row = (DebtOrder, u32, u32, i128, usize);
 /// county's book at the end.
 fn play(acts: &[u64]) -> (Vec<Row>, MaterialCircuitState) {
     let (catalog, mut state) = world();
-    let force = config(1);
-    let mut tree = opening();
+    let force = tree_fixture::config(1);
+    let mut tree = tree_fixture::opening();
     let mut rows = Vec::new();
     for period in 2..=6_u64 {
         // The county's session at the end of the period that closed reads City PD's file then.
-        let file = file_after(acts, period - 1);
+        let file = tree_fixture::file_after(acts, period - 1);
         let threat = PerceivedThreat::from_city_pd(&file, 0, period - 1);
-        choose_debt_order(county(), threat, &mut state).expect("the county chooses");
+        county_review::choose_debt_order(county(), threat, &mut state).expect("the county chooses");
         let protects = debt(&state).protects;
         between_periods(&mut state);
         let before = total(&state);
@@ -360,7 +360,7 @@ fn play(acts: &[u64]) -> (Vec<Row>, MaterialCircuitState) {
         );
         state = closed.state;
         let (paid, asked) = force_paid(&state);
-        let turn = state_tree_turn_paid(
+        let turn = state_tree_turn::state_tree_turn_paid(
             &force,
             Some((paid * force.payroll_micros / asked, force.payroll_micros)),
             &file,

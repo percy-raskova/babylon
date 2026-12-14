@@ -4,6 +4,7 @@ use super::follow;
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
+use super::DebtPeriod;
 use super::DistributionReceipt;
 use super::PublicAllocation;
 use super::PublicBudgetReceipt;
@@ -332,7 +333,7 @@ impl FinancialClose {
             })
             .ok_or(MaterialCircuitError::Arithmetic)?;
         debt::repay(&mut debt_run, book, free.micro_units() - spent, standing)?;
-        book.last = debt::DebtPeriod::of(
+        book.last = DebtPeriod::of(
             book.account,
             &self.debt[first_event..],
             service,

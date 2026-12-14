@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 
 use babylon_practice_contract::CountyDebtLedger;
 
-use super::county_debt_panel::order_words;
+use super::county_debt_panel;
 use crate::human_numbers;
 
 /// A rate in basis points as per cent, to two places.
@@ -72,7 +72,7 @@ pub(super) fn lines(ledger: &CountyDebtLedger) -> String {
     let _ = write!(
         text,
         "\nNext period, when short, it pays first · {}\nBecause · {}",
-        order_words(ledger.protects_next),
+        county_debt_panel::order_words(ledger.protects_next),
         ledger.reasons
     );
     text

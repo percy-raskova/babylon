@@ -7,8 +7,8 @@
 use std::fmt::Write as _;
 
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, PublicAccountId, PublicTransferTreatment,
-    SiteId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCatalog, PublicAccountId,
+    PublicTransferTreatment, SiteId,
 };
 use babylon_practice_contract::{
     ContactPreview, CountyReviewConfig, CountyReviewGroup, CountyReviewProjection, GroupKind,
@@ -172,7 +172,7 @@ fn group_of(
 ///
 /// `StorageRefused` for a register the section cannot be projected from.
 pub(crate) fn projection(
-    catalog: &babylon_material_circuit::MaterialCatalog,
+    catalog: &MaterialCatalog,
     register: &MaterialWorldRegister,
     journal: &OrganizerPeriodJournal,
 ) -> Result<Option<CountyReviewProjection>, RuntimeSessionErrorCode> {

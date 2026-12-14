@@ -1,7 +1,7 @@
 //! The county's debt ledger as the county screen and the closing report read it (ADR362 R8), from the county's
 //! debt book in the committed register and the debt terms of the catalog.
 
-use babylon_material_circuit::{CircuitAccounting, DebtOrder, MaterialCatalog};
+use babylon_material_circuit::{CircuitAccounting, DebtClaim, DebtOrder, MaterialCatalog};
 use babylon_practice_contract::{
     CountyDebtLedger, CountyDebtOrder, CountyDebtReadings, CountyReviewConfig, PerceivedThreat,
 };
@@ -37,9 +37,7 @@ pub(super) fn ledger(
     else {
         return Ok(None);
     };
-    let total = |part: fn(&babylon_material_circuit::DebtClaim) -> i128| -> i128 {
-        book.claims.iter().map(part).sum()
-    };
+    let total = |part: fn(&DebtClaim) -> i128| -> i128 { book.claims.iter().map(part).sum() };
     let principal = total(|c| c.principal.micro_units());
     let arrears = total(|c| c.arrears.micro_units());
     let bound = book

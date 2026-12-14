@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use babylon_material_circuit::{Employer, SiteId, Stoppage, UnitId};
+use babylon_material_circuit::{Employer, PublicDebtTerms, SiteId, Stoppage, UnitId};
 use babylon_practice_contract::{
     ActEvents, CausalEvent, DecisionKind, EarlierEvent, EventCause, EventCost, EventDecision,
     EventError, EventId, EventKind, OrganizerCommitment, OrganizerError, OrganizerMeetingReceipt,
@@ -71,7 +71,7 @@ pub fn material_period_events_with_debt(
     next: &MaterialWorldRegister,
     commitment: Option<&OrganizerCommitment>,
     pay_fight: Option<&PayFightOutcomes>,
-    terms: Option<&babylon_material_circuit::PublicDebtTerms>,
+    terms: Option<&PublicDebtTerms>,
 ) -> Result<PeriodEvents, PeriodEventsError> {
     let period = next.completed_tick();
     let mut events = Vec::new();

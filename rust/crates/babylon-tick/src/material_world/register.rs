@@ -1590,7 +1590,16 @@ impl PreparedMaterialWorld {
         // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it
         // reads the threat City PD documented in the period that closed.
         if let Some(pd) = self.register.city_pd() {
-            county_review::choose_debt_order(&config, pd, period, &mut state)?;
+            let threat = babylon_practice_contract::PerceivedThreat::from_city_pd(
+                &pd.state.cases,
+                pd.known_members(),
+                period,
+            );
+            county_review::choose_debt_order(
+                babylon_material_circuit::PublicAccountId::from_bytes(config.public_account_id),
+                threat,
+                &mut state,
+            )?;
         }
         self.register = MaterialWorldRegister::build(
             catalog,

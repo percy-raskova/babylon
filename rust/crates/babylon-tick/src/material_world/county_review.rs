@@ -23,7 +23,6 @@ use babylon_practice_contract::{
 };
 
 use super::register;
-use super::CityPdRegister;
 use super::MaterialWorldError;
 
 /// The priority of household support lines: after grants and appropriations, which are at 0.
@@ -723,19 +722,17 @@ pub(super) fn hold_cap_to_lines(
     Ok(())
 }
 
-/// The county's choice between its creditors and City PD's force (ADR362 R6), where its account keeps a debt
-/// book: the book compares City PD's documented threat and its creditors' pressure with its memory. Without a
-/// book nothing changes.
+/// The county's choice between its creditors and City PD's force (ADR362 R6), where `account` keeps a debt book:
+/// the book compares City PD's documented `threat` and its creditors' pressure with its memory. Without a book
+/// nothing changes.
 pub(super) fn choose_debt_order(
-    config: &CountyReviewConfig,
-    pd: &CityPdRegister,
-    period: u64,
+    account: PublicAccountId,
+    threat: PerceivedThreat,
     state: &mut MaterialCircuitState,
 ) -> Result<(), MaterialWorldError> {
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Err(CountyReviewRegisterError::Economy.into());
     };
-    let account = PublicAccountId::from_bytes(config.public_account_id);
     let Some(book) = economy
         .financial
         .debt_books
@@ -744,7 +741,6 @@ pub(super) fn choose_debt_order(
     else {
         return Ok(());
     };
-    let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
     book.choose([
         threat.open_cases,
         threat.known_members,

@@ -292,7 +292,7 @@ pub(super) mod tests {
 
     /// The case City PD opened when its visit of `acquired` read the venue's record of the
     /// organization's public act of `observed`.
-    fn documented(source: u8, observed: u64, acquired: u64) -> CityPdCase {
+    pub(in crate::material_world) fn documented(source: u8, observed: u64, acquired: u64) -> CityPdCase {
         let mut case = CityPdCase {
             source_id: [source; 32],
             source_kind: CityPdCaseSource::ObservedOrganizerReceipt,
@@ -309,7 +309,7 @@ pub(super) mod tests {
     /// City PD's file after a visit each period from period 2 to `period` read the act the
     /// organization did in public in each period of `acts`: each visit that documented something
     /// closed the case it visited and opened one on each act it read.
-    fn file_after(acts: &[u64], period: u64) -> Vec<CityPdCase> {
+    pub(in crate::material_world) fn file_after(acts: &[u64], period: u64) -> Vec<CityPdCase> {
         let mut file = open_cases(1);
         for (index, &act) in acts.iter().enumerate() {
             let acquired = act + 1;

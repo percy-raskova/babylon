@@ -3,14 +3,20 @@ use super::debt;
 use super::follow;
 use super::programs;
 use super::CapitalContributionReceipt;
+use super::DebtBook;
 use super::DistributionReceipt;
 use super::PublicAllocation;
 use super::PublicBudgetReceipt;
+use super::PublicDebtReceipt;
+use super::PublicDebtTerms;
 use super::PublicProgramReceipt;
 use super::PublicSpendingRule;
+use super::PublicTransferTreatment;
 use super::Result;
 use super::TaxReceipt;
 use crate::valuation::CostClose;
+use crate::ReplenishmentPolicy;
+use crate::SiteId;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, MaterialCircuitState, MonetaryBook,
     MoneyTransferReceipt, PublicAccountId,
@@ -29,10 +35,10 @@ struct FundingRun<'a> {
 }
 /// What a budget with a debt book pays with.
 struct BookedFunding<'a> {
-    terms: &'a super::PublicDebtTerms,
-    book: &'a mut super::DebtBook,
-    lenders: &'a [crate::SiteId],
-    policies: &'a [crate::ReplenishmentPolicy],
+    terms: &'a PublicDebtTerms,
+    book: &'a mut DebtBook,
+    lenders: &'a [SiteId],
+    policies: &'a [ReplenishmentPolicy],
 }
 /// A claim on a public account: a standing row or a program's due.
 enum Source<'a> {
@@ -67,7 +73,7 @@ pub(crate) struct FinancialClose {
     pub company_distributions: Vec<CompanyDistributionReceipt>,
     pub contributions: Vec<CapitalContributionReceipt>,
     /// What the opening did to the public debt books (ADR362), in account order.
-    pub debt: Vec<super::PublicDebtReceipt>,
+    pub debt: Vec<PublicDebtReceipt>,
 }
 impl FinancialClose {
     pub(crate) fn opening(
@@ -297,7 +303,7 @@ impl FinancialClose {
         let (mut force_asked, mut force_paid) = (0_i128, 0_i128);
         for ((r, offer), amount) in rows.iter().zip(&offers).zip(paid) {
             spent += amount;
-            if r.treatment == super::PublicTransferTreatment::AgencyPayroll {
+            if r.treatment == PublicTransferTreatment::AgencyPayroll {
                 force_asked += r.amount_per_period.max(*offer).micro_units();
                 force_paid += amount;
             }

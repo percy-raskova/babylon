@@ -14,6 +14,7 @@
 //! public work raises the count; an act leaves it 13 periods after it
 //! happened, so quiet periods let it fall.
 
+use babylon_material_circuit::{CircuitAccounting, DebtBook, MaterialCircuitState};
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, EventCost, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,
     StateTreeRecord, TreeNodeId,
@@ -79,11 +80,8 @@ pub(super) fn force_budget_paid(
 /// The force's paid share at the last opening, from Wayne's debt book (ADR362 R7): `None` where the county keeps
 /// no book or its funding has not yet paid the force's own row.
 #[must_use]
-pub fn force_share(
-    config: &CityPdConfig,
-    material: &babylon_material_circuit::MaterialCircuitState,
-) -> Option<(i128, i128)> {
-    let babylon_material_circuit::CircuitAccounting::Monetary(money) = &material.accounting else {
+pub fn force_share(config: &CityPdConfig, material: &MaterialCircuitState) -> Option<(i128, i128)> {
+    let CircuitAccounting::Monetary(money) = &material.accounting else {
         return None;
     };
     money
@@ -91,7 +89,7 @@ pub fn force_share(
         .debt_books
         .iter()
         .find(|book| book.account.as_bytes() == config.public_account_id)
-        .and_then(babylon_material_circuit::DebtBook::force_share)
+        .and_then(DebtBook::force_share)
 }
 
 /// The State's tree turn at the end of `period`. `known_members` is the

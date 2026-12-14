@@ -1,7 +1,9 @@
 //! Reconcile physical identities and per-account net assets without recapture.
 use super::Result;
+use crate::DebtBook;
 use crate::MaterialCatalog;
 use crate::{AccountId, CircuitAccounting, MaterialCircuitError, MaterialCircuitState};
+use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
 pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> Result<()> {
@@ -109,8 +111,8 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
 
 /// A public account's bond is its holder's asset and the account's debt (ADR362).
 fn add_public_debt(
-    net_assets: &mut BTreeMap<AccountId, babylon_kernel::currency::Currency>,
-    books: &[crate::DebtBook],
+    net_assets: &mut BTreeMap<AccountId, Currency>,
+    books: &[DebtBook],
 ) -> Result<()> {
     for debt in books {
         for claim in &debt.claims {

@@ -19,10 +19,11 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CountyReviewConfig, CountyReviewError, CountyReviewGroup, CountyReviewState, CrewMove,
-    CrewPeriodFacts, GroupKind, HourCharge, PayMode, SupportLine,
+    CrewPeriodFacts, GroupKind, HourCharge, PayMode, PerceivedThreat, SupportLine,
 };
 
 use super::register;
+use super::CityPdRegister;
 use super::MaterialWorldError;
 
 /// The priority of household support lines: after grants and appropriations, which are at 0.
@@ -727,7 +728,7 @@ pub(super) fn hold_cap_to_lines(
 /// book nothing changes.
 pub(super) fn choose_debt_order(
     config: &CountyReviewConfig,
-    pd: &super::CityPdRegister,
+    pd: &CityPdRegister,
     period: u64,
     state: &mut MaterialCircuitState,
 ) -> Result<(), MaterialWorldError> {
@@ -743,11 +744,7 @@ pub(super) fn choose_debt_order(
     else {
         return Ok(());
     };
-    let threat = babylon_practice_contract::PerceivedThreat::from_city_pd(
-        &pd.state.cases,
-        pd.known_members(),
-        period,
-    );
+    let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
     book.choose([
         threat.open_cases,
         threat.known_members,

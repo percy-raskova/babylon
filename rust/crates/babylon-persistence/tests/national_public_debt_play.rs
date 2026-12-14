@@ -6,8 +6,8 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AdjustmentReceipt, CircuitAccounting, MaterialCircuitState, PublicAccountId, PublicDebtEvent,
-    PublicTransferTreatment,
+    AccountId, AdjustmentReceipt, CircuitAccounting, MaterialCircuitState, PublicAccountId,
+    PublicDebtEvent, PublicTransferTreatment,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -123,7 +123,7 @@ fn ledger(
         .sum();
     let cash = economy
         .book
-        .cash(babylon_material_circuit::AccountId::Public(public))
+        .cash(AccountId::Public(public))
         .expect("Wayne's account")
         .micro_units();
     let pd = live.material().city_pd();

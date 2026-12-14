@@ -4,6 +4,7 @@
 //! rises to the first level at which the two are equal, every buyer pays that price, and the seller
 //! keeps the difference. The rule is one pure function over exact integers.
 
+use crate::PublicDebtTerms;
 use crate::{
     AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
     MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach, SiteId,
@@ -190,7 +191,7 @@ pub struct MarketClearingPolicy {
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.
-    pub public_debt: Option<crate::PublicDebtTerms>,
+    pub public_debt: Option<PublicDebtTerms>,
     /// The rules of ADR314 this policy asks for, in the order of `AdjustmentRule`, each once.
     /// Empty keeps today's behaviour and bytes.
     pub adjustments: Vec<AdjustmentRule>,

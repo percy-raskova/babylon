@@ -3,6 +3,7 @@
 use super::accounting;
 use super::capacity;
 use super::services;
+use crate::CircuitAccounting;
 use crate::MaterialCatalogDefinition;
 
 use crate::{
@@ -851,8 +852,8 @@ pub fn decode_material_circuit_state_for_encoding(
     if debt {
         let books = super::debt::decode(&mut cursor)?;
         match &mut state.accounting {
-            crate::CircuitAccounting::Monetary(economy) => economy.financial.debt_books = books,
-            crate::CircuitAccounting::PhysicalControl => {
+            CircuitAccounting::Monetary(economy) => economy.financial.debt_books = books,
+            CircuitAccounting::PhysicalControl => {
                 return Err(MaterialCircuitError::WireNoncanonical)
             }
         }

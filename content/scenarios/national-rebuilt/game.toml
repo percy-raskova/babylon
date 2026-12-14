@@ -1,11 +1,6 @@
 [class_hypergraph]
 enabled = true
 
-[economy_adjustment]
-enabled = true
-pay_fight_weighings = true
-member_dues = true
-
 # Credit between accounts (PER-393). Bills between businesses stay off.
 [credit]
 bills = false
@@ -39,3 +34,8 @@ highest_rate_source = "Michigan Compiled Laws 141.2305(1), Revised Municipal Fin
 # (3) Effort: a principled bound needs the county's tax base and its lenders' judgement of it, which the
 # economy does not hold.
 bound_periods = 2
+
+[economy_adjustment]
+enabled = true
+pay_fight_weighings = true
+member_dues = true

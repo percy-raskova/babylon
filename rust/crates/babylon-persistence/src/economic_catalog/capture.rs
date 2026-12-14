@@ -812,9 +812,10 @@ mod tests {
         by_hand.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national-rebuilt/abroad.toml"
         ));
-        by_hand.extend_from_slice(
-            b"\n[class_hypergraph]\nenabled = true\n\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n",
-        );
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/game.toml"
+        ));
         assert_eq!(defines, by_hand);
         let mut country = super::super::preset::national_catalog_input_for(&by_hand)
             .expect("the defines by hand parse");
@@ -850,7 +851,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "0e8da39da05916e0bd9ae5ab486d0cca1dafa66465792e32ab0d9f993d7131dd"
+            "e4cb4d1a71d47720d8dceeaf13c75ad0d552a0f0ec0f788379c0564daea60f72"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

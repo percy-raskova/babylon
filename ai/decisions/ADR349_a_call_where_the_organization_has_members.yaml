@@ -9,6 +9,11 @@ ADR349_a_call_where_the_organization_has_members:
       where to strike: the org can call wherever it has members and sees a
       forecast of the employer's profit against strikers' pay; a site like the
       food plant loses, correctly."
+    - >-
+      Director, 2026-12-14 07:37Z, by decision card "Average of the last
+      year": the ask is priced on the mean waged hours over the same last
+      thirteen unstruck periods L uses, in the forecast and the real call
+      (R11).
     - ADR323 (the pay fight; PF5, PF7, PF10, PF15, PF16), ADR348 (member slices; R4, R6, R9), ADR344 R3 (City PD's case from a stoppage), ADR345 (Amendment AO)
   context: |
     The organization can call a stoppage only at its own workplace (its
@@ -225,6 +230,44 @@ ADR349_a_call_where_the_organization_has_members:
     gave the call time, as R4 has it. It does not name the whole members
     paid there, since the list records the workplace and not the member.
     No new number.
+
+    R11. AMENDMENT, 2026-12-14. THE ASK ON THE MEAN OF THE LAST YEAR. The
+    Director ruled by decision card at 07:37Z ("Average of the last year").
+    Under R8 a call fixed its ask on the hours worked in the workplace's
+    last period with no hours withheld there. A workplace can close a
+    period idle, unstruck and with no hours worked, as Wayne's capital goods
+    plant (site ec08d04a, "capital_goods (5)") did in several of the first
+    twelve periods, planning no production. A call put after such a close
+    asked on no hours, so a year of any ask was nothing and the employer
+    gave way at the first struck close that cost it anything: a free win.
+
+    The ask is now priced on the mean of the hours the workplace and unit's
+    waged people worked in each of the workplace's last thirteen unstruck
+    periods: the same periods whose mean profit is L (PF7's struck period
+    cost), the periods that are there when there are fewer. A period in
+    which they worked nothing counts as nothing in the sum and one in the
+    count. The mean is exact integer arithmetic, rounded up to the whole
+    hour, so a workplace that worked any hour in those periods asks on at
+    least one: rounding never makes an ask free. This holds both for the
+    call, which fixes its ask when first put, and for the forecast, which
+    reads the same hours from the same book.
+
+    Where the workplace has no unstruck period kept, or its waged people
+    there worked no hour in any of them, there is nothing to price an ask
+    on. L in that case is a mean of nothing, which PF7 reads as nothing; a
+    year of the ask cannot be read so without making the call free. So the
+    call is refused a price: no ask is fixed, nobody is asked to stop, and
+    the call standing is priced at the first close that gives it hours. The
+    forecast is not shown there, as at a workplace where nobody is paid a
+    wage. In the shipped game every workplace with an income statement
+    closes its first period unstruck, so this arises only for a workplace
+    struck from its first period or never worked.
+
+    The book keeps, for each workplace and unit, the hours of each of the
+    workplace's unstruck periods its ledger keeps, oldest first; a row whose
+    hours are all nothing is dropped. Its bytes move to
+    babylon.pay-fight-book.v4. No new number: thirteen is YEAR_PERIODS, the
+    horizon L already reads (ADR323).
   lead_readings_for_the_director_to_check:
     - >-
       A workplace run by its owners (found 2026-12-13). The economy places
@@ -379,6 +422,10 @@ ADR349_a_call_where_the_organization_has_members:
     not yet merged, so no committed campaign carries it.
     R10 adds the book's list of whole members' workplaces, written only
     when it holds a workplace, so a book with none keeps its bytes.
+    R11 moves the pay fight book to babylon.pay-fight-book.v4 (the hours of
+    each unstruck period kept, not the last alone), so the registers of
+    every world that weighs the pay fight change their bytes again and the
+    shipped national campaign's pins move.
   verification: |
     The forecast equals what PF5 and PF7 then do when its premises hold: a
     workplace where the call wins after the forecast's periods, one where
@@ -387,7 +434,10 @@ ADR349_a_call_where_the_organization_has_members:
     forty hours) played with the part-struck profit at nothing and at the
     usual profit, whose deciders, struck periods, hours withheld, counts
     and wins equal the forecast's each way (R9). After a part stoppage, a
-    call and the forecast ask on the hours worked before it (R8).
+    call and the forecast ask on the hours worked before it (R8). After an
+    idle close a call asks on the mean of the unstruck periods, rounded up,
+    not on nothing; where no unstruck period with hours is kept the call
+    fixes no ask until one is, and no forecast is shown (R11).
     A call at a workplace where the roster holds no member is refused. A
     whole member group's workplace is placed by the close, is a call site
     with its forecast, and a call there pays the group strike pay from the

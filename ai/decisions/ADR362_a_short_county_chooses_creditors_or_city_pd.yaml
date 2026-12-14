@@ -318,8 +318,9 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
     Designed numbers. Two, under Amendment AO.
 
     The bound, two periods of the receipts of the period that closed. (1) A
-    county that runs a deficit reaches it within a campaign (about period 37
-    to 40 on the playthrough's path, R6 and the questions), so the choice
+    county that runs a deficit reaches it within a campaign (period 33 on the
+    quiet Wayne play with its real opening debt, period 40 opening owing
+    nothing; R6 and the implementation status), so the choice
     comes into play in the campaign's second half. (2) Borrowing for an
     operating deficit is narrow in law: Michigan capped Detroit's deficit
     bonds at $250M (2010 PA 4, raised from $125M), which Detroit sold in
@@ -428,27 +429,58 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
       about 2 more thread-days of data work, so after 8 January.
   implementation_status: |
     Built on branch claude/county-debt, pending Director approval; the status
-    stays proposed. Steps 1 to 3 of the build plan, and step 5's quiet line,
-    are built; step 4 (the client's ledger and the three event pages) is not.
-    Two places differ from the text: the county's memory of its readings (R6)
-    is kept in the debt book in the material state, not in a tail of the
-    county review frame; and a claim also holds the interest charged and not
-    yet due, booked when charged as the holder's distribution income, so
-    the cost book reconciles every period. The book is opened, owing
-    nothing, by the first funding under the switch, and the terms live in
-    the game policy's [credit.public_debt] table (content/scenarios/
-    national-rebuilt/game.toml). Not built: the three events and their
-    pages, the county review allowance text, storage sections 79 and 80 (the
-    book rides in the material state's bytes), and a tick bind fixture; the
-    journal's CHECK on purposes 11 to 13 is left to its ceremony; by the
-    schema's money_movement_values_v1 a Postgres run would refuse the first
-    debt movement (not run), while the in-memory path runs. The quiet 52-period Wayne play (adjusted/tick-third, no organizer
-    commands) is exact every period: Wayne first sells bonds in period 26,
-    reaches its bound of two periods of receipts in period 40 (owed 1,264M),
-    and from period 40 to 48 pays its creditors in full and City PD's force
-    nothing, so the State tree loses its node; grants fall by up to 31 per
-    cent. With no threat growing, it never protects the force and never
-    skips, so the rate stays at its base of 359 basis points.
+    stays proposed. Steps 1 to 5 of the build plan are built, except the
+    journal's SQL CHECK ceremony (below). Places that differ from the text:
+    the county's memory of its readings (R6) is kept in the debt book in the
+    material state, not in a tail of the county review frame; a claim also
+    holds the interest charged and not yet due, booked when charged as the
+    holder's distribution income, so the cost book reconciles every period;
+    and the book keeps the last period's sale, lenders, service due and paid
+    and repayment, for the ledger and the events. The terms live in the game
+    policy's [credit.public_debt] table (content/scenarios/national-rebuilt/
+    game.toml) with the opening debt, its source and its class.
+
+    Opening debt (R3, R9, R12). Wayne opens owing $534,040,000 (Observed,
+    ACFR FY2024 governmental GO bonds), split exactly over the sites' idle
+    cash above their lending floor at the opening; each claim is its holder's opening capital and the
+    account's charge in the cost book, so net assets still equal opening
+    capital plus contributed plus retained, and the opening balances.
+
+    Tick. The county chooses after City PD's turn, from City PD's documented
+    threat and its creditors' pressure; the State tree's budget is the
+    force's paid share. A tick fixture (material_world/county_debt_bind_
+    tests.rs) runs a county at its bound while public acts grow: it pays
+    creditors while the threat is flat, turns to the force when the threat
+    grows, skips, its rate rises 200 basis points a skip, arrears stand, and
+    the tree keeps and grows its nodes; money exact every period.
+
+    Events and screens (R8). Three events with god-mode pages: the county's
+    choice (an Act, DecisionKind county_debt_decision, its menu, readings
+    then and now, rule and odds), and the payment when short (an Act) with a
+    skipped payment and an unpaid force as Outcomes citing it. The county
+    screen and the closing report read a COUNTY DEBT ledger from the county
+    review projection (debt is optional and absent with the switch off). The
+    county ledger now reads the split City PD payroll row (it refused it
+    before).
+
+    Plays (in memory, adjusted/tick-third, 52 periods, money exact every
+    period). Quiet: Wayne repays from idle cash in periods 2 to 7 (owed
+    343.1M from period 7), first sells bonds in period 22 (to 23 businesses), and
+    reaches its bound in period 33 (owed 1,212.7M); from period 33 to 52 it
+    pays its creditors in full and City PD's force nothing, the tree loses
+    its node, and there is no recovery by period 52; the rate stays 359.
+    Agitating in public from period 1: City PD documents the acts, the county
+    protects the force from period 5, and at its bound in period 33 it pays
+    the force in full and skips its creditors every period after; the rate
+    climbs 200 a skip to its 1,800 ceiling by period 40, arrears and owed grow
+    to 1,542.9M by period 52, and the tree keeps 3 nodes.
+
+    Not built: storage sections 79 and 80 (the book rides in the material
+    state's bytes); the county review allowance text; a principal schedule
+    (the seeded bonds are repaid from idle cash like any debt, R3). The
+    journal's CHECK money_movement_values_v1 refuses purposes 11 to 13, so a
+    Postgres runtime play would refuse the first debt movement; that needs
+    its ceremony on the Director's database.
   build_plan: |
     1. Material circuit, 1.5 thread-days. The book (claims, terms, the
     AgencyPayroll treatment), its checks and canonical order; the state

@@ -34,6 +34,17 @@ highest_rate_source = "Michigan Compiled Laws 141.2305(1), Revised Municipal Fin
 # (3) Effort: a principled bound needs the county's tax base and its lenders' judgement of it, which the
 # economy does not hold.
 bound_periods = 2
+# Observed: Wayne's account opens owing $534,040 thousand, Wayne County's governmental general obligation bonds
+# outstanding at 30 September 2024 (principal; read 2026-12-14). Classification: the county's general
+# obligation bonds of its governmental activities only, the debt its general account services. Excluded: the
+# bond premium ($48,414K, an accounting amount, not owed to holders), the delinquent tax notes ($199,793K, repaid
+# from the delinquent taxes the Delinquent Tax Revolving Fund buys, not from the general account), revenue bonds
+# ($24,460K, repaid from specific fees), business-type bonds ($20,748K), component units, leases, compensated
+# absences, and the net pension and OPEB liabilities (not bonds). The capture holds it as claims of Wayne's
+# lenders in proportion to their cash above their payroll floor at the opening: a debt owed, not new money.
+opening_debt_usd = 534040000
+opening_debt_class = "Observed"
+opening_debt_source = "Wayne County, Michigan, Annual Comprehensive Financial Report for the fiscal year ended September 30, 2024, Management's Discussion and Analysis, long-term debt table: governmental activities general obligation bonds (backed by the County) $534,040 thousand; https://www.waynecountymi.gov/files/assets/mainsite/v/1/management-amp-budget/documents/financial-reporting/acfr/fiscal-year-2023-2024-acfr.pdf, read 2026-12-14"
 
 [economy_adjustment]
 enabled = true

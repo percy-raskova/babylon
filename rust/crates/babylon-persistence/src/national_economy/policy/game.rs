@@ -153,6 +153,8 @@ pub struct GamePublicDebt {
     pub highest_rate_bps: u32,
     /// Designed (Amendment AO): the bound on what the county owes, in periods of its receipts.
     pub bound_periods: u32,
+    /// Observed: what Wayne's account opens owing, its governmental general obligation bonds.
+    pub opening_debt: Currency,
 }
 
 /// The `Designed` terms of mechanization on reinvestment (PER-388), from `mechanization.toml`.

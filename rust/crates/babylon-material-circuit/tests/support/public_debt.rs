@@ -37,6 +37,7 @@ fn terms() -> PublicDebtTerms {
         step_bps: 200,
         highest_rate_bps: 1_800,
         bound_periods: 2,
+        opening_debt: Currency::from_micro_units(0),
         borrowers: vec![PublicDebtBorrower {
             account: super::treasury(),
             lenders: vec![super::site()],

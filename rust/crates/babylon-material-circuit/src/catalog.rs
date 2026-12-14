@@ -409,6 +409,7 @@ impl MaterialCatalogDefinition {
                 || terms.base_rate_bps > terms.highest_rate_bps
                 || terms.highest_rate_bps > 10_000
                 || terms.bound_periods == 0
+                || terms.opening_debt.micro_units() < 0
                 || !ordered(&mut terms.borrowers.iter().map(|b| b.account.as_bytes()))
                 || terms
                     .borrowers

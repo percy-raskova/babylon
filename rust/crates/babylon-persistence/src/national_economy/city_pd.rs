@@ -553,6 +553,19 @@ fn add_public_debt(
     lenders.sort();
     let terms = opening
         .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.public_debt.as_ref())
+        .ok_or(EconomicCatalogError::Identity)?;
+    let book = babylon_material_circuit::DebtBook::seeded(
+        public,
+        terms,
+        terms.opening_debt,
+        &lenders,
+        &opening_idle_cash(opening, &lenders)?,
+    )
+    .map_err(|_| EconomicCatalogError::Opening("Wayne's opening debt has no lender to hold it"))?;
+    let terms = opening
+        .market_clearing
         .as_mut()
         .and_then(|policy| policy.public_debt.as_mut())
         .ok_or(EconomicCatalogError::Identity)?;
@@ -560,7 +573,34 @@ fn add_public_debt(
         account: public,
         lenders,
     }];
+    let books = &mut opening.institutions.debt_books;
+    if books.iter().any(|b| b.account == public) {
+        return Err(EconomicCatalogError::Identity);
+    }
+    books.push(book);
+    books.sort_by_key(|b| b.account);
     Ok(())
+}
+
+/// Each lender's cash above its payroll floor at the opening, as the circuit reads idle cash (ADR362 R2).
+fn opening_idle_cash(opening: &EconomicOpening, lenders: &[SiteId]) -> Result<Vec<i128>> {
+    lenders
+        .iter()
+        .map(|lender| {
+            let seed = opening
+                .sites
+                .iter()
+                .find(|seed| seed.site_id == *lender)
+                .ok_or(EconomicCatalogError::Identity)?;
+            let floor =
+                babylon_material_circuit::lending_floor(&opening.policies.replenishment, *lender);
+            Ok(seed
+                .opening_cash
+                .micro_units()
+                .saturating_sub(floor.micro_units())
+                .max(0))
+        })
+        .collect()
 }
 
 #[cfg(test)]

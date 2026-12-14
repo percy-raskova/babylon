@@ -39,6 +39,9 @@ pub struct PublicDebtTerms {
     pub highest_rate_bps: u32,
     /// The bound on what a borrower owes, in periods of its receipts.
     pub bound_periods: u32,
+    /// What the borrower the campaign's capture names opens owing (ADR362 R9 as amended; Observed for Wayne):
+    /// the capture writes it as claims in the opening's book. Nothing where no debt is seeded.
+    pub opening_debt: Currency,
     /// The accounts that keep a book, in account order.
     pub borrowers: Vec<PublicDebtBorrower>,
 }

@@ -64,3 +64,61 @@ fn the_game_splits_the_force_s_payroll_and_names_wayne_s_lenders() {
         assert_ne!(seed.function, EconomicFunction::PublicProvisioning);
     }
 }
+
+/// Wayne's governmental general obligation bonds at 30 September 2024 (ADR362 R9 as amended, Observed): the
+/// county's FY2024 Annual Comprehensive Financial Report, MD&A, $534,040 thousand.
+const WAYNE_OPENING_DEBT_MICROS: i128 = 534_040_000_000_000;
+
+#[test]
+fn wayne_opens_owing_its_bonds_to_its_businesses_in_proportion_to_their_idle_cash() {
+    let captured = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1214_deb8)),
+    )
+    .expect("the game captures");
+    let pd = captured.city_pd_config().expect("the game has City PD");
+    let opening = captured.opening();
+    let public = PublicAccountId::from_bytes(pd.public_account_id);
+    let terms = opening
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.public_debt.as_ref())
+        .expect("the game turns public debt on");
+    assert_eq!(terms.opening_debt.micro_units(), WAYNE_OPENING_DEBT_MICROS);
+    let books = &opening.institutions.debt_books;
+    assert_eq!(books.len(), 1, "Wayne alone keeps a book");
+    let book = &books[0];
+    assert_eq!(book.account, public);
+    let lenders = &terms.borrowers[0].lenders;
+    let idle: Vec<i128> = lenders
+        .iter()
+        .map(|lender| {
+            let cash = opening
+                .sites
+                .iter()
+                .find(|seed| seed.site_id == *lender)
+                .map_or(0, |seed| seed.opening_cash.micro_units());
+            let floor = babylon_material_circuit::lending_floor(
+                &opening.policies.replenishment,
+                *lender,
+            )
+            .micro_units();
+            (cash - floor).max(0)
+        })
+        .collect();
+    let total: i128 = idle.iter().sum();
+    let owed: i128 = book.claims.iter().map(|c| c.principal.micro_units()).sum();
+    assert_eq!(owed, WAYNE_OPENING_DEBT_MICROS, "the claims add to the debt exactly");
+    for claim in &book.claims {
+        let at = lenders
+            .iter()
+            .position(|lender| *lender == claim.holder)
+            .expect("a holder is a lender");
+        let floor = idle[at] * WAYNE_OPENING_DEBT_MICROS / total;
+        assert!(
+            claim.principal.micro_units() - floor <= 1,
+            "in proportion to idle cash"
+        );
+        assert_eq!(claim.arrears.micro_units() + claim.due.micro_units(), 0);
+    }
+}

@@ -206,6 +206,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
                 step_bps: debt.step_bps,
                 highest_rate_bps: debt.highest_rate_bps,
                 bound_periods: debt.bound_periods,
+                opening_debt: debt.opening_debt,
                 borrowers: Vec::new(),
             });
     Ok(Some(clearing))

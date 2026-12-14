@@ -6,9 +6,10 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, AdvanceReturnReceipt, BillEvent, BillReceipt,
     DeliveryPaymentReceipt, FinalDemandPrincipalId, GoodId, GoodsOfferReceipt, HiringBoundReceipt,
-    HiringLimit, OrderId, OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt, RestartTest,
-    RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, SiteId, StaffingMemberId,
-    StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
+    HiringLimit, OrderId, OwnerSpareReceipt, PlaceMoveReceipt, PublicAccountId, PublicDebtEvent,
+    PublicDebtReceipt, RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
+    RestockSizingReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId,
+    StopHold, StopReceipt, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -38,6 +39,7 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::DeliveryPayment(r) => r.period,
         AdjustmentReceipt::RestockSizing(r) => r.period,
         AdjustmentReceipt::Bill(r) => r.period,
+        AdjustmentReceipt::PublicDebt(r) => r.period,
     }
 }
 
@@ -77,6 +79,7 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
                 && r.maker_site_id != r.buyer_site_id
         }
         AdjustmentReceipt::Bill(r) => r.amount.micro_units() > 0 && r.creditor != r.debtor,
+        AdjustmentReceipt::PublicDebt(r) => r.amount.micro_units() > 0,
     };
     if lawful && Some(period_of(row)) == period {
         Ok(())
@@ -201,6 +204,12 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
             out.push(r.event.tag());
             put_money(out, r.amount);
         }
+        AdjustmentReceipt::PublicDebt(r) => {
+            out.extend_from_slice(&r.account.as_bytes());
+            out.extend_from_slice(&r.holder.as_bytes());
+            out.push(r.event.tag());
+            put_money(out, r.amount);
+        }
     }
 }
 
@@ -218,6 +227,7 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::DeliveryPayment(_) => 10,
         AdjustmentReceipt::RestockSizing(_) => 11,
         AdjustmentReceipt::Bill(_) => 12,
+        AdjustmentReceipt::PublicDebt(_) => 13,
     }
 }
 
@@ -450,6 +460,16 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
             event: {
                 let [tag] = cursor.take()?;
                 BillEvent::of_tag(tag).ok_or(MaterialWorldError::Wire)?
+            },
+            amount: money(cursor)?,
+        }),
+        13 => AdjustmentReceipt::PublicDebt(PublicDebtReceipt {
+            period,
+            account: PublicAccountId::from_bytes(cursor.take()?),
+            holder: SiteId::from_bytes(cursor.take()?),
+            event: {
+                let [tag] = cursor.take()?;
+                PublicDebtEvent::of_tag(tag).ok_or(MaterialWorldError::Wire)?
             },
             amount: money(cursor)?,
         }),
@@ -720,6 +740,13 @@ mod tests {
                 buyer_site_id: SiteId::from_bytes([11; 32]),
                 units: 3,
                 advance_per_unit: Currency::from_micro_units(50),
+            }),
+            AdjustmentReceipt::PublicDebt(PublicDebtReceipt {
+                period: 5,
+                account: PublicAccountId::from_bytes([12; 32]),
+                holder: SiteId::from_bytes([13; 32]),
+                event: PublicDebtEvent::Overdue,
+                amount: Currency::from_micro_units(77),
             }),
         ]
     }

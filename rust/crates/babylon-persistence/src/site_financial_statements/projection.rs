@@ -302,6 +302,10 @@ pub(crate) fn category(
                 CashTransferPurpose::TradeCredit | CashTransferPurpose::TradeCreditPayment => {
                     CashFlowCategory::Financing
                 }
+                // A bond bought or repaid is lending; its interest is property income (ADR362).
+                CashTransferPurpose::PublicDebtSale
+                | CashTransferPurpose::PublicDebtRepayment
+                | CashTransferPurpose::PublicDebtInterest => CashFlowCategory::Financing,
             }
         }
         _ => return Err(SiteStatementsError::InvalidTransfer),

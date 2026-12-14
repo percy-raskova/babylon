@@ -1205,9 +1205,106 @@ fn a_call_put_after_a_part_stoppage_asks_on_the_hours_worked_before_it() {
     let ask = called.book.asks()[&(SHOP_A.site_id(), ids::hours_unit())];
     assert_eq!(
         ask.hours_before, before,
-        "the ask is on the hours of the last period with nothing withheld"
+        "the ask is on the mean hours of the periods with nothing withheld: here the first alone"
     );
     // The book keeps the bytes of the hours it asks on, and reads them back.
     let bytes = called.book.canonical_bytes().expect("the book's bytes");
     assert_eq!(PayFightBook::from_canonical_bytes(&bytes), Ok(called.book));
+}
+
+/// `closed` with `workplace`'s waged people idle: an unstruck close in which they worked no hours, as a workplace
+/// that plans no production does.
+fn idle(mut closed: Closed, workplace: Workplace) -> Closed {
+    for row in &mut closed.transition.member_labor_use {
+        if row.site_id == workplace.site_id() {
+            row.attended_hours = 0;
+        }
+    }
+    closed
+}
+
+#[test]
+fn a_call_put_after_an_idle_close_asks_on_the_mean_of_the_year_not_on_nothing() {
+    // The Director's ruling of 2026-12-14 (ADR349 R11): the ask is priced on the mean waged hours over the last
+    // thirteen unstruck periods, the periods L reads, rounded up. As first built it read the last unstruck period
+    // alone, so a close in which the shop worked no hours made a year of any ask nothing, and the employer gave way
+    // at the first struck close that cost it anything.
+    let opening = support::opening(&support::fund_world());
+    let first = support::close(&opening, &PeriodOrders::none(opening.state.period))
+        .expect("the first close");
+    let worked = hours_worked(&first, SHOP_A);
+    assert!(worked > 0);
+    let book = weigh(
+        &PayFightBook::default(),
+        PayFightWeighings::On,
+        &first,
+        &[],
+        &[],
+    )
+    .book;
+    let second = support::next(&opening, &first);
+    let idle_close = idle(
+        support::close(&second, &PeriodOrders::none(second.state.period)).expect("the close"),
+        SHOP_A,
+    );
+    assert_eq!(hours_worked(&idle_close, SHOP_A), 0, "the shop worked nothing");
+    assert!(withheld_of(&idle_close).is_empty(), "and nothing was withheld");
+    let called = weigh(
+        &book,
+        PayFightWeighings::On,
+        &idle_close,
+        &[call(SHOP_A, 4)],
+        &[],
+    );
+    let ask = called.book.asks()[&(SHOP_A.site_id(), ids::hours_unit())];
+    assert_eq!(
+        ask.hours_before,
+        worked.div_ceil(2),
+        "the mean of {worked} hours and none, rounded up"
+    );
+    let rise = ask.asked_rate.checked_sub(ask.rate_before).expect("a rise");
+    assert!(engine::year_of_ask(rise, ask.hours_before).expect("a year") > Currency::from_micro_units(0));
+    // The book keeps one row of hours for each unstruck period and reads them back.
+    let bytes = called.book.canonical_bytes().expect("the book's bytes");
+    assert_eq!(PayFightBook::from_canonical_bytes(&bytes), Ok(called.book));
+}
+
+#[test]
+fn a_call_where_no_unstruck_period_is_kept_is_not_priced_until_one_is() {
+    // Half the shop's hours are withheld in the very first period, so the book holds no unstruck period of the
+    // shop: a call put at that close has no hours to price its ask on (ADR349 R11). It fixes no ask, and nobody is
+    // asked to stop. At the next close, an unstruck one, the call standing is priced on that period's hours.
+    let opening = support::opening(&support::fund_world());
+    let orders = PeriodOrders {
+        withheld: vec![WithheldOrder {
+            member_id: SHOP_A.member_id(),
+            share_bps: 5_000,
+        }],
+        ..PeriodOrders::none(opening.state.period)
+    };
+    let struck = support::close(&opening, &orders).expect("the close takes the order");
+    let shop = (SHOP_A.site_id(), ids::hours_unit());
+    let refused = weigh(
+        &PayFightBook::default(),
+        PayFightWeighings::On,
+        &struck,
+        &[call(SHOP_A, 4)],
+        &[],
+    );
+    assert_eq!(refused.book.hours_before(shop.0, shop.1), Ok(None));
+    assert!(refused.book.asks().is_empty(), "the call is not priced");
+    assert!(refused.orders.is_none(), "and nothing is ordered");
+    let next = support::next(&opening, &struck);
+    let unstruck = support::close(&next, &PeriodOrders::none(next.state.period)).expect("the close");
+    let priced = weigh(
+        &refused.book,
+        PayFightWeighings::On,
+        &unstruck,
+        &[call(SHOP_A, 4)],
+        &[],
+    );
+    assert_eq!(
+        priced.book.asks()[&shop].hours_before,
+        hours_worked(&unstruck, SHOP_A)
+    );
 }

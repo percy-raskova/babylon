@@ -516,6 +516,14 @@ struct RawPublicDebt {
     bound_periods: u32,
 }
 
+/// The `[credit]` table, every instrument off where it is absent.
+fn admit_credit(raw: Option<RawCredit>) -> Result<GameCreditPolicy, Error> {
+    Ok(raw
+        .map(GameCreditPolicy::try_from)
+        .transpose()?
+        .unwrap_or_default())
+}
+
 impl TryFrom<RawCredit> for GameCreditPolicy {
     type Error = Error;
     fn try_from(raw: RawCredit) -> Result<Self, Self::Error> {
@@ -792,11 +800,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
-        credit: raw
-            .credit
-            .map(GameCreditPolicy::try_from)
-            .transpose()?
-            .unwrap_or_default(),
+        credit: admit_credit(raw.credit)?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),

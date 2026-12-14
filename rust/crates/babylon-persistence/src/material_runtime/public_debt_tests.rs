@@ -52,7 +52,7 @@ fn the_game_splits_the_force_s_payroll_and_names_wayne_s_lenders() {
     assert_eq!(terms.borrowers.len(), 1);
     assert_eq!(terms.borrowers[0].account, public);
     let lenders = &terms.borrowers[0].lenders;
-    assert!(!lenders.is_empty());
+    assert_ne!(lenders.len(), 0, "Wayne has businesses that lend");
     let wayne = "county:26163".parse().expect("a county");
     for lender in lenders {
         let seed = opening

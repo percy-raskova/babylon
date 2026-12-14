@@ -92,8 +92,27 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
             *total = super::add(*total, value)?;
         }
     }
-    // A public account's bond is its holder's asset and the account's debt (ADR362).
-    for debt in &economy.financial.debt_books {
+    add_public_debt(&mut net_assets, &economy.financial.debt_books)?;
+    for (account, assets) in net_assets {
+        let row = &costs.accounts[&account];
+        if assets
+            != super::add(
+                super::add(row.opening_capital, row.contributed_capital)?,
+                row.retained_earnings,
+            )?
+        {
+            return Err(MaterialCircuitError::ValuationInvariant);
+        }
+    }
+    Ok(())
+}
+
+/// A public account's bond is its holder's asset and the account's debt (ADR362).
+fn add_public_debt(
+    net_assets: &mut BTreeMap<AccountId, babylon_kernel::currency::Currency>,
+    books: &[crate::DebtBook],
+) -> Result<()> {
+    for debt in books {
         for claim in &debt.claims {
             let owed = super::add(super::add(claim.principal, claim.arrears)?, claim.due)?;
             for (account, value) in [
@@ -108,17 +127,6 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
                     .ok_or(MaterialCircuitError::ValuationInvariant)?;
                 *total = super::add(*total, value)?;
             }
-        }
-    }
-    for (account, assets) in net_assets {
-        let row = &costs.accounts[&account];
-        if assets
-            != super::add(
-                super::add(row.opening_capital, row.contributed_capital)?,
-                row.retained_earnings,
-            )?
-        {
-            return Err(MaterialCircuitError::ValuationInvariant);
         }
     }
     Ok(())

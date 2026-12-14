@@ -608,7 +608,7 @@ pub(crate) fn settle_service(
     let owed: Vec<i128> = debt
         .claims
         .iter()
-        .map(|c| super::add(c.due, c.arrears).map(|x| x.micro_units()))
+        .map(|c| super::add(c.due, c.arrears).map(Currency::micro_units))
         .collect::<Result<_>>()?;
     let service: i128 = owed.iter().sum();
     let account = debt.account;
@@ -742,7 +742,7 @@ pub(crate) fn validate(book: &MonetaryBook, books: &[DebtBook]) -> Result<()> {
         }
         for c in &debt.claims {
             book.cash(AccountId::Site(c.holder))?;
-            let parts = [c.principal, c.arrears, c.due].map(|x| x.micro_units());
+            let parts = [c.principal, c.arrears, c.due].map(Currency::micro_units);
             if parts.iter().any(|x| *x < 0) || parts.iter().all(|x| *x == 0) {
                 return Err(invalid);
             }

@@ -373,5 +373,5 @@ fn without_the_switch_the_rows_are_paid_in_their_order() {
     let t = advance(&catalog, &state);
     // A site sorts before an organization: the grant and the force, then the visit takes what is left.
     assert_eq!(paid(&t), [dollars(3), dollars(10), dollars(20), 0]);
-    assert!(events(&t).is_empty());
+    assert_eq!(events(&t), []);
 }

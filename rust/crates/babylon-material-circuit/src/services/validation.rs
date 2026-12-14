@@ -307,17 +307,16 @@ mod tests {
             }],
             supplier_routes: vec![],
             route_stages: vec![],
-            merchants: if merchant {
-                vec![MerchantHandling {
+            merchants: merchant
+                .then(|| MerchantHandling {
                     site_id: limit_fixture::site(7),
                     location: "county:26163".parse().expect("the literal parses"),
                     role: MerchantRole::Retail,
                     capacity_id: CorridorId::from_bytes([7; 32]),
                     labor_unit_id: limit_fixture::hours(),
-                }]
-            } else {
-                vec![]
-            },
+                })
+                .into_iter()
+                .collect(),
             handling_coefficients: if coefficient {
                 vec![MerchantHandlingCoefficient {
                     site_id: limit_fixture::site(7),

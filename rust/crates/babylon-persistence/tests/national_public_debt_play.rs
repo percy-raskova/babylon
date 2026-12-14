@@ -56,7 +56,9 @@ fn step(live: &mut MaterialReplaySession<HypergraphStore>) -> Result<MaterialTic
     let identity = live.graph_session().session_identity().clone();
     let actions = babylon_practice_contract::organizer_action_batch(
         live.material().organizer_config().expect("the organizer"),
-        live.material().organizer_state().expect("current organizer"),
+        live.material()
+            .organizer_state()
+            .expect("current organizer"),
         None,
         identity,
     )
@@ -104,7 +106,10 @@ fn ledger(
             .iter()
             .filter(|r| r.public_account == public && r.treatment == treatment && r.priority == 0)
             .fold((0_i128, 0_i128), |(asked, got), r| {
-                (asked + r.requested.micro_units(), got + r.paid.micro_units())
+                (
+                    asked + r.requested.micro_units(),
+                    got + r.paid.micro_units(),
+                )
             })
     };
     let (force_asked, force_paid) = row(PublicTransferTreatment::AgencyPayroll);
@@ -131,9 +136,8 @@ fn ledger(
             .filter(|a| a.receipt.resolve_period == period)
             .count()
     });
-    let (receipts_m, owed, rate, skips, protects, memory) = book.map_or(
-        (0, 0, 0, 0, "-".to_owned(), "-".to_owned()),
-        |b| {
+    let (receipts_m, owed, rate, skips, protects, memory) =
+        book.map_or((0, 0, 0, 0, "-".to_owned(), "-".to_owned()), |b| {
             (
                 b.receipts.micro_units(),
                 b.owed().expect("owed").micro_units(),
@@ -149,8 +153,7 @@ fn ledger(
                     )
                 }),
             )
-        },
-    );
+        });
     format!(
         "DEBT {period}: receipts {} cash {} | grants {}/{} force {}/{} visit {}/{} relief {} | sold {} to {lenders} | due {} paid {} overdue {} repaid {} charged {} | owed {} rate {rate} skips {skips} protects-next {protects} memory [{memory}] | visits {visits} tree nodes {nodes} | money exact {}",
         m(receipts_m),
@@ -199,7 +202,10 @@ fn wayne_s_county_books_over_the_periods() {
         .into_session()
         .expect("a typed replay session");
     let opening = money(live.material().state());
-    say(&format!("DEBT OPEN: money {opening}, opened in {:?}", started.elapsed()));
+    say(&format!(
+        "DEBT OPEN: money {opening}, opened in {:?}",
+        started.elapsed()
+    ));
     let mut faults = 0_u64;
     for period in 1..=periods() {
         let at = Instant::now();

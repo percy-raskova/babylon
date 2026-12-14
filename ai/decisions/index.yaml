@@ -1,6 +1,6 @@
 meta:
-  version: 1.129.0
-  updated: '2026-12-12'
+  version: 1.130.0
+  updated: '2026-12-14'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR361_oppositions_read_from_measured_sides:
+    title: The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule
+    status: proposed
+    date: '2026-12-14'
+    file: ADR361_oppositions_read_from_measured_sides.yaml
   ADR346_observer_history_checkpoints:
     title: Each committed period stores the observer's folded order history, bound into its envelope, so a cold read starts from it
     status: accepted

@@ -252,7 +252,8 @@ pub fn city_pd_period_events(
         return Err(EventError::InputMismatch.into());
     }
     stoppage_case_events(before, after, next.organizer_journal(), ordinal, &mut filed)?;
-    adoption_events(before, after, period, ordinal, &mut filed)?;
+    let paid = state_tree_turn::force_share(&after.config, next.state());
+    adoption_events(before, after, paid, period, ordinal, &mut filed)?;
     Ok(filed)
 }
 
@@ -421,6 +422,7 @@ fn detention_events(
 fn adoption_events(
     before: &CityPdRegister,
     after: &CityPdRegister,
+    paid: Option<(i128, i128)>,
     period: u64,
     ordinal: u32,
     filed: &mut CityPdPeriodEvents,
@@ -429,8 +431,9 @@ fn adoption_events(
         return Ok(());
     };
     // The turn read the cases and the file as City PD's resolution of the period left them.
-    let turn = state_tree_turn::state_tree_turn(
+    let turn = state_tree_turn::state_tree_turn_paid(
         &after.config,
+        paid,
         &after.state.cases,
         record,
         after.known_members(),

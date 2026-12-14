@@ -108,8 +108,9 @@ impl CityPdRegister {
             .map_err(|_| CityPdRegisterError::Decision)?,
         );
         if let Some(record) = &self.state_tree {
-            let turn = super::state_tree_turn::state_tree_turn(
+            let turn = super::state_tree_turn::state_tree_turn_paid(
                 &self.config,
+                super::state_tree_turn::force_share(&self.config, material),
                 &self.state.cases,
                 record,
                 self.known_members(),

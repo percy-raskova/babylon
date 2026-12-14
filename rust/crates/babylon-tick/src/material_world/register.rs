@@ -1587,6 +1587,11 @@ impl PreparedMaterialWorld {
             }
         }
         county_review::hold_cap_to_lines(&config, catalog, &mut state)?;
+        // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it
+        // reads the threat City PD documented in the period that closed.
+        if let Some(pd) = self.register.city_pd() {
+            county_review::choose_debt_order(&config, pd, period, &mut state)?;
+        }
         self.register = MaterialWorldRegister::build(
             catalog,
             period,

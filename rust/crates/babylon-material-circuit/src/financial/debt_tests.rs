@@ -98,3 +98,70 @@ fn the_order_puts_the_visit_first_and_the_claim_not_protected_after_the_grants()
         Ok((vec![10, 10, 10], 5))
     );
 }
+
+fn owing(protects: DebtOrder) -> super::DebtBook {
+    let mut book = super::DebtBook::opening(PublicAccountId::from_bytes([1; 32]), &terms());
+    book.protects = protects;
+    book.claims = vec![super::DebtClaim {
+        holder: SiteId::from_bytes([2; 32]),
+        principal: Currency::from_micro_units(100),
+        arrears: Currency::from_micro_units(0),
+        due: Currency::from_micro_units(1),
+    }];
+    book
+}
+
+#[test]
+fn the_county_first_remembers_its_readings_and_waits() {
+    let mut book = owing(DebtOrder::Creditors);
+    book.choose([1, 0, 2]).expect("a choice");
+    assert_eq!(book.protects, DebtOrder::Creditors);
+    assert_eq!(book.memory.map(|m| m.threat), Some([1, 0, 2]));
+}
+
+#[test]
+fn grown_threat_without_creditors_pressure_turns_the_county_to_city_pd() {
+    let mut book = owing(DebtOrder::Creditors);
+    book.choose([1, 0, 2]).expect("a choice");
+    book.choose([1, 0, 3]).expect("a choice");
+    assert_eq!(
+        book.protects,
+        DebtOrder::Force,
+        "threat grew: public acts 2 to 3"
+    );
+    assert_eq!(
+        book.memory.map(|m| m.threat),
+        Some([1, 0, 3]),
+        "remembered at the change"
+    );
+    // It skips: the creditors' pressure grows while the threat holds, and it turns back.
+    book.skips = 1;
+    book.claims[0].arrears = Currency::from_micro_units(1);
+    book.choose([1, 0, 3]).expect("a choice");
+    assert_eq!(book.protects, DebtOrder::Creditors);
+}
+
+#[test]
+fn both_grown_or_neither_and_the_county_waits() {
+    let mut book = owing(DebtOrder::Creditors);
+    book.choose([0, 0, 0]).expect("a choice");
+    book.skips = 1;
+    book.choose([0, 0, 1]).expect("a choice");
+    assert_eq!(book.protects, DebtOrder::Creditors, "both grew: it waits");
+    let mut quiet = owing(DebtOrder::Force);
+    quiet.choose([0, 0, 1]).expect("a choice");
+    quiet.choose([0, 0, 0]).expect("a choice");
+    assert_eq!(
+        quiet.protects,
+        DebtOrder::Force,
+        "the threat fell; nothing grew"
+    );
+}
+
+#[test]
+fn a_county_that_owes_nothing_makes_no_choice() {
+    let mut book = owing(DebtOrder::Creditors);
+    book.claims.clear();
+    book.choose([5, 5, 5]).expect("a choice");
+    assert_eq!(book.memory, None);
+}

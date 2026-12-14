@@ -102,6 +102,24 @@ pub struct DebtBook {
     pub force_asked: Currency,
     /// What they were paid then.
     pub force_paid: Currency,
+    /// The readings at the county's last change of order, or, before any, at its first choice while owing
+    /// (ADR362 R6); `None` until then.
+    pub memory: Option<DebtMemory>,
+}
+
+/// What the county compares when it chooses its order (ADR362 R6): City PD's documented threat (open cases,
+/// known members, public acts documented in the last 13 periods) and its creditors' pressure (skips in the last
+/// 13 periods, arrears owed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DebtMemory {
+    pub threat: [u64; 3],
+    pub skips: u32,
+    pub arrears: Currency,
+}
+
+/// Whether `now` is greater than `then` in the product order: no reading lower and one higher.
+fn grown<T: PartialOrd + Copy>(now: &[T], then: &[T]) -> bool {
+    now.iter().zip(then).all(|(a, b)| a >= b) && now.iter().zip(then).any(|(a, b)| a > b)
 }
 
 impl DebtBook {
@@ -117,7 +135,47 @@ impl DebtBook {
             receipts: super::zero(),
             force_asked: super::zero(),
             force_paid: super::zero(),
+            memory: None,
         }
+    }
+
+    /// The county's choice at the end of a period (ADR362 R6), reading City PD's documented `threat`: in a
+    /// period in which it owes anything, protect City PD's force where the threat has grown since its memory and
+    /// its creditors' pressure has not, protect its creditors where the pressure has grown and the threat has
+    /// not, and otherwise wait. A change of order, or the first choice, sets the memory. No weights.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub fn choose(&mut self, threat: [u64; 3]) -> Result<()> {
+        if self.owed()?.micro_units() == 0 {
+            return Ok(());
+        }
+        let arrears = self
+            .claims
+            .iter()
+            .try_fold(super::zero(), |sum, c| super::add(sum, c.arrears))?;
+        let now = DebtMemory {
+            threat,
+            skips: self.skips_in_year(),
+            arrears,
+        };
+        let Some(then) = self.memory else {
+            self.memory = Some(now);
+            return Ok(());
+        };
+        let threat_grew = grown(&now.threat, &then.threat);
+        let pressure = |m: &DebtMemory| [i128::from(m.skips), m.arrears.micro_units()];
+        let pressure_grew = grown(&pressure(&now), &pressure(&then));
+        let chosen = match (threat_grew, pressure_grew) {
+            (true, false) => DebtOrder::Force,
+            (false, true) => DebtOrder::Creditors,
+            _ => self.protects,
+        };
+        if chosen != self.protects {
+            self.protects = chosen;
+            self.memory = Some(now);
+        }
+        Ok(())
     }
 
     /// The force's paid share at the last opening as (paid, asked), or `None` before any opening paid it

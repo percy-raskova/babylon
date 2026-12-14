@@ -722,6 +722,40 @@ pub(super) fn hold_cap_to_lines(
     Ok(())
 }
 
+/// The county's choice between its creditors and City PD's force (ADR362 R6), where its account keeps a debt
+/// book: the book compares City PD's documented threat and its creditors' pressure with its memory. Without a
+/// book nothing changes.
+pub(super) fn choose_debt_order(
+    config: &CountyReviewConfig,
+    pd: &super::CityPdRegister,
+    period: u64,
+    state: &mut MaterialCircuitState,
+) -> Result<(), MaterialWorldError> {
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        return Err(CountyReviewRegisterError::Economy.into());
+    };
+    let account = PublicAccountId::from_bytes(config.public_account_id);
+    let Some(book) = economy
+        .financial
+        .debt_books
+        .iter_mut()
+        .find(|book| book.account == account)
+    else {
+        return Ok(());
+    };
+    let threat = babylon_practice_contract::PerceivedThreat::from_city_pd(
+        &pd.state.cases,
+        pd.known_members(),
+        period,
+    );
+    book.choose([
+        threat.open_cases,
+        threat.known_members,
+        threat.public_acts_last_13,
+    ])
+    .map_err(|_| CountyReviewRegisterError::Arithmetic.into())
+}
+
 /// Replaces the household support rows of the configured groups with the session's lines, at
 /// priority 1. A group with no line has no row. No other row changes.
 pub(super) fn write_support_lines(

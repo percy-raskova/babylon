@@ -89,13 +89,13 @@ mod portfolio;
 pub use financial::{
     validate_company_distributions, validate_distribution_receipts, Bill, BillEvent, BillReceipt,
     CapitalContributionOrder, CapitalContributionReceipt, CompanyDistributionReceipt,
-    CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim, DebtOrder, DistributionPolicy,
-    DistributionReceipt, FinancialInstitutions, InstitutionLocation, LayoffRecord, OwnershipClaim,
-    PublicAllocation, PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent,
-    PublicDebtReceipt, PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt,
-    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy,
-    TaxReceipt, DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS,
-    MAX_PROGRAM_SHARE_BPS,
+    CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim, DebtMemory, DebtOrder,
+    DistributionPolicy, DistributionReceipt, FinancialInstitutions, InstitutionLocation,
+    LayoffRecord, OwnershipClaim, PublicAllocation, PublicBudget, PublicBudgetReceipt,
+    PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt, PublicDebtTerms, PublicProgram,
+    PublicProgramKey, PublicProgramReceipt, PublicProgramTerms, PublicSpendingRule,
+    PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt, DEBT_YEAR_PERIODS,
+    MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,

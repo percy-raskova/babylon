@@ -410,7 +410,18 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
     the cost book reconciles every period. The book is opened, owing
     nothing, by the first funding under the switch, and the terms live in
     the game policy's [credit.public_debt] table (content/scenarios/
-    national-rebuilt/game.toml).
+    national-rebuilt/game.toml). Not built: the three events and their
+    pages, the county review allowance text, storage sections 79 and 80 (the
+    book rides in the material state's bytes), and a tick bind fixture; the
+    journal's CHECK on purposes 11 to 13 is left to its ceremony; by the
+    schema's money_movement_values_v1 a Postgres run would refuse the first
+    debt movement (not run), while the in-memory path runs. The quiet 52-period Wayne play (adjusted/tick-third, no organizer
+    commands) is exact every period: Wayne first sells bonds in period 26,
+    reaches its bound of two periods of receipts in period 40 (owed 1,264M),
+    and from period 40 to 48 pays its creditors in full and City PD's force
+    nothing, so the State tree loses its node; grants fall by up to 31 per
+    cent. With no threat growing, it never protects the force and never
+    skips, so the rate stays at its base of 359 basis points.
   build_plan: |
     1. Material circuit, 1.5 thread-days. The book (claims, terms, the
     AgencyPayroll treatment), its checks and canonical order; the state

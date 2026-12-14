@@ -10,6 +10,10 @@ use babylon_material_circuit::{
     PublicDebtEvent, PublicTransferTreatment,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_practice_contract::{
+    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
+    OrganizerMeetingOrder,
+};
 use babylon_persistence::identity::CampaignId;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
@@ -52,27 +56,82 @@ fn m(micros: i128) -> String {
     format!("{}.{}", tenths / 10, (tenths % 10).abs())
 }
 
-fn step(live: &mut MaterialReplaySession<HypergraphStore>) -> Result<MaterialTickReceipts, String> {
+/// From which period the organization agitates in public each period (`BABYLON_DEBT_AGITATE_FROM`), if any.
+fn agitate_from() -> Option<u64> {
+    std::env::var("BABYLON_DEBT_AGITATE_FROM")
+        .ok()
+        .and_then(|text| text.parse().ok())
+}
+
+/// The organizer's order of agitation at its workplace's cell, as the engine admits it, or `None` where the
+/// campaign has no agitation terms or the engine refuses it this period.
+fn agitation(live: &MaterialReplaySession<HypergraphStore>) -> Option<OrganizerCommitment> {
+    let config = live.material().organizer_config()?;
+    let state = live.material().organizer_state()?;
+    let site = config.agitation.as_ref()?.workplace_cell;
+    babylon_practice_contract::admit_organizer(
+        config,
+        state,
+        &OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
+            allocation: OrganizerAllocation::None,
+            campaign_id: config.campaign_id,
+            actor_id: config.controlled_actor_id,
+            authority_id: config.input_authority_id,
+            expected_period: state.period,
+            content_digest: config.content_digest,
+            resource_digest: babylon_practice_contract::organizer_resource_digest().ok()?,
+            nonce: [7; 16],
+            choice: OrganizerChoice::Agitate { site },
+        },
+    )
+    .ok()
+}
+
+/// One period, with the organizer's agitation where asked; the receipts, whether it agitated, and the words of the
+/// county's debt events the period recorded.
+fn step(
+    live: &mut MaterialReplaySession<HypergraphStore>,
+    agitate: bool,
+) -> Result<(MaterialTickReceipts, bool, Vec<String>), String> {
     let identity = live.graph_session().session_identity().clone();
+    let accepted = if agitate { agitation(live) } else { None };
     let actions = babylon_practice_contract::organizer_action_batch(
         live.material().organizer_config().expect("the organizer"),
         live.material()
             .organizer_state()
             .expect("current organizer"),
-        None,
+        accepted.as_ref(),
         identity,
     )
     .map_err(|error| format!("at the organizer's actions: {error:?}"))?;
     let tick = live
-        .prepare_advance(&actions)
+        .prepare_advance_with_organizer(&actions, accepted.as_ref())
         .map_err(|error| format!("at prepare_advance: {error:?}"))?;
     let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
         .map_err(|error| format!("at the receipts' decode: {error:?}"))?;
+    let county: Vec<String> = tick
+        .events()
+        .events()
+        .iter()
+        .filter(|event| {
+            event.writes.iter().any(|w| {
+                [
+                    babylon_practice_contract::COUNTY_DEBT_ORDER,
+                    babylon_practice_contract::COUNTY_DEBT_PAYMENT,
+                    babylon_practice_contract::PUBLIC_DEBT_SKIP,
+                    babylon_practice_contract::FORCE_UNPAID,
+                ]
+                .contains(&w.as_str())
+            })
+        })
+        .map(|event| event.writes.join("+"))
+        .collect();
     live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
     })
     .map_err(|error| format!("at the commit: {error:?}"))?;
-    Ok(receipts)
+    Ok((receipts, accepted.is_some(), county))
 }
 
 fn ledger(
@@ -177,7 +236,8 @@ fn ledger(
 }
 
 /// The game's country for `BABYLON_TICK_PERIODS` periods (52 unless set) on the session `BABYLON_DEBT_SESSION`
-/// (`adjusted/tick-third` unless set), with no organizer command.
+/// (`adjusted/tick-third` unless set), with no organizer command, or with agitation in public each period from
+/// `BABYLON_DEBT_AGITATE_FROM`.
 #[test]
 #[ignore = "ADR362: Wayne's county books over a year of play, about a minute a period"]
 fn wayne_s_county_books_over_the_periods() {
@@ -209,8 +269,9 @@ fn wayne_s_county_books_over_the_periods() {
     let mut faults = 0_u64;
     for period in 1..=periods() {
         let at = Instant::now();
-        let receipts = match step(&mut live) {
-            Ok(receipts) => receipts,
+        let agitate = agitate_from().is_some_and(|from| period >= from);
+        let (receipts, agitated, county) = match step(&mut live, agitate) {
+            Ok(stepped) => stepped,
             Err(error) => {
                 say(&format!("DEBT REFUSED period {period} {error}"));
                 std::process::exit(1);
@@ -219,8 +280,10 @@ fn wayne_s_county_books_over_the_periods() {
         let exact = money(live.material().state()) == opening;
         faults += u64::from(!exact);
         say(&format!(
-            "{} | {:.0} s",
+            "{} | agitated {} | events [{}] | {:.0} s",
             ledger(period, &live, &receipts, public, exact),
+            if agitated { "yes" } else { "no" },
+            county.join(" "),
             at.elapsed().as_secs_f64()
         ));
     }

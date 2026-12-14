@@ -48,7 +48,7 @@ pub struct StateTreeTurn {
 /// The force's paid time in one period: its positions' hours at its payroll, each times the share of the
 /// payroll paid, `paid` over `asked`, rounded down (ADR362 R7, the Director's ruling of 2026-12-10). `None`, a
 /// force whose payroll is paid inside its site's grant, has the whole.
-pub(super) fn force_budget_paid(
+pub(crate) fn force_budget_paid(
     config: &CityPdConfig,
     paid: Option<(i128, i128)>,
 ) -> Result<EventCost, CityPdRegisterError> {

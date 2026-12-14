@@ -28,6 +28,7 @@ pub mod causal_events;
 mod causal_events_tests;
 pub mod choice_receipt;
 pub mod city_pd_period_events;
+pub mod county_debt_period_events;
 #[cfg(test)]
 mod city_pd_period_events_tests;
 pub mod class_reading;

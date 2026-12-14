@@ -327,6 +327,10 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
       response turns; the comparison of readings needs none.
   lead_readings_for_the_director_to_check:
     - >-
+      The county gains one power: the order of two first-class claims when
+      it is short. ADR301's county could not change a first-class line, and
+      it still cannot change any amount, its spending limit or a tax.
+    - >-
       The order when short: the protected claim first, then the other grants,
       then the claim not protected, then relief. The other grants (the
       county's other public workplaces) take the cut before the protected

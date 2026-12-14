@@ -76,6 +76,37 @@ impl HistoricalCostBook {
         Ok(book)
     }
 
+    /// An opening debt (ADR362): each claim of a public debt book is its holder's opening capital and a charge
+    /// on the account that owes it. Run once, on a book just opened.
+    /// # Errors
+    /// `ValuationInvariant` for an account the book does not hold or one left with negative opening capital;
+    /// `Arithmetic` on overflow.
+    pub fn open_public_debt(&mut self, books: &[crate::DebtBook]) -> Result<()> {
+        for debt in books {
+            for claim in &debt.claims {
+                let owed = super::add(super::add(claim.principal, claim.arrears)?, claim.due)?;
+                for (account, value) in [
+                    (AccountId::Site(claim.holder), owed),
+                    (AccountId::Public(debt.account), super::sub(super::zero(), owed)?),
+                ] {
+                    let row = self
+                        .accounts
+                        .get_mut(&account)
+                        .ok_or(MaterialCircuitError::ValuationInvariant)?;
+                    row.opening_capital = super::add(row.opening_capital, value)?;
+                }
+            }
+        }
+        if self
+            .accounts
+            .values()
+            .any(|row| row.opening_capital.micro_units() < 0)
+        {
+            return Err(MaterialCircuitError::ValuationInvariant);
+        }
+        Ok(())
+    }
+
     /// Restore only complete explicit captured state, without recapturing capital.
     /// # Errors
     /// Refuses duplicates, negative costs, unknown owners or bounded row excess.

@@ -139,6 +139,40 @@ impl DebtBook {
         }
     }
 
+    /// A book that opens owing `principal` (ADR362 R9 as amended: Wayne's real opening debt), held as claims of
+    /// `lenders` in proportion to `idle`, their cash above their payroll floor at the opening: floor shares, then
+    /// the micro-units left one each to the lenders with idle cash in their order. A claim is not money, so the
+    /// debt may pass their idle cash. Owing nothing, no claim.
+    ///
+    /// # Errors
+    /// `FinancialInvariant` for a negative debt or weight, lenders and weights of different lengths or out of
+    /// order, or a debt with no idle cash to place it by; `Arithmetic` on overflow.
+    pub fn seeded(
+        account: PublicAccountId,
+        terms: &PublicDebtTerms,
+        principal: Currency,
+        lenders: &[SiteId],
+        idle: &[i128],
+    ) -> Result<Self> {
+        let mut book = Self::opening(account, terms);
+        if lenders.len() != idle.len() || lenders.windows(2).any(|w| w[0] >= w[1]) {
+            return Err(MaterialCircuitError::FinancialInvariant);
+        }
+        let shares = proportional(principal.micro_units(), idle)?;
+        book.claims = lenders
+            .iter()
+            .zip(shares)
+            .filter(|(_, share)| *share > 0)
+            .map(|(&holder, share)| DebtClaim {
+                holder,
+                principal: Currency::from_micro_units(share),
+                arrears: super::zero(),
+                due: super::zero(),
+            })
+            .collect();
+        Ok(book)
+    }
+
     /// The county's choice at the end of a period (ADR362 R6), reading City PD's documented `threat`: in a
     /// period in which it owes anything, protect City PD's force where the threat has grown since its memory and
     /// its creditors' pressure has not, protect its creditors where the pressure has grown and the threat has
@@ -372,7 +406,52 @@ pub(crate) fn split(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
     Ok(shares)
 }
 
-/// A lender's payroll floor: the highest cash floor of its own restocking rows, as bills read it.
+/// Split `amount` over `weights` in proportion, with no bound by the weights: `floor(amount x weight / total)`
+/// each, then the micro-units left one each to the weights above nothing in their order.
+///
+/// # Errors
+/// `FinancialInvariant` for a negative amount or weight, or an amount with no weight to place it by;
+/// `Arithmetic` on overflow.
+fn proportional(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
+    let total = weights
+        .iter()
+        .try_fold(0_i128, |sum, w| sum.checked_add(*w))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    if amount < 0 || weights.iter().any(|w| *w < 0) || (amount > 0 && total == 0) {
+        return Err(MaterialCircuitError::FinancialInvariant);
+    }
+    if amount == 0 {
+        return Ok(vec![0; weights.len()]);
+    }
+    let mut shares = weights
+        .iter()
+        .map(|&w| {
+            w.checked_mul(amount)
+                .map(|x| x / total)
+                .ok_or(MaterialCircuitError::Arithmetic)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    // Each floor loses less than one micro-unit, so fewer are left than there are weights above nothing.
+    let mut left = amount - shares.iter().sum::<i128>();
+    for (share, &w) in shares.iter_mut().zip(weights) {
+        if left == 0 {
+            break;
+        }
+        if w > 0 {
+            *share += 1;
+            left -= 1;
+        }
+    }
+    Ok(shares)
+}
+
+/// A lender's payroll floor: the highest cash floor of its own restocking rows, as bills read it; below it a
+/// business lends nothing (ADR362 R2).
+#[must_use]
+pub fn lending_floor(policies: &[ReplenishmentPolicy], lender: SiteId) -> Currency {
+    Currency::from_micro_units(payroll_floor(policies, lender))
+}
+
 fn payroll_floor(policies: &[ReplenishmentPolicy], lender: SiteId) -> i128 {
     policies
         .iter()

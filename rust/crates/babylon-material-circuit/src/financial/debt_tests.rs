@@ -169,3 +169,109 @@ fn a_county_that_owes_nothing_makes_no_choice() {
     book.choose([5, 5, 5]).expect("a choice");
     assert_eq!(book.memory, None);
 }
+
+#[test]
+fn an_opening_debt_is_split_over_the_lenders_idle_cash_exactly() {
+    let lenders = [1_u8, 2, 3].map(|tag| SiteId::from_bytes([tag; 32]));
+    let account = PublicAccountId::from_bytes([9; 32]);
+    let owed = |book: &DebtBook| -> Vec<(SiteId, i128)> {
+        book.claims
+            .iter()
+            .map(|c| (c.holder, c.principal.micro_units()))
+            .collect()
+    };
+    // Idle cash 3, nothing and 3: the second lends nothing, and the micro-unit left goes to the first.
+    let book = DebtBook::seeded(
+        account,
+        &terms(),
+        Currency::from_micro_units(1_001),
+        &lenders,
+        &[3, 0, 3],
+    )
+    .expect("a seeded book");
+    assert_eq!(owed(&book), vec![(lenders[0], 501), (lenders[2], 500)]);
+    assert!(book
+        .claims
+        .iter()
+        .all(|c| c.arrears.micro_units() == 0 && c.due.micro_units() == 0));
+    assert_eq!(
+        (book.rate_bps, book.skips, book.protects),
+        (400, 0, DebtOrder::Creditors)
+    );
+    // A claim is not money: a debt may pass the lenders' idle cash, still in proportion to it.
+    let large = DebtBook::seeded(
+        account,
+        &terms(),
+        Currency::from_micro_units(10),
+        &lenders[..2],
+        &[1, 3],
+    )
+    .expect("a seeded book");
+    assert_eq!(owed(&large), vec![(lenders[0], 3), (lenders[1], 7)]);
+    let none = DebtBook::seeded(account, &terms(), super::super::zero(), &lenders, &[0, 0, 0])
+        .expect("a book owing nothing");
+    assert!(none.claims.is_empty());
+    assert!(
+        DebtBook::seeded(
+            account,
+            &terms(),
+            Currency::from_micro_units(1),
+            &lenders,
+            &[0, 0, 0]
+        )
+        .is_err(),
+        "a debt with no lender with idle cash"
+    );
+}
+
+#[test]
+fn an_opening_debt_is_its_holders_capital_and_the_account_s_charge() {
+    use crate::{CashAccount, HistoricalCostBook, MonetaryBook};
+    let site = SiteId::from_bytes([2; 32]);
+    let account = PublicAccountId::from_bytes([9; 32]);
+    let money = MonetaryBook::open(vec![
+        CashAccount {
+            id: AccountId::Site(site),
+            cash: Currency::from_micro_units(10),
+        },
+        CashAccount {
+            id: AccountId::Public(account),
+            cash: Currency::from_micro_units(1_000),
+        },
+    ])
+    .expect("a book");
+    let book = DebtBook::seeded(
+        account,
+        &terms(),
+        Currency::from_micro_units(400),
+        &[site],
+        &[10],
+    )
+    .expect("a seeded book");
+    let mut costs = HistoricalCostBook::open(&money, vec![], vec![], vec![], vec![]).expect("costs");
+    costs
+        .open_public_debt(std::slice::from_ref(&book))
+        .expect("the debt opens");
+    let capital = |id: AccountId| {
+        costs
+            .capital_accounts()
+            .find(|c| c.account == id)
+            .map(|c| c.opening_capital.micro_units())
+    };
+    assert_eq!(capital(AccountId::Site(site)), Some(410));
+    assert_eq!(capital(AccountId::Public(account)), Some(600));
+    let mut deep = DebtBook::seeded(
+        account,
+        &terms(),
+        Currency::from_micro_units(1_001),
+        &[site],
+        &[10],
+    )
+    .expect("a seeded book");
+    deep.account = account;
+    let mut costs = HistoricalCostBook::open(&money, vec![], vec![], vec![], vec![]).expect("costs");
+    assert!(
+        costs.open_public_debt(&[deep]).is_err(),
+        "an account cannot open owing more than it holds"
+    );
+}

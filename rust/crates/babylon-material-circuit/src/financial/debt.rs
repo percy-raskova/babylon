@@ -98,6 +98,10 @@ pub struct DebtBook {
     pub protects: DebtOrder,
     /// What it received in the period that closed: the taxes and payouts its budget follows.
     pub receipts: Currency,
+    /// What its force's payroll rows asked at the last opening (ADR362 R7); nothing before its first.
+    pub force_asked: Currency,
+    /// What they were paid then.
+    pub force_paid: Currency,
 }
 
 impl DebtBook {
@@ -111,7 +115,17 @@ impl DebtBook {
             skips: 0,
             protects: DebtOrder::Creditors,
             receipts: super::zero(),
+            force_asked: super::zero(),
+            force_paid: super::zero(),
         }
+    }
+
+    /// The force's paid share at the last opening as (paid, asked), or `None` before any opening paid it
+    /// (ADR362 R7: the State's budget is the force's paid time).
+    #[must_use]
+    pub fn force_share(&self) -> Option<(i128, i128)> {
+        let asked = self.force_asked.micro_units();
+        (asked > 0).then(|| (self.force_paid.micro_units(), asked))
     }
 
     /// The account that keeps the book.
@@ -662,6 +676,8 @@ pub(crate) fn validate(book: &MonetaryBook, books: &[DebtBook]) -> Result<()> {
         if debt.claims.len() > MAX_MATERIAL_CIRCUIT_ROWS
             || debt.skips & !SKIP_WINDOW != 0
             || debt.receipts.micro_units() < 0
+            || debt.force_paid.micro_units() < 0
+            || debt.force_paid > debt.force_asked
             || debt.claims.windows(2).any(|w| w[0].holder >= w[1].holder)
         {
             return Err(invalid);

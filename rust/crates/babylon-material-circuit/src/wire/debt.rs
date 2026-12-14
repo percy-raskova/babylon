@@ -7,7 +7,7 @@ use crate::{
 };
 
 /// Per book, in account order: the account, 32 bytes; the rate as u32; the skips as u16; the order as u8; the
-/// receipts as `i128`; then its claims, counted as u32, each the holder, 32 bytes, then principal, arrears and
+/// receipts, the force's asked and paid as `i128` each; then its claims, counted as u32, each the holder, 32 bytes, then principal, arrears and
 /// due, `i128` each.
 pub(super) fn append(output: &mut Vec<u8>, books: &[DebtBook]) -> Result<(), MaterialCircuitError> {
     super::try_append_bounded_rows(output, books, MAX_MATERIAL_CIRCUIT_ROWS, |b, book| {
@@ -16,6 +16,8 @@ pub(super) fn append(output: &mut Vec<u8>, books: &[DebtBook]) -> Result<(), Mat
         b.extend_from_slice(&book.skips.to_be_bytes());
         b.push(book.protects as u8);
         b.extend_from_slice(&book.receipts.micro_units().to_be_bytes());
+        b.extend_from_slice(&book.force_asked.micro_units().to_be_bytes());
+        b.extend_from_slice(&book.force_paid.micro_units().to_be_bytes());
         super::append_bounded_rows(b, &book.claims, MAX_MATERIAL_CIRCUIT_ROWS, |b, claim| {
             b.extend_from_slice(&claim.holder.as_bytes());
             for part in [claim.principal, claim.arrears, claim.due] {
@@ -33,6 +35,8 @@ pub(super) fn decode(cursor: &mut Cursor<'_>) -> Result<Vec<DebtBook>, MaterialC
             skips: b.u16()?,
             protects: DebtOrder::of_tag(b.u8()?).ok_or(MaterialCircuitError::WireEnum)?,
             receipts: accounting::decode_currency(b)?,
+            force_asked: accounting::decode_currency(b)?,
+            force_paid: accounting::decode_currency(b)?,
             claims: super::decode_bounded_rows(b, MAX_MATERIAL_CIRCUIT_ROWS, |b| {
                 Ok(DebtClaim {
                     holder: SiteId::from_bytes(b.array()?),

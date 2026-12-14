@@ -294,8 +294,13 @@ impl FinancialClose {
         let (paid, service_paid) =
             debt::ordered_payments(rows, &offers, service, free.micro_units(), book.protects)?;
         let mut spent = service_paid;
+        let (mut force_asked, mut force_paid) = (0_i128, 0_i128);
         for ((r, offer), amount) in rows.iter().zip(&offers).zip(paid) {
             spent += amount;
+            if r.treatment == super::PublicTransferTreatment::AgencyPayroll {
+                force_asked += r.amount_per_period.max(*offer).micro_units();
+                force_paid += amount;
+            }
             self.pay_public(
                 run,
                 r,
@@ -310,6 +315,8 @@ impl FinancialClose {
             movements: &mut *run.movements,
             events: &mut self.debt,
         };
+        book.force_asked = Currency::from_micro_units(force_asked);
+        book.force_paid = Currency::from_micro_units(force_paid);
         debt::settle_service(&mut debt_run, book, terms, service_paid)?;
         let standing = rows
             .iter()

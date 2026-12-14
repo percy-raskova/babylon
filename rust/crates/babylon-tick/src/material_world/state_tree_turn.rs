@@ -412,6 +412,33 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn an_unpaid_force_drops_every_node_and_a_paid_one_keeps_them() {
+        let force = config(3529);
+        let payroll = force.payroll_micros;
+        let paid = state_tree_turn_paid(&force, Some((payroll, payroll)), &open_cases(1), &opening(), 0, 3)
+            .expect("a turn");
+        assert_eq!(paid, state_tree_turn(&force, &open_cases(1), &opening(), 0, 3).expect("a turn"));
+        let unpaid = state_tree_turn_paid(&force, Some((0, payroll)), &open_cases(1), &opening(), 0, 3)
+            .expect("a turn");
+        assert_eq!(
+            unpaid.decision,
+            StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
+        );
+        assert!(unpaid.record.holding.is_empty(), "an unpaid force keeps no node");
+        assert_eq!(unpaid.available, EventCost::default());
+    }
+
+    #[test]
+    fn a_partly_paid_force_has_that_share_of_its_time() {
+        let force = config(10);
+        let payroll = force.payroll_micros;
+        let budget = force_budget_paid(&force, Some((payroll / 3, payroll))).expect("a budget");
+        // 10 positions x 160 hours, a third paid: 533 hours, rounded down.
+        assert_eq!(budget.hours, 533);
+        assert_eq!(budget.money_micros, payroll / 3);
+    }
+
+    #[test]
     fn the_opening_file_is_not_growth() {
         let cases = open_cases(1);
         let opening = StateTreeRecord {

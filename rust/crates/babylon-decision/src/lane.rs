@@ -115,9 +115,10 @@ impl Lane {
     }
 
     fn start(&mut self, device: LaneRunning) -> Result<(), String> {
-        let layers = match device {
-            LaneRunning::Gpu => "99",
-            LaneRunning::Cpu | LaneRunning::Off => "0",
+        let (layers, placement) = match device {
+            LaneRunning::Gpu => ("99", self.gpu_device()?),
+            // Keep the CPU lane off the GPU entirely.
+            LaneRunning::Cpu | LaneRunning::Off => ("0", "none".to_owned()),
         };
         let mut command = Command::new(&self.config.server_binary);
         command
@@ -140,10 +141,6 @@ impl Lane {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
-        if device != LaneRunning::Gpu {
-            // Keep the CPU lane off the GPU entirely.
-            command.args(["--device", "none"]);
-        }
         let mut child = command.spawn().map_err(|e| format!("spawn: {e}"))?;
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
@@ -172,14 +169,26 @@ impl Lane {
                 while matches!(err.read(&mut sink), Ok(n) if n > 0) {}
             });
         }
-        if device == LaneRunning::Gpu && !offloaded(self.config.port) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("no GPU device took the model".to_owned());
-        }
         self.child = Some(child);
         self.running = device;
         Ok(())
+    }
+
+    /// The first GPU the server can see (`--list-devices`), or why there is none.
+    fn gpu_device(&self) -> Result<String, String> {
+        let output = Command::new(&self.config.server_binary)
+            .arg("--list-devices")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("list devices: {e}"))?;
+        let text = String::from_utf8_lossy(&output.stdout).into_owned()
+            + &String::from_utf8_lossy(&output.stderr);
+        text.lines()
+            .filter_map(|line| line.trim().split_once(':'))
+            .map(|(name, _)| name.trim())
+            .find(|name| name.starts_with("Vulkan") || name.starts_with("CUDA"))
+            .map(str::to_owned)
+            .ok_or_else(|| "no Vulkan or CUDA device found".to_owned())
     }
 
     /// Stop the server, if one runs.
@@ -220,14 +229,4 @@ fn get(port: u16, path: &str) -> Option<String> {
 
 fn healthy(port: u16) -> bool {
     get(port, "/health").is_some()
-}
-
-/// Whether the loaded model reports any layers on a GPU. `/props` names the
-/// devices the model was placed on; a CPU-only placement means the GPU was
-/// not there.
-fn offloaded(port: u16) -> bool {
-    get(port, "/props").is_some_and(|reply| {
-        let lower = reply.to_ascii_lowercase();
-        lower.contains("vulkan") || lower.contains("cuda")
-    })
 }

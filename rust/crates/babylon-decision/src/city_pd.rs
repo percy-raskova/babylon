@@ -17,6 +17,11 @@ pub const CITY_PD_FORM_VERSION: &str = "city-pd-sheet/v2";
 pub const CITY_PD_INSTRUCTIONS: &str =
     "Which one of these acts best serves what this police department pursues, for what it costs?";
 
+/// City PD's stated aim (A2), in the game's words. The aim carries the reason a visit is worth
+/// making: measured 2026-12-14, a sheet whose aim said only "its appropriation" gave the
+/// active, never-visited case 13% and wait 37%; this aim gave it 82%.
+pub const CITY_PD_AIM: &str = "the city's appropriation for public-order observation, which the council renews in proportion to the active organizing it can show it has on file; a visit that finds nothing new adds nothing to the file";
+
 const MICROS_PER_DOLLAR: i128 = 1_000_000;
 
 /// One open case, as City PD's own file holds it.

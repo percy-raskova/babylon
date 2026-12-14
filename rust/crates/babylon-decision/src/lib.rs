@@ -19,7 +19,9 @@ mod menu;
 mod settings;
 
 pub use answer::{record_odds, DecisionError, ModelPin, RecordedOdds};
-pub use city_pd::{CityPdCaseView, CityPdSheet, CITY_PD_FORM_VERSION, CITY_PD_INSTRUCTIONS};
+pub use city_pd::{
+    CityPdCaseView, CityPdSheet, CITY_PD_AIM, CITY_PD_FORM_VERSION, CITY_PD_INSTRUCTIONS,
+};
 pub use client::{ask_choice, SystemOneServer};
 pub use lane::{Lane, LaneConfig};
 pub use menu::{Act, ActMenu, WAIT_ACT};

@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use babylon_decision::{
-    CityPdCaseView, CityPdSheet, ModelPin, SystemOneServer, CITY_PD_FORM_VERSION,
+    CityPdCaseView, CityPdSheet, ModelPin, SystemOneServer, CITY_PD_AIM, CITY_PD_FORM_VERSION,
     CITY_PD_INSTRUCTIONS,
 };
 
@@ -45,7 +45,7 @@ fn city_pd_leans_to_the_active_fresh_case_and_repeats_exactly() {
     };
     let sheet = CityPdSheet {
         city: "Detroit, Wayne County, Michigan".to_owned(),
-        aim: "the city's appropriation for public-order observation, which the council renews in proportion to the active organizing it can show it has on file; a visit that finds nothing new adds nothing to the file".to_owned(),
+        aim: CITY_PD_AIM.to_owned(),
         period: 12,
         money_micros: 4_000_000_000,
         visit_cost_micros: 900_000_000,

@@ -14,12 +14,13 @@ use babylon_decision::{
 fn sheet() -> CityPdSheet {
     let case = |id: u64, place: &str, recent: u32, since_contact: u64, since_visit: Option<u64>| {
         CityPdCaseView {
-            workplace_id: id,
+            act_id: format!("visit_{id}"),
             workplace: place.to_owned(),
             contacts_seen: 3,
             contacts_last_two_periods: recent,
             periods_since_last_contact: since_contact,
             periods_since_last_visit: since_visit,
+            visit_pending: false,
         }
     };
     CityPdSheet {

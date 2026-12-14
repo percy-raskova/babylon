@@ -185,14 +185,15 @@ pub enum CityPdDecision {
     Waited,
 }
 
-/// The act id of a visit to `case_id` in a recorded menu: `visit_` and the case identity's first
-/// eight bytes in hexadecimal. The host's sheet and the tick's roll name acts the same way.
+/// The act id of a visit to the workplace `subject_id` in a recorded menu: `visit_` and the
+/// subject in hexadecimal. The model weighs where to watch, not a case row: a case closes when a
+/// visit documents it while the workplace stays to be watched, so the act outlives its cases. The
+/// roll visits the workplace's case the rotation would take. The host's sheet and the tick's roll
+/// name acts the same way.
 #[must_use]
-pub fn city_pd_visit_act(case_id: &[u8; 32]) -> String {
+pub fn city_pd_visit_act(subject_id: u64) -> String {
     let mut id = String::from("visit_");
-    for byte in &case_id[..8] {
-        let _ = write!(id, "{byte:02x}");
-    }
+    let _ = write!(id, "{subject_id:016x}");
     id
 }
 
@@ -542,7 +543,9 @@ pub fn validate_city_pd_decision(d: &CityPdDecisionReceipt) -> Result<(), CityPd
         let rolled = roll.acts.iter().any(|act| act.act == roll.selected);
         let agrees = match &d.decision {
             CityPdDecision::Waited => roll.selected == CITY_PD_WAIT_ACT,
-            CityPdDecision::Selected(intent) => roll.selected == city_pd_visit_act(&intent.case_id),
+            CityPdDecision::Selected(intent) => {
+                roll.selected == city_pd_visit_act(intent.subject_id)
+            }
             _ => false,
         };
         if !rolled || !agrees || roll.record_sha256 == [0; 32] || roll.source_period >= d.period {

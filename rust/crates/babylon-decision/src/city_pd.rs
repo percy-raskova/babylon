@@ -9,7 +9,7 @@ use crate::menu::{Act, ActMenu, WAIT_ACT};
 
 /// The sheet form's version; a change is a new pin (A9: shown to the
 /// Director before it ships).
-pub const CITY_PD_FORM_VERSION: &str = "city-pd-sheet/v2";
+pub const CITY_PD_FORM_VERSION: &str = "city-pd-sheet/v3";
 
 /// The question asked of every City PD sheet. "Best serves what it pursues,
 /// for what it costs" is the design's own wording (A3, A7), and the probe of
@@ -27,8 +27,9 @@ const MICROS_PER_DOLLAR: i128 = 1_000_000;
 /// One open case, as City PD's own file holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CityPdCaseView {
-    /// The act id suffix; stable within the campaign (the workplace id).
-    pub workplace_id: u64,
+    /// The visit's act id, as the engine names it
+    /// (`babylon_practice_contract::city_pd_visit_act`).
+    pub act_id: String,
     /// The workplace as the public record names it.
     pub workplace: String,
     pub contacts_seen: u32,
@@ -36,6 +37,8 @@ pub struct CityPdCaseView {
     pub periods_since_last_contact: u64,
     /// `None` when never visited.
     pub periods_since_last_visit: Option<u64>,
+    /// A visit to this case is already set for the coming period.
+    pub visit_pending: bool,
 }
 
 impl CityPdCaseView {
@@ -58,6 +61,9 @@ impl CityPdCaseView {
     }
 
     fn file(&self) -> &'static str {
+        if self.visit_pending {
+            return "we already visit it this coming period; a further visit would add only what that visit leaves";
+        }
         match self.periods_since_last_visit {
             None => "we have never visited; anything we see there would be new to our file",
             Some(v) if v <= self.periods_since_last_contact => {
@@ -88,7 +94,7 @@ impl CityPdSheet {
             .iter()
             .map(|c| {
                 json!({
-                    "case": format!("case_{}", c.workplace_id),
+                    "case": c.act_id,
                     "workplace": c.workplace,
                     "activity": c.activity(),
                     "our file": c.file(),
@@ -123,7 +129,7 @@ impl CityPdSheet {
             .cases
             .iter()
             .map(|c| Act {
-                id: format!("visit_{}", c.workplace_id),
+                id: c.act_id.clone(),
                 description: format!("Visit the case at {} (cost {dollars})", c.workplace),
             })
             .collect();
@@ -147,12 +153,13 @@ mod tests {
             money_micros: money,
             visit_cost_micros: 900 * MICROS_PER_DOLLAR,
             cases: vec![CityPdCaseView {
-                workplace_id: 7,
+                act_id: "visit_07".to_owned(),
                 workplace: "a hospital in Midtown".to_owned(),
                 contacts_seen: 3,
                 contacts_last_two_periods: 2,
                 periods_since_last_contact: 0,
                 periods_since_last_visit: None,
+                visit_pending: false,
             }],
         }
     }
@@ -169,7 +176,7 @@ mod tests {
             .expect("valid")
             .expect("affordable");
         let ids: Vec<&str> = menu.acts().iter().map(|a| a.id.as_str()).collect();
-        assert_eq!(ids, ["visit_7", "wait"]);
+        assert_eq!(ids, ["visit_07", "wait"]);
     }
 
     #[test]

@@ -17,12 +17,13 @@ fn case(
     since_visit: Option<u64>,
 ) -> CityPdCaseView {
     CityPdCaseView {
-        workplace_id: id,
+        act_id: format!("visit_{id}"),
         workplace: place.to_owned(),
         contacts_seen: 3,
         contacts_last_two_periods: recent,
         periods_since_last_contact: since_contact,
         periods_since_last_visit: since_visit,
+        visit_pending: false,
     }
 }
 

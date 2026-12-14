@@ -834,11 +834,11 @@ fn rolled_world() -> (CityPdState, CityPdRecordedOdds, [u8; 32], [u8; 32]) {
         record_sha256: [7; 32],
         acts: vec![
             CityPdActMass {
-                act: practice_contract::city_pd_visit_act(&a),
+                act: practice_contract::city_pd_visit_act(20),
                 mass_nanounits: 250_000_000,
             },
             CityPdActMass {
-                act: practice_contract::city_pd_visit_act(&b),
+                act: practice_contract::city_pd_visit_act(30),
                 mass_nanounits: 250_000_000,
             },
             CityPdActMass {
@@ -953,4 +953,25 @@ fn without_funds_the_roll_is_not_taken_and_without_odds_the_rotation_decides() {
         [a, b].contains(&intent.case_id),
         "the rotation visits one of its open cases"
     );
+}
+
+#[test]
+fn when_every_weighed_visit_has_closed_the_rotation_decides() {
+    let (mut state, odds, _, _) = rolled_world();
+    let mut later = case(25, 4);
+    later.acquired_period = 4;
+    later.case_id = practice_contract::city_pd_case_id(&later).expect("valid City PD test fixture");
+    state.dossier.resolve_node(NodeId(25));
+    state.cases[0].status = CityPdCaseStatus::Closed;
+    state.cases[1].status = CityPdCaseStatus::Closed;
+    state.cases.push(later.clone());
+    let receipt = roll_at(&state, &odds, u64::MAX);
+    assert_eq!(
+        receipt.roll, None,
+        "a stale record does not hold the new case back"
+    );
+    let CityPdDecision::Selected(intent) = &receipt.decision else {
+        panic!("the rotation visits the case opened since: {receipt:?}");
+    };
+    assert_eq!(intent.case_id, later.case_id);
 }

@@ -1,5 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use super::decision_host::DecisionHost;
 use super::{envelope, observer_actions, open, runtime_checkpoint, MaterialComponentIdentity};
 use crate::causal_events::CausalEventError;
 use crate::organizer_runtime::{ClosedFundReceipts, OrganizerBodyAttribution};
@@ -577,9 +578,17 @@ pub struct DurableMaterialRuntime {
     /// Absent once unknown (a campaign stored before checkpoints, or a refused fold): the
     /// runtime then stores periods without a history checkpoint and observers replay them.
     pub(super) history: Option<OrderHistory>,
+    /// The decision-model host (Amendment AN; PER-398), when the host installed one: asked for
+    /// City PD's odds at each advance. Absent, City PD keeps its rotation.
+    pub(super) decision: Option<DecisionHost>,
 }
 
 impl DurableMaterialRuntime {
+    /// Ask `host` for City PD's odds at each advance, as the player's settings allow.
+    pub fn set_decision_host(&mut self, host: Option<DecisionHost>) {
+        self.decision = host;
+    }
+
     /// Install both foundation components in one transaction, without an implicit tick.
     /// # Errors
     /// Refuses absent authority, existing graph-only campaigns, mismatched foundation or DB failure.
@@ -684,6 +693,7 @@ impl DurableMaterialRuntime {
             closed_fund: None,
             body_attribution,
             history,
+            decision: None,
         })
     }
     /// Reconstruct the stored foundation and hydrate the latest complete V3 checkpoint.
@@ -885,9 +895,18 @@ impl DurableMaterialRuntime {
         } else {
             None
         };
-        let candidate = self
-            .session
-            .prepare_advance_with_organizer(actions, pending.as_ref())?;
+        // Asked once, after the close and before the period (Amendment AN, A6): the committed
+        // decision keeps what the roll used, so nothing here is asked again on replay.
+        let odds = self
+            .decision
+            .as_mut()
+            .and_then(|host| host.city_pd_odds(self.session.material()));
+        let candidate = self.session.prepare_advance_with_recorded_odds(
+            actions,
+            pending.as_ref(),
+            None,
+            odds.as_ref(),
+        )?;
         let adjudicated = Instant::now();
         progress(MaterialAdvanceStage::PreparingStorage);
         let identity = *candidate.identity();

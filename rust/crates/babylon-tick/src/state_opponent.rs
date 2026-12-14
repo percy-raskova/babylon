@@ -54,7 +54,8 @@ pub fn city_pd_visit_draw(
 /// What a roll on recorded odds came to.
 enum Rolled {
     Wait(CityPdRoll),
-    Visit([u8; 32], CityPdRoll),
+    /// Visit this workplace (subject id).
+    Visit(u64, CityPdRoll),
     /// None of the recorded acts carries mass any more: the rotation decides.
     Nothing,
 }
@@ -64,7 +65,7 @@ enum Rolled {
 fn roll_on_odds(
     config: &CityPdConfig,
     input: CityPdRollInput<'_>,
-    open: &BTreeSet<[u8; 32]>,
+    open: &BTreeSet<u64>,
     period: u64,
 ) -> Result<Rolled, CityPdError> {
     let odds = input.odds;
@@ -72,9 +73,9 @@ fn roll_on_odds(
     if odds.actor_id != config.actor_id || odds.source_period.checked_add(1) != Some(period) {
         return Err(CityPdError::InvalidTiming);
     }
-    let visits: BTreeMap<String, [u8; 32]> = open
+    let visits: BTreeMap<String, u64> = open
         .iter()
-        .map(|case| (practice_contract::city_pd_visit_act(case), *case))
+        .map(|subject| (practice_contract::city_pd_visit_act(*subject), *subject))
         .collect();
     let acts: Vec<CityPdActMass> = odds
         .acts
@@ -82,7 +83,11 @@ fn roll_on_odds(
         .filter(|act| act.act == CITY_PD_WAIT_ACT || visits.contains_key(&act.act))
         .cloned()
         .collect();
-    if acts.iter().all(|act| act.mass_nanounits == 0) {
+    // When every visit the model weighed has closed since it read the file, it weighed nothing
+    // still open: the rotation decides, so cases opened since are not left waiting on a stale
+    // record. A zero mass on a visit still open is the model's answer and stands.
+    let weighed_open_visit = acts.iter().any(|act| act.act != CITY_PD_WAIT_ACT);
+    if !weighed_open_visit || acts.iter().all(|act| act.mass_nanounits == 0) {
         return Ok(Rolled::Nothing);
     }
     let masses: Vec<Mass> = acts
@@ -101,7 +106,7 @@ fn roll_on_odds(
         selected,
     };
     Ok(match visits.get(&roll.selected) {
-        Some(case) => Rolled::Visit(*case, roll),
+        Some(subject) => Rolled::Visit(*subject, roll),
         None => Rolled::Wait(roll),
     })
 }
@@ -218,13 +223,13 @@ pub fn decide_city_pd_rolled(
             (selected(case_id, target, subject_id)?, None)
         }
         (Some((_, case_id, target, subject_id)), Some(input)) => {
-            let open_ids: BTreeSet<[u8; 32]> = scan.open.keys().copied().collect();
-            match roll_on_odds(config, input, &open_ids, turn.period)? {
+            let subjects: BTreeSet<u64> = scan.open.keys().copied().collect();
+            match roll_on_odds(config, input, &subjects, turn.period)? {
                 Rolled::Nothing => (selected(case_id, target, subject_id)?, None),
                 Rolled::Wait(roll) => (CityPdDecision::Waited, Some(roll)),
-                Rolled::Visit(case, roll) => {
-                    let (target, subject_id) = scan.open[&case];
-                    (selected(case, target, subject_id)?, Some(roll))
+                Rolled::Visit(subject, roll) => {
+                    let (_, case, target) = scan.open[&subject];
+                    (selected(case, target, subject)?, Some(roll))
                 }
             }
         }
@@ -247,8 +252,9 @@ pub fn decide_city_pd_rolled(
 struct CaseScan<'a> {
     /// The open case to visit, as (turn, case identity, subject node, subject id).
     next: Option<(Turn, [u8; 32], NodeId, u64)>,
-    /// Every open case, by identity: what a roll may pick.
-    open: BTreeMap<[u8; 32], (NodeId, u64)>,
+    /// Each workplace with an open case, and the case the rotation would visit there: what a
+    /// roll may pick.
+    open: BTreeMap<u64, (Turn, [u8; 32], NodeId)>,
     ordered: BTreeMap<[u8; 32], (&'a CityPdCaseStatus, u64, Option<u64>)>,
 }
 
@@ -292,8 +298,14 @@ fn scan_cases<'a>(
             (&case.status, case.acquired_period, last_visit),
         );
         if case.status == CityPdCaseStatus::Open {
-            scan.open.insert(case.case_id, (handle, case.subject_id));
             let rank = last_visit.map_or((false, case.acquired_period), |visit| (true, visit));
+            let entry = scan
+                .open
+                .entry(case.subject_id)
+                .or_insert((rank, case.case_id, handle));
+            if (rank, case.case_id) < (entry.0, entry.1) {
+                *entry = (rank, case.case_id, handle);
+            }
             let candidate = (rank, case.case_id, handle, case.subject_id);
             if scan
                 .next

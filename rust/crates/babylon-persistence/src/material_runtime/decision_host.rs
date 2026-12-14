@@ -1,0 +1,255 @@
+//! The decision-model host (Amendment AN; PER-398): when the period closes and the player ends
+//! the turn, City PD's sheet is written from its own file, the local model is asked once, and
+//! its odds go to the next advance as a recorded input. The tick rolls on them and the
+//! committed City PD decision keeps the masses, the draw and the record's digest, so a replay
+//! reads the committed history and never asks again. Without the model (setting off, files
+//! missing, server down) nothing is recorded and City PD keeps its rotation.
+
+use std::collections::BTreeMap;
+use std::env;
+use std::fmt::Write;
+use std::fs::File;
+use std::io::{Read, Result as IoResult};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use babylon_decision::{
+    CityPdCaseView, CityPdSheet, DecisionError, DecisionSettings, Lane, LaneConfig, LaneRunning,
+    LaneStatus, ModelPin, RecordedOdds, SystemOneServer, CITY_PD_AIM, CITY_PD_FORM_VERSION,
+    CITY_PD_INSTRUCTIONS,
+};
+use babylon_material_circuit::{AccountId, CircuitAccounting, OrganizationAccountId};
+use babylon_practice_contract as practice_contract;
+use babylon_practice_contract::{
+    CityPdActMass, CityPdCase, CityPdCaseStatus, CityPdDecision, CityPdRecordedOdds,
+};
+use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
+use serde_json::Error as JsonError;
+use sha2::{Digest, Sha256};
+
+/// The llama.cpp build the pins were measured on (b13171, Vulkan backend).
+const RUNTIME_PIN: &str = "llama.cpp b13171 88405c1a vulkan";
+/// The loopback port of the model lane.
+const LANE_PORT: u16 = 8095;
+/// How long one answer may take before City PD keeps its rotation for the period.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+/// Wayne County's geoid, named in City PD's sheet.
+const WAYNE_GEOID: [u8; 5] = *b"26163";
+
+/// Where the model files are: env over the ADR096 default under the user's data home.
+fn model_paths() -> (PathBuf, PathBuf) {
+    let data = env::var_os("XDG_DATA_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_default()
+        .join("babylon/models");
+    let server = env::var_os("BABYLON_LLAMA_SERVER")
+        .map_or_else(|| data.join("llama-server"), PathBuf::from);
+    let weights = env::var_os("BABYLON_D1_WEIGHTS")
+        .map_or_else(|| data.join("d1-2B-Q8_0.gguf"), PathBuf::from);
+    (server, weights)
+}
+
+fn sha256_file(path: &Path) -> IoResult<String> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 1 << 20];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let mut hex = String::with_capacity(64);
+    for byte in hasher.finalize() {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    Ok(hex)
+}
+
+/// The model lane and what it serves.
+#[derive(Debug)]
+pub struct DecisionHost {
+    lane: Lane,
+    weights_sha256: String,
+}
+
+impl DecisionHost {
+    /// A host over the installed model files, or the reason there is none.
+    ///
+    /// # Errors
+    /// The missing file or the unreadable weights.
+    pub fn from_env() -> Result<Self, String> {
+        let (server_binary, weights) = model_paths();
+        if !server_binary.is_file() {
+            return Err(format!("no llama-server at {}", server_binary.display()));
+        }
+        let weights_sha256 =
+            sha256_file(&weights).map_err(|e| format!("weights at {}: {e}", weights.display()))?;
+        let cpu_threads = std::thread::available_parallelism()
+            .map_or(4, |n| u32::try_from(n.get() / 2).unwrap_or(4).max(1));
+        Ok(Self {
+            lane: Lane::new(LaneConfig {
+                server_binary,
+                weights,
+                port: LANE_PORT,
+                cpu_threads,
+            }),
+            weights_sha256,
+        })
+    }
+
+    /// The host for a play session: `None`, with the reason in the lane status the settings row
+    /// reads, when the model files are not installed.
+    #[must_use]
+    pub fn open() -> Option<Self> {
+        match Self::from_env() {
+            Ok(host) => Some(host),
+            Err(why) => {
+                let settings = DecisionSettings::load();
+                let status = LaneStatus::now(
+                    settings.device,
+                    LaneRunning::Off,
+                    format!("the decision model is not installed: {why}"),
+                );
+                if let Some(path) = babylon_decision::status_path() {
+                    // The status is a report for the menu; failing to write it never stops play.
+                    let _ = status.write_to(&path);
+                }
+                None
+            }
+        }
+    }
+
+    /// City PD's odds for the period after `register`'s close, when the player's settings turn
+    /// the model on and it answers; `None` keeps the rotation.
+    pub fn city_pd_odds(&mut self, register: &MaterialWorldRegister) -> Option<CityPdRecordedOdds> {
+        let settings = DecisionSettings::load();
+        let status = self.lane.ensure(&settings);
+        if status.running == LaneRunning::Off {
+            return None;
+        }
+        let pd = register.city_pd()?;
+        let sheet = city_pd_sheet(register, pd)?;
+        let menu = sheet.menu().ok()??;
+        let server = SystemOneServer {
+            port: self.lane.port(),
+            timeout: ANSWER_TIMEOUT,
+            pin: ModelPin {
+                weights_sha256: self.weights_sha256.clone(),
+                runtime: RUNTIME_PIN.to_owned(),
+                form: CITY_PD_FORM_VERSION.to_owned(),
+            },
+        };
+        match babylon_decision::ask_choice(&server, &sheet.state(), &menu, CITY_PD_INSTRUCTIONS) {
+            Ok(record) => recorded(pd, register.completed_tick(), &record).ok(),
+            Err(error) => {
+                report(&status, &error);
+                None
+            }
+        }
+    }
+}
+
+/// Note a failed ask in the lane status the settings row reads.
+fn report(status: &LaneStatus, error: &DecisionError) {
+    let failed = LaneStatus::now(
+        status.requested,
+        status.running,
+        format!("the last question failed, City PD kept its rotation: {error}"),
+    );
+    if let Some(path) = babylon_decision::status_path() {
+        // The status is a report for the menu; failing to write it never stops play.
+        let _ = failed.write_to(&path);
+    }
+}
+
+fn recorded(
+    pd: &CityPdRegister,
+    period: u64,
+    record: &RecordedOdds,
+) -> Result<CityPdRecordedOdds, JsonError> {
+    let bytes = serde_json::to_vec(record)?;
+    Ok(CityPdRecordedOdds {
+        actor_id: pd.config.actor_id,
+        source_period: period,
+        record_sha256: Sha256::digest(&bytes).into(),
+        acts: record
+            .masses
+            .iter()
+            .map(|(act, mass)| CityPdActMass {
+                act: act.clone(),
+                mass_nanounits: *mass,
+            })
+            .collect(),
+    })
+}
+
+/// City PD's sheet at `register`'s close (A2): its books and its own file, nothing else.
+#[must_use]
+pub fn city_pd_sheet(register: &MaterialWorldRegister, pd: &CityPdRegister) -> Option<CityPdSheet> {
+    let period = register.completed_tick();
+    let CircuitAccounting::Monetary(money) = &register.state().accounting else {
+        return None;
+    };
+    let cash = money
+        .book
+        .cash(AccountId::Organization(OrganizationAccountId::from_bytes(
+            pd.config.agency_account_id,
+        )))
+        .ok()?;
+    let last_visits = pd.last_visits();
+    let pending = match pd.state.last_decision.as_ref().map(|d| &d.decision) {
+        Some(CityPdDecision::Selected(intent)) => Some(intent.subject_id),
+        _ => None,
+    };
+    let mut by_subject: BTreeMap<u64, Vec<&CityPdCase>> = BTreeMap::new();
+    for case in &pd.state.cases {
+        by_subject.entry(case.subject_id).or_default().push(case);
+    }
+    let label = |subject: u64| match register.organizer_config() {
+        Some(organizer) if organizer.workplace_id == subject => organizer.workplace_label.clone(),
+        _ => "a workplace where organizing was seen in public".to_owned(),
+    };
+    let mut cases = Vec::new();
+    // One row per workplace with an open case, in the engine's own order (by workplace), so the
+    // menu's order is the record's and never the host's.
+    for (subject, file) in &by_subject {
+        if !file.iter().any(|c| c.status == CityPdCaseStatus::Open) {
+            continue;
+        }
+        let last_contact = file.iter().map(|c| c.observed_period).max()?;
+        let recent = file
+            .iter()
+            .filter(|c| c.observed_period.saturating_add(1) >= period)
+            .count();
+        let last_visit = file
+            .iter()
+            .filter_map(|c| last_visits.get(&c.case_id))
+            .max();
+        cases.push(CityPdCaseView {
+            act_id: practice_contract::city_pd_visit_act(*subject),
+            workplace: label(*subject),
+            contacts_seen: u32::try_from(file.len()).ok()?,
+            contacts_last_two_periods: u32::try_from(recent).ok()?,
+            periods_since_last_contact: period.saturating_sub(last_contact),
+            periods_since_last_visit: last_visit.map(|visit| period.saturating_sub(*visit)),
+            visit_pending: pending == Some(*subject),
+        });
+    }
+    let city = if pd.config.county == WAYNE_GEOID {
+        "Detroit, Wayne County, Michigan".to_owned()
+    } else {
+        format!("county {}", String::from_utf8_lossy(&pd.config.county))
+    };
+    Some(CityPdSheet {
+        city,
+        aim: CITY_PD_AIM.to_owned(),
+        period,
+        money_micros: cash.micro_units(),
+        visit_cost_micros: pd.config.visit_cost_micros,
+        cases,
+    })
+}

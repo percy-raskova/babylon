@@ -587,6 +587,7 @@ name = "babylon-persistence"
 version = "0.1.0"
 dependencies = [
  "babylon-bsl",
+ "babylon-decision",
  "babylon-graph",
  "babylon-kernel",
  "babylon-material-circuit",

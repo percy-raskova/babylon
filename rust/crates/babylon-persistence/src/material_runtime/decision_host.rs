@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 use std::env;
 use std::fmt::Write;
-use std::fs::File;
-use std::io::{Read, Result as IoResult};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Result as IoResult, Write as IoWrite};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use babylon_decision::{
     CityPdCaseView, CityPdSheet, DecisionError, DecisionSettings, Lane, LaneConfig, LaneRunning,
@@ -24,7 +24,7 @@ use babylon_practice_contract::{
     CityPdActMass, CityPdCase, CityPdCaseStatus, CityPdDecision, CityPdRecordedOdds,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
-use serde_json::Error as JsonError;
+use serde_json::{json, Error as JsonError, Value};
 use sha2::{Digest, Sha256};
 
 /// The llama.cpp build the pins were measured on (b13171, Vulkan backend).
@@ -131,9 +131,31 @@ impl DecisionHost {
         if status.running == LaneRunning::Off {
             return None;
         }
-        let pd = register.city_pd()?;
-        let sheet = city_pd_sheet(register, pd)?;
-        let menu = sheet.menu().ok()??;
+        let period = register.completed_tick();
+        let skipped = |reason: &str| {
+            log(
+                &json!({"actor": "city_pd", "source_period": period, "asked": false, "reason": reason}),
+            );
+        };
+        let Some(pd) = register.city_pd() else {
+            skipped("this campaign has no City PD");
+            return None;
+        };
+        let Some(sheet) = city_pd_sheet(register, pd) else {
+            skipped("City PD's file could not be read");
+            return None;
+        };
+        let menu = match sheet.menu() {
+            Ok(Some(menu)) => menu,
+            Ok(None) => {
+                skipped("no open case, or no money for a visit: nothing to weigh");
+                return None;
+            }
+            Err(error) => {
+                skipped(&error.to_string());
+                return None;
+            }
+        };
         let server = SystemOneServer {
             port: self.lane.port(),
             timeout: ANSWER_TIMEOUT,
@@ -143,13 +165,40 @@ impl DecisionHost {
                 form: CITY_PD_FORM_VERSION.to_owned(),
             },
         };
-        match babylon_decision::ask_choice(&server, &sheet.state(), &menu, CITY_PD_INSTRUCTIONS) {
-            Ok(record) => recorded(pd, register.completed_tick(), &record).ok(),
+        let state = sheet.state();
+        let asked = Instant::now();
+        match babylon_decision::ask_choice(&server, &state, &menu, CITY_PD_INSTRUCTIONS) {
+            Ok(record) => {
+                log(&json!({
+                    "actor": "city_pd",
+                    "asked": true,
+                    "source_period": period,
+                    "running": status.running,
+                    "millis": asked.elapsed().as_millis(),
+                    "sheet": state,
+                    "odds": record.masses,
+                }));
+                recorded(pd, period, &record).ok()
+            }
             Err(error) => {
                 report(&status, &error);
                 None
             }
         }
+    }
+}
+
+/// Append one line to the decision log; the log is for reading, so a failed write never stops
+/// play.
+fn log(line: &Value) {
+    let Some(path) = babylon_decision::log_path() else {
+        return;
+    };
+    if let Some(dir) = path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{line}");
     }
 }
 

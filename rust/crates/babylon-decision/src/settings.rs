@@ -146,6 +146,14 @@ pub struct LaneStatus {
     pub updated_unix: u64,
 }
 
+/// The log of every question asked and its answer, one JSON line each, for a player who wants
+/// to see what the model weighed (`$XDG_STATE_HOME/babylon/decision-log.jsonl`).
+#[must_use]
+pub fn log_path() -> Option<PathBuf> {
+    home_dir("XDG_STATE_HOME", ".local/state")
+        .map(|dir| dir.join("babylon").join("decision-log.jsonl"))
+}
+
 /// The status file's path, when a home is known.
 #[must_use]
 pub fn status_path() -> Option<PathBuf> {

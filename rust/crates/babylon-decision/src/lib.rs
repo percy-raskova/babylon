@@ -26,5 +26,5 @@ pub use client::{ask_choice, SystemOneServer};
 pub use lane::{Lane, LaneConfig};
 pub use menu::{Act, ActMenu, WAIT_ACT};
 pub use settings::{
-    settings_path, status_path, DecisionDevice, DecisionSettings, LaneRunning, LaneStatus,
+    log_path, settings_path, status_path, DecisionDevice, DecisionSettings, LaneRunning, LaneStatus,
 };

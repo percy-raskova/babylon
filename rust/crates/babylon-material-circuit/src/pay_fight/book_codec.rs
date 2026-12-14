@@ -9,9 +9,11 @@ use babylon_kernel::currency::Currency;
 
 /// The domain that leads a book's bytes. Version 2 kept PF7's count workplace by workplace: each workplace's own
 /// profit in its unstruck periods and what its struck periods cost. Version 3 adds, after the asks, the hours each
-/// workplace and unit worked in its last unstruck period, which a call put there asks on (PF7). A book with member
-/// shares (ADR348) writes their counts after the households'; a book without them writes nothing for them.
-pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v3\0";
+/// workplace and unit worked in its last unstruck period, which a call put there asks on (PF7). Version 4 writes
+/// there instead the hours each workplace and unit worked in each of the workplace's unstruck periods its ledger
+/// keeps, one for each, whose mean a call put there asks on (ADR349 R11). A book with member shares (ADR348) writes
+/// their counts after the households'; a book without them writes nothing for them.
+pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v4\0";
 
 impl PayFightBook {
     /// The book's canonical bytes.
@@ -39,10 +41,13 @@ impl PayFightBook {
             out.extend_from_slice(&ask.since.to_be_bytes());
         }
         put_count(&mut out, self.worked.len())?;
-        for ((site, unit), hours) in &self.worked {
+        for ((site, unit), rows) in &self.worked {
             out.extend_from_slice(&site.as_bytes());
             out.extend_from_slice(&unit.as_bytes());
-            out.extend_from_slice(&hours.to_be_bytes());
+            put_count(&mut out, rows.len())?;
+            for hours in rows {
+                out.extend_from_slice(&hours.to_be_bytes());
+            }
         }
         put_count(&mut out, self.households.len())?;
         for ((household, site, unit), rows) in &self.households {
@@ -103,11 +108,16 @@ impl PayFightBook {
                 SiteId::from_bytes(reader.id()?),
                 UnitId::from_bytes(reader.id()?),
             );
-            let hours = reader.u64()?;
-            if hours == 0 {
+            let mut rows = Vec::new();
+            for _ in 0..reader.count(8)? {
+                rows.push(reader.u64()?);
+            }
+            // One row for each unstruck period the workplace's ledger keeps, and some hour worked in them.
+            let periods = book.sites.get(&key.0).map(|ledger| ledger.unstruck.len());
+            if periods != Some(rows.len()) || rows.iter().all(|hours| *hours == 0) {
                 return Err(PayFightError::Wire);
             }
-            book.worked.insert(key, hours);
+            book.worked.insert(key, rows);
         }
         for _ in 0..reader.count(104)? {
             let key = (

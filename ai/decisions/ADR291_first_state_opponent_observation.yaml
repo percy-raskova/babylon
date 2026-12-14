@@ -61,6 +61,14 @@ ADR291_first_state_opponent_observation:
     and changes no payment. Public debt, the other half of the card, is not
     built (PER-380).
 
+    In the same session over thirty periods, City PD is now paid its
+    $35.110806 in every period and decides a visit in every period, and
+    pays one from period 2. Wayne's grants are cut in periods 26 to 30
+    ($701.82 million of $733.46 million in period 26, $582.88 million in
+    period 30); in period 26 they are cut by exactly the $35.110806 that
+    City PD is now paid, and the county's cash at that close is unchanged.
+    The economy differs only by dollars after that.
+
     Designed (Amendment AO, ADR345): the order police first, then grants.
     (1) It facilitates interesting gameplay: the State's opponent keeps its
     budget through a county squeeze, so repression is something the player

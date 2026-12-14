@@ -52,15 +52,20 @@ fn wayne_orders_city_pd_ahead_of_every_grant() {
         .collect();
     let first = rows.first().expect("Wayne has rows");
     assert_eq!(first.recipient, agency, "City PD's line comes first");
-    assert_eq!(first.treatment, PublicTransferTreatment::AgencyAppropriation);
+    assert_eq!(
+        first.treatment,
+        PublicTransferTreatment::AgencyAppropriation
+    );
     let grants: Vec<_> = rows
         .iter()
         .filter(|row| row.treatment == PublicTransferTreatment::ProviderOperatingGrant)
         .collect();
-    assert!(!grants.is_empty());
+    assert_ne!(grants.len(), 0, "Wayne pays grants");
     assert!(grants.iter().all(|row| row.priority > first.priority));
     assert_eq!(
-        rows.iter().filter(|row| row.priority == first.priority).count(),
+        rows.iter()
+            .filter(|row| row.priority == first.priority)
+            .count(),
         1,
         "no other line shares the appropriation's priority"
     );
@@ -176,5 +181,7 @@ fn city_pd_is_paid_and_visits_every_period_through_thirty() {
             short_periods += 1;
         }
     }
-    say(&format!("SHORT periods (grants cut, City PD paid): {short_periods}"));
+    say(&format!(
+        "SHORT periods (grants cut, City PD paid): {short_periods}"
+    ));
 }

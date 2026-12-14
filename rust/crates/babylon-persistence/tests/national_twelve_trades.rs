@@ -1949,7 +1949,11 @@ fn a_place_grant_is_paid_by_the_fund() {
                 "{other}"
             );
             assert_eq!(
-                grants_at(&granted, Some(domain.public_account()), PROVIDER_GRANT_PRIORITY),
+                grants_at(
+                    &granted,
+                    Some(domain.public_account()),
+                    PROVIDER_GRANT_PRIORITY
+                ),
                 grants_at(base, Some(domain.public_account()), PROVIDER_GRANT_PRIORITY),
                 "{other}"
             );

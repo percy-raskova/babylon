@@ -406,6 +406,20 @@ ADR349_a_call_where_the_organization_has_members:
     session with no choice made it has hours on the rolls only at the food
     plant. So the list stays empty and the shipped bytes are unchanged
     until a group paid elsewhere joins whole.
+
+    R11, 2026-12-14: the book keeps each unstruck period's hours and the
+    call and the forecast price the ask on their mean, rounded up. Read
+    over the first fourteen periods of the shipped campaign's adjusted
+    session with no choice made, the capital goods plant (ec08d04a) closed
+    periods 4, 7 and 13 idle. After periods 7 and 13 the forecast had read
+    a year of every ask as nothing, so the employer gave way after one
+    period of stoppage at any ask; it now reads a year of the ask on
+    712,806 and 524,847 hours, and a call of eight steps needs three and
+    four periods of full stoppage (L $31.3 million and $20.1 million
+    against a year of $85.1 million and $62.7 million). At the other
+    Wayne workplaces, none of which closed idle, the hours priced moved
+    from the last period's by at most 70% (leisure_hospitality (3)) and
+    mostly by under 15%.
   contract_disposition: |
     The organizer's choice CallStrike gains an optional workplace and the
     standing call's record gains the same, each written only when it names

@@ -276,8 +276,16 @@ fn a_national_pay_step_is_250_basis_points_of_the_wage_rounded_down() {
 #[test]
 fn the_hours_an_ask_is_priced_on_are_the_mean_rounded_up_and_none_without_any() {
     assert_eq!(weighings::mean_hours(&[]), Ok(None), "no unstruck period");
-    assert_eq!(weighings::mean_hours(&[0, 0, 0]), Ok(None), "no hour worked");
-    assert_eq!(weighings::mean_hours(&[10, 0, 0]), Ok(Some(4)), "10 / 3 rounded up");
+    assert_eq!(
+        weighings::mean_hours(&[0, 0, 0]),
+        Ok(None),
+        "no hour worked"
+    );
+    assert_eq!(
+        weighings::mean_hours(&[10, 0, 0]),
+        Ok(Some(4)),
+        "10 / 3 rounded up"
+    );
     assert_eq!(weighings::mean_hours(&[1, 0, 0, 0]), Ok(Some(1)));
     assert_eq!(weighings::mean_hours(&[13; 13]), Ok(Some(13)));
     assert_eq!(

@@ -877,7 +877,8 @@ fn count_worked(
             rows.drain(..extra);
         }
     }
-    book.worked.retain(|_, rows| rows.iter().any(|hours| *hours > 0));
+    book.worked
+        .retain(|_, rows| rows.iter().any(|hours| *hours > 0));
     Ok(())
 }
 

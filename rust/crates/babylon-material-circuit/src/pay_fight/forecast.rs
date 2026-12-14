@@ -232,7 +232,10 @@ pub fn forecast(
         lost_profit: weighings::struck_period_cost(unstruck, Currency::from_micro_units(0))?,
         total_hours,
     };
-    let Some(hours_before) = reading.book.hours_before(reading.site_id, reading.unit_id)? else {
+    let Some(hours_before) = reading
+        .book
+        .hours_before(reading.site_id, reading.unit_id)?
+    else {
         return Ok(None);
     };
     let step = weighings::national_pay_step(rate)?;

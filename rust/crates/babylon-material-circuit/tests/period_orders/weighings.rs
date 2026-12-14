@@ -1247,8 +1247,15 @@ fn a_call_put_after_an_idle_close_asks_on_the_mean_of_the_year_not_on_nothing() 
         support::close(&second, &PeriodOrders::none(second.state.period)).expect("the close"),
         SHOP_A,
     );
-    assert_eq!(hours_worked(&idle_close, SHOP_A), 0, "the shop worked nothing");
-    assert!(withheld_of(&idle_close).is_empty(), "and nothing was withheld");
+    assert_eq!(
+        hours_worked(&idle_close, SHOP_A),
+        0,
+        "the shop worked nothing"
+    );
+    assert!(
+        withheld_of(&idle_close).is_empty(),
+        "and nothing was withheld"
+    );
     let called = weigh(
         &book,
         PayFightWeighings::On,
@@ -1263,7 +1270,10 @@ fn a_call_put_after_an_idle_close_asks_on_the_mean_of_the_year_not_on_nothing() 
         "the mean of {worked} hours and none, rounded up"
     );
     let rise = ask.asked_rate.checked_sub(ask.rate_before).expect("a rise");
-    assert!(engine::year_of_ask(rise, ask.hours_before).expect("a year") > Currency::from_micro_units(0));
+    assert!(
+        engine::year_of_ask(rise, ask.hours_before).expect("a year")
+            > Currency::from_micro_units(0)
+    );
     // The book keeps one row of hours for each unstruck period and reads them back.
     let bytes = called.book.canonical_bytes().expect("the book's bytes");
     assert_eq!(PayFightBook::from_canonical_bytes(&bytes), Ok(called.book));
@@ -1295,7 +1305,8 @@ fn a_call_where_no_unstruck_period_is_kept_is_not_priced_until_one_is() {
     assert!(refused.book.asks().is_empty(), "the call is not priced");
     assert!(refused.orders.is_none(), "and nothing is ordered");
     let next = support::next(&opening, &struck);
-    let unstruck = support::close(&next, &PeriodOrders::none(next.state.period)).expect("the close");
+    let unstruck =
+        support::close(&next, &PeriodOrders::none(next.state.period)).expect("the close");
     let priced = weigh(
         &refused.book,
         PayFightWeighings::On,

@@ -92,6 +92,24 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
             *total = super::add(*total, value)?;
         }
     }
+    // A public account's bond is its holder's asset and the account's debt (ADR362).
+    for debt in &economy.financial.debt_books {
+        for claim in &debt.claims {
+            let owed = super::add(super::add(claim.principal, claim.arrears)?, claim.due)?;
+            for (account, value) in [
+                (AccountId::Site(claim.holder), owed),
+                (
+                    AccountId::Public(debt.account),
+                    super::sub(super::zero(), owed)?,
+                ),
+            ] {
+                let total = net_assets
+                    .get_mut(&account)
+                    .ok_or(MaterialCircuitError::ValuationInvariant)?;
+                *total = super::add(*total, value)?;
+            }
+        }
+    }
     for (account, assets) in net_assets {
         let row = &costs.accounts[&account];
         if assets

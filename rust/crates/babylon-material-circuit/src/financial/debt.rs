@@ -13,9 +13,10 @@
 //! opening. Money moves only by transfers of existing cash; a claim holds none (ADR314 A8).
 
 use super::{PublicAllocation, PublicTransferTreatment, Result};
+use crate::valuation::CostClose;
 use crate::{
-    AccountId, MaterialCircuitError, MonetaryBook, PublicAccountId, ReplenishmentPolicy, SiteId,
-    MAX_MATERIAL_CIRCUIT_ROWS,
+    AccountId, CashTransferPurpose, MaterialCircuitError, MonetaryBook, MoneyTransferReceipt,
+    PublicAccountId, ReplenishmentPolicy, SiteId, MAX_MATERIAL_CIRCUIT_ROWS,
 };
 use babylon_kernel::currency::Currency;
 
@@ -111,6 +112,12 @@ impl DebtBook {
             protects: DebtOrder::Creditors,
             receipts: super::zero(),
         }
+    }
+
+    /// The account that keeps the book.
+    #[must_use]
+    pub const fn public_account(&self) -> PublicAccountId {
+        self.account
     }
 
     /// The skips among the last 13 periods.
@@ -239,7 +246,10 @@ pub fn room(terms: &PublicDebtTerms, book: &DebtBook) -> Result<Currency> {
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let owed = book.owed_against_bound()?.micro_units();
     Ok(Currency::from_micro_units(
-        bound.checked_sub(owed).ok_or(MaterialCircuitError::Arithmetic)?.max(0),
+        bound
+            .checked_sub(owed)
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            .max(0),
     ))
 }
 
@@ -266,7 +276,10 @@ pub(crate) fn split(amount: i128, weights: &[i128]) -> Result<Vec<i128>> {
     let mut shares = Vec::with_capacity(weights.len());
     let mut given = 0_i128;
     for &w in weights {
-        let share = w.checked_mul(amount).ok_or(MaterialCircuitError::Arithmetic)? / total;
+        let share = w
+            .checked_mul(amount)
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            / total;
         given += share;
         shares.push(share);
     }
@@ -352,6 +365,276 @@ pub(crate) const fn place_of_service(protects: DebtOrder) -> Place {
     match protects {
         DebtOrder::Creditors => Place::Protected,
         DebtOrder::Force => Place::Unprotected,
+    }
+}
+
+/// The book, costs and movements of one public account's opening, and the events it writes.
+pub(crate) struct DebtRun<'a> {
+    pub period: u64,
+    pub book: &'a mut MonetaryBook,
+    pub costs: &'a mut CostClose,
+    pub movements: &'a mut Vec<MoneyTransferReceipt>,
+    pub events: &'a mut Vec<PublicDebtReceipt>,
+}
+
+impl DebtRun<'_> {
+    fn record(
+        &mut self,
+        account: PublicAccountId,
+        holder: SiteId,
+        event: PublicDebtEvent,
+        amount: i128,
+    ) {
+        if amount > 0 {
+            self.events.push(PublicDebtReceipt {
+                period: self.period,
+                account,
+                holder,
+                event,
+                amount: Currency::from_micro_units(amount),
+            });
+        }
+    }
+
+    fn transfer(
+        &mut self,
+        from: AccountId,
+        to: AccountId,
+        amount: i128,
+        purpose: CashTransferPurpose,
+    ) -> Result<()> {
+        if amount > 0 {
+            self.movements.push(self.book.transfer_cash(
+                from,
+                to,
+                Currency::from_micro_units(amount),
+                purpose,
+            )?);
+        }
+        Ok(())
+    }
+}
+
+/// The claim of `holder` in `debt`, added in holder order where it has none.
+fn claim_of(debt: &mut DebtBook, holder: SiteId) -> &mut DebtClaim {
+    let at = match debt.claims.binary_search_by_key(&holder, |c| c.holder) {
+        Ok(at) => at,
+        Err(at) => {
+            let zero = super::zero();
+            debt.claims.insert(
+                at,
+                DebtClaim {
+                    holder,
+                    principal: zero,
+                    arrears: zero,
+                    due: zero,
+                },
+            );
+            at
+        }
+    };
+    &mut debt.claims[at]
+}
+
+fn plus(a: Currency, b: i128) -> Result<Currency> {
+    a.micro_units()
+        .checked_add(b)
+        .map(Currency::from_micro_units)
+        .ok_or(MaterialCircuitError::Arithmetic)
+}
+
+/// R3: where `free` is less than `need`, sell bonds for the difference to the lenders, in proportion to their
+/// idle cash, as far as the room and that cash allow. Returns what was sold.
+///
+/// # Errors
+/// The book's refusal; `Arithmetic` on overflow.
+pub(crate) fn sell(
+    run: &mut DebtRun<'_>,
+    debt: &mut DebtBook,
+    terms: &PublicDebtTerms,
+    lenders: &[SiteId],
+    policies: &[ReplenishmentPolicy],
+    need: i128,
+    free: i128,
+) -> Result<i128> {
+    let want = need.saturating_sub(free).max(0);
+    if want == 0 {
+        return Ok(0);
+    }
+    let room = room(terms, debt)?.micro_units();
+    if room == 0 {
+        return Ok(0);
+    }
+    let idle = idle_cash(run.book, policies, lenders)?;
+    let available = idle
+        .iter()
+        .try_fold(0_i128, |sum, x| sum.checked_add(*x))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let sale = want.min(room).min(available);
+    let account = debt.account;
+    for (&lender, share) in lenders.iter().zip(split(sale, &idle)?) {
+        if share == 0 {
+            continue;
+        }
+        run.transfer(
+            AccountId::Site(lender),
+            AccountId::Public(account),
+            share,
+            CashTransferPurpose::PublicDebtSale,
+        )?;
+        let claim = claim_of(debt, lender);
+        claim.principal = plus(claim.principal, share)?;
+        run.record(account, lender, PublicDebtEvent::Sold, share);
+    }
+    Ok(sale)
+}
+
+/// R5: what each row and the service are paid from `free`, the rows offered `offers`, in the order a book with
+/// `protects` pays them. Returns the rows' payments in the rows' order and the service's.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(crate) fn ordered_payments(
+    rows: &[PublicAllocation],
+    offers: &[Currency],
+    service: i128,
+    free: i128,
+    protects: DebtOrder,
+) -> Result<(Vec<i128>, i128)> {
+    // The service stands as the last entry, after the rows.
+    let mut order: Vec<(Place, usize)> = rows
+        .iter()
+        .enumerate()
+        .map(|(at, row)| (place_of_row(row, protects), at))
+        .collect();
+    order.push((place_of_service(protects), rows.len()));
+    // Stable: rows keep their order within a place.
+    order.sort_by_key(|&(place, _)| place);
+    let mut paid = vec![0_i128; rows.len() + 1];
+    let mut remaining = free.max(0);
+    for (_, at) in order {
+        let asked = offers.get(at).map_or(service, |offer| offer.micro_units());
+        let amount = asked.min(remaining).max(0);
+        remaining -= amount;
+        paid[at] = amount;
+    }
+    let service_paid = paid.pop().ok_or(MaterialCircuitError::Arithmetic)?;
+    Ok((paid, service_paid))
+}
+
+/// R4: pay `paid` of the service over the claims in proportion to what each has due, arrears first; what is
+/// still due becomes arrears. Counts the skip and sets the rate.
+///
+/// # Errors
+/// The book's refusal; `Arithmetic` on overflow.
+pub(crate) fn settle_service(
+    run: &mut DebtRun<'_>,
+    debt: &mut DebtBook,
+    terms: &PublicDebtTerms,
+    paid: i128,
+) -> Result<()> {
+    let owed: Vec<i128> = debt
+        .claims
+        .iter()
+        .map(|c| super::add(c.due, c.arrears).map(|x| x.micro_units()))
+        .collect::<Result<_>>()?;
+    let service: i128 = owed.iter().sum();
+    let account = debt.account;
+    for (claim, share) in debt.claims.iter_mut().zip(split(paid, &owed)?) {
+        run.transfer(
+            AccountId::Public(account),
+            AccountId::Site(claim.holder),
+            share,
+            CashTransferPurpose::PublicDebtInterest,
+        )?;
+        run.record(account, claim.holder, PublicDebtEvent::Paid, share);
+        let from_arrears = share.min(claim.arrears.micro_units());
+        claim.arrears = plus(claim.arrears, -from_arrears)?;
+        let left = plus(claim.due, from_arrears - share)?;
+        run.record(
+            account,
+            claim.holder,
+            PublicDebtEvent::Overdue,
+            left.micro_units(),
+        );
+        claim.arrears = super::add(claim.arrears, left)?;
+        claim.due = super::zero();
+    }
+    let skipped = u16::from(paid < service);
+    debt.skips = ((debt.skips << 1) | skipped) & SKIP_WINDOW;
+    debt.rate_bps = rate_after(terms, debt.skips);
+    Ok(())
+}
+
+/// R3: where `free_after` passes one period of the rows, `standing`, repay principal with the excess, in
+/// proportion to principal.
+///
+/// # Errors
+/// The book's refusal; `Arithmetic` on overflow.
+pub(crate) fn repay(
+    run: &mut DebtRun<'_>,
+    debt: &mut DebtBook,
+    free_after: i128,
+    standing: i128,
+) -> Result<()> {
+    let excess = free_after.saturating_sub(standing).max(0);
+    let principal: Vec<i128> = debt
+        .claims
+        .iter()
+        .map(|c| c.principal.micro_units())
+        .collect();
+    let total: i128 = principal.iter().sum();
+    let repaid = excess.min(total);
+    let account = debt.account;
+    for (claim, share) in debt.claims.iter_mut().zip(split(repaid, &principal)?) {
+        run.transfer(
+            AccountId::Public(account),
+            AccountId::Site(claim.holder),
+            share,
+            CashTransferPurpose::PublicDebtRepayment,
+        )?;
+        claim.principal = plus(claim.principal, -share)?;
+        run.record(account, claim.holder, PublicDebtEvent::Repaid, share);
+    }
+    Ok(())
+}
+
+/// R4: charge each claim a period's interest on its principal and arrears at the book's rate, due at the next
+/// opening, booked as the holder's distribution income. Claims owed nothing are dropped.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(crate) fn charge(run: &mut DebtRun<'_>, debt: &mut DebtBook) -> Result<()> {
+    let account = debt.account;
+    for claim in &mut debt.claims {
+        let charged = period_interest(super::add(claim.principal, claim.arrears)?, debt.rate_bps)?;
+        claim.due = super::add(claim.due, charged)?;
+        if charged.micro_units() > 0 {
+            run.costs.distribution(
+                AccountId::Public(account),
+                AccountId::Site(claim.holder),
+                charged,
+            )?;
+        }
+        run.record(
+            account,
+            claim.holder,
+            PublicDebtEvent::Charged,
+            charged.micro_units(),
+        );
+    }
+    debt.claims
+        .retain(|c| claim_owed(c).is_ok_and(|x| x.micro_units() != 0));
+    Ok(())
+}
+
+/// A book that owes nothing for each borrower the terms name that has none yet (ADR362 R9: it opens owing
+/// nothing), in account order.
+pub(crate) fn open_books(books: &mut Vec<DebtBook>, terms: &PublicDebtTerms) {
+    for borrower in &terms.borrowers {
+        if let Err(at) = books.binary_search_by_key(&borrower.account, |b| b.account) {
+            books.insert(at, DebtBook::opening(borrower.account, terms));
+        }
     }
 }
 

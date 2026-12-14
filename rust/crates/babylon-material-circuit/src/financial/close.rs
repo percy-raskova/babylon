@@ -1,4 +1,5 @@
 use super::cut;
+use super::debt;
 use super::follow;
 use super::programs;
 use super::CapitalContributionReceipt;
@@ -25,6 +26,13 @@ struct FundingRun<'a> {
     book: &'a mut MonetaryBook,
     costs: &'a mut CostClose,
     movements: &'a mut Vec<MoneyTransferReceipt>,
+}
+/// What a budget with a debt book pays with.
+struct BookedFunding<'a> {
+    terms: &'a super::PublicDebtTerms,
+    book: &'a mut super::DebtBook,
+    lenders: &'a [crate::SiteId],
+    policies: &'a [crate::ReplenishmentPolicy],
 }
 /// A claim on a public account: a standing row or a program's due.
 enum Source<'a> {
@@ -58,6 +66,8 @@ pub(crate) struct FinancialClose {
     pub distributions: Vec<DistributionReceipt>,
     pub company_distributions: Vec<CompanyDistributionReceipt>,
     pub contributions: Vec<CapitalContributionReceipt>,
+    /// What the opening did to the public debt books (ADR362), in account order.
+    pub debt: Vec<super::PublicDebtReceipt>,
 }
 impl FinancialClose {
     pub(crate) fn opening(
@@ -73,6 +83,7 @@ impl FinancialClose {
             distributions: vec![],
             company_distributions: vec![],
             contributions: vec![],
+            debt: vec![],
         };
         result.contribute(state, costs, movements)?;
         result.public_funding(catalog, state, costs, movements)?;
@@ -143,9 +154,20 @@ impl FinancialClose {
         let period = state.period;
         let follows = follow::applies(catalog, period);
         let dues_of = group_by_payer(dues);
+        let terms = catalog
+            .market_clearing
+            .as_ref()
+            .and_then(|policy| policy.public_debt.as_ref());
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
         };
+        if let Some(terms) = terms {
+            super::debt::open_books(&mut e.financial.debt_books, terms);
+        }
+        let policies = e
+            .recurring
+            .as_deref()
+            .map_or(&[][..], |r| r.replenishment.as_slice());
         // Allocations are sorted by account, so each account's rows are contiguous and keep that order.
         let allocations = &e.financial.public_allocations;
         for budget in &e.financial.public_budgets {
@@ -161,7 +183,28 @@ impl FinancialClose {
                 costs: &mut *costs,
                 movements: &mut *movements,
             };
+            let debt = terms.zip(
+                e.financial
+                    .debt_books
+                    .iter_mut()
+                    .find(|b| b.public_account() == account),
+            );
             match budget.rule {
+                PublicSpendingRule::CappedInOrder if follows && debt.is_some() => {
+                    let (terms, book) = debt.ok_or(MaterialCircuitError::FinancialInvariant)?;
+                    let lenders = terms
+                        .borrowers
+                        .iter()
+                        .find(|b| b.account == account)
+                        .map_or(&[][..], |b| b.lenders.as_slice());
+                    let books = BookedFunding {
+                        terms,
+                        book,
+                        lenders,
+                        policies,
+                    };
+                    self.fund_with_book(&mut run, rows, budget.period_cap, free, books)?;
+                }
                 PublicSpendingRule::CappedInOrder if follows => {
                     self.fund_from_receipts(&mut run, rows, budget.period_cap, free)?;
                 }
@@ -209,6 +252,74 @@ impl FinancialClose {
         }
         Ok(())
     }
+    /// A budget that follows receipts with a debt book (ADR362): sell bonds where the account is short, pay the
+    /// rows and the debt service in the book's order, settle the service, repay from idle cash, charge interest.
+    fn fund_with_book(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        rows: &[PublicAllocation],
+        budget: Currency,
+        free: Currency,
+        funding: BookedFunding<'_>,
+    ) -> Result<()> {
+        let BookedFunding {
+            terms,
+            book,
+            lenders,
+            policies,
+        } = funding;
+        let offers = follow::offers(budget, rows)?;
+        let service = book.service_due()?.micro_units();
+        let need = offers
+            .iter()
+            .try_fold(service, |sum, offer| sum.checked_add(offer.micro_units()))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let mut debt_run = debt::DebtRun {
+            period: run.period,
+            book: &mut *run.book,
+            costs: &mut *run.costs,
+            movements: &mut *run.movements,
+            events: &mut self.debt,
+        };
+        let sold = debt::sell(
+            &mut debt_run,
+            book,
+            terms,
+            lenders,
+            policies,
+            need,
+            free.micro_units(),
+        )?;
+        let free = super::add(free, Currency::from_micro_units(sold))?;
+        let (paid, service_paid) =
+            debt::ordered_payments(rows, &offers, service, free.micro_units(), book.protects)?;
+        let mut spent = service_paid;
+        for ((r, offer), amount) in rows.iter().zip(&offers).zip(paid) {
+            spent += amount;
+            self.pay_public(
+                run,
+                r,
+                r.amount_per_period.max(*offer),
+                Currency::from_micro_units(amount),
+            )?;
+        }
+        let mut debt_run = debt::DebtRun {
+            period: run.period,
+            book: &mut *run.book,
+            costs: &mut *run.costs,
+            movements: &mut *run.movements,
+            events: &mut self.debt,
+        };
+        debt::settle_service(&mut debt_run, book, terms, service_paid)?;
+        let standing = rows
+            .iter()
+            .try_fold(0_i128, |sum, r| {
+                sum.checked_add(r.amount_per_period.micro_units())
+            })
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        debt::repay(&mut debt_run, book, free.micro_units() - spent, standing)?;
+        debt::charge(&mut debt_run, book)
+    }
     /// Budgets follow receipts (PER-380): under the flag each capped budget's cap becomes what its account
     /// received in the period that closes, which the funding at the next open reads. Runs after the taxes and
     /// the payouts of the close.
@@ -230,6 +341,13 @@ impl FinancialClose {
             &self.distributions,
             &self.company_distributions,
         )?;
+        // A debt book's bound reads what its account received in the period that closes (ADR362 R3).
+        for book in &mut e.financial.debt_books {
+            book.receipts = received
+                .get(&book.account)
+                .copied()
+                .unwrap_or_else(super::zero);
+        }
         if !spends {
             follow::write_budgets(&mut e.financial.public_budgets, &received);
             return Ok(());

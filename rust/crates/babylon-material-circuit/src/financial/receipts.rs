@@ -34,7 +34,7 @@ impl PublicBudgetReceipt {
             ) | (
                 PublicTransferTreatment::AgencyAppropriation,
                 AccountId::Organization(_)
-            )
+            ) | (PublicTransferTreatment::AgencyPayroll, AccountId::Site(_))
         ) {
             return Err(MaterialCircuitError::FinancialInvariant);
         }

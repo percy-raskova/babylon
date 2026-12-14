@@ -31,6 +31,8 @@ meta:
   # wiki card contract, here through the merge of feat/in-game-wiki-foundations,
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
+  # ADR353 = nested tooltips and page templates (PER-413), from this block
+  # on 2026-12-14; ADR354-359 stay free.
 decisions:
   ADR346_observer_history_checkpoints:
     title: Each committed period stores the observer's folded order history, bound into its envelope, so a cold read starts from it
@@ -72,6 +74,11 @@ decisions:
     status: accepted
     date: '2026-12-03'
     file: ADR341_a_playable_country_for_v1.yaml
+  ADR353_nested_tooltips_and_page_templates:
+    title: Nested tooltips read the client's known view; wiki pages place their cards in baseline text
+    status: accepted
+    date: '2026-12-14'
+    file: ADR353_nested_tooltips_and_page_templates.yaml
   ADR352_in_game_wiki_card_contract:
     title: The in-game wiki extends Archive pages with typed composed cards
     status: accepted

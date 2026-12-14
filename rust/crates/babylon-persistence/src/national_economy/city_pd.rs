@@ -490,6 +490,76 @@ pub(crate) fn add_opening(opening: &mut EconomicOpening, config: &CityPdConfig) 
             priority: 0,
             amount_per_period: Currency::from_micro_units(config.appropriation_micros),
         });
+    if opening
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.public_debt.is_some())
+    {
+        add_public_debt(opening, config, county)?;
+    }
+    Ok(())
+}
+
+/// Public debt (ADR362 R7, R9): the force's payroll is split out of the payroll site's grant into a row of its
+/// own (`AgencyPayroll`), so that the county can leave the force unpaid; and Wayne's account keeps a book whose
+/// lenders are Wayne's businesses, every site of the county but its public workplaces, in site order.
+fn add_public_debt(
+    opening: &mut EconomicOpening,
+    config: &CityPdConfig,
+    county: EconomicLocation,
+) -> Result<()> {
+    let public = PublicAccountId::from_bytes(config.public_account_id);
+    let site = AccountId::Site(SiteId::from_bytes(config.payroll_site_account_id));
+    let grant = opening
+        .institutions
+        .public_allocations
+        .iter_mut()
+        .find(|row| {
+            row.public_account == public
+                && row.recipient == site
+                && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
+        })
+        .ok_or(EconomicCatalogError::Opening(
+            "City PD payroll site: no provider grant to split the payroll from",
+        ))?;
+    let rest = grant
+        .amount_per_period
+        .micro_units()
+        .checked_sub(config.payroll_micros)
+        .filter(|rest| *rest > 0)
+        .ok_or(EconomicCatalogError::Opening(
+            "City PD payroll site: its provider grant does not exceed the payroll",
+        ))?;
+    grant.amount_per_period = Currency::from_micro_units(rest);
+    let priority = grant.priority;
+    opening
+        .institutions
+        .public_allocations
+        .push(PublicAllocation {
+            public_account: public,
+            recipient: site,
+            treatment: PublicTransferTreatment::AgencyPayroll,
+            priority,
+            amount_per_period: Currency::from_micro_units(config.payroll_micros),
+        });
+    let mut lenders: Vec<SiteId> = opening
+        .sites
+        .iter()
+        .filter(|seed| {
+            seed.location == county && seed.function != EconomicFunction::PublicProvisioning
+        })
+        .map(|seed| seed.site_id)
+        .collect();
+    lenders.sort();
+    let terms = opening
+        .market_clearing
+        .as_mut()
+        .and_then(|policy| policy.public_debt.as_mut())
+        .ok_or(EconomicCatalogError::Identity)?;
+    terms.borrowers = vec![babylon_material_circuit::PublicDebtBorrower {
+        account: public,
+        lenders,
+    }];
     Ok(())
 }
 

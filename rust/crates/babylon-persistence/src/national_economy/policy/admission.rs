@@ -7,9 +7,9 @@ use super::{
     GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
     GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
-    NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
-    MAX_POLICY_BYTES_SCHEMA_8,
+    GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
+    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
+    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -500,11 +500,49 @@ fn periphery_technique(
 #[serde(deny_unknown_fields)]
 struct RawCredit {
     bills: bool,
+    public_debt: Option<RawPublicDebt>,
 }
 
-impl From<RawCredit> for GameCreditPolicy {
-    fn from(raw: RawCredit) -> Self {
-        Self { bills: raw.bills }
+/// `[credit.public_debt]` (ADR362): the switch and its four numbers.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPublicDebt {
+    evidence_class: String,
+    base_rate_bps: u32,
+    base_rate_source: String,
+    step_bps: u32,
+    highest_rate_bps: u32,
+    highest_rate_source: String,
+    bound_periods: u32,
+}
+
+impl TryFrom<RawCredit> for GameCreditPolicy {
+    type Error = Error;
+    fn try_from(raw: RawCredit) -> Result<Self, Self::Error> {
+        let public_debt = match raw.public_debt {
+            None => None,
+            Some(debt) => {
+                if debt.evidence_class != "Designed"
+                    || debt.base_rate_source.trim().is_empty()
+                    || debt.highest_rate_source.trim().is_empty()
+                    || debt.base_rate_bps > debt.highest_rate_bps
+                    || debt.highest_rate_bps > 10_000
+                    || debt.bound_periods == 0
+                {
+                    return Err(Error::Profile("credit public debt terms".into()));
+                }
+                Some(GamePublicDebt {
+                    base_rate_bps: debt.base_rate_bps,
+                    step_bps: debt.step_bps,
+                    highest_rate_bps: debt.highest_rate_bps,
+                    bound_periods: debt.bound_periods,
+                })
+            }
+        };
+        Ok(Self {
+            bills: raw.bills,
+            public_debt,
+        })
     }
 }
 
@@ -754,7 +792,11 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
-        credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
+        credit: raw
+            .credit
+            .map(GameCreditPolicy::try_from)
+            .transpose()?
+            .unwrap_or_default(),
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),

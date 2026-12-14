@@ -601,16 +601,29 @@ fn validate_payroll_grant(
     let site = AccountId::Site(SiteId::from_bytes(config.payroll_site_account_id));
     let public = PublicAccountId::from_bytes(config.public_account_id);
     let mut grant = 0_i128;
+    let mut payroll_rows = 0_usize;
+    // Under public debt (ADR362 R7) the force's payroll is a row of its own, of the payroll's amount, beside the
+    // site's reduced grant; without it the grant covers the payroll.
     for row in allocations.iter().filter(|row| {
         row.public_account == public
             && row.recipient == site
-            && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
+            && matches!(
+                row.treatment,
+                PublicTransferTreatment::ProviderOperatingGrant
+                    | PublicTransferTreatment::AgencyPayroll
+            )
     }) {
+        if row.treatment == PublicTransferTreatment::AgencyPayroll {
+            payroll_rows += 1;
+            if row.amount_per_period.micro_units() != config.payroll_micros {
+                return Err(CityPdRegisterError::Payroll);
+            }
+        }
         grant = grant
             .checked_add(row.amount_per_period.micro_units())
             .ok_or(CityPdRegisterError::Payroll)?;
     }
-    if grant < config.payroll_micros {
+    if grant < config.payroll_micros || payroll_rows > 1 {
         return Err(CityPdRegisterError::Payroll);
     }
     Ok(())

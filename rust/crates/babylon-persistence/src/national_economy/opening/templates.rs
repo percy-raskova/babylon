@@ -187,6 +187,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         limits_share_the_margin: false,
         restock_by_shares: true,
         employers_move_pay: false,
+        public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: vec![],

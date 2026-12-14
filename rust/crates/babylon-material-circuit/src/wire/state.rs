@@ -59,9 +59,15 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VER
 pub const MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 33;
 /// 28 with the techniques' rows after the bills.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 34;
+/// Each version from 22 to 34 with the public debt books (ADR362) as the frame's last tail, after the
+/// techniques' rows: the versions without the books in rising order become 35 to 46.
+pub const MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION: u16 = 35;
+/// The versions without debt books, in the order their versions with the books follow 34.
+const VERSIONS_WITHOUT_DEBT: [u16; 12] = [22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
 fn state_version(state: &MaterialCircuitState) -> u16 {
     let bills = state.has_bills();
-    version_of(Extensions {
+    let debt = state.has_debt();
+    let version = version_of(Extensions {
         lifecycle: state.household_lifecycle().is_some(),
         programs: bills || state.has_public_program_extension(),
         bills,
@@ -69,7 +75,30 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
             let position = &state.capacity_reservations.equipment;
             !position.techniques.is_empty() || !position.frontiers.is_empty()
         },
-    })
+    });
+    if debt {
+        with_debt(version)
+    } else {
+        version
+    }
+}
+
+/// The version of a frame with debt books whose other extensions write `version`.
+fn with_debt(version: u16) -> u16 {
+    let at = VERSIONS_WITHOUT_DEBT
+        .iter()
+        .position(|&v| v == version)
+        .and_then(|at| u16::try_from(at).ok())
+        .unwrap_or(0);
+    MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION + at
+}
+
+/// The version without debt books of a version, and whether it has them.
+fn split_debt(version: u16) -> (u16, bool) {
+    version
+        .checked_sub(MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION)
+        .and_then(|at| VERSIONS_WITHOUT_DEBT.get(usize::from(at)))
+        .map_or((version, false), |&base| (base, true))
 }
 
 /// The extensions a frame carries past its base fields. Bills always carry the programs' tail, so a frame with
@@ -655,6 +684,11 @@ fn encode_canonical_state(
     capacity::append(&mut output, &canonical.capacity_reservations)?;
     accounting::append(&mut output, &canonical.accounting)?;
     append_techniques(&mut output, &canonical.capacity_reservations.equipment)?;
+    if let crate::CircuitAccounting::Monetary(economy) = &canonical.accounting {
+        if economy.financial.has_debt() {
+            super::debt::append(&mut output, &economy.financial.debt_books)?;
+        }
+    }
     Ok(output)
 }
 
@@ -782,12 +816,13 @@ pub fn decode_material_circuit_state_for_encoding(
         return Err(MaterialCircuitError::WireDomain);
     }
     let version = cursor.u16()?;
+    let (without_debt, debt) = split_debt(version);
     let Extensions {
         programs,
         bills,
         techniques,
         ..
-    } = extensions_of(version).ok_or(MaterialCircuitError::WireVersion)?;
+    } = extensions_of(without_debt).ok_or(MaterialCircuitError::WireVersion)?;
     if cursor.array::<32>()? != catalog.catalog_digest() {
         return Err(MaterialCircuitError::WireDomain);
     }
@@ -812,6 +847,15 @@ pub fn decode_material_circuit_state_for_encoding(
     if techniques {
         state.capacity_reservations.equipment.techniques = decode_techniques(&mut cursor)?;
         state.capacity_reservations.equipment.frontiers = decode_frontiers(&mut cursor)?;
+    }
+    if debt {
+        let books = super::debt::decode(&mut cursor)?;
+        match &mut state.accounting {
+            crate::CircuitAccounting::Monetary(economy) => economy.financial.debt_books = books,
+            crate::CircuitAccounting::PhysicalControl => {
+                return Err(MaterialCircuitError::WireNoncanonical)
+            }
+        }
     }
     cursor.finish()?;
     if state_version(&state) != version {

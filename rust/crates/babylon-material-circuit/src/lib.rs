@@ -88,6 +88,8 @@ pub use equipment::{
 mod portfolio;
 pub use financial::{
     validate_company_distributions, validate_distribution_receipts, Bill, BillEvent, BillReceipt,
+    DebtBook, DebtClaim, DebtOrder, PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt,
+    PublicDebtTerms, DEBT_YEAR_PERIODS,
     CapitalContributionOrder, CapitalContributionReceipt, CompanyDistributionReceipt,
     CompanyPayoutPolicy, ContributionId, DistributionPolicy, DistributionReceipt,
     FinancialInstitutions, InstitutionLocation, LayoffRecord, OwnershipClaim, PublicAllocation,
@@ -160,6 +162,7 @@ pub use wire::{
     encode_material_circuit_state, material_circuit_state_digest, DecodedMaterialCircuitState,
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,

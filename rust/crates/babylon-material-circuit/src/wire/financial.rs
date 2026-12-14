@@ -46,6 +46,7 @@ pub(super) fn decode(
         programs: vec![],
         layoffs: vec![],
         bills: vec![],
+        debt_books: vec![],
     };
     if extended {
         decode_tail(c, &mut f)?;

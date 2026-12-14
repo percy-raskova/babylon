@@ -397,6 +397,27 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
+        // Public debt (ADR362) is paid from budgets that follow receipts or spend idle cash.
+        if let Some(terms) = &policy.public_debt {
+            let funded =
+                policy.public_budgets_follow_receipts || policy.public_budgets_spend_idle_cash;
+            let ordered = |ids: &mut dyn Iterator<Item = [u8; 32]>| {
+                let ids: Vec<_> = ids.collect();
+                ids.len() <= crate::MAX_MATERIAL_CIRCUIT_ROWS && ids.windows(2).all(|w| w[0] < w[1])
+            };
+            if !funded
+                || terms.base_rate_bps > terms.highest_rate_bps
+                || terms.highest_rate_bps > 10_000
+                || terms.bound_periods == 0
+                || !ordered(&mut terms.borrowers.iter().map(|b| b.account.as_bytes()))
+                || terms
+                    .borrowers
+                    .iter()
+                    .any(|b| !ordered(&mut b.lenders.iter().map(|l| l.as_bytes())))
+            {
+                return Err(MaterialCircuitError::MarketClearingInvariant);
+            }
+        }
         let declared: BTreeMap<(GoodId, UnitId), bool> = self
             .commodities
             .iter()
@@ -659,6 +680,7 @@ mod tests {
             limits_share_the_margin: false,
             restock_by_shares: false,
             employers_move_pay: false,
+            public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: Vec::new(),

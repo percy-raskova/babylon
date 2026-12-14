@@ -187,6 +187,10 @@ pub struct MarketClearingPolicy {
     /// place has as many people looking for work who would take its pay above their benefit as it keeps at work
     /// cuts its rate one step. Needs `SeekingInPlace`. `false` moves no pay and keeps bytes.
     pub employers_move_pay: bool,
+    /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
+    /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
+    /// budgets that follow receipts or spend idle cash. `None` keeps bytes.
+    pub public_debt: Option<crate::PublicDebtTerms>,
     /// The rules of ADR314 this policy asks for, in the order of `AdjustmentRule`, each once.
     /// Empty keeps today's behaviour and bytes.
     pub adjustments: Vec<AdjustmentRule>,

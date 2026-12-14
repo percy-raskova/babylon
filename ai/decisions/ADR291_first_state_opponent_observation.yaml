@@ -3,7 +3,7 @@ ADR291_first_state_opponent_observation:
   date: '2026-10-29'
   title: A City PD unit observes known public organizing through finite, receipted means
   issue: PER-355
-  authority: Director approval of the first opponent contract on 2026-10-29
+  authority: Director approval of the first opponent contract on 2026-10-29; amended by the Director's decision card "Police paid first, debt later" on 2026-12-14 07:37Z
   evidence_class: Designed
   context: |
     The first state opponent must have its own authority, objective, resources,
@@ -38,6 +38,48 @@ ADR291_first_state_opponent_observation:
     adds no heat scalar, primitive or fixed political-response curve. Values and
     fictional bindings are Designed unless separately backed by named sourced
     wage or service data; no observed staffing count is implied.
+
+    AMENDMENT, 2026-12-14. POLICE PAID FIRST, DEBT LATER. The Director ruled
+    by decision card at 07:37Z ("Police paid first, debt later") that City
+    PD's appropriation is paid before the county's grants whenever the county
+    is short. As first built the appropriation and Wayne's three provider
+    grants stood at priority 0, and identity broke the tie with a site before
+    an organization, so the appropriation was paid last of the four. In the
+    shipped game's adjusted session with no organizer commands Wayne's
+    receipts fell below its lines; after the close of period 25 it held
+    $701.8 million against $733.46 million of grants, and from period 26
+    City PD was paid nothing and stopped visiting (no funds).
+
+    Every county's own provider grants now stand at priority 1, and the
+    appropriation keeps priority 0 alone. Household support stays at 1;
+    within a priority the recipient breaks the tie and a site comes before a
+    household, so in every county the grants are still paid before support,
+    as before. The only line whose place changes is City PD's. The priority
+    is a u32 and the appropriation already stood at its lowest value, so no
+    smaller change could put it first; moving the grants alone was preferred
+    to moving the grants to 1 and support to 2, which touches a second crate
+    and changes no payment. Public debt, the other half of the card, is not
+    built (PER-380).
+
+    In the same session over thirty periods, City PD is now paid its
+    $35.110806 in every period and decides a visit in every period, and
+    pays one from period 2. Wayne's grants are cut in periods 26 to 30
+    ($701.82 million of $733.46 million in period 26, $582.88 million in
+    period 30); in period 26 they are cut by exactly the $35.110806 that
+    City PD is now paid, and the county's cash at that close is unchanged.
+    The economy differs only by dollars after that.
+
+    Designed (Amendment AO, ADR345): the order police first, then grants.
+    (1) It facilitates interesting gameplay: the State's opponent keeps its
+    budget through a county squeeze, so repression is something the player
+    meets and works against, not something that stops by itself at period
+    26 for a reason the player never touched. (2) It does not detract from
+    the realism: county and city budgets commonly hold public-safety
+    payrolls ahead of other spending in a squeeze, through labor contracts
+    and mandated service levels. (3) Making a principled
+    simulation-grade number would be way more effort than the reward: it
+    needs a budget process for every county, with mandates, contracts and
+    borrowing, which is the public-debt work the card leaves for later.
   implementation_status: |
     Approved contract only. Native operation, exact allowlist, campaign content,
     accounting, private knowledge, receipts, projections and qualification

@@ -718,6 +718,8 @@ impl CapturedEconomicCatalog {
 mod tests {
     use super::*;
     use crate::michigan_material::MichiganMaterialCatalog;
+    use babylon_material_circuit::LaborCompensation;
+    use std::collections::BTreeMap;
     use uuid::Uuid;
 
     #[test]
@@ -848,7 +850,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "3b1485543f1faa8b9d67069b611c564eb7754a73b3749684473a297cbf4b451a"
+            "0e8da39da05916e0bd9ae5ab486d0cca1dafa66465792e32ab0d9f993d7131dd"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);
@@ -1119,6 +1121,89 @@ mod tests {
             CapturedEconomicCatalog::capture(without, None).err(),
             Some(EconomicCatalogError::Identity),
             "the pay fight's terms are the campaign's, not an option of its bytes"
+        );
+    }
+    /// The game's campaign captures, once, the workplaces of its county where it may organize (ADR360 R2): each
+    /// other workplace and unit of hours in the county of its own where a row pays a wage to people employed at
+    /// the opening, labelled as the source labels its site, in site and unit order. A list the sources do not
+    /// derive is refused.
+    #[test]
+    fn a_campaign_captures_the_waged_workplaces_of_its_county_besides_its_own() {
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+        let game = super::super::preset::national_game_catalog_input();
+        let captured = CapturedEconomicCatalog::capture_national_campaign(game, campaign)
+            .expect("the game captures");
+        let organizer = captured.organizer_config().expect("the organizer");
+        let strike = organizer.strike.expect("the game weighs the pay fight");
+        let opening = &captured.opening;
+        let site_of = |site_id: [u8; 32]| {
+            opening
+                .sites
+                .iter()
+                .find(|site| site.site_id.as_bytes() == site_id)
+                .expect("a captured workplace is a site of the opening")
+        };
+        let own = site_of(strike.site_id);
+        let employed: BTreeMap<_, u64> = opening
+            .staffing
+            .iter()
+            .flat_map(|pool| &pool.members)
+            .map(|member| (member.member.member_id(), member.employed))
+            .collect();
+        let waged: BTreeSet<_> = opening
+            .employment
+            .iter()
+            .filter(|term| {
+                matches!(term.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
+                    && employed
+                        .get(&term.member_id)
+                        .is_some_and(|people| *people > 0)
+            })
+            .map(|term| (term.site_id.as_bytes(), term.unit_id.as_bytes()))
+            .collect();
+        let expected: Vec<_> = waged
+            .into_iter()
+            .filter(|(site, unit)| {
+                site_of(*site).location == own.location
+                    && (*site, *unit) != (strike.site_id, strike.unit_id)
+            })
+            .collect();
+        let rows: Vec<_> = organizer
+            .county_workplaces
+            .iter()
+            .map(|row| (row.workplace.site_id, row.workplace.unit_id))
+            .collect();
+        assert_eq!(
+            rows, expected,
+            "every waged workplace of the county but ours, in order"
+        );
+        for row in &organizer.county_workplaces {
+            assert_eq!(row.label, site_of(row.workplace.site_id).label);
+        }
+        // Wayne's, as the shipped source writes it: 24 workplaces besides the organization's food store, among
+        // them the business-services and energy sites the strike forecast reads (ADR349), and not the
+        // household-services enterprise whose owner and family do its work, whose wage rows employ no one.
+        assert_eq!(own.label, "Wayne County: food (5)");
+        assert_eq!(organizer.county_workplaces.len(), 24);
+        let named = |prefix: [u8; 4]| {
+            organizer
+                .county_workplaces
+                .iter()
+                .any(|row| row.workplace.site_id[..4] == prefix)
+        };
+        assert!(named([0x89, 0x55, 0x6f, 0x7b]) && named([0x67, 0x7b, 0x2c, 0xf2]));
+        assert!(!named([0x5a, 0x0e, 0x90, 0x63]));
+        let mut forged = captured.input.clone();
+        forged
+            .organizer
+            .as_mut()
+            .expect("the organizer")
+            .county_workplaces
+            .pop();
+        assert_eq!(
+            CapturedEconomicCatalog::capture(forged, None).err(),
+            Some(EconomicCatalogError::Identity),
+            "a county the sources do not derive is not the campaign's"
         );
     }
     #[test]

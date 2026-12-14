@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     CityPdDecision, CityPdDecisionReceipt, CityPdReceipt, OrganizerChoice,
-    OrganizerDoctrinePayment, OrganizerReceipt, PracticeId,
+    OrganizerDoctrinePayment, OrganizerOutcome, OrganizerReceipt, PracticeId,
 };
 
 /// One act and the outcome it caused, if the engine has written it.
@@ -32,7 +32,10 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 column: GridCell::COLUMN_OTHER_ACTORS,
             },
         )),
+        // A contact at another workplace of the county is the same verb as the workplace contact
+        // (ADR360 R1).
         OrganizerChoice::Reinforce
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::InviteToHearing(_) => Some((
             PracticeId::Organize,
@@ -94,6 +97,7 @@ pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::DeclareDoctrine { .. } => None,
     }
 }
@@ -108,11 +112,26 @@ pub const fn organizer_choice_tree_node(choice: OrganizerChoice) -> Option<[u8; 
     }
 }
 
+/// The whole hour cost of the node a receipt adopted, or `None` for a receipt that adopted nothing.
+/// A node studied over several periods is adopted in the last of them, and its adoption costs every
+/// hour the periods paid, not only the last period's (the Director's ruling of 2026-12-12).
+fn adopted_hours(receipt: &OrganizerReceipt) -> Option<u64> {
+    if receipt.outcome != OrganizerOutcome::DoctrineDeclared {
+        return None;
+    }
+    let node = organizer_choice_tree_node(receipt.choice)?;
+    crate::doctrine_tree_catalog()
+        .nodes()
+        .find(|candidate| candidate.identity() == node)
+        .map(|candidate| candidate.cost.hours)
+}
+
 /// The act an organizer receipt records and the outcome it caused.
 ///
 /// `order_digest` is the digest of the order that produced the receipt; it is
 /// the act's one cause. The act takes `ordinal` in the receipt's period and the
-/// outcome the next ordinal. The cost holds the hours spent and the money the
+/// outcome the next ordinal. The cost holds the hours spent, or for an adoption
+/// the node's whole hour cost however many periods of study paid it, and the money the
 /// act paid: the price of `payment`, the period's doctrine payment (PER-409),
 /// where it names this receipt, so a declaration of a node with a money price
 /// shows what it cost. Every other act moves no money of the organization.
@@ -144,7 +163,7 @@ pub fn organizer_receipt_events(
         draws: vec![],
         writes: vec![],
         cost: EventCost {
-            hours: receipt.hours_spent,
+            hours: adopted_hours(receipt).unwrap_or(receipt.hours_spent),
             money_micros: payment
                 .filter(|payment| payment.receipt_id == receipt.receipt_id)
                 .map_or(0, |payment| payment.amount_micros),

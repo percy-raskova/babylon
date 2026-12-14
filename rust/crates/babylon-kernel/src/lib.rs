@@ -14,6 +14,7 @@ mod h3_cell_id;
 pub mod replay;
 pub mod rng;
 pub mod scalars;
+pub mod shares;
 pub mod tick_content_hash;
 pub mod transcendental;
 

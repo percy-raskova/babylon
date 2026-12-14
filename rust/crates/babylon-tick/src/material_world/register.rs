@@ -43,6 +43,7 @@ use babylon_material_circuit::HouseholdTierReceipt;
 use babylon_material_circuit::HouseholdWantReceipt;
 use babylon_material_circuit::MarketClearingReceipt;
 use babylon_material_circuit::OrganizationPaymentReceipt;
+use babylon_material_circuit::PeriodOrders;
 use babylon_material_circuit::PublicProgramReceipt;
 use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
@@ -977,16 +978,18 @@ impl MaterialWorldRegister {
         catalog: &MaterialCatalog,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         let transition = babylon_material_circuit::advance_material_circuit(catalog, &self.state)?;
-        self.prepare_transition(catalog, transition, None, &[])
+        self.prepare_transition(catalog, transition, None, &[], None)
     }
 
-    /// Seal the result of the shared closed-period planner on this exact opening.
+    /// Seal the result of the shared closed-period planner on this exact opening. `orders` are the orders the close
+    /// took (ADR323), whose member shares' dues the meeting reads each share's pay by.
     pub(crate) fn prepare_transition(
         &self,
         catalog: &MaterialCatalog,
         transition: MaterialCircuitTransition,
         commitment: Option<&OrganizerCommitment>,
         venue_sources: &[AdmittedPublicVenueSource],
+        orders: Option<&PeriodOrders>,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         if self.state.period.checked_add(1) != Some(transition.state.period) {
             return Err(MaterialWorldError::PeriodMismatch);
@@ -1052,10 +1055,12 @@ impl MaterialWorldRegister {
             })
             .transpose()?;
         // The close spent the orders the section held; it carries the book until the weighings of this close.
+        let applied = orders.map_or(&[][..], |orders| orders.share_dues.as_slice());
         let pay_fight_receipts = self
             .pay_fight
             .as_ref()
-            .map(|_| PayFightReceipts::of(&transition));
+            .map(|_| PayFightReceipts::of(&transition, applied))
+            .transpose()?;
         let carried = self
             .pay_fight
             .as_ref()
@@ -1214,19 +1219,11 @@ fn validate_city_pd_venue(
             ) if case.acquired_period == 0
                 && case.source_receipt_id.is_none()
                 && case.case_source_witness_id.is_none() => {}
-            (
-                CityPdCaseSource::ObservedOrganizerReceipt,
-                PublicVenueRecordKind::ContactCompleted {
-                    organizer_receipt_id,
-                    ..
-                }
-                | PublicVenueRecordKind::AgitationHeld {
-                    organizer_receipt_id,
-                    ..
-                },
-            ) if case.source_receipt_id == Some(*organizer_receipt_id)
-                && case.case_source_witness_id.is_some()
-                && case.observed_period < case.acquired_period => {}
+            (CityPdCaseSource::ObservedOrganizerReceipt, kind)
+                if kind.organizer_receipt_id().is_some()
+                    && case.source_receipt_id == kind.organizer_receipt_id()
+                    && case.case_source_witness_id.is_some()
+                    && case.observed_period < case.acquired_period => {}
             _ => return Err(MaterialWorldError::Wire),
         }
     }
@@ -1345,10 +1342,16 @@ impl PreparedMaterialWorld {
             self.register.pay_fight.as_ref(),
         )?;
         organization_meeting::resolve(
-            &self.register.state,
-            self.register.completed_tick,
-            &self.organization_household_pay,
-            support_funds,
+            &organization_meeting::ClosedPeriod {
+                state: &self.register.state,
+                period: self.register.completed_tick,
+                pay: &self.organization_household_pay,
+                support_funds_micros: support_funds,
+                pay_fight: self
+                    .pay_fight_receipts
+                    .as_ref()
+                    .zip(self.register.pay_fight.as_ref()),
+            },
             inputs,
             self.register.public_venue().map(|history| &history.policy),
             resolved,
@@ -1425,7 +1428,8 @@ impl PreparedMaterialWorld {
     /// workplace struck in it and PF5 for each household where one of the calls of `asks` stands, each of its
     /// funds paying strike pay to its members who stop and each of its dues taken from the next period's pay
     /// (PF3). The section becomes the book after them and the next period's orders. A call whose employer gave
-    /// way ends in the organizer's record (PF11). Returns what the weighings decided.
+    /// way ends in the organizer's record (PF11), and the organization's book keeps where its whole members are
+    /// paid a wage as the next period opens (ADR349 R10). Returns what the weighings decided.
     ///
     /// # Errors
     /// `Wire` where the opening does not weigh the fight or this close was weighed; `PayFight` for a refusal of
@@ -1455,8 +1459,19 @@ impl PreparedMaterialWorld {
             self.register.organizer_journal(),
             self.register.completed_tick,
         )?;
+        // The member shares are read from the roster and this close's staffing (ADR348 R6).
+        let shares = match (
+            self.register.organizer_config(),
+            self.register.organizer_state(),
+        ) {
+            (Some(config), Some(state)) => {
+                pay_fight::member_shares(config, state, &self.register.state, &receipts.workers)?
+            }
+            _ => Vec::new(),
+        };
         let asks = PayFightAsks {
             payments: doctrine_purchase::merged(bail.into_iter().chain(purchase))?,
+            shares,
             ..asks.clone()
         };
         let (next, mut outcomes) = pay_fight::weigh(
@@ -1472,7 +1487,18 @@ impl PreparedMaterialWorld {
                 .strike_call
                 .filter(|_| config.strike.is_some())
                 .map(|call| call.called_period);
-            outcomes.ended = pay_fight::end_won_call(config, state, &outcomes.gave_way);
+            outcomes.ended = pay_fight::end_won_call(
+                config,
+                state,
+                carried.book(),
+                self.register.completed_tick,
+                &outcomes.gave_way,
+            )?;
+            // Where the whole members are paid as the next period opens, after the meeting (ADR349 R10).
+            let places = pay_fight::whole_member_workplaces(config, state, &self.register.state)?;
+            if let Some(book) = state.organization.as_mut() {
+                book.whole_member_workplaces = places;
+            }
         }
         sections.pay_fight = Some(next);
         self.register = MaterialWorldRegister::build(

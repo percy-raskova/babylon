@@ -103,7 +103,7 @@ fn tree_decision(memory: StateTreeMemory) -> EventDecision {
     let threat_now = PerceivedThreat {
         open_cases: 1,
         known_members: 9,
-        strikes_last_13: 0,
+        public_acts_last_13: 0,
     };
     let basis = StateTreeDecisionBasis {
         threat_now: &threat_now,
@@ -174,7 +174,7 @@ fn an_adoption_shows_the_formula_and_the_threat_now_against_the_last_adoption() 
         threat_at_last_adoption: PerceivedThreat {
             open_cases: 0,
             known_members: 7,
-            strikes_last_13: 0,
+            public_acts_last_13: 0,
         },
         last_adoption_period: Some(9),
     };
@@ -187,7 +187,7 @@ fn an_adoption_shows_the_formula_and_the_threat_now_against_the_last_adoption() 
             "Threat · at the last adoption, in period 9 → now",
             "Open cases · 0 → 1 · higher",
             "Known members · 7 → 9 · higher",
-            "Strikes in the last 13 turns · 0 → 0 · the same",
+            "Public acts documented in the last 13 turns · 0 → 0 · the same",
             "The threat has grown: no count is lower and 2 are higher.",
             "The force had · 160 hours and $3,840.00",
         ],

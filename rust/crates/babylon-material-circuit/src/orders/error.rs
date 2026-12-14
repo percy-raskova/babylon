@@ -72,6 +72,18 @@ pub enum PeriodOrderError {
         /// The member.
         member_id: StaffingMemberId,
     },
+    /// Hours withheld exactly, or a member share's dues, of no hour (ADR348).
+    NoHours {
+        /// The member.
+        member_id: StaffingMemberId,
+    },
+    /// A member share's dues through a member that is not the payer's (ADR348).
+    NotThePayers {
+        /// The member.
+        member_id: StaffingMemberId,
+        /// The payer named.
+        payer: FinalDemandPrincipalId,
+    },
     /// Struck work at a workplace nobody stopped.
     StruckWorkWithoutStoppage {
         /// The workplace.
@@ -191,6 +203,12 @@ impl Display for PeriodOrderError {
                     f,
                     "the share {share_bps} of {member_id:?} is not within 0 to 10000"
                 )
+            }
+            Self::NoHours { member_id } => {
+                write!(f, "an order through {member_id:?} names no hour")
+            }
+            Self::NotThePayers { member_id, payer } => {
+                write!(f, "{member_id:?} is not a member of {payer:?}")
             }
             Self::NotAWage { member_id } => {
                 write!(f, "the member {member_id:?} is not paid a wage")

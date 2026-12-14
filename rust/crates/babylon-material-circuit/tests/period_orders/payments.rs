@@ -12,9 +12,9 @@ use babylon_material_circuit::{
     FloorOrder, FundPaymentOrder, FundPaymentReceipt, MaterialCircuitError, MaterialCircuitState,
     MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderKind, OrderReceipt,
     OrderedCloseError, OrganizationAccountId, OrganizationPaymentOrder, OrganizationPaymentReceipt,
-    PeriodOrderError, PeriodOrders, PublicAccountId, RateOrder, RestartTest, SiteId,
-    StaffingMemberId, StaffingOrder, StaffingOrderKind, StaffingPoolId, WageShareOrder,
-    WageShareReceipt, WithheldOrder,
+    PeriodOrderError, PeriodOrders, PublicAccountId, RateOrder, RestartTest, ShareDuesOrder,
+    SiteId, StaffingMemberId, StaffingOrder, StaffingOrderKind, StaffingPoolId, WageShareOrder,
+    WageShareReceipt, WithheldHoursOrder, WithheldOrder,
 };
 
 const FARM_A: Workplace = Workplace {
@@ -588,7 +588,7 @@ fn money_is_conserved_with_payments() {
     );
 }
 
-/// One row in each of the eight lists.
+/// One row in each of the ten lists.
 fn sample() -> PeriodOrders {
     let id = |n: u8| [n; 32];
     PeriodOrders {
@@ -636,6 +636,17 @@ fn sample() -> PeriodOrders {
             organization: OrganizationAccountId::from_bytes(id(16)),
             payee: AccountId::Public(PublicAccountId::from_bytes(id(17))),
             amount: support::dollars(60),
+        }],
+        withheld_hours: vec![WithheldHoursOrder {
+            member_id: StaffingMemberId::from_bytes(id(18)),
+            hours: 320,
+        }],
+        share_dues: vec![ShareDuesOrder {
+            payer: FinalDemandPrincipalId::from_bytes(id(19)),
+            organization: OrganizationAccountId::from_bytes(id(20)),
+            member_id: StaffingMemberId::from_bytes(id(21)),
+            hours: 160,
+            share_bps: 200,
         }],
     }
 }
@@ -726,6 +737,21 @@ fn changes() -> Vec<Change> {
         ("payment.amount", |o| {
             o.organization_payments[0].amount = support::dollars(61);
         }),
+        ("withheld_hours.member", |o| {
+            o.withheld_hours[0].member_id = StaffingMemberId::from_bytes(other(18));
+        }),
+        ("withheld_hours.hours", |o| o.withheld_hours[0].hours = 321),
+        ("share_dues.payer", |o| {
+            o.share_dues[0].payer = FinalDemandPrincipalId::from_bytes(other(19));
+        }),
+        ("share_dues.organization", |o| {
+            o.share_dues[0].organization = OrganizationAccountId::from_bytes(other(20));
+        }),
+        ("share_dues.member", |o| {
+            o.share_dues[0].member_id = StaffingMemberId::from_bytes(other(21));
+        }),
+        ("share_dues.hours", |o| o.share_dues[0].hours = 161),
+        ("share_dues.bps", |o| o.share_dues[0].share_bps = 201),
     ]
 }
 
@@ -735,7 +761,7 @@ fn the_digest_reads_every_order() {
     let base = sample();
     let known = digest(&base).expect("a digest");
     let table = changes();
-    assert_eq!(table.len(), 29, "the period and the 28 fields of the rows");
+    assert_eq!(table.len(), 36, "the period and the 35 fields of the rows");
     for (name, change) in &table {
         let mut altered = base.clone();
         change(&mut altered);
@@ -749,9 +775,34 @@ fn the_digest_reads_every_order() {
         digest(&PeriodOrders::none(5)).expect("a digest"),
         digest(&PeriodOrders::none(6)).expect("a digest")
     );
-    let mut unordered = base;
+    let mut unordered = base.clone();
     unordered.fund_payments.push(unordered.fund_payments[0]);
     assert_eq!(digest(&unordered), Err(PeriodOrderError::NotCanonical));
+    // A member withholds a share of its hours or exact hours, never both (ADR348).
+    let mut twice = base.clone();
+    twice.withheld_hours[0].member_id = twice.withheld[0].member_id;
+    assert_eq!(digest(&twice), Err(PeriodOrderError::NotCanonical));
+    let mut both = base;
+    both.share_dues[0].payer = both.wage_shares[0].payer;
+    both.share_dues[0].organization = both.wage_shares[0].organization;
+    assert_eq!(digest(&both), Err(PeriodOrderError::NotCanonical));
+}
+
+#[test]
+fn the_digest_reads_member_shares_with_or_without_payments() {
+    let digest = engine::period_orders_digest;
+    let with_shares = sample();
+    let mut without = with_shares.clone();
+    without.withheld_hours.clear();
+    without.share_dues.clear();
+    assert_ne!(digest(&with_shares), digest(&without));
+    // Without an organization's payments the shares' lists still follow a count of none.
+    let mut shares_only = with_shares;
+    shares_only.organization_payments.clear();
+    let mut neither = without.clone();
+    neither.organization_payments.clear();
+    assert_ne!(digest(&shares_only), digest(&neither));
+    assert_ne!(digest(&shares_only), digest(&without));
 }
 
 /// The world's first public account, the county's in these tests.

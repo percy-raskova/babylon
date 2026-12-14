@@ -45,6 +45,8 @@ pub enum RuntimeSessionErrorCode {
     OrganizerRefused,
     OrganizerNonceConflict,
     OrganizerAlreadyCommitted,
+    /// No accepted, unconsumed ruling with the named commitment waits for the next period.
+    OrganizerNotPending,
 }
 
 impl std::fmt::Display for RuntimeSessionErrorCode {
@@ -73,6 +75,12 @@ pub(crate) trait SessionBackend {
     fn organizer_submit(
         &self,
         _command: &OrganizerCommand,
+    ) -> Result<OrganizerCommitment, RuntimeSessionErrorCode> {
+        Err(RuntimeSessionErrorCode::OrganizerUnavailable)
+    }
+    fn organizer_withdraw(
+        &self,
+        _commitment_id: &[u8; 32],
     ) -> Result<OrganizerCommitment, RuntimeSessionErrorCode> {
         Err(RuntimeSessionErrorCode::OrganizerUnavailable)
     }

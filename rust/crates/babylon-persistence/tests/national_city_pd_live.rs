@@ -18,8 +18,8 @@ use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrganizerAllocation;
 use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
-    CityPdCaseSource, CityPdConfig, CityPdDecision, CityPdOutcome, OrganizerChoice,
-    OrganizerCommand, OrganizerConfig, PublicVenueRecordKind,
+    CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdOutcome,
+    OrganizerChoice, OrganizerCommand, OrganizerConfig, PublicVenueRecordKind,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::CityPdAttempt;
@@ -356,7 +356,7 @@ fn assert_paid_source(register: &MaterialWorldRegister, contact_source: [u8; 32]
 }
 
 #[test]
-fn withheld_contact_completes_paid_visit_without_a_new_case() {
+fn withheld_contact_completes_paid_visit_without_a_new_case_and_city_pd_returns() {
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7031));
     let foundation =
         CapturedEconomicCatalog::capture_national_campaign(national_capture::input(), campaign)
@@ -424,14 +424,26 @@ fn withheld_contact_completes_paid_visit_without_a_new_case() {
         1,
         "only the authored opening notice was known"
     );
-    assert!(matches!(
-        pd.state
-            .last_decision
-            .as_ref()
-            .expect("P3 decision")
-            .decision,
-        CityPdDecision::NoCases
-    ));
+    let [opening] = pd.state.cases.as_slice() else {
+        panic!("one case")
+    };
+    assert_eq!(opening.case_id, attempt.receipt.case_id);
+    assert_eq!(
+        opening.status,
+        CityPdCaseStatus::Open,
+        "a visit that documented nothing leaves its case open"
+    );
+    let CityPdDecision::Selected(next) = &pd
+        .state
+        .last_decision
+        .as_ref()
+        .expect("P3 decision")
+        .decision
+    else {
+        panic!("City PD returns to the venue on the case it still holds open")
+    };
+    assert_eq!(next.case_id, opening.case_id);
+    assert_eq!(next.resolve_period, 3);
 }
 
 #[test]

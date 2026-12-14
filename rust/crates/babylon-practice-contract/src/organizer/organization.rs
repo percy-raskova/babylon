@@ -2,9 +2,10 @@
 //! receipt (PER-401).
 //!
 //! A campaign whose config carries [`OrganizerOrganizationTerms`] keeps an [`OrganizationBook`]:
-//! the member roster, the record of acts let slide, the agenda of the next meeting and the
-//! invitations the invited households have yet to weigh. A campaign without the terms keeps no
-//! book, and its saved bytes are what they were before the book existed.
+//! the member roster, the record of acts let slide, the agenda of the next meeting, the
+//! invitations the invited households have yet to weigh, and what the organization's fund and
+//! contracts brought its members (ADR348). A campaign without the terms keeps no book, and its
+//! saved bytes are what they were before the book existed.
 
 use std::collections::BTreeSet;
 
@@ -12,14 +13,16 @@ use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
 use super::{
-    OrganizerConfig, OrganizerError, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
-    OrganizerRefusal, OrganizerState, OrganizerTimeUse,
+    OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
+    OrganizerTimeUse,
 };
 use crate::{
-    AgendaItem, AgendaItemId, AgendaItemKey, Detention, DetentionAgendaItem, DetentionAnswer,
-    DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice, MemberRole,
-    MembershipDecision, OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure,
-    TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
+    AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
+    DetentionAnswer, DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice,
+    MemberRole, MemberSlice, MembershipBenefit, MembershipDecision, OrganizationMemberId,
+    OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId, COLD_CONTACT_PERIODS,
+    DETAIN_KNOWN_ORGANIZERS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -37,10 +40,11 @@ pub struct OrganizerOrganizationTerms {
     pub struggle_hours_per_item: u64,
     /// The slide count of one member at which the meeting names split pressure.
     pub split_threshold: u32,
-    /// The flat dues a period of a member household with pay, in micros.
-    #[serde(with = "nonnegative_decimal_i128")]
-    pub dues_per_period_micros: i128,
 }
+
+/// What orders a book's invitations: the household's principal, then for a slice its
+/// workplace and unit (`SiteId` and `UnitId` bytes).
+pub type InvitationKey = ([u8; 32], Option<([u8; 32], [u8; 32])>);
 
 /// An invitation a household has yet to weigh.
 ///
@@ -57,6 +61,52 @@ pub struct OrganizationInvitation {
     pub reached_by: [u8; 32],
     /// The sitting act of the meeting that issued the invitation; a join names it as its cause.
     pub invitation_event: EventId,
+    /// The slice of the household's group the invitation reached, where it reached a few of its
+    /// households at the organization's workplace (ADR348 R3). An invitation of a whole group has
+    /// none and is written as it was before slices existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slice: Option<MemberSlice>,
+}
+
+impl OrganizationInvitation {
+    /// The identity the invited household, or slice, would hold as a member.
+    #[must_use]
+    pub fn member_id(&self, organization: u64) -> OrganizationMemberId {
+        OrganizationMemberId::of(organization, self.household, self.slice.as_ref())
+    }
+
+    /// The key that orders a book's invitations: the household, then the slice's workplace and
+    /// unit (a whole group's invitation first).
+    #[must_use]
+    pub fn key(&self) -> InvitationKey {
+        (
+            self.household,
+            self.slice.map(|slice| (slice.site_id, slice.unit_id)),
+        )
+    }
+}
+
+/// One benefit the organization brought one member, as its book keeps it for PF8 (ADR348 R5):
+/// what its fund paid the member as strike pay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizationBrought {
+    pub member: OrganizationMemberId,
+    pub benefit: MembershipBenefit,
+}
+
+/// A contract the organization won (PF11): the rate it asked holds at the workplace and unit
+/// from `from_period`, `rise_micros_per_hour` above the rate before the call (ADR348 R5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizationContract {
+    pub site_id: [u8; 32],
+    pub unit_id: [u8; 32],
+    /// The first period the won rate holds.
+    pub from_period: u64,
+    /// The rise of an hour, in micros; positive.
+    #[serde(with = "nonnegative_decimal_i128")]
+    pub rise_micros_per_hour: i128,
 }
 
 /// The organization's own record: who its members are and what its meetings left open.
@@ -77,6 +127,25 @@ pub struct OrganizationBook {
     /// member order. An empty list is not written, so a book with none keeps its bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cold: Vec<ColdContacts>,
+    /// What the organization's fund paid each member within the last year, in member, period and
+    /// receipt order (ADR348 R5). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brought: Vec<OrganizationBrought>,
+    /// The contracts the organization has won, in workplace, unit and period order (ADR348 R5).
+    /// An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contracts: Vec<OrganizationContract>,
+    /// The workplaces and units besides the organization's own where a household group on its roster
+    /// whole is paid a wage with hours on the rolls as the period opens, in site and unit order
+    /// (ADR349 R10). The close writes them from the economy after the meeting; an empty list is not
+    /// written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub whole_member_workplaces: Vec<OrganizerStrikeTerms>,
+    /// The county workplaces the organization has investigated, each with the last period it did, in
+    /// site and unit order (ADR360 R7). The meeting writes them from its period's receipts; an empty
+    /// list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub investigated_workplaces: Vec<OrganizerInvestigatedWorkplace>,
 }
 
 /// The contacts and agreements one detained member carried, quiet since the detention began.
@@ -212,6 +281,26 @@ pub struct OrganizerMeetingNotice {
     /// order. An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cold: Vec<OrganizerColdContactsNotice>,
+    /// The members that are slices of a household group (ADR348), in member order: each a
+    /// handful of the group's households at one workplace. An empty list is not written, so a
+    /// notice of a roster of whole groups keeps its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slices: Vec<OrganizerSliceNotice>,
+}
+
+/// One member slice as the organizer sees it (ADR348 R8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerSliceNotice {
+    pub member: OrganizationMemberId,
+    /// The principal of the household group the slice is of.
+    pub household: [u8; 32],
+    pub site_id: [u8; 32],
+    pub unit_id: [u8; 32],
+    /// The group's households the slice holds; each is one worker at the workplace.
+    pub households: u64,
+    /// The period of the meeting at which the slice joined.
+    pub joined_period: u64,
 }
 
 /// Why the meeting answered an item as it did.
@@ -243,15 +332,20 @@ pub struct OrganizerMeetingChoiceRow {
 #[serde(deny_unknown_fields)]
 pub struct OrganizerMembershipRow {
     pub household: [u8; 32],
+    /// The slice that decided, where a slice of the household's group did (ADR348). A whole
+    /// group's row has none and is written as it was before slices existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slice: Option<MemberSlice>,
     pub decision: MembershipDecision,
     /// The digest of the household's own decision: the root of a join's or a leave's outcome.
     pub decision_receipt: [u8; 32],
     /// The earlier event that put the weighing to the household.
     pub prompted_by: EventId,
-    /// The household's pay this period, as its labor receipts show it.
+    /// The household's pay this period net of the wage tax to come, as its labor receipts show
+    /// it; a slice's share of its group's.
     #[serde(with = "nonnegative_decimal_i128")]
     pub pay_per_period_micros: i128,
-    /// What the organization's aid paid the household within the last year.
+    /// What the organization brought the household within the last year, as PF8 counts it.
     #[serde(with = "nonnegative_decimal_i128")]
     pub brought_micros: i128,
 }
@@ -340,6 +434,10 @@ pub(super) fn opening_book(
         pending_invitations: vec![],
         detentions: vec![],
         cold: vec![],
+        brought: vec![],
+        contracts: vec![],
+        whole_member_workplaces: vec![],
+        investigated_workplaces: vec![],
     }))
 }
 
@@ -353,7 +451,6 @@ pub(super) fn validate_terms(config: &OrganizerConfig) -> Result<(), OrganizerEr
         || terms.member_assignment_hours > terms.member_hours_cap
         || terms.struggle_hours_per_item == 0
         || terms.split_threshold == 0
-        || terms.dues_per_period_micros < 0
     {
         return Err(OrganizerError::InvalidConfig);
     }
@@ -382,6 +479,10 @@ pub(super) fn validate_book_shape(state: &OrganizerState) -> Result<(), Organize
         || book.pending_invitations.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.detentions.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.cold.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.brought.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.contracts.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.whole_member_workplaces.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.investigated_workplaces.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.roster.len() > super::contract::MAX_ORGANIZER_ROWS
     {
         return Err(OrganizerError::SizeLimit);
@@ -424,19 +525,29 @@ fn book_stage(
         }
         last_key = Some(key);
     }
-    let mut last_household = None;
+    let mut last_key = None;
     for invitation in &book.pending_invitations {
-        let id = OrganizationMemberId::derive(book.roster.organization(), invitation.household);
+        let organization = book.roster.organization();
+        // A group a member whole is never invited, whole or in part.
+        let whole = OrganizationMemberId::derive(organization, invitation.household);
+        let slice_fits = invitation.slice.is_none_or(|slice| {
+            slice.is_well_formed() && slice.invited_period == invitation.invited_period
+        });
         if Some(invitation.invited_period) != invited_period
             || invitation.invited_period == 0
             || invitation.household == [0; 32]
             || invitation.reached_by == [0; 32]
-            || book.roster.member(id).is_some()
-            || last_household.is_some_and(|last| last >= invitation.household)
+            || !slice_fits
+            || book.roster.member(whole).is_some()
+            || book
+                .roster
+                .member(invitation.member_id(organization))
+                .is_some()
+            || last_key.is_some_and(|last| last >= invitation.key())
         {
             return Err(OrganizerError::InvalidState);
         }
-        last_household = Some(invitation.household);
+        last_key = Some(invitation.key());
     }
     // A detention comes to the meeting of the period after it began, as a liberal act does.
     let mut last_member = None;
@@ -473,7 +584,97 @@ fn book_stage(
         }
         last_cold = Some(row.member);
     }
+    // The book's own period: the state's after the meeting, the one before it while pending.
+    let book_period = match expected {
+        BookStage::Met => Some(state.period),
+        BookStage::Pending => state.period.checked_sub(1),
+    }
+    .ok_or(OrganizerError::InvalidState)?;
+    validate_brought(book_period, book)?;
+    validate_contracts(book_period, book)
+}
+
+/// The book keeps what the fund paid each member on the roster within the year that ends at its
+/// period, each benefit strike pay of a period it has closed, in member, period and receipt order.
+fn validate_brought(book_period: u64, book: &OrganizationBook) -> Result<(), OrganizerError> {
+    let mut last = None;
+    for row in &book.brought {
+        let benefit = &row.benefit;
+        let key = (row.member, benefit.period, benefit.source_receipt);
+        let within_year = benefit.period <= book_period
+            && book_period - benefit.period < babylon_kernel::clock::TICKS_PER_YEAR;
+        if book.roster.member(row.member).is_none()
+            || benefit.kind != BenefitKind::StrikePay
+            || benefit.money_micros <= 0
+            || benefit.source_receipt == [0; 32]
+            || !within_year
+            || last.is_some_and(|last| last >= key)
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        last = Some(key);
+    }
     Ok(())
+}
+
+/// The book's won contracts each name a workplace and unit, hold from a period after the opening
+/// and no later than the one after the book's, and rise by a positive amount, in workplace, unit
+/// and period order.
+fn validate_contracts(book_period: u64, book: &OrganizationBook) -> Result<(), OrganizerError> {
+    let mut last = None;
+    for row in &book.contracts {
+        let key = (row.site_id, row.unit_id, row.from_period);
+        if row.site_id == [0; 32]
+            || row.unit_id == [0; 32]
+            || row.from_period == 0
+            || book_period
+                .checked_add(1)
+                .is_none_or(|next| row.from_period > next)
+            || row.rise_micros_per_hour <= 0
+            || last.is_some_and(|last| last >= key)
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        last = Some(key);
+    }
+    Ok(())
+}
+
+/// The workplaces of the book's whole members each name a site and unit, never the organization's
+/// own workplace, in strictly increasing site and unit order; a campaign that offers no call keeps
+/// none.
+fn whole_member_workplaces_valid(config: &OrganizerConfig, book: &OrganizationBook) -> bool {
+    let Some(own) = config.strike else {
+        return book.whole_member_workplaces.is_empty();
+    };
+    let mut last = None;
+    book.whole_member_workplaces.iter().all(|row| {
+        let key = (row.site_id, row.unit_id);
+        let valid = row.site_id != [0; 32]
+            && row.unit_id != [0; 32]
+            && *row != own
+            && last.is_none_or(|last| last < key);
+        last = Some(key);
+        valid
+    })
+}
+
+/// The workplaces the book has investigated are each a county workplace the config captured, in
+/// strictly increasing site and unit order, each investigated no later than the state's period.
+fn investigated_workplaces_valid(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    book: &OrganizationBook,
+) -> bool {
+    let mut last = None;
+    book.investigated_workplaces.iter().all(|row| {
+        let key = (row.workplace.site_id, row.workplace.unit_id);
+        let valid = super::strike_workplace::county_workplace(config, row.workplace).is_some()
+            && row.period <= state.period
+            && last.is_none_or(|last| last < key);
+        last = Some(key);
+        valid
+    })
 }
 
 /// Check that the state keeps a book exactly when the config has terms, and that the book is
@@ -488,6 +689,8 @@ pub(super) fn validate_book_pair(
             if book.roster.organization() != config.controlled_actor_id
                 || book.roster.hours_cap() != terms.member_hours_cap
                 || (state.period == 0 && opening_book(config)?.as_ref() != Some(book))
+                || !whole_member_workplaces_valid(config, book)
+                || !investigated_workplaces_valid(config, state, book)
             {
                 return Err(OrganizerError::InvalidState);
             }
@@ -579,6 +782,20 @@ pub(super) fn notice(
                 })
             })
             .collect::<Result<_, OrganizerError>>()?,
+        slices: book
+            .roster
+            .members()
+            .filter_map(|member| {
+                member.slice.map(|slice| OrganizerSliceNotice {
+                    member: member.id,
+                    household: member.household,
+                    site_id: slice.site_id,
+                    unit_id: slice.unit_id,
+                    households: slice.households,
+                    joined_period: member.joined_period,
+                })
+            })
+            .collect(),
     }))
 }
 
@@ -782,11 +999,15 @@ pub(super) fn validate_meeting_receipt(
             row.invited_period != entries.period
                 || row.household == [0; 32]
                 || row.reached_by == [0; 32]
+                || row.slice.is_some_and(|slice| {
+                    !slice.is_well_formed() || slice.invited_period != entries.period
+                })
         })
-        || receipt
-            .membership
-            .iter()
-            .any(|row| row.household == [0; 32] || row.decision_receipt == [0; 32])
+        || receipt.membership.iter().any(|row| {
+            row.household == [0; 32]
+                || row.decision_receipt == [0; 32]
+                || row.slice.is_some_and(|slice| !slice.is_well_formed())
+        })
         || receipt
             .assigned_work
             .iter()

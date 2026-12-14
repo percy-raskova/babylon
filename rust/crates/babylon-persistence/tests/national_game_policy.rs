@@ -2049,9 +2049,8 @@ fn organization_terms_are_designed_bounded_and_absent_from_an_earlier_text() {
             terms.member_assignment_hours,
             terms.struggle_hours_per_item,
             terms.split_threshold,
-            terms.dues_per_period_micros
         ),
-        (2, 2, 3, 5_000_000)
+        (2, 2, 3)
     );
     let section = SOURCE
         .find("[organizer.organization]")
@@ -2070,10 +2069,6 @@ fn organization_terms_are_designed_bounded_and_absent_from_an_earlier_text() {
         ("struggle_hours_per_item = 2", "struggle_hours_per_item = 0"),
         ("struggle_hours_per_item = 2", "struggle_hours_per_item = 9"),
         ("split_threshold = 3", "split_threshold = 0"),
-        (
-            "dues_per_period_micros = 5000000",
-            "dues_per_period_micros = -1",
-        ),
         ("split_threshold = 3", "split_threshold = 3\nunknown = 1"),
     ] {
         let changed = written.replacen(from, to, 1);

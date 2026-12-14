@@ -52,7 +52,10 @@ fn whole_line(record: &StateTreeRecord) -> StateTreeRecord {
 
 /// The national opening with City PD's detention file, the State's tree as `tree` leaves it, and
 /// an organizer who may call a stoppage.
-fn session(name: &str, tree: impl FnOnce(&StateTreeRecord) -> StateTreeRecord) -> Session {
+pub(super) fn session(
+    name: &str,
+    tree: impl FnOnce(&StateTreeRecord) -> StateTreeRecord,
+) -> Session {
     let foundation: MaterialRuntimeFoundation = fixture::national_foundation(name);
     let mut pd = foundation
         .register
@@ -82,7 +85,7 @@ fn session(name: &str, tree: impl FnOnce(&StateTreeRecord) -> StateTreeRecord) -
     fixture::controlled_session(foundation, register, None)
 }
 
-fn stoppage_cases(register: &MaterialWorldRegister) -> Vec<CityPdCase> {
+pub(super) fn stoppage_cases(register: &MaterialWorldRegister) -> Vec<CityPdCase> {
     register
         .city_pd()
         .expect("PD")
@@ -96,7 +99,7 @@ fn stoppage_cases(register: &MaterialWorldRegister) -> Vec<CityPdCase> {
 
 /// Agitate at the workplace for two periods, so that City PD's visit of period 2 captures the
 /// record of period 1 and its file names the organizer under the organization, then call.
-fn agitate_twice_then_call(session: &mut Session) -> PeriodEvents {
+pub(super) fn agitate_twice_then_call(session: &mut Session) -> PeriodEvents {
     let site = session
         .material()
         .organizer_config()
@@ -116,7 +119,10 @@ fn agitate_twice_then_call(session: &mut Session) -> PeriodEvents {
     assert_eq!(stoppage_cases(session.material()).len(), 0);
     let events = detention_fixture::advance_ordering(
         session,
-        Some(OrganizerChoice::CallStrike { asked_steps: 1 }),
+        Some(OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        }),
     );
     assert!(
         session
@@ -283,4 +289,52 @@ fn the_call_opens_a_case_with_its_events_and_the_view_names_the_node_from_the_vi
         Some(OBSERVE_PUBLIC_ACTIVITY)
     );
     assert_eq!(order.last().map(String::as_str), Some(WATCH_THE_WORKPLACE));
+}
+
+/// A case no visit can close does not hold City PD: after the call the organization publishes
+/// nothing more, so a visit on a case it still holds open finds nothing new and leaves it open,
+/// and the stoppage case opened later still gets its visit within three periods. City PD takes
+/// its open cases in turn, the least recently visited first, so it never visits one case twice in
+/// a row while another waits.
+#[test]
+fn a_case_no_visit_can_close_waits_its_turn_behind_a_later_case() {
+    let mut session = session("national-city-pd-stoppage-turns", whole_line);
+    agitate_twice_then_call(&mut session);
+    let [stoppage] = stoppage_cases(session.material())
+        .try_into()
+        .expect("one case from the one call");
+    let called = session.material().completed_tick();
+    for _ in 0..4 {
+        detention_fixture::advance_ordering(&mut session, None);
+    }
+    let pd = session.material().city_pd().expect("PD");
+    let after: Vec<_> = pd
+        .attempts
+        .iter()
+        .filter(|attempt| {
+            attempt.receipt.resolve_period > called
+                && attempt.receipt.outcome == CityPdOutcome::Completed
+        })
+        .map(|attempt| attempt.receipt.case_id)
+        .collect();
+    assert_eq!(after.len(), 4, "one paid visit a period: {after:?}");
+    assert!(
+        after[..3].contains(&stoppage.case_id),
+        "the later case is visited within three periods of the call: {after:?}"
+    );
+    let open: Vec<_> = pd
+        .state
+        .cases
+        .iter()
+        .filter(|case| case.status == CityPdCaseStatus::Open)
+        .map(|case| case.case_id)
+        .collect();
+    assert!(open.len() >= 2, "the held case stays open: {open:?}");
+    for pair in after.windows(2) {
+        assert_ne!(
+            pair[0], pair[1],
+            "with two cases open, City PD never returns at once to the case it just visited: \
+             {after:?}"
+        );
+    }
 }

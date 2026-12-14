@@ -350,7 +350,7 @@ fn validate_parameters(value: &PracticeIntent) -> Result<(), PracticeIntentError
             if parameter.key_u8 == 1
                 && parameter.value_kind_u8 == 1
                 && parameter.value_length_u16 == 1
-                && matches!(parameter.value_bytes.as_slice(), [1 | 2])
+                && matches!(parameter.value_bytes.as_slice(), [1..=3])
             {
                 return Ok(());
             }

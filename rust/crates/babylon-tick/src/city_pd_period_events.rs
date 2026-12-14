@@ -402,7 +402,10 @@ fn detention_events(
     .ok_or(EventError::InputMismatch)?;
     // The body is the decision City PD made, then the odds its resolution drew the length from.
     filed.decisions.push(EventDecision::from_body(
-        intent.ranking_digest,
+        babylon_practice_contract::detention_event_decision_digest(
+            intent.ranking_digest,
+            held.detention.from_period,
+        ),
         DecisionKind::CityPdDecision,
         &DetentionDecisionBody::new(
             pending,

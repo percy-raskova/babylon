@@ -5,10 +5,11 @@ use std::collections::BTreeSet;
 
 use babylon_kernel::content_digest;
 use babylon_practice_contract::{
-    MemberRole, OrganizationMember, OrganizationMemberId, OrganizationRoster,
+    MemberRole, MemberSlice, OrganizationMember, OrganizationMemberId, OrganizationRoster,
     OrganizationRosterError, OrganizerConfig, OrganizerContribution, OrganizerError,
     OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy,
-    OrganizerTimeBindingMode, ORGANIZATION_MEMBER_DOMAIN, ORGANIZER_SCHEMA_VERSION,
+    OrganizerTimeBindingMode, ORGANIZATION_MEMBER_DOMAIN, ORGANIZATION_SLICE_DOMAIN,
+    ORGANIZER_SCHEMA_VERSION,
 };
 use serde_json::Value;
 
@@ -295,6 +296,179 @@ fn name_records_a_record_digest_without_changing_the_original() {
     );
 }
 
+fn slice(households: u64, invited_period: u64) -> MemberSlice {
+    MemberSlice {
+        site_id: [0x51; 32],
+        unit_id: [0x52; 32],
+        households,
+        invited_period,
+    }
+}
+
+fn slice_member(byte: u8, slice: MemberSlice) -> OrganizationMember {
+    OrganizationMember::slice_of(ORGANIZATION, household(byte), slice, 0)
+}
+
+#[test]
+fn a_slice_id_is_the_framed_digest_of_its_group_workplace_and_invitation_period() {
+    assert_eq!(ORGANIZATION_SLICE_DOMAIN, b"babylon.org-member-slice.v1");
+    let mut layout = b"babylon.org-member-slice.v1".to_vec();
+    layout.push(0);
+    layout.extend_from_slice(&ORGANIZATION.to_be_bytes());
+    layout.extend_from_slice(&household(7));
+    layout.extend_from_slice(&[0x51; 32]);
+    layout.extend_from_slice(&[0x52; 32]);
+    layout.extend_from_slice(&3_u64.to_be_bytes());
+    let id = OrganizationMemberId::derive_slice(ORGANIZATION, household(7), &slice(2, 3));
+    assert_eq!(id.to_bytes(), content_digest::sha256_of(&layout));
+    assert_eq!(
+        id,
+        OrganizationMemberId::derive_slice(ORGANIZATION, household(7), &slice(5, 3)),
+        "the slice's households are not part of its identity"
+    );
+    assert_ne!(
+        id,
+        OrganizationMemberId::derive_slice(ORGANIZATION, household(7), &slice(2, 4))
+    );
+    assert_ne!(id, OrganizationMemberId::derive(ORGANIZATION, household(7)));
+    assert_eq!(
+        OrganizationMemberId::of(ORGANIZATION, household(7), Some(&slice(2, 3))),
+        id
+    );
+    assert_eq!(
+        OrganizationMemberId::of(ORGANIZATION, household(7), None),
+        OrganizationMemberId::derive(ORGANIZATION, household(7))
+    );
+}
+
+#[test]
+fn a_group_joins_in_several_slices_that_the_roster_counts_by_workplace() {
+    let rows = [
+        member(1, MemberRole::Organizer, 8),
+        slice_member(7, slice(2, 3)),
+        slice_member(7, slice(1, 5)),
+        slice_member(8, slice(4, 5)),
+    ];
+    let roster = OrganizationRoster::new(ORGANIZATION, CAP, members(&rows))
+        .expect("a group's slices of different periods sit side by side");
+    let joined = slice_member(7, slice(2, 3));
+    assert_eq!(joined.role, MemberRole::Supporter);
+    assert_eq!(joined.available_hours, 0, "a slice gives no practice hours");
+    assert_eq!(joined.slice_households(), Some(2));
+    assert_eq!(member(2, MemberRole::Cadre, 1).slice_households(), None);
+    let workplace = ([0x51; 32], [0x52; 32]);
+    assert_eq!(
+        roster.shares(),
+        Some(BTreeMap::from([
+            ((household(7), workplace.0, workplace.1), 3),
+            ((household(8), workplace.0, workplace.1), 4),
+        ]))
+    );
+    let of_seven: Vec<_> = roster
+        .slices_of(household(7), workplace.0, workplace.1)
+        .map(|(_, slice)| (slice.households, slice.invited_period))
+        .collect();
+    let mut expected = vec![(2, 3), (1, 5)];
+    expected.sort_by_key(|(households, period)| {
+        OrganizationMemberId::derive_slice(ORGANIZATION, household(7), &slice(*households, *period))
+    });
+    assert_eq!(
+        of_seven, expected,
+        "a group's slices come in member id order"
+    );
+}
+
+#[test]
+fn constructor_refuses_a_malformed_slice_or_a_group_that_is_both_whole_and_sliced() {
+    let organizer = member(1, MemberRole::Organizer, 8);
+    let with = |row: OrganizationMember| members(&[organizer.clone(), row]);
+    let mut cadre = slice_member(7, slice(2, 3));
+    cadre.role = MemberRole::Cadre;
+    let mut with_hours = slice_member(7, slice(2, 3));
+    with_hours.available_hours = 1;
+    let mut whole_id = slice_member(7, slice(2, 3));
+    whole_id.id = OrganizationMemberId::derive(ORGANIZATION, household(7));
+    let cases = [
+        (
+            "a slice of no household",
+            with(slice_member(7, slice(0, 3))),
+            OrganizationRosterError::MalformedSlice,
+        ),
+        (
+            "a slice of no workplace",
+            with(slice_member(
+                7,
+                MemberSlice {
+                    site_id: [0; 32],
+                    ..slice(2, 3)
+                },
+            )),
+            OrganizationRosterError::MalformedSlice,
+        ),
+        (
+            "a slice of no unit",
+            with(slice_member(
+                7,
+                MemberSlice {
+                    unit_id: [0; 32],
+                    ..slice(2, 3)
+                },
+            )),
+            OrganizationRosterError::MalformedSlice,
+        ),
+        (
+            "a slice that is cadre",
+            with(cadre),
+            OrganizationRosterError::MalformedSlice,
+        ),
+        (
+            "a slice that offers practice hours",
+            with(with_hours),
+            OrganizationRosterError::MalformedSlice,
+        ),
+        (
+            "a slice under its group's whole identity",
+            BTreeMap::from([(organizer.id, organizer.clone()), (whole_id.id, whole_id)]),
+            OrganizationRosterError::MemberIdMismatch,
+        ),
+        (
+            "a group that is a member whole and through a slice",
+            members(&[
+                organizer.clone(),
+                member(7, MemberRole::Supporter, 1),
+                slice_member(7, slice(2, 3)),
+            ]),
+            OrganizationRosterError::DuplicateHousehold,
+        ),
+    ];
+    for (label, rows, expected) in cases {
+        assert_eq!(
+            OrganizationRoster::new(ORGANIZATION, CAP, rows),
+            Err(expected),
+            "the constructor refuses {label}"
+        );
+    }
+}
+
+#[test]
+fn a_whole_member_is_written_as_before_slices_and_a_slice_round_trips() {
+    let whole = serde_json::to_value(member(2, MemberRole::Cadre, 4)).expect("a member encodes");
+    assert!(
+        whole.get("slice").is_none(),
+        "a whole group's record keeps the bytes it had before slices"
+    );
+    let row = slice_member(7, slice(2, 3));
+    let bytes = serde_json::to_vec(&row).expect("a slice encodes");
+    let decoded: OrganizationMember = serde_json::from_slice(&bytes).expect("a slice decodes");
+    assert_eq!(decoded, row);
+    let mut extra: Value = serde_json::from_slice(&bytes).expect("the bytes are JSON");
+    extra["slice"]["workers"] = serde_json::json!(2);
+    assert!(
+        serde_json::from_value::<OrganizationMember>(extra).is_err(),
+        "a slice refuses unknown fields"
+    );
+}
+
 #[test]
 fn roster_round_trips_through_serde_and_refuses_an_invalid_wire_form() {
     let named = roster()
@@ -381,6 +555,7 @@ fn wayne_config() -> OrganizerConfig {
         workplace_partner: partner(102, 3, "Workplace committee"),
         neighborhood_partner: partner(103, 4, "Neighborhood contact group"),
         participants,
+        county_workplaces: Vec::new(),
         inquiry_hours: 2,
         contact_hours: 2,
         partner_response_hours: 2,

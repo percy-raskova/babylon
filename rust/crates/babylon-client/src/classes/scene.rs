@@ -28,7 +28,7 @@ use babylon_persistence::observer_reader::ClassRelation;
 use super::mapping::{ClassScene, EdgeKind, SceneEdge, SceneNode};
 use super::{ClassesScene, KNOWN_ONLY_REFUSAL};
 use crate::class_graph::read::ClassGraphReading;
-use crate::class_layout::{LayoutGraph, LayoutPositions, LayoutSettings, NodeKind};
+use crate::class_layout::{LayoutGraph, LayoutPositions, LayoutSettings, LayoutSystems, NodeKind};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Navigation, Perspective, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
@@ -820,14 +820,17 @@ pub(crate) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (model, rebuild, show_graph, place)
+            (model, rebuild, show_graph, place.after(LayoutSystems))
                 .chain()
                 .in_set(ScenePaint)
                 .in_set(ObserverSet::Paint),
         )
         .add_systems(
             Update,
-            sync_camera.in_set(ScenePose).after(ObserverSet::Paint),
+            sync_camera
+                .in_set(ScenePose)
+                .after(ObserverSet::Paint)
+                .after(LayoutSystems),
         );
 }
 

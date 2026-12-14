@@ -3,10 +3,11 @@ use babylon_graph::substrate::NodeId;
 use babylon_kernel::currency::Currency;
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision,
-    CityPdDecisionReceipt, CityPdError, CITY_PD_MAX_COST, CITY_PD_MAX_ROWS,
+    CityPdActMass, CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision,
+    CityPdDecisionReceipt, CityPdError, CityPdRecordedOdds, CITY_PD_MAX_COST, CITY_PD_MAX_ROWS,
+    CITY_PD_WAIT_ACT,
 };
-use babylon_tick::state_opponent::{self, CityPdState};
+use babylon_tick::state_opponent::{self, CityPdRollInput, CityPdState};
 use std::collections::BTreeMap;
 fn run_decision(
     config: &CityPdConfig,
@@ -22,6 +23,16 @@ fn run_decision_after_visits(
     last_visits: &BTreeMap<[u8; 32], u64>,
     available: Currency,
     period: u64,
+) -> Result<CityPdDecisionReceipt, CityPdError> {
+    run_decision_with_roll(config, state, last_visits, available, period, None)
+}
+fn run_decision_with_roll(
+    config: &CityPdConfig,
+    state: &CityPdState,
+    last_visits: &BTreeMap<[u8; 32], u64>,
+    available: Currency,
+    period: u64,
+    roll: Option<CityPdRollInput<'_>>,
 ) -> Result<CityPdDecisionReceipt, CityPdError> {
     use babylon_graph::memory::MemoryGraph;
     use babylon_graph::stable_element::StableElementResolver;
@@ -53,15 +64,12 @@ fn run_decision_after_visits(
             )
         })
         .collect::<Vec<_>>();
-    state_opponent::decide_city_pd(
-        config,
-        state,
-        &resolver,
-        &bindings,
+    let turn = state_opponent::CityPdTurn {
         last_visits,
         available,
         period,
-    )
+    };
+    state_opponent::decide_city_pd_rolled(config, state, &resolver, &bindings, turn, roll)
 }
 fn config() -> CityPdConfig {
     CityPdConfig {
@@ -806,5 +814,143 @@ fn rejects_missing_conflicting_aliased_and_foreign_relevant_bindings() {
     assert_eq!(
         run(&with_hidden).expect("valid identity test fixture"),
         expected
+    );
+}
+
+/// Two open cases (subjects 20 and 30) City PD can afford, and recorded odds over them and wait
+/// in thirds: a quarter of the draw space each, the rest wait.
+fn rolled_world() -> (CityPdState, CityPdRecordedOdds, [u8; 32], [u8; 32]) {
+    let mut state = CityPdState {
+        dossier: Dossier::new(NodeId(9)),
+        cases: vec![case(20, 2), case(30, 3)],
+        last_decision: None,
+    };
+    state.dossier.resolve_node(NodeId(20));
+    state.dossier.resolve_node(NodeId(30));
+    let (a, b) = (state.cases[0].case_id, state.cases[1].case_id);
+    let odds = CityPdRecordedOdds {
+        actor_id: 9,
+        source_period: 4,
+        record_sha256: [7; 32],
+        acts: vec![
+            CityPdActMass {
+                act: practice_contract::city_pd_visit_act(&a),
+                mass_nanounits: 250_000_000,
+            },
+            CityPdActMass {
+                act: practice_contract::city_pd_visit_act(&b),
+                mass_nanounits: 250_000_000,
+            },
+            CityPdActMass {
+                act: CITY_PD_WAIT_ACT.to_owned(),
+                mass_nanounits: 500_000_000,
+            },
+        ],
+    };
+    (state, odds, a, b)
+}
+
+fn roll_at(state: &CityPdState, odds: &CityPdRecordedOdds, draw: u64) -> CityPdDecisionReceipt {
+    run_decision_with_roll(
+        &config(),
+        state,
+        &BTreeMap::new(),
+        Currency::from_micro_units(100),
+        5,
+        Some(CityPdRollInput { odds, draw }),
+    )
+    .expect("a roll on valid recorded odds")
+}
+
+#[test]
+fn the_draw_picks_the_act_whose_share_of_the_draw_space_it_falls_in() {
+    let (state, odds, a, b) = rolled_world();
+    let quarter = u64::MAX / 4;
+    let first = roll_at(&state, &odds, 0);
+    let CityPdDecision::Selected(intent) = &first.decision else {
+        panic!("the first quarter visits the first case: {first:?}");
+    };
+    assert_eq!(intent.case_id, a);
+    let second = roll_at(&state, &odds, quarter + 10);
+    let CityPdDecision::Selected(intent) = &second.decision else {
+        panic!("the second quarter visits the second case: {second:?}");
+    };
+    assert_eq!(intent.case_id, b);
+    let waited = roll_at(&state, &odds, u64::MAX);
+    assert_eq!(waited.decision, CityPdDecision::Waited);
+    let roll = waited
+        .roll
+        .as_ref()
+        .expect("a rolled decision keeps its roll");
+    assert_eq!(
+        (roll.draw, roll.selected.as_str()),
+        (u64::MAX, CITY_PD_WAIT_ACT)
+    );
+    for receipt in [&first, &second, &waited] {
+        practice_contract::validate_city_pd_decision(receipt).expect("a rolled receipt validates");
+    }
+}
+
+#[test]
+fn a_closed_case_loses_its_chance_and_odds_of_another_period_are_refused() {
+    let (mut state, odds, _, b) = rolled_world();
+    state.cases[0].status = CityPdCaseStatus::Closed;
+    let receipt = roll_at(&state, &odds, 0);
+    let roll = receipt.roll.as_ref().expect("rolled");
+    assert_eq!(
+        roll.acts.len(),
+        2,
+        "the closed case's act is dropped, wait kept"
+    );
+    let CityPdDecision::Selected(intent) = &receipt.decision else {
+        panic!("the draw now falls on the open case: {receipt:?}");
+    };
+    assert_eq!(intent.case_id, b);
+    let earlier = CityPdRecordedOdds {
+        source_period: 3,
+        ..odds
+    };
+    assert_eq!(
+        run_decision_with_roll(
+            &config(),
+            &state,
+            &BTreeMap::new(),
+            Currency::from_micro_units(100),
+            5,
+            Some(CityPdRollInput {
+                odds: &earlier,
+                draw: 0
+            }),
+        ),
+        Err(CityPdError::InvalidTiming)
+    );
+}
+
+#[test]
+fn without_funds_the_roll_is_not_taken_and_without_odds_the_rotation_decides() {
+    let (state, odds, a, b) = rolled_world();
+    let broke = run_decision_with_roll(
+        &config(),
+        &state,
+        &BTreeMap::new(),
+        Currency::from_micro_units(0),
+        5,
+        Some(CityPdRollInput {
+            odds: &odds,
+            draw: u64::MAX,
+        }),
+    )
+    .expect("a decision");
+    assert!(matches!(broke.decision, CityPdDecision::NoFunds { .. }));
+    assert_eq!(broke.roll, None);
+    let rotation = run_decision(&config(), &state, Currency::from_micro_units(100), 5)
+        .expect("a rotation decision");
+    assert_eq!(rotation.roll, None);
+    let CityPdDecision::Selected(intent) = &rotation.decision else {
+        panic!("the rotation visits: {rotation:?}");
+    };
+    assert!(
+        [a, b].contains(&intent.case_id),
+        "the rotation visits one of its open cases"
     );
 }

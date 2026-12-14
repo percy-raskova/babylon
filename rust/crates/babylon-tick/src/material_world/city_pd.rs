@@ -17,11 +17,12 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateTreeMemory,
-    StateTreeRecord, CITY_PD_MAX_ROWS,
+    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, PerceivedThreat,
+    StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
 use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
+use crate::state_opponent::CityPdRollInput;
 use crate::state_opponent::{self, CityPdState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +86,7 @@ impl CityPdRegister {
         tick: u64,
         resolver: &StableElementResolver,
         subject: Option<&DetentionSubject>,
+        roll: Option<CityPdRollInput<'_>>,
     ) -> Result<(), CityPdRegisterError> {
         let CircuitAccounting::Monetary(money) = &material.accounting else {
             return Err(CityPdRegisterError::Account);
@@ -96,14 +98,17 @@ impl CityPdRegister {
             )))
             .map_err(|_| CityPdRegisterError::Account)?;
         self.state.last_decision = Some(
-            state_opponent::decide_city_pd(
+            state_opponent::decide_city_pd_rolled(
                 &self.config,
                 &self.state,
                 resolver,
                 &self.bindings,
-                &self.last_visits(),
-                cash,
-                tick,
+                state_opponent::CityPdTurn {
+                    last_visits: &self.last_visits(),
+                    available: cash,
+                    period: tick,
+                },
+                roll,
             )
             .map_err(|_| CityPdRegisterError::Decision)?,
         );
@@ -415,14 +420,35 @@ impl CityPdRegister {
         {
             return Err(E::Period);
         }
-        if state_opponent::decide_city_pd(
+        // A rolled decision is re-derived from the masses it rolled on and its draw; rolling the
+        // already-filtered acts again keeps them, so the receipt reproduces itself.
+        let recorded = decision.roll.as_ref().map(|roll| CityPdRecordedOdds {
+            actor_id: decision.actor_id,
+            source_period: roll.source_period,
+            record_sha256: roll.record_sha256,
+            acts: roll.acts.clone(),
+        });
+        let replayed = decision
+            .roll
+            .as_ref()
+            .zip(recorded.as_ref())
+            .map(|(roll, odds)| CityPdRollInput {
+                odds,
+                draw: roll.draw,
+            });
+        let last_visits = self.last_visits();
+        let turn = state_opponent::CityPdTurn {
+            last_visits: &last_visits,
+            available: balance,
+            period: completed_tick,
+        };
+        if state_opponent::decide_city_pd_rolled(
             &self.config,
             &self.state,
             resolver,
             &self.bindings,
-            &self.last_visits(),
-            balance,
-            completed_tick,
+            turn,
+            replayed,
         )
         .map_err(|_| E::Decision)?
             != *decision

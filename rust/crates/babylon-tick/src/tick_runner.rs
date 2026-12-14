@@ -2630,6 +2630,9 @@ where
                     )
                 })?,
                 identity.rng_seed(),
+                material_base
+                    .as_ref()
+                    .and_then(|inputs| inputs.city_pd_odds),
             )
             .map_err(|error| {
                 transaction_error(identity, format!("City PD observation refused: {error}"))

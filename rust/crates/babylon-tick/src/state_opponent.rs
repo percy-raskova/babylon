@@ -1,14 +1,18 @@
 //! Private City PD selection over captured beliefs and cash only.
+use babylon_bsl::probability::{self, Mass};
 use babylon_graph::capacity::{Candidate, Capacity};
 use babylon_graph::dossier::Dossier;
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
 use babylon_graph::substrate::NodeId;
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
+use babylon_kernel::replay::{RngDomain, RngSeedContext};
+use babylon_kernel::rng::KernelRng;
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    CityPdCase, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdError,
-    CityPdIntent, CITY_PD_MAX_ROWS, CITY_PD_SCHEMA_VERSION,
+    CityPdActMass, CityPdCase, CityPdCaseStatus, CityPdConfig, CityPdDecision,
+    CityPdDecisionReceipt, CityPdError, CityPdIntent, CityPdRecordedOdds, CityPdRoll,
+    CITY_PD_MAX_ROWS, CITY_PD_SCHEMA_VERSION, CITY_PD_WAIT_ACT,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -18,6 +22,88 @@ pub struct CityPdState {
     pub dossier: Dossier,
     pub cases: Vec<CityPdCase>,
     pub last_decision: Option<CityPdDecisionReceipt>,
+}
+
+/// The keyed stream City PD's visit roll draws from (Amendment AJ; AN A4).
+pub const CITY_PD_VISIT_ROLL_DOMAIN: &str = "city-pd/visit-roll";
+
+/// A roll on recorded odds: the odds the host recorded between periods and the one keyed draw.
+#[derive(Debug, Clone, Copy)]
+pub struct CityPdRollInput<'a> {
+    pub odds: &'a CityPdRecordedOdds,
+    pub draw: u64,
+}
+
+/// City PD's one draw for `period`, keyed by the campaign's seed, the period, the stream and the
+/// agency's configuration digest. A replay draws it again.
+///
+/// # Errors
+/// [`CityPdError::Codec`] when the configuration cannot be digested or the key refused.
+pub fn city_pd_visit_draw(
+    rng: RngSeedContext<'_>,
+    config: &CityPdConfig,
+    period: u64,
+) -> Result<u64, CityPdError> {
+    let domain = RngDomain::try_from(CITY_PD_VISIT_ROLL_DOMAIN).map_err(|_| CityPdError::Codec)?;
+    let carrier = practice_contract::city_pd_config_digest(config)?;
+    let mut stream = KernelRng::for_carrier(rng.session, rng.seed, period, &domain, &carrier)
+        .map_err(|_| CityPdError::Codec)?;
+    Ok(stream.next_u64())
+}
+
+/// What a roll on recorded odds came to.
+enum Rolled {
+    Wait(CityPdRoll),
+    Visit([u8; 32], CityPdRoll),
+    /// None of the recorded acts carries mass any more: the rotation decides.
+    Nothing,
+}
+
+/// Roll on `input` over the acts still open in `period` (A1: an act no longer open has no
+/// chance; a case opened after the odds were read is not on this menu).
+fn roll_on_odds(
+    config: &CityPdConfig,
+    input: CityPdRollInput<'_>,
+    open: &BTreeSet<[u8; 32]>,
+    period: u64,
+) -> Result<Rolled, CityPdError> {
+    let odds = input.odds;
+    practice_contract::validate_city_pd_recorded_odds(odds)?;
+    if odds.actor_id != config.actor_id || odds.source_period.checked_add(1) != Some(period) {
+        return Err(CityPdError::InvalidTiming);
+    }
+    let visits: BTreeMap<String, [u8; 32]> = open
+        .iter()
+        .map(|case| (practice_contract::city_pd_visit_act(case), *case))
+        .collect();
+    let acts: Vec<CityPdActMass> = odds
+        .acts
+        .iter()
+        .filter(|act| act.act == CITY_PD_WAIT_ACT || visits.contains_key(&act.act))
+        .cloned()
+        .collect();
+    if acts.iter().all(|act| act.mass_nanounits == 0) {
+        return Ok(Rolled::Nothing);
+    }
+    let masses: Vec<Mass> = acts
+        .iter()
+        .map(|act| Mass::from_nanounits(act.mass_nanounits))
+        .collect();
+    let tickets = probability::allocate_tickets(&masses).map_err(|_| CityPdError::Arithmetic)?;
+    let index =
+        probability::selected_branch(&tickets, input.draw).map_err(|_| CityPdError::Arithmetic)?;
+    let selected = acts[index].act.clone();
+    let roll = CityPdRoll {
+        source_period: odds.source_period,
+        record_sha256: odds.record_sha256,
+        acts,
+        draw: input.draw,
+        selected,
+    };
+    Ok(match visits.get(&roll.selected) {
+        Some(case) => Rolled::Visit(*case, roll),
+        None => Rolled::Wait(roll),
+    })
 }
 
 /// A case's turn among the open cases: `(false, acquired period)` before its first completed
@@ -50,8 +136,38 @@ pub fn decide_city_pd(
     available: Currency,
     period: u64,
 ) -> Result<CityPdDecisionReceipt, CityPdError> {
+    let turn = CityPdTurn {
+        last_visits,
+        available,
+        period,
+    };
+    decide_city_pd_rolled(config, state, resolver, bindings, turn, None)
+}
+
+/// What City PD decides with: the periods of its last visits, its cash, and the period.
+#[derive(Debug, Clone, Copy)]
+pub struct CityPdTurn<'a> {
+    pub last_visits: &'a BTreeMap<[u8; 32], u64>,
+    pub available: Currency,
+    pub period: u64,
+}
+
+/// [`decide_city_pd`], and with `roll` the visit is rolled on recorded odds (Amendment AN):
+/// the rotation still decides when no case is open, when there is no money, or when none of
+/// the recorded acts is still open.
+///
+/// # Errors
+/// As [`decide_city_pd`]; [`CityPdError::InvalidTiming`] for odds of another actor or period.
+pub fn decide_city_pd_rolled(
+    config: &CityPdConfig,
+    state: &CityPdState,
+    resolver: &StableElementResolver,
+    bindings: &[(u64, StableElementKey)],
+    turn: CityPdTurn<'_>,
+    roll: Option<CityPdRollInput<'_>>,
+) -> Result<CityPdDecisionReceipt, CityPdError> {
     practice_contract::validate_city_pd_config(config)?;
-    let balance = available.micro_units();
+    let balance = turn.available.micro_units();
     if balance < 0 {
         return Err(CityPdError::NegativeBalance);
     }
@@ -63,10 +179,92 @@ pub fn decide_city_pd(
     if state.dossier.owner() != actor {
         return Err(CityPdError::WrongOwner);
     }
+    let scan = scan_cases(config, state, &bound_nodes, turn)?;
+    let digest = practice_contract::city_pd_config_digest(config)?;
+    let basis = decision_basis(
+        digest,
+        config.actor_id,
+        turn.period,
+        balance,
+        &state.dossier,
+        resolver,
+        &scan.ordered,
+    )?;
+    let selected = |case_id: [u8; 32], target: NodeId, subject_id: u64| {
+        selected_intent(
+            config,
+            &SelectedCase {
+                actor,
+                target,
+                subject_id,
+                case_id,
+                config_digest: digest,
+                basis_digest: basis,
+            },
+            balance,
+            turn.period,
+        )
+    };
+    let (decision, roll) = match (scan.next, roll) {
+        (None, _) => (CityPdDecision::NoCases, None),
+        (Some(_), _) if balance < config.visit_cost_micros => (
+            CityPdDecision::NoFunds {
+                available_micros: balance,
+                required_micros: config.visit_cost_micros,
+            },
+            None,
+        ),
+        (Some((_, case_id, target, subject_id)), None) => {
+            (selected(case_id, target, subject_id)?, None)
+        }
+        (Some((_, case_id, target, subject_id)), Some(input)) => {
+            let open_ids: BTreeSet<[u8; 32]> = scan.open.keys().copied().collect();
+            match roll_on_odds(config, input, &open_ids, turn.period)? {
+                Rolled::Nothing => (selected(case_id, target, subject_id)?, None),
+                Rolled::Wait(roll) => (CityPdDecision::Waited, Some(roll)),
+                Rolled::Visit(case, roll) => {
+                    let (target, subject_id) = scan.open[&case];
+                    (selected(case, target, subject_id)?, Some(roll))
+                }
+            }
+        }
+    };
+    let mut receipt = CityPdDecisionReceipt {
+        decision_id: [0; 32],
+        campaign_id: config.campaign_id,
+        actor_id: config.actor_id,
+        period: turn.period,
+        decision_basis_digest: basis,
+        decision,
+        roll,
+    };
+    receipt.decision_id = practice_contract::city_pd_decision_id(&receipt)?;
+    Ok(receipt)
+}
+
+/// The rotation's next case, every open case, and each case's status and visit history for the
+/// decision basis.
+struct CaseScan<'a> {
+    /// The open case to visit, as (turn, case identity, subject node, subject id).
+    next: Option<(Turn, [u8; 32], NodeId, u64)>,
+    /// Every open case, by identity: what a roll may pick.
+    open: BTreeMap<[u8; 32], (NodeId, u64)>,
+    ordered: BTreeMap<[u8; 32], (&'a CityPdCaseStatus, u64, Option<u64>)>,
+}
+
+fn scan_cases<'a>(
+    config: &CityPdConfig,
+    state: &'a CityPdState,
+    bound_nodes: &BoundNodes,
+    turn: CityPdTurn<'_>,
+) -> Result<CaseScan<'a>, CityPdError> {
+    let period = turn.period;
     let mut case_ids = BTreeSet::new();
-    // The open case to visit, as (turn, case identity, subject node, subject id).
-    let mut next: Option<(Turn, [u8; 32], NodeId, u64)> = None;
-    let mut ordered = BTreeMap::new();
+    let mut scan = CaseScan {
+        next: None,
+        open: BTreeMap::new(),
+        ordered: BTreeMap::new(),
+    };
     for case in &state.cases {
         practice_contract::validate_city_pd_case(case)?;
         if case.actor_id != config.actor_id {
@@ -85,68 +283,31 @@ pub fn decide_city_pd(
         if !case_ids.insert(case.case_id) {
             return Err(CityPdError::DuplicateCase);
         }
-        let last_visit = last_visits.get(&case.case_id).copied();
+        let last_visit = turn.last_visits.get(&case.case_id).copied();
         if last_visit.is_some_and(|visit| visit <= case.acquired_period || visit > period) {
             return Err(CityPdError::InvalidTiming);
         }
-        ordered.insert(
+        scan.ordered.insert(
             case.case_id,
             (&case.status, case.acquired_period, last_visit),
         );
         if case.status == CityPdCaseStatus::Open {
-            let turn = last_visit.map_or((false, case.acquired_period), |visit| (true, visit));
-            let candidate = (turn, case.case_id, handle, case.subject_id);
-            if next
+            scan.open.insert(case.case_id, (handle, case.subject_id));
+            let rank = last_visit.map_or((false, case.acquired_period), |visit| (true, visit));
+            let candidate = (rank, case.case_id, handle, case.subject_id);
+            if scan
+                .next
                 .as_ref()
                 .is_none_or(|best| (candidate.0, candidate.1) < (best.0, best.1))
             {
-                next = Some(candidate);
+                scan.next = Some(candidate);
             }
         }
     }
-    if last_visits.keys().any(|id| !case_ids.contains(id)) {
+    if turn.last_visits.keys().any(|id| !case_ids.contains(id)) {
         return Err(CityPdError::InvalidReceipt);
     }
-    let digest = practice_contract::city_pd_config_digest(config)?;
-    let basis = decision_basis(
-        digest,
-        config.actor_id,
-        period,
-        balance,
-        &state.dossier,
-        resolver,
-        &ordered,
-    )?;
-    let decision = match next {
-        None => CityPdDecision::NoCases,
-        Some(_) if balance < config.visit_cost_micros => CityPdDecision::NoFunds {
-            available_micros: balance,
-            required_micros: config.visit_cost_micros,
-        },
-        Some((_, case_id, target, subject_id)) => selected_intent(
-            config,
-            &SelectedCase {
-                actor,
-                target,
-                subject_id,
-                case_id,
-                config_digest: digest,
-                basis_digest: basis,
-            },
-            balance,
-            period,
-        )?,
-    };
-    let mut receipt = CityPdDecisionReceipt {
-        decision_id: [0; 32],
-        campaign_id: config.campaign_id,
-        actor_id: config.actor_id,
-        period,
-        decision_basis_digest: basis,
-        decision,
-    };
-    receipt.decision_id = practice_contract::city_pd_decision_id(&receipt)?;
-    Ok(receipt)
+    Ok(scan)
 }
 
 /// The open case City PD chose to visit, with the node its subject binds to and the digests its

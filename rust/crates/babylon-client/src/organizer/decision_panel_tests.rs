@@ -67,6 +67,7 @@ fn pending(chosen: u8) -> PendingDetention {
                 price_hours: 24,
                 price_micros: 576_000_000,
             }),
+            roll: None,
         },
         ranking: vec![ranked(0xa1, 5, 0), ranked(0xb2, 3, 1), ranked(0xc3, 3, 0)],
         available: EventCost {

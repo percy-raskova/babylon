@@ -1,5 +1,6 @@
 //! Captured, private City PD decisions and resolution evidence.
-use std::fmt::{Display, Formatter, Result as FormatResult};
+use std::collections::BTreeSet;
+use std::fmt::{Display, Formatter, Result as FormatResult, Write};
 
 use babylon_kernel::geography::CountyGeoid;
 
@@ -180,6 +181,91 @@ pub enum CityPdDecision {
     Selected(CityPdIntent),
     /// Detain the best-documented member (schema v3, ADR344 R1).
     Detain(CityPdDetentionIntent),
+    /// The roll on recorded odds came up `wait` (Amendment AN; PER-398): no visit this period.
+    Waited,
+}
+
+/// The act id of a visit to `case_id` in a recorded menu: `visit_` and the case identity's first
+/// eight bytes in hexadecimal. The host's sheet and the tick's roll name acts the same way.
+#[must_use]
+pub fn city_pd_visit_act(case_id: &[u8; 32]) -> String {
+    let mut id = String::from("visit_");
+    for byte in &case_id[..8] {
+        let _ = write!(id, "{byte:02x}");
+    }
+    id
+}
+
+/// The act every recorded menu carries.
+pub const CITY_PD_WAIT_ACT: &str = "wait";
+
+/// One act's exact mass, in Amendment AJ nanounits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CityPdActMass {
+    pub act: String,
+    pub mass_nanounits: u64,
+}
+
+/// A decision model's odds for City PD, recorded between periods (Amendment AN, A6): what the
+/// model answered after the close of `source_period`, read by the period after it. The engine
+/// reads the record and never asks a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CityPdRecordedOdds {
+    pub actor_id: u64,
+    pub source_period: u64,
+    /// sha256 of the stored record (sheet digest, question digest, pin and masses).
+    pub record_sha256: [u8; 32],
+    /// Menu order.
+    pub acts: Vec<CityPdActMass>,
+}
+
+/// The roll a recorded-odds decision took: the masses it rolled on (the recorded ones still
+/// open), the one keyed draw, and the act it picked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CityPdRoll {
+    pub source_period: u64,
+    pub record_sha256: [u8; 32],
+    pub acts: Vec<CityPdActMass>,
+    pub draw: u64,
+    pub selected: String,
+}
+
+/// Check a recorded-odds input: a menu of two or more unique, well-formed acts with `wait`, and
+/// some mass.
+///
+/// # Errors
+/// [`CityPdError::InvalidReceipt`] for a malformed record.
+pub fn validate_city_pd_recorded_odds(odds: &CityPdRecordedOdds) -> Result<(), CityPdError> {
+    validate_acts(&odds.acts)?;
+    if odds.actor_id == 0 || odds.record_sha256 == [0; 32] {
+        return Err(CityPdError::InvalidReceipt);
+    }
+    Ok(())
+}
+
+fn validate_acts(acts: &[CityPdActMass]) -> Result<(), CityPdError> {
+    let mut seen = BTreeSet::new();
+    let mut total: u64 = 0;
+    for act in acts {
+        let well_formed = !act.act.is_empty()
+            && act
+                .act
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if !well_formed || !seen.insert(act.act.as_str()) {
+            return Err(CityPdError::InvalidReceipt);
+        }
+        total = total
+            .checked_add(act.mass_nanounits)
+            .ok_or(CityPdError::Arithmetic)?;
+    }
+    if acts.is_empty() || total == 0 {
+        return Err(CityPdError::InvalidReceipt);
+    }
+    Ok(())
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -190,6 +276,10 @@ pub struct CityPdDecisionReceipt {
     pub period: u64,
     pub decision_basis_digest: [u8; 32],
     pub decision: CityPdDecision,
+    /// The roll, when the decision was taken on recorded odds; absent for the rotation, so a
+    /// rotation receipt keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roll: Option<CityPdRoll>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -428,6 +518,14 @@ pub fn validate_city_pd_decision(d: &CityPdDecisionReceipt) -> Result<(), CityPd
                 return Err(CityPdError::InvalidIdentity);
             }
         }
+        CityPdDecision::Waited => {
+            if d.roll
+                .as_ref()
+                .is_none_or(|roll| roll.selected != CITY_PD_WAIT_ACT)
+            {
+                return Err(CityPdError::InvalidReceipt);
+            }
+        }
         CityPdDecision::Detain(intent) => {
             validate_city_pd_detention_intent(intent)?;
             if intent.campaign_id != d.campaign_id
@@ -437,6 +535,18 @@ pub fn validate_city_pd_decision(d: &CityPdDecisionReceipt) -> Result<(), CityPd
             {
                 return Err(CityPdError::InvalidIdentity);
             }
+        }
+    }
+    if let Some(roll) = &d.roll {
+        validate_acts(&roll.acts)?;
+        let rolled = roll.acts.iter().any(|act| act.act == roll.selected);
+        let agrees = match &d.decision {
+            CityPdDecision::Waited => roll.selected == CITY_PD_WAIT_ACT,
+            CityPdDecision::Selected(intent) => roll.selected == city_pd_visit_act(&intent.case_id),
+            _ => false,
+        };
+        if !rolled || !agrees || roll.record_sha256 == [0; 32] || roll.source_period >= d.period {
+            return Err(CityPdError::InvalidReceipt);
         }
     }
     if state_opponent_codec::city_pd_decision_id(d)? != d.decision_id {

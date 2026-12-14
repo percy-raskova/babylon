@@ -372,6 +372,7 @@ pub(crate) fn decide(
         period,
         decision_basis_digest: ranking_digest,
         decision: CityPdDecision::Detain(intent),
+        roll: None,
     };
     receipt.decision_id =
         babylon_practice_contract::city_pd_decision_id(&receipt).map_err(|_| E::Decision)?;

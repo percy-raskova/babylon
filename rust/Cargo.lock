@@ -503,6 +503,7 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
+ "toml",
  "uuid",
 ]
 

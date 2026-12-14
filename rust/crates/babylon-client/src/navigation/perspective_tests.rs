@@ -200,6 +200,25 @@ fn out_of_god_mode_the_table_refuses_an_organizer_campaign_the_full_view() {
 }
 
 #[test]
+fn turning_god_mode_off_lets_an_organizer_campaign_leave_the_full_view_but_not_return() {
+    let mut app = support::navigation_app();
+    app.insert_resource(organizer_session());
+    app.update();
+    support::navigate(&mut app, Navigate::SwitchPerspective);
+    assert_eq!(support::perspective(&app), Perspective::FullObserver);
+    app.insert_resource(GodMode::Off);
+    support::navigate(&mut app, Navigate::SwitchPerspective);
+    assert_eq!(
+        support::perspective(&app),
+        Perspective::PlayerKnowledge,
+        "the switch back to the earned knowledge is allowed out of god mode"
+    );
+    support::navigate(&mut app, Navigate::SwitchPerspective);
+    assert_eq!(support::perspective(&app), Perspective::PlayerKnowledge);
+    assert_eq!(support::refusals(&app), 1, "the full view stays refused");
+}
+
+#[test]
 fn out_of_god_mode_an_observer_campaign_still_switches_view() {
     let mut app = support::navigation_app();
     app.insert_resource(GodMode::Off)

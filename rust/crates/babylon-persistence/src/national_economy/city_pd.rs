@@ -27,6 +27,11 @@ use std::result::Result as StdResult;
 
 type Result<T> = StdResult<T, EconomicCatalogError>;
 
+/// Designed (ADR291, amended 2026-12-14 by the Director's card "Police paid first, debt later"): the priority of
+/// City PD's appropriation in Wayne's budget. It is the first priority there is, and the county's grants stand
+/// after it (`opening::financial::PROVIDER_GRANT_PRIORITY`), so a county short of cash pays its police first.
+pub(crate) const APPROPRIATION_PRIORITY: u32 = 0;
+
 pub(crate) fn actor_key() -> StableElementKey {
     StableElementKey::Node {
         scenario: NATIONAL_SCENARIO_ID.into(),
@@ -164,7 +169,7 @@ pub(crate) fn assemble(
     content.extend_from_slice(&books.wage.to_be_bytes());
     content.extend_from_slice(&books.visit_cost.to_be_bytes());
     content.extend_from_slice(&books.appropriation.to_be_bytes());
-    content.extend_from_slice(&0_u32.to_be_bytes());
+    content.extend_from_slice(&APPROPRIATION_PRIORITY.to_be_bytes());
     content.extend_from_slice(&payroll_site_account_id);
     content.extend_from_slice(&terms.positions.to_be_bytes());
     content.extend_from_slice(&policy.work_hours_per_person.to_be_bytes());
@@ -185,7 +190,7 @@ pub(crate) fn assemble(
         hourly_wage_micros: books.wage,
         visit_cost_micros: books.visit_cost,
         appropriation_micros: books.appropriation,
-        appropriation_priority: 0,
+        appropriation_priority: APPROPRIATION_PRIORITY,
         payroll_site_account_id,
         payroll_positions: terms.positions,
         payroll_hours_per_position: policy.work_hours_per_person,
@@ -487,7 +492,7 @@ pub(crate) fn add_opening(opening: &mut EconomicOpening, config: &CityPdConfig) 
             public_account: public,
             recipient: agency,
             treatment: PublicTransferTreatment::AgencyAppropriation,
-            priority: 0,
+            priority: APPROPRIATION_PRIORITY,
             amount_per_period: Currency::from_micro_units(config.appropriation_micros),
         });
     Ok(())

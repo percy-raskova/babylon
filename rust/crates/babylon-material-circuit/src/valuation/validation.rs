@@ -1,7 +1,9 @@
 //! Reconcile physical identities and per-account net assets without recapture.
 use super::Result;
+use crate::DebtBook;
 use crate::MaterialCatalog;
 use crate::{AccountId, CircuitAccounting, MaterialCircuitError, MaterialCircuitState};
+use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
 pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> Result<()> {
@@ -92,6 +94,7 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
             *total = super::add(*total, value)?;
         }
     }
+    add_public_debt(&mut net_assets, &economy.financial.debt_books)?;
     for (account, assets) in net_assets {
         let row = &costs.accounts[&account];
         if assets
@@ -101,6 +104,31 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
             )?
         {
             return Err(MaterialCircuitError::ValuationInvariant);
+        }
+    }
+    Ok(())
+}
+
+/// A public account's bond is its holder's asset and the account's debt (ADR362).
+fn add_public_debt(
+    net_assets: &mut BTreeMap<AccountId, Currency>,
+    books: &[DebtBook],
+) -> Result<()> {
+    for debt in books {
+        for claim in &debt.claims {
+            let owed = super::add(super::add(claim.principal, claim.arrears)?, claim.due)?;
+            for (account, value) in [
+                (AccountId::Site(claim.holder), owed),
+                (
+                    AccountId::Public(debt.account),
+                    super::sub(super::zero(), owed)?,
+                ),
+            ] {
+                let total = net_assets
+                    .get_mut(&account)
+                    .ok_or(MaterialCircuitError::ValuationInvariant)?;
+                *total = super::add(*total, value)?;
+            }
         }
     }
     Ok(())

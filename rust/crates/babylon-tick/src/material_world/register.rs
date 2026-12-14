@@ -44,6 +44,7 @@ use babylon_material_circuit::HouseholdWantReceipt;
 use babylon_material_circuit::MarketClearingReceipt;
 use babylon_material_circuit::OrganizationPaymentReceipt;
 use babylon_material_circuit::PeriodOrders;
+use babylon_material_circuit::PublicAccountId;
 use babylon_material_circuit::PublicProgramReceipt;
 use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
@@ -51,6 +52,7 @@ use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerPartnerFacts;
+use babylon_practice_contract::PerceivedThreat;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
 use babylon_practice_contract::ResolvedOrganizerPeriod;
@@ -1587,6 +1589,16 @@ impl PreparedMaterialWorld {
             }
         }
         county_review::hold_cap_to_lines(&config, catalog, &mut state)?;
+        // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it
+        // reads the threat City PD documented in the period that closed.
+        if let Some(pd) = self.register.city_pd() {
+            let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
+            county_review::choose_debt_order(
+                PublicAccountId::from_bytes(config.public_account_id),
+                threat,
+                &mut state,
+            )?;
+        }
         self.register = MaterialWorldRegister::build(
             catalog,
             period,

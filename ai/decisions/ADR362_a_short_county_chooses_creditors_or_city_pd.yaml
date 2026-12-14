@@ -1,0 +1,547 @@
+ADR362_a_short_county_chooses_creditors_or_city_pd:
+  status: proposed
+  date: '2026-12-14'
+  title: A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays
+  issue: PER-393
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-14 07:38Z to 07:40Z, relayed by the coordinator
+      (verbatim): "when a county falls short in the game, you need to pay the
+      debt before paying the police department, because that's going to make
+      the interesting emergent dynamics ... once an event pops off in the
+      game, then the cops aren't getting paid because the city has to settle
+      its debt, and then that leads to like more cascading effects." Then:
+      "the player could push the government in the game to be put into a bind
+      where it has to decide between paying down debts or paying the police
+      force." Then: "Yeah, make it a choice. ... if you don't pay your
+      creditors, they're going to come after you and then make your the city
+      and the county and all that's credit more expensive. So it actually puts
+      the NPCs in more of a bind if the player plays it smartly."
+    - >-
+      Director, 2026-12-05 01:01Z, by decision card, "Approve all four" on the
+      credit design (PER-393): bills, then public debt, then bank credit; and
+      on opening debts, "Seed from data, but measure each new instrument once
+      from zero first". The design's second step reads: "a public account
+      whose spending runs ahead of receipts sells bonds to holders with idle
+      cash (businesses above their floor, the owner tenth of households,
+      public accounts and businesses abroad), pays interest out of taxes, and
+      rolls them over. The federal fund never defaults in its own currency; a
+      county or city account can, which fits the Wayne campaign." And: "a bond
+      sale moves existing money from a holder to a public account against a
+      claim".
+    - >-
+      PER-380 ruling, 2026-12-03 (coordinator under delegation): a public
+      budget follows its receipts, and a deficit is covered by public debt:
+      existing idle cash is lent and repaid from taxes. Built as
+      public_budgets_follow_receipts (#1119) and
+      public_budgets_spend_idle_cash (#1147); the debt was not built.
+    - >-
+      Director, 2026-12-10 00:06Z: the State's budget, for its tree and for
+      detention, is the whole force's paid hours. Director, 2026-12-10: the
+      play test for Designed numbers (ADR345, Amendment AO).
+    - ADR314 A8 to A11 (unpaid interest is a claim, not money; one kind of debt for every borrower, a public body among them; a loan bounded by the borrower's own books, a rate that rises by steps, a legal highest rate; what is not paid stays owed; a public body that cannot borrow cuts), ADR266 (public allocations draw only cash there is), ADR291 (City PD's appropriation), ADR301 (the county administration), ADR329 (Amendment AN), ADR340 (the event is the schema), ADR344 (City PD's documented threat), ADR345 (Amendment AO)
+  context: |
+    No public body can borrow. Wayne's public account opens with $1,474.28M,
+    two periods of its rows. Its rows ask $737.142M a period: three grants to
+    local-government sites at priority 0 ($733.459M), City PD's appropriation
+    at priority 0 ($35.110806, one visit), and seven relief rows at priority 1
+    ($3.683M). The county holds its cap to its rows (hold_cap_to_lines), and
+    the rows are paid in the order (account, priority, recipient, treatment)
+    as its free cash covers them (fund_from_receipts). A site sorts before an
+    organization, so City PD's row is paid after the site grants.
+
+    The diagnosis of 2026-12-13 found that the county's receipts fall from
+    $784.2M in period 1 to $645M to $713M in periods 17 to 25. The two periods
+    of stock drain, and from period 26 City PD and relief are paid nothing and
+    City PD's visits fail for want of funds, with or without the player's
+    commands. The force itself (3,529 positions, 160 hours, $35.11 an hour:
+    about $19.8M a period) is paid inside the grant to the payroll site, and
+    the State's budget is a constant (force_budget). So the county's shortfall
+    never reaches the force, and nothing the player does to the county's books
+    reaches the State.
+
+    The Director ruled on 2026-12-14 that a short county must choose between
+    its debt and its police, and that skipping its debt makes its credit
+    dearer. That needs the debt PER-380 ruled and the credit design placed
+    second, and a City PD claim large enough to matter. This record designs
+    the smallest form of both. Nothing is built.
+  decision: |
+    R1. THE BOOK. A public account whose budget pays in order (CappedInOrder)
+    may keep a debt book. The book holds one claim for each holder: the
+    principal the account owes it, and its arrears, interest that fell due and
+    was not paid. A claim has a bill's shape (ADR314 A9, one kind of debt): a
+    creditor, a debtor, what is owed and what is overdue. It holds no money.
+    The book also holds the account's terms: its rate, in basis points a year;
+    the periods among the last 13 in which it skipped (R4); and its order when
+    short (R5). Money moves only by transfers of existing money between two
+    accounts of the ledger: a sale, from a holder to the account
+    (CashTransferPurpose PublicDebtSale, code 11); interest and arrears, from
+    the account to the holder (PublicDebtInterest, 12); and principal repaid
+    (PublicDebtRepayment, 13). So the money check stays as it is: no transfer
+    changes the sum of all cash, and unpaid interest is a claim, not money
+    (ADR314 A8). Every split over holders is exact: floor shares, then the
+    micro-units left one each to the holders in their canonical order, as the
+    budget's offers are split today. A holder books its claims as an asset and
+    its interest as income; the account owes them.
+
+    R2. WHO LENDS. The businesses of the borrower's own place: each site in
+    the county other than a public workplace (public provisioning), out of its
+    cash above its payroll floor, the floor from which a maker extends bills,
+    as the opening finds it after bills settle. A sale is split over them in
+    proportion to that idle cash. No business lends below its floor, so a sale
+    cannot stop its wages; the county's own workplaces do not lend it back its
+    grants. This is PER-380's "idle cash is lent" and the first holder the
+    credit design names. The rule names the borrower's place, not Wayne: every
+    account that keeps a book borrows from its own place's businesses, at home
+    and abroad alike. The owner tenth of households, other places' businesses
+    and businesses abroad join as holders with the rest of PER-393 step 2
+    (R10). No lender is designed and no money is made. In the country,
+    households, funds and banks hold most municipal bonds and businesses a
+    small share; until the economy has funds and banks, the businesses' idle
+    cash stands for the money capital that buys a county's bonds (Capital III,
+    chapters 21 and 22: interest-bearing capital is idle money lent).
+
+    R3. WHEN AND HOW MUCH IT BORROWS. At each opening, before the public
+    funding (as bills settle before wages), an account with a book works out
+    what it must pay in the period: its rows' amounts (its cap, held to its
+    rows) and the interest and arrears due. Where its free cash is less, it
+    sells bonds for the difference, as far as its room and its lenders' idle
+    cash allow. Its room is its bound less what it owes, principal and
+    arrears. Its bound is two periods of its receipts in the period that
+    closed: the taxes and distributions its budget follows (ADR314 A10, a loan
+    bounded by the borrower's own books; a public body's by its taxes). In the
+    first period, with no period closed, it sells nothing; its opening stock
+    pays. At or over its bound it sells nothing, and nothing makes it repay.
+    Where, after its payments, its free cash is more than one period of its
+    rows (the line above which PER-380 calls a public account's cash idle), it
+    repays principal with the excess, split in proportion to principal. It
+    opens owing its real debt (R9, as the Director ruled on 2026-12-14).
+
+    R4. SERVICE AND THE RATE. Each period the account is charged interest on
+    each claim, on its principal and arrears alike: floor(owed x rate /
+    (10,000 x 13)), the rate in basis points a year and a year 13 periods. The
+    charge falls due at the next opening and is paid at the account's place in
+    its order (R5). What is not paid is added to the claim's arrears and stays
+    owed (ADR314 A11). A period in which the interest and arrears due were not
+    paid in full is a skip. The rate is the base rate plus one step for each
+    skip among the last 13 periods, the period itself included, and never more
+    than the legal highest rate (ADR314 A10). Thirteen periods after its last
+    skip it is back at the base. The rate applies to all that the account
+    owes, since its bonds roll over as the credit design has them. Principal
+    has no schedule: it is repaid from idle cash (R3). This is the Director's
+    "credit more expensive": the creditors raise the price, and they do not
+    refuse to lend while the county has room.
+
+    R5. THE ORDER WHEN SHORT. A county pays its first class (its priority-0
+    rows) before relief, as now. With a book, two claims stand apart within
+    the first class: the debt service (interest and arrears due) and City PD's
+    force (R7). The county's order names the one it protects. The protected
+    claim is paid first; then the other first-class rows in their order; then
+    the claim not protected; then relief, as today. When the county can pay
+    everything, the order changes nothing. When it is short, the cut falls
+    first on relief, then on the claim it did not protect, then on the other
+    grants, and last on the claim it protected. City PD's visit appropriation
+    is paid ahead of all of them (R7). No priority is renumbered: the debt
+    service and City PD's claim (its payroll row, of the AgencyPayroll
+    treatment) are placed by the order, the visit row first, and the rest keep
+    their places. An account without a book pays as it does today.
+
+    R6. THE COUNTY'S CHOICE. The county administration (ADR301) chooses at its
+    session, at the end of every period in which its account owes anything,
+    for the next period. Its session runs after City PD's turn (the rules run
+    in that order), so it reads the period that closed. Its menu: protect its
+    creditors, protect City PD's force, or wait (keep its order). It reads two
+    sets of readings. City PD's documented threat is the three counts of
+    ADR344: open cases, known members, and documented public acts in the last
+    13 periods. Its creditors' pressure is two readings: the number of skips
+    among the last 13 periods, and the arrears it owes. Each set is compared
+    with what it was at the county's last change of order, or, before any
+    change, at the first session in which it owed anything. A set has grown
+    when no reading is lower and at least one is higher, with no weights
+    between them, as ADR344 compares threat. The ranking: protect City PD's
+    force when the threat has grown and its creditors' pressure has not;
+    protect its creditors when its creditors' pressure has grown and the
+    threat has not; otherwise wait. The county opens protecting its creditors,
+    the Director's first word (debt before the police). The choice is
+    deterministic: under Amendment AN the actor takes its own ranking's top
+    act while no pinned decision model has recorded an answer, and the order
+    takes effect at the next opening. If a model later records odds, the draw
+    uses Amendment AJ's keyed dice on the county as subject, and AN's timing
+    (the model reads period N, the draw is in N+1, the act in N+2) applies. No
+    number here changes.
+
+    How the player makes the bind. The player cannot set the county's choice,
+    but it moves both readings. The county runs short from the economy's own
+    fall, as it does from period 26 today; strikes and lost wages cut its
+    receipts further, and its bound, two periods of those receipts, shrinks
+    with them, though by little until the organization is large (a strike of a
+    thousand workers is a small part of Wayne's taxes). The main lever is the
+    threat. Public acts (held agitation, published contacts, called strikes)
+    raise City PD's documented threat. A short county that protects its
+    creditors leaves City PD's force unpaid: the State's tree lapses (R7) and
+    the organization works under thinner policing, as long as it stays quiet.
+    If it acts in public, the county turns to City PD, skips its creditors,
+    raises its rate and deepens its next shortfall; quiet periods turn it
+    back. Each turn costs the county either its police or its credit, and the
+    player chooses when to push. The county's order for the next period is
+    public (R8), so the player can time its acts.
+
+    R7. WHAT AN UNPAID FORCE DOES. City PD's force is paid by its own row. The
+    capture splits the force's payroll (positions x a period's hours x the
+    wage, as City PD's configuration already computes it) out of the payroll
+    site's grant into a row of the same amount to the same site, with a new
+    treatment, AgencyPayroll (4). The site's grant falls by as much, so while
+    the county can pay, the site and the county see the same money as today.
+    The State's budget each period, for its tree and for detention, is the
+    force's paid time: its hours and its payroll, each multiplied by the
+    payroll row's paid amount over its requested amount in that period's
+    funding, rounded down (the Director's 2026-12-10 ruling). Upkeep is then
+    paid as built, from the root down (ADR344 R3). A partly paid force keeps
+    its root and drops what it cannot keep. An unpaid force drops every node,
+    and detains no one. A dropped node is adopted again only on grown threat,
+    as any node is. City PD's visit appropriation (one visit; $35.11 in Wayne)
+    is paid ahead of the contested claims, so City PD keeps reading the
+    venue's public record while its force is unpaid, and the threat it
+    documents can still grow. The payroll site pays wages from its cash as
+    built: an unpaid force row drains its cash, and once it is short its
+    shifts and wages fall, and with them its workers' spending and the
+    county's taxes. That is the cascade the Director asked for, and it runs
+    through rules that exist.
+
+    R8. WHAT THE PLAYER SEES. The county's screen and the closing report gain
+    the county's ledger for the period: receipts; first-class rows paid and
+    cut; City PD's force paid, and its paid hours; relief paid; what the
+    county owes (principal and arrears); bonds sold, and to how many
+    businesses; interest due and paid; its rate and its skips in the last 13
+    periods; its room; and its order for the next period with the readings
+    behind it, for example "threat grew: documented public acts 5 to 7;
+    creditors' pressure did not". Three events get god mode's event page
+    (ADR340): the county's choice (its menu, both readings then and now, the
+    rule, the act chosen, and its odds: the ranking's top act at 100 per cent
+    while no model answers); a skipped payment (due, paid, arrears, and the
+    rate before and after with its formula); and an unpaid force (the payroll
+    asked and paid, the paid hours, and the nodes that lapsed). A bond sale is
+    a line of the ledger, with the room and its formula. What changes in play:
+    the State's strength now rises and falls with the county's books, and the
+    player sees when the county is short and which claim it will protect next.
+
+    R9. THE MINIMAL FORM FOR 8 JANUARY. Only Wayne's account keeps a book,
+    written by the campaign's capture when the game policy turns public debt
+    on. It opens owing Wayne County's governmental general obligation bonds,
+    $534,040 thousand at 30 September 2024 (R12), held as claims of its
+    lenders in proportion to their cash above their payroll floor at the
+    opening: floor shares, then the micro-units left one each to the lenders
+    in site order. A claim is not money, so the opening's money check is
+    unchanged; each claim is its holder's opening capital and a charge on the
+    county's (the valuation's net assets hold the claim on both sides from
+    the first period). Its lenders are Wayne's businesses; its bound
+    is two periods of receipts; its bonds pay interest only, roll over and are
+    repaid from idle cash; its rate is the base plus a step for each skip, at
+    most the legal highest rate. The county's order and choice, the split of
+    the force's payroll, the paid-time budget, the visit paid ahead, the
+    ledger lines and the three event pages are all in it.
+
+    R10. DEFERRED. Books for every county, state and the national fund, and
+    the holders the credit design names beyond the county's businesses (the
+    owner tenth of households, other places, abroad): PER-393 step 2 in full,
+    measured from zero across the country first. Opening debts seeded from
+    data for every other county (Census of Governments unit files; Z.1 L.107
+    for the sector), with the bound read again against them. A schedule of
+    principal for the seeded bonds (they are repaid from idle cash, R3). An interest line in the
+    income statement (until then a holder books interest as distribution
+    income). ADR314 A10's further step for each share of the bound used, and
+    its rate under the rate of profit. Write-offs, municipal bankruptcy, a
+    state emergency manager or state loans. Odds for the county from a pinned
+    decision model. The money journal's SQL CHECK for purposes 8 to 13, in one
+    ceremony on the Director's database.
+
+    R11. SCHEMA AND SWITCH. One switch, public_debt, in the market-clearing
+    policy at catalog version 42, off by default: public debt is an unproven
+    economy rule (flag policy of 2026-12-04), and the Wayne game policy turns
+    it on. With it off no byte changes anywhere. The catalog policy gains the
+    base rate, the step, the legal highest rate and the bound's periods. The
+    public transfer treatment gains AgencyPayroll (4); no SQL CHECK reads
+    treatments. CashTransferPurpose gains codes 11 to 13 (10,
+    OrganizationPayment, is the last taken). The material circuit state gains
+    a debt extension (versions after 34) and state storage two sections after
+    78, claims and terms; their bounds live in Rust, so no migration. Debt
+    events ride as adjustment receipt kind 13 (bills are 12), written only
+    where a book holds claims: no new receipt family. The county review frame
+    gains a tail for its last change of order, written only once it has one.
+    City PD's check accepts the payroll row and the reduced site grant. No BSL
+    rule is added; the county review rule's allowance reason gains "and set
+    its order when short", which is governed text.
+
+    R12. THE NUMBERS. Base rate: 359 basis points a year, Observed, a
+    catalog policy row: 3.588 per cent, the 20-year tax-exempt municipal
+    benchmark yield (Bloomberg BVAL AAA callable curve) on 31 December 2024,
+    from the MSRB's 2024 Municipal Market Year in Review (January 2025),
+    Figure 5. The Bond Buyer 20-bond GO index was sought first; its free
+    series (FRED WSLB20) ended in 2016. A AAA benchmark is the price of a
+    sound borrower, so the base is the county's rate before any skip, and
+    the steps carry its distress. Legal
+    highest rate: 18 per cent a year, Observed, a policy row (ADR314 A10): the
+    Revised Municipal Finance Act caps the rate of a Michigan municipal
+    security at 18 per cent a year, or a higher rate the Department of
+    Treasury sets at the municipality's request, which the game does not model
+    (MCL 141.2305(1)). Thirteen periods: the Director's year (ADR344 Q3,
+    2026-12-08), reused. Interest per period: Derived (a year is 13 periods).
+    Lenders' floor: the payroll floor of bills, Derived. The idle line for
+    repayment: one period of rows, Derived from PER-380. The force's payroll:
+    City PD's configuration (positions Observed from the Detroit City
+    Council's budget analysis of 21 March 2025; hours and wage from the
+    policy), unchanged. Paid time: Derived from the Director's ruling of
+    2026-12-10 (00:06Z). Opening debt: $534,040,000, Observed, a game policy
+    row (opening_debt_usd, with its class and source): Wayne County's
+    governmental activities general obligation bonds outstanding at 30
+    September 2024, the long-term debt table of the Management's Discussion
+    and Analysis of the county's Annual Comprehensive Financial Report for
+    the fiscal year ended 30 September 2024 (waynecountymi.gov, read
+    2026-12-14). Classification: the county's own general obligation bonds of
+    its governmental activities, the debt its general account services and
+    the debt a county skips when it skips. Excluded: the bond premium
+    ($48,414K, an accounting amount, not owed to holders); the delinquent tax
+    notes ($199,793K, repaid from the delinquent taxes the Delinquent Tax
+    Revolving Fund buys, not from the general account); revenue bonds
+    ($24,460K, repaid from named fees); business-type bonds ($20,748K);
+    component units; leases, compensated absences and the net pension and
+    OPEB liabilities (not bonds). A caution for the Director: the game's Wayne
+    account funds every local-government workplace of the county (QCEW local
+    government ownership: cities, schools and the county), about $784M a
+    period, while the county government's own general fund took in $727M in
+    the whole of fiscal 2024; the seed is the county government's debt only,
+    about 0.7 periods of the account's receipts. All local debt in the county
+    (Detroit's above all) would be several times larger; that needs the
+    Census of Governments unit files (R10).
+
+    Designed numbers. Two, under Amendment AO.
+
+    The bound, two periods of the receipts of the period that closed. (1) A
+    county that runs a deficit reaches it within a campaign (period 33 on the
+    quiet Wayne play with its real opening debt, period 40 opening owing
+    nothing; R6 and the implementation status), so the choice
+    comes into play in the campaign's second half. (2) Borrowing for an
+    operating deficit is narrow in law: Michigan capped Detroit's deficit
+    bonds at $250M (2010 PA 4, raised from $125M), which Detroit sold in
+    winter 2010 against general fund revenue of about $1,170M for 2009-10,
+    about 2.8 periods of receipts; two periods is of that order, and equals
+    the working capital the opening gives the account. (3) A principled bound
+    needs the county's tax base and its lenders' judgement of it, which the
+    economy does not hold. Value 2, unit periods of receipts.
+
+    The step, 200 basis points a year for each skip among the last 13 periods.
+    (1) Each skip shows in the next period's interest, and a run of skips
+    climbs toward the legal highest rate within a year, so the player sees
+    what pressing the county costs it. (2) Local governments in distress pay
+    several points a year more than sound ones (Detroit's 2010 deficit bonds,
+    below investment grade, sold only on a pledge of state aid); three skips
+    put a county 6 points over the base, a distressed borrower's spread, and
+    only seven or more in a year reach the 18 per cent cap. (3) A principled
+    premium needs lenders pricing default risk in a bond market the economy
+    does not have; the credit design defers every premium to the bank rate of
+    step 3, and the Director asked for this one now. Value 200, unit basis
+    points a year per skip.
+  alternatives_rejected:
+    - >-
+      A designed lender with its own opening cash. It would hold money the
+      opening does not, and a number with nothing behind it would set how much
+      it lends.
+    - >-
+      A fixed order, debt first (the Director's first word) or police first
+      (the card of 2026-12-13, superseded). The Director made it a choice.
+    - >-
+      Contesting only City PD's one-visit row ($35.11). The choice would cost
+      the county nothing and the State nothing; the force's payroll is what
+      paying the police means.
+    - >-
+      A ranking that weighs threat against creditors by a ratio or a
+      threshold. Amendment AM forbids a constant placed to set where a
+      response turns; the comparison of readings needs none.
+  lead_readings_for_the_director_to_check:
+    - >-
+      The county gains one power: the order of two first-class claims when
+      it is short. ADR301's county could not change a first-class line, and
+      it still cannot change any amount, its spending limit or a tax.
+    - >-
+      The order when short: the protected claim first, then the other grants,
+      then the claim not protected, then relief. The other grants (the
+      county's other public workplaces) take the cut before the protected
+      claim, so the choice bites even when receipts fall below the grants, as
+      they do from period 26.
+    - >-
+      City PD's one-visit appropriation is paid ahead of both claims, so City
+      PD keeps documenting while its force is unpaid. Without it a county that
+      protects its creditors could never see the threat grow, and City PD
+      would stay unpaid until the county stopped being short.
+    - >-
+      The county opens protecting its creditors, and its order changes only on
+      the readings of R6.
+    - >-
+      Interest runs on arrears as on principal, and arrears count against the
+      bound.
+    - >-
+      Only Wayne keeps a book for 8 January. The rule names no county.
+    - >-
+      Interest is booked by a holder as distribution income until the income
+      statement gains an interest line, so no receipt changes width.
+    - >-
+      The base rate's source is captured: 3.588 per cent a year, the 20-year
+      AAA tax-exempt benchmark at the end of 2024 (MSRB, 2024 Municipal Market
+      Year in Review, Figure 5), written as 359 basis points. The legal
+      highest rate is captured: 18 per cent a year (MCL 141.2305(1)).
+  director_questions:
+    - >-
+      Who lends. (a) The businesses of the county, from cash above their
+      payroll floor, in proportion (recommended: the money is there; it is the
+      holder the credit design names first; it keeps the creditors local and
+      visible). (b) The national public fund, one lender, as the Federal
+      Reserve's Municipal Liquidity Facility lent to states and local
+      governments in 2020; simplest, but a public lender is not the creditor
+      that "comes after you". (c) The businesses of the whole country; closer
+      to the market, but many more claims and more to measure.
+    - >-
+      What the county weighs, and whether City PD watches while unpaid. (a)
+      City PD's documented threat against its creditors' pressure, with City
+      PD's visit paid ahead of the choice (recommended: one threat in the
+      game, and no lock). (b) The same counts, but the visit is part of City
+      PD's claim and the county reads the venue's published acts itself; an
+      unpaid City PD stops visiting. (c) Threat alone: protect City PD
+      whenever its threat has grown since the last choice, else the creditors;
+      simpler, but the creditors never press back.
+    - >-
+      What an unpaid force does to the State's tree. (a) As built: the budget
+      is the paid time, nodes whose upkeep it cannot pay lapse, and come back
+      only on grown threat (recommended: the Director's 2026-12-10 ruling and
+      ADR344's rules make the cascade, with no new rule). (b) The tree waits:
+      while unpaid the State acts on nothing, but keeps its nodes and resumes
+      when paid; a milder cascade.
+    - >-
+      How soon the county reaches its limit. The county spends its opening
+      stock by period 26 and then borrows. A rough reckoning on the
+      diagnosis's receipts: (a) Two periods of its receipts, from no debt
+      (recommended for 8 January, Detroit's 2010 order): the bind comes about
+      period 37 if receipts keep falling as the playthrough's jobs do, period
+      40 if they hold at $650M, and not within 60 periods if they hold at
+      $700M. (b) One period: about period 33, or 44 at $700M. (c) Wayne's real
+      opening debt seeded from the Census of Governments, with the bound read
+      against it: the bind from about period 26, with real interest at stake;
+      about 2 more thread-days of data work, so after 8 January.
+  implementation_status: |
+    Built on branch claude/county-debt, pending Director approval; the status
+    stays proposed. Steps 1 to 5 of the build plan are built, except the
+    journal's SQL CHECK ceremony (below). Places that differ from the text:
+    the county's memory of its readings (R6) is kept in the debt book in the
+    material state, not in a tail of the county review frame; a claim also
+    holds the interest charged and not yet due, booked when charged as the
+    holder's distribution income, so the cost book reconciles every period;
+    and the book keeps the last period's sale, lenders, service due and paid
+    and repayment, for the ledger and the events. The terms live in the game
+    policy's [credit.public_debt] table (content/scenarios/national-rebuilt/
+    game.toml) with the opening debt, its source and its class.
+
+    Opening debt (R3, R9, R12). Wayne opens owing $534,040,000 (Observed,
+    ACFR FY2024 governmental GO bonds), split exactly over the sites' idle
+    cash above their lending floor at the opening; each claim is its holder's opening capital and the
+    account's charge in the cost book, so net assets still equal opening
+    capital plus contributed plus retained, and the opening balances.
+
+    Tick. The county chooses after City PD's turn, from City PD's documented
+    threat and its creditors' pressure; the State tree's budget is the
+    force's paid share. A tick fixture (material_world/county_debt_bind_
+    tests.rs) runs a county at its bound while public acts grow: it pays
+    creditors while the threat is flat, turns to the force when the threat
+    grows, skips, its rate rises 200 basis points a skip, arrears stand, and
+    the tree keeps and grows its nodes; money exact every period.
+
+    Events and screens (R8). Three events with god-mode pages: the county's
+    choice (an Act, DecisionKind county_debt_decision, its menu, readings
+    then and now, rule and odds), and the payment when short (an Act) with a
+    skipped payment and an unpaid force as Outcomes citing it. The county
+    screen and the closing report read a COUNTY DEBT ledger from the county
+    review projection (debt is optional and absent with the switch off). The
+    county ledger now reads the split City PD payroll row (it refused it
+    before).
+
+    Plays (in memory, adjusted/tick-third, 52 periods, money exact every
+    period). Quiet: Wayne repays from idle cash in periods 2 to 7 (owed
+    343.1M from period 7), first sells bonds in period 22 (to 23 businesses), and
+    reaches its bound in period 33 (owed 1,212.7M); from period 33 to 52 it
+    pays its creditors in full and City PD's force nothing, the tree loses
+    its node, and there is no recovery by period 52; the rate stays 359.
+    Agitating in public from period 1: City PD documents the acts, the county
+    protects the force from period 5, and at its bound in period 33 it pays
+    the force in full and skips its creditors every period after; the rate
+    climbs 200 a skip to its 1,800 ceiling by period 40, arrears and owed grow
+    to 1,542.9M by period 52, and the tree keeps 3 nodes.
+
+    Not built: storage sections 79 and 80 (the book rides in the material
+    state's bytes); the county review allowance text; a principal schedule
+    (the seeded bonds are repaid from idle cash like any debt, R3). The
+    journal's CHECK money_movement_values_v1 refuses purposes 11 to 13, so a
+    Postgres runtime play would refuse the first debt movement; that needs
+    its ceremony on the Director's database.
+  build_plan: |
+    1. Material circuit, 1.5 thread-days. The book (claims, terms, the
+    AgencyPayroll treatment), its checks and canonical order; the state
+    extension and the catalog switch and rows at version 42. The opening's
+    sale, the ordered payment with the two claims and the visit row ahead,
+    interest and arrears, skips and the rate, repayment from idle cash. Debt
+    receipts as adjustment kind 13. The holder's claim in valuation. Tests:
+    the money check after every step; exact splits; both orders; the bound; a
+    skip and its rate; repayment; and the switch off byte-identical.
+
+    2. Persistence and content, 0.75 thread-day. The game policy's switch and
+    the defines rows with their classes; City PD's capture splits the payroll
+    row; Wayne's book at the opening; state storage sections 79 and 80; the
+    money purposes' names (the journal's CHECK deferred). Re-pin the shipped
+    Wayne campaign's captured digests.
+
+    3. Tick, 1.25 thread-days. The county's choice and its memory tail,
+    written with the support lines between periods (register's
+    set_county_review); City PD's check of the payroll row; the paid-time
+    budget for the tree and detention; the three events and their receipts;
+    the county review allowance text. Tests: the ranking's table, the timing,
+    and a bind fixture in which threat grows while the county is short.
+
+    4. Client, 0.5 thread-day. The county's ledger on its screen
+    (organizer/county.rs) and in the closing report (closing_report.rs); the
+    three event pages (event_page.rs) with their formulas.
+
+    5. Checks and play, 1 thread-day. Format, clippy, scoped tests, the BSL
+    sentinel; a 52-period Wayne play on the adjusted session with the money
+    check every period, one line where the organization stays quiet and one
+    where it strikes and acts in public; the zero-opening measurement the
+    protocol asks.
+
+    Total about 5 thread-days (4 to 7), reckoned against two builds of this
+    kind: bills between businesses (PR #1163, 67 files) took about half a day
+    for circuit and persistence, and organize-at (ADR360) about a day across
+    every layer. A 52-period play takes about an hour at 65 seconds a period,
+    so the two lines of step 5 fit in it. The journal's SQL CHECK ceremony,
+    about half a day on the Director's database, can follow 8 January; seeding
+    Wayne's real opening debt adds about 2. Pins that move: the shipped Wayne
+    campaign's captured digests (the payroll split, the book, the policy);
+    WAYNE_OPENING_DIGESTS only if the county's configuration grows, which this
+    plan avoids. Pins that do not move: the national opening and every
+    campaign without the switch; the receipt domain; tests/baselines.
+  contract_disposition: |
+    None until built. When built: the catalog's policy at version 42; the
+    material circuit state's debt extension; two state storage sections; three
+    money purposes; one public transfer treatment; one adjustment receipt
+    kind; a county review frame tail. Each is written only where the switch is
+    on and a book exists, so every other campaign keeps its bytes.
+  verification: |
+    Design check: each question of the brief is answered by an R above (who
+    lends R2; when and how much R3; service and rate R4; the choice R5, R6;
+    what shows R8; the minimal form R9, R10; effort, pins and schema R11 and
+    the build plan). The build's verification is the build plan's step 5.
+  related:
+    - ADR266_funded_public_and_ownership_flows
+    - ADR291_first_state_opponent_observation
+    - ADR301_county_review_session
+    - ADR314_how_the_economy_adjusts
+    - ADR329_amendment_an_storms_and_dice
+    - ADR340_events_are_the_schema_agenda_items_god_mode_pages
+    - ADR344_city_pd_detains_known_organizers
+    - ADR345_amendment_ao_designed_numbers_for_play

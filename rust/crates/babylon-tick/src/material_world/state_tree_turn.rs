@@ -14,6 +14,7 @@
 //! public work raises the count; an act leaves it 13 periods after it
 //! happened, so quiet periods let it fall.
 
+use babylon_material_circuit::{CircuitAccounting, DebtBook, MaterialCircuitState};
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, EventCost, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,
     StateTreeRecord, TreeNodeId,
@@ -44,15 +45,51 @@ pub struct StateTreeTurn {
     pub lapsed: Vec<TreeNodeId>,
 }
 
-/// The force's paid time in one period: its positions' hours at its payroll.
-fn force_budget(config: &CityPdConfig) -> Result<EventCost, CityPdRegisterError> {
+/// The force's paid time in one period: its positions' hours at its payroll, each times the share of the
+/// payroll paid, `paid` over `asked`, rounded down (ADR362 R7, the Director's ruling of 2026-12-10). `None`, a
+/// force whose payroll is paid inside its site's grant, has the whole.
+pub(crate) fn force_budget_paid(
+    config: &CityPdConfig,
+    paid: Option<(i128, i128)>,
+) -> Result<EventCost, CityPdRegisterError> {
+    let hours = config
+        .payroll_positions
+        .checked_mul(config.payroll_hours_per_position)
+        .ok_or(CityPdRegisterError::Limit)?;
+    let Some((paid, asked)) = paid else {
+        return Ok(EventCost {
+            hours,
+            money_micros: config.payroll_micros,
+        });
+    };
+    if asked <= 0 || paid < 0 || paid > asked {
+        return Err(CityPdRegisterError::Payroll);
+    }
+    let share = |whole: i128| -> Result<i128, CityPdRegisterError> {
+        whole
+            .checked_mul(paid)
+            .map(|n| n / asked)
+            .ok_or(CityPdRegisterError::Limit)
+    };
     Ok(EventCost {
-        hours: config
-            .payroll_positions
-            .checked_mul(config.payroll_hours_per_position)
-            .ok_or(CityPdRegisterError::Limit)?,
-        money_micros: config.payroll_micros,
+        hours: u64::try_from(share(i128::from(hours))?).map_err(|_| CityPdRegisterError::Limit)?,
+        money_micros: share(config.payroll_micros)?,
     })
+}
+
+/// The force's paid share at the last opening, from Wayne's debt book (ADR362 R7): `None` where the county keeps
+/// no book or its funding has not yet paid the force's own row.
+#[must_use]
+pub fn force_share(config: &CityPdConfig, material: &MaterialCircuitState) -> Option<(i128, i128)> {
+    let CircuitAccounting::Monetary(money) = &material.accounting else {
+        return None;
+    };
+    money
+        .financial
+        .debt_books
+        .iter()
+        .find(|book| book.account.as_bytes() == config.public_account_id)
+        .and_then(DebtBook::force_share)
 }
 
 /// The State's tree turn at the end of `period`. `known_members` is the
@@ -70,8 +107,25 @@ pub fn state_tree_turn(
     known_members: u64,
     period: u64,
 ) -> Result<StateTreeTurn, CityPdRegisterError> {
+    state_tree_turn_paid(config, None, cases, record, known_members, period)
+}
+
+/// [`state_tree_turn`] on the force's paid time: `paid` is the payroll paid and asked at the last opening
+/// ([`force_share`]), `None` for a force paid whole.
+///
+/// # Errors
+///
+/// As [`state_tree_turn`], and [`CityPdRegisterError::Payroll`] for a share outside nothing to the whole.
+pub fn state_tree_turn_paid(
+    config: &CityPdConfig,
+    paid: Option<(i128, i128)>,
+    cases: &[CityPdCase],
+    record: &StateTreeRecord,
+    known_members: u64,
+    period: u64,
+) -> Result<StateTreeTurn, CityPdRegisterError> {
     let catalog = babylon_practice_contract::state_tree_catalog();
-    let budget = force_budget(config)?;
+    let budget = force_budget_paid(config, paid)?;
     let settlement = babylon_practice_contract::settle_upkeep(&catalog, &record.holding, budget);
     let available = EventCost {
         hours: budget.hours.saturating_sub(settlement.paid.hours),
@@ -238,7 +292,11 @@ pub(super) mod tests {
 
     /// The case City PD opened when its visit of `acquired` read the venue's record of the
     /// organization's public act of `observed`.
-    fn documented(source: u8, observed: u64, acquired: u64) -> CityPdCase {
+    pub(in crate::material_world) fn documented(
+        source: u8,
+        observed: u64,
+        acquired: u64,
+    ) -> CityPdCase {
         let mut case = CityPdCase {
             source_id: [source; 32],
             source_kind: CityPdCaseSource::ObservedOrganizerReceipt,
@@ -255,7 +313,7 @@ pub(super) mod tests {
     /// City PD's file after a visit each period from period 2 to `period` read the act the
     /// organization did in public in each period of `acts`: each visit that documented something
     /// closed the case it visited and opened one on each act it read.
-    fn file_after(acts: &[u64], period: u64) -> Vec<CityPdCase> {
+    pub(in crate::material_world) fn file_after(acts: &[u64], period: u64) -> Vec<CityPdCase> {
         let mut file = open_cases(1);
         for (index, &act) in acts.iter().enumerate() {
             let acquired = act + 1;
@@ -409,6 +467,47 @@ pub(super) mod tests {
             (3, 1),
             "the venue's record of the call is the one act; its stoppage case is an open case"
         );
+    }
+
+    #[test]
+    fn an_unpaid_force_drops_every_node_and_a_paid_one_keeps_them() {
+        let force = config(3529);
+        let payroll = force.payroll_micros;
+        let paid = state_tree_turn_paid(
+            &force,
+            Some((payroll, payroll)),
+            &open_cases(1),
+            &opening(),
+            0,
+            3,
+        )
+        .expect("a turn");
+        assert_eq!(
+            paid,
+            state_tree_turn(&force, &open_cases(1), &opening(), 0, 3).expect("a turn")
+        );
+        let unpaid =
+            state_tree_turn_paid(&force, Some((0, payroll)), &open_cases(1), &opening(), 0, 3)
+                .expect("a turn");
+        assert_eq!(
+            unpaid.decision,
+            StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
+        );
+        assert!(
+            unpaid.record.holding.is_empty(),
+            "an unpaid force keeps no node"
+        );
+        assert_eq!(unpaid.available, EventCost::default());
+    }
+
+    #[test]
+    fn a_partly_paid_force_has_that_share_of_its_time() {
+        let force = config(10);
+        let payroll = force.payroll_micros;
+        let budget = force_budget_paid(&force, Some((payroll / 3, payroll))).expect("a budget");
+        // 10 positions x 160 hours, a third paid: 533 hours, rounded down.
+        assert_eq!(budget.hours, 533);
+        assert_eq!(budget.money_micros, payroll / 3);
     }
 
     #[test]

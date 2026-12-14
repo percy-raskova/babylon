@@ -15,7 +15,8 @@ use std::fmt::Write as _;
 
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EventActor, EventCause, EventDecision, EventId, EventKind,
-    EventPractice, PeriodEvents,
+    EventPractice, PeriodEvents, COUNTY_DEBT_ORDER, COUNTY_DEBT_PAYMENT, FORCE_UNPAID,
+    PUBLIC_DEBT_SKIP,
 };
 use serde_json::Value;
 
@@ -172,6 +173,7 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
         DecisionKind::OrganizerStandingWork => "standing work that no order of the period named",
         DecisionKind::CityPdDecision => "City PD's decision on whom to visit, watch or detain",
         DecisionKind::StateTreeDecision => "the State's decision on its next tree node",
+        DecisionKind::CountyDebtDecision => "the county's decision on its order when short",
     }
 }
 
@@ -263,10 +265,29 @@ fn summary(event: &CausalEvent) -> String {
         EventKind::Act => format!(
             "Act · {} · {}",
             event.actor.map_or_else(|| "no actor".into(), actor_words),
-            practice_words(event.practice)
+            county_debt_words(event).map_or_else(|| practice_words(event.practice), Into::into)
         ),
         EventKind::Outcome if event.writes.is_empty() => "Outcome · wrote nothing named".into(),
+        EventKind::Outcome if county_debt_words(event).is_some() => {
+            format!("Outcome · {}", county_debt_words(event).unwrap_or_default())
+        }
         EventKind::Outcome => format!("Outcome · wrote {}", event.writes.join(", ")),
+    }
+}
+
+/// The words of the county's public debt events (ADR362 R8), by what they wrote.
+fn county_debt_words(event: &CausalEvent) -> Option<&'static str> {
+    let wrote = |name: &str| event.writes.iter().any(|w| w == name);
+    if wrote(COUNTY_DEBT_ORDER) {
+        Some("the county chooses which claim it pays first when short")
+    } else if wrote(COUNTY_DEBT_PAYMENT) {
+        Some("the county pays in its order when short")
+    } else if wrote(PUBLIC_DEBT_SKIP) {
+        Some("the county skipped its debt service")
+    } else if wrote(FORCE_UNPAID) {
+        Some("City PD's force went unpaid")
+    } else {
+        None
     }
 }
 

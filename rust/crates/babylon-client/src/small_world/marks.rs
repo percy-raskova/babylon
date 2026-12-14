@@ -126,7 +126,8 @@ fn restart_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) {
             | AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
-            | AdjustmentReceipt::Bill(_) => {}
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => {}
         }
     }
     rows.push((
@@ -258,7 +259,8 @@ pub fn moves(result: &PeriodResult) -> impl Iterator<Item = &PlaceMoveReceipt> {
             | AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
-            | AdjustmentReceipt::Bill(_) => None,
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => None,
         })
 }
 
@@ -281,7 +283,8 @@ fn stop_of(result: &PeriodResult, w: Workplace) -> Option<&StopReceipt> {
             | AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
-            | AdjustmentReceipt::Bill(_) => None,
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => None,
         })
 }
 
@@ -357,7 +360,8 @@ fn bounds_of(result: &PeriodResult, w: Workplace) -> impl Iterator<Item = &Hirin
             | AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
-            | AdjustmentReceipt::Bill(_) => None,
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => None,
         })
 }
 
@@ -906,7 +910,8 @@ mod tests {
                     | AdjustmentReceipt::AdvanceReturn(_)
                     | AdjustmentReceipt::DeliveryPayment(_)
                     | AdjustmentReceipt::RestockSizing(_)
-                    | AdjustmentReceipt::Bill(_) => None,
+                    | AdjustmentReceipt::Bill(_)
+                    | AdjustmentReceipt::PublicDebt(_) => None,
                 })
                 .collect();
             assert_eq!(stops.len(), 8, "period {}", result.period);

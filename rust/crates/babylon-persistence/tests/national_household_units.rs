@@ -1662,7 +1662,8 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
-            | AdjustmentReceipt::Bill(_) => continue,
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => continue,
         };
         counts[at] += 1;
     }

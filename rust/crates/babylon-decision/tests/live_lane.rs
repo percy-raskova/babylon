@@ -75,15 +75,15 @@ fn gpu_and_cpu_lanes_agree_and_the_gpu_is_fast() {
     eprintln!("{status:?}");
     assert_eq!(status.running, LaneRunning::Gpu);
     let _warm = ask(&lane);
-    let (on_gpu, gpu_time) = ask(&lane);
+    let (gpu_odds, gpu_time) = ask(&lane);
     let cpu = DecisionSettings {
         device: DecisionDevice::Cpu,
         ..gpu
     };
     assert_eq!(lane.ensure(&cpu).running, LaneRunning::Cpu);
-    let (on_cpu, cpu_time) = ask(&lane);
-    eprintln!("gpu {on_gpu:?} in {gpu_time:?}\ncpu {on_cpu:?} in {cpu_time:?}");
-    for ((act, g), (_, c)) in on_gpu.iter().zip(&on_cpu) {
+    let (cpu_odds, cpu_time) = ask(&lane);
+    eprintln!("gpu {gpu_odds:?} in {gpu_time:?}\ncpu {cpu_odds:?} in {cpu_time:?}");
+    for ((act, g), (_, c)) in gpu_odds.iter().zip(&cpu_odds) {
         let gap = g.abs_diff(*c);
         assert!(
             gap < 20_000_000,

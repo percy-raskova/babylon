@@ -127,17 +127,12 @@ impl Lane {
             .args(["--host", "127.0.0.1", "--port"])
             .arg(self.config.port.to_string())
             .args(["-t", &self.config.cpu_threads.to_string()])
-            .args([
-                "-ngl",
-                layers,
-                "-b",
-                "2048",
-                "-ub",
-                "2048",
-                "-c",
-                "4096",
-                "--no-webui",
-            ])
+            .args(["-ngl", layers, "--device", &placement])
+            // Flash attention changes d1's answers on the Vulkan backend (measured 2026-12-14:
+            // up to 25 points, the top act different for 5 of 8 panel actors); off, the GPU
+            // matches the reference within 0.7 points.
+            .args(["-fa", "off"])
+            .args(["-b", "2048", "-ub", "2048", "-c", "4096", "--no-webui"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());

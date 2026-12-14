@@ -750,8 +750,8 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
 #[test]
 fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
     // The history's last close has half the shop's hours withheld by an order nobody called. A call put now asks
-    // on the hours of the period before that stoppage (PF7), so its year is the same as after an unstruck close,
-    // not a year of the struck period's few hours.
+    // on the mean hours of the unstruck periods before that stoppage (PF7, ADR349 R11), so its year is the same as
+    // after an unstruck close, not a year of the struck period's few hours.
     let held = Held::new(SHOP_A, 0, support::dollars(500), savings());
     let cash = Currency::from_micro_units(0);
     let mut book = PayFightBook::default();
@@ -780,8 +780,8 @@ fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
     assert!(struck_hours < before, "{struck_hours} against {before}");
     assert_eq!(
         book.hours_before(held.workplace.site_id(), ids::hours_unit()),
-        before,
-        "the book keeps the hours of the last unstruck period"
+        Ok(Some(before)),
+        "the book keeps the hours of the unstruck periods, each the same here"
     );
     let state = held.state(CALLED, cash);
     let forecast = engine::forecast_strike(

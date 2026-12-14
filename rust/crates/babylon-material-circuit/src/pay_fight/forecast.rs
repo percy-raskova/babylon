@@ -8,8 +8,9 @@
 //! rule. It holds the world to five premises:
 //!
 //! 1. The economy is held as the period opens: each group's cash, its hours on the rolls and its rate.
-//! 2. The employer's ask is on the hours the workplace's waged people worked in its last period with no hours
-//!    withheld there, as PF7 fixes it when the call is first put.
+//! 2. The employer's ask is on the mean hours the workplace's waged people worked over its last thirteen periods
+//!    with no hours withheld there, the periods L is the mean of, as PF7 fixes it when the call is first put
+//!    (ADR349 R11). Where it has no such period, or no hour worked in any, there is no forecast.
 //! 3. A period with every waged hour there withheld makes the workplace no profit. A period with only some
 //!    withheld is a struck period, as PF7 counts it, whose profit the forecast cannot know: it shows the
 //!    employer's count both ways, where such a period makes no profit and where it makes the usual profit.
@@ -85,7 +86,7 @@ pub struct PeriodForecast {
 pub struct AskForecast {
     /// The steps of pay asked.
     pub asked_steps: u16,
-    /// A year of what is asked on the hours the workplace worked in its last period with no hours withheld there.
+    /// A year of what is asked on the mean hours the workplace worked over its last thirteen unstruck periods.
     pub year_of_ask: Currency,
     /// The periods of full stoppage after which the employer gives way; none where a year of them would not.
     pub periods_needed: Option<u64>,
@@ -178,7 +179,8 @@ struct Held<'a> {
 }
 
 /// The forecast of a call put now at `reading`'s workplace, for each ask in `asks`: none where nobody there is
-/// paid a wage or has hours on the rolls.
+/// paid a wage or has hours on the rolls, or where the book holds no unstruck period with hours worked there to
+/// price an ask on (ADR349 R11), as a call put there would not be priced.
 ///
 /// # Errors
 /// `NotMonetary` for a state without money; `Shares` for a member share at the workplace whose group has more
@@ -230,8 +232,10 @@ pub fn forecast(
         lost_profit: weighings::struck_period_cost(unstruck, Currency::from_micro_units(0))?,
         total_hours,
     };
+    let Some(hours_before) = reading.book.hours_before(reading.site_id, reading.unit_id)? else {
+        return Ok(None);
+    };
     let step = weighings::national_pay_step(rate)?;
-    let hours_before = reading.book.hours_before(reading.site_id, reading.unit_id);
     let forecasts = asks
         .map(|asked_steps| held.ask(asked_steps, step, rate, hours_before))
         .collect::<Result<Vec<_>, _>>()?;

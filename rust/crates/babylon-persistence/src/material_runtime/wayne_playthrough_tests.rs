@@ -28,7 +28,7 @@ use babylon_material_circuit::{AccountId, CircuitAccounting, OrganizationAccount
 use babylon_practice_contract::{
     doctrine_tree_catalog, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
     OrganizerCommand, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
-    OrganizerPreview, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerPreview, OrganizerStrikeTerms, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use postgres::Config;
@@ -48,6 +48,11 @@ const SEED: i64 = 319;
 const WAYNE: &str = "26163";
 /// A call standing this many periods without a win is withdrawn.
 const STRIKE_PATIENCE: u64 = 6;
+/// The county workplaces the player investigates before it picks one to organize at (ADR360 R7).
+const INVESTIGATE: usize = 3;
+/// The readiness the workplace hex holds after the next fade at which the player organizes rather than
+/// agitates (ADR360 R4): enough to reach four households at once.
+const ORGANIZE_READINESS: u32 = 4;
 
 /// The three trunks the run can play, root first.
 const MASS_LINE: [&str; 3] = [
@@ -83,6 +88,14 @@ fn slug_of(identity: [u8; 32]) -> String {
         .map_or_else(|| "unknown".to_owned(), |node| node.id.to_string())
 }
 
+/// The label of a call: `call-strike-{steps}` at the organizer's own workplace, `@{site}` appended elsewhere.
+fn call_label(workplace: Option<OrganizerStrikeTerms>, asked_steps: u16) -> String {
+    match workplace {
+        None => format!("call-strike-{asked_steps}"),
+        Some(terms) => format!("call-strike-{asked_steps}@{}", short(&terms.site_id)),
+    }
+}
+
 /// One choice the client offers, its card label, and the allocation the client drafts for it.
 struct Offer {
     label: String,
@@ -113,23 +126,6 @@ fn offers(
         ("hold", OrganizerChoice::Hold, none),
         ("pause-standing", OrganizerChoice::PauseStanding, none),
         ("resume-standing", OrganizerChoice::ResumeStanding, none),
-        (
-            "call-strike-1",
-            OrganizerChoice::CallStrike { asked_steps: 1 },
-            none,
-        ),
-        (
-            "call-strike-4",
-            OrganizerChoice::CallStrike { asked_steps: 4 },
-            none,
-        ),
-        (
-            "call-strike-8",
-            OrganizerChoice::CallStrike {
-                asked_steps: ORGANIZER_MAX_ASKED_STEPS,
-            },
-            none,
-        ),
         ("withdraw-strike", OrganizerChoice::WithdrawStrike, none),
     ]
     .into_iter()
@@ -139,9 +135,40 @@ fn offers(
         allocation,
     })
     .collect::<Vec<_>>();
+    // A call at each workplace where the organization may call (ADR349 R1), its own first, at every ask.
+    let places =
+        std::iter::once(None).chain(view.other_strike_workplaces.iter().copied().map(Some));
+    for workplace in places {
+        for asked_steps in 1..=ORGANIZER_MAX_ASKED_STEPS {
+            out.push(Offer {
+                label: call_label(workplace, asked_steps),
+                choice: OrganizerChoice::CallStrike {
+                    asked_steps,
+                    workplace,
+                },
+                allocation: none,
+            });
+        }
+    }
     let [workplace, neighbourhood] = view.agitation.map_or([0, 1], |notice| {
         [notice.workplace_cell, notice.neighbourhood_cell]
     });
+    // An investigation and a contact at each workplace of the county (ADR360 R1, R7).
+    for row in &view.county_workplaces {
+        let site = short(&row.workplace.site_id);
+        out.push(Offer {
+            label: format!("investigate@{site}"),
+            choice: OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(row.workplace)),
+            allocation: none,
+        });
+        out.push(Offer {
+            label: format!("organize-at@{site}"),
+            choice: OrganizerChoice::OrganizeAt {
+                workplace: row.workplace,
+            },
+            allocation: none,
+        });
+    }
     out.push(Offer {
         label: "agitate-workplace".to_owned(),
         choice: OrganizerChoice::Agitate { site: workplace },
@@ -378,12 +405,278 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
     })
 }
 
+/// The first bytes of a household's principal, in hex, to tell groups apart in the record.
+fn short(household: &[u8; 32]) -> String {
+    household[..4]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The organization's recruitment at the close (ADR348): the last meeting's invitations and decisions, the
+/// roster's whole members and slices, and the orders on the fund for the next period.
+fn recruit_record(runtime: &DurableMaterialRuntime) -> Value {
+    let material = runtime.session().material();
+    let (Some(state), Some(journal)) = (material.organizer_state(), material.organizer_journal())
+    else {
+        return Value::Null;
+    };
+    let meeting = journal
+        .periods
+        .last()
+        .and_then(|entries| entries.meeting.as_ref());
+    let invitations: Vec<Value> = meeting
+        .map(|meeting| {
+            meeting
+                .invitations
+                .iter()
+                .map(|invitation| {
+                    json!({
+                        "household": short(&invitation.household),
+                        "slice_households": invitation.slice.map(|slice| slice.households),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let decisions: Vec<Value> = meeting
+        .map(|meeting| {
+            meeting
+                .membership
+                .iter()
+                .map(|row| {
+                    json!({
+                        "household": short(&row.household),
+                        "slice_households": row.slice.map(|slice| slice.households),
+                        "decision": format!("{:?}", row.decision),
+                        "pay": row.pay_per_period_micros.to_string(),
+                        "brought": row.brought_micros.to_string(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let roster = state.organization.as_ref().map(|book| &book.roster);
+    let orders = material.pay_fight().and_then(|section| section.orders());
+    json!({
+        "meeting_period": meeting.map(|meeting| meeting.period),
+        "invitations": invitations,
+        "decisions": decisions,
+        "members": roster.map(|roster| roster.len()),
+        "slices": roster.map(|roster| roster.members().filter(|member| member.slice.is_some()).count()),
+        "slice_households": roster.map(|roster| roster.members().filter_map(|member| member.slice.map(|slice| slice.households)).sum::<u64>()),
+        "roster": roster.map(|roster| roster.members().map(|member| json!({
+            "household": short(&member.household),
+            "role": format!("{:?}", member.role),
+            "joined": member.joined_period,
+            "site": member.slice.map(|slice| short(&slice.site_id)),
+            "households": member.slice.map_or(1, |slice| slice.households),
+            "invited": member.slice.map(|slice| slice.invited_period),
+        })).collect::<Vec<_>>()),
+        "brought_rows": state.organization.as_ref().map(|book| book.brought.len()),
+        "brought": state.organization.as_ref().map(|book| book.brought.iter().map(|row| serde_json::to_value(row).unwrap_or(Value::Null)).collect::<Vec<_>>()),
+        "contracts": state.organization.as_ref().map(|book| book.contracts.len()),
+        "strike_call": state.strike_call.map(|call| json!({"asked_steps": call.asked_steps, "called_period": call.called_period, "workplace": call.workplace.map(|terms| short(&terms.site_id))})),
+        "asks_in_book": material.pay_fight().map(|section| section.book().asks().len()),
+        "orders_next": orders.map(|orders| json!({
+            "wage_shares": orders.wage_shares.len(),
+            "share_dues": orders.share_dues.len(),
+            "share_dues_hours": orders.share_dues.iter().map(|row| row.hours).sum::<u64>(),
+            "withheld": orders.withheld.len(),
+            "withheld_hours": orders.withheld_hours.iter().map(|row| row.hours).sum::<u64>(),
+            "fund_payments": orders.fund_payments.len(),
+            "fund_payments_micros": orders.fund_payments.iter().map(|row| row.amount.micro_units()).sum::<i128>().to_string(),
+        })),
+    })
+}
+
+/// A Wayne County workplace and unit where people are paid a wage, as the opening captures it.
+struct WayneSite {
+    site_id: babylon_material_circuit::SiteId,
+    unit_id: babylon_material_circuit::UnitId,
+    label: String,
+    function: String,
+}
+
+/// Every Wayne County workplace and unit the opening pays a wage at.
+fn wayne_sites(opening: &crate::economic_catalog::EconomicOpening) -> Vec<WayneSite> {
+    let wayne = format!("county:{WAYNE}");
+    let waged: BTreeSet<_> = opening
+        .employment
+        .iter()
+        .filter(|term| {
+            matches!(
+                term.compensation,
+                babylon_material_circuit::LaborCompensation::Wage(_)
+            )
+        })
+        .map(|term| (term.site_id, term.unit_id))
+        .collect();
+    let mut out = Vec::new();
+    for site in opening
+        .sites
+        .iter()
+        .filter(|site| site.location.to_string() == wayne)
+    {
+        for (site_id, unit_id) in waged.iter().filter(|(id, _)| *id == site.site_id) {
+            out.push(WayneSite {
+                site_id: *site_id,
+                unit_id: *unit_id,
+                label: site.label.clone(),
+                function: format!("{:?}", site.function),
+            });
+        }
+    }
+    out
+}
+
+/// God mode's reading of a call at every Wayne workplace, by the weighings' own forecast with no fund and no member
+/// shares (ADR349 R5): L, W, L over W and each ask, best L over W first.
+fn wayne_ranking(
+    runtime: &DurableMaterialRuntime,
+    sites: &[WayneSite],
+    workplace: [u8; 32],
+) -> Value {
+    let material = runtime.session().material();
+    let Some(section) = material.pay_fight() else {
+        return Value::Null;
+    };
+    let mut rows: Vec<(f64, bool, Value)> = Vec::new();
+    for site in sites {
+        let reading = babylon_material_circuit::ForecastReading {
+            book: section.book(),
+            state: material.state(),
+            site_id: site.site_id,
+            unit_id: site.unit_id,
+            fund: None,
+            shares: &[],
+        };
+        let forecast = match babylon_material_circuit::forecast_strike(
+            &reading,
+            1..=ORGANIZER_MAX_ASKED_STEPS,
+        ) {
+            Ok(Some(forecast)) => forecast,
+            Ok(None) => continue,
+            Err(error) => {
+                rows.push((
+                    -1.0,
+                    false,
+                    json!({"label": site.label, "error": format!("{error:?}")}),
+                ));
+                continue;
+            }
+        };
+        let (l, w) = (
+            forecast.lost_profit.micro_units(),
+            forecast.strikers_pay.micro_units(),
+        );
+        #[allow(clippy::cast_precision_loss)]
+        let ratio = if w > 0 { l as f64 / w as f64 } else { f64::MAX };
+        let wins = forecast.asks.iter().any(|ask| ask.wins_after.is_some());
+        let own = site.site_id.as_bytes() == workplace;
+        rows.push((
+            ratio,
+            wins,
+            json!({
+                "site": short(&site.site_id.as_bytes()),
+                "label": site.label,
+                "function": site.function,
+                "own": own,
+                "rate": forecast.rate.micro_units().to_string(),
+                "hours": forecast.hours,
+                "L": l.to_string(),
+                "W": w.to_string(),
+                "ratio": ratio,
+                "unstruck": forecast.unstruck_periods,
+                "employer_count": forecast.employer_count.micro_units().to_string(),
+                "asks": forecast.asks.iter().map(|ask| json!([ask.asked_steps, ask.year_of_ask.micro_units().to_string(), ask.periods_needed, ask.struck_without_fund, ask.wins_after, ask.wins_after_full_only])).collect::<Vec<_>>(),
+            }),
+        ));
+    }
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let winners = rows.iter().filter(|row| row.1).count();
+    let own: Vec<Value> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.2.get("own") == Some(&Value::Bool(true)))
+        .map(|(rank, row)| json!({"rank": rank + 1, "row": row.2}))
+        .collect();
+    json!({
+        "period": material.completed_tick(),
+        "sites": rows.len(),
+        "sites_where_an_ask_wins": winners,
+        "all": rows.iter().map(|row| row.2.clone()).collect::<Vec<_>>(),
+        "organizer_workplace": own,
+    })
+}
+
 /// The State's side as god mode shows it: City PD's tree, detentions and visits.
+fn hex8(bytes: &[u8; 32]) -> String {
+    bytes[..4].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What City PD decided and did at the last close, the State's threat and tree, and detentions.
+fn city_pd_summary(pd: &babylon_tick::material_world::CityPdRegister) -> Value {
+    use babylon_practice_contract::{CityPdCaseSource, CityPdCaseStatus, CityPdDecision};
+    let decision = pd.state.last_decision.as_ref();
+    let period = decision.map_or(0, |receipt| receipt.period);
+    let decided = decision.map(|receipt| match &receipt.decision {
+        CityPdDecision::NoCases => json!({"kind": "no_cases"}),
+        CityPdDecision::NoFunds { available_micros, required_micros } => json!({"kind": "no_funds", "available": available_micros.to_string(), "required": required_micros.to_string()}),
+        CityPdDecision::Selected(intent) => json!({"kind": "visit", "case": hex8(&intent.case_id), "subject": intent.subject_id, "resolves": intent.resolve_period}),
+        CityPdDecision::Detain(intent) => json!({"kind": "detain", "intent": truncated(format!("{intent:?}"), 300)}),
+    });
+    let visits: Vec<Value> = pd
+        .attempts
+        .iter()
+        .filter(|attempt| attempt.receipt.resolve_period + 1 >= period)
+        .map(|attempt| json!({"case": hex8(&attempt.receipt.case_id), "resolve": attempt.receipt.resolve_period, "outcome": format!("{:?}", attempt.receipt.outcome), "acquired": attempt.receipt.acquired_public_fact_ids.len()}))
+        .collect();
+    let cases: Vec<Value> = pd
+        .state
+        .cases
+        .iter()
+        .map(|case| json!({"case": hex8(&case.case_id), "subject": case.subject_id, "source": match case.source_kind { CityPdCaseSource::ObservedOrganizerReceipt => "act", CityPdCaseSource::ObservedStoppage => "stoppage", CityPdCaseSource::CapturedPublicRecord => "notice" }, "observed": case.observed_period, "acquired": case.acquired_period, "open": case.status == CityPdCaseStatus::Open}))
+        .collect();
+    let last_visit: Vec<Value> = pd
+        .last_visits()
+        .iter()
+        .map(|(case, at)| json!([hex8(case), at]))
+        .collect();
+    let known = pd.known_members();
+    let threat =
+        babylon_practice_contract::PerceivedThreat::from_city_pd(&pd.state.cases, known, period);
+    let tree = pd.state_tree.as_ref().map(|record| json!({
+        "held": record.holding.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "remembered": [record.memory.threat_at_last_adoption.open_cases, record.memory.threat_at_last_adoption.known_members, record.memory.threat_at_last_adoption.public_acts_last_13],
+        "last_adoption": record.memory.last_adoption_period,
+    }));
+    let detention = pd.detention.as_ref().map(|record| json!({
+        "held": record.held.iter().map(|held| truncated(format!("{:?}", held.detention), 200)).collect::<Vec<_>>(),
+        "pending": record.pending.as_ref().map(|pending| truncated(format!("{pending:?}"), 200)),
+        "watch": record.watch.as_ref().map(|watch| truncated(format!("{watch:?}"), 200)),
+        "file_leads": record.file.len(),
+    }));
+    json!({
+        "decision_period": period,
+        "decision": decided,
+        "recent_visits": visits,
+        "last_visit_by_case": last_visit,
+        "cases": cases,
+        "known_members": known,
+        "threat": [threat.open_cases, threat.known_members, threat.public_acts_last_13],
+        "public_acts_last_13": threat.public_acts_last_13,
+        "tree": tree,
+        "detention": detention,
+    })
+}
+
 fn city_pd_record(runtime: &DurableMaterialRuntime) -> Value {
     let Some(pd) = runtime.session().material().city_pd() else {
         return Value::Null;
     };
     json!({
+        "summary": city_pd_summary(pd),
         "attempts": pd.attempts.len(),
         "state": truncated(format!("{:?}", pd.state), 1500),
         "state_tree": truncated(format!("{:?}", pd.state_tree), 3000),
@@ -394,6 +687,10 @@ fn city_pd_record(runtime: &DurableMaterialRuntime) -> Value {
 /// The scripted player: what the run remembers between periods.
 #[derive(Default)]
 struct Player {
+    /// The run's policy: `organize-at` (ADR360's loop: investigate, organize at the best forecast, call where
+    /// members exist) or `own-call` (call at the organizer's own workplace whenever none stands, contact there
+    /// while it stands, organize at the best forecast between calls).
+    policy: String,
     strike_since: Option<u64>,
     base_turn: u64,
     /// Whether the organization has answered the county's hearing.
@@ -415,6 +712,242 @@ fn open(
             (name == label && matches!(preview, Ok(p) if p.refusal.is_none()))
                 .then_some((*choice, *allocation))
         })
+}
+
+/// The largest ask the previews leave open at `workplace` (none: the organizer's own).
+fn largest_open_call(
+    previews: &[(
+        String,
+        OrganizerChoice,
+        OrganizerAllocation,
+        Result<OrganizerPreview, String>,
+    )],
+    workplace: Option<OrganizerStrikeTerms>,
+) -> Option<OrganizerChoice> {
+    previews
+        .iter()
+        .filter_map(|(_, choice, _, preview)| match (choice, preview) {
+            (
+                OrganizerChoice::CallStrike {
+                    asked_steps,
+                    workplace: at,
+                },
+                Ok(p),
+            ) if p.refusal.is_none() && *at == workplace => Some(*asked_steps),
+            _ => None,
+        })
+        .max()
+        .map(|asked_steps| OrganizerChoice::CallStrike {
+            asked_steps,
+            workplace,
+        })
+}
+
+/// The call the forecast rates best among the calls the previews leave open (ADR349 R5): the largest ask that wins
+/// at any workplace, the sooner win first and the organizer's own workplace first among equals; where no ask wins
+/// anywhere, the largest open ask at the workplace whose stoppage costs its employer most against its strikers' pay
+/// (L over W); with no forecast, the largest open ask at the organizer's own workplace.
+fn best_call(
+    snapshot: &OrganizerSnapshot,
+    previews: &[(
+        String,
+        OrganizerChoice,
+        OrganizerAllocation,
+        Result<OrganizerPreview, String>,
+    )],
+) -> Option<(OrganizerChoice, &'static str)> {
+    let view = &snapshot.view;
+    let open: Vec<(u16, Option<OrganizerStrikeTerms>)> = previews
+        .iter()
+        .filter_map(|(_, choice, _, preview)| match (choice, preview) {
+            (
+                OrganizerChoice::CallStrike {
+                    asked_steps,
+                    workplace,
+                },
+                Ok(p),
+            ) if p.refusal.is_none() => Some((*asked_steps, *workplace)),
+            _ => None,
+        })
+        .collect();
+    let forecast_of = |workplace: Option<OrganizerStrikeTerms>| {
+        view.strike_forecast.iter().find(|row| match workplace {
+            Some(terms) => row.workplace == terms,
+            None => !view.other_strike_workplaces.contains(&row.workplace),
+        })
+    };
+    let call = |(asked_steps, workplace): (u16, Option<OrganizerStrikeTerms>)| {
+        OrganizerChoice::CallStrike {
+            asked_steps,
+            workplace,
+        }
+    };
+    // Winners: (steps, the sooner win, own first) largest.
+    let winner = open
+        .iter()
+        .filter_map(|&(steps, workplace)| {
+            let wins = forecast_of(workplace)?
+                .asks
+                .iter()
+                .find(|ask| ask.asked_steps == steps)?
+                .wins_after?;
+            Some((
+                (steps, std::cmp::Reverse(wins), workplace.is_none()),
+                (steps, workplace),
+            ))
+        })
+        .max_by_key(|(key, _)| *key);
+    if let Some((_, best)) = winner {
+        return Some((
+            call(best),
+            "call where the forecast wins: the largest winning ask",
+        ));
+    }
+    if view.strike_forecast.is_empty() {
+        return open
+            .iter()
+            .filter(|(_, workplace)| workplace.is_none())
+            .max_by_key(|(steps, _)| *steps)
+            .map(|&best| {
+                (
+                    call(best),
+                    "no forecast yet: the largest ask readiness allows",
+                )
+            });
+    }
+    // No ask wins anywhere: the site of the highest L over W, compared exactly, then the largest ask there.
+    let ratio_better =
+        |a: &babylon_practice_contract::OrganizerStrikeForecast,
+         b: &babylon_practice_contract::OrganizerStrikeForecast| {
+            a.lost_profit_micros
+                .saturating_mul(b.strikers_pay_micros.max(1))
+                .cmp(
+                    &b.lost_profit_micros
+                        .saturating_mul(a.strikers_pay_micros.max(1)),
+                )
+        };
+    open.iter()
+        .filter_map(|&(steps, workplace)| forecast_of(workplace).map(|row| (row, steps, workplace)))
+        .max_by(|a, b| ratio_better(a.0, b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, steps, workplace)| {
+            (
+                call((steps, workplace)),
+                "no ask wins anywhere: the largest ask at the best L/W site",
+            )
+        })
+}
+
+/// The forecast the view carries at a workplace: as a place to call, or as another workplace of the county. The
+/// view carries every county workplace's; the client's known view shows one only once investigated (R7).
+fn forecast_row(
+    view: &babylon_practice_contract::OrganizerView,
+    workplace: OrganizerStrikeTerms,
+) -> Option<&babylon_practice_contract::OrganizerStrikeForecast> {
+    view.strike_forecast
+        .iter()
+        .chain(&view.county_forecast)
+        .find(|row| row.workplace == workplace)
+}
+
+/// How good a forecast is: its largest winning ask and the sooner win, then L over W, compared exactly.
+fn forecast_order(
+    a: &babylon_practice_contract::OrganizerStrikeForecast,
+    b: &babylon_practice_contract::OrganizerStrikeForecast,
+) -> std::cmp::Ordering {
+    let winning = |row: &babylon_practice_contract::OrganizerStrikeForecast| {
+        row.asks
+            .iter()
+            .filter_map(|ask| {
+                ask.wins_after
+                    .map(|wins| (ask.asked_steps, std::cmp::Reverse(wins)))
+            })
+            .max()
+    };
+    winning(a).cmp(&winning(b)).then_with(|| {
+        a.lost_profit_micros
+            .saturating_mul(b.strikers_pay_micros.max(1))
+            .cmp(
+                &b.lost_profit_micros
+                    .saturating_mul(a.strikers_pay_micros.max(1)),
+            )
+    })
+}
+
+/// The next county workplace to investigate: the one not yet investigated whose forecast god mode rates best (the
+/// run's stand-in for a player's guess), or the first listed where the view carries no forecast.
+fn next_to_investigate(
+    view: &babylon_practice_contract::OrganizerView,
+) -> Option<OrganizerStrikeTerms> {
+    let investigated: BTreeSet<_> = view
+        .investigated_workplaces
+        .iter()
+        .map(|row| (row.workplace.site_id, row.workplace.unit_id))
+        .collect();
+    let open: Vec<OrganizerStrikeTerms> = view
+        .county_workplaces
+        .iter()
+        .map(|row| row.workplace)
+        .filter(|workplace| !investigated.contains(&(workplace.site_id, workplace.unit_id)))
+        .collect();
+    open.iter()
+        .filter_map(|workplace| forecast_row(view, *workplace).map(|row| (*workplace, row)))
+        .max_by(|a, b| forecast_order(a.1, b.1))
+        .map(|(workplace, _)| workplace)
+        .or_else(|| open.first().copied())
+}
+
+/// Where the player organizes: the investigated workplace whose known forecast is best (R7).
+fn organize_target(
+    view: &babylon_practice_contract::OrganizerView,
+) -> Option<OrganizerStrikeTerms> {
+    view.investigated_workplaces
+        .iter()
+        .filter_map(|row| {
+            forecast_row(view, row.workplace).map(|forecast| (row.workplace, forecast))
+        })
+        .max_by(|a, b| forecast_order(a.1, b.1))
+        .map(|(workplace, _)| workplace)
+}
+
+/// What the run records of the county each period: the workplaces investigated, the target, its forecast, and
+/// the roster's member shares by workplace.
+fn county_record(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot) -> Value {
+    let view = &snapshot.view;
+    let target = organize_target(view);
+    let target_forecast = target.and_then(|workplace| forecast_row(view, workplace)).map(|row| {
+        json!({
+            "l_over_w": if row.strikers_pay_micros > 0 { row.lost_profit_micros as f64 / row.strikers_pay_micros as f64 } else { 0.0 },
+            "lost": row.lost_profit_micros.to_string(),
+            "strikers_pay": row.strikers_pay_micros.to_string(),
+            "hours": row.hours,
+            "asks": row.asks.iter().map(|ask| json!([ask.asked_steps, ask.wins_after])).collect::<Vec<_>>(),
+        })
+    });
+    let material = runtime.session().material();
+    let mut by_site: std::collections::BTreeMap<String, (u64, u64)> =
+        std::collections::BTreeMap::new();
+    if let Some(book) = material
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+    {
+        for member in book.roster.members() {
+            if let Some(slice) = member.slice {
+                let entry = by_site.entry(short(&slice.site_id)).or_insert((0, 0));
+                entry.0 += 1;
+                entry.1 += slice.households;
+            }
+        }
+    }
+    json!({
+        "county_workplaces": view.county_workplaces.len(),
+        "investigated": view.investigated_workplaces.iter().map(|row| json!([short(&row.workplace.site_id), row.period])).collect::<Vec<_>>(),
+        "target": target.map(|workplace| short(&workplace.site_id)),
+        "target_label": target.and_then(|workplace| view.county_workplaces.iter().find(|row| row.workplace == workplace)).map(|row| row.label.clone()),
+        "target_forecast": target_forecast,
+        "other_strike_workplaces": view.other_strike_workplaces.iter().map(|terms| short(&terms.site_id)).collect::<Vec<_>>(),
+        "slices_by_site": by_site.iter().map(|(site, (slices, households))| json!({"site": site, "slices": slices, "households": households})).collect::<Vec<_>>(),
+        "readiness_after_fade": view.agitation.map(|notice| notice.workplace_readiness_after_fade),
+    })
 }
 
 impl Player {
@@ -465,10 +998,74 @@ impl Player {
                 }
             }
         }
+        let after_fade = view
+            .agitation
+            .map_or(0, |notice| notice.workplace_readiness_after_fade);
+        if self.policy == "own-call" {
+            if let Some(call) = standing {
+                // While the call stands at the organizer's own workplace, the workplace contact reaches slices
+                // there, which weigh the rise it asks (ADR348 R10).
+                if call.workplace.is_none() && after_fade >= ORGANIZE_READINESS {
+                    if let Some((choice, allocation)) = open(previews, "reinforce") {
+                        return (
+                            choice,
+                            allocation,
+                            "contact at the own workplace while the call stands",
+                        );
+                    }
+                }
+                if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
+                    return (choice, allocation, "agitate while the call stands");
+                }
+            } else if let Some(choice) = largest_open_call(previews, None) {
+                return (
+                    choice,
+                    OrganizerAllocation::None,
+                    "own-call: call at the own workplace, the largest ask readiness allows",
+                );
+            }
+        }
         if standing.is_none() {
-            for label in ["call-strike-8", "call-strike-4", "call-strike-1"] {
-                if let Some((choice, allocation)) = open(previews, label) {
-                    return (choice, allocation, "call the largest ask readiness allows");
+            // ADR360: call only where the forecast wins; otherwise investigate, then organize at the best known
+            // forecast, agitating while the workplace hex holds too little readiness for a contact.
+            if let Some((choice, why)) = best_call(snapshot, previews) {
+                if why.starts_with("call where the forecast wins") {
+                    return (choice, OrganizerAllocation::None, why);
+                }
+            }
+            // ADR360 R6: call where a slice the organization invited elsewhere has joined, the largest ask open.
+            for workplace in &view.other_strike_workplaces {
+                if let Some(choice) = largest_open_call(previews, Some(*workplace)) {
+                    return (
+                        choice,
+                        OrganizerAllocation::None,
+                        "call where members exist at an organized workplace",
+                    );
+                }
+            }
+            if view.investigated_workplaces.len() < INVESTIGATE {
+                if let Some(next) = next_to_investigate(view) {
+                    if let Some((choice, allocation)) =
+                        open(previews, &format!("investigate@{}", short(&next.site_id)))
+                    {
+                        return (choice, allocation, "investigate a county workplace");
+                    }
+                }
+            }
+            if let Some(target) = organize_target(view) {
+                if after_fade >= ORGANIZE_READINESS {
+                    if let Some((choice, allocation)) =
+                        open(previews, &format!("organize-at@{}", short(&target.site_id)))
+                    {
+                        return (choice, allocation, "organize at the best known forecast");
+                    }
+                }
+                if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
+                    return (
+                        choice,
+                        allocation,
+                        "agitate to build readiness for a contact or a call",
+                    );
                 }
             }
         }
@@ -545,24 +1142,40 @@ fn wayne_playthrough() {
     let periods: u64 =
         env("BABYLON_PLAYTHROUGH_PERIODS").map_or(52, |text| text.parse().expect("periods"));
     let out_path = env("BABYLON_PLAYTHROUGH_OUT").expect("a path for the record");
-    let mut out = std::fs::File::create(&out_path).expect("the record file");
+    // Scratch: a run killed mid-way resumes from its database at the last committed period, appending.
+    let resume = env("BABYLON_PLAYTHROUGH_RESUME").is_some();
+    let policy = env("BABYLON_PLAYTHROUGH_POLICY").unwrap_or_else(|| "organize-at".to_owned());
+    let mut out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(resume)
+        .write(true)
+        .truncate(!resume)
+        .open(&out_path)
+        .expect("the record file");
 
     let started = Instant::now();
     crate::install_reader_role(&config).expect("the reader role");
     crate::observer_reader::provision_observer_role(&config).expect("the observer role");
     let campaign = CampaignId::from_uuid(Uuid::from_u128(CAMPAIGN));
-    let foundation = CapturedEconomicCatalog::capture_national_campaign(
+    let captured = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         campaign,
     )
-    .expect("the national game captures")
-    .create_foundation(
-        ReplaySessionId::try_from(name.as_str()).expect("the session name"),
-        ReplaySeed::new(SEED),
-    )
-    .expect("the national game founds");
-    let mut runtime =
-        DurableMaterialRuntime::create_new(&config, campaign, foundation).expect("a new campaign");
+    .expect("the national game captures");
+    let sites = wayne_sites(captured.opening());
+    let foundation = captured
+        .create_foundation(
+            ReplaySessionId::try_from(name.as_str()).expect("the session name"),
+            ReplaySeed::new(SEED),
+        )
+        .expect("the national game founds");
+    let mut runtime = if resume {
+        let digest = foundation.digest();
+        drop(foundation);
+        DurableMaterialRuntime::open(&config, campaign, digest).expect("the campaign reopens")
+    } else {
+        DurableMaterialRuntime::create_new(&config, campaign, foundation).expect("a new campaign")
+    };
     let founded_s = started.elapsed().as_secs_f64();
     let organizer = runtime
         .session()
@@ -588,18 +1201,31 @@ fn wayne_playthrough() {
         "money": total_money(&runtime),
         "people": people_at_work(&runtime, workplace_site),
         "city_pd": city_pd_record(&runtime),
+        "wayne_sites": sites.iter().map(|site| json!([short(&site.site_id.as_bytes()), site.label, site.function])).collect::<Vec<_>>(),
     });
-    writeln!(out, "{opening}").expect("the opening is written");
-    println!("PLAY opening session={name} line={line_name} founded {founded_s:.1}s");
+    if resume {
+        let completed = runtime.session().completed_tick();
+        writeln!(out, "{}", json!({"kind": "resume", "completed": completed, "policy": policy, "founded_s": founded_s}))
+            .expect("the resume is written");
+        println!("PLAY resume session={name} line={line_name} policy={policy} completed {completed} opened {founded_s:.1}s");
+    } else {
+        writeln!(out, "{opening}").expect("the opening is written");
+        println!(
+            "PLAY opening session={name} line={line_name} policy={policy} founded {founded_s:.1}s"
+        );
+    }
 
     let review_key = runtime
         .session()
         .material()
         .county_review()
         .and_then(|review| review.state().roster.rows.first().map(|row| row.key));
-    let mut player = Player::default();
+    let mut player = Player {
+        policy: policy.clone(),
+        ..Player::default()
+    };
     let mut nonce = 1_u64;
-    for _ in 0..periods {
+    loop {
         let turn = Instant::now();
         let snapshot = match runtime.organizer_snapshot() {
             Ok(snapshot) => snapshot,
@@ -614,6 +1240,12 @@ fn wayne_playthrough() {
             }
         };
         let period = snapshot.view.period;
+        if period >= periods {
+            break;
+        }
+        if resume && period >= 2 {
+            player.heard = true;
+        }
         let cash_open = organization_cash(&runtime);
         let snapshot_s = turn.elapsed().as_secs_f64();
         let previews: Vec<_> = offers(&snapshot, review_key)
@@ -633,14 +1265,28 @@ fn wayne_playthrough() {
             })
             .collect();
         let preview_s = turn.elapsed().as_secs_f64() - snapshot_s;
-        let (choice, allocation, why) = player.choose(line, &snapshot, &previews);
+        let (choice, allocation, why) = if snapshot.pending.is_some() {
+            (
+                OrganizerChoice::Hold,
+                OrganizerAllocation::None,
+                "resumed: the period's command was already submitted",
+            )
+        } else {
+            player.choose(line, &snapshot, &previews)
+        };
         let meeting = Player::meeting(&snapshot, cash_open);
+        // Each period's nonces are its own (the command's nonce carries the period), so a resumed run starts high.
+        nonce = nonce.max(if resume { 1_000 } else { 1 });
         let cmd = command(&runtime, choice, allocation, meeting.clone(), nonce);
         nonce += 1;
-        let submitted = runtime
-            .submit_organizer_command(&cmd)
-            .map(|commitment| commitment.resolves_period)
-            .map_err(|error| format!("{error:?}"));
+        let submitted = if snapshot.pending.is_some() {
+            Ok(period + 1)
+        } else {
+            runtime
+                .submit_organizer_command(&cmd)
+                .map(|commitment| commitment.resolves_period)
+                .map_err(|error| format!("{error:?}"))
+        };
         let (submitted, choice, why) = match submitted {
             Ok(resolves) => (Ok(resolves), choice, why),
             Err(error) => {
@@ -692,7 +1338,10 @@ fn wayne_playthrough() {
             "organization_cash_close": organization_cash(&runtime),
             "people_close": people_at_work(&runtime, workplace_site),
             "money_close": total_money(&runtime),
+            "recruit_close": recruit_record(&runtime),
+            "county_close": county_record(&runtime, &snapshot),
             "city_pd_close": city_pd_record(&runtime),
+            "wayne_ranking": wayne_ranking(&runtime, &sites, workplace_site),
             "seconds": {"snapshot": snapshot_s, "previews": preview_s, "advance": advance_s, "turn": turn.elapsed().as_secs_f64()},
         });
         writeln!(out, "{record}").expect("the period is written");
@@ -716,5 +1365,74 @@ fn wayne_playthrough() {
             "seconds_total": started.elapsed().as_secs_f64(),
         });
         writeln!(out, "{last}").expect("the final record is written");
+    }
+}
+
+/// Scratch diagnosis: reopen a play-through's campaign at its last committed period, prepare the next period
+/// as the runtime would, and compare each decision the period's events would store with the stored row of the
+/// same digest.
+#[test]
+#[ignore = "a diagnosis of a stored play-through: needs BABYLON_RUNTIME_DSN and BABYLON_PLAYTHROUGH_SESSION"]
+fn wayne_decision_conflict_diagnosis() {
+    let dsn = env("BABYLON_RUNTIME_DSN").expect("a runtime database");
+    let config: Config = dsn.parse().expect("the runtime DSN");
+    let name = env("BABYLON_PLAYTHROUGH_SESSION").unwrap_or_else(|| "national-world".to_owned());
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(CAMPAIGN));
+    let foundation = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        campaign,
+    )
+    .expect("the national game captures")
+    .create_foundation(
+        ReplaySessionId::try_from(name.as_str()).expect("the session name"),
+        ReplaySeed::new(SEED),
+    )
+    .expect("the national game founds");
+    let digest = foundation.digest();
+    drop(foundation);
+    let runtime =
+        DurableMaterialRuntime::open(&config, campaign, digest).expect("the campaign reopens");
+    let next = runtime.session().completed_tick() + 1;
+    let mut client = runtime.organizer_connection().expect("a connection");
+    let pending = crate::organizer_runtime::pending(&mut client, campaign, next)
+        .expect("the pending command");
+    println!(
+        "DIAG completed {} pending {:?}",
+        next - 1,
+        pending.as_ref().map(|p| p.command.choice)
+    );
+    let actions = runtime.next_action_batch().expect("the period's actions");
+    let candidate = runtime
+        .session()
+        .prepare_advance_with_organizer(&actions, pending.as_ref())
+        .expect("the period prepares");
+    for decision in candidate.events().decisions() {
+        let rows = client
+            .query(
+                "SELECT resolve_tick, decision_kind, body_json FROM babylon_state.event_decision_v1 WHERE campaign_id=$1::uuid AND decision_digest=$2",
+                &[campaign.as_uuid(), &&decision.digest[..]],
+            )
+            .expect("the stored decisions");
+        let body = String::from_utf8_lossy(&decision.body_json).to_string();
+        println!(
+            "DIAG decision {:?} digest {} stored {}",
+            decision.kind,
+            hex8(&decision.digest),
+            rows.len()
+        );
+        for row in rows {
+            let tick: i64 = row.get(0);
+            let kind: &str = row.get(1);
+            let stored: &[u8] = row.get(2);
+            let equal = stored == decision.body_json.as_slice();
+            println!("DIAG   stored at tick {tick} kind {kind} equal {equal}");
+            if !equal {
+                println!(
+                    "DIAG   stored {}",
+                    truncated(String::from_utf8_lossy(stored).to_string(), 4000)
+                );
+                println!("DIAG   new    {}", truncated(body.clone(), 4000));
+            }
+        }
     }
 }

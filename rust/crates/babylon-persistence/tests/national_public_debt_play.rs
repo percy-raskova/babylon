@@ -63,12 +63,15 @@ fn agitate_from() -> Option<u64> {
         .and_then(|text| text.parse().ok())
 }
 
-/// The organizer's order of agitation at its workplace's cell, as the engine admits it, or `None` where the
-/// campaign has no agitation terms or the engine refuses it this period.
-fn agitation(live: &MaterialReplaySession<HypergraphStore>) -> Option<OrganizerCommitment> {
-    let config = live.material().organizer_config()?;
-    let state = live.material().organizer_state()?;
-    let site = config.agitation.as_ref()?.workplace_cell;
+/// The organizer's order of agitation at its workplace's cell, as the engine admits it, or why not.
+fn agitation(live: &MaterialReplaySession<HypergraphStore>) -> Result<OrganizerCommitment, String> {
+    let config = live.material().organizer_config().ok_or("no organizer")?;
+    let state = live.material().organizer_state().ok_or("no organizer")?;
+    let site = config
+        .agitation
+        .as_ref()
+        .ok_or("no agitation terms")?
+        .workplace_cell;
     babylon_practice_contract::admit_organizer(
         config,
         state,
@@ -80,12 +83,13 @@ fn agitation(live: &MaterialReplaySession<HypergraphStore>) -> Option<OrganizerC
             authority_id: config.input_authority_id,
             expected_period: state.period,
             content_digest: config.content_digest,
-            resource_digest: babylon_practice_contract::organizer_resource_digest().ok()?,
+            resource_digest: babylon_practice_contract::organizer_resource_digest()
+                .map_err(|error| format!("{error:?}"))?,
             nonce: [7; 16],
             choice: OrganizerChoice::Agitate { site },
         },
     )
-    .ok()
+    .map_err(|error| format!("{error:?}"))
 }
 
 /// One period, with the organizer's agitation where asked; the receipts, whether it agitated, and the words of the
@@ -95,7 +99,17 @@ fn step(
     agitate: bool,
 ) -> Result<(MaterialTickReceipts, bool, Vec<String>), String> {
     let identity = live.graph_session().session_identity().clone();
-    let accepted = if agitate { agitation(live) } else { None };
+    let (accepted, refused) = if agitate {
+        match agitation(live) {
+            Ok(accepted) => (Some(accepted), None),
+            Err(why) => (None, Some(why)),
+        }
+    } else {
+        (None, None)
+    };
+    if let Some(why) = refused {
+        say(&format!("DEBT AGITATION REFUSED: {why}"));
+    }
     let actions = babylon_practice_contract::organizer_action_batch(
         live.material().organizer_config().expect("the organizer"),
         live.material()

@@ -106,25 +106,22 @@ fn choice(body: &CountyDebtChoiceBody) -> String {
     let menu: Vec<&str> = body.menu.iter().map(|act| act_words(*act)).collect();
     line(&mut text, &format!("Menu · {}", menu.join(" · ")));
     line(&mut text, &body.rule);
-    match &body.then {
-        Some(then) => {
-            line(&mut text, "Readings · at its last change of order → now");
-            readings_lines(&mut text, then, &body.now);
-            let words = match (body.threat_grew, body.pressure_grew) {
-                (true, false) => "Threat grew; creditors' pressure did not.",
-                (false, true) => "Creditors' pressure grew; the threat did not.",
-                (true, true) => "Both grew.",
-                (false, false) => "Neither grew.",
-            };
-            line(&mut text, words);
-        }
-        None => {
-            line(
-                &mut text,
-                "Readings · its first session while owing: it remembers them and waits",
-            );
-            readings_lines(&mut text, &body.now, &body.now);
-        }
+    if let Some(then) = &body.then {
+        line(&mut text, "Readings · at its last change of order → now");
+        readings_lines(&mut text, then, &body.now);
+        let words = match (body.threat_grew, body.pressure_grew) {
+            (true, false) => "Threat grew; creditors' pressure did not.",
+            (false, true) => "Creditors' pressure grew; the threat did not.",
+            (true, true) => "Both grew.",
+            (false, false) => "Neither grew.",
+        };
+        line(&mut text, words);
+    } else {
+        line(
+            &mut text,
+            "Readings · its first session while owing: it remembers them and waits",
+        );
+        readings_lines(&mut text, &body.now, &body.now);
     }
     line(
         &mut text,

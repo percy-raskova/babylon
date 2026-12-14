@@ -86,7 +86,7 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
 }
 
 /// A node's name from its slug: the words of the slug, the first with a capital.
-fn node_name(id: &TreeNodeId) -> String {
+pub(super) fn node_name(id: &TreeNodeId) -> String {
     let words = id.as_str().replace('-', " ");
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| {

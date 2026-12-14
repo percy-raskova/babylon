@@ -11,4 +11,5 @@ pub mod cards;
 pub mod nav;
 pub mod page;
 pub mod registry;
+pub mod template;
 pub mod workplace;

@@ -445,7 +445,7 @@ pub(super) fn client_approach(
 }
 
 /// What a call asks as a share of the rate: its steps at the national step of pay, in percent.
-fn asked_percent(asked_steps: u16) -> String {
+pub(super) fn asked_percent(asked_steps: u16) -> String {
     let basis_points = i128::from(asked_steps) * babylon_material_circuit::NATIONAL_PAY_STEP_BPS;
     let (whole, hundredths) = (basis_points / 100, basis_points % 100);
     if hundredths == 0 {

@@ -27,6 +27,7 @@ mod partner_copy;
 mod presentation;
 
 mod scene;
+mod tooltip;
 
 mod board;
 mod closing_report;

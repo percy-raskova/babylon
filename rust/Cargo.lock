@@ -499,6 +499,7 @@ dependencies = [
  "hypergraph-rs-bevy",
  "image",
  "log",
+ "minijinja",
  "postgres",
  "rodio",
  "serde",

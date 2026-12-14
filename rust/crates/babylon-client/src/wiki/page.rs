@@ -36,6 +36,7 @@ use crate::ui::dossier_card;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{self, CardOutcome, CardRequest, CardSpec};
 use crate::wiki::nav::{WikiNavigation, WikiPageRequested, WikiPageTarget};
+use crate::wiki::template;
 use crate::wiki::workplace::{self, WorkplaceSiteBinding};
 
 use std::fmt::Formatter;
@@ -526,7 +527,7 @@ fn paint_wiki_zones(
     set_line(
         commands,
         zones.title,
-        title_text,
+        title_text.clone(),
         palette::BONE,
         24.0,
         ObserverFontRole::Display,
@@ -548,7 +549,7 @@ fn paint_wiki_zones(
     let status_segments = wiki_status_segments(read, fetch);
     set_segments(commands, zones.status, &status_segments);
 
-    let card_rows = wiki_card_rows(read);
+    let card_rows = wiki_card_rows(read, &title_text);
     set_segment_rows(commands, zones.cards, &card_rows);
 
     let links = current_page_links(navigation, installed);
@@ -613,45 +614,90 @@ fn wiki_status_segments(
     segments
 }
 
-/// The cards zone: per registry card, its question, its outcome rows or
-/// honest refusal, and the committed-period citation. A kind the registry
-/// serves no card names the gap instead of rendering an empty zone.
-fn wiki_card_rows(read: Option<&WikiPageRead>) -> Vec<Vec<DossierSegment>> {
+/// The cards zone: the page kind's baseline text with each card's rows in its
+/// place (PER-413). Each card shows its question, its outcome rows or honest
+/// refusal, and the committed-period citation. A kind the registry serves no
+/// card names the gap after its text instead of rendering an empty zone. A
+/// template that fails names the failure and the cards follow in registry
+/// order, so a template fault never hides a card.
+fn wiki_card_rows(read: Option<&WikiPageRead>, title: &str) -> Vec<Vec<DossierSegment>> {
     let Some(read) = read else {
         return vec![vec![DossierSegment {
             text: "Reading the committed observation…".into(),
             tone: DossierTone::BoneDim,
         }]];
     };
-    if read.cards.is_empty() {
-        return vec![vec![DossierSegment {
-            text: NO_CARDS_YET.to_owned(),
-            tone: DossierTone::BoneDim,
-        }]];
-    }
+    let page = template::PageContext {
+        title: title.to_owned(),
+        visibility: read.request.visibility,
+        period: read.request.tick,
+    };
     let mut card_rows: Vec<Vec<DossierSegment>> = Vec::new();
-    for (spec, outcome) in &read.cards {
-        card_rows.push(vec![DossierSegment {
-            text: spec.question.to_owned(),
-            tone: DossierTone::Gold,
-        }]);
-        match outcome {
-            CardOutcome::Rows(rows) => card_rows.extend(rows.iter().cloned()),
-            CardOutcome::Missing(why) => card_rows.push(vec![DossierSegment {
-                text: why.clone(),
-                tone: DossierTone::BoneDim,
-            }]),
-            CardOutcome::Refused(why) => card_rows.push(vec![DossierSegment {
-                text: why.clone(),
-                tone: DossierTone::Crimson,
-            }]),
+    match template::render(read.request.subject.kind(), &page) {
+        Ok(blocks) => {
+            for block in blocks {
+                match block {
+                    template::PageBlock::Text(text) => card_rows.push(vec![DossierSegment {
+                        text,
+                        tone: DossierTone::Bone,
+                    }]),
+                    template::PageBlock::Card(name) => {
+                        if let Some((spec, outcome)) = read
+                            .cards
+                            .iter()
+                            .find(|(spec, _)| spec.kind.as_str() == name)
+                        {
+                            card_block_rows(&mut card_rows, spec, outcome, &read.request);
+                        }
+                    }
+                }
+            }
         }
+        Err(error) => {
+            card_rows.push(vec![DossierSegment {
+                text: error.to_string(),
+                tone: DossierTone::Crimson,
+            }]);
+            for (spec, outcome) in &read.cards {
+                card_block_rows(&mut card_rows, spec, outcome, &read.request);
+            }
+        }
+    }
+    if read.cards.is_empty() {
         card_rows.push(vec![DossierSegment {
-            text: card::citation(&read.request),
+            text: NO_CARDS_YET.to_owned(),
             tone: DossierTone::BoneDim,
         }]);
     }
     card_rows
+}
+
+/// One card's rows: its question, its outcome and its citation.
+fn card_block_rows(
+    card_rows: &mut Vec<Vec<DossierSegment>>,
+    spec: &CardSpec,
+    outcome: &CardOutcome,
+    request: &CardRequest,
+) {
+    card_rows.push(vec![DossierSegment {
+        text: spec.question.to_owned(),
+        tone: DossierTone::Gold,
+    }]);
+    match outcome {
+        CardOutcome::Rows(rows) => card_rows.extend(rows.iter().cloned()),
+        CardOutcome::Missing(why) => card_rows.push(vec![DossierSegment {
+            text: why.clone(),
+            tone: DossierTone::BoneDim,
+        }]),
+        CardOutcome::Refused(why) => card_rows.push(vec![DossierSegment {
+            text: why.clone(),
+            tone: DossierTone::Crimson,
+        }]),
+    }
+    card_rows.push(vec![DossierSegment {
+        text: card::citation(request),
+        tone: DossierTone::BoneDim,
+    }]);
 }
 
 /// The page's subject links, when the installed read is the still-open page.
@@ -1297,12 +1343,17 @@ mod tests {
             archive: archive_read(subject),
             cards: Vec::new(),
         };
-        let rows = wiki_card_rows(Some(&read));
-        let text: String = rows
+        let rows = wiki_card_rows(Some(&read), "Wayne County");
+        let first: String = rows[0]
             .iter()
-            .flat_map(|row| row.iter().map(|segment| segment.text.as_str()))
+            .map(|segment| segment.text.as_str())
             .collect();
-        assert_eq!(text, "No wiki cards serve this page kind yet.");
+        assert!(first.starts_with("Wayne County is a county"), "{first}");
+        let last: String = rows
+            .last()
+            .map(|row| row.iter().map(|segment| segment.text.as_str()).collect())
+            .unwrap_or_default();
+        assert_eq!(last, "No wiki cards serve this page kind yet.");
     }
 
     #[test]

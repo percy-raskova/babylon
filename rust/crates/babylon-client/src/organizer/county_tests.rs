@@ -132,6 +132,7 @@ pub(in crate::organizer) fn fixture() -> CountyReviewProjection {
         aid_roll_households: None,
         contact: None,
         positions: positions(),
+        debt: None,
     }
 }
 

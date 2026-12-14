@@ -29,8 +29,9 @@ pub use model::*;
 
 pub(crate) use bills::Drawn as BillsDrawn;
 pub use bills::{Bill, BillEvent, BillReceipt};
+pub use debt::room as debt_room;
 pub use debt::{
-    lending_floor, DebtBook, DebtClaim, DebtMemory, DebtOrder, PublicDebtBorrower,
+    lending_floor, DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, PublicDebtBorrower,
     PublicDebtEvent, PublicDebtReceipt, PublicDebtTerms, DEBT_YEAR_PERIODS,
 };
 pub(crate) mod credit {

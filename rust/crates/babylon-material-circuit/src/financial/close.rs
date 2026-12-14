@@ -276,6 +276,7 @@ impl FinancialClose {
         } = funding;
         let offers = follow::offers(budget, rows)?;
         let service = book.service_due()?.micro_units();
+        let first_event = self.debt.len();
         let need = offers
             .iter()
             .try_fold(service, |sum, offer| sum.checked_add(offer.micro_units()))
@@ -331,6 +332,19 @@ impl FinancialClose {
             })
             .ok_or(MaterialCircuitError::Arithmetic)?;
         debt::repay(&mut debt_run, book, free.micro_units() - spent, standing)?;
+        book.last = debt::DebtPeriod::of(
+            book.account,
+            &self.debt[first_event..],
+            service,
+            service_paid,
+        )?;
+        let mut debt_run = debt::DebtRun {
+            period: run.period,
+            book: &mut *run.book,
+            costs: &mut *run.costs,
+            movements: &mut *run.movements,
+            events: &mut self.debt,
+        };
         debt::charge(&mut debt_run, book)
     }
     /// Budgets follow receipts (PER-380): under the flag each capped budget's cap becomes what its account

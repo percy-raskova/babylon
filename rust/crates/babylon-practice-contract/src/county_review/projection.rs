@@ -200,6 +200,9 @@ pub struct CountyReviewProjection {
     pub contact: Option<(PositionKey, ContactOutcome)>,
     /// The roster's positions, in the order of the list and then by key.
     pub positions: Vec<PositionView>,
+    /// The county's debt ledger, where its account keeps a debt book (ADR362 R8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt: Option<crate::CountyDebtLedger>,
 }
 
 fn checked_total(mut amounts: impl Iterator<Item = i128>) -> Result<i128, CountyReviewError> {
@@ -546,5 +549,6 @@ pub fn project(
         aid_roll_households: session.map(|s| s.aid_roll_households),
         contact: session.and_then(|s| s.contact),
         positions,
+        debt: None,
     })
 }

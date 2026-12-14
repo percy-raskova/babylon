@@ -87,9 +87,9 @@ pub use equipment::{
 };
 mod portfolio;
 pub use financial::{
-    lending_floor, validate_company_distributions, validate_distribution_receipts, Bill, BillEvent, BillReceipt,
+    debt_room, lending_floor, validate_company_distributions, validate_distribution_receipts, Bill, BillEvent, BillReceipt,
     CapitalContributionOrder, CapitalContributionReceipt, CompanyDistributionReceipt,
-    CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim, DebtMemory, DebtOrder,
+    CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod,
     DistributionPolicy, DistributionReceipt, FinancialInstitutions, InstitutionLocation,
     LayoffRecord, OwnershipClaim, PublicAllocation, PublicBudget, PublicBudgetReceipt,
     PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt, PublicDebtTerms, PublicProgram,

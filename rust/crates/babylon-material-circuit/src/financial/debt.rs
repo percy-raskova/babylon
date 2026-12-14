@@ -108,6 +108,65 @@ pub struct DebtBook {
     /// The readings at the county's last change of order, or, before any, at its first choice while owing
     /// (ADR362 R6); `None` until then.
     pub memory: Option<DebtMemory>,
+    /// What the last opening did to the book (ADR362 R8: the county's ledger).
+    pub last: DebtPeriod,
+}
+
+/// What one opening did to a debt book: the bonds sold and to how many businesses, the debt service due and
+/// paid, and the principal repaid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DebtPeriod {
+    pub sold: Currency,
+    pub lenders: u32,
+    pub service_due: Currency,
+    pub service_paid: Currency,
+    pub repaid: Currency,
+}
+
+impl Default for DebtPeriod {
+    fn default() -> Self {
+        let zero = super::zero();
+        Self {
+            sold: zero,
+            lenders: 0,
+            service_due: zero,
+            service_paid: zero,
+            repaid: zero,
+        }
+    }
+}
+
+impl DebtPeriod {
+    /// The period of `account` from the events an opening wrote for it.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn of(
+        account: PublicAccountId,
+        events: &[PublicDebtReceipt],
+        service_due: i128,
+        service_paid: i128,
+    ) -> Result<Self> {
+        let mut period = Self {
+            service_due: Currency::from_micro_units(service_due),
+            service_paid: Currency::from_micro_units(service_paid),
+            ..Self::default()
+        };
+        for r in events.iter().filter(|r| r.account == account) {
+            match r.event {
+                PublicDebtEvent::Sold => {
+                    period.sold = super::add(period.sold, r.amount)?;
+                    period.lenders = period
+                        .lenders
+                        .checked_add(1)
+                        .ok_or(MaterialCircuitError::Arithmetic)?;
+                }
+                PublicDebtEvent::Repaid => period.repaid = super::add(period.repaid, r.amount)?,
+                _ => {}
+            }
+        }
+        Ok(period)
+    }
 }
 
 /// What the county compares when it chooses its order (ADR362 R6): City PD's documented threat (open cases,
@@ -139,6 +198,7 @@ impl DebtBook {
             force_asked: super::zero(),
             force_paid: super::zero(),
             memory: None,
+            last: DebtPeriod::default(),
         }
     }
 

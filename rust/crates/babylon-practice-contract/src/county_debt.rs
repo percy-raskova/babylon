@@ -298,6 +298,100 @@ pub fn county_debt_funding_events(
     Ok(events)
 }
 
+/// The county's ledger for the period (ADR362 R8): receipts, what it owes, bonds sold and to how many businesses,
+/// interest due and paid, its rate, skips and room, City PD's force asked and paid, and its order for the next
+/// period with the readings behind it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountyDebtLedger {
+    /// What the county received in the period that closed: the taxes and payouts its budget follows.
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub receipts_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub principal_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub arrears_micros: i128,
+    /// Interest charged at this opening, due at the next.
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub interest_charged_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub sold_micros: i128,
+    pub lenders: u32,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub service_due_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub service_paid_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub repaid_micros: i128,
+    pub rate_bps: u32,
+    pub skips_in_year: u32,
+    /// The bound's periods of receipts.
+    pub bound_periods: u32,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub bound_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub room_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub force_asked_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub force_paid_micros: i128,
+    pub protects_next: CountyDebtOrder,
+    pub reasons: String,
+}
+
+fn dollars_words(micros: i128) -> String {
+    let whole = micros / 1_000_000;
+    format!("${whole}")
+}
+
+/// The readings behind the county's order, compared as the county compares them: each that changed since its
+/// last change of order, by set.
+#[must_use]
+pub fn county_debt_reasons(then: Option<&CountyDebtReadings>, now: &CountyDebtReadings) -> String {
+    let Some(then) = then else {
+        return "no readings remembered yet: the county remembers them at its first session while owing"
+            .to_owned();
+    };
+    let names = ["open cases", "known members", "documented public acts"];
+    let threat: Vec<String> = names
+        .iter()
+        .zip(then.threat.iter().zip(now.threat))
+        .filter(|(_, (was, is))| **was != *is)
+        .map(|(name, (was, is))| format!("{name} {was} to {is}"))
+        .collect();
+    let mut pressure = Vec::new();
+    if then.skips != now.skips {
+        pressure.push(format!("skips {} to {}", then.skips, now.skips));
+    }
+    if then.arrears_micros != now.arrears_micros {
+        pressure.push(format!(
+            "arrears {} to {}",
+            dollars_words(then.arrears_micros),
+            dollars_words(now.arrears_micros)
+        ));
+    }
+    let part = |grew: bool, name: &str, verb: &str, changes: &[String]| {
+        if grew {
+            format!("{name} {verb}: {}", changes.join(", "))
+        } else if changes.is_empty() {
+            format!("{name} did not {}", if verb == "grew" { "grow" } else { verb })
+        } else {
+            format!("{name} did not grow ({})", changes.join(", "))
+        }
+    };
+    let threat_grew = grown(&now.threat, &then.threat);
+    let pressure_grew = grown(&now.pressure(), &then.pressure());
+    let first = part(threat_grew, "threat", "grew", &threat);
+    let second = if pressure_grew {
+        part(true, "creditors' pressure", "grew", &pressure)
+    } else if pressure.is_empty() {
+        "creditors' pressure did not".to_owned()
+    } else {
+        part(false, "creditors' pressure", "grew", &pressure)
+    };
+    format!("{first}; {second}")
+}
+
 #[cfg(test)]
 #[path = "county_debt_tests.rs"]
 mod tests;

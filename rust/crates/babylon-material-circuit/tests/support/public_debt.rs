@@ -294,6 +294,10 @@ fn a_short_county_that_protects_city_pd_skips_its_creditors_and_its_rate_rises()
     );
     let after = book(&t.state);
     assert_eq!((after.rate_bps, after.skips), (600, 1));
+    assert_eq!(
+        (after.last.service_due, after.last.service_paid),
+        (money(dollars(3)), money(0))
+    );
     assert_eq!(after.claims[0].arrears, money(dollars(3)));
     assert_eq!(total(&t.state), total(&state), "money is exact");
 }
@@ -319,6 +323,12 @@ fn a_short_county_borrows_its_lenders_idle_cash_as_far_as_its_room() {
         ]
     );
     assert_eq!(book(&t.state).claims[0].principal, money(dollars(30)));
+    let last = book(&t.state).last;
+    assert_eq!(
+        (last.sold, last.lenders, last.service_due, last.repaid),
+        (money(dollars(30)), 1, money(0), money(0)),
+        "the ledger reads the opening's sale"
+    );
     assert_eq!(total(&t.state), total(&state), "money is exact");
     // Received five: its room is ten, and it sells no more than that.
     let (catalog, state) = world(

@@ -31,6 +31,7 @@ mod scene;
 
 mod board;
 mod closing_report;
+mod county_debt_ledger;
 mod county_debt_panel;
 mod decision_panel;
 mod detention;

@@ -87,3 +87,22 @@ fn a_short_opening_files_the_county_s_payment_and_its_skip_and_unpaid_force() {
         .expect("events")
         .is_empty(), "a county that paid both claims files nothing");
 }
+
+#[test]
+fn the_ledger_names_the_readings_behind_the_next_order() {
+    let then = readings([1, 0, 5], 0, 0);
+    let now = readings([1, 0, 7], 0, 0);
+    assert_eq!(
+        county_debt_reasons(Some(&then), &now),
+        "threat grew: documented public acts 5 to 7; creditors' pressure did not"
+    );
+    let pressed = readings([1, 0, 5], 2, 4_000_000);
+    assert_eq!(
+        county_debt_reasons(Some(&then), &pressed),
+        "threat did not grow; creditors' pressure grew: skips 0 to 2, arrears $0 to $4"
+    );
+    assert_eq!(
+        county_debt_reasons(None, &now),
+        "no readings remembered yet: the county remembers them at its first session while owing"
+    );
+}

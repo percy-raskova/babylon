@@ -50,7 +50,7 @@ pub(super) const fn order_words(order: CountyDebtOrder) -> &'static str {
     }
 }
 
-const fn change(then: i128, now: i128) -> &'static str {
+fn change(then: i128, now: i128) -> &'static str {
     match now.cmp(&then) {
         Ordering::Greater => "higher",
         Ordering::Less => "lower",

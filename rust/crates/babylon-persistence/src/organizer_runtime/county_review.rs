@@ -22,6 +22,8 @@ use crate::runtime_session::RuntimeSessionErrorCode;
 
 /// The label of a grant to a site that none of the county's crews works at.
 const UNNAMED_WORKPLACE: &str = "County public workplace";
+/// The label of City PD's force where its payroll is a row of its own.
+const CITY_PD_PAYROLL: &str = "City PD payroll";
 /// The label of the City PD's visit line.
 const CITY_PD_VISITS: &str = "City PD visits";
 
@@ -108,6 +110,13 @@ pub(crate) fn ledger_input(
                 amount_micros,
                 first_class: true,
             },
+            // Public debt splits City PD's force out of its workplace's grant into a row of its own (ADR362 R7).
+            (PublicTransferTreatment::AgencyPayroll, _) => LedgerLine {
+                kind: LedgerLineKind::CityPdPayroll,
+                label: CITY_PD_PAYROLL.to_owned(),
+                amount_micros,
+                first_class: true,
+            },
             (PublicTransferTreatment::AgencyAppropriation, _) => LedgerLine {
                 kind: LedgerLineKind::CityPdVisits,
                 label: CITY_PD_VISITS.to_owned(),
@@ -118,8 +127,13 @@ pub(crate) fn ledger_input(
         };
         lines.push(line);
     }
+    // Where the payroll is its own row, it is not named inside the workplace's grant.
+    let split = economy.financial.public_allocations.iter().any(|row| {
+        row.public_account == account && row.treatment == PublicTransferTreatment::AgencyPayroll
+    });
     let city_pd_payroll = register
         .city_pd()
+        .filter(|_| !split)
         .map(|pd| {
             let site = SiteId::from_bytes(pd.config.payroll_site_account_id);
             workplace_label(config, site)
@@ -158,6 +172,7 @@ fn group_of(
 ///
 /// `StorageRefused` for a register the section cannot be projected from.
 pub(crate) fn projection(
+    catalog: &babylon_material_circuit::MaterialCatalog,
     register: &MaterialWorldRegister,
     journal: &OrganizerPeriodJournal,
 ) -> Result<Option<CountyReviewProjection>, RuntimeSessionErrorCode> {
@@ -165,14 +180,15 @@ pub(crate) fn projection(
         return Ok(None);
     };
     let ledger = ledger_input(register, county)?;
-    babylon_practice_contract::project(
+    let mut view = babylon_practice_contract::project(
         county.config(),
         county.state(),
         &ledger,
         &contacted(journal),
     )
-    .map(Some)
-    .map_err(|_| RuntimeSessionErrorCode::StorageRefused)
+    .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    view.debt = super::county_debt::ledger(catalog, register, county.config())?;
+    Ok(Some(view))
 }
 
 /// What a review contact in the named position would do to the county's next session. Only a

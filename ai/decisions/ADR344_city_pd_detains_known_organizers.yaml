@@ -38,10 +38,43 @@ ADR344_city_pd_detains_known_organizers:
     charges. Nodes 1 to 3 are built by the first playable. Nodes 4 to 6 are
     listed but not adoptable; each is a new political act needing its own
     Director ruling. The State adopts its next node only when its documented
-    threat (open cases, known members, strikes in the last 13 periods) has grown
-    since its last adoption, with no weights between the counts, and it can pay
-    the node's cost and upkeep from its own budget. Nodes open acts or set tags;
-    none carries a numeric bonus.
+    threat (open cases, known members, and the public acts City PD has
+    documented in the last 13 periods: agitation held, contacts published and
+    strikes called) has grown since its last adoption, with no weights between
+    the counts, and it can pay the node's cost and upkeep from its own budget.
+    Nodes open acts or set tags; none carries a numeric bonus. (Amended
+    2026-12-12 from "strikes in the last 13 periods"; see R4.)
+
+    R4. AMENDMENT, 2026-12-12. The Director ruled by decision card at 14:58Z
+    on "Choose what makes City PD's sense of threat keep growing", choosing
+    "Public acts in the last year" over "Unvisited cases pile up" and "Strikes
+    alone escalate". The option read, verbatim: "Threat counts documented
+    agitation, contacts and called strikes over 13 turns; steady public work
+    escalates the State, quiet turns let it cool." Before it, the third count
+    was the strikes City PD's cases recorded, and only a case that
+    watch-the-workplace opens from a call recorded one, so the count stayed
+    zero until the State already held node 3 and the State stopped after its
+    first adoption.
+
+    As built, the third count is the organization's public acts City PD has
+    documented whose act fell in the 13 periods that end with the period the
+    State decides in: each public record of an act that a paid visit read
+    from the workplace's public venue, a held agitation, a completed contact
+    or a called strike. A called strike is public from the period of the call
+    whatever the State holds: the venue publishes it as a record of the call,
+    and the next visit City PD pays for documents it. A case that
+    watch-the-workplace opens from the same call is the State's file on the
+    call, not a second act; it counts among the open cases only. A documented
+    act counts whether its case is open or closed, and it leaves the count 13
+    periods after the act, so quiet periods let the count fall.
+
+    The rule that turns threat into adoption is unchanged: the threat must
+    have grown since the last adoption, no count lower and at least one
+    higher, with no weights between the counts. After a quiet spell the State
+    adopts again only once its public-act count is back to what it remembered
+    at its last adoption and some count has passed it. The 13 periods are the
+    Director's number of 2026-12-08 (Q3), restated in this ruling; no new
+    number is added.
 
     The approval adds no heat scalar, primitive or fixed political-response
     curve, no access to hidden edges or undisclosed player intents, and no
@@ -59,7 +92,10 @@ ADR344_city_pd_detains_known_organizers:
     best-documented; no funds or hours means no detention; detained hours are
     zero for the drawn length; support shortens it by one; replay with the same
     seed draws the same lengths; the State adopts only on grown threat and
-    affordable cost; nodes 4 to 6 are refused.
+    affordable cost; nodes 4 to 6 are refused. Under R4: sustained agitation
+    raises the public-act count and the State adopts node 2, then node 3;
+    quiet periods lower the count; a called strike counts while the State
+    holds node 1 alone.
   related:
     - ADR291_first_state_opponent_observation
     - ADR340_events_are_the_schema_agenda_items_god_mode_pages

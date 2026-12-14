@@ -179,7 +179,9 @@ mod tests {
         assert_eq!(Reference::capture(0, b""), Err(Error::Tag));
     }
     /// A section holds 128 MiB since the ceremony of 2026-12-11: the stored CHECK, the reference
-    /// and the checkpoint row agree on it.
+    /// and the checkpoint row agree on it. Since `committed_material_tick_v4` the graph section
+    /// travels in the checkpoint family as a reference row, so an inline row past 64 MiB no
+    /// longer fits the family's bound while the reference row names it.
     #[test]
     fn a_section_holds_128_mib_in_the_schema_the_reference_and_the_row() {
         assert_eq!(MAX_CHECKPOINT_SECTION_BYTES, 134_217_728);
@@ -190,8 +192,22 @@ mod tests {
         let reference =
             Reference::capture(1, &past_the_old_bound).expect("a section past 64 MiB fits");
         assert_eq!(reference.decoded_length, 67_108_865);
-        crate::semantic_codec::encode_checkpoint_row(1, 0, 1, &past_the_old_bound)
-            .expect("a row carries a section past the old bound");
+        crate::semantic_codec::encode_checkpoint_reference_row(
+            1,
+            0,
+            1,
+            67_108_865,
+            &reference.digest,
+        )
+        .expect("a reference row names a section past the old bound");
+        assert!(crate::semantic_codec::encode_checkpoint_reference_row(
+            1,
+            0,
+            1,
+            u64::try_from(MAX_CHECKPOINT_SECTION_BYTES + 1).expect("the bound fits u64"),
+            &reference.digest,
+        )
+        .is_err());
         let past_the_bound = vec![0; MAX_CHECKPOINT_SECTION_BYTES + 1];
         assert_eq!(Reference::capture(1, &past_the_bound), Err(Error::Length));
         assert!(crate::semantic_codec::encode_checkpoint_row(1, 0, 1, &past_the_bound).is_err());

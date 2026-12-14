@@ -13,6 +13,9 @@ mod hearing;
 #[path = "organizer/organization.rs"]
 mod organization;
 
+#[path = "organizer/slices.rs"]
+mod slices;
+
 #[path = "organizer/review.rs"]
 mod review;
 
@@ -27,3 +30,12 @@ mod detention;
 
 #[path = "organizer/doctrine.rs"]
 mod doctrine;
+
+#[path = "organizer/doctrine_study.rs"]
+mod doctrine_study;
+
+#[path = "organizer/admitted.rs"]
+mod admitted;
+
+#[path = "organizer/organize_at.rs"]
+mod organize_at;

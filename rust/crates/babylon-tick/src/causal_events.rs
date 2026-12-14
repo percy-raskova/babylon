@@ -177,7 +177,7 @@ pub fn pay_fight_events(
         ));
     }
     let mut decisions: Vec<_> = outcomes.decisions.iter().collect();
-    decisions.sort_by_key(|row| (row.site_id, row.unit_id, row.household));
+    decisions.sort_by_key(|row| (row.site_id, row.unit_id, row.household, row.members));
     for row in decisions {
         if row.period != next_period {
             return Err(EventError::InputMismatch);
@@ -186,10 +186,14 @@ pub fn pay_fight_events(
             Stoppage::Stops => "Stops",
             Stoppage::Works => "Works",
         };
+        // A member share decides apart from the rest of its group (ADR348 R6): its write names its households.
+        let share = row
+            .members
+            .map_or_else(String::new, |households| format!("/members/{households}"));
         events.push(outcome(
             vec![EventCause::Event(call)],
             vec![format!(
-                "pay-fight/{decided}/{}/{}",
+                "pay-fight/{decided}/{}/{}{share}",
                 place_name(row.site_id, row.unit_id),
                 hex(row.household.as_bytes())
             )],

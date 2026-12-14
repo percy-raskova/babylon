@@ -116,6 +116,25 @@ ADR269_sparse_household_budgets:
         The other four row families keep 67108864 bytes each. The measured basis
         is the class game's first three periods: 188203122 graph row bytes, a
         112410455-byte graph section and 122276747 full checkpoint row bytes.
+    - date: '2026-12-12'
+      issue: PER-410
+      change: |
+        The Director asked that a committed period store only what reproducibility
+        and save files need, and recompute what is derivable from it.
+        committed_material_tick_v4 replaces v3. The graph family holds nine
+        component digest rows: each is the row count, body bytes and SHA-256 of one
+        component's relational graph rows, which are no longer stored. Checkpoint
+        section 1 travels as a reference row (decoded length and SHA-256). One zstd
+        keyframe of the stable graph state is stored for the committed tail and the
+        period before it, and committing a period deletes older keyframes. A
+        committed period's graph row batch falls from 268435456 to 67108864 bytes,
+        and the full checkpoint's row family from 134217728 to 67108864 bytes. The
+        Derived complete envelope maximum is 2430979641 bytes: 1000000000 register
+        + six row families of 67108864 + 1028326274 receipts + 183 framing. One
+        stored checkpoint section (134217728) and the stable graph state bound
+        (134217728) are unchanged. The measured basis is the class game: 9 digest
+        rows of 1287 bytes in place of 188203122 graph row bytes, and an
+        11246808-byte keyframe of the 112410455-byte opening graph state.
   verification:
     - rust/crates/babylon-persistence/src/national_household_allocation/tests.rs
     - rust/crates/babylon-material-circuit/tests/support/household_budget_cases.rs

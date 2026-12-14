@@ -6,29 +6,30 @@ use babylon_practice_contract::OrganizerInquiry;
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineBook, EventActor, EventCause, EventCost, OrganizerChoice,
     OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineTerms,
-    OrganizerError, OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
-    OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod,
-    TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
-    DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
-    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
+    OrganizerError, OrganizerHearingMandate, OrganizerHearingOffer, OrganizerOutcome,
+    OrganizerPeriodJournal, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
+    OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
+    BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM, DOCTRINE_ADOPTION_CELL,
+    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, SERVE_THE_PEOPLE,
+    SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
 };
 use serde_json::Value;
 
 /// The organizer body's standing hours in the fixture: participant 201.
 const BODY_HOURS: u64 = 16;
 
-fn id(slug: &str) -> TreeNodeId {
+pub(super) fn id(slug: &str) -> TreeNodeId {
     TreeNodeId::new(slug).expect("an authored slug")
 }
 
-fn declare(slug: &str) -> OrganizerChoice {
+pub(super) fn declare(slug: &str) -> OrganizerChoice {
     OrganizerChoice::DeclareDoctrine {
         node: id(slug).identity(TreeKind::Doctrine),
     }
 }
 
 /// The household-bound campaign with agitation terms, a strike site and the doctrine tree.
-fn declaring() -> OrganizerConfig {
+pub(super) fn declaring() -> OrganizerConfig {
     let mut config = agitation::agitating();
     config.strike = Some(OrganizerStrikeTerms {
         site_id: [21; 32],
@@ -41,7 +42,7 @@ fn declaring() -> OrganizerConfig {
 }
 
 /// The organization's own account in the fixture: the account its collection mandate fills.
-fn account(config: &OrganizerConfig) -> [u8; 32] {
+pub(super) fn account(config: &OrganizerConfig) -> [u8; 32] {
     config
         .collection
         .as_ref()
@@ -49,11 +50,20 @@ fn account(config: &OrganizerConfig) -> [u8; 32] {
         .organization_account_id
 }
 
-fn book(state: &OrganizerState) -> &DoctrineBook {
+pub(super) fn book(state: &OrganizerState) -> &DoctrineBook {
     state.doctrine.as_ref().expect("the campaign keeps a book")
 }
 
-fn held(state: &OrganizerState) -> Vec<(&str, u64)> {
+/// The nodes in study, each with the hours paid toward it.
+pub(super) fn studying(state: &OrganizerState) -> Vec<(&str, u64)> {
+    book(state)
+        .study()
+        .iter()
+        .map(|row| (row.node.as_str(), row.hours_paid))
+        .collect()
+}
+
+pub(super) fn held(state: &OrganizerState) -> Vec<(&str, u64)> {
     book(state)
         .adoptions()
         .iter()
@@ -99,6 +109,7 @@ fn a_campaign_with_doctrine_terms_opens_an_empty_book_and_one_without_keeps_none
             upkeep_hours: 0,
             hours_available: BODY_HOURS,
             organization_account_id: Some(account(&config)),
+            studying: vec![],
         })
     );
 
@@ -188,6 +199,7 @@ fn declaring_a_root_spends_its_hours_and_dates_the_adoption() {
             upkeep_hours: 1,
             hours_available: BODY_HOURS,
             organization_account_id: Some(account(&config)),
+            studying: vec![],
         })
     );
     let bytes = babylon_practice_contract::encode_organizer_state(&resolved.state)
@@ -309,6 +321,7 @@ fn a_node_that_costs_money_is_admitted_only_where_the_organization_has_an_accoun
         upkeep_hours: 2,
         hours_available: BODY_HOURS,
         organization_account_id: None,
+        studying: vec![],
     };
     assert_eq!(
         notice.declaration_refusal(id(SERVE_THE_PEOPLE).identity(TreeKind::Doctrine)),
@@ -403,19 +416,20 @@ fn a_node_the_account_is_one_micro_short_of_is_not_declared_and_spends_nothing()
 }
 
 #[test]
-fn the_hours_rule_still_holds_when_the_money_is_there() {
+fn a_money_node_the_hours_cannot_complete_is_studied_and_owes_nothing_yet() {
     let config = declaring();
     let state = mass_line(&config);
-    // Two hours of upkeep leave five of seven, short of the eight the node costs.
+    // Two hours of upkeep leave five of seven, short of the eight the node costs: five are studied.
     let resolved = declare_paying(&config, &state, SERVE_THE_PEOPLE, 7, SERVE_THE_PEOPLE_PRICE);
     let receipt = &resolved.journal.receipts[0];
-    assert_eq!(receipt.outcome, OrganizerOutcome::InsufficientTime);
-    assert_eq!(receipt.hours_spent, 0);
+    assert_eq!(receipt.outcome, OrganizerOutcome::DoctrineStudied);
+    assert_eq!(receipt.hours_spent, 5);
     assert_eq!(
         resolved.journal.doctrine_payment, None,
-        "a declaration the hours cannot pay owes no money"
+        "the price is owed only in the period the hours complete the node"
     );
     assert_eq!(held(&resolved.state), held(&state));
+    assert_eq!(studying(&resolved.state), vec![(SERVE_THE_PEOPLE, 5)]);
 }
 
 #[test]
@@ -460,48 +474,67 @@ fn a_payment_that_does_not_match_its_declaration_is_not_evidence() {
 }
 
 #[test]
-fn a_declaration_is_refused_when_the_bodys_hours_cannot_pay_it_after_upkeep() {
+fn a_declaration_is_refused_only_when_upkeep_leaves_the_body_no_hour() {
     let config = declaring();
-    // Binding meetings (upkeep 1) and criticism (upkeep 1) leave 14 of 16 hours: closed cells costs 12
-    // hours and money, so shorten the body instead.
+    let state = declared(&config, &[BINDING_MEETINGS]);
     let mut short = config.clone();
     short.participants[0].available_hours = 8;
     short.participants[0].commitments[0].hours = 8;
-    let state = declared_with(&short, &[BINDING_MEETINGS], 8);
+    let choice = declare(CRITICISM_AND_SELF_CRITICISM);
+    let preview = babylon_practice_contract::preview_organizer(
+        &short,
+        &state,
+        &support::command(&short, &state, choice),
+    )
+    .expect("the declaration previews");
     assert_eq!(
-        agitation::refusal(&short, &state, declare(CRITICISM_AND_SELF_CRITICISM)),
+        (
+            preview.refusal,
+            preview.required_hours,
+            preview.available_hours
+        ),
+        (None, 7, 7),
+        "8 hours of cost and 1 of upkeep: the period studies the 7 the body keeps"
+    );
+    let mut spent = config.clone();
+    spent.participants[0].available_hours = 1;
+    spent.participants[0].commitments[0].hours = 1;
+    assert_eq!(
+        agitation::refusal(&spent, &state, choice),
         Some(OrganizerRefusal::InsufficientCommittedTime),
-        "8 hours of cost and 1 of upkeep exceed the body's 8"
+        "the upkeep takes the body's only hour"
     );
-    assert_eq!(
-        agitation::refusal(&short, &state, declare(SOCIAL_INVESTIGATION)),
-        None,
-        "4 hours of cost and 1 of upkeep fit"
-    );
-}
-
-fn declared_with(config: &OrganizerConfig, slugs: &[&str], hours: u64) -> OrganizerState {
-    let mut state = agitation::at_period(config, 3);
-    for slug in slugs {
-        state = agitation::resolve(config, &state, Some(declare(slug)), hours).state;
-    }
-    state
 }
 
 #[test]
-fn a_declaration_the_household_cannot_pay_at_resolution_spends_nothing() {
+fn a_declaration_the_household_has_no_hour_for_at_resolution_spends_nothing() {
     let config = declaring();
     let resolved = agitation::resolve(
         &config,
         &opening_at(&config),
         Some(declare(SOCIAL_INVESTIGATION)),
-        3,
+        0,
     );
     let receipt = &resolved.journal.receipts[0];
     assert_eq!(receipt.outcome, OrganizerOutcome::InsufficientTime);
     assert_eq!(receipt.hours_spent, 0);
     assert_eq!(receipt.time_use.len(), 0);
     assert_eq!(book(&resolved.state).adoptions().len(), 0);
+    assert_eq!(book(&resolved.state).study().len(), 0);
+    assert_eq!(resolved.journal.doctrine_study, None);
+
+    // Three hours of the four the node costs are studied.
+    let short = agitation::resolve(
+        &config,
+        &opening_at(&config),
+        Some(declare(SOCIAL_INVESTIGATION)),
+        3,
+    );
+    assert_eq!(
+        short.journal.receipts[0].outcome,
+        OrganizerOutcome::DoctrineStudied
+    );
+    assert_eq!(studying(&short.state), vec![(SOCIAL_INVESTIGATION, 3)]);
 }
 
 fn routine(
@@ -616,9 +649,12 @@ fn upkeep_is_paid_each_period_from_the_bodys_hours_before_the_periods_act() {
     )
     .expect("the period resolves");
     assert_eq!(
-        unpaid.journal.receipts[0].outcome,
-        OrganizerOutcome::InsufficientTime,
-        "5 hours pay 2 of upkeep and leave 3, short of the 4 the declaration costs"
+        (
+            unpaid.journal.receipts[0].outcome,
+            unpaid.journal.receipts[0].hours_spent
+        ),
+        (OrganizerOutcome::DoctrineStudied, 3),
+        "5 hours pay 2 of upkeep and leave 3 to study, short of the 4 the declaration costs"
     );
     assert_eq!(
         unpaid.journal.doctrine.as_ref().map(|row| row.upkeep_hours),
@@ -703,7 +739,10 @@ fn the_declared_line_opens_agitation_and_the_strike() {
     let agitate = OrganizerChoice::Agitate {
         site: agitation::HEXAGON,
     };
-    let call = OrganizerChoice::CallStrike { asked_steps: 1 };
+    let call = OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: None,
+    };
     assert_eq!(
         agitation::refusal(&config, &empty, agitate),
         Some(OrganizerRefusal::DoctrineLineMissing),
@@ -855,4 +894,92 @@ fn the_notice_refuses_a_declaration_as_admission_does() {
     );
     assert!(notice.opens(PracticeId::Strike, PracticeTargetTag::LaborProcess));
     assert!(!notice.opens(PracticeId::Agitate, PracticeTargetTag::SocialClass));
+}
+
+/// The hearing's campaign playing the tree, its organizer body shaped as the national campaign's: a
+/// short promise to the organization's practice (`PROMISED`) beside the body's longer standing hours.
+pub(super) fn hearing_and_doctrine() -> OrganizerConfig {
+    const PROMISED: u64 = 2;
+    let mut config = super::hearing::config(
+        OrganizerHearingMandate::SpeakOnly,
+        OrganizerHearingMandate::Settle(OrganizerHearingOffer::JointMinutes),
+    );
+    config.doctrine = Some(OrganizerDoctrineTerms {});
+    let body = config
+        .participants
+        .iter_mut()
+        .find(|row| row.contributor_id == 201)
+        .expect("the organizer body");
+    body.commitments[0].hours = PROMISED;
+    assert_eq!(body.available_hours, BODY_HOURS);
+    babylon_practice_contract::validate_organizer_config(&config)
+        .expect("the hearing's campaign plays the tree");
+    config
+}
+
+#[test]
+fn a_declaration_in_the_hearings_period_draws_on_the_body_and_leaves_the_hearing_its_seats() {
+    let config = hearing_and_doctrine();
+    let hearing_period = config.hearing.as_ref().expect("the hearing").period;
+    let opening =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the campaign opens");
+    assert_eq!(
+        opening.period + 1,
+        hearing_period,
+        "the act resolves in the hearing's period"
+    );
+    let choice = declare(SOCIAL_INVESTIGATION);
+    assert_eq!(
+        agitation::refusal(&config, &opening, choice),
+        None,
+        "the preview is clean: 4 hours of the body's 16"
+    );
+    let commitment = babylon_practice_contract::admit_organizer(
+        &config,
+        &opening,
+        &support::command(&config, &opening, choice),
+    )
+    .expect("the declaration is admitted");
+    // The claimants' delegate household has its 2 hours; every other household its standing hours.
+    let resolved = babylon_practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &opening,
+        &support::facts(hearing_period, 160),
+        Some(&commitment),
+        &aid::time(&config, 206, 2),
+        babylon_practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+            funds_micros: 0,
+        },
+    )
+    .expect("a declaration admitted in the hearing's period resolves");
+    let receipt = &resolved.journal.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::DoctrineDeclared);
+    assert_eq!(
+        receipt.time_use,
+        vec![OrganizerTimeUse {
+            contributor_id: 201,
+            actor_id: 101,
+            hours: 4,
+        }],
+        "the body's standing hours pay, beyond its 2 promised hours"
+    );
+    assert_eq!(held(&resolved.state), vec![(SOCIAL_INVESTIGATION, 1)]);
+    let hearing = resolved.journal.hearing.as_ref().expect("the hearing met");
+    assert_eq!(
+        hearing.claimant.response,
+        babylon_practice_contract::OrganizerHearingResponse::Attended
+    );
+    assert_eq!(
+        hearing.time_use,
+        vec![OrganizerTimeUse {
+            contributor_id: 206,
+            actor_id: 107,
+            hours: 2,
+        }],
+        "the claimants' delegate attends on their own household's hours"
+    );
+    babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
+        .expect("the period's evidence is valid");
 }

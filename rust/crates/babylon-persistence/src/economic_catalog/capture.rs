@@ -718,6 +718,8 @@ impl CapturedEconomicCatalog {
 mod tests {
     use super::*;
     use crate::michigan_material::MichiganMaterialCatalog;
+    use babylon_material_circuit::LaborCompensation;
+    use std::collections::BTreeMap;
     use uuid::Uuid;
 
     #[test]
@@ -811,7 +813,7 @@ mod tests {
             "../../../../../content/scenarios/national-rebuilt/abroad.toml"
         ));
         by_hand.extend_from_slice(
-            b"\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n",
+            b"\n[class_hypergraph]\nenabled = true\n\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n",
         );
         assert_eq!(defines, by_hand);
         let mut country = super::super::preset::national_catalog_input_for(&by_hand)
@@ -848,7 +850,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "a46e0d7d96d94c23a9ed7ba2cc72cd7feeba46b2a52adefd3cd8114e39918f49"
+            "0e8da39da05916e0bd9ae5ab486d0cca1dafa66465792e32ab0d9f993d7131dd"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);
@@ -870,45 +872,18 @@ mod tests {
             }
         }
     }
-    /// ADR342: the class game's input is the game's with the `[class_hypergraph]` table after its last table, and
-    /// nothing else: every other source, the trades and the game's end are the game's. Only it asks for the
-    /// class hypergraph, so the game's captured bytes stay as `the_national_game_captures_todays_bytes` pins them.
+    /// ADR342, the Director's card of 2026-12-12: the game switches the class hypergraph on, so the class
+    /// game's input is the game's, byte for byte, and its graph declarations are the ones with the class layer.
     #[test]
-    fn the_class_game_is_the_game_with_the_class_table() {
+    fn the_class_game_is_the_game() {
         let kind = SourceArtifactKind::NationalGamePolicy;
         let game = super::super::preset::national_game_catalog_input();
         let defines = source(&game, kind).expect("the game's defines");
-        let shipped = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
-        assert!(!shipped.class_hypergraph);
+        let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert!(policy.class_hypergraph);
         let classes = super::super::preset::national_class_game_catalog_input()
             .expect("the class game's input");
-        let with = source(&classes, kind).expect("the class game's defines");
-        let mut by_hand = defines.to_vec();
-        by_hand.extend_from_slice(b"\n[class_hypergraph]\nenabled = true\n");
-        assert_eq!(with, by_hand);
-        let policy = NationalGamePolicy::from_captured_bytes(with).expect("the class game parses");
-        assert!(policy.class_hypergraph);
-        assert_eq!(
-            NationalGamePolicy {
-                class_hypergraph: false,
-                source_digest: shipped.source_digest,
-                ..policy
-            },
-            shipped,
-            "the table changes nothing else of the policy"
-        );
-        assert_eq!(classes.duration, game.duration);
-        assert_eq!(classes.preset_id, game.preset_id);
-        assert_eq!(classes.sources.len(), game.sources.len());
-        for (shipped, class) in game.sources.iter().zip(&classes.sources) {
-            match shipped.kind() {
-                // The class hypergraph's types and fields are declared only with the setting on.
-                SourceArtifactKind::NationalGamePolicy | SourceArtifactKind::GraphDeclarations => {
-                    assert_ne!(shipped, class, "{:?}", shipped.kind());
-                }
-                _ => assert_eq!(shipped, class, "{:?}", shipped.kind()),
-            }
-        }
+        assert_eq!(classes, game);
         assert_eq!(compiler_for(&classes), Ok("national-world-v13"));
     }
     /// PER-371: the pay fight's weighings (ADR323, PF5 and PF7) are an experiment switch of `[economy_adjustment]`.
@@ -1146,6 +1121,89 @@ mod tests {
             CapturedEconomicCatalog::capture(without, None).err(),
             Some(EconomicCatalogError::Identity),
             "the pay fight's terms are the campaign's, not an option of its bytes"
+        );
+    }
+    /// The game's campaign captures, once, the workplaces of its county where it may organize (ADR360 R2): each
+    /// other workplace and unit of hours in the county of its own where a row pays a wage to people employed at
+    /// the opening, labelled as the source labels its site, in site and unit order. A list the sources do not
+    /// derive is refused.
+    #[test]
+    fn a_campaign_captures_the_waged_workplaces_of_its_county_besides_its_own() {
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+        let game = super::super::preset::national_game_catalog_input();
+        let captured = CapturedEconomicCatalog::capture_national_campaign(game, campaign)
+            .expect("the game captures");
+        let organizer = captured.organizer_config().expect("the organizer");
+        let strike = organizer.strike.expect("the game weighs the pay fight");
+        let opening = &captured.opening;
+        let site_of = |site_id: [u8; 32]| {
+            opening
+                .sites
+                .iter()
+                .find(|site| site.site_id.as_bytes() == site_id)
+                .expect("a captured workplace is a site of the opening")
+        };
+        let own = site_of(strike.site_id);
+        let employed: BTreeMap<_, u64> = opening
+            .staffing
+            .iter()
+            .flat_map(|pool| &pool.members)
+            .map(|member| (member.member.member_id(), member.employed))
+            .collect();
+        let waged: BTreeSet<_> = opening
+            .employment
+            .iter()
+            .filter(|term| {
+                matches!(term.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
+                    && employed
+                        .get(&term.member_id)
+                        .is_some_and(|people| *people > 0)
+            })
+            .map(|term| (term.site_id.as_bytes(), term.unit_id.as_bytes()))
+            .collect();
+        let expected: Vec<_> = waged
+            .into_iter()
+            .filter(|(site, unit)| {
+                site_of(*site).location == own.location
+                    && (*site, *unit) != (strike.site_id, strike.unit_id)
+            })
+            .collect();
+        let rows: Vec<_> = organizer
+            .county_workplaces
+            .iter()
+            .map(|row| (row.workplace.site_id, row.workplace.unit_id))
+            .collect();
+        assert_eq!(
+            rows, expected,
+            "every waged workplace of the county but ours, in order"
+        );
+        for row in &organizer.county_workplaces {
+            assert_eq!(row.label, site_of(row.workplace.site_id).label);
+        }
+        // Wayne's, as the shipped source writes it: 24 workplaces besides the organization's food store, among
+        // them the business-services and energy sites the strike forecast reads (ADR349), and not the
+        // household-services enterprise whose owner and family do its work, whose wage rows employ no one.
+        assert_eq!(own.label, "Wayne County: food (5)");
+        assert_eq!(organizer.county_workplaces.len(), 24);
+        let named = |prefix: [u8; 4]| {
+            organizer
+                .county_workplaces
+                .iter()
+                .any(|row| row.workplace.site_id[..4] == prefix)
+        };
+        assert!(named([0x89, 0x55, 0x6f, 0x7b]) && named([0x67, 0x7b, 0x2c, 0xf2]));
+        assert!(!named([0x5a, 0x0e, 0x90, 0x63]));
+        let mut forged = captured.input.clone();
+        forged
+            .organizer
+            .as_mut()
+            .expect("the organizer")
+            .county_workplaces
+            .pop();
+        assert_eq!(
+            CapturedEconomicCatalog::capture(forged, None).err(),
+            Some(EconomicCatalogError::Identity),
+            "a county the sources do not derive is not the campaign's"
         );
     }
     #[test]

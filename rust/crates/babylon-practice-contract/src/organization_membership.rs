@@ -16,8 +16,8 @@ use babylon_kernel::clock::TICKS_PER_YEAR;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CausalEvent, EventCause, EventCost, EventId, EventKind, MemberRole, OrganizationMember,
-    OrganizationMemberId, OrganizationRoster, OrganizationRosterError,
+    CausalEvent, EventCause, EventCost, EventId, EventKind, MemberRole, MemberSlice,
+    OrganizationMember, OrganizationMemberId, OrganizationRoster, OrganizationRosterError,
 };
 
 /// The effect an outcome writes when a household joins.
@@ -32,6 +32,8 @@ pub const ORGANIZATION_MEMBER_LEFT: &str = "organization_member_left";
 pub enum MembershipError {
     /// Dues, pay or a benefit is negative.
     NegativeMoney,
+    /// The dues' share of pay is past `10_000` basis points.
+    InvalidShare,
     /// A sum of money, a window bound or an ordinal overflowed.
     Overflow,
     /// A receipt or decision digest is zero.
@@ -40,7 +42,7 @@ pub enum MembershipError {
     DuplicateReceipt,
     /// A household identity is zero.
     ZeroHousehold,
-    /// Two decisions name one household.
+    /// Two decisions name one household, or one slice of it.
     DuplicateHousehold,
     /// A joining household is already a member.
     AlreadyMember,
@@ -60,60 +62,76 @@ impl Display for MembershipError {
 
 impl std::error::Error for MembershipError {}
 
-/// The organization's Designed flat dues a period, in micros.
+/// The organization's dues (PF3; ADR348 R5): its share, in basis points, of a member household's
+/// pay of a period net of the wage tax to come, as the close takes it when wages are paid.
 ///
 /// Only a household with pay owes them (PF8: a household with no pay owes no dues).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "i128", into = "i128")]
-pub struct OrganizationDues(i128);
+#[serde(try_from = "u16", into = "u16")]
+pub struct OrganizationDues(u16);
 
 impl OrganizationDues {
-    /// Capture the dues a period.
+    /// Capture the share; zero is an organization that takes no dues.
     ///
     /// # Errors
     ///
-    /// `NegativeMoney` for negative dues.
-    pub const fn try_new(dues_per_period_micros: i128) -> Result<Self, MembershipError> {
-        if dues_per_period_micros < 0 {
-            return Err(MembershipError::NegativeMoney);
+    /// `InvalidShare` for a share past `10_000` basis points.
+    pub const fn try_new(share_bps: u16) -> Result<Self, MembershipError> {
+        if share_bps > 10_000 {
+            return Err(MembershipError::InvalidShare);
         }
-        Ok(Self(dues_per_period_micros))
+        Ok(Self(share_bps))
     }
 
-    /// The dues a period, in micros.
+    /// The share of pay, in basis points.
     #[must_use]
-    pub const fn dues_per_period_micros(self) -> i128 {
+    pub const fn share_bps(self) -> u16 {
         self.0
     }
 
-    /// A year of the dues `standing` owes: [`TICKS_PER_YEAR`] periods of dues when it has pay,
-    /// otherwise zero.
+    /// The dues `net_pay_micros` of one period owes: `floor(pay * share / 10_000)`, the close's
+    /// own arithmetic, so the figure weighed is the figure taken.
+    ///
+    /// # Errors
+    ///
+    /// `NegativeMoney` for negative pay; `Overflow` past `i128`.
+    pub fn owed_on(self, net_pay_micros: i128) -> Result<i128, MembershipError> {
+        if net_pay_micros < 0 {
+            return Err(MembershipError::NegativeMoney);
+        }
+        let share = i128::from(self.0);
+        let whole = (net_pay_micros / 10_000)
+            .checked_mul(share)
+            .ok_or(MembershipError::Overflow)?;
+        let tail = (net_pay_micros % 10_000)
+            .checked_mul(share)
+            .ok_or(MembershipError::Overflow)?
+            / 10_000;
+        whole.checked_add(tail).ok_or(MembershipError::Overflow)
+    }
+
+    /// A year of the dues `standing` owes: [`TICKS_PER_YEAR`] periods of the dues its pay of the
+    /// period owes; zero for a household with no pay.
     ///
     /// # Errors
     ///
     /// `NegativeMoney` for negative pay; `Overflow` when a year of dues passes `i128`.
     pub fn year_owed_by(self, standing: &HouseholdStanding) -> Result<i128, MembershipError> {
-        if standing.pay_per_period_micros < 0 {
-            return Err(MembershipError::NegativeMoney);
-        }
-        if standing.pay_per_period_micros == 0 {
-            return Ok(0);
-        }
-        self.0
+        self.owed_on(standing.pay_per_period_micros)?
             .checked_mul(i128::from(TICKS_PER_YEAR))
             .ok_or(MembershipError::Overflow)
     }
 }
 
-impl TryFrom<i128> for OrganizationDues {
+impl TryFrom<u16> for OrganizationDues {
     type Error = MembershipError;
 
-    fn try_from(value: i128) -> Result<Self, Self::Error> {
+    fn try_from(value: u16) -> Result<Self, Self::Error> {
         Self::try_new(value)
     }
 }
 
-impl From<OrganizationDues> for i128 {
+impl From<OrganizationDues> for u16 {
     fn from(dues: OrganizationDues) -> Self {
         dues.0
     }
@@ -125,10 +143,17 @@ impl From<OrganizationDues> for i128 {
 pub enum BenefitKind {
     /// What the organization's fund or aid paid the household.
     AidPaid,
+    /// What the organization's fund paid the household for its hours out on the organization's
+    /// call (ADR348 R5).
+    StrikePay,
     /// The rise of a contract the organization negotiated, on the household's own hours.
     ContractRise,
     /// The pay of a place the organization's open demand names for the household.
     NamedPlace,
+    /// The rise a call standing at the household's workplace asks, on its own hours, for each period
+    /// of the coming year: what membership would bring it while the fight is live (the Director's
+    /// ruling of 2026-12-13, ADR348 R10).
+    AskedRise,
 }
 
 /// One receipt's amount of what the organization brought, or offers to bring, a household.
@@ -150,7 +175,8 @@ pub struct MembershipBenefit {
 pub struct HouseholdStanding {
     /// The household's principal identity (`FinalDemandPrincipalId` bytes).
     pub household: [u8; 32],
-    /// The household's own pay a period, in micros, as its receipts show it; never negative.
+    /// The household's own pay of the period, net of the wage tax to come, in micros, as its
+    /// receipts show it; never negative.
     pub pay_per_period_micros: i128,
     /// The receipt digest of work the organization's people have stopped that the household
     /// took, if it took any.
@@ -176,6 +202,8 @@ pub enum MembershipDecision {
 #[serde(deny_unknown_fields)]
 pub struct MembershipChange {
     pub household: [u8; 32],
+    /// The slice of the household's group that decides, where a slice was invited (ADR348).
+    pub slice: Option<MemberSlice>,
     pub decision: MembershipDecision,
     /// The digest of the household's own decision receipt: the root of the outcome's chain.
     pub decision_receipt: [u8; 32],
@@ -231,28 +259,39 @@ pub fn weigh_invitation(
 /// Decide whether a member stays by PF8.
 ///
 /// The member leaves when a year of its dues is strictly more than what the organization brought
-/// it within the [`TICKS_PER_YEAR`] periods before `period`, or, whatever it was brought, when it
-/// took work the organization's people have stopped.
+/// it within the [`TICKS_PER_YEAR`] periods before `period` and what membership would bring it
+/// within the coming year (`offered`, read as [`weigh_invitation`] reads it: the rise a call
+/// standing at its workplace asks, ADR348 R10), or, whatever it was brought, when it took work the
+/// organization's people have stopped.
 ///
 /// # Errors
 ///
-/// `ZeroHousehold`, `NegativeMoney`, `ZeroReceipt`, `DuplicateReceipt` and `Overflow`.
+/// `ZeroHousehold`, `NegativeMoney`, `ZeroReceipt`, `DuplicateReceipt` (across both lists) and
+/// `Overflow`.
 pub fn weigh_staying(
     dues: OrganizationDues,
     standing: &HouseholdStanding,
+    offered: &[MembershipBenefit],
     received_last_year: &[MembershipBenefit],
     period: u64,
 ) -> Result<MembershipDecision, MembershipError> {
     validate_standing(standing)?;
     let year_of_dues = dues.year_owed_by(standing)?;
     let mut receipts = BTreeSet::new();
+    let year_end = period
+        .checked_add(TICKS_PER_YEAR)
+        .ok_or(MembershipError::Overflow)?;
+    let would_bring = sum_within(offered, period, year_end, &mut receipts)?;
     let brought = sum_within(
         received_last_year,
         last_year_start(period),
         period,
         &mut receipts,
     )?;
-    if standing.struck_work_taken.is_some() || year_of_dues > brought {
+    let total = would_bring
+        .checked_add(brought)
+        .ok_or(MembershipError::Overflow)?;
+    if standing.struck_work_taken.is_some() || year_of_dues > total {
         Ok(MembershipDecision::Leave)
     } else {
         Ok(MembershipDecision::Stay)
@@ -261,8 +300,9 @@ pub fn weigh_staying(
 
 /// Carry out the households' decisions on `roster` in input order.
 ///
-/// A joiner enters as a supporter (cadre comes only by a later promotion act) with
-/// `available_hours` and `joined_period = period`. A leaver is removed. A decline or a stay
+/// A change names its decider by its household and, for a slice, the slice (ADR348). A joiner
+/// enters as a supporter (cadre comes only by a later promotion act) with
+/// `joined_period = period` and `available_hours`, or none for a slice. A leaver is removed. A decline or a stay
 /// changes nothing and writes nothing. Each change writes one outcome with no actor, caused by
 /// the change's `prompted_by` event and its `decision_receipt`, in `period`, with ordinals from
 /// `first_ordinal` in input order. The input roster is unchanged.
@@ -281,7 +321,7 @@ pub fn apply_decisions(
 ) -> Result<(OrganizationRoster, Vec<CausalEvent>), MembershipError> {
     let mut next = roster.clone();
     let mut events = Vec::new();
-    let mut households = BTreeSet::new();
+    let mut deciders = BTreeSet::new();
     let mut ordinal = Some(first_ordinal);
     for change in changes {
         if change.household == [0; 32] {
@@ -290,23 +330,35 @@ pub fn apply_decisions(
         if change.decision_receipt == [0; 32] {
             return Err(MembershipError::ZeroReceipt);
         }
-        if !households.insert(change.household) {
+        let id = OrganizationMemberId::of(
+            roster.organization(),
+            change.household,
+            change.slice.as_ref(),
+        );
+        if !deciders.insert(id) {
             return Err(MembershipError::DuplicateHousehold);
         }
-        let id = OrganizationMemberId::derive(roster.organization(), change.household);
         let write = match change.decision {
             MembershipDecision::Decline | MembershipDecision::Stay => continue,
             MembershipDecision::Join => {
                 if next.member(id).is_some() {
                     return Err(MembershipError::AlreadyMember);
                 }
-                let member = OrganizationMember::new(
-                    roster.organization(),
-                    change.household,
-                    period,
-                    MemberRole::Supporter,
-                    available_hours,
-                );
+                let member = match change.slice {
+                    Some(slice) => OrganizationMember::slice_of(
+                        roster.organization(),
+                        change.household,
+                        slice,
+                        period,
+                    ),
+                    None => OrganizationMember::new(
+                        roster.organization(),
+                        change.household,
+                        period,
+                        MemberRole::Supporter,
+                        available_hours,
+                    ),
+                };
                 next = next.with_member(member).map_err(MembershipError::Roster)?;
                 ORGANIZATION_MEMBER_JOINED
             }

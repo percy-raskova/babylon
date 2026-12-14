@@ -6,6 +6,11 @@
 //! a county review position), not one it counts. The roster records which commitments, receipts
 //! and public records name each member, which is what a State file can know of that member.
 //!
+//! A member may also be a slice of a household group (ADR348): k households of one group that
+//! work at one workplace and unit, invited and joined as a member of their own. The group stays
+//! whole in the economy; the slice is its member share, named by the group's principal and the
+//! slice's record.
+//!
 //! This module is a pure value. The organizer's saved state carries the roster in its
 //! organization book.
 use std::collections::btree_map::Entry;
@@ -21,6 +26,9 @@ use crate::organizer::{OrganizerConfig, OrganizerError, OrganizerState, Organize
 
 /// Canonical domain of an organization member identity.
 pub const ORGANIZATION_MEMBER_DOMAIN: &[u8] = b"babylon.org-member.v1";
+
+/// Canonical domain of the identity of a slice of a household group (ADR348).
+pub const ORGANIZATION_SLICE_DOMAIN: &[u8] = b"babylon.org-member-slice.v1";
 
 /// A member's identity: SHA-256 over `domain || 0x00 || organization (u64 big-endian) ||
 /// household principal (32 bytes)`.
@@ -46,6 +54,34 @@ impl OrganizationMemberId {
         input.extend_from_slice(&organization.to_be_bytes());
         input.extend_from_slice(&household);
         Self(content_digest::sha256_of(&input))
+    }
+
+    /// Derive the identity of the slice `slice` of the group `household` in `organization`:
+    /// SHA-256 over `ORGANIZATION_SLICE_DOMAIN || 0x00 || organization (u64 big-endian) ||
+    /// household (32 bytes) || site (32 bytes) || unit (32 bytes) || invited period (u64
+    /// big-endian)`. A group is invited at most once a period at one workplace and unit, so each
+    /// slice has its own identity.
+    #[must_use]
+    pub fn derive_slice(organization: u64, household: [u8; 32], slice: &MemberSlice) -> Self {
+        let mut input = Vec::with_capacity(ORGANIZATION_SLICE_DOMAIN.len() + 1 + 8 + 3 * 32 + 8);
+        input.extend_from_slice(ORGANIZATION_SLICE_DOMAIN);
+        input.push(0);
+        input.extend_from_slice(&organization.to_be_bytes());
+        input.extend_from_slice(&household);
+        input.extend_from_slice(&slice.site_id);
+        input.extend_from_slice(&slice.unit_id);
+        input.extend_from_slice(&slice.invited_period.to_be_bytes());
+        Self(content_digest::sha256_of(&input))
+    }
+
+    /// The identity of a membership of `household` in `organization`: the slice's where there
+    /// is one, the whole group's otherwise.
+    #[must_use]
+    pub fn of(organization: u64, household: [u8; 32], slice: Option<&MemberSlice>) -> Self {
+        slice.map_or_else(
+            || Self::derive(organization, household),
+            |slice| Self::derive_slice(organization, household, slice),
+        )
     }
 
     /// Construct from the exact identity bytes, as a decoded record carries them.
@@ -76,6 +112,34 @@ pub enum MemberRole {
     Supporter,
 }
 
+/// The households of a household group that one invitation reached at one workplace and unit,
+/// and that joined as a member of their own (ADR348 R1).
+///
+/// Designed (ADR348, Amendment AO): each household of a slice is one worker at the workplace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemberSlice {
+    /// The workplace (`SiteId` bytes).
+    pub site_id: [u8; 32],
+    /// Its unit of hours (`UnitId` bytes).
+    pub unit_id: [u8; 32],
+    /// The households of the slice, at least one; one worker each at the workplace.
+    pub households: u64,
+    /// The period the organization invited the slice.
+    pub invited_period: u64,
+}
+
+impl MemberSlice {
+    /// Whether the slice names a workplace and a unit and holds a household.
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        self.site_id != [0; 32] && self.unit_id != [0; 32] && self.households > 0
+    }
+}
+
+/// A household group at a workplace and unit: its principal, `SiteId` and `UnitId` bytes.
+pub type GroupAtWorkplace = ([u8; 32], [u8; 32], [u8; 32]);
+
 /// One household counted as a member of the organization.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,6 +154,10 @@ pub struct OrganizationMember {
     pub available_hours: u64,
     /// Digests of the commitments, receipts and public records that name this member.
     pub named_by: BTreeSet<[u8; 32]>,
+    /// The slice of its group this member is, where it is one (ADR348). A member that is a
+    /// whole group has none, and its record is written as it was before slices existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slice: Option<MemberSlice>,
 }
 
 impl OrganizationMember {
@@ -109,7 +177,38 @@ impl OrganizationMember {
             role,
             available_hours,
             named_by: BTreeSet::new(),
+            slice: None,
         }
+    }
+
+    /// A supporter of `organization` that is the slice `slice` of the group `household`, with
+    /// its derived identity and no record naming it yet.
+    ///
+    /// A slice's households give their hours at the workplace, where its pay and its strike are,
+    /// and none to the organization's practice (ADR348 R7).
+    #[must_use]
+    pub fn slice_of(
+        organization: u64,
+        household: [u8; 32],
+        slice: MemberSlice,
+        joined_period: u64,
+    ) -> Self {
+        Self {
+            id: OrganizationMemberId::derive_slice(organization, household, &slice),
+            household,
+            joined_period,
+            role: MemberRole::Supporter,
+            available_hours: 0,
+            named_by: BTreeSet::new(),
+            slice: Some(slice),
+        }
+    }
+
+    /// The households this member counts: a slice's own; `None` for a whole group, whose count
+    /// its receipts hold.
+    #[must_use]
+    pub fn slice_households(&self) -> Option<u64> {
+        self.slice.map(|slice| slice.households)
     }
 }
 
@@ -123,8 +222,12 @@ pub enum OrganizationRosterError {
     ZeroHoursCap,
     /// A member's household identity is zero.
     ZeroHousehold,
-    /// Two members live in one household.
+    /// Two members live in one household, or a group that is a member whole also has a slice on
+    /// the roster.
     DuplicateHousehold,
+    /// A slice names no workplace or unit, holds no household, is the organizer or cadre, or
+    /// offers the organization practice hours.
+    MalformedSlice,
     /// A member's id is not the digest of (organization, household), or its map key differs.
     MemberIdMismatch,
     /// A member offers more hours than the per-member cap.
@@ -157,9 +260,10 @@ impl std::error::Error for OrganizationRosterError {}
 
 /// The members of one organization, in member-identity order.
 ///
-/// Every value satisfies the constructor's invariants: distinct households, ids that equal the
-/// digest of (organization, household), exactly one organizer, and hours within the cap. Changes
-/// return a new roster and leave the original as it was.
+/// Every value satisfies the constructor's invariants: distinct households among the members that
+/// are whole groups, slices only of groups that are not, ids that equal the digest of
+/// (organization, household) or of the slice, exactly one organizer, and hours within the cap.
+/// Changes return a new roster and leave the original as it was.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "OrganizationRosterWire", into = "OrganizationRosterWire")]
 pub struct OrganizationRoster {
@@ -214,8 +318,9 @@ impl OrganizationRoster {
     /// # Errors
     ///
     /// `ZeroOrganization`, `ZeroHoursCap`; then for each member in id order `ZeroHousehold`,
-    /// `DuplicateHousehold`, `MemberIdMismatch`, `HoursOverCap` and `SecondOrganizer`; last
-    /// `MissingOrganizer`.
+    /// `DuplicateHousehold`, `MalformedSlice`, `MemberIdMismatch`, `HoursOverCap` and
+    /// `SecondOrganizer`; then `MissingOrganizer`; last `DuplicateHousehold` for a group that is
+    /// a member whole and through a slice.
     pub fn new(
         organization: u64,
         hours_cap: u64,
@@ -228,16 +333,35 @@ impl OrganizationRoster {
             return Err(OrganizationRosterError::ZeroHoursCap);
         }
         let mut households = BTreeSet::new();
+        let mut sliced = BTreeSet::new();
         let mut organizer = false;
         for (key, member) in &members {
             if member.household == [0; 32] {
                 return Err(OrganizationRosterError::ZeroHousehold);
             }
-            if !households.insert(member.household) {
-                return Err(OrganizationRosterError::DuplicateHousehold);
+            match &member.slice {
+                None => {
+                    if !households.insert(member.household) {
+                        return Err(OrganizationRosterError::DuplicateHousehold);
+                    }
+                }
+                Some(slice) => {
+                    if !slice.is_well_formed()
+                        || member.role != MemberRole::Supporter
+                        || member.available_hours != 0
+                    {
+                        return Err(OrganizationRosterError::MalformedSlice);
+                    }
+                    sliced.insert(member.household);
+                }
             }
             if *key != member.id
-                || member.id != OrganizationMemberId::derive(organization, member.household)
+                || member.id
+                    != OrganizationMemberId::of(
+                        organization,
+                        member.household,
+                        member.slice.as_ref(),
+                    )
             {
                 return Err(OrganizationRosterError::MemberIdMismatch);
             }
@@ -253,6 +377,10 @@ impl OrganizationRoster {
         }
         if !organizer {
             return Err(OrganizationRosterError::MissingOrganizer);
+        }
+        // A group is a member whole or through its slices, never both.
+        if !households.is_disjoint(&sliced) {
+            return Err(OrganizationRosterError::DuplicateHousehold);
         }
         Ok(Self {
             organization,
@@ -307,6 +435,40 @@ impl OrganizationRoster {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.members.is_empty()
+    }
+
+    /// Each group's member share at each workplace and unit (ADR348 R6): the households of its
+    /// slices there, summed, keyed by (group, site, unit). `None` when a sum leaves `u64`.
+    #[must_use]
+    pub fn shares(&self) -> Option<BTreeMap<GroupAtWorkplace, u64>> {
+        let mut shares = BTreeMap::new();
+        for member in self.members.values() {
+            if let Some(slice) = &member.slice {
+                let total = shares
+                    .entry((member.household, slice.site_id, slice.unit_id))
+                    .or_insert(0_u64);
+                *total = total.checked_add(slice.households)?;
+            }
+        }
+        Some(shares)
+    }
+
+    /// The slices of `household`'s group at `site` and `unit`, in member order.
+    pub fn slices_of(
+        &self,
+        household: [u8; 32],
+        site: [u8; 32],
+        unit: [u8; 32],
+    ) -> impl Iterator<Item = (&OrganizationMember, &MemberSlice)> {
+        self.members.values().filter_map(move |member| {
+            member
+                .slice
+                .as_ref()
+                .filter(|slice| {
+                    member.household == household && slice.site_id == site && slice.unit_id == unit
+                })
+                .map(|slice| (member, slice))
+        })
     }
 
     /// A roster with `member` added.

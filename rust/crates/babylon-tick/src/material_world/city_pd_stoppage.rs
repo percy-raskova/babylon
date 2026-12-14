@@ -20,15 +20,17 @@ use babylon_practice_contract::{
 use super::city_pd_detention::DetentionSubject;
 use super::CityPdRegisterError;
 
-/// The call standing at the organization's workplace, as City PD observes it: where it stands
-/// and the period it was put, and never what it asks. None where no call stands.
+/// The call standing at the organization's own workplace, as City PD observes it: where it stands
+/// and the period it was put, and never what it asks. None where no call stands there: City PD's
+/// file links only that workplace to the organization, so a call elsewhere opens no case
+/// (ADR349 R4).
 #[must_use]
 pub fn observed_stoppage(
     config: &OrganizerConfig,
     state: &OrganizerState,
 ) -> Option<ObservedStoppage> {
     let terms = config.strike?;
-    let call = state.strike_call?;
+    let call = state.strike_call.filter(|call| call.workplace.is_none())?;
     Some(ObservedStoppage {
         site_id: terms.site_id,
         unit_id: terms.unit_id,

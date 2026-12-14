@@ -184,7 +184,6 @@ fn campaigns_without_agitation() -> Vec<(OrganizerConfig, OrganizerState)> {
         member_assignment_hours: 2,
         struggle_hours_per_item: 3,
         split_threshold: 2,
-        dues_per_period_micros: 5_000_000,
     });
     [support::config(), aid::captured(), rich]
         .into_iter()
@@ -195,6 +194,7 @@ fn campaigns_without_agitation() -> Vec<(OrganizerConfig, OrganizerState)> {
                 state.strike_call = Some(OrganizerStrikeCall {
                     asked_steps: 2,
                     called_period: 0,
+                    workplace: None,
                 });
             }
             (config, state)
@@ -214,7 +214,8 @@ const BYTES_BEFORE_AGITATION: [(&str, &str); 3] = [
         "d18be60eb85b691b99d52fecea31da63b3d54dfe0bc8b17483fa916972a08819",
     ),
     (
-        "9b0420955ed2885640584a04846e59a7b9e9a924e9aa533e8e7f4afc738c6b94",
+        // ADR348 deleted the organization terms' flat dues, so this config's bytes moved.
+        "96c7f3087cc4c8670b72cd32685e6991e81ca7917c1de61557d415b7ff00a242",
         "5a0f9121fcd36278ff25b569dc724e26405d76538c749a3039ba61d2e9d02b2e",
     ),
 ];
@@ -661,7 +662,10 @@ fn only_an_act_of_agitation_writes_that_agitation_was_held() {
     let config = agitating();
     let resolved = resolve(&config, &at_period(&config, 3), Some(agitate(HEXAGON)), 16);
     let mut receipt = resolved.journal.receipts[0].clone();
-    receipt.choice = OrganizerChoice::CallStrike { asked_steps: 1 };
+    receipt.choice = OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: None,
+    };
     assert_eq!(
         babylon_practice_contract::validate_organizer_receipt(&receipt),
         Err(OrganizerError::InvalidState)

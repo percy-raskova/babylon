@@ -9,7 +9,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdIntent,
-    CityPdOutcome, CityPdReceipt, PublicVenueRecordKind,
+    CityPdOutcome, CityPdReceipt,
 };
 
 use super::city_pd_detention::{self, DetentionSubject, OrganizationPeriodFile};
@@ -96,7 +96,11 @@ pub(crate) fn resolve(
                 )
                 .map_err(|_| MaterialWorldError::Wire)?;
                 record_acquisitions(&mut pd, &mut receipt, sources, intent.resolve_period)?;
-                pd.state.cases[index].status = CityPdCaseStatus::Closed;
+                // The visit closes its case only when it documented something new; otherwise the
+                // case stays open and City PD returns to the venue the next period it can pay for.
+                if receipt.closes_its_case() {
+                    pd.state.cases[index].status = CityPdCaseStatus::Closed;
+                }
                 pd.state.cases.sort_by_key(|case| case.case_id);
                 candidate.set_public_venue(catalog, venue, resolver)?;
             }
@@ -270,17 +274,9 @@ fn record_acquisitions(
         {
             continue;
         }
-        // The venue publishes the organizer's completed contact and its held agitation, and
-        // each is a case on the organization under the receipt it names.
-        let (PublicVenueRecordKind::ContactCompleted {
-            organizer_receipt_id,
-            ..
-        }
-        | PublicVenueRecordKind::AgitationHeld {
-            organizer_receipt_id,
-            ..
-        }) = source.record.kind
-        else {
+        // The venue publishes the organizer's completed contact, its held agitation and its
+        // called strike, and each is a case on the organization under the receipt it names.
+        let Some(organizer_receipt_id) = source.record.kind.organizer_receipt_id() else {
             return Err(MaterialWorldError::Wire);
         };
         let mut case = CityPdCase {

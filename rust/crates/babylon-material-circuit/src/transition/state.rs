@@ -1777,6 +1777,7 @@ pub(crate) fn close_funded_production(
             state,
             costs,
             orders,
+            &hours,
             wage_accruals,
             money_transfers,
         )?);

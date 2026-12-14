@@ -863,8 +863,6 @@ pub struct GameOrganizationPolicy {
     pub struggle_hours_per_item: u64,
     /// The slides of one member at which the meeting names split pressure.
     pub split_threshold: u32,
-    /// The flat dues a period of a member household with pay, in micros.
-    pub dues_per_period_micros: i128,
 }
 
 /// The organization plays the doctrine tree (PER-403; the Director's card of 2026-12-11): it declares a

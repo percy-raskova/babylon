@@ -188,6 +188,14 @@ fn agitate_at_the_workplace(live: &mut Session, periods: usize) {
     }
 }
 
+/// A call asking `asked_steps` at the organization's own workplace.
+const fn call_at_the_workplace(asked_steps: u16) -> OrganizerChoice {
+    OrganizerChoice::CallStrike {
+        asked_steps,
+        workplace: None,
+    }
+}
+
 /// The refusal the contract gives `choice` on the session's current state, if any.
 fn refused(session: &Session, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
     let config = session.material().organizer_config().expect("organizer");
@@ -319,7 +327,7 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         .starts_with(b"babylon.material-world-register.pf\0"));
     let authority =
         OpeningRegister::from_opening(live.material()).expect("the store walks the opening");
-    let call = OrganizerChoice::CallStrike { asked_steps: 1 };
+    let call = call_at_the_workplace(1);
     assert_eq!(
         refused(&live, call),
         Some(OrganizerRefusal::ReadinessShort),
@@ -462,6 +470,7 @@ fn assert_the_fund_reads_what_it_paid(prepared: &PreparedMaterialWorld, strike_p
         super::strike_fund::closed(
             closed.organizer_config().expect("organizer"),
             closed.pay_fight(),
+            closed.organizer_state().zip(closed.organizer_journal()),
             &kept
         ),
         Some(babylon_practice_contract::OrganizerStrikeFundClosed {
@@ -855,7 +864,11 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
         .expect("the foundation")
         .into_session()
         .expect("the session");
-    let pay = super::strike_pay::disclosed(&config, live.material().state())
+    let organizer = live
+        .material()
+        .organizer_state()
+        .expect("the game opens its organizer");
+    let pay = super::strike_pay::disclosed(&config, organizer, live.material().state())
         .expect("the game discloses its own households' pay");
     assert_eq!(
         (pay.rate_micros_per_hour, pay.member_hours),
@@ -879,9 +892,7 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
             < i128::from(pay.rate_micros_per_hour) * i128::from(pay.member_hours),
         "at the call the fund holds less than a twenty-second of one period of its own household's pay, $16,095.98"
     );
-    let call = OrganizerChoice::CallStrike {
-        asked_steps: ORGANIZER_MAX_ASKED_STEPS,
-    };
+    let call = call_at_the_workplace(ORGANIZER_MAX_ASKED_STEPS);
     // The largest call needs eight units of the workplace's readiness (PER-56). An act raises four and the
     // stock fades each period: it stands at 4, then 7, then 10, and the fade the call resolves behind leaves
     // 3, 6 and 8. So the player agitates there three periods, and is refused before the third.

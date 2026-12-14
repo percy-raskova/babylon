@@ -11,33 +11,133 @@ use babylon_material_circuit::{
     WageShareReceipt,
 };
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice,
+    MembershipDecision, OrganizerConfig, OrganizerPeriodJournal, OrganizerState,
+    OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice, OrganizerView,
 };
 use babylon_tick::material_world::{
-    self, MaterialTickReceipts, MaterialWorldError, PayFightRegister, PreparedMaterialWorld,
+    self, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister, PayFightRegister,
+    PreparedMaterialWorld, StrikeForecastReceipts,
 };
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The organizer's state and its journal, as the register that discloses the fund holds them.
+pub(super) type Organizer<'a> = (&'a OrganizerState, &'a OrganizerPeriodJournal);
+
+/// A group, and the workplace and unit of one of its member shares.
+type ShareKey = ([u8; 32], [u8; 32], [u8; 32]);
+
+/// A workplace: its site and its unit of hours.
+type Place = ([u8; 32], [u8; 32]);
+
+/// The households of each group's member share at each workplace (ADR348 R6, ADR360 R5), keyed by the group and
+/// the workplace and unit. With `closed`, the period whose receipts are read, the shares as the orders of that
+/// period named them: the slices that joined before its meeting and those its meeting let go. Without, the
+/// shares as the roster holds them, which are the shares the orders for the period that opens name. Empty where
+/// the campaign has no organization or call; `None` when a sum leaves `u64`.
+fn share_households(
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    journal: Option<&OrganizerPeriodJournal>,
+    closed: Option<u64>,
+) -> Option<BTreeMap<ShareKey, u64>> {
+    let mut shares = BTreeMap::new();
+    let (Some(_), Some(book)) = (config.strike, organizer.organization.as_ref()) else {
+        return Some(shares);
+    };
+    let mut add = |household: [u8; 32], slice: &babylon_practice_contract::MemberSlice| {
+        let total = shares
+            .entry((household, slice.site_id, slice.unit_id))
+            .or_insert(0_u64);
+        *total = total.checked_add(slice.households)?;
+        Some(())
+    };
+    for member in book.roster.members() {
+        let Some(slice) = member.slice.as_ref() else {
+            continue;
+        };
+        if closed.is_none_or(|period| member.joined_period < period) {
+            add(member.household, slice)?;
+        }
+    }
+    let Some(period) = closed else {
+        return Some(shares);
+    };
+    let meeting = journal
+        .into_iter()
+        .flat_map(|journal| &journal.periods)
+        .filter(|entries| entries.period == period)
+        .filter_map(|entries| entries.meeting.as_ref())
+        .filter(|meeting| meeting.period == period);
+    for row in meeting.flat_map(|meeting| &meeting.membership) {
+        if let Some(slice) = row.slice.as_ref() {
+            if row.decision == MembershipDecision::Leave {
+                add(row.household, slice)?;
+            }
+        }
+    }
+    Some(shares)
+}
+
+/// The households `household`'s rows of dues name: its member shares' at every workplace, counted once for the
+/// group (a share of wages names no workplace, ADR360 R5), or one for a whole group. `None` when the sum leaves
+/// `u64`.
+fn households_of(shares: &BTreeMap<ShareKey, u64>, household: [u8; 32]) -> Option<u64> {
+    households_at(shares, household, None)
+}
+
+/// The households a payment of strike pay to `household` names: its member shares' at `called`, the workplace
+/// where the call stands, which is where the fund pays shares (ADR349 R4); its shares' at every workplace where it
+/// has none there or no call stands; one for a whole group. `None` when the sum leaves `u64`.
+fn households_at(
+    shares: &BTreeMap<ShareKey, u64>,
+    household: [u8; 32],
+    called: Option<Place>,
+) -> Option<u64> {
+    let group: Vec<(Place, u64)> = shares
+        .range((household, [0; 32], [0; 32])..=(household, [0xff; 32], [0xff; 32]))
+        .map(|((_, site, unit), households)| ((*site, *unit), *households))
+        .collect();
+    if group.is_empty() {
+        return Some(1);
+    }
+    let there = group.iter().any(|(place, _)| Some(*place) == called);
+    group
+        .iter()
+        .filter(|(place, _)| !there || Some(*place) == called)
+        .try_fold(0_u64, |sum, (_, households)| sum.checked_add(*households))
+}
+
+/// The workplace where the organizer's call stands, if one does: the one it names, or its own.
+fn called_workplace(config: &OrganizerConfig, organizer: Option<&OrganizerState>) -> Option<Place> {
+    let call = organizer?.strike_call?;
+    let place = call.workplace.or(config.strike)?;
+    Some((place.site_id, place.unit_id))
+}
 
 /// The receipts of one committed period that name a fund (PF3): the shares of wages taken as dues and the
-/// payments made from a fund, as the period's receipt family holds them.
+/// payments made from a fund, as the period's receipt family holds them; and what the forecast of a call reads
+/// of the period (ADR349 R7).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ClosedFundReceipts {
     period: u64,
     wage_shares: Vec<WageShareReceipt>,
     fund_payments: Vec<FundPaymentReceipt>,
+    forecast: StrikeForecastReceipts,
 }
 
 impl ClosedFundReceipts {
-    /// The two families of an admitted period's receipts.
+    /// The two families of an admitted period's receipts, and what the forecast reads of it.
     pub(crate) fn of(receipts: &MaterialTickReceipts) -> Self {
         Self {
             period: receipts.resolve_tick,
             wage_shares: receipts.wage_shares.clone(),
             fund_payments: receipts.fund_payments.clone(),
+            forecast: StrikeForecastReceipts::of(receipts),
         }
     }
 
-    /// The two families of the period `prepared` closed, where its campaign keeps a strike fund in a world
-    /// that weighs the pay fight. Any other close reads nothing, so it decodes nothing more.
+    /// The receipts of the period `prepared` closed, where its campaign offers a call in a world that weighs
+    /// the pay fight. Any other close reads nothing, so it decodes nothing more.
     ///
     /// # Errors
     /// The refusal of the close's own receipt bytes.
@@ -45,11 +145,11 @@ impl ClosedFundReceipts {
         prepared: &PreparedMaterialWorld,
     ) -> Result<Option<Self>, MaterialWorldError> {
         let register = prepared.register();
-        let keeps_a_fund = register.pay_fight().is_some()
+        let offers_a_call = register.pay_fight().is_some()
             && register
                 .organizer_config()
-                .is_some_and(|config| config.strike.is_some() && config.collection.is_some());
-        if !keeps_a_fund {
+                .is_some_and(|config| config.strike.is_some());
+        if !offers_a_call {
             return Ok(None);
         }
         material_world::decode_material_receipts(prepared.receipt_bytes())
@@ -58,18 +158,28 @@ impl ClosedFundReceipts {
 }
 
 /// What the organization's own fund took in dues and paid in strike pay in the period `receipts` are of. A
-/// household whose share of wages took nothing paid no dues. None where the campaign offers no call, the
-/// organization has no account of its own, the world does not weigh the pay fight, a row is of another period,
-/// or a sum does not fit.
+/// household whose share of wages took nothing paid no dues. A member share of a group counts its households
+/// as the period's orders named them (ADR348 R6); a whole group counts one. None where the campaign offers no
+/// call, the organization has no account of its own, the world does not weigh the pay fight, a row is of
+/// another period, or a sum does not fit.
 pub(super) fn closed(
     config: &OrganizerConfig,
     section: Option<&PayFightRegister>,
+    organizer: Option<Organizer<'_>>,
     receipts: &ClosedFundReceipts,
 ) -> Option<OrganizerStrikeFundClosed> {
     config.strike?;
     let collection = config.collection.as_ref()?;
     section?;
     let organization = OrganizationAccountId::from_bytes(collection.organization_account_id);
+    let shares = match organizer {
+        Some((state, journal)) => {
+            share_households(config, state, Some(journal), Some(receipts.period))?
+        }
+        None => BTreeMap::new(),
+    };
+    let called = called_workplace(config, organizer.map(|(state, _)| state));
+    let mut paid_dues = BTreeSet::new();
     let mut figures = OrganizerStrikeFundClosed {
         period: receipts.period,
         dues_households: 0,
@@ -87,7 +197,12 @@ pub(super) fn closed(
             return None;
         }
         if taken > 0 {
-            figures.dues_households = figures.dues_households.checked_add(1)?;
+            // A group with shares at several workplaces has a row for each; its households count once.
+            if paid_dues.insert(row.order.payer) {
+                let households =
+                    u32::try_from(households_of(&shares, row.order.payer.as_bytes())?).ok()?;
+                figures.dues_households = figures.dues_households.checked_add(households)?;
+            }
             figures.dues_micros = figures.dues_micros.checked_add(taken)?;
         }
     }
@@ -100,7 +215,13 @@ pub(super) fn closed(
         if row.period != receipts.period || paid < 0 {
             return None;
         }
-        figures.strike_pay_households = figures.strike_pay_households.checked_add(1)?;
+        let households = u32::try_from(households_at(
+            &shares,
+            row.order.household.as_bytes(),
+            called,
+        )?)
+        .ok()?;
+        figures.strike_pay_households = figures.strike_pay_households.checked_add(households)?;
         figures.strike_pay_micros = figures.strike_pay_micros.checked_add(paid)?;
     }
     Some(figures)
@@ -112,6 +233,7 @@ pub(super) fn disclose_closed(
     notice: &mut Option<OrganizerStrikeNotice>,
     config: &OrganizerConfig,
     section: Option<&PayFightRegister>,
+    organizer: Option<Organizer<'_>>,
     period: u64,
     receipts: Option<&ClosedFundReceipts>,
 ) {
@@ -120,7 +242,7 @@ pub(super) fn disclose_closed(
     };
     let Some(figures) = receipts
         .filter(|receipts| receipts.period == period)
-        .and_then(|receipts| closed(config, section, receipts))
+        .and_then(|receipts| closed(config, section, organizer, receipts))
     else {
         return;
     };
@@ -147,28 +269,83 @@ pub(super) fn carry_closed(
     }
 }
 
+/// Put on the view the forecast of a call at each workplace where the organization may call (ADR349 R5, R7),
+/// and at each other workplace of its county the campaign captured (ADR360 R7), read from `register` and
+/// `receipts`, where they are of the period the view is of. Receipts of another period, or none, disclose
+/// nothing, and so does a forecast the weighings' code refuses. The view carries every county workplace's; the
+/// player's known view shows one only once the organization has investigated it.
+pub(super) fn disclose_forecast(
+    view: &mut OrganizerView,
+    register: &MaterialWorldRegister,
+    receipts: Option<&ClosedFundReceipts>,
+) {
+    let Some(receipts) = receipts.filter(|receipts| receipts.period == view.period) else {
+        return;
+    };
+    if let Ok(rows) = material_world::strike_forecasts(register, &receipts.forecast) {
+        view.strike_forecast = rows;
+    }
+    if let Ok(rows) = material_world::county_forecasts(register, &receipts.forecast) {
+        view.county_forecast = rows;
+    }
+}
+
+/// Carry onto a view made from a register alone the forecasts a disclosed view holds: the register keeps no
+/// receipt of a closed period, so [`forecast_answers`] answers for them. A view that read its own keeps them.
+pub(super) fn carry_forecast(expected: &mut OrganizerView, disclosed: &OrganizerView) {
+    if expected.strike_forecast.is_empty() {
+        expected
+            .strike_forecast
+            .clone_from(&disclosed.strike_forecast);
+    }
+    if expected.county_forecast.is_empty() {
+        expected
+            .county_forecast
+            .clone_from(&disclosed.county_forecast);
+    }
+}
+
+/// Whether the forecasts on a disclosed view are the ones `register` and `receipts` give. A view that carries
+/// none claims nothing.
+pub(super) fn forecast_answers(
+    register: &MaterialWorldRegister,
+    receipts: &ClosedFundReceipts,
+    disclosed: &OrganizerView,
+) -> bool {
+    (disclosed.strike_forecast.is_empty()
+        || material_world::strike_forecasts(register, &receipts.forecast)
+            .is_ok_and(|rows| rows == disclosed.strike_forecast))
+        && (disclosed.county_forecast.is_empty()
+            || material_world::county_forecasts(register, &receipts.forecast)
+                .is_ok_and(|rows| rows == disclosed.county_forecast))
+}
+
 /// Whether the closed period's figures on a disclosed notice are those of `receipts`. A notice that carries
 /// none claims nothing.
 pub(super) fn closed_answers(
     config: &OrganizerConfig,
     section: Option<&PayFightRegister>,
+    organizer: Option<Organizer<'_>>,
     receipts: &ClosedFundReceipts,
     disclosed: Option<&OrganizerStrikeNotice>,
 ) -> bool {
     disclosed
         .and_then(|notice| notice.fund)
         .and_then(|fund| fund.closed)
-        .is_none_or(|figures| closed(config, section, receipts) == Some(figures))
+        .is_none_or(|figures| closed(config, section, organizer, receipts) == Some(figures))
 }
 
 /// The fund's cash and the orders on it for the period that opens: the member households ordered to pay dues,
-/// and the strike pay ordered, by household and in money. None where the campaign offers no call, the
-/// organization has no account of its own, the world does not weigh the pay fight, or it holds no money.
+/// and the strike pay ordered, by household and in money. A member share of a group counts its households as
+/// the roster holds them, the share the orders name (ADR348 R6); a whole group counts one. None where the
+/// campaign offers no call, the organization has no account of its own, the world does not weigh the pay
+/// fight, it holds no money, or a sum does not fit.
 ///
 /// Dues are a share of wages the period has yet to pay, so no order names their amount, and the register keeps
 /// no receipt of a closed period: [`closed`] reads what the dues of the period that closed took.
 pub(super) fn disclosed(
     config: &OrganizerConfig,
+    organizer: Option<&OrganizerState>,
     state: &MaterialCircuitState,
     section: Option<&PayFightRegister>,
 ) -> Option<OrganizerStrikeFundFlows> {
@@ -187,12 +364,37 @@ pub(super) fn disclosed(
     if cash_micros < 0 {
         return None;
     }
+    let shares = match organizer {
+        Some(organizer) => share_households(config, organizer, None, None)?,
+        None => BTreeMap::new(),
+    };
     let orders = section.orders();
-    let dues_households = orders
+    let called = called_workplace(config, organizer);
+    let mut dues_households: u32 = 0;
+    let mut payers = BTreeSet::new();
+    for payer in orders
         .into_iter()
-        .flat_map(|orders| &orders.wage_shares)
-        .filter(|order| order.organization == organization)
-        .count();
+        .flat_map(|orders| {
+            let whole = orders
+                .wage_shares
+                .iter()
+                .map(|order| (order.organization, order.payer));
+            whole.chain(
+                orders
+                    .share_dues
+                    .iter()
+                    .map(|order| (order.organization, order.payer)),
+            )
+        })
+        .filter_map(|(paid_to, payer)| (paid_to == organization).then_some(payer))
+    {
+        // A group ordered dues for shares at several workplaces counts its households once.
+        if !payers.insert(payer) {
+            continue;
+        }
+        let households = u32::try_from(households_of(&shares, payer.as_bytes())?).ok()?;
+        dues_households = dues_households.checked_add(households)?;
+    }
     let mut strike_pay_households: u32 = 0;
     let mut strike_pay_micros: i128 = 0;
     for order in orders
@@ -200,13 +402,15 @@ pub(super) fn disclosed(
         .flat_map(|orders| &orders.fund_payments)
         .filter(|order| order.organization == organization)
     {
-        strike_pay_households = strike_pay_households.checked_add(1)?;
+        let households =
+            u32::try_from(households_at(&shares, order.household.as_bytes(), called)?).ok()?;
+        strike_pay_households = strike_pay_households.checked_add(households)?;
         strike_pay_micros = strike_pay_micros.checked_add(order.amount.micro_units())?;
     }
     Some(OrganizerStrikeFundFlows {
         period: state.period,
         cash_micros,
-        dues_households: u32::try_from(dues_households).ok()?,
+        dues_households,
         strike_pay_households,
         strike_pay_micros,
     })
@@ -224,10 +428,14 @@ mod tests {
         AccountId, CircuitAccounting, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
         OrganizationAccountId, PayFightBook, PeriodOrders, WageShareOrder, WageShareReceipt,
     };
+    use babylon_material_circuit::{ShareDuesOrder, StaffingMemberId};
     use babylon_practice_contract::{
-        OrganizerCollectionMandate, OrganizerConfig, OrganizerGiftConsent, OrganizerStrikeFund,
+        EventId, MemberRole, MemberSlice, MembershipDecision, OrganizationBook, OrganizationMember,
+        OrganizationRoster, OrganizerCollectionMandate, OrganizerConfig, OrganizerGiftConsent,
+        OrganizerMeetingReceipt, OrganizerMembershipRow, OrganizerPeriodJournal,
+        OrganizerPeriodJournalEntries, OrganizerState, OrganizerStrikeFund,
         OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice,
-        OrganizerStrikeTerms,
+        OrganizerStrikeTerms, SlideRecord,
     };
     use babylon_tick::material_world::PayFightRegister;
     use fixture::Session;
@@ -291,7 +499,7 @@ mod tests {
         let config = calling(&session, organization);
         let opening = PayFightRegister::opening();
         assert_eq!(
-            disclosed(&config, state, Some(&opening)),
+            disclosed(&config, None, state, Some(&opening)),
             Some(OrganizerStrikeFundFlows {
                 period: state.period,
                 cash_micros: cash,
@@ -302,21 +510,21 @@ mod tests {
             "before any close weighs, the fund holds its cash and nothing is ordered"
         );
         assert_eq!(
-            disclosed(&config, state, None),
+            disclosed(&config, None, state, None),
             None,
             "a world that does not weigh the pay fight orders nothing on the fund"
         );
         let mut no_account = config.clone();
         no_account.collection = None;
         assert_eq!(
-            disclosed(&no_account, state, Some(&opening)),
+            disclosed(&no_account, None, state, Some(&opening)),
             None,
             "an organization with no account of its own has no fund"
         );
         let mut no_call = config;
         no_call.strike = None;
         assert_eq!(
-            disclosed(&no_call, state, Some(&opening)),
+            disclosed(&no_call, None, state, Some(&opening)),
             None,
             "a campaign that offers no call has no strike fund"
         );
@@ -362,7 +570,7 @@ mod tests {
         let ordered = PayFightRegister::try_new(PayFightBook::default(), Some(orders))
             .expect("the orders are the weighings' own");
         assert_eq!(
-            disclosed(&config, state, Some(&ordered)),
+            disclosed(&config, None, state, Some(&ordered)),
             Some(OrganizerStrikeFundFlows {
                 period: state.period,
                 cash_micros: cash,
@@ -437,7 +645,7 @@ mod tests {
         let receipts = receipts_of_a_close(member, organization);
         let opening = PayFightRegister::opening();
         assert_eq!(
-            closed(&config, Some(&opening), &receipts),
+            closed(&config, Some(&opening), None, &receipts),
             Some(OrganizerStrikeFundClosed {
                 period: 4,
                 dues_households: 1,
@@ -451,6 +659,7 @@ mod tests {
             closed(
                 &config,
                 Some(&opening),
+                None,
                 &ClosedFundReceipts::of(&test_support::material_receipts(9))
             ),
             Some(OrganizerStrikeFundClosed {
@@ -463,16 +672,16 @@ mod tests {
             "a close with no receipt on the fund took and paid nothing"
         );
         assert_eq!(
-            closed(&config, None, &receipts),
+            closed(&config, None, None, &receipts),
             None,
             "a world that does not weigh the pay fight has no receipt on the fund"
         );
         let mut no_account = config.clone();
         no_account.collection = None;
-        assert_eq!(closed(&no_account, Some(&opening), &receipts), None);
+        assert_eq!(closed(&no_account, Some(&opening), None, &receipts), None);
         let mut no_call = config;
         no_call.strike = None;
-        assert_eq!(closed(&no_call, Some(&opening), &receipts), None);
+        assert_eq!(closed(&no_call, Some(&opening), None, &receipts), None);
     }
 
     #[test]
@@ -483,14 +692,21 @@ mod tests {
         let member = FinalDemandPrincipalId::from_bytes([9; 32]);
         let receipts = receipts_of_a_close(member, organization);
         let opening = PayFightRegister::opening();
-        let figures = closed(&config, Some(&opening), &receipts);
+        let figures = closed(&config, Some(&opening), None, &receipts);
         let bare = OrganizerStrikeNotice {
             call: None,
             pay: None,
             fund: None,
         };
         let mut notice = Some(bare);
-        disclose_closed(&mut notice, &config, Some(&opening), 4, Some(&receipts));
+        disclose_closed(
+            &mut notice,
+            &config,
+            Some(&opening),
+            None,
+            4,
+            Some(&receipts),
+        );
         assert_eq!(
             notice.and_then(|notice| notice.fund),
             Some(OrganizerStrikeFund {
@@ -501,7 +717,7 @@ mod tests {
         );
         for (period, held) in [(5, Some(&receipts)), (4, None)] {
             let mut notice = Some(bare);
-            disclose_closed(&mut notice, &config, Some(&opening), period, held);
+            disclose_closed(&mut notice, &config, Some(&opening), None, period, held);
             assert_eq!(
                 notice,
                 Some(bare),
@@ -509,7 +725,14 @@ mod tests {
             );
         }
         let mut absent = None;
-        disclose_closed(&mut absent, &config, Some(&opening), 4, Some(&receipts));
+        disclose_closed(
+            &mut absent,
+            &config,
+            Some(&opening),
+            None,
+            4,
+            Some(&receipts),
+        );
         assert_eq!(
             absent, None,
             "a campaign with no call has no notice to carry it"
@@ -583,17 +806,26 @@ mod tests {
                 }),
             })
         };
-        let figures = closed(&config, Some(&opening), &receipts).expect("the close's figures");
+        let figures =
+            closed(&config, Some(&opening), None, &receipts).expect("the close's figures");
         assert!(closed_answers(
             &config,
             Some(&opening),
+            None,
             &receipts,
             notice(None).as_ref()
         ));
-        assert!(closed_answers(&config, Some(&opening), &receipts, None));
         assert!(closed_answers(
             &config,
             Some(&opening),
+            None,
+            &receipts,
+            None
+        ));
+        assert!(closed_answers(
+            &config,
+            Some(&opening),
+            None,
             &receipts,
             notice(Some(figures)).as_ref()
         ));
@@ -605,10 +837,158 @@ mod tests {
             !closed_answers(
                 &config,
                 Some(&opening),
+                None,
                 &receipts,
                 notice(Some(richer)).as_ref()
             ),
             "a figure the receipts do not hold is refused"
+        );
+    }
+
+    /// A roster of the organizer's own group whole and two slices of `group` at the call's workplace:
+    /// three households that joined at period 2 and five that joined at the meeting of period 4. The
+    /// journal's meeting of period 4 let go a slice of two households of the same group.
+    fn a_book_with_slices(
+        config: &OrganizerConfig,
+        group: [u8; 32],
+    ) -> (OrganizerState, OrganizerPeriodJournal) {
+        let strike = config.strike.expect("the call");
+        let slice = |households, invited_period| MemberSlice {
+            site_id: strike.site_id,
+            unit_id: strike.unit_id,
+            households,
+            invited_period,
+        };
+        let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
+        let members = [
+            organizer,
+            OrganizationMember::slice_of(1, group, slice(3, 1), 2),
+            OrganizationMember::slice_of(1, group, slice(5, 3), 4),
+        ]
+        .into_iter()
+        .map(|member| (member.id, member))
+        .collect();
+        let mut state =
+            babylon_practice_contract::initial_organizer_state(config).expect("the campaign opens");
+        state.organization = Some(OrganizationBook {
+            roster: OrganizationRoster::new(1, 8, members).expect("the roster"),
+            slide_record: SlideRecord::new(),
+            agenda: vec![],
+            pending_invitations: vec![],
+            detentions: vec![],
+            cold: vec![],
+            brought: vec![],
+            contracts: vec![],
+            whole_member_workplaces: vec![],
+            investigated_workplaces: vec![],
+        });
+        let row = |households, invited_period, decision| OrganizerMembershipRow {
+            household: group,
+            slice: Some(slice(households, invited_period)),
+            decision,
+            decision_receipt: [3; 32],
+            prompted_by: EventId([4; 32]),
+            pay_per_period_micros: 0,
+            brought_micros: 0,
+        };
+        let mut entries = OrganizerPeriodJournalEntries::new(4);
+        entries.meeting = Some(OrganizerMeetingReceipt {
+            receipt_id: [5; 32],
+            period: 4,
+            decision_digest: [6; 32],
+            first_ordinal: 0,
+            choices: vec![],
+            hours_spent: 0,
+            time_use: vec![],
+            leads: vec![],
+            split_pressures: vec![],
+            membership: vec![
+                row(5, 3, MembershipDecision::Join),
+                row(2, 0, MembershipDecision::Leave),
+                row(3, 1, MembershipDecision::Stay),
+            ],
+            invitations: vec![],
+            assigned_work: vec![],
+            acts: vec![],
+            detentions: vec![],
+        });
+        let mut journal = OrganizerPeriodJournal::empty();
+        journal.append(entries).expect("the journal");
+        (state, journal)
+    }
+
+    #[test]
+    fn a_member_share_counts_its_households_as_the_orders_named_them() {
+        let session = session();
+        let state = session.material().state();
+        let (organization, cash) = fund(&session);
+        let config = calling(&session, organization);
+        let group = FinalDemandPrincipalId::from_bytes([77; 32]);
+        let (organizer, journal) = a_book_with_slices(&config, group.as_bytes());
+        let mut all = test_support::material_receipts(4);
+        all.wage_shares = vec![WageShareReceipt {
+            period: 4,
+            order: WageShareOrder {
+                payer: group,
+                organization,
+                share_bps: 200,
+            },
+            net_wages: Currency::from_micro_units(350),
+            amount: Currency::from_micro_units(7),
+            transfer_ordinal: Some(1),
+        }];
+        all.fund_payments = vec![FundPaymentReceipt {
+            period: 4,
+            order: FundPaymentOrder {
+                organization,
+                household: group,
+                amount: Currency::from_micro_units(3),
+            },
+            transfer_ordinal: 2,
+        }];
+        let opening = PayFightRegister::opening();
+        assert_eq!(
+            closed(
+                &config,
+                Some(&opening),
+                Some((&organizer, &journal)),
+                &ClosedFundReceipts::of(&all)
+            ),
+            Some(OrganizerStrikeFundClosed {
+                period: 4,
+                dues_households: 5,
+                dues_micros: 7,
+                strike_pay_households: 5,
+                strike_pay_micros: 3,
+            }),
+            "the period's orders named the three households that joined before it and the two its \
+             meeting let go, not the five that joined at its meeting"
+        );
+        let mut orders = PeriodOrders::none(state.period);
+        orders.share_dues = vec![ShareDuesOrder {
+            payer: group,
+            organization,
+            member_id: StaffingMemberId::from_bytes([78; 32]),
+            hours: 1_280,
+            share_bps: 200,
+        }];
+        orders.fund_payments = vec![FundPaymentOrder {
+            organization,
+            household: group,
+            amount: Currency::from_micro_units(11),
+        }];
+        let ordered = PayFightRegister::try_new(PayFightBook::default(), Some(orders))
+            .expect("the orders are the weighings' own");
+        assert_eq!(
+            disclosed(&config, Some(&organizer), state, Some(&ordered)),
+            Some(OrganizerStrikeFundFlows {
+                period: state.period,
+                cash_micros: cash,
+                dues_households: 8,
+                strike_pay_households: 8,
+                strike_pay_micros: 11,
+            }),
+            "the orders for the period that opens name the share as the roster holds it"
         );
     }
 }

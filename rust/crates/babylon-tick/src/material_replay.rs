@@ -473,6 +473,7 @@ impl MaterialBaseInputs<'_> {
                 transition,
                 self.commitment,
                 self.venue_sources,
+                self.orders,
             )?;
             let company_writes = world
                 .register()
@@ -1083,12 +1084,8 @@ fn validate_venue_sources(
         .records
         .iter()
         .filter(|record| {
-            matches!(
-                &record.kind,
-                PublicVenueRecordKind::AuthoredInitialNotice
-                    | PublicVenueRecordKind::ContactCompleted { .. }
-                    | PublicVenueRecordKind::AgitationHeld { .. }
-            )
+            record.kind == PublicVenueRecordKind::AuthoredInitialNotice
+                || record.kind.organizer_receipt_id().is_some()
         })
         .map(|record| record.source_id)
         .collect();

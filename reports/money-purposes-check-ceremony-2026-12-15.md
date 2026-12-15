@@ -245,7 +245,7 @@ its own container.
 | `cargo fmt --all -- --check` | clean |
 | `cargo test -p babylon-persistence --lib --locked` | 1,013 tests: 928 passed, 0 failed, 85 ignored (the live tests) |
 | `cargo clippy -p babylon-persistence --all-targets --locked -- -D warnings -D clippy::cognitive_complexity` | clean |
-| `cargo run -p bsl-lint --locked -- all` | exit 0; 30 report-only warnings, none in a file this branch touches |
+| `cargo run -p bsl-lint --locked -- all` | exit 0; 329 report-only warnings, none in a file this branch touches |
 | `python3 tools/check_baseline_ceremony.py --range origin/dev..HEAD` | no violation |
 | `adjusted_country::the_adjusted_country_is_created_played_and_reopened` | failed at creation with `Storage(State(Version))`; see "Not proven here" |
 

@@ -166,8 +166,8 @@ fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizati
             member_assignment_hours: terms.member_assignment_hours,
             struggle_hours_per_item: terms.struggle_hours_per_item,
             split_threshold: terms.split_threshold,
-            member_contact_hours: 0,
-            member_contact_cost_hours: 0,
+            member_contact_hours: terms.member_contact_hours,
+            member_contact_cost_hours: terms.member_contact_cost_hours,
         })
 }
 

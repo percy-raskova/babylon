@@ -75,6 +75,9 @@ mod county_review_playthroughs;
 #[path = "observer_material_live/adjusted_country.rs"]
 mod adjusted_country;
 
+#[path = "observer_material_live/county_debt.rs"]
+mod county_debt;
+
 #[path = "observer_material_live/support.rs"]
 mod support;
 

@@ -287,7 +287,6 @@ pub(crate) fn category(
                 CashTransferPurpose::CapitalContribution if delta.micro_units() < 0 => {
                     CashFlowCategory::Investing
                 }
-                CashTransferPurpose::CapitalContribution => CashFlowCategory::Financing,
                 CashTransferPurpose::OwnershipDistribution if delta.micro_units() < 0 => {
                     CashFlowCategory::Financing
                 }
@@ -298,10 +297,15 @@ pub(crate) fn category(
                 | CashTransferPurpose::TransportService
                 | CashTransferPurpose::MutualAid
                 | CashTransferPurpose::OrganizationPayment => CashFlowCategory::Operating,
-                // Trade credit and its payment are the financing of a sale on terms (PER-393).
-                CashTransferPurpose::TradeCredit | CashTransferPurpose::TradeCreditPayment => {
-                    CashFlowCategory::Financing
-                }
+                // Trade credit and its payment are the financing of a sale on terms (PER-393); a bond bought,
+                // repaid or serviced is lending to a public account (ADR362).
+                // Owners' capital put in is financing too.
+                CashTransferPurpose::CapitalContribution
+                | CashTransferPurpose::TradeCredit
+                | CashTransferPurpose::TradeCreditPayment
+                | CashTransferPurpose::PublicDebtSale
+                | CashTransferPurpose::PublicDebtRepayment
+                | CashTransferPurpose::PublicDebtInterest => CashFlowCategory::Financing,
             }
         }
         _ => return Err(SiteStatementsError::InvalidTransfer),

@@ -87,13 +87,15 @@ pub use equipment::{
 };
 mod portfolio;
 pub use financial::{
-    validate_company_distributions, validate_distribution_receipts, Bill, BillEvent, BillReceipt,
-    CapitalContributionOrder, CapitalContributionReceipt, CompanyDistributionReceipt,
-    CompanyPayoutPolicy, ContributionId, DistributionPolicy, DistributionReceipt,
+    debt_room, lending_floor, validate_company_distributions, validate_distribution_receipts, Bill,
+    BillEvent, BillReceipt, CapitalContributionOrder, CapitalContributionReceipt,
+    CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim,
+    DebtMemory, DebtOrder, DebtPeriod, DistributionPolicy, DistributionReceipt,
     FinancialInstitutions, InstitutionLocation, LayoffRecord, OwnershipClaim, PublicAllocation,
-    PublicBudget, PublicBudgetReceipt, PublicProgram, PublicProgramKey, PublicProgramReceipt,
-    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy,
-    TaxReceipt, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
+    PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt,
+    PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt, PublicProgramTerms,
+    PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt,
+    DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,
@@ -160,6 +162,7 @@ pub use wire::{
     encode_material_circuit_state, material_circuit_state_digest, DecodedMaterialCircuitState,
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,

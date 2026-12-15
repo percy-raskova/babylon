@@ -108,6 +108,7 @@ pub(super) fn decode_public_budgets(
             [1] => PublicTransferTreatment::HouseholdIncomeSupport,
             [2] => PublicTransferTreatment::ProviderOperatingGrant,
             [3] => PublicTransferTreatment::AgencyAppropriation,
+            [4] => PublicTransferTreatment::AgencyPayroll,
             _ => return Err(MaterialWorldError::Wire),
         },
         priority: u32::from_be_bytes(c.take()?),
@@ -423,6 +424,30 @@ fn actual_postings(money: &[MoneyTransferReceipt]) -> Result<PostingTotals> {
 mod agency_tests {
     use super::*;
     use babylon_material_circuit::OrganizationAccountId;
+
+    #[test]
+    fn a_force_s_payroll_receipt_roundtrips() {
+        let row = PublicBudgetReceipt {
+            period: 7,
+            public_account: PublicAccountId::from_bytes([8; 32]),
+            recipient: AccountId::Site(babylon_material_circuit::SiteId::from_bytes([9; 32])),
+            treatment: PublicTransferTreatment::AgencyPayroll,
+            priority: 0,
+            requested: Currency::from_micro_units(5),
+            paid: Currency::from_micro_units(2),
+            unfunded: Currency::from_micro_units(3),
+        };
+        let mut bytes = Vec::new();
+        encode_public_budgets(std::slice::from_ref(&row), 7, &mut bytes).expect("a valid row");
+        let mut cursor = ReceiptCursor {
+            bytes: &bytes,
+            position: 0,
+        };
+        assert_eq!(
+            decode_public_budgets(&mut cursor, 7).expect("the row decodes"),
+            row
+        );
+    }
 
     #[test]
     fn agency_public_receipt_roundtrips_partial_and_zero_funding() {

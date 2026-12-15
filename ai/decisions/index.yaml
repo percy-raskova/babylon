@@ -1,6 +1,6 @@
 meta:
-  version: 1.129.0
-  updated: '2026-12-12'
+  version: 1.130.0
+  updated: '2026-12-14'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -33,7 +33,14 @@ meta:
   # codex/households-and-homes. ADR353-359 stay free for this lane.
   # ADR360 = organize at a county workplace (mainline, next free slot above
   # the client interface block; ADR347 is taken on a lane branch).
+  # ADR362 = a short county chooses creditors or City PD (mainline, next free
+  # slot above ADR361, which is taken on a lane branch).
 decisions:
+  ADR362_a_short_county_chooses_creditors_or_city_pd:
+    title: A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays
+    status: accepted
+    date: '2026-12-14'
+    file: ADR362_a_short_county_chooses_creditors_or_city_pd.yaml
   ADR360_organize_at_a_county_workplace:
     title: The organizer may organize at any waged workplace of its county; its contact there invites slices of the workplace's household groups, so the organization can grow members where a call could win
     status: proposed

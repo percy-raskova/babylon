@@ -42,14 +42,18 @@ use super::{
     OrganizerRefusal, OrganizerState, OrganizerStrikeTerms, OrganizerTimeBindingMode,
     OrganizerTimeUse, ResolvedOrganizerPeriod,
 };
-use super::{OrganizationBrought, OrganizationContract};
+use super::{
+    OrganizationBrought, OrganizationContract, OrganizerMemberContactHours,
+    OrganizerMemberContacts, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
+    OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
+};
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
     DetentionAgendaItem, DetentionAnswer, EventActor, EventCause, EventCost, EventId, EventKind,
-    GridCell, HouseholdStanding, MeetingChoice, MeetingObservations, MeetingSitting, MeetingTerms,
-    MemberRole, MemberSlice, MembershipBenefit, MembershipChange, MembershipDecision,
-    OrganizationDues, OrganizationMemberId, OrganizationRoster, ORGANIZATION_MEMBER_JOINED,
-    ORGANIZATION_MEMBER_LEFT,
+    GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice, MeetingObservations,
+    MeetingSitting, MeetingTerms, MemberRole, MemberSlice, MembershipBenefit, MembershipChange,
+    MembershipDecision, OrganizationDues, OrganizationMemberId, OrganizationRoster,
+    ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
 /// The effect the sitting act writes.
@@ -102,6 +106,13 @@ pub struct OrganizationSliceFacts {
     /// For an invited slice or a member slice, the rise an hour above its rate that a call
     /// standing at its workplace asks, in micros; none where no call stands there (ADR348 R10).
     pub asked_rise_micros_per_hour: Option<i128>,
+    /// One step of pay an hour on its rate at its workplace, in micros: what an organizing demand
+    /// standing there asks for each step (ADR363 R1). None where its people there are paid no
+    /// wage.
+    pub demand_step_micros_per_hour: Option<i128>,
+    /// For a member slice, its households' part of the hours its group's time receipt left free
+    /// for contribution this period: the most it can give to contacts (ADR363 R2).
+    pub contact_free_hours: u64,
 }
 
 /// What the period's receipts show of the organization's workplace and of what its fund paid
@@ -694,53 +705,249 @@ fn completed_contact(
         })
 }
 
-/// The readiness that is left after the bound households reaches into the contact's workplace
-/// (ADR348 R3, ADR360 R3): the households of each group paid a wage at that workplace and unit
-/// that are not yet members, one unit of readiness a household, while the stock lasts.
-///
-/// The units spent there are given to the groups by cumulative floors over their workers who are
-/// not members, in principal order, and each group that gets any is invited as one slice. A group
-/// that is a member whole, or that the period invites whole, gets none. A campaign without strike
-/// terms, a workplace with no group, or a period without a completed contact invites no slice and
-/// spends nothing.
-fn reach_the_workplace(
-    config: &OrganizerConfig,
-    state: &mut OrganizerState,
-    contact: Option<ContactReach>,
-    roster: &OrganizationRoster,
-    whole: &BTreeMap<[u8; 32], [u8; 32]>,
-    pools: &[OrganizationPoolFacts],
-    sitting: EventId,
-) -> Result<Vec<OrganizationInvitation>, OrganizerError> {
-    let Some(ContactReach {
-        receipt: contact,
-        workplace: Some(terms),
-        ..
-    }) = contact
-    else {
-        return Ok(Vec::new());
-    };
-    let shares = roster.shares().ok_or(OrganizerError::Arithmetic)?;
-    let organization = config.controlled_actor_id;
-    let mut groups: Vec<(&OrganizationPoolFacts, u64)> = Vec::new();
-    let mut free_total: u64 = 0;
-    for pool in pools {
-        // One row a group, in principal order, at the contact's workplace.
-        if (pool.site_id, pool.unit_id) != (terms.site_id, terms.unit_id)
-            || groups
-                .last()
-                .is_some_and(|(last, _)| last.household >= pool.household)
+/// The organizing demands that stand after `period` (ADR363 R1): the opening's, with a demand at
+/// the workplace of each contact the period made at a workplace the organization had investigated
+/// before it, from this period; less a demand at the workplace where a call stands after the
+/// period's practice, whose own ask takes its place (ADR348 R10), and less each whose last contact
+/// is a year old. In site and unit order.
+fn demands_after(
+    book: &OrganizationBook,
+    entries: &OrganizerPeriodJournalEntries,
+    call: Option<OrganizerStrikeCall>,
+    period: u64,
+) -> Vec<OrganizerOrganizingDemand> {
+    let mut rows: BTreeMap<([u8; 32], [u8; 32]), OrganizerOrganizingDemand> = book
+        .organizing_demands
+        .iter()
+        .map(|row| ((row.workplace.site_id, row.workplace.unit_id), *row))
+        .collect();
+    for receipt in &entries.receipts {
+        if let (OrganizerChoice::OrganizeAt { workplace }, OrganizerOutcome::WorkplaceContactMade) =
+            (receipt.choice, receipt.outcome)
         {
-            return Err(OrganizerError::InvalidState);
+            if book
+                .investigated_workplaces
+                .iter()
+                .any(|known| known.workplace == workplace)
+            {
+                rows.insert(
+                    (workplace.site_id, workplace.unit_id),
+                    OrganizerOrganizingDemand { workplace, period },
+                );
+            }
         }
-        let member_whole = roster
+    }
+    let called = call.and_then(|call| call.workplace);
+    rows.into_values()
+        .filter(|row| Some(row.workplace) != called && row.stands_after(period))
+        .collect()
+}
+
+/// A workplace and its unit of hours, as bytes.
+type Place = ([u8; 32], [u8; 32]);
+
+/// Each group paid a wage at a workplace, with its workers there who are not members.
+type FreeGroups<'a> = Vec<(&'a OrganizationPoolFacts, u64)>;
+
+/// The contact hours the member slices offer at each workplace, in member order.
+type ContactOffers = BTreeMap<Place, Vec<ContactOffer>>;
+
+/// The hours one member slice can give to contacts at its workplace this period (ADR363 R2).
+#[derive(Clone, Copy)]
+struct ContactOffer {
+    member: OrganizationMemberId,
+    household: [u8; 32],
+    hours: u64,
+}
+
+/// The contact hours the member slices offer at each workplace, in workplace and member order
+/// (ADR363 R2): each slice that joined before `period` and that City PD does not hold offers the
+/// Designed hours for each of its households, and no more than the hours its households have free.
+/// A campaign whose terms write no contact hours, or that offers no call or takes no dues (the
+/// campaigns ADR348 R4 invites no slice in), offers none.
+fn contact_offers(
+    config: &OrganizerConfig,
+    terms: &OrganizerOrganizationTerms,
+    roster: &OrganizationRoster,
+    facts: &[OrganizationSliceFacts],
+    held: &BTreeSet<[u8; 32]>,
+    period: u64,
+) -> Result<ContactOffers, OrganizerError> {
+    let mut offers = ContactOffers::new();
+    if terms.member_contact_hours == 0 || config.strike.is_none() || config.dues.is_none() {
+        return Ok(offers);
+    }
+    for member in roster.members() {
+        let Some(slice) = member.slice else {
+            continue;
+        };
+        if member.joined_period >= period || held.contains(&member.id.to_bytes()) {
+            continue;
+        }
+        let free = facts
+            .iter()
+            .find(|row| row.member == member.id)
+            .map_or(0, |row| row.contact_free_hours);
+        let hours = slice
+            .households
+            .checked_mul(terms.member_contact_hours)
+            .ok_or(OrganizerError::Arithmetic)?
+            .min(free);
+        if hours > 0 {
+            offers
+                .entry((slice.site_id, slice.unit_id))
+                .or_default()
+                .push(ContactOffer {
+                    member: member.id,
+                    household: member.household,
+                    hours,
+                });
+        }
+    }
+    Ok(offers)
+}
+
+/// The receipt identity of the contacts the member slices at one workplace made in `period`.
+fn member_contacts_receipt(
+    config: &OrganizerConfig,
+    period: u64,
+    site_id: [u8; 32],
+    unit_id: [u8; 32],
+) -> Result<[u8; 32], OrganizerError> {
+    contract::identity(
+        b"babylon.org-member-contacts.v1",
+        &(
+            config.campaign_id,
+            config.controlled_actor_id,
+            period,
+            site_id,
+            unit_id,
+        ),
+    )
+}
+
+/// Everything the period's reach into the workplaces reads.
+struct WorkplaceReach<'a> {
+    config: &'a OrganizerConfig,
+    /// The period's completed contact, whose readiness reaches its workplace.
+    contact: Option<ContactReach>,
+    roster: &'a OrganizationRoster,
+    /// The households the period invites whole.
+    whole: &'a BTreeMap<[u8; 32], [u8; 32]>,
+    pools: &'a [OrganizationPoolFacts],
+    /// The contact hours the member slices offer at each workplace.
+    offers: &'a ContactOffers,
+    /// The hours of members' contact that reach one household.
+    contact_cost_hours: u64,
+    sitting: EventId,
+}
+
+/// The period's reach into the workplaces (ADR348 R3, ADR360 R3, ADR363 R2): at each workplace,
+/// the households of each group paid a wage there that are not yet members.
+///
+/// At the workplace of the period's completed contact, the readiness left after the bound
+/// households reaches one household a unit, while the stock lasts. At each workplace where member
+/// slices offer contact hours, each `contact_cost_hours` of them reaches one household more, while
+/// households are left to reach; only the hours of whole contacts are taken, in member order. The
+/// households reached at a workplace are given to its groups by cumulative floors over their
+/// workers who are not members, in principal order, and each group that gets any is invited as
+/// one slice. A group that is a member whole, or that the period invites whole, gets none.
+///
+/// `pools` holds one row a group at a workplace, in workplace and principal order.
+fn reach_the_workplaces(
+    reach: &WorkplaceReach<'_>,
+    state: &mut OrganizerState,
+) -> Result<(Vec<OrganizationInvitation>, Vec<OrganizerMemberContacts>), OrganizerError> {
+    let WorkplaceReach { config, pools, .. } = *reach;
+    if pools.windows(2).any(|pair| {
+        (pair[0].site_id, pair[0].unit_id, pair[0].household)
+            >= (pair[1].site_id, pair[1].unit_id, pair[1].household)
+    }) {
+        return Err(OrganizerError::InvalidState);
+    }
+    let shares = reach.roster.shares().ok_or(OrganizerError::Arithmetic)?;
+    let contact = reach.contact.and_then(|contact| {
+        contact
+            .workplace
+            .map(|terms| ((terms.site_id, terms.unit_id), contact.receipt))
+    });
+    let mut places: BTreeSet<Place> = reach.offers.keys().copied().collect();
+    places.extend(contact.map(|(place, _)| place));
+    let mut invited = Vec::new();
+    let mut made = Vec::new();
+    for place in places {
+        let (groups, free_total) = free_at(reach, &shares, place)?;
+        // The organizer's contact: one unit of readiness a household.
+        let by_contact = contact
+            .filter(|(at, _)| *at == place)
+            .map(|(_, receipt)| receipt);
+        let mut spent: u64 = 0;
+        if by_contact.is_some() {
+            while spent < free_total && super::agitation::spend_workplace_unit(config, state)? {
+                spent += 1;
+            }
+        }
+        let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
+        let contacts = members_contacts_at(reach, place, receipt, free_total - spent)?;
+        let reached = spent
+            + contacts
+                .as_ref()
+                .map_or(0, |contacts| contacts.households_reached);
+        made.extend(contacts);
+        if reached == 0 {
+            continue;
+        }
+        let free: Vec<u64> = groups.iter().map(|(_, free)| *free).collect();
+        let split =
+            babylon_kernel::shares::cumulative_floor_shares(u128::from(reached), &free, free_total)
+                .ok_or(OrganizerError::Arithmetic)?;
+        for ((pool, _), households) in groups.iter().zip(split.parts) {
+            let households = u64::try_from(households).map_err(|_| OrganizerError::Arithmetic)?;
+            if households == 0 {
+                continue;
+            }
+            invited.push(OrganizationInvitation {
+                household: pool.household,
+                invited_period: state.period,
+                // The organizer's contact where it reached anyone there, else the members'.
+                reached_by: by_contact.filter(|_| spent > 0).unwrap_or(receipt),
+                invitation_event: reach.sitting,
+                slice: Some(MemberSlice {
+                    site_id: pool.site_id,
+                    unit_id: pool.unit_id,
+                    households,
+                    invited_period: state.period,
+                }),
+            });
+        }
+    }
+    Ok((invited, made))
+}
+
+/// Each group paid a wage at `place` with its workers who are not members there, and their sum. A
+/// group that is a member whole, or that the period invites whole, has none to reach.
+fn free_at<'a>(
+    reach: &WorkplaceReach<'a>,
+    shares: &BTreeMap<GroupAtWorkplace, u64>,
+    place: Place,
+) -> Result<(FreeGroups<'a>, u64), OrganizerError> {
+    let organization = reach.config.controlled_actor_id;
+    let mut groups = Vec::new();
+    let mut free_total: u64 = 0;
+    for pool in reach
+        .pools
+        .iter()
+        .filter(|pool| (pool.site_id, pool.unit_id) == place)
+    {
+        let member_whole = reach
+            .roster
             .member(OrganizationMemberId::derive(organization, pool.household))
             .is_some();
         let members = shares
             .get(&(pool.household, pool.site_id, pool.unit_id))
             .copied()
             .unwrap_or(0);
-        let free = if member_whole || whole.contains_key(&pool.household) {
+        let free = if member_whole || reach.whole.contains_key(&pool.household) {
             0
         } else {
             pool.workers.saturating_sub(members)
@@ -750,37 +957,53 @@ fn reach_the_workplace(
             .ok_or(OrganizerError::Arithmetic)?;
         groups.push((pool, free));
     }
-    let mut spent: u64 = 0;
-    while spent < free_total && super::agitation::spend_workplace_unit(config, state)? {
-        spent += 1;
+    Ok((groups, free_total))
+}
+
+/// The contacts the member slices at `place` make (ADR363 R2): the hours they offer reach one
+/// household for each `contact_cost_hours`, and no more than the `left_to_reach` there; the hours
+/// of each whole contact are taken, in member order. None where they reach nobody.
+fn members_contacts_at(
+    reach: &WorkplaceReach<'_>,
+    place: Place,
+    receipt_id: [u8; 32],
+    left_to_reach: u64,
+) -> Result<Option<OrganizerMemberContacts>, OrganizerError> {
+    let offers = reach.offers.get(&place).map_or(&[][..], Vec::as_slice);
+    let offered = offers.iter().try_fold(0_u64, |sum, row| {
+        sum.checked_add(row.hours).ok_or(OrganizerError::Arithmetic)
+    })?;
+    let contacts = offered
+        .checked_div(reach.contact_cost_hours)
+        .unwrap_or(0)
+        .min(left_to_reach);
+    if contacts == 0 {
+        return Ok(None);
     }
-    if spent == 0 {
-        return Ok(Vec::new());
-    }
-    let free: Vec<u64> = groups.iter().map(|(_, free)| *free).collect();
-    let split =
-        babylon_kernel::shares::cumulative_floor_shares(u128::from(spent), &free, free_total)
-            .ok_or(OrganizerError::Arithmetic)?;
-    let mut invited = Vec::new();
-    for ((pool, _), households) in groups.iter().zip(split.parts) {
-        let households = u64::try_from(households).map_err(|_| OrganizerError::Arithmetic)?;
-        if households == 0 {
-            continue;
+    let mut left = contacts
+        .checked_mul(reach.contact_cost_hours)
+        .ok_or(OrganizerError::Arithmetic)?;
+    let mut hours = Vec::new();
+    for offer in offers {
+        let given = offer.hours.min(left);
+        if given > 0 {
+            hours.push(OrganizerMemberContactHours {
+                member: offer.member,
+                household: offer.household,
+                hours: given,
+            });
+            left -= given;
         }
-        invited.push(OrganizationInvitation {
-            household: pool.household,
-            invited_period: state.period,
-            reached_by: contact,
-            invitation_event: sitting,
-            slice: Some(MemberSlice {
-                site_id: pool.site_id,
-                unit_id: pool.unit_id,
-                households,
-                invited_period: state.period,
-            }),
-        });
     }
-    Ok(invited)
+    Ok(Some(OrganizerMemberContacts {
+        workplace: OrganizerStrikeTerms {
+            site_id: place.0,
+            unit_id: place.1,
+        },
+        receipt_id,
+        hours,
+        households_reached: contacts,
+    }))
 }
 
 /// The sum of the benefits dated within the last year before `period`.
@@ -817,6 +1040,9 @@ struct Weighing<'a> {
     book: &'a super::OrganizationBook,
     facts: &'a BTreeMap<[u8; 32], &'a OrganizationHouseholdFacts>,
     workplace: &'a OrganizationWorkplace<'a>,
+    /// The workplaces where an organizing demand counts in this period's weighing (ADR363 R1):
+    /// where one stood as the period opened and no call stands after the period's practice.
+    demands: &'a [OrganizerStrikeTerms],
     dues: OrganizationDues,
     period: u64,
 }
@@ -939,6 +1165,36 @@ impl Weighing<'_> {
         )
     }
 
+    /// The rise an organizing demand standing at a slice's workplace asks, `rise` micros an hour,
+    /// on the slice's own hours, one benefit for each period of the coming year: what membership
+    /// would bring it before any call (ADR363 R1, the Director's ruling of 2026-12-15), to an
+    /// invited slice and to a member slice alike. It is valued exactly as a standing call's ask is
+    /// (ADR348 R10).
+    fn demanded_rises(
+        &self,
+        member: OrganizationMemberId,
+        household: [u8; 32],
+        slice: &MemberSlice,
+        rise: i128,
+    ) -> Result<Vec<MembershipBenefit>, OrganizerError> {
+        let year_end = self
+            .period
+            .checked_add(TICKS_PER_YEAR)
+            .ok_or(OrganizerError::Arithmetic)?;
+        self.rise_benefits(
+            household,
+            Some(slice),
+            Rise {
+                site_id: slice.site_id,
+                unit_id: slice.unit_id,
+                micros_per_hour: rise,
+                periods: self.period..year_end,
+                kind: BenefitKind::DemandedRise,
+            },
+            |period| demanded_rise_receipt(self.config, member, slice, rise, period),
+        )
+    }
+
     /// One decider's row, or none when no receipt of the period shows it: without its receipts
     /// nothing decides for it. A decider is a whole group (`slice` none) or a slice of one.
     fn row(
@@ -950,7 +1206,7 @@ impl Weighing<'_> {
     ) -> Result<Option<OrganizerMembershipRow>, OrganizerError> {
         let organization = self.config.controlled_actor_id;
         let member = OrganizationMemberId::of(organization, household, slice.as_ref());
-        let (pay, offered, asked_rise, mut benefits) = if slice.is_some() {
+        let (pay, offered, asked_rise, demand_step, mut benefits) = if slice.is_some() {
             let Some(facts) = self
                 .workplace
                 .slices
@@ -963,6 +1219,7 @@ impl Weighing<'_> {
                 facts.pay_per_period_micros,
                 facts.offered,
                 facts.asked_rise_micros_per_hour,
+                facts.demand_step_micros_per_hour,
                 Vec::new(),
             )
         } else {
@@ -971,6 +1228,7 @@ impl Weighing<'_> {
             };
             (
                 facts.pay_per_period_micros,
+                None,
                 None,
                 None,
                 aid_benefits(self.journal, household),
@@ -995,6 +1253,19 @@ impl Weighing<'_> {
         let mut offered: Vec<MembershipBenefit> = offered.into_iter().collect();
         if let (Some(rise), Some(slice)) = (asked_rise, slice.as_ref()) {
             offered.extend(self.asked_rises(member, household, slice, rise)?);
+        }
+        // Before any call, the steps an organizing demand standing there asks are (ADR363 R1).
+        if let (None, Some(step), Some(slice)) = (asked_rise, demand_step, slice.as_ref()) {
+            let demanded = self
+                .demands
+                .iter()
+                .any(|at| (at.site_id, at.unit_id) == (slice.site_id, slice.unit_id));
+            if demanded {
+                let rise = step
+                    .checked_mul(i128::from(ORGANIZING_DEMAND_STEPS))
+                    .ok_or(OrganizerError::Arithmetic)?;
+                offered.extend(self.demanded_rises(member, household, slice, rise)?);
+            }
         }
         let decision = match invited_by {
             Some(_) => {
@@ -1069,6 +1340,29 @@ fn asked_rise_receipt(
 ) -> Result<[u8; 32], OrganizerError> {
     contract::identity(
         b"babylon.org-asked-rise.v1",
+        &(
+            config.campaign_id,
+            config.controlled_actor_id,
+            member,
+            slice.site_id,
+            slice.unit_id,
+            rise,
+            period,
+        ),
+    )
+}
+
+/// The receipt identity of the rise an organizing demand standing at `slice`'s workplace asks,
+/// `rise` micros an hour, as what membership would bring `member` in `period` (ADR363 R1).
+fn demanded_rise_receipt(
+    config: &OrganizerConfig,
+    member: OrganizationMemberId,
+    slice: &MemberSlice,
+    rise: i128,
+    period: u64,
+) -> Result<[u8; 32], OrganizerError> {
+    contract::identity(
+        b"babylon.org-demanded-rise.v1",
         &(
             config.campaign_id,
             config.controlled_actor_id,
@@ -1337,12 +1631,22 @@ pub fn resolve_organization_period(
     // campaign that takes no dues weighs a year of nothing.
     let dues = crate::OrganizationDues::try_new(config.dues.map_or(0, |dues| dues.share_bps))
         .map_err(|_| OrganizerError::InvalidConfig)?;
+    // A demand counts where it stood as the period opened, unless the period's practice put a
+    // call there (ADR363 R1).
+    let called = state.strike_call.and_then(|call| call.workplace);
+    let standing_demands: Vec<OrganizerStrikeTerms> = book
+        .organizing_demands
+        .iter()
+        .map(|row| row.workplace)
+        .filter(|workplace| Some(*workplace) != called)
+        .collect();
     let weighing = Weighing {
         config,
         journal: opening_journal,
         book,
         facts: &facts,
         workplace,
+        demands: &standing_demands,
         dues,
         period,
     };
@@ -1404,14 +1708,26 @@ pub fn resolve_organization_period(
             .is_none()
             && !in_slices.contains(household)
     });
-    let at_the_workplace = reach_the_workplace(
+    let offers = contact_offers(
         config,
-        &mut state,
-        contact,
+        terms,
         &roster,
-        &reached,
-        workplace.pools,
-        sitting,
+        workplace.slices,
+        &held_members,
+        period,
+    )?;
+    let (at_the_workplace, member_contacts) = reach_the_workplaces(
+        &WorkplaceReach {
+            config,
+            contact,
+            roster: &roster,
+            whole: &reached,
+            pools: workplace.pools,
+            offers: &offers,
+            contact_cost_hours: terms.member_contact_cost_hours,
+            sitting,
+        },
+        &mut state,
     )?;
     let mut invitations: Vec<_> = reached
         .into_iter()
@@ -1490,11 +1806,20 @@ pub fn resolve_organization_period(
         .agenda()
         .to_vec();
 
+    let meeting_receipt = contract::identity(
+        b"babylon.organizer-meeting-receipt.v1",
+        &(config.campaign_id, organization, period, decision_digest),
+    )?;
+    // The meeting's receipt names each member slice that gave contact hours (ADR363 R2).
+    let mut roster = naming::name_the_involved(config, &journal, roster)?;
+    for giver in member_contacts.iter().flat_map(|row| &row.hours) {
+        roster = roster
+            .name(giver.member, meeting_receipt)
+            .map_err(|_| OrganizerError::InvalidState)?;
+    }
+    let organizing_demands = demands_after(book, &journal, state.strike_call, period);
     journal.meeting = Some(OrganizerMeetingReceipt {
-        receipt_id: contract::identity(
-            b"babylon.organizer-meeting-receipt.v1",
-            &(config.campaign_id, organization, period, decision_digest),
-        )?,
+        receipt_id: meeting_receipt,
         period,
         decision_digest,
         first_ordinal,
@@ -1508,10 +1833,11 @@ pub fn resolve_organization_period(
         assigned_work,
         acts,
         detentions: detention_rows,
+        member_contacts,
     });
     state.organization = Some(OrganizationBook {
         // Each receipt of the period documents the members it involves.
-        roster: naming::name_the_involved(config, &journal, roster)?,
+        roster,
         slide_record: held.slide_record,
         agenda,
         pending_invitations: invitations,
@@ -1521,6 +1847,7 @@ pub fn resolve_organization_period(
         contracts: book.contracts.clone(),
         whole_member_workplaces: book.whole_member_workplaces.clone(),
         investigated_workplaces: investigated(&book.investigated_workplaces, &journal)?,
+        organizing_demands,
     });
     // The practice resolution wrote the period's witness before the meeting spent its hours.
     if let Some(witness) = &mut state.last_period_time_witness {

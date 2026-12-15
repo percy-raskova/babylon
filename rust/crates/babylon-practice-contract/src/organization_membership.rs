@@ -154,6 +154,11 @@ pub enum BenefitKind {
     /// of the coming year: what membership would bring it while the fight is live (the Director's
     /// ruling of 2026-12-13, ADR348 R10).
     AskedRise,
+    /// The rise of one step of pay an organizing demand standing at the household's workplace asks,
+    /// on its own hours, for each period of the coming year: what membership would bring it before
+    /// any call, at a workplace the organization has investigated and is organizing at (the
+    /// Director's ruling of 2026-12-15, ADR363 R1).
+    DemandedRise,
 }
 
 /// One receipt's amount of what the organization brought, or offers to bring, a household.

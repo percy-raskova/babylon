@@ -214,6 +214,11 @@ fn append_workplace(
         "\n\n{}\nOur members there · {members}\nInvestigated · {investigation}",
         workplace_name(view, workplace)
     );
+    let _ = write!(
+        text,
+        "\n{}",
+        super::organizing_demand::line(view, workplace)
+    );
     append_forecast(text, view, workplace, shown);
 }
 
@@ -249,7 +254,7 @@ pub(super) fn reading(
     for row in &view.county_workplaces {
         append_workplace(&mut text, view, row.workplace, shown);
     }
-    let _ = write!(text, "\n\n{ACTS}");
+    let _ = write!(text, "\n\n{ACTS}\n{}", super::organizing_demand::MEMBERS);
     if shown == Shown::Full {
         text.push_str(
             "\n\nFULL VIEW · the forecast is shown at every workplace, investigated or not.",

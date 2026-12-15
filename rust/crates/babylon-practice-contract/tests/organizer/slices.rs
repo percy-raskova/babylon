@@ -301,12 +301,16 @@ fn invited_facts(
             pay_per_period_micros: large_pay,
             offered: offer(large_offer, 0x71),
             asked_rise_micros_per_hour: None,
+            demand_step_micros_per_hour: None,
+            contact_free_hours: 0,
         },
         OrganizationSliceFacts {
             member: slice_id(SMALL, &slice(1, 3)),
             pay_per_period_micros: PAY_A_HOUSEHOLD,
             offered: offer(small_offer, 0x72),
             asked_rise_micros_per_hour: None,
+            demand_step_micros_per_hour: None,
+            contact_free_hours: 0,
         },
     ]
 }
@@ -599,6 +603,8 @@ fn member_period_asked(
         pay_per_period_micros: pay,
         offered: None,
         asked_rise_micros_per_hour: asked,
+        demand_step_micros_per_hour: None,
+        contact_free_hours: 0,
     }];
     let workplace = OrganizationWorkplace {
         pools: &POOLS,
@@ -1152,13 +1158,19 @@ fn the_workplace_groups_come_once_each_in_principal_order() {
     );
     let accepted = choose(&config, &second.state, OrganizerChoice::Reinforce);
     let resources = resources(&config, 3);
+    // Out of principal order, twice, and a later workplace's groups before an earlier one's: the
+    // receipts show the groups of several workplaces, one row each, in workplace and principal
+    // order (ADR363 R2).
     for pools in [
         vec![POOLS[1], POOLS[0]],
         vec![POOLS[0], POOLS[0]],
-        vec![OrganizationPoolFacts {
-            site_id: [0x33; 32],
-            ..POOLS[0]
-        }],
+        vec![
+            OrganizationPoolFacts {
+                site_id: [0x33; 32],
+                ..POOLS[0]
+            },
+            POOLS[0],
+        ],
     ] {
         let practice = practice_contract::resolve_organizer_period_with_time(
             &config,

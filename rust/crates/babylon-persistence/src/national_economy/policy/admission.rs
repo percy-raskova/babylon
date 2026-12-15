@@ -952,6 +952,9 @@ fn validate_organizer(organizer: &GameOrganizerPolicy) -> Result<(), Error> {
             || !(1..=organizer.contributor_hours_cap).contains(&terms.member_assignment_hours)
             || !(1..=organizer.contributor_hours_cap).contains(&terms.struggle_hours_per_item)
             || terms.split_threshold == 0
+            // Members' contact hours (ADR363 R2): both written or neither, a household's within the cap.
+            || (terms.member_contact_hours == 0) != (terms.member_contact_cost_hours == 0)
+            || terms.member_contact_hours > organizer.contributor_hours_cap
     }) {
         return Err(Error::Profile("organization terms".into()));
     }

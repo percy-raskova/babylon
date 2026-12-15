@@ -17,10 +17,12 @@ pub use between_periods::{
 };
 pub use book_codec::PAY_FIGHT_BOOK_DOMAIN;
 pub use forecast::{
-    forecast, organizable_workplace, organizable_workplaces, waged_workplaces, AskForecast,
-    DeciderForecast, ForecastReading, PeriodForecast, SiteForecast, WorkplaceRow,
+    forecast, organizable_workplace, organizable_workplaces, wage_paying_workplaces,
+    waged_workplaces, AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast,
+    WorkplaceRow,
 };
 pub use weighings::{
-    employer_gives_way, household_stops, national_pay_step, struck_period_cost, year_of_ask,
-    GoesWithout, HouseholdWeighing, PayFightError, Stoppage, NATIONAL_PAY_STEP_BPS, YEAR_PERIODS,
+    employer_gives_way, household_stops, national_pay_step, struck_period_cost, waged_part_of_cost,
+    year_of_ask, GoesWithout, HouseholdWeighing, PayFightError, Stoppage, NATIONAL_PAY_STEP_BPS,
+    YEAR_PERIODS,
 };

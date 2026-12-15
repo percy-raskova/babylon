@@ -131,7 +131,7 @@ if [ "${BABYLON_POSTGRES_IMAGE_ID+x}" = x ] &&
 fi
 
 case "$LIVE_FOCUS" in
-  runtime_smoke | session_progress | reference_integrity | runtime | runtime_open | territory | archive | archive_publication | reader | money_journal | reader_recovery | production_history | statewide_synthetic | statewide_qualified | organizer | city_pd | city_pd_witness | city_pd_pair | city_pd_atomic | city_pd_history | city_pd_nonwitness | county_review | adjusted_country | class_graph | client | national_storage | organizer_allocation_atomic) ;;
+  runtime_smoke | session_progress | reference_integrity | runtime | runtime_open | territory | archive | archive_publication | reader | money_journal | reader_recovery | production_history | statewide_synthetic | statewide_qualified | organizer | city_pd | city_pd_witness | city_pd_pair | city_pd_atomic | city_pd_history | city_pd_nonwitness | county_review | adjusted_country | county_debt | class_graph | client | national_storage | organizer_allocation_atomic) ;;
   *) die "unsupported live focus: $LIVE_FOCUS" ;;
 esac
 
@@ -726,6 +726,7 @@ if [ "$status" -eq 0 ]; then
           --skip staffing_history::production_history --skip organizer:: --skip money_journal:: --skip inspection_copy:: \
           --skip state_opponent_history:: --skip state_opponent_nonwitness:: --skip county_review_playthroughs:: \
           --skip class_graph::the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two \
+          --skip county_debt:: \
           --skip support::live_michigan_all_county_cards_keep_public_source_and_quiet_restart_freshness \
           --test-threads="$reader_threads" || status=$?
         [ "$status" -eq 0 ] || break
@@ -862,6 +863,14 @@ if [ "$status" -eq 0 ]; then
       # The adjusted national country in its own cloned database: created, three periods, reopened.
       run_phase adjusted_country 3600 cargo test -p babylon-persistence \
         --test observer_material_live adjusted_country::the_adjusted_country_is_created_played_and_reopened \
+        --locked -- --ignored --nocapture --exact --test-threads=1 || status=$?
+      ;;
+    county_debt)
+      # The shipped national game with its county's debt (ADR362) in its own cloned database: created by
+      # the session's national-world preset, three periods, reopened after each.
+      # The reader focus skips it: it is too long.
+      run_phase county_debt 3600 cargo test -p babylon-persistence \
+        --test observer_material_live county_debt::the_national_game_with_county_debt_is_created_played_and_reopened \
         --locked -- --ignored --nocapture --exact --test-threads=1 || status=$?
       ;;
     class_graph)

@@ -5,14 +5,17 @@
 use babylon_material_circuit::{
     CircuitAccounting, LaborCompensation, MaterialCircuitState, SiteId, UnitId,
 };
-use babylon_practice_contract::{OrganizerConfig, OrganizerStrikePay};
+use babylon_practice_contract::{OrganizerConfig, OrganizerState, OrganizerStrikePay};
 use babylon_tick::material_world;
 
 /// The pay of the organization's own households at its workplace in the period that opens: the rate their people
-/// are paid an hour there and those people's hours on the rolls. None where the campaign offers no call, the
-/// world holds no money, none of its households is paid a wage there, or they have no hours there.
+/// are paid an hour there and those people's hours on the rolls. Its own households are its members whole on its
+/// roster (ADR348 R6); a member slice's hours are a part of its group's, which the meeting's notice counts by
+/// households. None where the campaign offers no call, the world holds no money, none of its households is paid
+/// a wage there, or they have no hours there.
 pub(super) fn disclosed(
     config: &OrganizerConfig,
+    organizer: &OrganizerState,
     state: &MaterialCircuitState,
 ) -> Option<OrganizerStrikePay> {
     let terms = config.strike?;
@@ -23,7 +26,7 @@ pub(super) fn disclosed(
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return None;
     };
-    let members = material_world::strike_members(config);
+    let members = material_world::member_households(config, organizer);
     let mut rate = None;
     let mut member_hours: u64 = 0;
     for employment in &economy.employment {
@@ -66,8 +69,11 @@ mod tests {
         );
         let state = session.material().state();
         let mut config = fixture::config();
+        // The fixture keeps no book, so its own households are the ones it binds.
+        let organizer = babylon_practice_contract::initial_organizer_state(&config)
+            .expect("the campaign opens");
         assert_eq!(
-            disclosed(&config, state),
+            disclosed(&config, &organizer, state),
             None,
             "a campaign that offers no call discloses no pay"
         );
@@ -76,7 +82,7 @@ mod tests {
             unit_id: fixture::hours().as_bytes(),
         });
         assert_eq!(
-            disclosed(&config, state),
+            disclosed(&config, &organizer, state),
             Some(OrganizerStrikePay {
                 rate_micros_per_hour: 1,
                 member_hours: 4,
@@ -88,7 +94,7 @@ mod tests {
             unit_id: fixture::hours().as_bytes(),
         });
         assert_eq!(
-            disclosed(&config, state).map(|pay| pay.member_hours),
+            disclosed(&config, &organizer, state).map(|pay| pay.member_hours),
             Some(8),
             "the hours are the hours at the workplace of the call"
         );
@@ -96,7 +102,7 @@ mod tests {
             .participants
             .retain(|participant| participant.contributor_id != 201);
         assert_eq!(
-            disclosed(&config, state),
+            disclosed(&config, &organizer, state),
             None,
             "an organization with no household of its own has no pay to disclose"
         );

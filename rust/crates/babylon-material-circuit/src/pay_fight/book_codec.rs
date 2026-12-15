@@ -2,14 +2,18 @@
 //! state and read it back the same. Every map is written in its key order and every list in its own order, so equal
 //! books have equal bytes and only the bytes of a book read back.
 
-use super::between_periods::{Dated, SiteLedger};
+use super::between_periods::{Dated, ShareLedger, SiteLedger};
 use super::{Ask, PayFightBook, PayFightError};
 use crate::{FinalDemandPrincipalId, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
 
-/// The domain that leads a book's bytes. Version 2 keeps PF7's count workplace by workplace: each workplace's
-/// own profit in its unstruck periods and what its struck periods cost.
-pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v2\0";
+/// The domain that leads a book's bytes. Version 2 kept PF7's count workplace by workplace: each workplace's own
+/// profit in its unstruck periods and what its struck periods cost. Version 3 adds, after the asks, the hours each
+/// workplace and unit worked in its last unstruck period, which a call put there asks on (PF7). Version 4 writes
+/// there instead the hours each workplace and unit worked in each of the workplace's unstruck periods its ledger
+/// keeps, one for each, whose mean a call put there asks on (ADR349 R11). A book with member shares (ADR348) writes
+/// their counts after the households'; a book without them writes nothing for them.
+pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v4\0";
 
 impl PayFightBook {
     /// The book's canonical bytes.
@@ -36,12 +40,31 @@ impl PayFightBook {
             out.extend_from_slice(&ask.hours_before.to_be_bytes());
             out.extend_from_slice(&ask.since.to_be_bytes());
         }
+        put_count(&mut out, self.worked.len())?;
+        for ((site, unit), rows) in &self.worked {
+            out.extend_from_slice(&site.as_bytes());
+            out.extend_from_slice(&unit.as_bytes());
+            put_count(&mut out, rows.len())?;
+            for hours in rows {
+                out.extend_from_slice(&hours.to_be_bytes());
+            }
+        }
         put_count(&mut out, self.households.len())?;
         for ((household, site, unit), rows) in &self.households {
             out.extend_from_slice(&household.as_bytes());
             out.extend_from_slice(&site.as_bytes());
             out.extend_from_slice(&unit.as_bytes());
             put_dated(&mut out, rows)?;
+        }
+        if !self.shares.is_empty() {
+            put_count(&mut out, self.shares.len())?;
+            for ((household, site, unit), ledger) in &self.shares {
+                out.extend_from_slice(&household.as_bytes());
+                out.extend_from_slice(&site.as_bytes());
+                out.extend_from_slice(&unit.as_bytes());
+                out.extend_from_slice(&ledger.out_hours.to_be_bytes());
+                put_dated(&mut out, &ledger.costs)?;
+            }
         }
         Ok(out)
     }
@@ -80,6 +103,22 @@ impl PayFightBook {
             };
             book.asks.insert(key, ask);
         }
+        for _ in 0..reader.count(72)? {
+            let key = (
+                SiteId::from_bytes(reader.id()?),
+                UnitId::from_bytes(reader.id()?),
+            );
+            let mut rows = Vec::new();
+            for _ in 0..reader.count(8)? {
+                rows.push(reader.u64()?);
+            }
+            // One row for each unstruck period the workplace's ledger keeps, and some hour worked in them.
+            let periods = book.sites.get(&key.0).map(|ledger| ledger.unstruck.len());
+            if periods != Some(rows.len()) || rows.iter().all(|hours| *hours == 0) {
+                return Err(PayFightError::Wire);
+            }
+            book.worked.insert(key, rows);
+        }
         for _ in 0..reader.count(104)? {
             let key = (
                 FinalDemandPrincipalId::from_bytes(reader.id()?),
@@ -87,6 +126,18 @@ impl PayFightBook {
                 UnitId::from_bytes(reader.id()?),
             );
             book.households.insert(key, reader.dated()?);
+        }
+        if !reader.rest.is_empty() {
+            for _ in 0..reader.count(112)? {
+                let key = (
+                    FinalDemandPrincipalId::from_bytes(reader.id()?),
+                    SiteId::from_bytes(reader.id()?),
+                    UnitId::from_bytes(reader.id()?),
+                );
+                let out_hours = reader.u64()?;
+                let costs = reader.dated()?;
+                book.shares.insert(key, ShareLedger { out_hours, costs });
+            }
         }
         if !reader.rest.is_empty() || book.canonical_bytes()? != bytes {
             return Err(PayFightError::Wire);

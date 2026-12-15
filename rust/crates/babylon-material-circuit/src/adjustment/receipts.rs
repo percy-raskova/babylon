@@ -2,6 +2,7 @@
 
 use super::standing::StopHold;
 use crate::BillReceipt;
+use crate::PublicDebtReceipt;
 use babylon_kernel::currency::Currency;
 
 use crate::{
@@ -38,6 +39,9 @@ pub enum AdjustmentReceipt {
     /// What happened to the bill of one maker and one buyer: drawn at restocking, returned for goods not sent,
     /// cancelled against a bill the other way, paid, made overdue or written off at the open (PER-393).
     Bill(BillReceipt),
+    /// What happened to one holder's claim on a public account at the opening: bonds sold, interest paid or
+    /// overdue, principal repaid, interest charged (ADR362).
+    PublicDebt(PublicDebtReceipt),
 }
 
 /// What one restocking row's decision used in place of its stored policy at one close. Written only where the

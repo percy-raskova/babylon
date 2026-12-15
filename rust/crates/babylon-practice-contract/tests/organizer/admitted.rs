@@ -108,7 +108,10 @@ fn choices() -> Vec<OrganizerChoice> {
         OrganizerChoice::ResumeStanding,
         OrganizerChoice::InviteToHearing(OrganizerHearingOffer::ClaimantOnly),
         OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
-        OrganizerChoice::CallStrike { asked_steps: 1 },
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
         OrganizerChoice::WithdrawStrike,
         OrganizerChoice::Agitate { site },
     ];
@@ -198,7 +201,10 @@ fn every_admitted_choice_resolves_in_the_hearings_period_its_review_and_after() 
         OrganizerChoice::Agitate { site },
         OrganizerChoice::Agitate { site },
         OrganizerChoice::Agitate { site },
-        OrganizerChoice::CallStrike { asked_steps: 1 },
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
         OrganizerChoice::PauseStanding,
         OrganizerChoice::ResumeStanding,
         OrganizerChoice::WithdrawStrike,

@@ -473,6 +473,7 @@ impl MaterialBaseInputs<'_> {
                 transition,
                 self.commitment,
                 self.venue_sources,
+                self.orders,
             )?;
             let company_writes = world
                 .register()
@@ -941,11 +942,15 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             &self.material,
             &material,
         )?;
-        let events = crate::causal_events::material_period_events(
+        let events = crate::causal_events::material_period_events_with_debt(
             &self.material,
             material.register(),
             commitment,
             pay_fight.as_ref(),
+            self.catalog
+                .market_clearing
+                .as_ref()
+                .and_then(|policy| policy.public_debt.as_ref()),
         )
         .map_err(MaterialReplayError::Events)?;
         Ok(PreparedMaterialTick {
@@ -1083,12 +1088,8 @@ fn validate_venue_sources(
         .records
         .iter()
         .filter(|record| {
-            matches!(
-                &record.kind,
-                PublicVenueRecordKind::AuthoredInitialNotice
-                    | PublicVenueRecordKind::ContactCompleted { .. }
-                    | PublicVenueRecordKind::AgitationHeld { .. }
-            )
+            record.kind == PublicVenueRecordKind::AuthoredInitialNotice
+                || record.kind.organizer_receipt_id().is_some()
         })
         .map(|record| record.source_id)
         .collect();

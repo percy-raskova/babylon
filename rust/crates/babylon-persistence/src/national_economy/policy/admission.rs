@@ -7,9 +7,9 @@ use super::{
     GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
     GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
-    NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
-    MAX_POLICY_BYTES_SCHEMA_8,
+    GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
+    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
+    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -500,11 +500,66 @@ fn periphery_technique(
 #[serde(deny_unknown_fields)]
 struct RawCredit {
     bills: bool,
+    public_debt: Option<RawPublicDebt>,
 }
 
-impl From<RawCredit> for GameCreditPolicy {
-    fn from(raw: RawCredit) -> Self {
-        Self { bills: raw.bills }
+/// `[credit.public_debt]` (ADR362): the switch and its four numbers.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPublicDebt {
+    evidence_class: String,
+    base_rate_bps: u32,
+    base_rate_source: String,
+    step_bps: u32,
+    highest_rate_bps: u32,
+    highest_rate_source: String,
+    bound_periods: u32,
+    /// Whole dollars.
+    opening_debt_usd: u64,
+    opening_debt_class: String,
+    opening_debt_source: String,
+}
+
+/// The `[credit]` table, every instrument off where it is absent.
+fn admit_credit(raw: Option<RawCredit>) -> Result<GameCreditPolicy, Error> {
+    Ok(raw
+        .map(GameCreditPolicy::try_from)
+        .transpose()?
+        .unwrap_or_default())
+}
+
+impl TryFrom<RawCredit> for GameCreditPolicy {
+    type Error = Error;
+    fn try_from(raw: RawCredit) -> Result<Self, Self::Error> {
+        let public_debt = match raw.public_debt {
+            None => None,
+            Some(debt) => {
+                if debt.evidence_class != "Designed"
+                    || debt.base_rate_source.trim().is_empty()
+                    || debt.highest_rate_source.trim().is_empty()
+                    || debt.base_rate_bps > debt.highest_rate_bps
+                    || debt.highest_rate_bps > 10_000
+                    || debt.bound_periods == 0
+                    || debt.opening_debt_class != "Observed"
+                    || debt.opening_debt_source.trim().is_empty()
+                {
+                    return Err(Error::Profile("credit public debt terms".into()));
+                }
+                Some(GamePublicDebt {
+                    base_rate_bps: debt.base_rate_bps,
+                    step_bps: debt.step_bps,
+                    highest_rate_bps: debt.highest_rate_bps,
+                    bound_periods: debt.bound_periods,
+                    opening_debt: Currency::from_micro_units(
+                        i128::from(debt.opening_debt_usd) * 1_000_000,
+                    ),
+                })
+            }
+        };
+        Ok(Self {
+            bills: raw.bills,
+            public_debt,
+        })
     }
 }
 
@@ -754,7 +809,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
-        credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
+        credit: admit_credit(raw.credit)?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
@@ -897,7 +952,6 @@ fn validate_organizer(organizer: &GameOrganizerPolicy) -> Result<(), Error> {
             || !(1..=organizer.contributor_hours_cap).contains(&terms.member_assignment_hours)
             || !(1..=organizer.contributor_hours_cap).contains(&terms.struggle_hours_per_item)
             || terms.split_threshold == 0
-            || terms.dues_per_period_micros < 0
     }) {
         return Err(Error::Profile("organization terms".into()));
     }

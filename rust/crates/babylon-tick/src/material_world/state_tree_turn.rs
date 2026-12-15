@@ -5,13 +5,16 @@
 //! budget is the force's paid time: the positions and hours its payroll
 //! already pays for, at that payroll. Perceived threat is what City PD has
 //! documented (Q3): its open cases, the members its file names and the
-//! strikes its cases record in the last 13 periods. Its file names a member
-//! only once a meeting lead or a captured public record does (the detention
-//! record's file), and its cases record no strike until it holds
-//! watch-the-workplace, which opens cases from strikes
-//! (`city_pd_execution`); until then those counts are zero because nothing
-//! documents them.
+//! organization's public acts it has documented in the last 13 periods
+//! (ADR344 R4): held agitation, completed contacts and called strikes, each
+//! read from the venue's public record by a paid visit (`city_pd_execution`).
+//! Its file names a member only once a meeting lead or a captured public
+//! record does (the detention record's file). A called strike is public from
+//! node 1: the venue publishes the call whatever the State holds. Steady
+//! public work raises the count; an act leaves it 13 periods after it
+//! happened, so quiet periods let it fall.
 
+use babylon_material_circuit::{CircuitAccounting, DebtBook, MaterialCircuitState};
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, EventCost, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,
     StateTreeRecord, TreeNodeId,
@@ -42,15 +45,51 @@ pub struct StateTreeTurn {
     pub lapsed: Vec<TreeNodeId>,
 }
 
-/// The force's paid time in one period: its positions' hours at its payroll.
-fn force_budget(config: &CityPdConfig) -> Result<EventCost, CityPdRegisterError> {
+/// The force's paid time in one period: its positions' hours at its payroll, each times the share of the
+/// payroll paid, `paid` over `asked`, rounded down (ADR362 R7, the Director's ruling of 2026-12-10). `None`, a
+/// force whose payroll is paid inside its site's grant, has the whole.
+pub(crate) fn force_budget_paid(
+    config: &CityPdConfig,
+    paid: Option<(i128, i128)>,
+) -> Result<EventCost, CityPdRegisterError> {
+    let hours = config
+        .payroll_positions
+        .checked_mul(config.payroll_hours_per_position)
+        .ok_or(CityPdRegisterError::Limit)?;
+    let Some((paid, asked)) = paid else {
+        return Ok(EventCost {
+            hours,
+            money_micros: config.payroll_micros,
+        });
+    };
+    if asked <= 0 || paid < 0 || paid > asked {
+        return Err(CityPdRegisterError::Payroll);
+    }
+    let share = |whole: i128| -> Result<i128, CityPdRegisterError> {
+        whole
+            .checked_mul(paid)
+            .map(|n| n / asked)
+            .ok_or(CityPdRegisterError::Limit)
+    };
     Ok(EventCost {
-        hours: config
-            .payroll_positions
-            .checked_mul(config.payroll_hours_per_position)
-            .ok_or(CityPdRegisterError::Limit)?,
-        money_micros: config.payroll_micros,
+        hours: u64::try_from(share(i128::from(hours))?).map_err(|_| CityPdRegisterError::Limit)?,
+        money_micros: share(config.payroll_micros)?,
     })
+}
+
+/// The force's paid share at the last opening, from Wayne's debt book (ADR362 R7): `None` where the county keeps
+/// no book or its funding has not yet paid the force's own row.
+#[must_use]
+pub fn force_share(config: &CityPdConfig, material: &MaterialCircuitState) -> Option<(i128, i128)> {
+    let CircuitAccounting::Monetary(money) = &material.accounting else {
+        return None;
+    };
+    money
+        .financial
+        .debt_books
+        .iter()
+        .find(|book| book.account.as_bytes() == config.public_account_id)
+        .and_then(DebtBook::force_share)
 }
 
 /// The State's tree turn at the end of `period`. `known_members` is the
@@ -68,8 +107,25 @@ pub fn state_tree_turn(
     known_members: u64,
     period: u64,
 ) -> Result<StateTreeTurn, CityPdRegisterError> {
+    state_tree_turn_paid(config, None, cases, record, known_members, period)
+}
+
+/// [`state_tree_turn`] on the force's paid time: `paid` is the payroll paid and asked at the last opening
+/// ([`force_share`]), `None` for a force paid whole.
+///
+/// # Errors
+///
+/// As [`state_tree_turn`], and [`CityPdRegisterError::Payroll`] for a share outside nothing to the whole.
+pub fn state_tree_turn_paid(
+    config: &CityPdConfig,
+    paid: Option<(i128, i128)>,
+    cases: &[CityPdCase],
+    record: &StateTreeRecord,
+    known_members: u64,
+    period: u64,
+) -> Result<StateTreeTurn, CityPdRegisterError> {
     let catalog = babylon_practice_contract::state_tree_catalog();
-    let budget = force_budget(config)?;
+    let budget = force_budget_paid(config, paid)?;
     let settlement = babylon_practice_contract::settle_upkeep(&catalog, &record.holding, budget);
     let available = EventCost {
         hours: budget.hours.saturating_sub(settlement.paid.hours),
@@ -79,11 +135,7 @@ pub fn state_tree_turn(
             .ok_or(CityPdRegisterError::Limit)?
             .max(0),
     };
-    let threat = PerceivedThreat::from_city_pd(
-        cases,
-        known_members,
-        babylon_practice_contract::stoppages_documented(cases, period),
-    );
+    let threat = PerceivedThreat::from_city_pd(cases, known_members, period);
     let decision = babylon_practice_contract::decide_state_adoption(
         &catalog,
         &settlement.holding,
@@ -238,8 +290,161 @@ pub(super) mod tests {
         assert!(turn.record.holding.is_empty());
     }
 
+    /// The case City PD opened when its visit of `acquired` read the venue's record of the
+    /// organization's public act of `observed`.
+    pub(in crate::material_world) fn documented(
+        source: u8,
+        observed: u64,
+        acquired: u64,
+    ) -> CityPdCase {
+        let mut case = CityPdCase {
+            source_id: [source; 32],
+            source_kind: CityPdCaseSource::ObservedOrganizerReceipt,
+            source_receipt_id: Some([source.wrapping_add(100); 32]),
+            case_source_witness_id: Some([source.wrapping_add(200); 32]),
+            observed_period: observed,
+            acquired_period: acquired,
+            ..open_cases(1).remove(0)
+        };
+        case.case_id = babylon_practice_contract::city_pd_case_id(&case).expect("a case identity");
+        case
+    }
+
+    /// City PD's file after a visit each period from period 2 to `period` read the act the
+    /// organization did in public in each period of `acts`: each visit that documented something
+    /// closed the case it visited and opened one on each act it read.
+    pub(in crate::material_world) fn file_after(acts: &[u64], period: u64) -> Vec<CityPdCase> {
+        let mut file = open_cases(1);
+        for (index, &act) in acts.iter().enumerate() {
+            let acquired = act + 1;
+            if acquired > period {
+                break;
+            }
+            for case in &mut file {
+                case.status = CityPdCaseStatus::Closed;
+            }
+            let source = u8::try_from(index + 1).expect("a few acts");
+            file.push(documented(source, act, acquired));
+        }
+        file
+    }
+
     #[test]
-    fn a_case_opened_from_a_stoppage_is_a_strike_the_threat_counts_for_thirteen_periods() {
+    fn steady_public_work_adopts_node_two_then_node_three() {
+        let force = config(3529);
+        let opening = StateTreeRecord {
+            memory: StateTreeMemory::after_adoption(
+                PerceivedThreat::from_city_pd(&open_cases(1), 0, 0),
+                0,
+            ),
+            ..opening()
+        };
+        // The organization agitates every period from period 1; its organizer is the one member
+        // City PD's file names once the first record is read.
+        let acts: Vec<u64> = (1..=12).collect();
+        let second =
+            state_tree_turn(&force, &file_after(&acts, 2), &opening, 1, 2).expect("a turn");
+        assert_eq!(second.threat.public_acts_last_13, 1);
+        assert!(
+            held(&second.record, DETAIN_KNOWN_ORGANIZERS),
+            "the first documented act adopts node 2"
+        );
+        let third =
+            state_tree_turn(&force, &file_after(&acts, 3), &second.record, 1, 3).expect("a turn");
+        assert_eq!(
+            (third.threat.open_cases, third.threat.public_acts_last_13),
+            (1, 2),
+            "one case stays open while the count of documented acts climbs"
+        );
+        assert!(
+            held(&third.record, WATCH_THE_WORKPLACE),
+            "the second documented act adopts node 3"
+        );
+        let fourth =
+            state_tree_turn(&force, &file_after(&acts, 4), &third.record, 1, 4).expect("a turn");
+        assert_eq!(fourth.threat.public_acts_last_13, 3);
+        assert_eq!(
+            fourth.decision,
+            StateAdoptionDecision::Hold(StateHoldReason::NothingLeft)
+        );
+    }
+
+    #[test]
+    fn quiet_periods_let_the_count_fall_and_the_state_waits_for_work_past_its_memory() {
+        let force = config(3529);
+        // The State adopted node 2 in period 3, remembering two documented acts.
+        let mut record = opening();
+        record.holding = babylon_practice_contract::adopt(
+            &babylon_practice_contract::state_tree_catalog(),
+            &record.holding,
+            &TreeNodeId::new(DETAIN_KNOWN_ORGANIZERS).expect("an authored slug"),
+            EventCost {
+                hours: 100_000,
+                money_micros: 1_000_000_000_000,
+            },
+        )
+        .expect("node 2 adopts");
+        record.memory = StateTreeMemory::after_adoption(
+            PerceivedThreat {
+                open_cases: 1,
+                known_members: 1,
+                public_acts_last_13: 2,
+            },
+            3,
+        );
+        // Three acts in periods 1 to 3, then quiet until period 20.
+        let quiet = [1, 2, 3];
+        let count = |period| {
+            state_tree_turn(&force, &file_after(&quiet, period), &record, 1, period)
+                .expect("a turn")
+                .threat
+                .public_acts_last_13
+        };
+        assert_eq!(count(4), 3);
+        assert_eq!(
+            count(14),
+            2,
+            "the act of period 1 leaves the count in period 14"
+        );
+        assert_eq!(count(16), 0, "quiet periods let the count fall to nothing");
+        let cooled =
+            state_tree_turn(&force, &file_after(&quiet, 19), &record, 1, 19).expect("a turn");
+        assert_eq!(
+            cooled.decision,
+            StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown)
+        );
+        // Work resumes in period 19: the State adopts only once the count passes the two acts
+        // it remembered at its last adoption.
+        let resumed = [1, 2, 3, 19, 20, 21];
+        let mut decisions = Vec::new();
+        for period in 20..=22 {
+            let turn = state_tree_turn(&force, &file_after(&resumed, period), &record, 1, period)
+                .expect("a turn");
+            decisions.push((turn.threat.public_acts_last_13, turn.decision));
+        }
+        assert_eq!(
+            decisions,
+            [
+                (
+                    1,
+                    StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown)
+                ),
+                (
+                    2,
+                    StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown)
+                ),
+                (
+                    3,
+                    StateAdoptionDecision::Adopt(
+                        TreeNodeId::new(WATCH_THE_WORKPLACE).expect("an authored slug")
+                    )
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_case_opened_from_a_stoppage_counts_as_an_open_case_not_a_second_act() {
         let mut cases = open_cases(1);
         let mut strike = CityPdCase {
             source_id: [9; 32],
@@ -251,15 +456,58 @@ pub(super) mod tests {
         strike.case_id =
             babylon_practice_contract::city_pd_case_id(&strike).expect("a case identity");
         cases.push(strike);
+        cases.push(documented(10, 4, 5));
         let force = config(3529);
-        let counted = state_tree_turn(&force, &cases, &opening(), 0, 16).expect("a turn");
+        let counted = state_tree_turn(&force, &cases, &opening(), 0, 5).expect("a turn");
         assert_eq!(
-            (counted.threat.open_cases, counted.threat.strikes_last_13),
-            (2, 1),
-            "period 4 is within the 13 periods that end with period 16"
+            (
+                counted.threat.open_cases,
+                counted.threat.public_acts_last_13
+            ),
+            (3, 1),
+            "the venue's record of the call is the one act; its stoppage case is an open case"
         );
-        let forgotten = state_tree_turn(&force, &cases, &opening(), 0, 17).expect("a turn");
-        assert_eq!(forgotten.threat.strikes_last_13, 0);
+    }
+
+    #[test]
+    fn an_unpaid_force_drops_every_node_and_a_paid_one_keeps_them() {
+        let force = config(3529);
+        let payroll = force.payroll_micros;
+        let paid = state_tree_turn_paid(
+            &force,
+            Some((payroll, payroll)),
+            &open_cases(1),
+            &opening(),
+            0,
+            3,
+        )
+        .expect("a turn");
+        assert_eq!(
+            paid,
+            state_tree_turn(&force, &open_cases(1), &opening(), 0, 3).expect("a turn")
+        );
+        let unpaid =
+            state_tree_turn_paid(&force, Some((0, payroll)), &open_cases(1), &opening(), 0, 3)
+                .expect("a turn");
+        assert_eq!(
+            unpaid.decision,
+            StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
+        );
+        assert!(
+            unpaid.record.holding.is_empty(),
+            "an unpaid force keeps no node"
+        );
+        assert_eq!(unpaid.available, EventCost::default());
+    }
+
+    #[test]
+    fn a_partly_paid_force_has_that_share_of_its_time() {
+        let force = config(10);
+        let payroll = force.payroll_micros;
+        let budget = force_budget_paid(&force, Some((payroll / 3, payroll))).expect("a budget");
+        // 10 positions x 160 hours, a third paid: 533 hours, rounded down.
+        assert_eq!(budget.hours, 533);
+        assert_eq!(budget.money_micros, payroll / 3);
     }
 
     #[test]

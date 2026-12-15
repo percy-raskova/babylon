@@ -38,6 +38,8 @@ pub(crate) enum RequestKind {
     Status,
     Preview,
     Submit,
+    /// Withdraw the accepted ruling whose command the request carries.
+    Withdraw,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -644,6 +646,21 @@ impl OrganizerClient {
                     .clone()
                     .expect("preview requires a reviewed command"),
             },
+            RequestKind::Withdraw => {
+                let Some(ruling) = self
+                    .commitment
+                    .as_ref()
+                    .filter(|ruling| command.as_ref() == Some(&ruling.command))
+                else {
+                    return;
+                };
+                RuntimeSessionRequest::WithdrawOrganizer {
+                    protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+                    request_id,
+                    scope,
+                    commitment_id: ruling.commitment_id,
+                }
+            }
             RequestKind::Submit => {
                 let command = command
                     .clone()
@@ -965,6 +982,27 @@ impl OrganizerClient {
         self.commitment = Some(commitment);
         self.clear_review();
         self.message.clear();
+        session.set_organizer_control_pending(false);
+        Ok(())
+    }
+
+    /// Install the runtime's withdrawal of the accepted ruling: the next period has none, and
+    /// the player may review and confirm another.
+    pub(crate) fn withdrawn(
+        &mut self,
+        request_id: u64,
+        commitment: &OrganizerCommitment,
+        session: &mut ObserverSession,
+    ) -> Result<(), String> {
+        let pending = self.take_response(request_id, RequestKind::Withdraw)?;
+        if pending.command.as_ref() != Some(&commitment.command)
+            || self.commitment.as_ref() != Some(commitment)
+        {
+            return Err("Withdrawn organizer ruling differs from the accepted one.".into());
+        }
+        self.commitment = None;
+        self.clear_review();
+        self.message = super::withdraw::withdrawn_message(commitment);
         session.set_organizer_control_pending(false);
         Ok(())
     }

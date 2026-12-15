@@ -35,6 +35,10 @@ pub enum PayFightError {
     /// The dues of a period are not in increasing order of organization, or one takes a share outside 1 to
     /// `10_000` or names an organization with no account.
     Dues,
+    /// The member shares of a period are not in increasing order of household, workplace and unit, or one holds
+    /// no household, names an organization with no account, or holds more hours than its group has there, or its
+    /// group has no one member there (ADR348).
+    Shares,
     /// The state read is not the one after the period closed.
     Period,
     /// The bytes of a book are not the canonical bytes of one.
@@ -60,6 +64,10 @@ impl Display for PayFightError {
             Self::Dues => write!(
                 f,
                 "the dues are not in increasing order of organization, or one has no share or no account"
+            ),
+            Self::Shares => write!(
+                f,
+                "the member shares are out of order, or one is empty, has no account or passes its group's hours"
             ),
             Self::Period => write!(f, "the pay fight read a state of another period"),
             Self::Wire => write!(f, "the bytes are not the canonical bytes of a pay fight book"),
@@ -163,6 +171,30 @@ fn mean(amounts: &[Currency]) -> Result<Currency, PayFightError> {
     Ok(Currency::from_micro_units(
         total.micro_units().div_euclid(count),
     ))
+}
+
+/// The hours a call's ask is priced on (PF7 as ADR349 R11 amends it, the Director's ruling of 2026-12-14): the mean
+/// of `worked`, the waged hours worked in each of a workplace's last unstruck periods, the same periods L is the
+/// mean of, rounded up to the whole hour, so a workplace that worked any hours asks on at least one. None where
+/// there is no period or no hour worked in any: nothing to price an ask on. Exact integer arithmetic.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn mean_hours(worked: &[u64]) -> Result<Option<u64>, PayFightError> {
+    let mut total = 0_u128;
+    for hours in worked {
+        total = total
+            .checked_add(u128::from(*hours))
+            .ok_or(PayFightError::Arithmetic)?;
+    }
+    if total == 0 {
+        return Ok(None);
+    }
+    let periods = u128::try_from(worked.len()).map_err(|_| PayFightError::Arithmetic)?;
+    let mean = total.div_ceil(periods);
+    u64::try_from(mean)
+        .map(Some)
+        .map_err(|_| PayFightError::Arithmetic)
 }
 
 /// A year of what is asked: the rise of an hour on `hours` a period, for `YEAR_PERIODS` periods.

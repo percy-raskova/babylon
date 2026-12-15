@@ -55,6 +55,7 @@ fn notice(
         member_count: 4,
         detentions,
         cold,
+        slices: Vec::new(),
     }
 }
 

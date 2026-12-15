@@ -37,6 +37,8 @@ pub(super) struct SessionFacts {
     pub(super) organizer: bool,
     /// The global debug setting, which decides whether an organizer campaign may switch view.
     pub(super) god_mode: GodMode,
+    /// Whether the session is keyed to the full view now.
+    pub(super) full_view: bool,
 }
 
 impl Move {
@@ -219,9 +221,11 @@ pub(super) fn decide(
 }
 
 /// The switch of view. The view is a root state: the switch is allowed at every position. Out
-/// of god mode an organizer campaign keeps the organization's earned knowledge.
+/// of god mode an organizer campaign keeps the organization's earned knowledge: it cannot
+/// switch to the full view, and a full view it holds when god mode is turned off may switch
+/// back.
 const fn switch_view(session: SessionFacts) -> Option<Move> {
-    if session.organizer && !session.god_mode.opens_full_view_to_organizer() {
+    if session.organizer && !session.full_view && !session.god_mode.opens_full_view_to_organizer() {
         return None;
     }
     Some(Move {

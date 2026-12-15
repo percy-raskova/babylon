@@ -247,7 +247,8 @@ pub struct OrganizerStrikeFund {
 
 /// The forecast of a call put now at one workplace (ADR349 R5), read by the weighings' own code under the
 /// premises the record states: each group's cash, hours on the rolls and rate held as the period opens; the ask on
-/// the hours the workplace's waged people worked in its last period with no hours withheld there; a period with
+/// the mean hours the workplace's waged people worked over its last thirteen periods with no hours withheld there
+/// (ADR349 R11), and no forecast where it has none; a period with
 /// every waged hour there withheld makes the workplace no profit, and one with only some withheld is struck, its
 /// cost shown both where it makes no profit and where it makes the usual profit; the fund keeps its cash as the
 /// period opens and takes nothing more; one year ahead.
@@ -283,8 +284,8 @@ pub struct OrganizerStrikeForecast {
 pub struct OrganizerStrikeAskForecast {
     /// The steps of pay asked.
     pub asked_steps: u16,
-    /// A year of what is asked on the hours the workplace worked in its last period with no hours withheld
-    /// there, in micros.
+    /// A year of what is asked on the mean hours the workplace worked over its last thirteen periods with no hours
+    /// withheld there (ADR349 R11), in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub year_of_ask_micros: i128,
     /// The periods of full stoppage after which the employer gives way; none where a year of them would not

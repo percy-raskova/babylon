@@ -357,13 +357,14 @@ const LAYOUTS: &[(u16, Layout)] = &[
 ];
 /// The bills between businesses (PER-393), after the public programs' tail in a state of version 27, 28, 33 or 34.
 pub(super) const BILLS_SECTION: u16 = 76;
-/// The rows of the processes' techniques (PER-388), the state's last section where its version names them: after
-/// the bills where the version names those too.
+/// The rows of the processes' techniques (PER-388), after the state's other rows where its version names them:
+/// after the bills where the version names those too.
 pub(super) const TECHNIQUES: u16 = 77;
 /// The rows of the industries' frontiers (PER-388), right after the techniques' rows wherever those are.
 pub(super) const FRONTIERS: u16 = 78;
-/// The highest section a stored state names.
-pub(super) const LAST_SECTION: u16 = FRONTIERS;
+/// The highest section a stored state names: the public debt books (ADR362), kept whole after the rows of the
+/// frontiers in a state of version 35 to 46.
+pub(super) const LAST_SECTION: u16 = super::debt::SECTION;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

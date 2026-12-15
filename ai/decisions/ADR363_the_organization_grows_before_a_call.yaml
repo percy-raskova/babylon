@@ -1,9 +1,13 @@
 ADR363_the_organization_grows_before_a_call:
-  status: proposed
+  status: accepted
   date: '2026-12-15'
   title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
   evidence_class: Designed
   authority:
+    - >-
+      Director, 2026-12-15 18:25Z, by decision card, choosing "Merge both
+      when green" for the save fix and this growth PR, with ADR363 to be
+      marked accepted.
     - >-
       Director, 2026-12-15 12:28Z, three rulings on the growth deadlock of
       the 52-period plays of 2026-12-13 and 2026-12-14, as the coordinator

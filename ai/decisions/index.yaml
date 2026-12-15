@@ -40,7 +40,7 @@ meta:
 decisions:
   ADR363_the_organization_grows_before_a_call:
     title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
-    status: proposed
+    status: accepted
     date: '2026-12-15'
     file: ADR363_the_organization_grows_before_a_call.yaml
   ADR362_a_short_county_chooses_creditors_or_city_pd:

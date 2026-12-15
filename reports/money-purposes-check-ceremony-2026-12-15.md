@@ -240,7 +240,8 @@ its own container.
 | fresh install of the new layout (`babylon-runtime bootstrap`, census check included) on both cloud images | installed, marker `0182cab1...` |
 | the new live test after the change | passed |
 | `current_schema::live_tests::` (focus `reference_integrity`), capture removed | 9 passed, 0 failed (256 s) |
-| reference catalog (`--test reference_integrity`) | 3 failed, as in the cloud at every earlier ceremony: the image has no h3 4.5.0 (`disposable harness runtime profile must match the pinned oracle`) |
+| focus `money_journal`, whole | `money_journal` 4 passed (372 s), the new test among them; `inspection_copy` 1 passed; `financial_writer_concurrency` 1 passed |
+| reference catalog (`--test reference_integrity`) | 3 failed, as in the cloud at the last ceremony: the image has no h3 4.5.0 (`disposable harness runtime profile must match the pinned oracle`) |
 | `cargo fmt --all -- --check` | clean |
 | `cargo test -p babylon-persistence --lib --locked` | 1,013 tests: 928 passed, 0 failed, 85 ignored (the live tests) |
 | `cargo clippy -p babylon-persistence --all-targets --locked -- -D warnings -D clippy::cognitive_complexity` | clean |
@@ -253,7 +254,7 @@ its own container.
 ### 0. Prepare
 
 ```bash
-cd /home/user/projects/game/babylon
+# in the Director's checkout of the repository
 git fetch origin claude/money-purposes-check
 git worktree add ../babylon-money-purposes origin/claude/money-purposes-check
 cd ../babylon-money-purposes
@@ -483,9 +484,10 @@ cd ..
    ```
 
    If step 1 changed a fixture, stage the fixtures and `source.rs` too and
-   put the table from
-   `python3 tools/generate_ceremony_message.py --slug money-purposes-check-2026-12-15 --summary "..."`
-   in the body. Commit types are conventional only (Commitizen in CI).
+   put a drift table in the body. Build it with `build_drift_row` and
+   `build_drift_table` of `tools/generate_ceremony_message.py`, called from
+   Python on the staged fixture paths: its command line looks only under
+   `tests/baselines/` and finds nothing here. Commit types are conventional only (Commitizen in CI).
 
 ## Checks on the Director's computer
 

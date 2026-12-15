@@ -881,6 +881,14 @@ pub struct GameOrganizationPolicy {
     pub struggle_hours_per_item: u64,
     /// The slides of one member at which the meeting names split pressure.
     pub split_threshold: u32,
+    /// Designed (Amendment AO, ADR363 R2): the hours a period each member household of a slice gives to contacts
+    /// at its own workplace; nothing where the section writes none.
+    #[serde(default)]
+    pub member_contact_hours: u64,
+    /// Designed (Amendment AO, ADR363 R2): the hours of members' contact that reach one household; written
+    /// exactly where `member_contact_hours` is.
+    #[serde(default)]
+    pub member_contact_cost_hours: u64,
 }
 
 /// The organization plays the doctrine tree (PER-403; the Director's card of 2026-12-11): it declares a

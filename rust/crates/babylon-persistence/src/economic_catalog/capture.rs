@@ -719,7 +719,6 @@ mod tests {
     use super::*;
     use crate::michigan_material::MichiganMaterialCatalog;
     use babylon_material_circuit::LaborCompensation;
-    use std::collections::BTreeMap;
     use uuid::Uuid;
 
     #[test]
@@ -851,7 +850,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "4440ae4621ed1038f9c1c27acae01c746d50ce9f8314e036e7635190d7629907"
+            "2854d2cd7152d16eda2b88af54ab78b698f89bb43c4510ca6af6284963ffbedd"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);
@@ -1124,10 +1123,11 @@ mod tests {
             "the pay fight's terms are the campaign's, not an option of its bytes"
         );
     }
-    /// The game's campaign captures, once, the workplaces of its county where it may organize (ADR360 R2): each
-    /// other workplace and unit of hours in the county of its own where a row pays a wage to people employed at
-    /// the opening, labelled as the source labels its site, in site and unit order. A list the sources do not
-    /// derive is refused.
+    /// The game's campaign captures, once, the workplaces of its county where it may organize (ADR360 R2 as
+    /// ADR363 R3 amends it, the Director's ruling of 2026-12-15): each other workplace and unit of hours in the
+    /// county of its own where a row pays a wage, with people employed at the opening or not, labelled as the
+    /// source labels its site, in site and unit order. The helpers an owner-run business hires may be organized
+    /// once it has them on the rolls. A list the sources do not derive is refused.
     #[test]
     fn a_campaign_captures_the_waged_workplaces_of_its_county_besides_its_own() {
         let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
@@ -1145,20 +1145,11 @@ mod tests {
                 .expect("a captured workplace is a site of the opening")
         };
         let own = site_of(strike.site_id);
-        let employed: BTreeMap<_, u64> = opening
-            .staffing
-            .iter()
-            .flat_map(|pool| &pool.members)
-            .map(|member| (member.member.member_id(), member.employed))
-            .collect();
         let waged: BTreeSet<_> = opening
             .employment
             .iter()
             .filter(|term| {
                 matches!(term.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
-                    && employed
-                        .get(&term.member_id)
-                        .is_some_and(|people| *people > 0)
             })
             .map(|term| (term.site_id.as_bytes(), term.unit_id.as_bytes()))
             .collect();
@@ -1181,11 +1172,12 @@ mod tests {
         for row in &organizer.county_workplaces {
             assert_eq!(row.label, site_of(row.workplace.site_id).label);
         }
-        // Wayne's, as the shipped source writes it: 24 workplaces besides the organization's food store, among
-        // them the business-services and energy sites the strike forecast reads (ADR349), and not the
-        // household-services enterprise whose owner and family do its work, whose wage rows employ no one.
+        // Wayne's, as the shipped source writes it: 25 workplaces besides the organization's food store, among
+        // them the business-services and energy sites the strike forecast reads (ADR349), and the
+        // household-services enterprise whose owner and family do its work: its wage rows employ no one at the
+        // opening and take on helpers in play.
         assert_eq!(own.label, "Wayne County: food (5)");
-        assert_eq!(organizer.county_workplaces.len(), 24);
+        assert_eq!(organizer.county_workplaces.len(), 25);
         let named = |prefix: [u8; 4]| {
             organizer
                 .county_workplaces
@@ -1193,7 +1185,7 @@ mod tests {
                 .any(|row| row.workplace.site_id[..4] == prefix)
         };
         assert!(named([0x89, 0x55, 0x6f, 0x7b]) && named([0x67, 0x7b, 0x2c, 0xf2]));
-        assert!(!named([0x5a, 0x0e, 0x90, 0x63]));
+        assert!(named([0x5a, 0x0e, 0x90, 0x63]));
         let mut forged = captured.input.clone();
         forged
             .organizer

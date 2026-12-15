@@ -2,9 +2,11 @@
 //! premises, the weighings at each close do what the forecast said they would. The world is the small world's
 //! state after its first close, its period moved on and nothing else changed but the organization's cash, less
 //! the strike pay the weighings ordered. The workplace's profit is set: what it earns in a period it works, and
-//! nothing in a period every waged hour there is withheld. A period with only some hours withheld is struck, as
-//! PF7 counts it; the world is held to each of the two ways the forecast reads it, no profit or the usual
-//! profit, and the weighings do what the forecast says of each.
+//! nothing in a period every waged hour there is withheld. Where an owner works there too the owner keeps working
+//! through a stoppage, and each hour on the rolls makes an equal part of the usual profit: a period with every
+//! waged hour withheld makes the owner's hours' part of it. A period with only some hours withheld is struck, as
+//! PF7 counts it; the world is held to each of the two ways the forecast reads it, the profit of a full stoppage
+//! or the usual profit, and the weighings do what the forecast says of each.
 
 use super::support::{self, Period};
 use super::weighings;
@@ -34,7 +36,7 @@ const CALLED: u64 = 6;
 /// two ways the forecast's premise 3 reads such a period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PartStruck {
-    /// It makes no profit, as a full stoppage does.
+    /// It makes what a full stoppage does: no profit, or the owner's hours' part of it where an owner works.
     NoProfit,
     /// It makes the usual profit.
     UsualProfit,
@@ -63,6 +65,8 @@ struct Held {
     fund: StrikeFund,
     shares: Vec<MemberShare>,
     part_struck: PartStruck,
+    /// The hours a working owner has on the rolls there each period; none where nobody works unwaged.
+    owner_hours: u64,
 }
 
 impl Held {
@@ -116,7 +120,72 @@ impl Held {
                 }],
             },
             part_struck: PartStruck::UsualProfit,
+            owner_hours: 0,
         }
+    }
+
+    /// The same world with a working owner at the workplace who has `hours` on the rolls each period and is paid
+    /// no wage (ADR267 R3): a row of employment, its hours as each period opens and its labor at each close.
+    fn with_a_working_owner(mut self, hours: u64) -> Self {
+        let member_id = StaffingMemberId::from_bytes([0xee; 32]);
+        let payee = FinalDemandPrincipalId::from_bytes([0xef; 32]);
+        let period = self.after_first.period;
+        let CircuitAccounting::Monetary(economy) = &mut self.after_first.accounting else {
+            panic!("the world holds money");
+        };
+        economy.employment.push(engine::EmploymentTerms {
+            member_id,
+            site_id: self.workplace.site_id(),
+            unit_id: ids::hours_unit(),
+            payee,
+            compensation: LaborCompensation::WorkingOwner,
+        });
+        economy.member_labor.push(engine::MemberLaborCapacityRow {
+            member_id,
+            period,
+            available_hours: hours,
+        });
+        let nothing = Currency::from_micro_units(0);
+        let mut row = self
+            .labor
+            .iter()
+            .find(|row| row.site_id == self.workplace.site_id())
+            .expect("a row of labor at the workplace")
+            .clone();
+        row.member_id = member_id;
+        row.payee = payee;
+        row.compensation = LaborCompensation::WorkingOwner;
+        row.available_hours = hours;
+        row.planned_hours = hours;
+        row.unplanned_hours = 0;
+        row.attended_hours = hours;
+        row.unattended_hours = 0;
+        row.production_hours = hours;
+        row.handling_hours = 0;
+        row.maintenance_hours = 0;
+        row.installation_hours = 0;
+        row.idle_hours = 0;
+        row.accrued_wages = nothing;
+        row.production_wages = nothing;
+        row.handling_wages = nothing;
+        row.maintenance_wages = nothing;
+        row.installation_wages = nothing;
+        row.idle_wages = nothing;
+        self.labor.push(row);
+        self.owner_hours = hours;
+        self
+    }
+
+    /// The workplace's profit in a period with every waged hour there withheld: nothing where every hour on the
+    /// rolls is waged. An owner keeps working, and each hour on the rolls makes an equal part of the usual
+    /// profit, so the period makes the usual profit less the waged hours' part of it, rounded down.
+    fn profit_fully_struck(&self) -> Currency {
+        let waged: u64 = self.waged().iter().map(|(_, _, hours)| hours).sum();
+        let all = waged + self.owner_hours;
+        let fell = Currency::from_micro_units(
+            self.profit.micro_units() * i128::from(waged) / i128::from(all),
+        );
+        self.profit.checked_sub(fell).expect("a small sum")
     }
 
     /// The same world with a period of only some hours withheld making `part_struck`.
@@ -306,8 +375,8 @@ fn weigh_close(
     let out: u64 = withheld.iter().map(|row| row.withheld_hours).sum();
     let profit = match (out, held.part_struck) {
         (0, _) => held.profit,
-        (out, _) if out == rolls => Currency::from_micro_units(0),
-        (_, PartStruck::NoProfit) => Currency::from_micro_units(0),
+        (out, _) if out == rolls => held.profit_fully_struck(),
+        (_, PartStruck::NoProfit) => held.profit_fully_struck(),
         (_, PartStruck::UsualProfit) => held.profit,
     };
     let fund_payments: Vec<FundPaymentReceipt> = orders
@@ -839,4 +908,109 @@ fn a_workplace_is_organizable_where_a_row_pays_a_wage_to_people_on_the_rolls() {
         engine::organizable_workplaces(rows),
         BTreeSet::from([(site(1), unit), (site(5), unit)])
     );
+}
+
+/// ADR363 R3 (the Director's ruling of 2026-12-15, "an owner-operator who contributes their own labor ... if they
+/// hire a little extra help, those helpers can go on strike") as the Director's card of 2026-12-15 18:27Z, "Count
+/// the actual profit drop", leaves it: where an owner works three hours for each waged hour, the helpers can be
+/// called out and the owner keeps working. A full stoppage of the helpers' hours stops the waged quarter of the
+/// workplace's profit, and the struck close counts the waged quarter of that fall: a sixteenth of the profit. The
+/// forecast's L is no more than the close counts for the same stoppage, so it promises no win the close's own
+/// count cannot make.
+#[test]
+fn where_an_owner_works_the_forecast_reads_no_more_than_the_struck_close_counts() {
+    let pay = strikers_pay(SHOP_A, savings());
+    let profit = times(pay, 16, 1);
+    let nothing = Currency::from_micro_units(0);
+    let plain = Held::new(SHOP_A, 0, profit, savings());
+    let waged: u64 = plain.waged().iter().map(|(_, _, hours)| hours).sum();
+    let held = Held::new(SHOP_A, 0, profit, savings()).with_a_working_owner(waged * 3);
+    assert_eq!(
+        held.profit_fully_struck(),
+        times(profit, 3, 4),
+        "the owner's hours make three quarters of the profit while the helpers are out"
+    );
+    let book = history(&held, nothing);
+    let shown = forecast(&held, &book, nothing);
+    assert_eq!(shown.hours, waged, "the owner's hours are no striker's");
+    assert_eq!(shown.strikers_pay, pay);
+    // The same stoppage at the close: every waged hour out, the owner at work.
+    let played = play(&held, &book, nothing, 8, Funding::Unpaid);
+    assert_eq!(played.withheld.first(), Some(&waged), "{played:?}");
+    let counted = *played.counts.first().expect("a struck close");
+    assert_eq!(
+        counted,
+        times(profit, 1, 16),
+        "the struck close counts the waged quarter of the quarter that fell: {played:?}"
+    );
+    assert!(
+        shown.lost_profit <= counted,
+        "L of {:?} is more than the {counted:?} the struck close counts",
+        shown.lost_profit
+    );
+    assert_eq!(
+        shown.lost_profit, counted,
+        "L is what the close counts where the world is held to the forecast's premises"
+    );
+    // L is one period of the strikers' pay. A year of eight steps is 2.6 periods of it and the helpers stay out
+    // two: the call loses, at the weighings and in the forecast, where the waged quarter of the whole profit (four
+    // periods of their pay) would have read a win at the first struck close.
+    let eight = ask(&shown, 8);
+    assert_eq!(
+        (
+            eight.periods_needed,
+            eight.struck_without_fund,
+            eight.wins_after,
+            eight.wins_after_full_only
+        ),
+        (Some(3), 2, None, None),
+        "{eight:?}"
+    );
+    assert_eq!(played.won, None, "{played:?}");
+    // Each ask against the weighings, the count at each close and the close the employer gives way at.
+    let endless = Held::new(SHOP_A, 0, nothing, savings()).with_a_working_owner(waged * 3);
+    assert_eq!(check(&held, &endless, nothing), shown);
+    // With no owner at work the same stoppage costs the whole profit, in the forecast and at the close.
+    let plain_book = history(&plain, nothing);
+    let whole = forecast(&plain, &plain_book, nothing);
+    assert_eq!(whole.lost_profit, profit);
+    assert_eq!(
+        play(&plain, &plain_book, nothing, 8, Funding::Unpaid)
+            .counts
+            .first(),
+        Some(&profit)
+    );
+}
+
+/// A part stoppage where an owner works (the play of ADR363 stopped 178 of the 237 helpers' households at
+/// 5a0e9063): one of the helpers' four households is a member share on strike pay, and the owner works three hours
+/// for each waged hour. Each struck period is counted both ways, and neither way reads more than the weighings
+/// count at its close in a world held that way.
+#[test]
+fn a_part_stoppage_where_an_owner_works_is_counted_both_ways_as_the_weighings_do() {
+    let nothing = Currency::from_micro_units(0);
+    let pay = strikers_pay(SHOP_A, nothing);
+    let profit = times(pay, 16, 1);
+    let owner_hours = 120;
+    let held = Held::of(SHOP_A, 0, profit, nothing, Members::OneHousehold)
+        .with_a_working_owner(owner_hours);
+    let endless = Held::of(SHOP_A, 0, nothing, nothing, Members::OneHousehold)
+        .with_a_working_owner(owner_hours);
+    let forecast = check(&held, &endless, support::dollars(100_000));
+    assert_eq!(forecast.hours, 40, "the helpers' forty hours");
+    assert_eq!(
+        forecast.lost_profit, pay,
+        "L is the waged quarter of the quarter of the profit a full stoppage stops"
+    );
+    for row in &forecast.asks {
+        assert_eq!(
+            (row.struck_with_fund, row.wins_after_full_only),
+            (13, None),
+            "ask {}: every period is part struck and none is a full stoppage",
+            row.asked_steps
+        );
+    }
+    // Where a part-struck period costs what a full one does, each adds L: a year of eight steps is 2.6 periods
+    // of the strikers' pay, so the employer gives way at the third struck close.
+    assert_eq!(ask(&forecast, 8).wins_after, Some(3));
 }

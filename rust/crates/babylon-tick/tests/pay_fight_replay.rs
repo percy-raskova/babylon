@@ -204,6 +204,8 @@ fn session_with_book() -> Session {
         member_assignment_hours: 16,
         struggle_hours_per_item: 2,
         split_threshold: 1,
+        member_contact_hours: 0,
+        member_contact_cost_hours: 0,
     });
     organizer_aid_fixture::try_session_with_pay_fight(
         foundation,

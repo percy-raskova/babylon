@@ -881,6 +881,7 @@ mod tests {
             contracts: vec![],
             whole_member_workplaces: vec![],
             investigated_workplaces: vec![],
+            organizing_demands: vec![],
         });
         let row = |households, invited_period, decision| OrganizerMembershipRow {
             household: group,
@@ -911,6 +912,7 @@ mod tests {
             assigned_work: vec![],
             acts: vec![],
             detentions: vec![],
+            member_contacts: vec![],
         });
         let mut journal = OrganizerPeriodJournal::empty();
         journal.append(entries).expect("the journal");

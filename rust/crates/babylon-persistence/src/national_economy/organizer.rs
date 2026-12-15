@@ -28,7 +28,7 @@ use babylon_practice_contract::{
     OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerTimeBindingMode,
     ORGANIZER_SCHEMA_VERSION,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, EconomicCatalogError>;
 /// Digest of the exact current source frame with organizer field explicitly absent.
@@ -111,12 +111,15 @@ fn strike_terms(
     })
 }
 
-/// The workplaces of the organization's county an organize-at may name (ADR360 R2): each site in the county of the
-/// organization's own workplace, and each unit of hours there, that the circuit's one test of where an organization
-/// may target passes ([`babylon_material_circuit::organizable_workplace`]) on all its rows of employment, each with
-/// the people it employs at the opening; other than the organization's own workplace; in site and unit order; each
-/// labelled as the source labels its site. A campaign that offers no call captures none. Where the workplaces are
-/// does not change, so the list is captured once, at founding.
+/// The workplaces of the organization's county an organize-at may name (ADR360 R2 as ADR363 R3 amends it, the
+/// Director's ruling of 2026-12-15): each site in the county of the organization's own workplace, and each unit of
+/// hours there, where a row of employment pays a wage ([`babylon_material_circuit::wage_paying_workplaces`]), with
+/// people employed at the opening or not; other than the organization's own workplace; in site and unit order;
+/// each labelled as the source labels its site. A business its owner works is listed where it has a wage row for
+/// the helpers it hires; in play the circuit's one test ([`babylon_material_circuit::organizable_workplace`])
+/// still decides, on each period's rolls, whether anyone there can be reached or called out. A campaign that
+/// offers no call captures none. Where the workplaces are does not change, so the list is captured once, at
+/// founding.
 fn county_workplaces(
     opening: &EconomicOpening,
     own: &EconomicSiteSeed,
@@ -125,20 +128,15 @@ fn county_workplaces(
     let Some(strike) = strike else {
         return Vec::new();
     };
-    let employed: BTreeMap<_, u64> = opening
-        .staffing
-        .iter()
-        .flat_map(|pool| &pool.members)
-        .map(|member| (member.member.member_id(), member.employed))
-        .collect();
+    // The list reads what each row pays; who is on its rolls is read each period, not here.
     let rows = opening.employment.iter().map(|term| {
         let row = WorkplaceRow {
             compensation: term.compensation,
-            on_the_rolls: employed.get(&term.member_id).copied().unwrap_or(0),
+            on_the_rolls: 0,
         };
         ((term.site_id, term.unit_id), row)
     });
-    babylon_material_circuit::organizable_workplaces(rows)
+    babylon_material_circuit::wage_paying_workplaces(rows)
         .into_iter()
         .filter_map(|(site_id, unit_id)| {
             let workplace = OrganizerStrikeTerms {
@@ -166,6 +164,8 @@ fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizati
             member_assignment_hours: terms.member_assignment_hours,
             struggle_hours_per_item: terms.struggle_hours_per_item,
             split_threshold: terms.split_threshold,
+            member_contact_hours: terms.member_contact_hours,
+            member_contact_cost_hours: terms.member_contact_cost_hours,
         })
 }
 

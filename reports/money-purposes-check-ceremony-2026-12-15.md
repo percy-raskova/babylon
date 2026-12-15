@@ -1,0 +1,444 @@
+# Money purposes check ceremony — 2026-12-15 (open)
+
+Part of PER-393. Slug `money-purposes-check-2026-12-15`. ADR362 names the
+work: its R10 leaves "the money journal's SQL CHECK for purposes 8 to 13, in
+one ceremony on the Director's database".
+
+This record is open. The source change, the census and the proof below were
+made in the cloud container. The pinned runner image does not build there,
+so the steps at the end confirm the census and run the reference catalog on
+the Director's computer. Those steps close the ceremony.
+
+## What was refused
+
+The game writes thirteen cash purposes (`CashTransferPurpose`, tags 1 to 13
+in `babylon-tick` `monetary_receipt.rs`). The journal names each of them
+(`MoneyPurpose`, nineteen names with the six reservation purposes). The
+stored journal named only the first seven cash purposes, in the two places
+where SQL lists purposes:
+
+| SQL | constraint | what it refused |
+| --- | --- | --- |
+| function `babylon_state.money_movement_values_v1`, called by the CHECK on `money_movement_block_v1` | `money_movement_block_v1_check1` | any block holding a movement of purpose 8 to 13 |
+| the purpose CHECK on `babylon_state.money_movement_total_v1` | `money_movement_total_v1_purpose_check` | any period total of purpose 8 to 13 |
+
+| tag | purpose | written by |
+| --- | --- | --- |
+| 8 | `trade_credit` | bills between businesses (PR #1163) |
+| 9 | `trade_credit_payment` | payment of a bill |
+| 10 | `organization_payment` | bail and doctrine money |
+| 11 | `public_debt_sale` | a county sells bonds (ADR362) |
+| 12 | `public_debt_interest` | interest to the holders |
+| 13 | `public_debt_repayment` | repayment from idle cash |
+
+The journal is published after the period commits, by its own writer. So a
+stored game committed such a period and then could not publish its journal.
+
+## What changed in source
+
+- `rust/crates/babylon-persistence/migrations/current_schema.sql`: both
+  lists name the thirteen cash purposes. The six new ones take the shape of
+  the other cash purposes: no reference kind, no reference id, payer and
+  recipient distinct (`transfer_cash` refuses identical parties for every
+  purpose).
+- `contracts/committed_material_tick_v4.yaml`: `cash_purpose_tag` named tags
+  1 to 7; it now names 8 to 13 as `monetary_receipt.rs` writes them. Nothing
+  reads that list by machine.
+- `src/money_journal/tests.rs`:
+  `the_stored_journal_admits_every_purpose_the_journal_writes` reads the two
+  lists from `current_schema.sql` and requires exactly the purposes
+  `MoneyPurpose` writes. The cash purposes are walked by an exhaustive
+  match, so a fourteenth is a compile error until it is added, and then a
+  test failure until the SQL names it.
+- `tests/observer_material_live/money_journal.rs` and `movement_blocks.rs`:
+  the live test
+  `money_journal::the_installed_journal_admits_a_movement_and_a_total_of_every_cash_purpose`
+  (focus `money_journal`) founds a Michigan campaign in an installed
+  database, inserts one movement block and one period total of each cash
+  purpose and of an unknown one, each in a savepoint, and requires that only
+  the unknown purpose is refused, by a CHECK, in both tables. It leaves no
+  row.
+- `src/inspection_copy/source.rs` and the four census fixtures: see the
+  census below.
+
+## What did not need to change
+
+- **Receipt families and kinds.** Receipts are stored as bytes
+  (`material_tick_v3.receipt_storage_bytes`, a size CHECK only). Family 46
+  (adjustments, with kind 13 for public debt) and family 51 (organization
+  payments) are decoded in Rust (`receipt_storage/layout.rs`). No SQL check
+  names a receipt family or kind for them. The one SQL list of families,
+  `company_realization_entry_v1.family IN (26,27,38,39)`, is for company
+  entries from distributions and contributions and is not touched by these
+  purposes.
+- **`money_movement_block_v1`.** Its CHECK calls the function by name; the
+  table's census row is unchanged.
+- **Views and the archive.** No view and no archive statement lists
+  purposes. `current_views.sql` and `current_archive.sql` are unchanged.
+- **The statement of cash flows.** `site_financial_statements/projection.rs`
+  already classifies all thirteen purposes, in Rust.
+
+## What the stored layout change moves
+
+"Before" is dev at `3859e23cd`.
+
+| item | before | after |
+| --- | --- | --- |
+| SHA256 of `current_schema.sql` | `bb8fda5badc078f423ef70426bedabdd3e53c5e949decc119a2c287a89e3a972` | `cfafd07052c9af87fec10cc7d5858740e15001c7338ab5e267f290c26a6ee817` |
+| schema marker | `a0bdc08c70f77ce6c0eda3d1d6d34db41c27aec8a8d77a59df64e1611b49d3f1` | `0182cab12e79f71d78a9ea5247504fb82d382615e4040c00c1cb453875f1ac46` |
+| census rows | 248 | 248 |
+| `routine\|babylon_state\|money_movement_values_v1` | `cbfc91fa18a271684430e0f98543b93bd2db239c454829e9689a11118d25882f` | `539b5c9397cd173ae1f58801cea03719e8639edb2e1e3c77dffa78c1c2a0a297` |
+| `relation\|babylon_state\|money_movement_total_v1` | `33ae9669d50d2072537ee6ed71a073c685bd36ca27070aaae96d9a8e5343b1b6` | `e473575908a35570835a1357ad40852818e191c7dad17cc9f21ec32e776a42fa` |
+
+No other source the census names changed.
+
+## The census (in the cloud, to be confirmed)
+
+Taken through an uncommitted copy of `tools/run_rust_postgres.sh` (focus
+`reference_integrity`, `mise run db:bootstrap` replaced by
+`babylon-runtime bootstrap`, as the container has no `mise`) on the image
+`sha256:d25fb7fe658c12f9f93082ec35c2ddd70491c8109216aa6fcc1818425e1fd09d`:
+the pinned PostGIS base with pgvector and the builtin C.UTF-8 initdb the
+pinned entrypoint forces, PostgreSQL 17.11, without h3. The capture block of
+`reports/class-layer-bounds-ceremony-2026-12-11.md`, writing to a private
+directory, was in `verify_current_census_timed` for the run and was never
+committed.
+
+Five captures, each named by the SHA-256 of its content:
+
+| capture | variant |
+| --- | --- |
+| `ad02381a437be4a5acc3e5d338b63d439f64b81fcd20fe695a6d6c3bd093b787` | owner |
+| `cdb566777360925634c5b8d04dab35eece78a246e68fa707f2e396aab001d5a1` | reader |
+| `1fe14c8244f14f29bb49821125d931885704613b1b480ae23c1b4c1c43715858` | observer |
+| `6589ad721d17e32bf47e46bbc8444eb54e5779840ba445039aea6e5ed6217a5c` | reader and observer |
+| `2f8b235ca353f44a22e0b6d204490927d5e4905009f4b8124871b64a4d996bf1` | the drift test's deliberate `ADD COLUMN` on `babylon_meta.current_schema`; set aside |
+
+Against dev's fixtures (made on the pinned runner image on 2026-12-12) each
+variant differs in exactly the two rows of the table above and no others.
+The other 246 rows are byte for byte the runner's. No row was written by
+hand: each fixture is the ten `#` lines of dev's fixture, with the new
+`current_schema.sql` digest, followed by its capture.
+
+Before the change, the build of dev installed fresh databases on both cloud
+images (the runner copy above and the measuring server the proof used) and
+passed its census check against dev's fixtures. So the cloud images and the
+pinned image agree on all 248 rows of the old layout.
+
+The old layout (`a0bdc08c...`) is the eleventh inspection-copy predecessor
+(`BEFORE_MONEY_PURPOSES`). It holds every table the current layout holds, so
+`carries` gives it history checkpoints and the causal event tables. As for
+every predecessor, only a campaign at its founding crosses.
+
+New marker `0182cab12e79f71d78a9ea5247504fb82d382615e4040c00c1cb453875f1ac46`;
+footprints in fixture order:
+
+- `01ded333950eb16426783e0bc6ca194040f01443f102acbe153b80500dfd8d83`
+- `8548bf492baf921fb25a7825a75c854264d7bfec537e3e26ebd76ce447ba7ba4`
+- `316ffa8f5e9bd3fe8c19b4604ad378d6c25459a9d76801b0a5622dae5e58a4fa`
+- `f500b40a2e3cd7bf3b6e093c7e03bc2253b747aa0cda174e03f02cfd28c1d344`
+
+## The proof
+
+**In SQL, on a database each build installed.** `babylon-runtime bootstrap`
+made a fresh database with the build before the change and another with the
+build after it (PostgreSQL 17.11, both dropped afterwards). The same script
+ran on each: it calls the function with one cash movement of each purpose,
+then inserts one row of each purpose into `money_movement_block_v1` and
+`money_movement_total_v1` inside a transaction it rolls back. The inserts
+ran with `session_replication_role = replica`, which sets aside the foreign
+keys to a campaign and leaves every CHECK in force.
+
+| tag | purpose | before: block / total | after: block / total |
+| --- | --- | --- | --- |
+| 1 to 7 | `tax` to `mutual_aid` | accepted / accepted | accepted / accepted |
+| 8 | `trade_credit` | refused / refused | accepted / accepted |
+| 9 | `trade_credit_payment` | refused / refused | accepted / accepted |
+| 10 | `organization_payment` | refused / refused | accepted / accepted |
+| 11 | `public_debt_sale` | refused / refused | accepted / accepted |
+| 12 | `public_debt_interest` | refused / refused | accepted / accepted |
+| 13 | `public_debt_repayment` | refused / refused | accepted / accepted |
+| none | `no_such_purpose` | refused / refused | refused / refused |
+
+Every refusal named `money_movement_block_v1_check1` or
+`money_movement_total_v1_purpose_check`. Before, 7 movements were stored
+inside the transaction; after, 13. No row was left in either database.
+
+**In the tests, written first.**
+
+| test | before the SQL change | after |
+| --- | --- | --- |
+| `money_journal::tests::the_stored_journal_admits_every_purpose_the_journal_writes` (offline) | failed: the function named 7 cash purposes, the journal writes 13 | passed |
+| `money_journal::the_installed_journal_admits_a_movement_and_a_total_of_every_cash_purpose` (live, a real Michigan campaign, foreign keys in force) | failed: purposes 8 to 13 refused by both tables | passed: only `no_such_purpose` refused, by both |
+
+## Existing databases
+
+The repository keeps one current schema and no migrations. A database at
+the old layout is refused by the new build, unchanged, and the old build
+refuses a new database:
+
+| build | database | `babylon-runtime bootstrap` |
+| --- | --- | --- |
+| after | before (`a0bdc08c...`) | `CurrentSchema(CurrentCensusMismatch)`, exit 1; the marker is still `a0bdc08c...` |
+| before | after (`0182cab1...`) | `CurrentSchema(CurrentCensusMismatch)`, exit 1 |
+
+So a stored game made before this change does not open after it. Widening
+a played database in place would be a migration, which the repository
+forbids without the Director's word.
+
+## Not proven here
+
+No live test on dev plays a stored game through a period that holds a debt
+movement, a bill or an organization payment and then publishes its journal.
+The two checks this ceremony widens are proven; the journal's other checks
+(the site statement equations among them) have not met such movements in
+SQL. Step 4 below is that play.
+
+## Checks in the cloud
+
+Cloud container, 4 cores, PostgreSQL 17.11. Live runs went through the
+uncommitted runner copy described under the census; each started and removed
+its own container.
+
+| check | result |
+| --- | --- |
+| `cargo test -p babylon-persistence --lib --locked -- money_journal::tests` with the tests in and the SQL unchanged | 2 passed, 1 failed: `the_stored_journal_admits_every_purpose_the_journal_writes` (7 names against 13) |
+| the new live test with the SQL unchanged | failed: purposes 8 to 13 refused by `money_movement_block_v1` and by `money_movement_total_v1` |
+| `cargo test -p babylon-persistence --lib --locked -- money_journal::tests current_census inspection_copy::source` after the change and the census | 13 passed, 0 failed |
+| fresh install of the new layout (`babylon-runtime bootstrap`, census check included) on both cloud images | installed, marker `0182cab1...` |
+| the new live test after the change | passed |
+| `current_schema::live_tests::` (9 tests) | run only with the capture in: 8 passed, and `live_current_identity_shape_owner_and_privilege_drift_refuse_before_writes` failed, as it must while the capture's early return admits the drift it plants. Not run again without the capture; step 3 runs them. |
+| reference catalog (`--test reference_integrity`) | not run: the cloud image has no h3 4.5.0 |
+
+## Steps that close this on the Director's computer
+
+### 0. Prepare
+
+```bash
+cd /home/user/projects/game/babylon
+git fetch origin claude/money-purposes-check
+git worktree add ../babylon-money-purposes origin/claude/money-purposes-check
+cd ../babylon-money-purposes
+git switch -c claude/money-purposes-check --track origin/claude/money-purposes-check
+mise install --locked && mise run install
+docker info >/dev/null             # the runner needs a Docker daemon
+```
+
+Every live command is `mise run test:rust-postgres`
+(`tools/run_rust_postgres.sh`) with `BABYLON_POSTGRES_LIVE_FOCUS` set. The
+runner builds the pinned image, starts its own container with a random
+canary, and removes it. Run one focus at a time. The worktree has its own
+`rust/target`, so nothing is shared with another worktree.
+
+### 1. Confirm the census on the pinned image
+
+1. Put the temporary capture into `verify_current_census_timed` in
+   `rust/crates/babylon-persistence/src/current_schema.rs`, straight after
+   `actual.retain(|entry| entry != intel);`. It is never committed:
+
+   ```rust
+   {
+       use std::fmt::Write as _;
+       let mut text = String::new();
+       for entry in &actual {
+           let key = entry.key();
+           let kind = match key.kind() {
+               postgres_catalog::CatalogObjectKind::Database => "database",
+               postgres_catalog::CatalogObjectKind::Domain => "domain",
+               postgres_catalog::CatalogObjectKind::Extension => "extension",
+               postgres_catalog::CatalogObjectKind::Relation => "relation",
+               postgres_catalog::CatalogObjectKind::Routine => "routine",
+               postgres_catalog::CatalogObjectKind::Schema => "schema",
+               postgres_catalog::CatalogObjectKind::SchemaGrant => "schema_grant",
+               postgres_catalog::CatalogObjectKind::UserType => "user_type",
+               postgres_catalog::CatalogObjectKind::View => "view",
+               other => panic!("a kind no census fixture holds: {other:?}"),
+           };
+           writeln!(text, "{kind}|{}|{}|{}", key.schema(), key.name(), entry.digest_hex())
+               .expect("writing to a string cannot fail");
+       }
+       let name = crate::qualification_audit::trade::hex(&content_digest::sha256_of(
+           text.as_bytes(),
+       ));
+       let directory = "/tmp/babylon-census-money-purposes";
+       std::fs::create_dir_all(directory).expect("the capture directory");
+       std::fs::write(format!("{directory}/{name}.txt"), text).expect("the capture");
+       return Ok(());
+   }
+   ```
+
+2. Run the fresh-install test:
+
+   ```bash
+   rm -rf /tmp/babylon-census-money-purposes
+   BABYLON_POSTGRES_LIVE_FOCUS=reference_integrity mise run test:rust-postgres
+   ```
+
+   Expected while the capture is in: the phase `reference_integrity` ends
+   with `status=101`, 8 passed and 1 failed. The one failure is
+   `live_current_identity_shape_owner_and_privilege_drift_refuse_before_writes`
+   (the capture's early return admits the drift it plants). The
+   `reference_catalog` phase does not run. Only the captures matter.
+
+3. The directory must hold exactly five files. The name of each is the
+   SHA-256 of its content. If the pinned image agrees with the cloud image,
+   as it did for every row of the last ceremony, they are:
+
+   | file | variant |
+   | --- | --- |
+   | `ad02381a437be4a5acc3e5d338b63d439f64b81fcd20fe695a6d6c3bd093b787.txt` | owner |
+   | `cdb566777360925634c5b8d04dab35eece78a246e68fa707f2e396aab001d5a1.txt` | reader |
+   | `1fe14c8244f14f29bb49821125d931885704613b1b480ae23c1b4c1c43715858.txt` | observer |
+   | `6589ad721d17e32bf47e46bbc8444eb54e5779840ba445039aea6e5ed6217a5c.txt` | reader and observer |
+   | `2f8b235ca353f44a22e0b6d204490927d5e4905009f4b8124871b64a4d996bf1.txt` | the drift test's `ADD COLUMN` on `babylon_meta.current_schema`: set aside |
+
+4. Compare the committed fixtures with the captures. This prints the four
+   names above when the census is confirmed:
+
+   ```bash
+   cd rust/crates/babylon-persistence/src/fixtures
+   for f in current_schema_census current_schema_reader_census \
+            current_schema_observer_census current_schema_reader_observer_census; do
+     grep -v '^#' "$f.txt" | sha256sum | cut -c1-64
+   done
+   ls /tmp/babylon-census-money-purposes
+   cd -
+   ```
+
+   - All four present among the captures: the census is confirmed. Change
+     nothing in the fixtures.
+   - Any of the four missing: stop and report which rows differ
+     (`diff <(grep -v '^#' FIXTURE) CAPTURE`). Against dev's fixtures each
+     variant may differ only in
+     `routine|babylon_state|money_movement_values_v1` and
+     `relation|babylon_state|money_movement_total_v1`. If that holds, write
+     each fixture as its ten `#` lines followed by its capture, set
+     `CURRENT_FOOTPRINTS` in `src/inspection_copy/source.rs` from what
+     `the_current_layout_is_the_one_this_file_names` prints, and say so in
+     the record. Never edit a row by hand.
+
+5. Remove the capture and check the tree is clean:
+
+   ```bash
+   git checkout rust/crates/babylon-persistence/src/current_schema.rs
+   git status --short        # nothing
+   ```
+
+### 2. Offline tests
+
+```bash
+cd rust
+cargo test -p babylon-persistence --lib --locked
+cd ..
+```
+
+Expected: 0 failed, 87 ignored (the live tests). The three that follow the
+layout pass:
+`current_census_provenance_matches_exact_constructed_sources`,
+`the_current_layout_is_the_one_this_file_names` and
+`the_stored_journal_admits_every_purpose_the_journal_writes`.
+
+### 3. Live focuses
+
+```bash
+BABYLON_POSTGRES_LIVE_FOCUS=reference_integrity mise run test:rust-postgres
+BABYLON_POSTGRES_LIVE_FOCUS=money_journal mise run test:rust-postgres
+BABYLON_POSTGRES_LIVE_FOCUS=runtime mise run test:rust-postgres
+```
+
+| focus | phases and tests expected to pass |
+| --- | --- |
+| `reference_integrity` | `reference_integrity` 9 (`current_schema::live_tests::`: the fresh install now matches the new fixtures); `reference_catalog` 3 (needs h3; the cloud could not run it) |
+| `money_journal` | `money_journal` 4, one of them new: `money_journal::the_installed_journal_admits_a_movement_and_a_total_of_every_cash_purpose`; `inspection_copy` 1; `financial_writer_concurrency` 1 |
+| `runtime` | `runtime` 7; `event_storage` 3; `territory_storage` 2; `material_writer_bounds` 1; `material_open` 5 |
+
+Every phase must report `status=0`. `reference_integrity` took 485 seconds
+warm at the last ceremony and has a 900-second cap: run it once to warm the
+build if it hits the cap cold.
+
+The new live test is the direct proof: it founds a Michigan campaign in an
+installed database, inserts one movement block and one period total of each
+of the thirteen cash purposes, and requires that only an unknown purpose is
+refused, by a CHECK, in both tables. Before the change it failed with the
+six purposes 8 to 13 refused by both tables.
+
+Wider, if wanted (the layout changed, so every stored-game focus installs
+the new schema): `territory`, `reader`, `adjusted_country`.
+
+### 4. One check the cloud did not make: a stored game that really owes
+
+The checks above prove the two SQL checks. They do not play a stored game
+through a period that holds a debt movement and publish its journal. No
+live test on dev does that, so the journal's other checks (the site
+statement equations among them) have not met these movements in SQL.
+
+The county debt runs in the national game (`[credit.public_debt]` in
+`content/scenarios/national-rebuilt/game.toml`). The launcher plays it in a
+stored game with the projections worker, which publishes the journal:
+
+```bash
+BABYLON_POSTGRES_LIVE_FOCUS=session_progress mise run test:rust-postgres   # one period, no window
+mise run play -- --new --preset national-world                             # as many periods as wanted
+```
+
+ADR362's play in memory has Wayne repaying from idle cash in periods 2 to
+7. Whether period 1 already holds a debt movement was not checked here, so
+`session_progress` alone may not reach one. With the campaign id of the
+played game:
+
+```sql
+SELECT resolve_tick, purpose, movement_count, amount_micros
+FROM babylon_state.money_movement_total_v1
+WHERE campaign_id = '<campaign>'
+  AND purpose IN ('trade_credit','trade_credit_payment','organization_payment',
+                  'public_debt_sale','public_debt_interest','public_debt_repayment')
+ORDER BY resolve_tick, purpose;
+```
+
+A row with a `public_debt_` purpose closes this. If the projections worker
+stops with an error instead, report its text and the period: that is a
+further check to widen, not a fault of this ceremony.
+
+### 5. Static checks
+
+```bash
+cd rust
+cargo fmt --all -- --check
+cargo clippy -p babylon-persistence --all-targets --locked -- -D warnings -D clippy::cognitive_complexity
+cargo run -p bsl-lint --locked -- all
+cd ..
+```
+
+### 6. Close the record
+
+1. In `reports/money-purposes-check-ceremony-2026-12-15.md`: change
+   "(open)" in the title to "(closed)", and fill the section "Checks on the
+   Director's computer" with the image id the runner prints
+   (`babylon-postgres-runtime:local`, `sha256:...`), the PostgreSQL version,
+   the five capture names, and one row for each focus with its counts.
+2. ADR362 (`ai/decisions/ADR362_a_short_county_chooses_creditors_or_city_pd.yaml`)
+   says twice that the journal's check refuses these purposes and waits for
+   its ceremony (the last sentence of R10, and "Not built" in
+   `implementation_status`). Amend both to say the ceremony of 2026-12-15
+   widened it.
+3. Commit, with the trailer and a drift table only if a fixture changed:
+
+   ```bash
+   git add reports/money-purposes-check-ceremony-2026-12-15.md \
+           ai/decisions/ADR362_a_short_county_chooses_creditors_or_city_pd.yaml
+   git commit   # subject: test(baselines): close the money purposes check ceremony
+                # last lines of the body:
+                #   Part of PER-393
+                #
+                #   Baselines: blessed(money-purposes-check-2026-12-15)
+   git push origin claude/money-purposes-check
+   ```
+
+   If step 1 changed a fixture, stage the fixtures and `source.rs` too and
+   put the table from
+   `python3 tools/generate_ceremony_message.py --slug money-purposes-check-2026-12-15 --summary "..."`
+   in the body. Commit types are conventional only (Commitizen in CI).
+
+## Checks on the Director's computer
+
+Not yet run. Step 6 fills this section.

@@ -1,10 +1,14 @@
 ADR362_a_short_county_chooses_creditors_or_city_pd:
-  status: proposed
+  status: accepted
   date: '2026-12-14'
   title: A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays
   issue: PER-393
   evidence_class: Designed
   authority:
+    - >-
+      Director, 2026-12-15 04:59Z, by decision card, choosing "Merge both
+      when green" for strike-raise pricing and this county debt, on the
+      condition that ADR362 is marked accepted.
     - >-
       Director, 2026-12-14 07:38Z to 07:40Z, relayed by the coordinator
       (verbatim): "when a county falls short in the game, you need to pay the

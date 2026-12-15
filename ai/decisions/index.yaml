@@ -38,7 +38,7 @@ meta:
 decisions:
   ADR362_a_short_county_chooses_creditors_or_city_pd:
     title: A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays
-    status: proposed
+    status: accepted
     date: '2026-12-14'
     file: ADR362_a_short_county_chooses_creditors_or_city_pd.yaml
   ADR360_organize_at_a_county_workplace:

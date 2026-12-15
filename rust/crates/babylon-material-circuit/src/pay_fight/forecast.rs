@@ -11,9 +11,13 @@
 //! 2. The employer's ask is on the mean hours the workplace's waged people worked over its last thirteen periods
 //!    with no hours withheld there, the periods L is the mean of, as PF7 fixes it when the call is first put
 //!    (ADR349 R11). Where it has no such period, or no hour worked in any, there is no forecast.
-//! 3. A period with every waged hour there withheld makes the workplace no profit. A period with only some
-//!    withheld is a struck period, as PF7 counts it, whose profit the forecast cannot know: it shows the
-//!    employer's count both ways, where such a period makes no profit and where it makes the usual profit.
+//! 3. A period with every waged hour there withheld makes the workplace no profit. Where owners or unpaid family
+//!    have hours on the rolls there too they keep working, and such a period makes the usual profit less the part
+//!    the waged hours make of it, by hours on the rolls; L is what the struck close will count of that fall, its
+//!    waged part (ADR363 R3.3 as the Director's card of 2026-12-15 18:27Z, "Count the actual profit drop", leaves
+//!    it). A period with only some withheld is a struck period, as PF7 counts it, whose profit the forecast
+//!    cannot know: it shows the employer's count both ways, where such a period costs what a full stoppage does
+//!    and where it makes the usual profit.
 //! 4. The fund holds its cash as the period opens and takes nothing more.
 //! 5. It looks one year ahead, the year PF5 and PF7 count within.
 //!
@@ -121,8 +125,9 @@ pub struct SiteForecast {
     pub hours: u64,
     /// W: the strikers' pay a period, those hours at their rates.
     pub strikers_pay: Currency,
-    /// L: what a period with every waged hour there withheld costs its employer (PF7, no profit while struck;
-    /// where owners or unpaid family work there too, the waged part of it by hours on the rolls, ADR363 R3).
+    /// L: what a period with every waged hour there withheld costs its employer on PF7's count (no profit while
+    /// struck; where owners or unpaid family work there too, the waged part of the fall in profit expected while
+    /// they keep working, as the struck close counts it: `full_stoppage_cost`, ADR363 R3.3).
     pub lost_profit: Currency,
     /// The unstruck periods L is the mean of.
     pub unstruck_periods: u64,
@@ -231,11 +236,7 @@ pub fn forecast(
             .filter(|share| (share.site_id, share.unit_id) == key)
             .map(|share| ((share.household, share.site_id, share.unit_id), *share))
             .collect(),
-        lost_profit: weighings::waged_part_of_cost(
-            weighings::struck_period_cost(unstruck, Currency::from_micro_units(0))?,
-            site_waged,
-            site_all,
-        )?,
+        lost_profit: weighings::full_stoppage_cost(unstruck, site_waged, site_all)?,
         total_hours,
     };
     let Some(hours_before) = reading

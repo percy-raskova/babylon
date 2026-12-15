@@ -337,3 +337,61 @@ fn a_stoppage_where_every_hour_is_waged_costs_what_pf7_reads() {
         Err(PayFightError::Arithmetic)
     );
 }
+
+/// The Director's card of 2026-12-15 18:27Z, "Count the actual profit drop": the struck close counts the waged
+/// part of the fall of the period's actual profit, so the forecast's L is that count on the profit it expects
+/// while the owners keep working, the usual profit less the waged hours' part of it.
+#[test]
+fn the_forecast_reads_a_full_stoppage_as_the_struck_close_will_count_it() {
+    // Wayne's household enterprise in ADR349's reading: 34,880 waged hours of 9,374,880 and a mean profit of
+    // $308.1 million. The helpers' hours make $1,146,310.99 of it; the close counts the waged part of that fall.
+    let unstruck = [dollars(308_100_000); 4];
+    let l = weighings::full_stoppage_cost(&unstruck, 34_880, 9_374_880);
+    assert_eq!(l, Ok(Currency::from_micro_units(4_264_942_850)));
+    // The same figures at the struck close: the profit the forecast expects, counted as PF7 counts it.
+    let stopped = weighings::waged_part_of_cost(dollars(308_100_000), 34_880, 9_374_880)
+        .expect("the waged part");
+    let profit = dollars(308_100_000)
+        .checked_sub(stopped)
+        .expect("a small sum");
+    assert_eq!(
+        weighings::struck_period_cost(&unstruck, profit)
+            .and_then(|cost| weighings::waged_part_of_cost(cost, 34_880, 9_374_880)),
+        l
+    );
+    assert_eq!(
+        weighings::full_stoppage_cost(&[dollars(100)], 1, 3),
+        Ok(Currency::from_micro_units(11_111_111)),
+        "each part rounded down: a third of $33.333333"
+    );
+}
+
+#[test]
+fn the_forecast_reads_a_full_stoppage_as_no_profit_where_every_hour_is_waged() {
+    let unstruck = [dollars(200), dollars(400)];
+    assert_eq!(
+        weighings::full_stoppage_cost(&unstruck, 40, 40),
+        Ok(dollars(300)),
+        "L is the mean of the unstruck periods' profit"
+    );
+    assert_eq!(
+        weighings::full_stoppage_cost(&unstruck, 0, 0),
+        Ok(dollars(300)),
+        "no hours on the rolls: nothing to part the cost by"
+    );
+    assert_eq!(
+        weighings::full_stoppage_cost(&unstruck, 0, 40),
+        Ok(dollars(0)),
+        "no waged hour there: a stoppage of waged people stops nothing"
+    );
+    assert_eq!(
+        weighings::full_stoppage_cost(&[dollars(-200), dollars(-400)], 10, 40),
+        Ok(dollars(0)),
+        "a workplace that makes a loss has no profit to stop"
+    );
+    assert_eq!(weighings::full_stoppage_cost(&[], 10, 40), Ok(dollars(0)));
+    assert_eq!(
+        weighings::full_stoppage_cost(&[Currency::from_micro_units(i128::MAX)], 2, 3),
+        Err(PayFightError::Arithmetic)
+    );
+}

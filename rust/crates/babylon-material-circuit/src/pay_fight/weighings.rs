@@ -177,6 +177,36 @@ pub fn waged_part_of_cost(
     )
 }
 
+/// The forecast's L: what a period with every waged hour withheld at a workplace is expected to cost its employer,
+/// read the way the struck close will count it (ADR349 premise 3 as ADR363 R3.3 and the Director's card of
+/// 2026-12-15 18:27Z, "Count the actual profit drop", leave it). The close counts the waged part of the fall of
+/// the period's actual profit below the mean of `unstruck` ([`struck_period_cost`], [`waged_part_of_cost`]), so
+/// the forecast needs the profit it expects of such a period, and runs that count on it. Where every hour on the
+/// rolls is waged, or none is, it expects no profit while struck, and L is the mean. Where owners or unpaid family
+/// have hours on the rolls too they keep working: it expects the usual profit less the part the waged hours make
+/// of it, by hours on the rolls, and L is the waged part of that fall, never the waged part of the whole profit,
+/// which no count at a close can reach while the owners work. Derived: the profits are the book's and the hours
+/// the state's; no number is written.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn full_stoppage_cost(
+    unstruck: &[Currency],
+    waged_hours: u64,
+    all_hours: u64,
+) -> Result<Currency, PayFightError> {
+    let usual = struck_period_cost(unstruck, Currency::from_micro_units(0))?;
+    let stopped = waged_part_of_cost(usual, waged_hours, all_hours)?;
+    let expected_profit = usual
+        .checked_sub(stopped)
+        .map_err(|_| PayFightError::Arithmetic)?;
+    waged_part_of_cost(
+        struck_period_cost(unstruck, expected_profit)?,
+        waged_hours,
+        all_hours,
+    )
+}
+
 /// The mean of `amounts`, rounded down; nothing for none.
 ///
 /// # Errors

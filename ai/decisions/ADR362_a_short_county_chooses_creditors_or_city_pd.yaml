@@ -257,8 +257,10 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
     income). ADR314 A10's further step for each share of the bound used, and
     its rate under the rate of profit. Write-offs, municipal bankruptcy, a
     state emergency manager or state loans. Odds for the county from a pinned
-    decision model. The money journal's SQL CHECK for purposes 8 to 13, in one
-    ceremony on the Director's database.
+    decision model. The money journal's SQL CHECK for purposes 8 to 13 waited
+    here for one ceremony on the Director's database; the ceremony of
+    2026-12-15 widened it
+    (reports/money-purposes-check-ceremony-2026-12-15.md).
 
     R11. SCHEMA AND SWITCH. One switch, public_debt, in the market-clearing
     policy at catalog version 42, off by default: public debt is an unproven
@@ -482,9 +484,11 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
     Not built: storage sections 79 and 80 (the book rides in the material
     state's bytes); the county review allowance text; a principal schedule
     (the seeded bonds are repaid from idle cash like any debt, R3). The
-    journal's CHECK money_movement_values_v1 refuses purposes 11 to 13, so a
-    Postgres runtime play would refuse the first debt movement; that needs
-    its ceremony on the Director's database.
+    journal's CHECK money_movement_values_v1 refused purposes 8 to 13 until
+    the ceremony of 2026-12-15 widened it
+    (reports/money-purposes-check-ceremony-2026-12-15.md). That a stored game
+    with county debt publishes its journal is not yet proven: the record says
+    what still refuses it.
   build_plan: |
     1. Material circuit, 1.5 thread-days. The book (claims, terms, the
     AgencyPayroll treatment), its checks and canonical order; the state

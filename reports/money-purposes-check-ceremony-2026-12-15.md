@@ -1,13 +1,14 @@
-# Money purposes check ceremony — 2026-12-15 (open)
+# Money purposes check ceremony — 2026-12-15 (closed)
 
 Part of PER-393. Slug `money-purposes-check-2026-12-15`. ADR362 names the
 work: its R10 leaves "the money journal's SQL CHECK for purposes 8 to 13, in
 one ceremony on the Director's database".
 
-This record is open. The source change, the census and the proof below were
-made in the cloud container. The pinned runner image does not build there,
-so the steps at the end confirm the census and run the reference catalog on
-the Director's computer. Those steps close the ceremony.
+The source change, the first census and the proof below were made in the
+cloud container, where the pinned runner image does not build. The steps at
+the end confirmed the census and ran the reference catalog on the Director's
+computer on 2026-12-15, and closed this record; "Checks on the Director's
+computer" has the results.
 
 ## What was refused
 
@@ -195,6 +196,14 @@ a played database in place would be a migration, which the repository
 forbids without the Director's word.
 
 ## Not proven here, and a second refusal found
+
+> **Note, 2026-12-15, after dev was merged at `00c62e957`.** PR #1243 (debt
+> state storage) has since landed. The state storage carries the debt books,
+> the national game is created in a database, and the focus `county_debt`
+> plays three periods of it. The refusal `Storage(State(Version))` described
+> in this section and in step 4 is gone. The journal of that game is still
+> not published, for another reason: see "The stored debt game's journal"
+> at the end. The text below is kept as it was written.
 
 No live test on dev plays a stored game through a period that holds a debt
 movement, a bill or an organization payment and then publishes its journal.
@@ -407,6 +416,8 @@ the new schema): `territory`. See step 4 before running `reader` or
 
 ### 4. The stored game that really owes: not yet possible
 
+> Out of date since PR #1243: see the note under "Not proven here".
+
 The checks above prove the two SQL checks. They do not play a stored game
 through a period that holds a debt movement and publish its journal, and
 at this commit no stored game can: the national game, whose policy turns
@@ -491,4 +502,75 @@ cd ..
 
 ## Checks on the Director's computer
 
-Not yet run. Step 6 fills this section.
+Run on 2026-12-15 at `00c62e957` (the branch with dev `fe8f0875d` merged
+in), in a separate worktree, one focus at a time, on the pinned runner image
+`babylon-postgres-runtime:local`
+(`sha256:4c3de37865a70b6e93021bd6c3ca874229d4dcaa2fdf18e089ce7efc4f0ae39a`),
+PostgreSQL 17.11.
+
+**The census is confirmed.** The capture run ended as step 1 expects (8
+passed, 1 failed: the drift test) and wrote exactly five files, each named by
+the SHA-256 of its content:
+
+| capture | variant |
+| --- | --- |
+| `ad02381a437be4a5acc3e5d338b63d439f64b81fcd20fe695a6d6c3bd093b787` | owner |
+| `cdb566777360925634c5b8d04dab35eece78a246e68fa707f2e396aab001d5a1` | reader |
+| `1fe14c8244f14f29bb49821125d931885704613b1b480ae23c1b4c1c43715858` | observer |
+| `6589ad721d17e32bf47e46bbc8444eb54e5779840ba445039aea6e5ed6217a5c` | reader and observer |
+| `2f8b235ca353f44a22e0b6d204490927d5e4905009f4b8124871b64a4d996bf1` | the drift test's `ADD COLUMN`; set aside |
+
+The first four are the digests of the four committed fixtures, so no fixture,
+footprint or marker changed here. The capture block was removed and the tree
+was clean before any other check ran.
+
+| check | result |
+| --- | --- |
+| `cargo test -p babylon-persistence --lib --locked` | 933 passed, 0 failed, 85 ignored |
+| `reference_integrity` | `reference_integrity` 9; `reference_catalog` 3. All passed. |
+| `money_journal` | `money_journal` 4, with `the_installed_journal_admits_a_movement_and_a_total_of_every_cash_purpose`; `inspection_copy` 1; `financial_writer_concurrency` 1. All passed. |
+| `runtime` | `runtime` 7; `event_storage` 3; `territory_storage` 2; `material_writer_bounds` 1; `material_open` 5. All passed. |
+| `county_debt` (not asked for by the steps) | 1 passed: the national game created, three periods committed and reopened. The county repays in periods 2 and 3 (owed 534.0, then 488.3, then 475.3 million dollars). |
+| `cargo fmt --all -- --check`, `cargo clippy` and `bsl-lint` as in step 5 | all exit 0; `bsl-lint` printed only its report-only warnings |
+
+**The lib count.** Step 2 expects 928 passed. That was measured at
+`e08eb9caa`, before dev was merged in. The merge adds five offline tests
+under `babylon-persistence/src` and removes none, all from PR #1243; PR #1244
+adds none there. 928 + 5 = 933:
+
+- `state_storage/debt.rs`: `the_books_are_walked_to_their_last_byte`,
+  `a_book_s_order_and_memory_flag_are_of_a_known_kind`,
+  `no_book_and_counts_past_the_circuit_s_bound_are_refused`
+- `state_storage/tests.rs`:
+  `every_state_version_the_circuit_decodes_is_a_version_the_store_walks`,
+  `a_state_with_debt_books_is_stored_with_the_books_last_and_whole`
+
+**Two runs that gave no result.** In the first pass the `reference_catalog`
+phase reached its 600-second cap while compiling, and the `money_journal`
+focus reached its cap waiting to build: other checkouts had taken the shared
+build lane. No test had failed in either. Both were run again from the start,
+and the table gives those runs.
+
+### The stored debt game's journal: not proven, refused for another reason
+
+The `county_debt` focus commits and reopens the game. It does not publish the
+money journal, so it does not show the widened check at work. A temporary
+copy of its test, never committed, also published each period's journal. It
+stopped at period 1, before the county's first repayment:
+
+```text
+PROBE period 1 journal refused: Observer(RecordedLabor(ReceiptMismatch("service use")))
+```
+
+This is not the check this ceremony widens, and no SQL refused a money
+purpose. The journal's writer first reads the committed period through the
+observer, and the recorded-labor fold
+(`babylon-recorded-labor/src/services/close.rs`, `finish`) refuses that
+period's service receipts. This branch changes nothing in that fold. The
+cause was not traced, and dev was not run to compare.
+
+So the two SQL checks are proven for all thirteen purposes, and it is still
+not proven that a stored national game with county debt publishes its journal.
+At this commit it does not. Once the fold accepts that period, publish the
+journal of the `county_debt` game through period 2, and look for a
+`public_debt_repayment` row in `money_movement_total_v1`.

@@ -2,7 +2,7 @@
 
 use babylon_practice_contract::{
     OrganizerPosition, OrganizerStateNodeUse, OrganizerStrikeCall, OrganizerStrikeNotice,
-    TreeNodeId,
+    OrganizerStrikePay, OrganizerStrikeTerms, TreeNodeId,
 };
 
 use super::{Piece, Tip};
@@ -104,6 +104,7 @@ fn city_pd_and_the_stoppage_appear_once_the_view_holds_them() {
         call: Some(OrganizerStrikeCall {
             asked_steps: 2,
             called_period: 3,
+            workplace: None,
         }),
         pay: None,
         fund: None,
@@ -142,4 +143,45 @@ fn city_pd_and_the_stoppage_appear_once_the_view_holds_them() {
     );
     assert_eq!(contributor.heading, "Ana");
     assert!(shown(&contributor.lines).contains("6 hours committed"));
+}
+
+#[test]
+fn a_call_elsewhere_names_that_place_and_links_no_workplace_of_ours() {
+    let (mut client, session) = super::super::tests::ready();
+    let view = client.view.as_mut().expect("the fixture has a view");
+    view.strike = Some(OrganizerStrikeNotice {
+        call: Some(OrganizerStrikeCall {
+            asked_steps: 2,
+            called_period: 3,
+            workplace: Some(OrganizerStrikeTerms {
+                site_id: [0xab; 32],
+                unit_id: [1; 32],
+            }),
+        }),
+        pay: Some(OrganizerStrikePay {
+            rate_micros_per_hour: 20_000_000,
+            member_hours: 40,
+        }),
+        fund: None,
+    });
+    let strike = super::compose(Tip::Strike, &client, &session);
+    let text = shown(&strike.lines);
+    assert!(
+        text.contains("Another workplace of our members (site abababab)"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Pay now"),
+        "our own workplace's pay is not that place's: {text}"
+    );
+    assert_eq!(links(&strike.lines), vec![]);
+    let ours = super::compose(
+        Tip::Subject(OrganizerSubject::Workplace(91)),
+        &client,
+        &session,
+    );
+    assert!(
+        !shown(&ours.lines).contains("stoppage"),
+        "no call stands here"
+    );
 }

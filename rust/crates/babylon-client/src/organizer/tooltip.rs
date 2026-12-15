@@ -13,7 +13,7 @@ use babylon_interface::kit::{
     TooltipSystems,
 };
 use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle};
-use babylon_practice_contract::{OrganizerAidKind, OrganizerView};
+use babylon_practice_contract::{OrganizerAidKind, OrganizerStrikeCall, OrganizerView};
 use bevy::prelude::{
     App, Changed, Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Query, Res,
     Text, Update,
@@ -22,6 +22,7 @@ use bevy::prelude::{
 use super::county::Standing;
 use super::presentation;
 use super::scene::OrganizerSubject;
+use super::strike_sites;
 use super::ui::{ActionButton, OrganizerAction};
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
@@ -234,15 +235,14 @@ fn organization_tip(view: &OrganizerView) -> Composed {
             )),
         ]));
     }
-    if view
-        .strike
-        .as_ref()
-        .is_some_and(|strike| strike.call.is_some())
-    {
+    if let Some(call) = standing_call(view) {
         lines.push(line(vec![
             words("A "),
             Piece::Link(Tip::Strike, "stoppage".into()),
-            words(" is called at the workplace"),
+            words(format!(
+                " is called at {}",
+                strike_sites::workplace_name(view, call.workplace)
+            )),
         ]));
     }
     Composed {
@@ -274,11 +274,7 @@ fn workplace_tip(view: &OrganizerView, id: u64) -> Composed {
         ]),
         line(vec![words(first)]),
     ];
-    if view
-        .strike
-        .as_ref()
-        .is_some_and(|strike| strike.call.is_some())
-    {
+    if standing_call(view).is_some_and(|call| call.workplace.is_none()) {
         lines.push(line(vec![
             words("A "),
             Piece::Link(Tip::Strike, "stoppage".into()),
@@ -341,20 +337,31 @@ fn city_pd_tip(client: &OrganizerClient, view: &OrganizerView) -> Composed {
     }
 }
 
+/// The call that stands, where one does: at our own workplace or at another of our members'.
+fn standing_call(view: &OrganizerView) -> Option<OrganizerStrikeCall> {
+    view.strike.and_then(|strike| strike.call)
+}
+
 fn strike_tip(view: &OrganizerView) -> Composed {
-    let Some(call) = view.strike.as_ref().and_then(|strike| strike.call) else {
+    let Some(call) = standing_call(view) else {
         return Composed {
             heading: "Stoppage".into(),
             lines: vec![line(vec![words("No stoppage is called.")])],
         };
     };
+    let name = strike_sites::workplace_name(view, call.workplace);
+    let place = if call.workplace.is_none() {
+        Piece::Link(
+            Tip::Subject(OrganizerSubject::Workplace(view.workplace_id)),
+            name,
+        )
+    } else {
+        words(name)
+    };
     let mut lines = vec![
         line(vec![
             words("Called at "),
-            Piece::Link(
-                Tip::Subject(OrganizerSubject::Workplace(view.workplace_id)),
-                view.workplace_label.clone(),
-            ),
+            place,
             words(format!(" in period {}", call.called_period)),
         ]),
         line(vec![words(format!(
@@ -362,7 +369,12 @@ fn strike_tip(view: &OrganizerView) -> Composed {
             presentation::asked_percent(call.asked_steps)
         ))]),
     ];
-    if let Some(pay) = view.strike.as_ref().and_then(|strike| strike.pay) {
+    // The notice's pay is what our people earn at our own workplace, so it answers only a call there.
+    let own_pay = view
+        .strike
+        .and_then(|strike| strike.pay)
+        .filter(|_| call.workplace.is_none());
+    if let Some(pay) = own_pay {
         lines.push(line(vec![words(format!(
             "Pay now {} an hour, {} member hours a period",
             human_numbers::currency(i128::from(pay.rate_micros_per_hour)),

@@ -277,16 +277,17 @@ fn a_contact_at_a_county_workplace_invites_slices_of_its_groups_by_the_exact_spl
         .invitations
         .iter()
         .all(|row| row.reached_by == contact.receipt_id));
-    // The groups the receipts show must be the named workplace's.
+    // The groups of another workplace are not reached: the receipts may show several workplaces'
+    // groups (ADR363 R2), and the contact reaches only the named one's, spending nothing where it
+    // finds no one.
     let own = [OrganizationPoolFacts {
         site_id: SITE,
         unit_id: UNIT,
         ..POOLS_THERE[0]
     }];
-    assert_eq!(
-        organize_after_agitation(&config, &own).map(|_| ()),
-        Err(OrganizerError::InvalidState)
-    );
+    let (elsewhere, _) = organize_after_agitation(&config, &own).expect("the period resolves");
+    assert!(slices::invitations(&elsewhere).is_empty());
+    assert_eq!(slices::workplace_readiness(&config, &elsewhere.state), 6);
 }
 
 #[test]
@@ -329,6 +330,8 @@ fn a_slice_that_joins_at_a_county_workplace_makes_it_a_place_to_call() {
             money_micros,
         }),
         asked_rise_micros_per_hour: None,
+        demand_step_micros_per_hour: None,
+        contact_free_hours: 0,
     };
     let facts = [
         invited(

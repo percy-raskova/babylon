@@ -37,6 +37,7 @@ use std::collections::BTreeSet;
 
 use babylon_kernel::content_digest;
 
+use crate::OrganizationMemberId;
 use crate::PracticeResourceAllocationContract;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -1028,6 +1029,16 @@ pub fn household_contribution_use_id(
     content_digest::sha256_of(&identity)
 }
 
+/// The household-hour identity one member slice's contact hours charge (ADR363 R2): the hours
+/// `member` gave to the contacts `receipt_id` records leave its group's household hours once.
+#[must_use]
+pub fn member_contact_use_id(receipt_id: &[u8; 32], member: OrganizationMemberId) -> [u8; 32] {
+    let mut identity = b"babylon.organizer-member-contact-hours.v1\0".to_vec();
+    identity.extend_from_slice(receipt_id);
+    identity.extend_from_slice(&member.to_bytes());
+    content_digest::sha256_of(&identity)
+}
+
 /// Exact household-hour identities charged by one period's evidence.
 pub(super) fn charged_time_ids(entries: &OrganizerPeriodJournalEntries) -> BTreeSet<[u8; 32]> {
     let mut ids = BTreeSet::new();
@@ -1060,6 +1071,13 @@ pub(super) fn charged_time_ids(entries: &OrganizerPeriodJournalEntries) -> BTree
                 usage.actor_id,
                 usage.contributor_id,
             ));
+        }
+        // Each member slice's contact hours are one debit of its group's household hours
+        // (ADR363 R2).
+        for contacts in &meeting.member_contacts {
+            for given in &contacts.hours {
+                ids.insert(member_contact_use_id(&contacts.receipt_id, given.member));
+            }
         }
     }
     if let Some(doctrine) = &entries.doctrine {
@@ -1299,6 +1317,10 @@ pub fn organizer_view(
             .as_ref()
             .map_or_else(Vec::new, |book| book.investigated_workplaces.clone()),
         county_forecast: Vec::new(),
+        organizing_demands: state
+            .organization
+            .as_ref()
+            .map_or_else(Vec::new, |book| book.organizing_demands.clone()),
         total_observation_count,
         observations,
         total_receipt_count,

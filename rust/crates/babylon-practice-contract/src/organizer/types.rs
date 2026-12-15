@@ -21,7 +21,7 @@ use super::{
 };
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
-    OrganizerOrganizationTerms, OrganizerStateNodeUse,
+    OrganizerOrganizationTerms, OrganizerOrganizingDemand, OrganizerStateNodeUse,
 };
 use crate::county_review::{ContactPreview, PositionKey};
 
@@ -1077,6 +1077,11 @@ pub struct OrganizerView {
     /// written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_forecast: Vec<OrganizerStrikeForecast>,
+    /// The organizing demands that stand, in site and unit order (ADR363 R1): where a slice weighs a
+    /// rise of one step of pay as what membership would bring before any call. An empty list is not
+    /// written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub organizing_demands: Vec<OrganizerOrganizingDemand>,
 }
 
 impl OrganizerView {

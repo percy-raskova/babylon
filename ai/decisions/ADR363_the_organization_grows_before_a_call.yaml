@@ -262,3 +262,129 @@ ADR363_the_organization_grows_before_a_call:
       Members who leave when a call ends, and declined bound households
       that use up readiness: both unchanged, measured in the verification
       below.
+    - >-
+      What a struck period at an owner-run workplace counts (R3.3). The
+      forecast's L there is the waged part of the mean profit ($1.44
+      million a period at 5a0e9063 in the play below, L against W of 1.1
+      to 1.2). The count at a struck close is the waged part of (mean
+      profit less that period's profit), and the owners kept working, so
+      the profit barely fell: the count was $39,007 and $67,721 in the two
+      struck periods against a year of the 3-step ask of about $1.3
+      million, and the call could not be won. The apportionment is applied
+      once in the forecast and, in effect, twice at the close (the owners'
+      work both holds the profit up and takes the waged share of what
+      fell). Should the close count the waged part of the mean profit
+      times the share of waged hours withheld, as the forecast reads it?
+      That is a change to PF7's count and is not made here.
+    - >-
+      The lapse (R1.3 b) empties a workplace the organizer stops
+      contacting: in the mass-line play 240 workers at 5a0e9063 left in
+      period 41, thirteen periods after the last contact there, while the
+      organizer worked at 677b2cf2. Should a workplace's own members'
+      contacts renew the demand, or is the organizer's return the point?
+    - >-
+      The forecast's wins_after reads any stoppage as a period of no
+      profit (ADR349 premise 3). The play driver put calls only where the
+      stricter wins_after_full_only is some, and where a workplace was
+      fully organized. A one-step ask never brings a household out (a
+      year of one step is 32.5% of one period's pay), so the demand is
+      made good only by a larger ask.
+  implementation_status: |
+    Built on claude/organization-growth, 2026-12-15.
+    babylon-practice-contract: BenefitKind::DemandedRise; organization
+    terms member_contact_hours and member_contact_cost_hours;
+    ORGANIZING_DEMAND_STEPS; the book's organizing_demands; the meeting
+    receipt's member_contacts; demands_after, contact_offers,
+    members_contacts_at and demanded_rises in organizer/organization_period;
+    member_contact_use_id; the view's organizing_demands;
+    PublicVenueRecordKind::MemberContactsMade.
+    babylon-tick: places and pools for every workplace with a slice;
+    demand_step and contact_free_hours; member_contact_uses in the
+    organizer's time book; publish_member_contacts with its committed
+    record, debit check and source proof; the runner publishes it after
+    the organizer's own act each organizer period.
+    babylon-material-circuit: waged_part_of_cost, used by the struck-close
+    count and by the forecast's L; wage_paying_workplaces.
+    babylon-persistence: the two defines in the template, the generated
+    scenario, the policy, admission and capture; the county list from
+    wage_paying_workplaces; venue restore of MemberContactsMade.
+    babylon-client: Where to organize names the standing demand and its
+    last period at each workplace, and says that members organize there.
+    It has no per-period readout of members' contacts yet.
+  contract_disposition: |
+    ADR348 R3 (reach) is extended by R2: reach at a workplace is the
+    organizer's and the members' together. ADR348 R5 and R10 (the weighing)
+    gain one benefit kind, weighed as the asked rise is and never with it.
+    ADR349 premise 3 and R5 are amended by R3.3 only where unwaged hours
+    are on the rolls. ADR360 R2's list is amended by R3.2; its test is
+    unchanged. ADR360's two Director questions are answered by rulings 1
+    and 3. ADR344 R4 gains one public record kind. Nothing is superseded.
+  verification: |
+    Tests, each seen failing first except where said.
+    practice-contract tests/organizer/growth.rs (7): a demand is declared
+    by a contact at an investigated workplace only, counts one step for
+    the invited and the member, ends at a call and after 13 periods;
+    members' hours reach floor(hours / cost) households, capped by the
+    free households and by each group's free hours, hours given equal
+    contacts x cost, a held member gives none.
+    practice-contract tests/public_venue.rs: a MemberContactsMade record
+    names the meeting receipt alone (written after the record kind; not
+    seen failing first).
+    tick tests/public_venue.rs: members' contacts are published only where
+    the meeting reports them; organize_at_tests for pools and the step.
+    material-circuit weighings_tests and tests/period_orders/forecast.rs:
+    the helpers of a working owner can strike and cost the waged part of
+    the profit (the implementation was written first; the failure was
+    shown by restoring the old sources).
+    persistence: a campaign captures the waged workplaces (25 for Wayne);
+    members' contact hours are Designed, written together and within the
+    household cap.
+    client: organize_sites tests for the demand line.
+
+    Plays. Wayne, seed 319, 52 periods each, the 'grow' policy of the
+    scratch play driver (hearing, declare the line, investigate three
+    workplaces, organize where a demand stands, agitate between, call at
+    a workplace that is fully organized or where wins_after_full_only is
+    some, withdraw after 6 periods unwon). No number was tuned to the
+    target curve (200 to 600 workers by period 24, 1,000 to 3,000 by 52).
+    Money was exact in all 52 periods of both (19251707189538588332).
+    Workers are slice households plus whole members.
+
+    Trade-union line (adjusted, tick-third). Workers by period: 12: 7,
+    16: 32, 20: 125, 24: 238 (237 households in 24 slices, all of
+    5a0e9063's helpers), 28: 244, 31: 19, 36: 85, 40: 302, 44: 1,065,
+    47 to 51: 1,812, 52: 1,818 (1,817 households in 20 slices). Calls: 3
+    steps at 5a0e9063 in period 24; strike pay $92,560 to 178 households
+    and $24,196 to 59; counts of $39,007 and $67,721; not won; withdrawn
+    in period 31. 5 steps at 677b2cf2 (energy utilities, 1,811 members)
+    in period 47; strike pay $1,013,528 to 1,811 households in period 48;
+    standing unwon at 52. Contracts 0. City PD [open cases, known
+    members, public acts of 13 periods]: 13: [2,3,6], 24: [12,19,23],
+    38: [20,33,20], 52: [28,43,18]; one member held in periods 29 to 40
+    and 52 (two in 39).
+
+    Mass line (adjusted, national-tick; it cannot call). Workers by
+    period: 16: 19, 20: 64, 24: 199, 28: 241, 36: 293, 40: 433, 41: 269,
+    44: 687, 47: 1,752, 48: 1,868, 52: 1,877 (1,876 households in 23
+    slices). City PD: 24: [11,18,22], 38: [21,25,21], 52: [32,36,21]; one
+    or two held in periods 29 to 40, one in 51 and 52. The play was
+    stopped and restored twice (periods 20 and 32), with members' contact
+    records in the venue both times.
+
+    Growth at a workplace is about a third to a half each period until
+    every waged household there is a member; the totals are the sizes of
+    the workplaces organized (237 helpers at 5a0e9063, 1,811 to 1,867 at
+    677b2cf2) less the two losses below.
+
+    The two unchanged rules, measured. (a) Members leave in the period a
+    call ends: in the trade-union play 237 of 247 workers left in period
+    31, the period the call at 5a0e9063 was withdrawn. (b) Declined bound
+    households and readiness: under this policy the organizer's own
+    workplace contact was never used, so no readiness was spent on bound
+    households; two bound households declined the hearing's invitation in
+    period 3. By the code the cost is one unit of readiness for each
+    household bound to a member that an own-workplace contact reaches.
+
+    An earlier exploratory play (rulings 1 and 2 only, a driver that did
+    not renew the demand) reached 411 workers at period 24 and 1,950 at
+    29, and lost all of them in period 30 when the demand lapsed.

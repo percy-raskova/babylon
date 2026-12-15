@@ -173,6 +173,30 @@ fn mean(amounts: &[Currency]) -> Result<Currency, PayFightError> {
     ))
 }
 
+/// The hours a call's ask is priced on (PF7 as ADR349 R11 amends it, the Director's ruling of 2026-12-14): the mean
+/// of `worked`, the waged hours worked in each of a workplace's last unstruck periods, the same periods L is the
+/// mean of, rounded up to the whole hour, so a workplace that worked any hours asks on at least one. None where
+/// there is no period or no hour worked in any: nothing to price an ask on. Exact integer arithmetic.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn mean_hours(worked: &[u64]) -> Result<Option<u64>, PayFightError> {
+    let mut total = 0_u128;
+    for hours in worked {
+        total = total
+            .checked_add(u128::from(*hours))
+            .ok_or(PayFightError::Arithmetic)?;
+    }
+    if total == 0 {
+        return Ok(None);
+    }
+    let periods = u128::try_from(worked.len()).map_err(|_| PayFightError::Arithmetic)?;
+    let mean = total.div_ceil(periods);
+    u64::try_from(mean)
+        .map(Some)
+        .map_err(|_| PayFightError::Arithmetic)
+}
+
 /// A year of what is asked: the rise of an hour on `hours` a period, for `YEAR_PERIODS` periods.
 ///
 /// # Errors

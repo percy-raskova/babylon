@@ -73,6 +73,14 @@ stored game committed such a period and then could not publish its journal.
   purposes.
 - **`money_movement_block_v1`.** Its CHECK calls the function by name; the
   table's census row is unchanged.
+- **Account kinds.** `economic_flow_account_v1.account_kind` already names
+  the five kinds of cash account a movement can pay from or to (site,
+  household, organization, public, company). An organization payment and a
+  county's debt use no other kind.
+- **The labor journal.** `labor_movement_values_v1` lists receipt family
+  names, but those are the nineteen of `LaborReceiptFamily`, the receipts
+  that carry labor hours. The list is complete, and the new money purposes
+  carry no hours.
 - **Views and the archive.** No view and no archive statement lists
   purposes. `current_views.sql` and `current_archive.sql` are unchanged.
 - **The statement of cash flows.** `site_financial_statements/projection.rs`
@@ -186,13 +194,37 @@ So a stored game made before this change does not open after it. Widening
 a played database in place would be a migration, which the repository
 forbids without the Director's word.
 
-## Not proven here
+## Not proven here, and a second refusal found
 
 No live test on dev plays a stored game through a period that holds a debt
 movement, a bill or an organization payment and then publishes its journal.
 The two checks this ceremony widens are proven; the journal's other checks
 (the site statement equations among them) have not met such movements in
-SQL. Step 4 below is that play.
+SQL.
+
+A test that does so for the county debt was written here and run: the
+national game (`national_game_catalog_input`, whose policy turns
+`[credit.public_debt]` on) created in a database, two periods, each
+period's journal published. It did not reach the journal. The game is
+refused at its creation, before any SQL:
+
+```text
+DurableMaterialRuntime::create -> Storage(State(Version))
+```
+
+The state storage (`state_storage/schema.rs`, `versions`) admits circuit
+state versions 22 to 34. A state that holds debt books is version 35 to 46
+(`MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION`). ADR362 lists the
+storage of the book as not built. The existing live test
+`adjusted_country::the_adjusted_country_is_created_played_and_reopened`
+creates the same game and fails the same way on this branch; this branch
+does not touch that code, so it fails on dev at `3859e23cd` too.
+
+So widening the journal's checks is needed for a stored game with county
+debt, and is not enough: the state storage must first carry the debt
+books. That is another change, outside this ceremony. Step 4 below is the
+play to make once it lands. The test written here is not committed, since
+it cannot pass yet.
 
 ## Checks in the cloud
 
@@ -207,8 +239,14 @@ its own container.
 | `cargo test -p babylon-persistence --lib --locked -- money_journal::tests current_census inspection_copy::source` after the change and the census | 13 passed, 0 failed |
 | fresh install of the new layout (`babylon-runtime bootstrap`, census check included) on both cloud images | installed, marker `0182cab1...` |
 | the new live test after the change | passed |
-| `current_schema::live_tests::` (9 tests) | run only with the capture in: 8 passed, and `live_current_identity_shape_owner_and_privilege_drift_refuse_before_writes` failed, as it must while the capture's early return admits the drift it plants. Not run again without the capture; step 3 runs them. |
-| reference catalog (`--test reference_integrity`) | not run: the cloud image has no h3 4.5.0 |
+| `current_schema::live_tests::` (focus `reference_integrity`), capture removed | 9 passed, 0 failed (256 s) |
+| reference catalog (`--test reference_integrity`) | 3 failed, as in the cloud at every earlier ceremony: the image has no h3 4.5.0 (`disposable harness runtime profile must match the pinned oracle`) |
+| `cargo fmt --all -- --check` | clean |
+| `cargo test -p babylon-persistence --lib --locked` | 1,013 tests: 928 passed, 0 failed, 85 ignored (the live tests) |
+| `cargo clippy -p babylon-persistence --all-targets --locked -- -D warnings -D clippy::cognitive_complexity` | clean |
+| `cargo run -p bsl-lint --locked -- all` | exit 0; 30 report-only warnings, none in a file this branch touches |
+| `python3 tools/check_baseline_ceremony.py --range origin/dev..HEAD` | no violation |
+| `adjusted_country::the_adjusted_country_is_created_played_and_reopened` | failed at creation with `Storage(State(Version))`; see "Not proven here" |
 
 ## Steps that close this on the Director's computer
 
@@ -332,8 +370,8 @@ cargo test -p babylon-persistence --lib --locked
 cd ..
 ```
 
-Expected: 0 failed, 87 ignored (the live tests). The three that follow the
-layout pass:
+Expected: 928 passed, 0 failed, 85 ignored (the live tests). The three
+that follow the layout pass:
 `current_census_provenance_matches_exact_constructed_sources`,
 `the_current_layout_is_the_one_this_file_names` and
 `the_stored_journal_admits_every_purpose_the_journal_writes`.
@@ -363,41 +401,51 @@ refused, by a CHECK, in both tables. Before the change it failed with the
 six purposes 8 to 13 refused by both tables.
 
 Wider, if wanted (the layout changed, so every stored-game focus installs
-the new schema): `territory`, `reader`, `adjusted_country`.
+the new schema): `territory`. See step 4 before running `reader` or
+`adjusted_country`.
 
-### 4. One check the cloud did not make: a stored game that really owes
+### 4. The stored game that really owes: not yet possible
 
 The checks above prove the two SQL checks. They do not play a stored game
-through a period that holds a debt movement and publish its journal. No
-live test on dev does that, so the journal's other checks (the site
-statement equations among them) have not met these movements in SQL.
+through a period that holds a debt movement and publish its journal, and
+at this commit no stored game can: the national game, whose policy turns
+the county debt on (`[credit.public_debt]` in
+`content/scenarios/national-rebuilt/game.toml`), is refused when it is
+created in a database, with `Storage(State(Version))`. The state storage
+admits circuit state versions 22 to 34 and a state with debt books is 35
+to 46. That is not SQL and not this ceremony's to change.
 
-The county debt runs in the national game (`[credit.public_debt]` in
-`content/scenarios/national-rebuilt/game.toml`). The launcher plays it in a
-stored game with the projections worker, which publishes the journal:
+Two things follow for this ceremony:
 
-```bash
-BABYLON_POSTGRES_LIVE_FOCUS=session_progress mise run test:rust-postgres   # one period, no window
-mise run play -- --new --preset national-world                             # as many periods as wanted
-```
+- Do not expect `adjusted_country`, or the `observer_material_live` phase
+  of `reader` (which runs the same test), to pass. They fail at
+  `adjusted_country::the_adjusted_country_is_created_played_and_reopened`
+  with that error on this branch and, by the same code, on dev.
+  `session_progress` plays the national game through the launcher and
+  will meet the same refusal.
+- Once the state storage carries the debt books, play the national game
+  in a stored game with the projections worker, which publishes the
+  journal:
 
-ADR362's play in memory has Wayne repaying from idle cash in periods 2 to
-7. Whether period 1 already holds a debt movement was not checked here, so
-`session_progress` alone may not reach one. With the campaign id of the
-played game:
+  ```bash
+  mise run play -- --new --preset national-world
+  ```
 
-```sql
-SELECT resolve_tick, purpose, movement_count, amount_micros
-FROM babylon_state.money_movement_total_v1
-WHERE campaign_id = '<campaign>'
-  AND purpose IN ('trade_credit','trade_credit_payment','organization_payment',
-                  'public_debt_sale','public_debt_interest','public_debt_repayment')
-ORDER BY resolve_tick, purpose;
-```
+  ADR362's play in memory has Wayne repaying from idle cash in periods 2
+  to 7. With the campaign id of the played game:
 
-A row with a `public_debt_` purpose closes this. If the projections worker
-stops with an error instead, report its text and the period: that is a
-further check to widen, not a fault of this ceremony.
+  ```sql
+  SELECT resolve_tick, purpose, movement_count, amount_micros
+  FROM babylon_state.money_movement_total_v1
+  WHERE campaign_id = '<campaign>'
+    AND purpose IN ('trade_credit','trade_credit_payment','organization_payment',
+                    'public_debt_sale','public_debt_interest','public_debt_repayment')
+  ORDER BY resolve_tick, purpose;
+  ```
+
+  A row with a `public_debt_` purpose closes this. If the projections
+  worker stops with an error instead, report its text and the period:
+  that is a further check to widen.
 
 ### 5. Static checks
 

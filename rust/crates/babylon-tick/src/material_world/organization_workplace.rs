@@ -126,7 +126,11 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
             .map(|call| call.workplace.map_or(own, Place::of)),
     };
     let reached = reading.organized_at.map_or(own, Place::of);
-    let pools = pools(economy, &places(reading, reached), &reading.receipts.workers)?;
+    let pools = pools(
+        economy,
+        &places(reading, reached),
+        &reading.receipts.workers,
+    )?;
     let mut slices = member_slices(reading, economy, &terms)?;
     slices.extend(invited_slices(reading, economy, &terms)?);
     slices.sort_by_key(|row| row.member);

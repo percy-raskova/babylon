@@ -329,6 +329,23 @@ pub fn organizable_workplaces(
         .collect()
 }
 
+/// The workplaces and units among `rows` where a row pays a wage above nothing, with people on the rolls or not,
+/// in workplace and unit order: the places a campaign lists as its county's (ADR360 R2 as ADR363 R3 amends it).
+/// Where the workplaces are does not change; who is on their rolls does, so [`organizable_workplace`] still
+/// decides, on each period's rolls, whether an organization may organize or call at a listed one. A business its
+/// owner works that hires helpers later is listed; while only its owner and family work it, it is not organizable.
+#[must_use]
+pub fn wage_paying_workplaces(
+    rows: impl IntoIterator<Item = ((SiteId, UnitId), WorkplaceRow)>,
+) -> BTreeSet<(SiteId, UnitId)> {
+    rows.into_iter()
+        .filter(|(_, row)| {
+            matches!(row.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
+        })
+        .map(|(place, _)| place)
+        .collect()
+}
+
 /// The workplaces and units where any of `households` has people paid a wage with hours on the rolls as `state`'s
 /// period opens, among those an organization may target ([`organizable_workplace`]), in workplace and unit order:
 /// where a call put now would be put to them (PF5), and where the forecast reads their pay.

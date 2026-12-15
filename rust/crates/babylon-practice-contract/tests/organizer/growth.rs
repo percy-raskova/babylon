@@ -79,11 +79,7 @@ fn member(household: [u8; 32], slice: &MemberSlice) -> OrganizationMemberId {
 
 /// What a period's receipts show of one slice at work for `households` households' pay, with no
 /// call standing: the step of pay an organizing demand asks, and `free` hours for contacts.
-fn at_work(
-    household: [u8; 32],
-    slice: &MemberSlice,
-    free: u64,
-) -> OrganizationSliceFacts {
+fn at_work(household: [u8; 32], slice: &MemberSlice, free: u64) -> OrganizationSliceFacts {
     OrganizationSliceFacts {
         member: member(household, slice),
         pay_per_period_micros: i128::from(slice.households) * PAY_A_HOUSEHOLD,
@@ -349,7 +345,10 @@ fn the_demand_ends_when_a_call_is_put_at_its_workplace() {
         six.state.strike_call.is_some(),
         "the call stands at the workplace"
     );
-    assert!(demands(&six).is_empty(), "the call takes the demand's place");
+    assert!(
+        demands(&six).is_empty(),
+        "the call takes the demand's place"
+    );
     assert!(
         decisions(&six)
             .iter()
@@ -459,7 +458,10 @@ fn member_households_give_contact_hours_that_reach_their_fellow_workers() {
     faded.fade();
     assert_eq!(
         slices::workplace_readiness(&config, &six.state),
-        faded.units(agitation::cell(agitation::HEXAGON), agitation::class(&config)),
+        faded.units(
+            agitation::cell(agitation::HEXAGON),
+            agitation::class(&config)
+        ),
         "the members' contacts spend no readiness (it held {readiness} before the fade)"
     );
     // Each slice that gave hours is named by the meeting's receipt, for City PD's file.

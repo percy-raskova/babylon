@@ -897,7 +897,9 @@ fn reach_the_workplaces(
             groups.push((pool, free));
         }
         // The organizer's contact: one unit of readiness a household.
-        let by_contact = contact.filter(|(at, _)| *at == place).map(|(_, receipt)| receipt);
+        let by_contact = contact
+            .filter(|(at, _)| *at == place)
+            .map(|(_, receipt)| receipt);
         let mut spent: u64 = 0;
         if by_contact.is_some() {
             while spent < free_total && super::agitation::spend_workplace_unit(config, state)? {

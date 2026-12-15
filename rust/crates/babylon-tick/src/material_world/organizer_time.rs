@@ -8,10 +8,9 @@ use babylon_material_circuit::{
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerError, OrganizerHouseholdBinding, OrganizerMemberContacts,
-    OrganizerPeriodJournalEntries,
-    OrganizerPeriodTimeResources, OrganizerState, OrganizerTimeBinding, OrganizerTimeBindingMode,
-    PracticeResourceAllocationMode, PracticeResourceCapacity, PracticeResourceId,
-    PracticeResourceOwner, PracticeUnitId,
+    OrganizerPeriodJournalEntries, OrganizerPeriodTimeResources, OrganizerState,
+    OrganizerTimeBinding, OrganizerTimeBindingMode, PracticeResourceAllocationMode,
+    PracticeResourceCapacity, PracticeResourceId, PracticeResourceOwner, PracticeUnitId,
 };
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;

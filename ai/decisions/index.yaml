@@ -35,7 +35,14 @@ meta:
   # the client interface block; ADR347 is taken on a lane branch).
   # ADR362 = a short county chooses creditors or City PD (mainline, next free
   # slot above ADR361, which is taken on a lane branch).
+  # ADR363 = the organization grows before a call (mainline, next free slot
+  # above ADR362).
 decisions:
+  ADR363_the_organization_grows_before_a_call:
+    title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
+    status: proposed
+    date: '2026-12-15'
+    file: ADR363_the_organization_grows_before_a_call.yaml
   ADR362_a_short_county_chooses_creditors_or_city_pd:
     title: A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays
     status: accepted

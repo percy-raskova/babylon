@@ -4,6 +4,7 @@ mod authority;
 mod batch;
 mod budget;
 mod codec;
+mod county_debt;
 mod county_review;
 mod detention;
 mod detention_record;
@@ -35,6 +36,7 @@ pub use budget::{
     PRACTICE_BUDGET_TOPOLOGY_SOURCE_SHA256,
 };
 pub use codec::{budget_delta_digest, decode_budget_delta, encode_budget_delta};
+pub use county_debt::*;
 pub use county_review::*;
 pub use detention::*;
 pub use detention_record::*;

@@ -2311,6 +2311,16 @@ fn close_with_rules(
             .copied()
             .map(AdjustmentReceipt::Bill),
     );
+    // What the opening did to the public debt books, in account order (ADR362).
+    adjustments.extend(
+        close
+            .funded
+            .finance
+            .debt
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::PublicDebt),
+    );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),

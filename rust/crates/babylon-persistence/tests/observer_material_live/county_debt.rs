@@ -167,6 +167,60 @@ fn county_books(runtime: &DurableMaterialRuntime) -> Vec<DebtBook> {
     books
 }
 
+/// One period as the session plays it, committed and then reopened: the reopened game must be at the committed
+/// tick, world and register and must hold the committed debt book. Returns the reopened game, its world and its
+/// debt books.
+fn period(
+    mut runtime: DurableMaterialRuntime,
+    writer: &Config,
+    digest: [u8; 32],
+    tick: u64,
+) -> (DurableMaterialRuntime, [u8; 32], Vec<DebtBook>) {
+    let actions = runtime
+        .next_action_batch()
+        .expect("an ordinary organizer period");
+    let started = Instant::now();
+    let identity = runtime
+        .advance_and_commit(&mut CollectingSink::default(), &actions)
+        .unwrap_or_else(|error| panic!("period {tick} is not committed: {error:?}"));
+    let committed = started.elapsed();
+    assert_eq!(identity.resolve_tick(), tick);
+    let world = identity.result_world_hash();
+    let register = runtime.session().material().digest();
+    let books = county_books(&runtime);
+    drop(runtime);
+    let started = Instant::now();
+    let runtime = DurableMaterialRuntime::open(writer, campaign(), digest)
+        .unwrap_or_else(|error| panic!("period {tick} is not reopened: {error:?}"));
+    assert_eq!(runtime.session().completed_tick(), tick);
+    assert_eq!(
+        runtime
+            .session()
+            .current_world_hash()
+            .expect("the reopened session publishes a world hash"),
+        world,
+        "the reopened world is the committed one"
+    );
+    assert_eq!(
+        runtime.session().material().digest(),
+        register,
+        "the reopened register is the committed one"
+    );
+    assert_eq!(
+        county_books(&runtime),
+        books,
+        "the reopened debt book is the committed one"
+    );
+    println!(
+        "COUNTY DEBT DB {tick}: committed in {committed:?}, reopened in {:?}, stored register {} bytes, owed {} micros at {} bps",
+        started.elapsed(),
+        stored_register_bytes(writer, tick),
+        books[0].owed().expect("the claims add").micro_units(),
+        books[0].rate_bps
+    );
+    (runtime, world, books)
+}
+
 #[test]
 #[ignore = "requires the task-owned disposable PostgreSQL runtime; about ten minutes"]
 fn the_national_game_with_county_debt_is_created_played_and_reopened() {
@@ -210,49 +264,7 @@ fn the_national_game_with_county_debt_is_created_played_and_reopened() {
     let mut world = [0_u8; 32];
     let mut latest = opening.clone();
     for tick in 1..=PERIODS {
-        let actions = runtime
-            .next_action_batch()
-            .expect("an ordinary organizer period");
-        let started = Instant::now();
-        let identity = runtime
-            .advance_and_commit(&mut CollectingSink::default(), &actions)
-            .unwrap_or_else(|error| panic!("period {tick} is not committed: {error:?}"));
-        let committed = started.elapsed();
-        assert_eq!(identity.resolve_tick(), tick);
-        world = identity.result_world_hash();
-        let register = runtime.session().material().digest();
-        let books = county_books(&runtime);
-        drop(runtime);
-        let started = Instant::now();
-        runtime = DurableMaterialRuntime::open(&target.writer, campaign(), digest)
-            .unwrap_or_else(|error| panic!("period {tick} is not reopened: {error:?}"));
-        assert_eq!(runtime.session().completed_tick(), tick);
-        assert_eq!(
-            runtime
-                .session()
-                .current_world_hash()
-                .expect("the reopened session publishes a world hash"),
-            world,
-            "the reopened world is the committed one"
-        );
-        assert_eq!(
-            runtime.session().material().digest(),
-            register,
-            "the reopened register is the committed one"
-        );
-        assert_eq!(
-            county_books(&runtime),
-            books,
-            "the reopened debt book is the committed one"
-        );
-        println!(
-            "COUNTY DEBT DB {tick}: committed in {committed:?}, reopened in {:?}, stored register {} bytes, owed {} micros at {} bps",
-            started.elapsed(),
-            stored_register_bytes(&target.writer, tick),
-            books[0].owed().expect("the claims add").micro_units(),
-            books[0].rate_bps
-        );
-        latest = books;
+        (runtime, world, latest) = period(runtime, &target.writer, digest, tick);
     }
     drop(runtime);
     assert_ne!(

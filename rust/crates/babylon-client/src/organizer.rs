@@ -37,6 +37,7 @@ mod decision_panel;
 mod detention;
 mod doctrine;
 mod organize_sites;
+mod organizing_demand;
 pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;

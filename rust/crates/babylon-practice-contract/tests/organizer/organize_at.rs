@@ -286,7 +286,7 @@ fn a_contact_at_a_county_workplace_invites_slices_of_its_groups_by_the_exact_spl
         ..POOLS_THERE[0]
     }];
     let (elsewhere, _) = organize_after_agitation(&config, &own).expect("the period resolves");
-    assert!(slices::invitations(&elsewhere).is_empty());
+    assert_eq!(slices::invitations(&elsewhere), vec![]);
     assert_eq!(slices::workplace_readiness(&config, &elsewhere.state), 6);
 }
 

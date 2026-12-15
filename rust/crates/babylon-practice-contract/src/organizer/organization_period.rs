@@ -50,10 +50,10 @@ use super::{
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
     DetentionAgendaItem, DetentionAnswer, EventActor, EventCause, EventCost, EventId, EventKind,
-    GridCell, HouseholdStanding, MeetingChoice, MeetingObservations, MeetingSitting, MeetingTerms,
-    MemberRole, MemberSlice, MembershipBenefit, MembershipChange, MembershipDecision,
-    OrganizationDues, OrganizationMemberId, OrganizationRoster, ORGANIZATION_MEMBER_JOINED,
-    ORGANIZATION_MEMBER_LEFT,
+    GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice, MeetingObservations,
+    MeetingSitting, MeetingTerms, MemberRole, MemberSlice, MembershipBenefit, MembershipChange,
+    MembershipDecision, OrganizationDues, OrganizationMemberId, OrganizationRoster,
+    ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
 /// The effect the sitting act writes.
@@ -743,6 +743,15 @@ fn demands_after(
         .collect()
 }
 
+/// A workplace and its unit of hours, as bytes.
+type Place = ([u8; 32], [u8; 32]);
+
+/// Each group paid a wage at a workplace, with its workers there who are not members.
+type FreeGroups<'a> = Vec<(&'a OrganizationPoolFacts, u64)>;
+
+/// The contact hours the member slices offer at each workplace, in member order.
+type ContactOffers = BTreeMap<Place, Vec<ContactOffer>>;
+
 /// The hours one member slice can give to contacts at its workplace this period (ADR363 R2).
 #[derive(Clone, Copy)]
 struct ContactOffer {
@@ -763,8 +772,8 @@ fn contact_offers(
     facts: &[OrganizationSliceFacts],
     held: &BTreeSet<[u8; 32]>,
     period: u64,
-) -> Result<BTreeMap<([u8; 32], [u8; 32]), Vec<ContactOffer>>, OrganizerError> {
-    let mut offers: BTreeMap<([u8; 32], [u8; 32]), Vec<ContactOffer>> = BTreeMap::new();
+) -> Result<ContactOffers, OrganizerError> {
+    let mut offers = ContactOffers::new();
     if terms.member_contact_hours == 0 || config.strike.is_none() || config.dues.is_none() {
         return Ok(offers);
     }
@@ -827,7 +836,7 @@ struct WorkplaceReach<'a> {
     whole: &'a BTreeMap<[u8; 32], [u8; 32]>,
     pools: &'a [OrganizationPoolFacts],
     /// The contact hours the member slices offer at each workplace.
-    offers: &'a BTreeMap<([u8; 32], [u8; 32]), Vec<ContactOffer>>,
+    offers: &'a ContactOffers,
     /// The hours of members' contact that reach one household.
     contact_cost_hours: u64,
     sitting: EventId,
@@ -849,53 +858,25 @@ fn reach_the_workplaces(
     reach: &WorkplaceReach<'_>,
     state: &mut OrganizerState,
 ) -> Result<(Vec<OrganizationInvitation>, Vec<OrganizerMemberContacts>), OrganizerError> {
-    let WorkplaceReach {
-        config,
-        roster,
-        pools,
-        ..
-    } = *reach;
+    let WorkplaceReach { config, pools, .. } = *reach;
     if pools.windows(2).any(|pair| {
         (pair[0].site_id, pair[0].unit_id, pair[0].household)
             >= (pair[1].site_id, pair[1].unit_id, pair[1].household)
     }) {
         return Err(OrganizerError::InvalidState);
     }
-    let shares = roster.shares().ok_or(OrganizerError::Arithmetic)?;
-    let organization = config.controlled_actor_id;
+    let shares = reach.roster.shares().ok_or(OrganizerError::Arithmetic)?;
     let contact = reach.contact.and_then(|contact| {
         contact
             .workplace
             .map(|terms| ((terms.site_id, terms.unit_id), contact.receipt))
     });
-    let mut places: BTreeSet<([u8; 32], [u8; 32])> = reach.offers.keys().copied().collect();
+    let mut places: BTreeSet<Place> = reach.offers.keys().copied().collect();
     places.extend(contact.map(|(place, _)| place));
     let mut invited = Vec::new();
     let mut made = Vec::new();
     for place in places {
-        let mut groups: Vec<(&OrganizationPoolFacts, u64)> = Vec::new();
-        let mut free_total: u64 = 0;
-        for pool in pools
-            .iter()
-            .filter(|pool| (pool.site_id, pool.unit_id) == place)
-        {
-            let member_whole = roster
-                .member(OrganizationMemberId::derive(organization, pool.household))
-                .is_some();
-            let members = shares
-                .get(&(pool.household, pool.site_id, pool.unit_id))
-                .copied()
-                .unwrap_or(0);
-            let free = if member_whole || reach.whole.contains_key(&pool.household) {
-                0
-            } else {
-                pool.workers.saturating_sub(members)
-            };
-            free_total = free_total
-                .checked_add(free)
-                .ok_or(OrganizerError::Arithmetic)?;
-            groups.push((pool, free));
-        }
+        let (groups, free_total) = free_at(reach, &shares, place)?;
         // The organizer's contact: one unit of readiness a household.
         let by_contact = contact
             .filter(|(at, _)| *at == place)
@@ -906,43 +887,13 @@ fn reach_the_workplaces(
                 spent += 1;
             }
         }
-        // The members' contacts: the hours of each whole contact, in member order.
-        let offers = reach.offers.get(&place).map_or(&[][..], Vec::as_slice);
-        let offered = offers.iter().try_fold(0_u64, |sum, row| {
-            sum.checked_add(row.hours).ok_or(OrganizerError::Arithmetic)
-        })?;
-        let contacts = offered
-            .checked_div(reach.contact_cost_hours)
-            .unwrap_or(0)
-            .min(free_total - spent);
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
-        if contacts > 0 {
-            let mut left = contacts
-                .checked_mul(reach.contact_cost_hours)
-                .ok_or(OrganizerError::Arithmetic)?;
-            let mut hours = Vec::new();
-            for offer in offers {
-                let given = offer.hours.min(left);
-                if given > 0 {
-                    hours.push(OrganizerMemberContactHours {
-                        member: offer.member,
-                        household: offer.household,
-                        hours: given,
-                    });
-                    left -= given;
-                }
-            }
-            made.push(OrganizerMemberContacts {
-                workplace: OrganizerStrikeTerms {
-                    site_id: place.0,
-                    unit_id: place.1,
-                },
-                receipt_id: receipt,
-                hours,
-                households_reached: contacts,
-            });
-        }
-        let reached = spent + contacts;
+        let contacts = members_contacts_at(reach, place, receipt, free_total - spent)?;
+        let reached = spent
+            + contacts
+                .as_ref()
+                .map_or(0, |contacts| contacts.households_reached);
+        made.extend(contacts);
         if reached == 0 {
             continue;
         }
@@ -971,6 +922,88 @@ fn reach_the_workplaces(
         }
     }
     Ok((invited, made))
+}
+
+/// Each group paid a wage at `place` with its workers who are not members there, and their sum. A
+/// group that is a member whole, or that the period invites whole, has none to reach.
+fn free_at<'a>(
+    reach: &WorkplaceReach<'a>,
+    shares: &BTreeMap<GroupAtWorkplace, u64>,
+    place: Place,
+) -> Result<(FreeGroups<'a>, u64), OrganizerError> {
+    let organization = reach.config.controlled_actor_id;
+    let mut groups = Vec::new();
+    let mut free_total: u64 = 0;
+    for pool in reach
+        .pools
+        .iter()
+        .filter(|pool| (pool.site_id, pool.unit_id) == place)
+    {
+        let member_whole = reach
+            .roster
+            .member(OrganizationMemberId::derive(organization, pool.household))
+            .is_some();
+        let members = shares
+            .get(&(pool.household, pool.site_id, pool.unit_id))
+            .copied()
+            .unwrap_or(0);
+        let free = if member_whole || reach.whole.contains_key(&pool.household) {
+            0
+        } else {
+            pool.workers.saturating_sub(members)
+        };
+        free_total = free_total
+            .checked_add(free)
+            .ok_or(OrganizerError::Arithmetic)?;
+        groups.push((pool, free));
+    }
+    Ok((groups, free_total))
+}
+
+/// The contacts the member slices at `place` make (ADR363 R2): the hours they offer reach one
+/// household for each `contact_cost_hours`, and no more than the `left_to_reach` there; the hours
+/// of each whole contact are taken, in member order. None where they reach nobody.
+fn members_contacts_at(
+    reach: &WorkplaceReach<'_>,
+    place: Place,
+    receipt_id: [u8; 32],
+    left_to_reach: u64,
+) -> Result<Option<OrganizerMemberContacts>, OrganizerError> {
+    let offers = reach.offers.get(&place).map_or(&[][..], Vec::as_slice);
+    let offered = offers.iter().try_fold(0_u64, |sum, row| {
+        sum.checked_add(row.hours).ok_or(OrganizerError::Arithmetic)
+    })?;
+    let contacts = offered
+        .checked_div(reach.contact_cost_hours)
+        .unwrap_or(0)
+        .min(left_to_reach);
+    if contacts == 0 {
+        return Ok(None);
+    }
+    let mut left = contacts
+        .checked_mul(reach.contact_cost_hours)
+        .ok_or(OrganizerError::Arithmetic)?;
+    let mut hours = Vec::new();
+    for offer in offers {
+        let given = offer.hours.min(left);
+        if given > 0 {
+            hours.push(OrganizerMemberContactHours {
+                member: offer.member,
+                household: offer.household,
+                hours: given,
+            });
+            left -= given;
+        }
+    }
+    Ok(Some(OrganizerMemberContacts {
+        workplace: OrganizerStrikeTerms {
+            site_id: place.0,
+            unit_id: place.1,
+        },
+        receipt_id,
+        hours,
+        households_reached: contacts,
+    }))
 }
 
 /// The sum of the benefits dated within the last year before `period`.

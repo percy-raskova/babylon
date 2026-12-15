@@ -360,7 +360,7 @@ mod tests {
         );
         assert!(uses.iter().all(|usage| usage.contributor_id != 0));
         assert_ne!(uses[0].use_id, uses[1].use_id);
-        assert!(member_contact_uses(101, &[]).is_empty());
+        assert_eq!(member_contact_uses(101, &[]), vec![]);
     }
 
     fn budget(id: u8, available: u64) -> PracticeResourceCapacity {

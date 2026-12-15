@@ -237,7 +237,7 @@ fn an_organizing_demand_at_an_investigated_workplace_lets_a_slice_join_before_an
 fn a_contact_at_a_workplace_not_investigated_declares_no_demand() {
     let config = config(0);
     let (four, mut journal) = organized(&config, false);
-    assert!(demands(&four).is_empty());
+    assert_eq!(demands(&four), vec![]);
     let five = period(
         &config,
         &four.state,
@@ -421,7 +421,7 @@ fn member_households_give_contact_hours_that_reach_their_fellow_workers() {
         contacts(&five).is_empty(),
         "a slice gives no hours in the period it joins"
     );
-    assert!(slices::invitations(&five).is_empty());
+    assert_eq!(slices::invitations(&five), vec![]);
     let readiness = slices::workplace_readiness(&config, &five.state);
     let six = period(
         &config,
@@ -588,6 +588,6 @@ fn a_held_slice_gives_no_contact_hours() {
         &[],
     )
     .expect("the organization's period resolves");
-    assert!(contacts(&six).is_empty());
-    assert!(slices::invitations(&six).is_empty());
+    assert_eq!(contacts(&six), vec![]);
+    assert_eq!(slices::invitations(&six), vec![]);
 }

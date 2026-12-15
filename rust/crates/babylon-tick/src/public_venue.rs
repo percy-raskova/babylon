@@ -1131,16 +1131,25 @@ fn proven_record(
             entries,
             closed,
             record,
-        } => reconstructed(
-            record,
-            |kind| matches!(kind, PublicVenueRecordKind::MemberContactsMade { .. }),
-            |receipt_id| {
-                committed_member_contacts_record(
-                    policy, config, organizer, entries, closed, receipt_id,
-                )
-            },
-        )?,
+        } => reconstructed_member_contacts(policy, config, organizer, entries, closed, record)?,
     })
+}
+/// The record of the members' contacts (ADR363 R2) rebuilt from the evidence of its period.
+fn reconstructed_member_contacts(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    record: &PublicVenueRecord,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    reconstructed(
+        record,
+        |kind| matches!(kind, PublicVenueRecordKind::MemberContactsMade { .. }),
+        |receipt_id| {
+            committed_member_contacts_record(policy, config, organizer, entries, closed, receipt_id)
+        },
+    )
 }
 /// `record` rebuilt by `rebuild` from the original evidence of its committed period, when it is
 /// of the kind the proof names (`proof_kind`) and rebuilds to exactly itself.

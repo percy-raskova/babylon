@@ -172,6 +172,9 @@ fn places(reading: &Reading<'_>, reached: Place) -> BTreeSet<Place> {
     places
 }
 
+/// A group at a workplace as the meeting's pools are ordered: workplace, unit, then household.
+type PlacedGroup = ([u8; 32], [u8; 32], [u8; 32]);
+
 /// The household groups paid a wage at each of `places` with workers there as the next period
 /// opens, one row a group at a workplace, in workplace and principal order.
 fn pools(
@@ -179,7 +182,8 @@ fn pools(
     places: &BTreeSet<Place>,
     workers: &[GroupWorkers],
 ) -> Result<Vec<OrganizationPoolFacts>, MaterialWorldError> {
-    let mut groups: BTreeMap<([u8; 32], [u8; 32], [u8; 32]), (u64, u64)> = BTreeMap::new();
+    // Each group at a workplace: its workers there, and the hours of one.
+    let mut groups: BTreeMap<PlacedGroup, (u64, u64)> = BTreeMap::new();
     for place in places {
         for row in workers
             .iter()

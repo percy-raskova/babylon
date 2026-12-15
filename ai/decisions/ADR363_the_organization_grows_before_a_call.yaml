@@ -180,6 +180,29 @@ ADR363_the_organization_grows_before_a_call:
     of $308.1 million) L goes from $308.1 million to $1.146 million
     against W of $1.289 million: L against W of 0.89, not 239.
 
+    R3.3 note of 2026-12-15, on the Director's card of 18:27Z, "Count the
+    actual profit drop". The fourth Director question below asked whether
+    the struck close should count as the forecast read. The Director ruled
+    that the close keeps counting the actual profit drop: the waged part of
+    (mean unstruck profit less the struck period's own profit). So the
+    forecast changes, not the close. Its L above, the waged part of the
+    whole mean profit, is a count no close can reach while the owners keep
+    working, and it read wins the weighings never gave. Where unwaged hours
+    are on the rolls the forecast now expects a period with every waged
+    hour out to make the usual profit less the part the waged hours make
+    of it, by hours on the rolls, and runs the close's own count on that
+    expected profit (full_stoppage_cost): L = the waged part of the waged
+    part of the mean profit, each rounded down. Derived, as R3.3 is; no
+    number is written. Where every hour is waged L is the mean profit as
+    before. At 5a0e9063 in ADR349's period 24, L goes from $1,146,310.99 to
+    $4,264.94 against W of $1.289 million, so no ask there is forecast to
+    win. The expected profit is the same apportionment by hours as R3.3,
+    not a response measured from the workplace's production: a real
+    struck close counts whatever that period's profit was, more or less.
+    The held world of the forecast's tests keeps its owner at work, and
+    there L equals the close's count (tests/period_orders/forecast.rs,
+    seen failing first: L of $1,600 against a count of $400).
+
     DESIGNED NUMBERS (Amendment AO). Three, each with its three notes.
 
     member_contact_hours = 1 (defines, [organizer.organization]). The hours

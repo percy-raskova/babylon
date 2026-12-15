@@ -130,7 +130,8 @@ impl StateParser<'_> {
     ) -> Result<(), StorageError> {
         let start = self.cursor.pos;
         let count = self.cursor.number(4)?;
-        if count > 65536 {
+        // The circuit's general bound, by its name: a copied number falls behind when the circuit raises it.
+        if count > babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS {
             return Err(StorageError::Count);
         }
         for _ in 0..count {

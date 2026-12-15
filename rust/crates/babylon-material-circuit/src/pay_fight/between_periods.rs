@@ -799,6 +799,7 @@ fn count_sites(
         .filter(|row| row.withheld_hours > 0)
         .map(|row| row.site_id)
         .collect();
+    let rolls = closed_rolls(closed)?;
     let mut sites: BTreeSet<SiteId> = book.sites.keys().copied().collect();
     sites.extend(profits.keys().copied());
     sites.extend(struck.iter().copied());
@@ -806,7 +807,12 @@ fn count_sites(
         let ledger = book.sites.entry(site).or_default();
         let profit = profits.get(&site).copied().unwrap_or(nothing);
         if struck.contains(&site) {
-            let cost = weighings::struck_period_cost(&ledger.unstruck, profit)?;
+            let (waged, all) = rolls.get(&site).copied().unwrap_or((0, 0));
+            let cost = weighings::waged_part_of_cost(
+                weighings::struck_period_cost(&ledger.unstruck, profit)?,
+                waged,
+                all,
+            )?;
             if cost > nothing {
                 ledger.counts.push(Dated {
                     period: closed.period,
@@ -823,6 +829,35 @@ fn count_sites(
             .retain(|row| in_year(row.period, closed.period));
     }
     Ok(struck)
+}
+
+/// The hours on the rolls at each workplace in the closed period: its waged people's, and everyone's who works
+/// there, working owners and unpaid family with them (ADR363 R3). A member whose hours were withheld had the hours
+/// its withheld receipt states; every other member, those its labor of the period states.
+///
+/// # Errors
+/// `Arithmetic` where a workplace's hours pass `u64`.
+fn closed_rolls(
+    closed: &PayFightReading<'_>,
+) -> Result<BTreeMap<SiteId, (u64, u64)>, PayFightError> {
+    let out: BTreeMap<StaffingMemberId, u64> = closed
+        .withheld
+        .iter()
+        .map(|row| (row.member_id, row.rolls_hours))
+        .collect();
+    let mut rolls: BTreeMap<SiteId, (u64, u64)> = BTreeMap::new();
+    for row in closed.member_labor_use {
+        let hours = out
+            .get(&row.member_id)
+            .copied()
+            .unwrap_or(row.available_hours);
+        let (waged, all) = rolls.entry(row.site_id).or_insert((0, 0));
+        *all = all.checked_add(hours).ok_or(PayFightError::Arithmetic)?;
+        if matches!(row.compensation, LaborCompensation::Wage(_)) {
+            *waged = waged.checked_add(hours).ok_or(PayFightError::Arithmetic)?;
+        }
+    }
+    Ok(rolls)
 }
 
 /// PF7's base of what is asked (ADR349 R11): at each workplace with no hours withheld in the closed period, the

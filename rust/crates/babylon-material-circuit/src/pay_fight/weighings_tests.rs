@@ -294,3 +294,46 @@ fn the_hours_an_ask_is_priced_on_are_the_mean_rounded_up_and_none_without_any() 
         "the sum is exact past u64"
     );
 }
+
+/// ADR363 R3 (the Director's ruling of 2026-12-15): an owner who works in the business cannot be struck, so where
+/// part of a workplace's hours are its owners' and their families', a stoppage of its waged people costs the
+/// employer the waged part of what PF7 reads, by hours on the rolls, rounded down.
+#[test]
+fn a_stoppage_costs_the_waged_part_of_the_hours_where_the_owner_works_too() {
+    // Wayne's household enterprise in ADR349's reading: 34,880 waged hours of 9,374,880, a cost of $308.1 million.
+    assert_eq!(
+        weighings::waged_part_of_cost(dollars(308_100_000), 34_880, 9_374_880),
+        Ok(Currency::from_micro_units(1_146_310_992_780))
+    );
+    assert_eq!(
+        weighings::waged_part_of_cost(dollars(300), 10, 40),
+        Ok(dollars(75))
+    );
+    assert_eq!(
+        weighings::waged_part_of_cost(dollars(100), 1, 3),
+        Ok(Currency::from_micro_units(33_333_333)),
+        "rounded down"
+    );
+}
+
+#[test]
+fn a_stoppage_where_every_hour_is_waged_costs_what_pf7_reads() {
+    assert_eq!(
+        weighings::waged_part_of_cost(dollars(300), 40, 40),
+        Ok(dollars(300))
+    );
+    assert_eq!(
+        weighings::waged_part_of_cost(dollars(300), 0, 0),
+        Ok(dollars(300)),
+        "no hours on the rolls: nothing to part the cost by"
+    );
+    assert_eq!(
+        weighings::waged_part_of_cost(dollars(300), 0, 40),
+        Ok(dollars(0)),
+        "no waged hour there: nothing a stoppage of waged people costs"
+    );
+    assert_eq!(
+        weighings::waged_part_of_cost(Currency::from_micro_units(i128::MAX), 2, 3),
+        Err(PayFightError::Arithmetic)
+    );
+}

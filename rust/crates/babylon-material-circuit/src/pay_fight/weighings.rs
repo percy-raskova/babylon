@@ -153,6 +153,30 @@ pub fn struck_period_cost(
     Ok(cost.max(Currency::from_micro_units(0)))
 }
 
+/// The part of a struck period's cost a stoppage of a workplace's waged people answers for (ADR363 R3, the
+/// Director's ruling of 2026-12-15): an owner who works in the business, and the family who work it unpaid, cannot
+/// be struck, so where they have hours on the rolls beside the waged people's the cost PF7 reads is parted by
+/// hours on the rolls, `waged_hours` of `all_hours`, rounded down to the micro-unit. Derived: both are hours the
+/// state holds; no number is written. Where every hour there is waged, or none is on the rolls, the cost is
+/// unchanged.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn waged_part_of_cost(
+    cost: Currency,
+    waged_hours: u64,
+    all_hours: u64,
+) -> Result<Currency, PayFightError> {
+    if waged_hours >= all_hours {
+        return Ok(cost);
+    }
+    amount(
+        cost.micro_units()
+            .checked_mul(i128::from(waged_hours))
+            .map(|product| product.div_euclid(i128::from(all_hours))),
+    )
+}
+
 /// The mean of `amounts`, rounded down; nothing for none.
 ///
 /// # Errors

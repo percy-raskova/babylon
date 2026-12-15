@@ -119,6 +119,57 @@ impl Held {
         }
     }
 
+    /// The same world with a working owner at the workplace who has `hours` on the rolls each period and is paid
+    /// no wage (ADR267 R3): a row of employment, its hours as each period opens and its labor at each close.
+    fn with_a_working_owner(mut self, hours: u64) -> Self {
+        let member_id = StaffingMemberId::from_bytes([0xee; 32]);
+        let payee = FinalDemandPrincipalId::from_bytes([0xef; 32]);
+        let period = self.after_first.period;
+        let CircuitAccounting::Monetary(economy) = &mut self.after_first.accounting else {
+            panic!("the world holds money");
+        };
+        economy.employment.push(engine::EmploymentTerms {
+            member_id,
+            site_id: self.workplace.site_id(),
+            unit_id: ids::hours_unit(),
+            payee,
+            compensation: LaborCompensation::WorkingOwner,
+        });
+        economy.member_labor.push(engine::MemberLaborCapacityRow {
+            member_id,
+            period,
+            available_hours: hours,
+        });
+        let nothing = Currency::from_micro_units(0);
+        let mut row = self
+            .labor
+            .iter()
+            .find(|row| row.site_id == self.workplace.site_id())
+            .expect("a row of labor at the workplace")
+            .clone();
+        row.member_id = member_id;
+        row.payee = payee;
+        row.compensation = LaborCompensation::WorkingOwner;
+        row.available_hours = hours;
+        row.planned_hours = hours;
+        row.unplanned_hours = 0;
+        row.attended_hours = hours;
+        row.unattended_hours = 0;
+        row.production_hours = hours;
+        row.handling_hours = 0;
+        row.maintenance_hours = 0;
+        row.installation_hours = 0;
+        row.idle_hours = 0;
+        row.accrued_wages = nothing;
+        row.production_wages = nothing;
+        row.handling_wages = nothing;
+        row.maintenance_wages = nothing;
+        row.installation_wages = nothing;
+        row.idle_wages = nothing;
+        self.labor.push(row);
+        self
+    }
+
     /// The same world with a period of only some hours withheld making `part_struck`.
     fn reading_part_struck(&self, part_struck: PartStruck) -> Self {
         Self {
@@ -839,4 +890,41 @@ fn a_workplace_is_organizable_where_a_row_pays_a_wage_to_people_on_the_rolls() {
         engine::organizable_workplaces(rows),
         BTreeSet::from([(site(1), unit), (site(5), unit)])
     );
+}
+
+/// ADR363 R3 (the Director's ruling of 2026-12-15, "an owner-operator who contributes their own labor ... if they
+/// hire a little extra help, those helpers can go on strike"): where an owner works three hours for each waged
+/// hour, the helpers can be called out, and a full stoppage of their hours costs the employer the waged quarter of
+/// the workplace's profit, in the forecast's L and on the count the weighings keep at the struck close.
+#[test]
+fn the_helpers_of_a_working_owner_can_strike_and_cost_the_waged_part_of_the_profit() {
+    let pay = strikers_pay(SHOP_A, savings());
+    let profit = times(pay, 12, 1);
+    let nothing = Currency::from_micro_units(0);
+    let plain = Held::new(SHOP_A, 0, profit, savings());
+    let waged: u64 = plain.waged().iter().map(|(_, _, hours)| hours).sum();
+    let held = Held::new(SHOP_A, 0, profit, savings()).with_a_working_owner(waged * 3);
+    let book = history(&held, nothing);
+    let shown = forecast(&held, &book, nothing);
+    assert_eq!(shown.hours, waged, "the owner's hours are no striker's");
+    assert_eq!(shown.strikers_pay, pay);
+    assert_eq!(
+        shown.lost_profit,
+        times(profit, 1, 4),
+        "L is the waged quarter of the mean profit"
+    );
+    // L is three periods of the strikers' pay, as in the first test: eight steps win after one struck period.
+    let eight = ask(&shown, 8);
+    assert_eq!(eight.wins_after, Some(1), "{eight:?}");
+    let played = play(&held, &book, nothing, 8, Funding::Unpaid);
+    assert_eq!(played.withheld.first(), Some(&waged), "{played:?}");
+    assert_eq!(
+        played.counts.first(),
+        Some(&times(profit, 1, 4)),
+        "the struck close counts the waged quarter: {played:?}"
+    );
+    assert_eq!(played.won, eight.wins_after, "{played:?}");
+    // With no owner at work the same stoppage costs the whole profit.
+    let whole = forecast(&plain, &history(&plain, nothing), nothing);
+    assert_eq!(whole.lost_profit, profit);
 }

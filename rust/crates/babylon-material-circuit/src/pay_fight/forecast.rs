@@ -121,7 +121,8 @@ pub struct SiteForecast {
     pub hours: u64,
     /// W: the strikers' pay a period, those hours at their rates.
     pub strikers_pay: Currency,
-    /// L: what a period with every waged hour there withheld costs its employer (PF7, no profit while struck).
+    /// L: what a period with every waged hour there withheld costs its employer (PF7, no profit while struck;
+    /// where owners or unpaid family work there too, the waged part of it by hours on the rolls, ADR363 R3).
     pub lost_profit: Currency,
     /// The unstruck periods L is the mean of.
     pub unstruck_periods: u64,
@@ -216,6 +217,7 @@ pub fn forecast(
     };
     let ledger = reading.book.sites.get(&reading.site_id);
     let unstruck = ledger.map_or(&[][..], |ledger| ledger.unstruck.as_slice());
+    let (site_waged, site_all) = rolls_at(economy, &hours, reading.site_id)?;
     let year = usize::try_from(weighings::YEAR_PERIODS).map_err(|_| PayFightError::Arithmetic)?;
     let held = Held {
         reading,
@@ -229,7 +231,11 @@ pub fn forecast(
             .filter(|share| (share.site_id, share.unit_id) == key)
             .map(|share| ((share.household, share.site_id, share.unit_id), *share))
             .collect(),
-        lost_profit: weighings::struck_period_cost(unstruck, Currency::from_micro_units(0))?,
+        lost_profit: weighings::waged_part_of_cost(
+            weighings::struck_period_cost(unstruck, Currency::from_micro_units(0))?,
+            site_waged,
+            site_all,
+        )?,
         total_hours,
     };
     let Some(hours_before) = reading
@@ -256,6 +262,31 @@ pub fn forecast(
             .employer_count(reading.site_id, reading.state.period)?,
         asks: forecasts,
     }))
+}
+
+/// The hours on the rolls at a workplace as the period opens: its waged people's, and everyone's who works there,
+/// working owners and unpaid family with them (ADR363 R3).
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+fn rolls_at(
+    economy: &MonetaryCircuit,
+    hours: &BTreeMap<StaffingMemberId, u64>,
+    site_id: SiteId,
+) -> Result<(u64, u64), PayFightError> {
+    let (mut waged, mut all) = (0_u64, 0_u64);
+    for terms in economy
+        .employment
+        .iter()
+        .filter(|terms| terms.site_id == site_id)
+    {
+        let own = hours.get(&terms.member_id).copied().unwrap_or(0);
+        all = all.checked_add(own).ok_or(PayFightError::Arithmetic)?;
+        if matches!(terms.compensation, LaborCompensation::Wage(_)) {
+            waged = waged.checked_add(own).ok_or(PayFightError::Arithmetic)?;
+        }
+    }
+    Ok((waged, all))
 }
 
 /// One row of employment at a workplace, as the test of where an organization may organize reads it: what the

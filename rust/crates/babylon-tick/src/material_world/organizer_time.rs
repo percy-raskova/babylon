@@ -7,7 +7,8 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerError, OrganizerHouseholdBinding, OrganizerPeriodJournalEntries,
+    OrganizerConfig, OrganizerError, OrganizerHouseholdBinding, OrganizerMemberContacts,
+    OrganizerPeriodJournalEntries,
     OrganizerPeriodTimeResources, OrganizerState, OrganizerTimeBinding, OrganizerTimeBindingMode,
     PracticeResourceAllocationMode, PracticeResourceCapacity, PracticeResourceId,
     PracticeResourceOwner, PracticeUnitId,
@@ -258,6 +259,13 @@ pub(super) fn uses(
             hours: usage.hours,
         });
     }
+    // The members' contact hours leave their own groups' household hours (ADR363 R2).
+    if let Some(meeting) = &entries.meeting {
+        result.extend(member_contact_uses(
+            config.controlled_actor_id,
+            &meeting.member_contacts,
+        ));
+    }
     result.sort_by_key(|usage| usage.use_id);
     // The witness is independent evidence that the period's household hours
     // were debited exactly once; a missing debit must refuse rather than re-spend.
@@ -281,9 +289,80 @@ pub(super) fn uses(
     Ok(result)
 }
 
+/// The debit of each member slice's contact hours from its group's household hours (ADR363 R2).
+/// A slice has no body of its own, so its contributor is named from its member identity.
+pub(super) fn member_contact_uses(
+    actor_id: u64,
+    contacts: &[OrganizerMemberContacts],
+) -> Vec<HouseholdContributionUse> {
+    contacts
+        .iter()
+        .flat_map(|made| {
+            made.hours.iter().map(|given| {
+                let member = given.member.to_bytes();
+                let mut head = [0_u8; 8];
+                head.copy_from_slice(&member[..8]);
+                HouseholdContributionUse {
+                    use_id: babylon_practice_contract::member_contact_use_id(
+                        &made.receipt_id,
+                        given.member,
+                    ),
+                    principal_id: FinalDemandPrincipalId::from_bytes(given.household),
+                    actor_id,
+                    // Never nothing: the household-time book refuses a contributor of zero.
+                    contributor_id: u64::from_be_bytes(head).max(1),
+                    hours: given.hours,
+                }
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use babylon_practice_contract::{
+        OrganizationMemberId, OrganizerMemberContactHours, OrganizerMemberContacts,
+        OrganizerStrikeTerms,
+    };
+
+    /// ADR363 R2: each member slice's contact hours are one debit of its group's household hours,
+    /// under the organization's actor, named by the contacts' receipt and the slice.
+    #[test]
+    fn each_member_slices_contact_hours_are_one_debit_of_its_groups_household_hours() {
+        let giver = |member: u8, household: u8, hours| OrganizerMemberContactHours {
+            member: OrganizationMemberId::from_bytes([member; 32]),
+            household: [household; 32],
+            hours,
+        };
+        let contacts = [OrganizerMemberContacts {
+            workplace: OrganizerStrikeTerms {
+                site_id: [3; 32],
+                unit_id: [4; 32],
+            },
+            receipt_id: [9; 32],
+            hours: vec![giver(0x21, 7, 5), giver(0x22, 8, 1)],
+            households_reached: 3,
+        }];
+        let uses = member_contact_uses(101, &contacts);
+        assert_eq!(
+            uses.iter()
+                .map(|usage| (usage.principal_id.as_bytes(), usage.actor_id, usage.hours))
+                .collect::<Vec<_>>(),
+            vec![([7; 32], 101, 5), ([8; 32], 101, 1)]
+        );
+        assert_eq!(
+            uses[0].use_id,
+            babylon_practice_contract::member_contact_use_id(
+                &[9; 32],
+                OrganizationMemberId::from_bytes([0x21; 32])
+            ),
+            "the identity the organizer's witness charges"
+        );
+        assert!(uses.iter().all(|usage| usage.contributor_id != 0));
+        assert_ne!(uses[0].use_id, uses[1].use_id);
+        assert!(member_contact_uses(101, &[]).is_empty());
+    }
 
     fn budget(id: u8, available: u64) -> PracticeResourceCapacity {
         PracticeResourceCapacity {

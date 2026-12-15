@@ -8,15 +8,15 @@
 //! The rules live in `babylon_practice_contract::resolve_organization_period`. This module only
 //! reads the receipts of the close and splits a group's figures at a workplace over its slices
 //! there exactly, by cumulative floors in member order.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::shares;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, GoesWithout, HouseholdWeighing,
-    LaborCompensation, MaterialCircuitState, MonetaryCircuit, OrganizationAccountId, PayFightBook,
-    SiteId, Stoppage, UnitId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, GoesWithout, HouseholdTimeAccounting,
+    HouseholdWeighing, LaborCompensation, MaterialCircuitState, MonetaryCircuit,
+    OrganizationAccountId, PayFightBook, SiteId, Stoppage, UnitId,
 };
 use babylon_practice_contract::{
     BenefitKind, MemberSlice, MembershipBenefit, OrganizationBrought, OrganizationMemberId,
@@ -126,7 +126,7 @@ pub(super) fn facts(reading: &Reading<'_>) -> Result<WorkplaceFacts, MaterialWor
             .map(|call| call.workplace.map_or(own, Place::of)),
     };
     let reached = reading.organized_at.map_or(own, Place::of);
-    let pools = pools(economy, reached, &reading.receipts.workers)?;
+    let pools = pools(economy, &places(reading, reached), &reading.receipts.workers)?;
     let mut slices = member_slices(reading, economy, &terms)?;
     slices.extend(invited_slices(reading, economy, &terms)?);
     slices.sort_by_key(|row| row.member);
@@ -143,33 +143,64 @@ fn working_there(economy: &MonetaryCircuit, place: Place, row: &GroupWorkers) ->
     place.holds(row.site_id, row.unit_id) && row.workers > 0 && waged(economy, place, row.household)
 }
 
-/// The household groups paid a wage at `place` with workers there as the next period opens, in
-/// principal order.
+/// The workplaces whose groups the meeting reads (ADR360 R3, ADR363 R2): the one the period's
+/// contact reaches, each where the opening book holds a member slice or an invited one, which
+/// weighs a rise on its own hours there and whose contacts reach its fellow workers there, and
+/// each where the organization won a contract.
+fn places(reading: &Reading<'_>, reached: Place) -> BTreeSet<Place> {
+    let mut places = BTreeSet::from([reached]);
+    if let Some(book) = &reading.opening.organization {
+        places.extend(
+            book.roster
+                .members()
+                .filter_map(|member| member.slice.as_ref().map(Place::of_slice)),
+        );
+        places.extend(
+            book.pending_invitations
+                .iter()
+                .filter_map(|row| row.slice.as_ref().map(Place::of_slice)),
+        );
+        places.extend(book.contracts.iter().map(|contract| Place {
+            site_id: SiteId::from_bytes(contract.site_id),
+            unit_id: UnitId::from_bytes(contract.unit_id),
+        }));
+    }
+    places
+}
+
+/// The household groups paid a wage at each of `places` with workers there as the next period
+/// opens, one row a group at a workplace, in workplace and principal order.
 fn pools(
     economy: &MonetaryCircuit,
-    place: Place,
+    places: &BTreeSet<Place>,
     workers: &[GroupWorkers],
 ) -> Result<Vec<OrganizationPoolFacts>, MaterialWorldError> {
-    let mut groups: BTreeMap<FinalDemandPrincipalId, (u64, u64)> = BTreeMap::new();
-    for row in workers
-        .iter()
-        .filter(|row| working_there(economy, place, row))
-    {
-        let group = groups
-            .entry(row.household)
-            .or_insert((0, row.hours_per_worker));
-        group.0 = group
-            .0
-            .checked_add(row.workers)
-            .ok_or(MaterialWorldError::Arithmetic)?;
+    let mut groups: BTreeMap<([u8; 32], [u8; 32], [u8; 32]), (u64, u64)> = BTreeMap::new();
+    for place in places {
+        for row in workers
+            .iter()
+            .filter(|row| working_there(economy, *place, row))
+        {
+            let group = groups
+                .entry((
+                    place.site_id.as_bytes(),
+                    place.unit_id.as_bytes(),
+                    row.household.as_bytes(),
+                ))
+                .or_insert((0, row.hours_per_worker));
+            group.0 = group
+                .0
+                .checked_add(row.workers)
+                .ok_or(MaterialWorldError::Arithmetic)?;
+        }
     }
     Ok(groups
         .into_iter()
         .map(
-            |(household, (workers, hours_per_worker))| OrganizationPoolFacts {
-                household: household.as_bytes(),
-                site_id: place.site_id.as_bytes(),
-                unit_id: place.unit_id.as_bytes(),
+            |((site_id, unit_id, household), (workers, hours_per_worker))| OrganizationPoolFacts {
+                household,
+                site_id,
+                unit_id,
                 workers,
                 hours_per_worker,
             },
@@ -258,11 +289,13 @@ fn member_slices(
     terms: &Terms,
 ) -> Result<Vec<OrganizationSliceFacts>, MaterialWorldError> {
     let mut facts = Vec::new();
+    let free = contact_free_hours(reading, economy)?;
     for ((household, place), slices) in slices_by_share(reading) {
         let principal = FinalDemandPrincipalId::from_bytes(household);
         let asked = asked_rise(reading, economy, terms, place, principal)?
             .map(|(_, rise)| rise.micro_units())
             .filter(|rise| *rise > 0);
+        let step = demand_step(economy, place, principal)?;
         let net = reading
             .receipts
             .share_pay
@@ -279,10 +312,92 @@ fn member_slices(
                 pay_per_period_micros: pay,
                 offered: None,
                 asked_rise_micros_per_hour: asked,
+                demand_step_micros_per_hour: step,
+                contact_free_hours: free.get(member).copied().unwrap_or(0),
             });
         }
     }
     Ok(facts)
+}
+
+/// One step of pay an hour on the rate of `household`'s people at `place`, in micros: what an
+/// organizing demand standing there asks for each step (ADR363 R1). None where they are paid no
+/// wage there, or a wage a step of which is nothing.
+///
+/// # Errors
+/// `PayFight` on overflow.
+fn demand_step(
+    economy: &MonetaryCircuit,
+    place: Place,
+    household: FinalDemandPrincipalId,
+) -> Result<Option<i128>, MaterialWorldError> {
+    let LaborCompensation::Wage(rate) = rate_of(economy, place, household) else {
+        return Ok(None);
+    };
+    let step =
+        babylon_material_circuit::national_pay_step(rate).map_err(MaterialWorldError::PayFight)?;
+    Ok(Some(step.micro_units()).filter(|step| *step > 0))
+}
+
+/// The hours each member slice's households have free for contacts in the period (ADR363 R2): the
+/// hours its group's time receipt of the period left free for contribution, less the
+/// contributions already debited from them, split over the group's member slices at every
+/// workplace by their households, cumulative floors in member order (ADR348 R2), the rest of the
+/// group keeping the remainder. A world that models no household time, or a group with no receipt
+/// of the period, has none.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+fn contact_free_hours(
+    reading: &Reading<'_>,
+    economy: &MonetaryCircuit,
+) -> Result<BTreeMap<OrganizationMemberId, u64>, MaterialWorldError> {
+    let mut free = BTreeMap::new();
+    let (HouseholdTimeAccounting::Modeled(time), Some(book)) =
+        (&economy.household_time, &reading.opening.organization)
+    else {
+        return Ok(free);
+    };
+    let mut groups: BTreeMap<[u8; 32], Vec<(OrganizationMemberId, u64)>> = BTreeMap::new();
+    for member in book.roster.members() {
+        if let Some(slice) = member.slice {
+            groups
+                .entry(member.household)
+                .or_default()
+                .push((member.id, slice.households));
+        }
+    }
+    for (household, slices) in groups {
+        let principal = FinalDemandPrincipalId::from_bytes(household);
+        let Some(receipt) = time
+            .receipts
+            .iter()
+            .find(|row| row.principal_id == principal && row.period == reading.period)
+        else {
+            continue;
+        };
+        let mut left = receipt.contribution_available_hours;
+        for row in &time.contributions {
+            if row.period == reading.period && row.contribution.principal_id == principal {
+                left = left.saturating_sub(row.contribution.hours);
+            }
+        }
+        let parts: Vec<u64> = slices.iter().map(|(_, households)| *households).collect();
+        let held = parts
+            .iter()
+            .try_fold(0_u64, |sum, part| sum.checked_add(*part))
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        let group = pay_fight::group_households(reading.state, principal).unwrap_or(held);
+        let split = shares::cumulative_floor_shares(u128::from(left), &parts, held.max(group))
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        for ((member, _), hours) in slices.iter().zip(split.parts) {
+            free.insert(
+                *member,
+                u64::try_from(hours).map_err(|_| MaterialWorldError::Arithmetic)?,
+            );
+        }
+    }
+    Ok(free)
 }
 
 /// Each invited slice's pay of the period at its own workplace, net of the wage tax to come, and
@@ -339,6 +454,9 @@ fn invited_slices(
             asked_rise_micros_per_hour: asked
                 .map(|(_, rise)| rise.micro_units())
                 .filter(|rise| *rise > 0),
+            demand_step_micros_per_hour: demand_step(economy, place, household)?,
+            // An invited slice is not yet a member: it gives no contact hours.
+            contact_free_hours: 0,
         });
     }
     Ok(facts)

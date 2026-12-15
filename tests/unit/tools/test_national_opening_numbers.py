@@ -34,7 +34,7 @@ F = Fraction
 # organizer section took its doctrine terms (PER-403); and a member's dues are the pay fight's
 # share of its pay, not a flat figure of the organizer section (ADR348 R5).
 FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
-HAND_MADE_SHA256 = "a558ef54c1067883047aca7d38f72e2ac6e09dddb4233694d6bb0a0185b92922"
+HAND_MADE_SHA256 = "4de4f500ba710863c96efc32b3f92840c5c34cb1f89467559313aab7bafb1bb4"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 

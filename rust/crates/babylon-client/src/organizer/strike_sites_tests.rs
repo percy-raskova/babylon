@@ -271,7 +271,7 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
             "L against W · the employer loses $3.00 for each $1 of pay the strikers give up",
             "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods",
             "  The employer's count at each close · $3,125.00 · $6,125.00 · $9,125.00",
-            "3. A period with every waged hour there withheld makes the workplace no profit. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as no profit and as the usual profit.",
+            "3. A period with every waged hour there withheld makes the workplace no profit. Where owners or their unpaid family work there too they keep working, and such a period makes the usual profit less the part the waged hours make of it, by hours on the rolls: the employer's loss is the waged part of that fall, as the employer counts a struck period. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs (no profit) and as the usual profit.",
             "5. It looks one year ahead, the year the households and the employer count within.",
         ],
     );

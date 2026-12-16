@@ -42,7 +42,11 @@ fn a_day_is_one_of_the_calendar() {
 #[test]
 fn a_period_is_28_days_from_the_opening() {
     assert_eq!(period(date(2025, 1, 1)), 1);
-    assert_eq!(period(date(2025, 1, 28)), 1, "day 27 is the first period's last");
+    assert_eq!(
+        period(date(2025, 1, 28)),
+        1,
+        "day 27 is the first period's last"
+    );
     assert_eq!(period(date(2025, 1, 29)), 2, "day 28 opens the second");
     assert_eq!(period(date(2025, 12, 31)), 14, "13 periods are 364 days");
     assert_eq!(

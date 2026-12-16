@@ -54,6 +54,13 @@ const MICHIGAN_MINIMUM_WAGE_STEPS: [FloorStep; 3] = [
     },
 ];
 
+/// Observed (29 U.S.C. 206(a)(1)(C)): the federal hourly minimum wage of $7.25 since 24 July
+/// 2009, in millionths of a dollar, from the game's first period.
+const FEDERAL_MINIMUM_WAGE_STEP: FloorStep = FloorStep {
+    from_period: OPENING_PERIOD,
+    hourly_micros: 7_250_000,
+};
+
 /// A refusal of the government's values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GovernmentError {
@@ -103,6 +110,13 @@ pub enum GovernmentError {
     NoSuchSeat,
     /// An exact sum, difference or product left its range.
     Arithmetic,
+    /// A day the civil calendar does not hold, or a year outside 1 to 9999.
+    InvalidDate,
+    /// A legal date falls before the game opens.
+    DateBeforeOpening,
+    /// A body's elections have a term of no years, or a year holds no election of the body in
+    /// the game.
+    InvalidElectionTerms,
     /// The County Review refuses the electorate's configuration or roster, for its own reason.
     Electorate(CountyReviewError),
     /// The electorate is of another place than the body's.
@@ -845,6 +859,26 @@ pub fn michigan_minimum_wage_row() -> LawRow {
         MICHIGAN_MINIMUM_WAGE_STEPS[0].from_period,
         "2025 PA 1 (Senate Bill 8)",
     )
+}
+
+/// The federal minimum wage row. Observed (29 U.S.C. 206(a)(1)(C), the Fair Minimum Wage Act of
+/// 2007): $7.25 an hour, "beginning 24 months after that 60th day" after 25 May 2007, that is
+/// from 24 July 2009 (U.S. Department of Labor, Wage and Hour Division). The rate is older than
+/// the game, so the row is law from period 1. The economy does not read the row yet.
+#[must_use]
+pub fn federal_minimum_wage_row() -> LawRow {
+    LawRow {
+        jurisdiction: LawJurisdiction::Nation,
+        lever: Lever::MinimumWage,
+        scope: Lever::MinimumWage.scope(),
+        value: LawValue::Floor(vec![FEDERAL_MINIMUM_WAGE_STEP]),
+        band: None,
+        effective: LawEffective {
+            from: OPENING_PERIOD,
+            until: None,
+        },
+        enacting_act: EnactingAct::Observed("29 U.S.C. 206(a)(1)(C)".to_owned()),
+    }
 }
 
 /// Michigan's ban on local rules over labour. Observed (2015 PA 105, the Local Government Labor

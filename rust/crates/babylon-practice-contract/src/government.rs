@@ -5,9 +5,11 @@
 //! The elections and government design of 16 December 2026 is the source of every rule.
 
 mod body;
+mod calendar;
 mod election;
 mod law;
 
 pub use body::*;
+pub use calendar::*;
 pub use election::*;
 pub use law::*;

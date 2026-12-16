@@ -272,6 +272,24 @@ fn a_floor_that_is_not_in_force_or_covers_another_scope_does_not_compose() {
         laws.floor_at(LawScope::PublicEmployees, WAYNE, 30),
         Ok(None)
     );
+    let unforbidden = private_floor(30, 30_000_000);
+    let laws = register(vec![michigan, unforbidden.clone()]);
+    assert_eq!(
+        laws.floor_at(LawScope::Employers, WAYNE, 30),
+        Ok(Some(FloorInForce {
+            hourly_micros: 30_000_000,
+            row: id(&unforbidden)
+        })),
+        "with no preemption above it the same ordinance is the higher floor in Wayne"
+    );
+    assert_eq!(
+        laws.floor_at(LawScope::Employers, LawJurisdiction::State(MICHIGAN), 30),
+        Ok(Some(FloorInForce {
+            hourly_micros: 15_000_000,
+            row: id(&practice_contract::michigan_minimum_wage_row())
+        })),
+        "and it does not reach the rest of Michigan"
+    );
 }
 
 #[test]

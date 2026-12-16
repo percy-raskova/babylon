@@ -4,8 +4,8 @@
 
 use super::support::{self, Rules, World};
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, CircuitAccounting, HistoricalCostBook, MaterialCircuitState,
-    MoneyLocation, MoneyTransferPurpose, OutboundOrderId,
+    AccountClaim, AccountClaimKind, AccountId, CashTransferPurpose, CircuitAccounting,
+    HistoricalCostBook, MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, OutboundOrderId,
 };
 
 /// A buyer with cash for two machines that wants one, at a maker that has two at 20, paying at delivery with
@@ -84,6 +84,25 @@ fn the_buyer_pays_half_the_price_when_it_orders() {
         (1, 1, support::money(10))
     );
     assert_eq!(total(&opening), total(&ordered));
+}
+
+#[test]
+fn an_advance_is_listed_as_its_buyer_s_claim_on_its_maker_until_the_machine_is_handed_over() {
+    let world = advancing(true);
+    let opening = world.state();
+    assert_eq!(opening.account_claims().expect("the claims"), vec![]);
+    let ordered = close(&world, &opening);
+    assert_eq!(
+        ordered.account_claims().expect("the claims"),
+        vec![AccountClaim {
+            kind: AccountClaimKind::EquipmentAdvance,
+            creditor: AccountId::Site(support::buyer()),
+            debtor: AccountId::Site(support::maker(0)),
+            amount: support::money(10),
+        }]
+    );
+    let sent = close(&world, &ordered);
+    assert_eq!(sent.account_claims().expect("the claims"), vec![]);
 }
 
 #[test]

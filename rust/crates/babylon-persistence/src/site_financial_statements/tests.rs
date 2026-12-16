@@ -3,13 +3,13 @@ use super::projection;
 use super::{SiteBalanceSheet, SiteStatementsError};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CapitalAccount, CashAccount, CashTransferPurpose, CircuitAccounting,
-    EquipmentAssetId, EquipmentCarryingValue, EquipmentCohortId, EquityCarryingValue,
-    FreightCarryingValue, FreightLotId, FundedShift, GoodId, HistoricalCostBook,
-    HistoricalCostSnapshot, IncomeReceipt, IncomeStatement, InvestmentReceipt, MonetaryBook,
-    MonetaryBookSnapshot, MoneyLocation, MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt,
-    OrderId, OutboundOrderId, ProcessId, PurchaseEscrow, ShiftId, ShiftState, SiteId,
-    StockCarryingValue, UnitId,
+    AccountClaim, AccountClaimKind, AccountId, CapacityReservations, CapitalAccount, CashAccount,
+    CashTransferPurpose, CircuitAccounting, EquipmentAssetId, EquipmentCarryingValue,
+    EquipmentCohortId, EquityCarryingValue, FreightCarryingValue, FreightLotId, FundedShift,
+    GoodId, HistoricalCostBook, HistoricalCostSnapshot, IncomeReceipt, IncomeStatement,
+    InvestmentReceipt, MaterialCircuitState, MonetaryBook, MonetaryBookSnapshot, MoneyLocation,
+    MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId,
+    PublicAccountId, PurchaseEscrow, ShiftId, ShiftState, SiteId, StockCarryingValue, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 fn money(value: i128) -> Currency {
@@ -68,7 +68,28 @@ fn balance(cash: i128, contributed: i128, retained: i128) -> SiteBalanceSheet {
         equity: vec![],
         equipment: vec![],
     };
-    projection::balance(site(), &cash_book, &costs).expect("authored books balance")
+    projection::balance(site(), &cash_book, &costs, &[]).expect("authored books balance")
+}
+/// A register that holds nothing but its books.
+fn register(accounting: CircuitAccounting) -> MaterialCircuitState {
+    MaterialCircuitState {
+        period: 1,
+        accounting,
+        service_connections: vec![],
+        service_orders: vec![],
+        route_stage_capacities: vec![],
+        inventory: vec![],
+        orders: vec![],
+        freight: vec![],
+        corridor_capacities: vec![],
+        capacities: vec![],
+        labor: vec![],
+        production_commitments: vec![],
+        final_demand_principals: vec![],
+        final_demand_orders: vec![],
+        maintenance_service: None,
+        capacity_reservations: CapacityReservations::default(),
+    }
 }
 fn transfer(
     purpose: MoneyTransferPurpose,
@@ -237,13 +258,108 @@ fn reserves_and_all_carrying_assets_balance_with_accrued_wage_liabilities() {
         }],
     )
     .expect("captured carrying basis");
-    let balance =
-        projection::balance(site(), &money_book.snapshot(), &costs.snapshot()).expect("balanced");
+    let balance = projection::balance(site(), &money_book.snapshot(), &costs.snapshot(), &[])
+        .expect("balanced");
     assert_eq!(balance.total_assets, money(170));
     assert_eq!(balance.wage_payables, money(6));
     assert_eq!(balance.total_equity, money(164));
     assert_eq!(balance.equity_investments, money(12));
     assert_eq!(balance.equipment, money(15));
+}
+/// A site with 60 in cash and a capital of 90, and another with none of either.
+fn two_sites() -> (MonetaryBookSnapshot, HistoricalCostSnapshot) {
+    let accounts = [(AccountId::Site(site()), 60, 90), (other(), 0, 0)];
+    let money_book = MonetaryBookSnapshot {
+        accounts: accounts
+            .iter()
+            .map(|&(id, cash, _)| CashAccount {
+                id,
+                cash: money(cash),
+            })
+            .collect(),
+        purchases: vec![],
+        shifts: vec![],
+    };
+    let costs = HistoricalCostSnapshot {
+        accounts: accounts
+            .iter()
+            .map(|&(account, _, capital)| CapitalAccount {
+                account,
+                opening_capital: money(capital),
+                contributed_capital: money(0),
+                retained_earnings: money(0),
+            })
+            .collect(),
+        stocks: vec![],
+        freight: vec![],
+        equity: vec![],
+        equipment: vec![],
+    };
+    (money_book, costs)
+}
+fn claim(
+    kind: AccountClaimKind,
+    creditor: AccountId,
+    debtor: AccountId,
+    amount: i128,
+) -> AccountClaim {
+    AccountClaim {
+        kind,
+        creditor,
+        debtor,
+        amount: money(amount),
+    }
+}
+#[test]
+fn the_claims_the_net_asset_law_counts_are_lines_of_the_sheet() {
+    let (money_book, costs) = two_sites();
+    let this = AccountId::Site(site());
+    let county = AccountId::Public(PublicAccountId::from_bytes([7; 32]));
+    // The site's capital of 90 is its cash of 60 and what it is owed, 40, less what it owes, 10.
+    let claims = [
+        claim(AccountClaimKind::EquipmentAdvance, this, other(), 10),
+        claim(AccountClaimKind::EquipmentAdvance, other(), this, 7),
+        claim(AccountClaimKind::Bill, this, other(), 5),
+        claim(AccountClaimKind::Bill, other(), this, 3),
+        claim(AccountClaimKind::PublicDebt, this, county, 25),
+    ];
+    assert_eq!(
+        projection::balance(site(), &money_book, &costs, &[]),
+        Err(SiteStatementsError::BalanceSheetMismatch),
+        "a sheet that leaves the claims out does not reconcile"
+    );
+    let sheet = projection::balance(site(), &money_book, &costs, &claims).expect("balanced");
+    assert_eq!(sheet.equipment_advances_paid, money(10));
+    assert_eq!(sheet.bills_receivable, money(5));
+    assert_eq!(sheet.public_debt_held, money(25));
+    assert_eq!(sheet.total_assets, money(100));
+    assert_eq!(sheet.equipment_advances_received, money(7));
+    assert_eq!(sheet.bills_payable, money(3));
+    assert_eq!(sheet.wage_payables, money(0));
+    assert_eq!(sheet.total_liabilities, money(10));
+    assert_eq!(sheet.total_equity, money(90));
+}
+#[test]
+fn a_claim_between_two_sites_is_one_s_asset_and_the_other_s_debt() {
+    let (money_book, mut costs) = two_sites();
+    costs.accounts[0].opening_capital = money(64);
+    costs.accounts[1].opening_capital = money(-4);
+    let AccountId::Site(maker) = other() else {
+        panic!("the other account is a site");
+    };
+    let claims = [claim(
+        AccountClaimKind::EquipmentAdvance,
+        AccountId::Site(site()),
+        other(),
+        4,
+    )];
+    let buyer = projection::balance(site(), &money_book, &costs, &claims).expect("balanced");
+    assert_eq!(buyer.equipment_advances_paid, money(4));
+    assert_eq!(buyer.total_liabilities, money(0));
+    let maker = projection::balance(maker, &money_book, &costs, &claims).expect("balanced");
+    assert_eq!(maker.equipment_advances_received, money(4));
+    assert_eq!(maker.total_assets, money(0));
+    assert_eq!(maker.total_equity, money(-4));
 }
 #[test]
 fn exact_reserve_component_preserves_ambiguous_purchase_and_payroll_uses() {
@@ -296,15 +412,20 @@ fn unknown_account_unavailable_money_and_overflow_are_explicit() {
         .snapshot();
     costs.accounts[0].contributed_capital = money(1);
     assert_eq!(
-        projection::balance(site(), &book.snapshot(), &costs),
+        projection::balance(site(), &book.snapshot(), &costs, &[]),
         Err(SiteStatementsError::Arithmetic)
     );
     assert_eq!(
-        projection::balance(SiteId::from_bytes([9; 32]), &book.snapshot(), &costs),
+        projection::balance(SiteId::from_bytes([9; 32]), &book.snapshot(), &costs, &[]),
         Err(SiteStatementsError::SiteAbsent)
     );
     assert_eq!(
-        projection::project(site(), None, &CircuitAccounting::PhysicalControl, None),
+        projection::project(
+            site(),
+            None,
+            &register(CircuitAccounting::PhysicalControl),
+            None
+        ),
         Err(SiteStatementsError::MonetaryBooksUnavailable)
     );
 }
@@ -341,8 +462,8 @@ fn foundation_has_no_period_flows_and_preserves_ownership_without_inventing_cont
         employment: vec![],
         member_labor: vec![],
     }));
-    let statements =
-        projection::project(site(), None, &accounting, None).expect("foundation statements");
+    let statements = projection::project(site(), None, &register(accounting), None)
+        .expect("foundation statements");
     assert!(statements.opening.is_none());
     assert!(statements.activity.is_none());
     assert_eq!(statements.closing.cash, money(100));
@@ -470,13 +591,8 @@ fn period_summary_connects_every_site_and_preserves_physical_stock_identity() {
     let statements = period.statements.as_ref().expect("monetary site books");
     assert_eq!(statements.len(), 3);
     for row in statements {
-        let selected = projection::project(
-            row.site_id,
-            Some(&before.accounting),
-            &after.accounting,
-            Some(&rows),
-        )
-        .expect("selected site statement");
+        let selected = projection::project(row.site_id, Some(before), after, Some(&rows))
+            .expect("selected site statement");
         let activity = selected.activity.expect("selected activity");
         assert_eq!(Some(&row.opening), selected.opening.as_ref());
         assert_eq!(row.closing, selected.closing);

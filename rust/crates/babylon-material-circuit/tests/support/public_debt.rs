@@ -2,11 +2,11 @@
 //! account's four standing rows: City PD's visit, City PD's force, a grant and relief.
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, CommodityDefinition, CommodityKind, DebtBook, DebtClaim,
-    DebtOrder, DistributionPolicy, EquityCarryingValue, GoodId, HistoricalCostBook,
-    MarketClearingPolicy, MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition,
-    OwnershipClaim, PublicAllocation, PublicBudget, PublicDebtBorrower, PublicDebtEvent,
-    PublicDebtTerms, PublicSpendingRule, PublicTransferTreatment, UnitId,
+    AccountClaim, AccountClaimKind, AccountId, AdjustmentReceipt, CommodityDefinition,
+    CommodityKind, DebtBook, DebtClaim, DebtOrder, DistributionPolicy, EquityCarryingValue, GoodId,
+    HistoricalCostBook, MarketClearingPolicy, MaterialCatalog, MaterialCircuitState,
+    MaterialCircuitTransition, OwnershipClaim, PublicAllocation, PublicBudget, PublicDebtBorrower,
+    PublicDebtEvent, PublicDebtTerms, PublicSpendingRule, PublicTransferTreatment, UnitId,
 };
 
 /// Dollars as micro-units.
@@ -253,6 +253,23 @@ fn short(protects: DebtOrder) -> World {
         claim: Some((1_300, 0, 3)),
         protects,
     }
+}
+
+#[test]
+fn a_debt_claim_is_listed_as_its_holder_s_claim_on_the_public_account() {
+    let (_, without) = world(&short(DebtOrder::Creditors), false);
+    assert_eq!(without.account_claims().expect("the claims"), vec![]);
+    // Principal 1,300, no arrears, interest due 3.
+    let (_, state) = world(&short(DebtOrder::Creditors), true);
+    assert_eq!(
+        state.account_claims().expect("the claims"),
+        vec![AccountClaim {
+            kind: AccountClaimKind::PublicDebt,
+            creditor: AccountId::Site(super::site()),
+            debtor: AccountId::Public(super::treasury()),
+            amount: money(dollars(1_303)),
+        }]
+    );
 }
 
 #[test]

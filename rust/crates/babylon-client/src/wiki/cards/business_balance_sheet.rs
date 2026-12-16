@@ -6,7 +6,7 @@
 //! says so; it never renders invented monetary lines.
 
 use babylon_kernel::currency::Currency;
-use babylon_persistence::site_financial_statements::SiteStatementSummary;
+use babylon_persistence::site_financial_statements::{SiteBalanceSheet, SiteStatementSummary};
 use babylon_persistence::ArchiveSubjectKind;
 
 use super::access;
@@ -60,90 +60,43 @@ fn render(request: &CardRequest) -> CardOutcome {
     }
 }
 
+/// Reads one line of a balance sheet.
+type Line = fn(&SiteBalanceSheet) -> &Currency;
+
 /// Pure composition: the published balance lines in order, opening to
 /// closing, with exact grouped money.
 #[must_use]
 pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegment>> {
-    let lines: [(&str, &Currency, &Currency); 15] = [
-        (
-            "Spendable cash",
-            &statement.opening.cash,
-            &statement.closing.cash,
-        ),
-        (
-            "Purchase reserves",
-            &statement.opening.purchase_reserves,
-            &statement.closing.purchase_reserves,
-        ),
-        (
-            "Payroll reserves",
-            &statement.opening.payroll_reserves,
-            &statement.closing.payroll_reserves,
-        ),
-        (
-            "Inventory",
-            &statement.opening.inventory,
-            &statement.closing.inventory,
-        ),
-        (
-            "Cargo in transit",
-            &statement.opening.freight,
-            &statement.closing.freight,
-        ),
-        (
-            "Equipment",
-            &statement.opening.equipment,
-            &statement.closing.equipment,
-        ),
-        (
-            "Wage receivables",
-            &statement.opening.wage_receivables,
-            &statement.closing.wage_receivables,
-        ),
-        (
-            "Equity investments",
-            &statement.opening.equity_investments,
-            &statement.closing.equity_investments,
-        ),
-        (
-            "Assets",
-            &statement.opening.total_assets,
-            &statement.closing.total_assets,
-        ),
-        (
-            "Wage payables",
-            &statement.opening.wage_payables,
-            &statement.closing.wage_payables,
-        ),
-        (
-            "Liabilities",
-            &statement.opening.total_liabilities,
-            &statement.closing.total_liabilities,
-        ),
-        (
-            "Opening capital",
-            &statement.opening.opening_capital,
-            &statement.closing.opening_capital,
-        ),
-        (
-            "Contributed capital",
-            &statement.opening.contributed_capital,
-            &statement.closing.contributed_capital,
-        ),
-        (
-            "Retained earnings",
-            &statement.opening.retained_earnings,
-            &statement.closing.retained_earnings,
-        ),
-        (
-            "Equity",
-            &statement.opening.total_equity,
-            &statement.closing.total_equity,
-        ),
+    let lines: [(&str, Line); 20] = [
+        ("Spendable cash", |sheet| &sheet.cash),
+        ("Purchase reserves", |sheet| &sheet.purchase_reserves),
+        ("Payroll reserves", |sheet| &sheet.payroll_reserves),
+        ("Inventory", |sheet| &sheet.inventory),
+        ("Cargo in transit", |sheet| &sheet.freight),
+        ("Equipment", |sheet| &sheet.equipment),
+        ("Wage receivables", |sheet| &sheet.wage_receivables),
+        ("Equity investments", |sheet| &sheet.equity_investments),
+        ("Advances paid on equipment", |sheet| {
+            &sheet.equipment_advances_paid
+        }),
+        ("Bills receivable", |sheet| &sheet.bills_receivable),
+        ("Public debt held", |sheet| &sheet.public_debt_held),
+        ("Assets", |sheet| &sheet.total_assets),
+        ("Wage payables", |sheet| &sheet.wage_payables),
+        ("Advances received on equipment", |sheet| {
+            &sheet.equipment_advances_received
+        }),
+        ("Bills payable", |sheet| &sheet.bills_payable),
+        ("Liabilities", |sheet| &sheet.total_liabilities),
+        ("Opening capital", |sheet| &sheet.opening_capital),
+        ("Contributed capital", |sheet| &sheet.contributed_capital),
+        ("Retained earnings", |sheet| &sheet.retained_earnings),
+        ("Equity", |sheet| &sheet.total_equity),
     ];
     lines
         .into_iter()
-        .map(|(label, opening, closing)| {
+        .map(|(label, line)| {
+            let (opening, closing) = (line(&statement.opening), line(&statement.closing));
             vec![
                 DossierSegment {
                     text: format!("{label}  "),
@@ -191,8 +144,13 @@ mod tests {
             freight: money(0),
             equity_investments: money(0),
             equipment: money(0),
+            equipment_advances_paid: money(0),
+            bills_receivable: money(0),
+            public_debt_held: money(0),
             total_assets: money(0),
             wage_payables: money(0),
+            equipment_advances_received: money(0),
+            bills_payable: money(0),
             total_liabilities: money(0),
             opening_capital: money(0),
             contributed_capital: money(0),
@@ -277,11 +235,23 @@ mod tests {
     #[test]
     fn balance_rows_keep_the_published_line_order_with_exact_money() {
         let rows = compose(&summary(1_000_000, 2_000_000));
-        assert_eq!(rows.len(), 15);
+        assert_eq!(rows.len(), 20);
         assert_eq!(row_text(&rows[0]), "Spendable cash  $1.00 → $2.00");
         assert_eq!(row_text(&rows[5]), "Equipment  $0.00 → $0.00");
-        assert_eq!(row_text(&rows[8]), "Assets  $0.00 → $0.00");
-        assert_eq!(row_text(&rows[14]), "Equity  $0.00 → $0.00");
+        assert_eq!(
+            row_text(&rows[8]),
+            "Advances paid on equipment  $0.00 → $0.00"
+        );
+        assert_eq!(row_text(&rows[9]), "Bills receivable  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[10]), "Public debt held  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[11]), "Assets  $0.00 → $0.00");
+        assert_eq!(
+            row_text(&rows[13]),
+            "Advances received on equipment  $0.00 → $0.00"
+        );
+        assert_eq!(row_text(&rows[14]), "Bills payable  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[15]), "Liabilities  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[19]), "Equity  $0.00 → $0.00");
     }
 
     #[test]

@@ -27,7 +27,7 @@
 //! first card is painted with the line that says the page is being read
 //! under it.
 
-use babylon_material_circuit::SiteId;
+use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::archive_revision::{
     ArchiveDossierBounds, ArchiveDossierLink, ArchiveDossierRead, ArchiveDossierState,
     ArchiveLinkedPageState, ArchiveReadScope,
@@ -317,7 +317,7 @@ fn bound_workplace_site(
 }
 
 /// Read one whole page at the request's committed observation.
-fn fetch_page(mut request: CardRequest) -> Result<WikiPageRead, WikiFetchError> {
+fn fetch_page(request: CardRequest) -> Result<WikiPageRead, WikiFetchError> {
     // The Archive stores no page of a live kind, so a live page reads none.
     let archive = if request.subject.kind().retained() {
         let scope = committed_scope(&request)?;
@@ -327,15 +327,30 @@ fn fetch_page(mut request: CardRequest) -> Result<WikiPageRead, WikiFetchError> 
     };
     // The owning-company binding runs beside the archive read, off-thread;
     // a refused or absent binding stays unbound and no card guesses one.
-    request.workplace_company = access::owning_company_read(&request);
-    let cards = card::cards_for(request.subject.kind())
-        .map(|spec| (spec, (spec.render)(&request)))
+    let company = access::owning_company_read(&request);
+    Ok(composed_page(request, archive, company))
+}
+
+/// Compose the page's cards with the owning company bound. The page keeps the request it was
+/// asked, without the company: the driver compares it with the request the session asks now, and
+/// a page that answered another request would be read again after every install.
+fn composed_page(
+    request: CardRequest,
+    archive: Option<ArchiveDossierRead>,
+    company: Option<CompanyId>,
+) -> WikiPageRead {
+    let bound = CardRequest {
+        workplace_company: company,
+        ..request.clone()
+    };
+    let cards = card::cards_for(bound.subject.kind())
+        .map(|spec| (spec, (spec.render)(&bound)))
         .collect();
-    Ok(WikiPageRead {
+    WikiPageRead {
         request,
         archive,
         cards,
-    })
+    }
 }
 
 /// The exact committed Archive scope for one request.
@@ -2657,6 +2672,25 @@ mod tests {
             .map(|(spec, _)| spec.kind.as_str())
             .collect();
         assert_eq!(kinds, ["agency-record", "agency-acts"]);
+    }
+
+    #[test]
+    fn a_business_page_whose_owner_binds_still_answers_the_request_it_was_asked() {
+        let observer = EnvVarGuard::lock("BABYLON_OBSERVER_DSN");
+        observer.remove();
+        let asked = expected_request(&subject("7"));
+        let read = composed_page(asked.clone(), None, Some(CompanyId::from_bytes([6; 32])));
+        assert_eq!(
+            read.request, asked,
+            "the driver compares the two, so a changed request is read again for ever"
+        );
+        assert!(
+            !matches!(
+                card_outcome(&read, "business-accounts"),
+                CardOutcome::Missing(why) if why.starts_with("No owning company")
+            ),
+            "the books card was given the owner"
+        );
     }
 
     #[test]

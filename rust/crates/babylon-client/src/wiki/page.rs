@@ -45,8 +45,8 @@ use std::fmt::Result as FmtResult;
 /// The one surface this view renders (ADR352).
 const WIKI_SURFACE: SurfaceId = SurfaceId::ArchiveWiki;
 
-/// The honest line when the registry serves no card for the page's kind.
-const NO_CARDS_YET: &str = "No wiki cards serve this page kind yet.";
+/// The honest line when a page has neither baseline text nor a card.
+const NO_CARDS_YET: &str = "This page has no text and no card yet.";
 
 /// One complete page read at an exact committed observation.
 ///
@@ -380,40 +380,35 @@ fn collect_wiki_page(
     mut fetch: ResMut<WikiFetchState>,
     mut installed: ResMut<InstalledWikiPage>,
 ) {
-    let (target, request, done) = match &mut *fetch {
-        WikiFetchState::InFlight {
-            target,
-            request,
-            task,
-        } => (
-            target,
-            request,
-            tasks::block_on(bevy::tasks::futures_lite::future::poll_once(task)),
-        ),
+    // A poll is no change. The panel repaints when the fetch state changes,
+    // and a repaint despawns every chip and control, so a poll that marked
+    // the state changed would replace them each frame and no press could meet
+    // its release on one entity. Only a finished read writes the state.
+    let done = match fetch.bypass_change_detection() {
+        WikiFetchState::InFlight { task, .. } => {
+            tasks::block_on(bevy::tasks::futures_lite::future::poll_once(task))
+        }
         WikiFetchState::Idle | WikiFetchState::Failed { .. } => return,
     };
     let Some(done) = done else {
         return;
     };
+    let WikiFetchState::InFlight {
+        target, request, ..
+    } = std::mem::take(&mut *fetch)
+    else {
+        return;
+    };
     let still_open =
-        navigation.current() == Some(&*target) && identity.observation_still_open(&*request);
+        navigation.current() == Some(&target) && identity.observation_still_open(&request);
     if !still_open {
         // A stale completion never installs; the driver re-serves the page
         // the player still has open.
-        *fetch = WikiFetchState::Idle;
         return;
     }
     match done {
-        Ok(read) => {
-            *installed = InstalledWikiPage(Some(read));
-            *fetch = WikiFetchState::Idle;
-        }
-        Err(error) => {
-            *fetch = WikiFetchState::Failed {
-                request: request.clone(),
-                error,
-            };
-        }
+        Ok(read) => *installed = InstalledWikiPage(Some(read)),
+        Err(error) => *fetch = WikiFetchState::Failed { request, error },
     }
 }
 
@@ -697,7 +692,9 @@ fn wiki_card_rows(read: Option<&WikiPageRead>, title: &str) -> Vec<Vec<DossierSe
             }
         }
     }
-    if read.cards.is_empty() {
+    // A page with baseline text is not empty; only a page with nothing at
+    // all names the gap.
+    if card_rows.is_empty() {
         card_rows.push(vec![DossierSegment {
             text: NO_CARDS_YET.to_owned(),
             tone: DossierTone::BoneDim,
@@ -1090,7 +1087,9 @@ fn spawn_wiki_page(mut commands: Commands) {
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
-            BackgroundColor(palette::FIELD.with_alpha(0.96)),
+            // Opaque: the page covers the map and the dossier, and their text
+            // must not show through its own.
+            BackgroundColor(palette::FIELD),
             BorderColor::all(palette::GOLD.with_alpha(0.35)),
             BoxShadow::new(Color::BLACK.with_alpha(0.5), px(0), px(4), px(0), px(8)),
             ZIndex(25),
@@ -1227,10 +1226,15 @@ mod tests {
         ArchiveLinkedPageState as LinkedState,
     };
     use babylon_persistence::{ArchiveCitation, ArchivePageRef, ArchiveSubjectKind};
-    use bevy::camera::NormalizedRenderTarget;
-    use bevy::picking::backend::HitData;
-    use bevy::picking::pointer::{Location, PointerButton, PointerId};
+    use bevy::camera::{NormalizedRenderTarget, RenderTarget};
+    use bevy::input::InputPlugin;
+    use bevy::picking::backend::{HitData, PointerHits};
+    use bevy::picking::pointer::{
+        Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+    };
+    use bevy::picking::{InteractionPlugin, PickingPlugin};
     use bevy::tasks::TaskPool;
+    use bevy::window::{PrimaryWindow, WindowRef};
     use std::time::Duration;
     use uuid::Uuid;
 
@@ -1370,25 +1374,29 @@ mod tests {
     }
 
     #[test]
-    fn a_page_kind_with_no_cards_names_the_gap_honestly() {
-        let subject = ArchivePageRef::try_new(ArchiveSubjectKind::County, "26163".into())
+    fn a_page_with_baseline_text_and_no_card_shows_only_its_text() {
+        let subject = ArchivePageRef::try_new(ArchiveSubjectKind::Place, "2622000".into())
             .expect("the authored fixture satisfies the constructor invariants");
         let read = WikiPageRead {
             request: expected_request(&subject),
             archive: archive_read(subject),
             cards: Vec::new(),
         };
-        let rows = wiki_card_rows(Some(&read), "Wayne County");
-        let first: String = rows[0]
+        let rows = wiki_card_rows(Some(&read), "Detroit");
+        let shown: Vec<String> = rows
             .iter()
-            .map(|segment| segment.text.as_str())
-            .collect();
-        assert!(first.starts_with("Wayne County is a county"), "{first}");
-        let last: String = rows
-            .last()
             .map(|row| row.iter().map(|segment| segment.text.as_str()).collect())
-            .unwrap_or_default();
-        assert_eq!(last, "No wiki cards serve this page kind yet.");
+            .collect();
+        assert_eq!(
+            shown.len(),
+            1,
+            "the place page is its baseline text: {shown:?}"
+        );
+        assert!(shown[0].starts_with("Detroit is a place"), "{shown:?}");
+        assert!(
+            shown.iter().all(|line| !line.contains("wiki cards")),
+            "no developer wording follows the text: {shown:?}"
+        );
     }
 
     #[test]
@@ -1843,6 +1851,187 @@ mod tests {
             duration: Duration::ZERO,
             count: 1,
         }
+    }
+
+    /// The page under the plugin's own schedule: every system the game runs, in its order.
+    fn plugin_app(installed: WikiPageRead, fetch: WikiFetchState) -> App {
+        let mut app = unpainted_plugin_app(installed, fetch);
+        for _ in 0..3 {
+            app.update();
+        }
+        app
+    }
+
+    /// [`plugin_app`] before its first frame, so a test can add Bevy's own plugins to it.
+    fn unpainted_plugin_app(installed: WikiPageRead, fetch: WikiFetchState) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, HeadlessVisibilityPlugin))
+            .insert_resource(session())
+            .insert_resource(frame())
+            .insert_resource(DossierCampaignId(campaign_id()))
+            .insert_resource(ObserverUiState::default())
+            .add_message::<WikiPageRequested>()
+            .add_plugins(WikiPlugin)
+            .insert_resource(open_navigation())
+            .insert_resource(InstalledWikiPage(Some(installed)))
+            .insert_resource(fetch);
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
+        app
+    }
+
+    /// The read the session's own request asks for, so the driver starts no other.
+    fn current_read() -> WikiPageRead {
+        let subject = subject("7");
+        WikiPageRead {
+            request: expected_request(&subject),
+            ..installed_read(subject)
+        }
+    }
+
+    /// The Close control and the Detroit chip keep their entities over `frames` updates. A
+    /// press and its release make a click only on one entity, so a control that is spawned
+    /// anew each frame never answers the mouse and never keeps the keyboard.
+    fn assert_controls_stay(app: &mut App, frames: usize) {
+        let close = control_entity(app, &WikiControl::Close);
+        let chip = link_entity(app, "2622000");
+        for frame in 0..frames {
+            app.update();
+            assert_eq!(
+                control_entity(app, &WikiControl::Close),
+                close,
+                "Close was spawned anew in frame {frame}"
+            );
+            assert_eq!(
+                link_entity(app, "2622000"),
+                chip,
+                "the subject chip was spawned anew in frame {frame}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_idle_page_keeps_its_chip_and_controls_from_frame_to_frame() {
+        let mut app = plugin_app(current_read(), WikiFetchState::Idle);
+        assert!(matches!(
+            *app.world().resource::<WikiFetchState>(),
+            WikiFetchState::Idle
+        ));
+        assert_controls_stay(&mut app, 4);
+    }
+
+    #[test]
+    fn a_read_in_flight_keeps_the_painted_chip_and_controls_from_frame_to_frame() {
+        let request = expected_request(&subject("7"));
+        let pending = AsyncComputeTaskPool::get_or_init(TaskPool::default)
+            .spawn(std::future::pending::<Result<WikiPageRead, WikiFetchError>>());
+        let mut app = plugin_app(
+            current_read(),
+            WikiFetchState::InFlight {
+                target: target("7"),
+                request,
+                task: pending,
+            },
+        );
+        assert_controls_stay(&mut app, 4);
+        assert!(
+            matches!(
+                *app.world().resource::<WikiFetchState>(),
+                WikiFetchState::InFlight { .. }
+            ),
+            "the read is still in flight"
+        );
+    }
+
+    /// One frame of the mouse over the Close control: the picking backend's hit on the
+    /// control that is on screen in this frame, and the button's action if any. The game's
+    /// UI backend reports the entity under the pointer; this headless one does the same.
+    fn pointer_frame(app: &mut App, location: &Location, action: Option<PointerAction>) {
+        let close = control_entity(app, &WikiControl::Close);
+        let camera = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(PointerHits::new(
+            PointerId::Mouse,
+            vec![(close, HitData::new(camera, 0.0, None, None))],
+            1.0,
+        ));
+        if let Some(action) = action {
+            app.world_mut().write_message(PointerInput::new(
+                PointerId::Mouse,
+                location.clone(),
+                action,
+            ));
+        }
+        app.update();
+    }
+
+    #[test]
+    fn a_mouse_press_and_release_on_close_closes_the_page() {
+        let mut app = unpainted_plugin_app(current_read(), WikiFetchState::Idle);
+        // Bevy's own pointer reception, hover and click pipeline. Only the hit is supplied.
+        app.add_plugins((InputPlugin, PickingPlugin, InteractionPlugin));
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        let location = Location {
+            target: RenderTarget::Window(WindowRef::Entity(window))
+                .normalize(Some(window))
+                .expect("the fixture window normalizes"),
+            position: Vec2::new(20.0, 20.0),
+        };
+        app.world_mut()
+            .spawn((PointerId::Mouse, PointerLocation::new(location.clone())));
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(
+            app.world().resource::<WikiNavigation>().current().is_some(),
+            "the page is open before the click"
+        );
+
+        pointer_frame(&mut app, &location, None);
+        pointer_frame(
+            &mut app,
+            &location,
+            Some(PointerAction::Press(PointerButton::Primary)),
+        );
+        pointer_frame(&mut app, &location, None);
+        // The release frame's own hit is written by hand: after the click the page is
+        // closed, and its controls may be gone.
+        let close = control_entity(&mut app, &WikiControl::Close);
+        let camera = app.world_mut().spawn_empty().id();
+        app.world_mut().write_message(PointerHits::new(
+            PointerId::Mouse,
+            vec![(close, HitData::new(camera, 0.0, None, None))],
+            1.0,
+        ));
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            location,
+            PointerAction::Release(PointerButton::Primary),
+        ));
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().resource::<WikiNavigation>().current(),
+            None,
+            "a press and its release on Close, frames apart, close the page"
+        );
+    }
+
+    #[test]
+    fn the_page_panel_is_opaque() {
+        let mut app = painted_panel();
+        let mut roots = app
+            .world_mut()
+            .query_filtered::<&BackgroundColor, With<WikiPageRoot>>();
+        let background = roots.single(app.world()).expect("one page panel");
+        assert!(
+            (background.0.alpha() - 1.0).abs() < f32::EPSILON,
+            "text behind the page must not show through it: {background:?}"
+        );
     }
 
     #[test]

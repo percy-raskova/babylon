@@ -32,7 +32,8 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
   # ADR353 = nested tooltips and page templates (PER-413), from this block
-  # on 2026-12-14; ADR354-359 stay free.
+  # on 2026-12-14. ADR354 = live wiki kinds (PER-413), from this block on
+  # 2026-12-15; ADR355-359 stay free.
   # ADR360 = organize at a county workplace (mainline, next free slot above
   # the client interface block; ADR347 is taken on a lane branch).
   # ADR362 = a short county chooses creditors or City PD (mainline, next free
@@ -98,6 +99,11 @@ decisions:
     status: accepted
     date: '2026-12-03'
     file: ADR341_a_playable_country_for_v1.yaml
+  ADR354_live_wiki_kinds:
+    title: Agency, stoppage and class are live wiki kinds that the Archive never stores
+    status: accepted
+    date: '2026-12-15'
+    file: ADR354_live_wiki_kinds.yaml
   ADR353_nested_tooltips_and_page_templates:
     title: Nested tooltips read the client's known view; wiki pages place their cards in baseline text
     status: accepted

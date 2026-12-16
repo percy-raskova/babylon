@@ -2,7 +2,8 @@
 //!
 //! Each page kind has one template under `templates/`. It is baseline text written once, with
 //! `{{ card("<card kind>") }}` where a card's rows go, and three values: `title`, `view` and
-//! `period`. Rendering is strict: an unknown value, a card the kind does not serve, or a card
+//! `period`. A county page also has `background` and `credit`, and a class page has `tag`, the
+//! tag of its class; each is empty on a page of another kind. Rendering is strict: an unknown value, a card the kind does not serve, or a card
 //! placed twice fails loudly. A card a template does not place follows the text, in registry
 //! order, so no card is lost when a card is added and the template is not yet updated.
 
@@ -37,7 +38,8 @@ pub struct PageContext {
     pub visibility: ObserverVisibility,
     /// The committed period the page reads.
     pub period: u64,
-    /// The subject's id: for a county, its five-digit FIPS code.
+    /// The subject's id: for a county, its five-digit FIPS code; for a class, the county's code
+    /// and the class tag.
     pub subject_id: String,
 }
 
@@ -56,9 +58,12 @@ impl std::error::Error for TemplateError {}
 /// The template source of a page kind.
 const fn source(kind: ArchiveSubjectKind) -> &'static str {
     match kind {
+        ArchiveSubjectKind::Agency => include_str!("templates/agency.md.j2"),
+        ArchiveSubjectKind::Class => include_str!("templates/class.md.j2"),
         ArchiveSubjectKind::County => include_str!("templates/county.md.j2"),
         ArchiveSubjectKind::Organization => include_str!("templates/organization.md.j2"),
         ArchiveSubjectKind::Place => include_str!("templates/place.md.j2"),
+        ArchiveSubjectKind::Stoppage => include_str!("templates/stoppage.md.j2"),
         ArchiveSubjectKind::Workplace => include_str!("templates/workplace.md.j2"),
     }
 }
@@ -100,6 +105,11 @@ pub fn render(
         ArchiveSubjectKind::County => background::county(&page.subject_id),
         _ => None,
     };
+    // The one template of the class kind serves every class tag.
+    let tag = match kind {
+        ArchiveSubjectKind::Class => page.subject_id.split_once('-').map_or("", |(_, tag)| tag),
+        _ => "",
+    };
     let rendered = environment
         .get_template(kind.as_str())
         .and_then(|template| {
@@ -109,6 +119,7 @@ pub fn render(
                 period => page.period,
                 background => background.map_or("", |article| article.text.as_str()),
                 credit => background.map(Article::credit).unwrap_or_default(),
+                tag => tag,
             })
         })
         .map_err(|error| TemplateError(error.to_string()))?;
@@ -158,12 +169,7 @@ mod tests {
     use super::{render, split, PageBlock, PageContext};
     use crate::wiki::card;
 
-    const KINDS: [ArchiveSubjectKind; 4] = [
-        ArchiveSubjectKind::County,
-        ArchiveSubjectKind::Organization,
-        ArchiveSubjectKind::Place,
-        ArchiveSubjectKind::Workplace,
-    ];
+    const KINDS: [ArchiveSubjectKind; 7] = ArchiveSubjectKind::ALL;
 
     fn page() -> PageContext {
         PageContext {
@@ -227,6 +233,64 @@ mod tests {
             first.contains("known-only view shows of it in period 4"),
             "{first}"
         );
+    }
+
+    fn texts(blocks: &[PageBlock]) -> Vec<&str> {
+        blocks
+            .iter()
+            .filter_map(|block| match block {
+                PageBlock::Text(text) => Some(text.as_str()),
+                PageBlock::Card(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_class_template_serves_every_class_tag_with_its_own_paragraph() {
+        use babylon_persistence::observer_reader::ClassRelation;
+
+        let untagged = render(ArchiveSubjectKind::Class, &page()).expect("the class page renders");
+        let mut seen = Vec::new();
+        for relation in ClassRelation::ALL {
+            let tagged = PageContext {
+                title: "Labour aristocracy of Wayne County".into(),
+                subject_id: format!("26163-{}", relation.tag()),
+                ..page()
+            };
+            let blocks = render(ArchiveSubjectKind::Class, &tagged)
+                .unwrap_or_else(|error| panic!("{relation:?}: {error}"));
+            let paragraphs = texts(&blocks);
+            assert_eq!(
+                paragraphs.len(),
+                texts(&untagged).len() + 1,
+                "{relation:?} adds one paragraph of its own"
+            );
+            let own = paragraphs[1].to_owned();
+            assert!(!seen.contains(&own), "{relation:?} repeats a paragraph");
+            seen.push(own);
+        }
+    }
+
+    #[test]
+    fn baseline_text_of_the_live_kinds_states_no_figure() {
+        for (kind, subject_id) in [
+            (ArchiveSubjectKind::Agency, "77"),
+            (ArchiveSubjectKind::Stoppage, "90-3"),
+            (ArchiveSubjectKind::Class, "26163-labour-aristocracy"),
+        ] {
+            let context = PageContext {
+                title: "The subject".into(),
+                subject_id: subject_id.into(),
+                ..page()
+            };
+            let blocks = render(kind, &context).unwrap_or_else(|error| panic!("{kind:?}: {error}"));
+            for text in texts(&blocks) {
+                assert!(
+                    !text.bytes().any(|byte| byte.is_ascii_digit()),
+                    "{kind:?} states a figure: {text}"
+                );
+            }
+        }
     }
 
     #[test]

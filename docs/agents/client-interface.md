@@ -97,6 +97,13 @@ Each drawn thing that stands for a game subject carries it, and one resource hol
 selection. Do not add a subject or selection type for one screen. Binds now for the wiki and the
 dossier. Binds at stage 5 for the other screens.
 
+A subject kind is retained or live (ADR354), and `ArchiveSubjectKind::retained` says which. The
+Archive stores a page for a retained kind: county, place, workplace and organization. It stores
+nothing for a live kind: agency, stoppage and class. A live subject has the same identity type. Its
+id is the agency's actor id, `<organization actor id>-<called period>` for a stoppage, and
+`<county FIPS>-<class tag>` for a class. Do not add a second identity type for a live subject, and
+do not pass one to the Archive: each Archive constructor and the Archive reader refuse it.
+
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never
 appears on a known-only page. At the reader, the view is `ObserverVisibility`, and a wiki card

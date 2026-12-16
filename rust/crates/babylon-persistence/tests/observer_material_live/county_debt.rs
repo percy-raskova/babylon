@@ -6,6 +6,11 @@
 //! session plays them, and reopened after each: every reopening must reach the committed tick, world and
 //! register, and must hold the debt book the close committed. The last reopening is the session's own.
 //!
+//! The full observer then reads the hours of the committed periods. That read folds the stored hours ledger over
+//! each period, and the game's households buy beyond their need from the first close, so the ledger must read
+//! their wants. The money journal of these periods is not published here: its company and site statements
+//! refuse the game's opening until they carry the advances on equipment and the claims on the county.
+//!
 //! By the last close the county has repaid part of what it owed, so the store has also written a debt book that
 //! is no longer the opening's. The run takes about ten minutes, so the test is ignored and belongs to the
 //! `county_debt` live focus of `tools/run_rust_postgres.sh`, which is local only; the `reader` focus skips it.
@@ -14,6 +19,7 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::{CircuitAccounting, DebtBook, PublicAccountId};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::DurableMaterialRuntime;
+use babylon_persistence::observer_reader::{ObserverEconomyReader, ObserverVisibility};
 use babylon_persistence::runtime_session::{
     self, RuntimeSessionPreset, RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionScope,
     RuntimeSessionTail, RuntimeSessionTarget, RUNTIME_SESSION_PROTOCOL_VERSION,
@@ -221,10 +227,43 @@ fn period(
     (runtime, world, books)
 }
 
+/// The hours of the committed periods as the full observer reads them, each folded on the one before.
+fn hours_read(observer: &ObserverEconomyReader) {
+    let started = Instant::now();
+    let hours = observer
+        .recorded_labor_window(campaign(), 1, PERIODS)
+        .expect("the full observer reads committed periods")
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap_or_else(|error| {
+            panic!("the hours of the committed periods are refused: {error:?}")
+        });
+    assert_eq!(
+        hours.iter().map(|period| period.tick).collect::<Vec<_>>(),
+        (1..=PERIODS).collect::<Vec<_>>(),
+        "every committed period is read once, in order"
+    );
+    for period in &hours {
+        assert!(
+            period.labor.direct_micro_hours > 0,
+            "period {} worked hours",
+            period.tick
+        );
+    }
+    println!(
+        "COUNTY DEBT DB: the hours of {PERIODS} periods read in {:?}",
+        started.elapsed()
+    );
+}
+
 #[test]
-#[ignore = "requires the task-owned disposable PostgreSQL runtime; about ten minutes"]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime; about a quarter of an hour"]
 fn the_national_game_with_county_debt_is_created_played_and_reopened() {
-    let target = DisposableTarget::create();
+    let mut target = DisposableTarget::create();
+    super::provision_observer_role(&target.writer).expect("observer grants");
+    let observer_config = target.login("babylon_observer", "countydebt");
+    let observer =
+        ObserverEconomyReader::connect(&observer_config, ObserverVisibility::FullObserver)
+            .expect("observer target");
     let started = Instant::now();
     let (foundation, tail) = session(
         &target.writer,
@@ -271,6 +310,7 @@ fn the_national_game_with_county_debt_is_created_played_and_reopened() {
         latest, opening,
         "the periods change the book, so the store has written one that is not the opening's"
     );
+    hours_read(&observer);
     let (reopened, tail) = session(
         &target.writer,
         RuntimeSessionTarget::Open {

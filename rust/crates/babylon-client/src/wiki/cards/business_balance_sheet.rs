@@ -64,7 +64,7 @@ fn render(request: &CardRequest) -> CardOutcome {
 /// closing, with exact grouped money.
 #[must_use]
 pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegment>> {
-    let lines: [(&str, &Currency, &Currency); 15] = [
+    let lines: [(&str, &Currency, &Currency); 20] = [
         (
             "Spendable cash",
             &statement.opening.cash,
@@ -106,6 +106,21 @@ pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegmen
             &statement.closing.equity_investments,
         ),
         (
+            "Advances paid on equipment",
+            &statement.opening.equipment_advances_paid,
+            &statement.closing.equipment_advances_paid,
+        ),
+        (
+            "Bills receivable",
+            &statement.opening.bills_receivable,
+            &statement.closing.bills_receivable,
+        ),
+        (
+            "Public debt held",
+            &statement.opening.public_debt_held,
+            &statement.closing.public_debt_held,
+        ),
+        (
             "Assets",
             &statement.opening.total_assets,
             &statement.closing.total_assets,
@@ -114,6 +129,16 @@ pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegmen
             "Wage payables",
             &statement.opening.wage_payables,
             &statement.closing.wage_payables,
+        ),
+        (
+            "Advances received on equipment",
+            &statement.opening.equipment_advances_received,
+            &statement.closing.equipment_advances_received,
+        ),
+        (
+            "Bills payable",
+            &statement.opening.bills_payable,
+            &statement.closing.bills_payable,
         ),
         (
             "Liabilities",
@@ -191,8 +216,13 @@ mod tests {
             freight: money(0),
             equity_investments: money(0),
             equipment: money(0),
+            equipment_advances_paid: money(0),
+            bills_receivable: money(0),
+            public_debt_held: money(0),
             total_assets: money(0),
             wage_payables: money(0),
+            equipment_advances_received: money(0),
+            bills_payable: money(0),
             total_liabilities: money(0),
             opening_capital: money(0),
             contributed_capital: money(0),
@@ -277,11 +307,23 @@ mod tests {
     #[test]
     fn balance_rows_keep_the_published_line_order_with_exact_money() {
         let rows = compose(&summary(1_000_000, 2_000_000));
-        assert_eq!(rows.len(), 15);
+        assert_eq!(rows.len(), 20);
         assert_eq!(row_text(&rows[0]), "Spendable cash  $1.00 → $2.00");
         assert_eq!(row_text(&rows[5]), "Equipment  $0.00 → $0.00");
-        assert_eq!(row_text(&rows[8]), "Assets  $0.00 → $0.00");
-        assert_eq!(row_text(&rows[14]), "Equity  $0.00 → $0.00");
+        assert_eq!(
+            row_text(&rows[8]),
+            "Advances paid on equipment  $0.00 → $0.00"
+        );
+        assert_eq!(row_text(&rows[9]), "Bills receivable  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[10]), "Public debt held  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[11]), "Assets  $0.00 → $0.00");
+        assert_eq!(
+            row_text(&rows[13]),
+            "Advances received on equipment  $0.00 → $0.00"
+        );
+        assert_eq!(row_text(&rows[14]), "Bills payable  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[15]), "Liabilities  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[19]), "Equity  $0.00 → $0.00");
     }
 
     #[test]

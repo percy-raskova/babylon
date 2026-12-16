@@ -1,4 +1,5 @@
 //! Eliminate each authenticated parent holding against its wholly owned operating site.
+use super::endpoint::ReciprocalClaims;
 use super::{CompanyBalance, CompanyOpening, CompanyStatementsError, EliminatedMember};
 use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::national_economy::companies::{CompanyKey, CompanyTreasury};
@@ -23,9 +24,18 @@ pub fn project_opening(
         return Err(CompanyStatementsError::MonetaryBooksUnavailable);
     };
     let costs = economy.costs.snapshot();
+    let claims = site_financial_statements::account_claims(state)
+        .map_err(CompanyStatementsError::SiteBooks)?;
+    let groups: BTreeMap<_, _> = roster
+        .members
+        .iter()
+        .map(|member| (member.site, member.company.id()))
+        .collect();
+    let mut reciprocal = ReciprocalClaims::between_members(&claims, &groups)?;
     let mut sheets = site_financial_statements::collect_selected(
         &economy.book.snapshot(),
         &costs,
+        &claims,
         |id| matches!(id, AccountId::Company(_) | AccountId::Site(_)).then_some(id),
         |_, _| Ok(()),
     )
@@ -54,11 +64,19 @@ pub fn project_opening(
         let sheet = sheets.remove(&AccountId::Site(site)).ok_or(refusal)?;
         let owner = AccountId::Company(company);
         let investment = *holdings.get(&(owner, site)).ok_or(refusal)?;
+        // The founding seeds two things after the treasury sweep. Equipment stands on order, and its buyer
+        // has paid its maker an advance out of the cash the sweep left (PER-379). A lender's claim on a
+        // public account's opening debt is its own opening capital, beside what the sweep left (ADR362 R9).
+        let swept_cash = sheet
+            .cash
+            .checked_add(sheet.equipment_advances_paid)?
+            .checked_sub(sheet.equipment_advances_received)?;
+        let swept_capital = sheet.total_equity.checked_sub(sheet.public_debt_held)?;
         if owners.get(&site) != Some(&Some(owner))
             || source.company != company
-            || sheet.cash != source.remaining_cash
-            || sheet.total_equity != source.remaining_capital
-            || investment != sheet.total_equity
+            || swept_cash != source.remaining_cash
+            || swept_capital != source.remaining_capital
+            || investment != swept_capital
         {
             return Err(refusal);
         }
@@ -88,7 +106,11 @@ pub fn project_opening(
         )?;
         let entries = members.remove(&company).ok_or(refusal)?;
         let key = keys.remove(&company).ok_or(refusal)?;
-        reports.push(consolidate(treasury, key, parent, entries)?);
+        let between = reciprocal.remove(&company).unwrap_or_default();
+        reports.push(consolidate(treasury, key, parent, entries, between)?);
+    }
+    if let Some((&company, _)) = reciprocal.first_key_value() {
+        return Err(CompanyStatementsError::TreasuryMismatch(company));
     }
     if let Some((&company, _)) = members.first_key_value() {
         return Err(CompanyStatementsError::TreasuryMismatch(company));
@@ -104,6 +126,7 @@ fn consolidate(
     key: CompanyKey,
     parent: CompanyBalance,
     entries: Vec<(EliminatedMember, CompanyBalance)>,
+    between: ReciprocalClaims,
 ) -> Result<CompanyOpening, CompanyStatementsError> {
     let company = treasury.company;
     let refusal = CompanyStatementsError::TreasuryMismatch(company);
@@ -117,15 +140,18 @@ fn consolidate(
         eliminated = eliminated.checked_add(member.investment)?;
         rows.push(member);
     }
+    // The members' capital is what the sweep left them and the public debt they open holding.
+    let swept_capital = subsidiaries.equity.checked_sub(subsidiaries.public_debt)?;
     if parent.cash != treasury.cash
         || parent.equity != treasury.original_capital
-        || subsidiaries.equity != treasury.subsidiary_capital
-        || eliminated != subsidiaries.equity
+        || swept_capital != treasury.subsidiary_capital
+        || eliminated != swept_capital
     {
         return Err(refusal);
     }
     let mut consolidated = parent.clone();
     consolidated.add(&subsidiaries)?;
+    between.eliminate(&mut consolidated)?;
     consolidated.investments = consolidated.investments.checked_sub(eliminated)?;
     consolidated.assets = consolidated.assets.checked_sub(eliminated)?;
     consolidated.equity = consolidated.equity.checked_sub(eliminated)?;

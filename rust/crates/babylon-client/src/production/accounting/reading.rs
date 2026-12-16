@@ -100,11 +100,36 @@ fn balance_sheet(text: &mut String, opening: &SiteBalanceSheet, closing: &SiteBa
             opening.equity_investments,
             closing.equity_investments,
         ),
+        (
+            "Advances paid on equipment",
+            opening.equipment_advances_paid,
+            closing.equipment_advances_paid,
+        ),
+        (
+            "Bills receivable",
+            opening.bills_receivable,
+            closing.bills_receivable,
+        ),
+        (
+            "Public debt held",
+            opening.public_debt_held,
+            closing.public_debt_held,
+        ),
         ("Assets", opening.total_assets, closing.total_assets),
         (
             "Wage payables",
             opening.wage_payables,
             closing.wage_payables,
+        ),
+        (
+            "Advances received on equipment",
+            opening.equipment_advances_received,
+            closing.equipment_advances_received,
+        ),
+        (
+            "Bills payable",
+            opening.bills_payable,
+            closing.bills_payable,
         ),
         (
             "Liabilities",

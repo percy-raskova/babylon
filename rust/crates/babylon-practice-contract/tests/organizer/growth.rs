@@ -584,6 +584,7 @@ fn a_held_slice_gives_no_contact_hours() {
         &OrganizationDetentions {
             in_force: &held,
             support_hourly_micros: 0,
+            state_support_hourly_micros: None,
             support_funds_micros: 0,
         },
         &[],

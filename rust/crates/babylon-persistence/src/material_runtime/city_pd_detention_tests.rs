@@ -6,13 +6,13 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, CityPdDetentionRecord, ColdContacts, DecisionKind, Detention,
-    DetentionDecisionBody, DetentionTerms, DocumentableLead, DocumentedLead, DocumentedRecord,
-    EventActor, EventCause, EventCost, EventKind, EventPractice, ForceKind, HeldDetention,
-    LiberalActKind, MemberRole, OrganizationMember, OrganizationMemberId, OrganizerChoice,
-    OrganizerStateNodeUse, OrganizerTimeBindingMode, OrganizerView, PendingDetention, PeriodEvents,
-    TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT,
-    DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, FEDERAL_CHARGES, FUSION_CENTER,
-    OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
+    DetentionDecisionBody, DetentionSupportBar, DetentionTerms, DocumentableLead, DocumentedLead,
+    DocumentedRecord, EventActor, EventCause, EventCost, EventKind, EventPractice, ForceKind,
+    HeldDetention, LiberalActKind, MemberRole, OrganizationMember, OrganizationMemberId,
+    OrganizerChoice, OrganizerStateNodeUse, OrganizerTimeBindingMode, OrganizerView,
+    PendingDetention, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
+    DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, FEDERAL_CHARGES,
+    FUSION_CENTER, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -1318,8 +1318,120 @@ fn three_forces_detain_in_one_close_file_their_events_and_the_register_reopens()
     .expect("the register reads back");
     assert_eq!(&reopened, register);
 
-    // The organization's next meeting runs with a federal detainee on its agenda.
+    assert_view_of_three_forces(&session, [best, second, third]);
+
+    // The organization's next meeting runs with a federal detainee on its agenda, and the
+    // view still names each force.
     advance(&mut session);
+    assert_eq!(
+        organizer_view(&session)
+            .state_nodes_used
+            .iter()
+            .map(|used| used.node.as_str().to_owned())
+            .collect::<Vec<_>>(),
+        [
+            OBSERVE_PUBLIC_ACTIVITY,
+            DETAIN_KNOWN_ORGANIZERS,
+            FUSION_CENTER,
+            FEDERAL_CHARGES
+        ]
+    );
+}
+
+/// The view in period 2, in which the federal force holds `best`, the state force `second` and
+/// City PD `third`: each notice names its force and its node, the federal one says no support
+/// can be paid, and the view names each force's node from its own detention, in the tree's order.
+fn assert_view_of_three_forces(session: &Session, [best, second, third]: [[u8; 32]; 3]) {
+    let view = organizer_view(session);
+    let notices = &view.meeting.as_ref().expect("the book").detentions;
+    let mut shown: Vec<_> = notices
+        .iter()
+        .map(|notice| {
+            (
+                notice.member.to_bytes(),
+                notice.force_kind(),
+                notice.node(),
+                notice.no_support,
+            )
+        })
+        .collect();
+    shown.sort_unstable_by_key(|row| row.1);
+    assert_eq!(
+        shown,
+        vec![
+            (third, ForceKind::CityPd, DETAIN_KNOWN_ORGANIZERS, None),
+            (second, ForceKind::StatePolice, FUSION_CENTER, None),
+            (
+                best,
+                ForceKind::Federal,
+                FEDERAL_CHARGES,
+                Some(DetentionSupportBar::FederalDetention)
+            ),
+        ]
+    );
+    assert!(
+        notices
+            .iter()
+            .filter(|notice| notice.force_kind() == ForceKind::Federal)
+            .all(|notice| notice.support_micros == 0),
+        "no support is priced for a federal detention"
+    );
+    let node = |slug: &str| TreeNodeId::new(slug).expect("an authored slug");
+    assert_eq!(
+        view.state_nodes_used[1..],
+        [DETAIN_KNOWN_ORGANIZERS, FUSION_CENTER, FEDERAL_CHARGES].map(|slug| {
+            OrganizerStateNodeUse {
+                node: node(slug),
+                first_period: 2,
+            }
+        }),
+        "each force's node, dated from its own detention"
+    );
+    assert_eq!(view.state_nodes_used[0].node, node(OBSERVE_PUBLIC_ACTIVITY));
+}
+
+#[test]
+fn the_view_names_the_nodes_in_the_trees_order_with_the_watch_before_the_fusion_center() {
+    use crate::organizer_runtime::state_nodes;
+
+    let used = |slug: &str, first_period| OrganizerStateNodeUse {
+        node: TreeNodeId::new(slug).expect("an authored slug"),
+        first_period,
+    };
+    // As the view is gathered: the forces' detention nodes, then the root and the watch.
+    let mut gathered = vec![
+        used(DETAIN_KNOWN_ORGANIZERS, 4),
+        used(FUSION_CENTER, 9),
+        used(FEDERAL_CHARGES, 12),
+        used(OBSERVE_PUBLIC_ACTIVITY, 2),
+        used(WATCH_THE_WORKPLACE, 6),
+    ];
+    state_nodes::in_tree_order(&mut gathered);
+    assert_eq!(
+        gathered,
+        vec![
+            used(OBSERVE_PUBLIC_ACTIVITY, 2),
+            used(DETAIN_KNOWN_ORGANIZERS, 4),
+            used(WATCH_THE_WORKPLACE, 6),
+            used(FUSION_CENTER, 9),
+            used(FEDERAL_CHARGES, 12),
+        ]
+    );
+    // A campaign City PD alone acts in keeps the order it had.
+    let mut city_pd_only = vec![
+        used(DETAIN_KNOWN_ORGANIZERS, 4),
+        used(OBSERVE_PUBLIC_ACTIVITY, 2),
+        used(WATCH_THE_WORKPLACE, 6),
+    ];
+    state_nodes::in_tree_order(&mut city_pd_only);
+    assert_eq!(
+        city_pd_only,
+        vec![
+            used(OBSERVE_PUBLIC_ACTIVITY, 2),
+            used(DETAIN_KNOWN_ORGANIZERS, 4),
+            used(WATCH_THE_WORKPLACE, 6),
+        ]
+    );
 }
 
 #[test]

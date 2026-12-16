@@ -400,6 +400,18 @@ is priced from City PD's record terms. Those are the state force's terms too whi
 county's going wage for one period. Step 5 prices each from its own force and offers the federal
 notice. The earned view still names node 2 for any detention until step 5.
 
+As built in step 5: `OrganizationDetentions` carries City PD's price and, in
+`state_support_hourly_micros`, the state force's own. The tick reads the second from the forces
+the session carries (`organization_meeting::period_detentions`). A state detention in a campaign
+that carries no state terms refuses the period, so no force's detention is priced from another's
+terms. The meeting's paid support for City PD's and the state force's detentions is one order to
+the county's public account (`organization_meeting::bail_payments`). A federal detention claims
+nothing in the meeting's claim order, which is the declared doctrine node first and then each
+support in member order. A book or a receipt that prices support for a federal detention is
+refused. Each notice in the organizer's view (`OrganizerDetentionNotice`) names its force. The
+federal notice is its `no_support` field, `federal_detention`. Both fields are absent for City
+PD, so a City PD notice keeps its bytes.
+
 ### C.8 Events
 
 Each force's decision is an event with its causes, as City PD's decisions are now. It has an act
@@ -425,6 +437,12 @@ The outcome writes `state-force/detained/…` or `federal-force/detained/…`. A
 PD's detention first, then the state force's, then the federal force's. Each held row keeps the
 identity of its own outcome. The client's decision panel shows a `force_decision` body as it shows
 City PD's. Its event page names the kind.
+
+As built in step 5: the organization's own record names a node for each force that detained a
+member, dated from that force's first detention (`state_nodes_used` in the practice contract). A
+cold tie does not name a force. It is read with the detention of the same member and start, and a
+tie that stands alone is City PD's. `state_nodes.rs` then adds the root and watch-the-workplace
+and puts the nodes in the tree's order.
 
 ## D. What the player feels over 52 turns
 

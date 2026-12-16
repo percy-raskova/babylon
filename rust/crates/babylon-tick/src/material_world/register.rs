@@ -1306,7 +1306,8 @@ impl PreparedMaterialWorld {
     }
 
     /// The detentions City PD's opening register puts before the organization this period
-    /// (ADR344 R1 and R2), the one that begins in it included.
+    /// (ADR344 R1 and R2), by any force and those that begin in it included, each priced from
+    /// its own force's terms (ADR347 C.7).
     ///
     /// # Errors
     /// `CityPd` when the opening register's detention decision cannot be drawn.
@@ -1318,6 +1319,7 @@ impl PreparedMaterialWorld {
     ) -> Result<PeriodDetentions, MaterialWorldError> {
         organization_meeting::period_detentions(
             self.city_pd_opening.as_ref(),
+            &self.forces,
             rng,
             self.register.completed_tick,
             config,

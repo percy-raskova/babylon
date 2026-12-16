@@ -1,15 +1,16 @@
-# Statement claim lines ceremony — 2026-12-16 (open)
+# Statement claim lines ceremony — 2026-12-16 (closed)
 
 Part of PER-379 and PER-393. Slug `statement-claim-lines-2026-12-16`.
 Branch `claude/statement-claim-lines`, built on PR #1246
 (`claude/service-use-mismatch`), which is built on PR #1245
-(`claude/money-purposes-check`). Neither is merged yet.
+(`claude/money-purposes-check`). Both merged into dev on 2026-12-16 (UTC), and dev
+was merged into this branch at `1098c9a86`.
 
 The source change, the first census and the proof below were made in the
-cloud container, where the pinned runner image does not build. Nothing here
-is blessed: the cloud commits carry no `Baselines:` trailer. The steps at
-the end confirm the census on the Director's computer and close this record
-with the trailer.
+cloud container, where the pinned runner image does not build; the cloud
+commits carry no `Baselines:` trailer. The steps at the end confirmed the
+census on the Director's computer, and the commit that closes this record
+carries the trailer. "Checks on the Director's computer" has the results.
 
 ## What was refused
 
@@ -431,3 +432,63 @@ python3 tools/check_client_interface.py
    put a drift table in the body (`build_drift_row` and `build_drift_table`
    of `tools/generate_ceremony_message.py`, called from Python on the staged
    fixture paths). Commit types are conventional only (Commitizen in CI).
+
+## Checks on the Director's computer
+
+Run on 2026-12-15 and 2026-12-16 (local time) in a separate worktree, one
+focus at a time, on the pinned runner image `babylon-postgres-runtime:local`
+(`sha256:4c3de37865a70b6e93021bd6c3ca874229d4dcaa2fdf18e089ce7efc4f0ae39a`),
+PostgreSQL 17.11.
+
+**Two heads.** The census and the national books test ran at `18e6efabf`,
+before the computer was restarted. Dev was then merged in at `1098c9a86`.
+That merge brings nine files of virtual display tooling (tasks, tools, docs
+and one Python test) and no file under `rust/`, `contracts/` or `content/`.
+The SQL sources have the digests of the table above, and the marker
+computed from them is still `6c969d0c...`, so the census was not taken
+again. The lib tests, the live focuses and the static checks ran at
+`1098c9a86`.
+
+**The census is confirmed.** The capture run ended as step 1 expects (8
+passed, 1 failed: the drift test) and wrote exactly five files, each named by
+the SHA-256 of its content:
+
+| capture | variant |
+| --- | --- |
+| `bc7dcb150790f40ec7a6bd65985e3f0bd4a76edbac7e5352ce7205a5b918898e` | owner |
+| `9cb38dbac23bd99086434e3cb3cd25747ad8a6db3dd664c9fbf11d7f394bd2b0` | reader |
+| `cdd41e787201291fcc22032f523c585523ca750cafb309fc3e119d97bc46f760` | observer |
+| `d0d0babd5eb3ccdcdcbb535ca2f30d48e809ac92057293f10c4436613b95c704` | reader and observer |
+| `1ab7f53848d97610669ee3728bef25d1604e143a2bf0357fee740f2ab96f2fe6` | the drift test's `ADD COLUMN`; set aside |
+
+The first four are the digests of the four committed fixtures, so no fixture,
+footprint or marker changed here. The capture block was removed and the tree
+was clean before any other check ran.
+
+| check | result |
+| --- | --- |
+| `cargo test -p babylon-persistence --lib --locked` | 936 passed, 0 failed, 85 ignored, at both heads |
+| `national_opening_books` | 1 passed; the advances and the public debt held of "The proof" at the opening and after periods 1 and 2; 8,691 sites and 121 companies |
+| `reference_integrity` | `reference_integrity` 9; `reference_catalog` 3. All passed. |
+| `money_journal` | `money_journal` 4; `inspection_copy` 1; `financial_writer_concurrency` 1. All passed. |
+| `county_debt` | 1 passed (1,383 s) |
+| static checks of step 5 | all exit 0; `bsl-lint` printed only its report-only warnings |
+
+`county_debt` published the journal of each period, with the counts the cloud
+measured:
+
+| period | journal | debt rows in `money_movement_total_v1` | county owes after |
+| --- | --- | --- | --- |
+| 1 | 488,672 movements | none | 534.04 million |
+| 2 | 539,264 movements | `public_debt_repayment`, 23 movements, 47,041,961,513,698 micros | 488.34 million |
+| 3 | 548,586 movements | `public_debt_interest`, 23 movements, 1,344,863,813,964 micros; `public_debt_repayment`, 23 movements, 13,022,595,779,899 micros | 475.28 million |
+
+**Not run.**
+
+- The optional focuses `runtime`, `reader` and `client` were skipped. A
+  reader of stored statements that only they reach is not checked here.
+- Step 4, looking at the new lines in the game, was not done.
+
+**One run that gave no result.** The first capture run reached its
+900-second cap waiting for the shared build lane. No test had failed, and it
+was run again from the start.

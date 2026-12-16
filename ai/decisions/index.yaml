@@ -1,6 +1,6 @@
 meta:
-  version: 1.130.0
-  updated: '2026-12-14'
+  version: 1.131.0
+  updated: '2026-12-16'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -37,7 +37,14 @@ meta:
   # slot above ADR361, which is taken on a lane branch).
   # ADR363 = the organization grows before a call (mainline, next free slot
   # above ADR362).
+  # ADR364 = seats, laws and the county election (mainline, next free slot
+  # above ADR363; ADR347, ADR353 and ADR361 are taken on lane branches).
 decisions:
+  ADR364_seats_laws_and_the_county_election:
+    title: A seat is held by an organization and a body pursues what the class holding its majority takes; a county election is counted household by household from what each known slate would leave in a household's own books; a law is a row won by a roll call, void where a row above it forbids it
+    status: proposed
+    date: '2026-12-16'
+    file: ADR364_seats_laws_and_the_county_election.yaml
   ADR363_the_organization_grows_before_a_call:
     title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
     status: accepted

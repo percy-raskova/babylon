@@ -86,6 +86,19 @@ pub enum GovernmentError {
     InvalidSource,
     /// The register's rows are not in order and unique.
     RegisterNotCanonical,
+    /// A body has no seat, or its share of votes is no share: nothing of something, or more than
+    /// all.
+    InvalidTerms,
+    /// More votes than the body has seats.
+    VotesExceedSeats,
+    /// A body's seats are not one for each of its terms' seats, numbered from 1 in order.
+    SeatsNotCanonical,
+    /// A seat names another body than the one that holds it.
+    SeatOutsideBody,
+    /// A seat names no organization.
+    SeatWithoutHolder,
+    /// A seat's term ends before it starts.
+    InvalidSeatTerm,
     /// A value could not be written or read as canonical JSON.
     Codec,
     /// A value exceeds its size bound.
@@ -143,7 +156,7 @@ impl LawJurisdiction {
         false
     }
 
-    fn validate(self) -> Result<(), GovernmentError> {
+    pub(super) fn validate(self) -> Result<(), GovernmentError> {
         let digits = match &self {
             Self::Nation => return Ok(()),
             Self::State(code) => code.as_slice(),

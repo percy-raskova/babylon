@@ -1,8 +1,9 @@
 //! Class ties: the workforce groups and the owners that share households with this class.
 //!
-//! One card over `county_class_graph_for_frame`, the full observer's read of the class
-//! hypergraph (ADR342, ADR354). Nothing grants the organization a class reading yet, so in the
-//! known-only view the card is missing and reads nothing. In the full view a row counts the
+//! One card over the class hypergraph of the county (ADR342, ADR354), which the page's request
+//! carries from the client's one reading of it. The card reads nothing itself. Nothing grants
+//! the organization a class reading yet, so in the known-only view the card is missing and
+//! looks at no graph. In the full view a row counts the
 //! households the class shares with one group or one owner, as the Classes workspace draws
 //! them, and apportions no person, hour or money amount between them. The reader counts the
 //! household nodes of the graph, each a household group (ADR342), so a row names them so. The
@@ -10,7 +11,7 @@
 //! reader here for the rest.
 
 use crate::classes::mapping::{self, ClassScene, EdgeKind};
-use crate::human_numbers;
+use crate::tooltip;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{CardKindId, CardOutcome, CardRequest, CardSpec};
 use babylon_persistence::observer_reader::{ClassRelation, CountyClassGraph};
@@ -36,25 +37,17 @@ pub const SPEC: CardSpec = CardSpec {
     render,
 };
 
-/// One typed read and one pure composition; nothing else is consulted.
+/// One pure composition of the class reading the request carries; the card reads nothing.
+/// The known-only view looks at no graph, whatever the request carries.
 fn render(request: &CardRequest) -> CardOutcome {
-    outcome(request, access::class_graph_read)
-}
-
-/// The card's outcome with the read as a value, so a test answers without a database. The
-/// known-only view never calls `read`.
-fn outcome(
-    request: &CardRequest,
-    read: impl FnOnce(&CardRequest) -> Result<CountyClassGraph, CardOutcome>,
-) -> CardOutcome {
     if let Some(missing) = access::class_not_granted(request) {
         return missing;
     }
     let Some((_, relation)) = request.subject.class_parts() else {
         return CardOutcome::Refused("The page's subject is not a class identity.".to_owned());
     };
-    match read(request) {
-        Ok(graph) => compose(relation, &graph),
+    match access::class_graph(request) {
+        Ok(graph) => compose(relation, graph),
         Err(outcome) => outcome,
     }
 }
@@ -94,8 +87,12 @@ pub(crate) fn compose(relation: ClassRelation, graph: &CountyClassGraph) -> Card
                 },
                 DossierSegment {
                     text: format!(
-                        " | {} household groups shared",
-                        human_numbers::grouped(shared.households.into())
+                        " | {}",
+                        tooltip::counted(
+                            shared.households.into(),
+                            "household group shared",
+                            "household groups shared"
+                        )
                     ),
                     tone: DossierTone::BoneDim,
                 },
@@ -112,34 +109,62 @@ pub(crate) fn compose(relation: ClassRelation, graph: &CountyClassGraph) -> Card
 mod tests {
     use super::*;
     use crate::classes::mapping::fixture;
+    use crate::wiki::card::ClassReading;
     use crate::wiki::cards::fixtures;
     use babylon_persistence::observer_reader::ObserverVisibility;
 
+    /// The full-view request of the page, carrying the Wayne graph as the client read it.
     fn full_request() -> CardRequest {
         CardRequest {
             visibility: ObserverVisibility::FullObserver,
+            class_reading: ClassReading::Graph(Box::new(fixture::wayne_graph())),
             ..fixtures::class_request()
         }
     }
 
     #[test]
-    fn the_known_view_is_missing_because_nothing_grants_it_and_reads_nothing() {
-        let request = fixtures::class_request();
-        let missing = outcome(&request, |_| {
-            panic!("the known-only view must not read the class hypergraph")
-        });
-        assert_eq!(missing, render(&request));
-        let CardOutcome::Missing(why) = missing else {
-            panic!("the known-only view is missing, not refused");
-        };
-        assert!(why.contains("Nothing grants"), "{why}");
-        assert!(!why.contains("forge-motor"), "{why}");
+    fn the_known_view_is_missing_because_nothing_grants_it_whatever_the_request_carries() {
+        // A request never carries a graph in the known-only view. Were one to reach it, the
+        // card still shows none of it.
+        for class_reading in [
+            ClassReading::NotAsked,
+            ClassReading::Graph(Box::new(fixture::wayne_graph())),
+        ] {
+            let request = CardRequest {
+                class_reading,
+                ..fixtures::class_request()
+            };
+            let CardOutcome::Missing(why) = render(&request) else {
+                panic!("the known-only view is missing, not refused");
+            };
+            assert!(why.contains("Nothing grants"), "{why}");
+            assert!(!why.contains("forge-motor"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_refused_or_missing_reading_is_named_and_never_becomes_content() {
+        for (class_reading, expected) in [
+            (
+                ClassReading::Refused("the committed observer refused this read".to_owned()),
+                CardOutcome::Refused("the committed observer refused this read".to_owned()),
+            ),
+            (
+                ClassReading::Missing("no period stores one".to_owned()),
+                CardOutcome::Missing("no period stores one".to_owned()),
+            ),
+        ] {
+            let request = CardRequest {
+                class_reading,
+                ..full_request()
+            };
+            assert_eq!(render(&request), expected);
+        }
     }
 
     #[test]
     fn the_full_view_counts_the_households_shared_with_each_group_and_owner() {
-        let CardOutcome::Rows(rows) = outcome(&full_request(), |_| Ok(fixture::wayne_graph()))
-        else {
+        let CardOutcome::Rows(rows) = render(&full_request()) else {
             panic!("the full view composes rows");
         };
         assert_eq!(
@@ -148,6 +173,21 @@ mod tests {
                 "Works in | Manufacturing | in county | 25,000 household groups shared",
                 "Holds a claim on | forge-motor | 500 household groups shared",
             ]
+        );
+    }
+
+    // The play check of 2026-12-16, third run: fault 18.
+    #[test]
+    fn a_tie_of_one_household_group_is_singular() {
+        let mut graph = fixture::wayne_graph();
+        // The labour aristocracy's claim on forge-motor.
+        graph.links[3].households = 1;
+        let CardOutcome::Rows(rows) = compose(ClassRelation::LabourAristocracy, &graph) else {
+            panic!("the class has ties");
+        };
+        assert_eq!(
+            fixtures::lines(&rows)[1],
+            "Holds a claim on | forge-motor | 1 household group shared"
         );
     }
 

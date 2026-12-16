@@ -6,7 +6,9 @@
 //! reader already returned, and every registry card rendered against that
 //! request. A page of a live kind (ADR354) has no retained dossier: it skips
 //! the Archive read, carries what the organizer view holds of its subject,
-//! and states a title, a question and a status of its own. The page states
+//! and states a title, a question and a status of its own. A class page
+//! carries the county's class hypergraph from the client's one reading of
+//! it, and waits for that reading before its cards compose. The page states
 //! which view it is showing, keeps back and forward history, and links
 //! subjects with the fog-safe placeholder for unknown pages. Nothing on the
 //! page invents a value: each card carries its own rows, its own missing
@@ -19,6 +21,11 @@
 //! known-only view a card that the template keeps for the full view is left
 //! to the template's own text, which states that limit. The card's outcome
 //! stays in the read either way.
+//!
+//! A page whose read is under way shows its own text at once: the template
+//! needs only the title, the view and the period, so the text before the
+//! first card is painted with the line that says the page is being read
+//! under it.
 
 use babylon_material_circuit::SiteId;
 use babylon_persistence::archive_revision::{
@@ -35,6 +42,7 @@ use bevy::prelude::*;
 use bevy::tasks::{self, AsyncComputeTaskPool, Task};
 use bevy::text::LineBreak;
 
+use crate::class_graph::read::ClassGraphReading;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
 use crate::navigation::{Navigation, NavigationSnapshot, Place};
@@ -46,7 +54,10 @@ use crate::organizer::{wiki_facts, OrganizerClient};
 use crate::palette;
 use crate::ui::dossier_card;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
-use crate::wiki::card::{self, CardOutcome, CardRequest, CardSpec, OrganizerKnowledge};
+use crate::wiki::card::{
+    self, CardOutcome, CardRequest, CardSpec, ClassReading, OrganizerKnowledge,
+};
+use crate::wiki::cards::access;
 use crate::wiki::nav::{WikiNavigation, WikiPageRequested, WikiPageTarget};
 use crate::wiki::template::{self, PageBlock};
 use crate::wiki::workplace::{self, WorkplaceSiteBinding};
@@ -267,6 +278,9 @@ pub fn page_request(
         // The reading identity adds what the organizer view holds of a live
         // subject; a request built without that view asks nothing of it.
         known: OrganizerKnowledge::NotAsked,
+        // The reading identity adds the class hypergraph the client holds for
+        // a class page in the full view.
+        class_reading: ClassReading::NotAsked,
     })
 }
 
@@ -313,7 +327,7 @@ fn fetch_page(mut request: CardRequest) -> Result<WikiPageRead, WikiFetchError> 
     };
     // The owning-company binding runs beside the archive read, off-thread;
     // a refused or absent binding stays unbound and no card guesses one.
-    request.workplace_company = super::cards::access::owning_company_read(&request);
+    request.workplace_company = access::owning_company_read(&request);
     let cards = card::cards_for(request.subject.kind())
         .map(|spec| (spec, (spec.render)(&request)))
         .collect();
@@ -350,10 +364,21 @@ struct WikiReadIdentity<'w> {
     session: Option<Res<'w, ObserverSession>>,
     frame: Option<Res<'w, ObserverFrame>>,
     organizer: Option<Res<'w, OrganizerClient>>,
+    class_graphs: Option<Res<'w, ClassGraphReading>>,
 }
 
 impl WikiReadIdentity<'_> {
+    /// The exact request of the page of `target`. `None` while the session shows no committed
+    /// observation, and while the client's one read of a class page's class hypergraph is in
+    /// flight: the page waits for that reading, so no card reads the graph for itself.
     fn page_request(&self, target: &WikiPageTarget) -> Option<CardRequest> {
+        let mut request = self.asked(target)?;
+        request.class_reading = access::class_reading(&request, self.class_graphs.as_deref())?;
+        Some(request)
+    }
+
+    /// The request of the page of `target` before the class reading joins it.
+    fn asked(&self, target: &WikiPageTarget) -> Option<CardRequest> {
         let session = self.session.as_ref()?;
         let snapshot = self.frame.as_ref()?.for_session(session)?;
         let mut request = page_request(target, self.campaign.0, session, snapshot)?;
@@ -361,6 +386,24 @@ impl WikiReadIdentity<'_> {
             request.known = wiki_facts::known(organizer, session, &request.subject, request.tick);
         }
         Some(request)
+    }
+
+    /// How the panel shows the page of `target` while it has no read: whether a read is
+    /// under way, and the view and the period its own text is written for.
+    fn unread(&self, target: &WikiPageTarget, fetch: &WikiFetchState) -> UnreadPage {
+        let asked = self.asked(target);
+        // A page that waits for the client's read of its class hypergraph is being read,
+        // though its own fetch has not started.
+        let awaits_class_reading = asked.as_ref().is_some_and(|request| {
+            access::class_reading(request, self.class_graphs.as_deref()).is_none()
+        });
+        if !awaits_class_reading && !matches!(fetch, WikiFetchState::InFlight { .. }) {
+            return UnreadPage::Idle;
+        }
+        UnreadPage::BeingRead(asked.map(|request| ObservationShown {
+            visibility: request.visibility,
+            period: request.tick,
+        }))
     }
 
     /// The session still shows the observation the captured read bound, under
@@ -381,6 +424,33 @@ impl WikiReadIdentity<'_> {
                 && session.context().perspective == perspective_of(request.visibility)
         })
     }
+}
+
+/// The view and the committed period the session shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ObservationShown {
+    visibility: ObserverVisibility,
+    period: u64,
+}
+
+/// How the panel shows a page that has no read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum UnreadPage {
+    /// No read is under way: the status line says what the page waits for or why its read
+    /// failed, and the cards zone says nothing.
+    Idle,
+    /// A read is under way. The page's own text is written for the observation the session
+    /// shows; with no such observation, the cards zone says only that the page is being read.
+    BeingRead(Option<ObservationShown>),
+}
+
+/// What the panel paints from.
+#[derive(Clone, Copy)]
+struct PaintedFrom<'a> {
+    navigation: &'a WikiNavigation,
+    fetch: &'a WikiFetchState,
+    installed: &'a InstalledWikiPage,
+    unread: UnreadPage,
 }
 
 /// The player's view that a read capability serves.
@@ -559,22 +629,20 @@ fn repaint_wiki_page(
     {
         return;
     }
-    if navigation.current().is_none() {
+    let Some(target) = navigation.current() else {
         return;
-    }
+    };
     let focus_context = identity.session.as_ref().map(|session| session.context());
     let Some(zones) = wiki_zones(&zones) else {
         return;
     };
-    paint_wiki_zones(
-        &mut commands,
-        &zones,
-        &mut panels,
-        &navigation,
-        &fetch,
-        &installed,
-        focus_context,
-    );
+    let page = PaintedFrom {
+        navigation: &navigation,
+        fetch: &fetch,
+        installed: &installed,
+        unread: identity.unread(target, &fetch),
+    };
+    paint_wiki_zones(&mut commands, &zones, &mut panels, &page, focus_context);
 }
 
 /// A newly opened page starts at the top: a page a link opens, a page Back or Forward steps
@@ -638,11 +706,15 @@ fn paint_wiki_zones(
     commands: &mut Commands,
     zones: &WikiZones,
     panels: &mut Query<&mut Node, With<WikiPlacesPanel>>,
-    navigation: &WikiNavigation,
-    fetch: &WikiFetchState,
-    installed: &InstalledWikiPage,
+    page: &PaintedFrom,
     focus_context: Option<ObservationContext>,
 ) {
+    let PaintedFrom {
+        navigation,
+        fetch,
+        installed,
+        unread,
+    } = *page;
     let Some(target) = navigation.current() else {
         return;
     };
@@ -667,12 +739,15 @@ fn paint_wiki_zones(
 
     // The question line: the retained page's own question, else the honest line while that
     // page is still being read, else the question of the page's kind. The page says that it
-    // is being read only while a read is in flight.
-    let unread_in_flight = read.is_none() && matches!(fetch, WikiFetchState::InFlight { .. });
+    // is being read only while a read is under way.
+    let being_read = match (read, unread) {
+        (None, UnreadPage::BeingRead(shown)) => Some(shown),
+        (Some(_), _) | (None, UnreadPage::Idle) => None,
+    };
     let kind = target.subject().kind();
     let question_text = match retained {
         Some(page) => page.question.as_str(),
-        None if unread_in_flight && kind.retained() => ARCHIVE_BEING_READ,
+        None if being_read.is_some() && kind.retained() => ARCHIVE_BEING_READ,
         None => page_question(kind),
     }
     .to_owned();
@@ -688,12 +763,12 @@ fn paint_wiki_zones(
     let status_segments = wiki_status_segments(read, fetch);
     set_segments(commands, zones.status, &status_segments);
 
-    // With no read and none in flight, the status line says what the page waits for or why
+    // With no read and none under way, the status line says what the page waits for or why
     // its read failed, and the cards zone says nothing.
-    let card_rows = if read.is_some() || unread_in_flight {
-        wiki_card_rows(read, &title_text)
-    } else {
-        Vec::new()
+    let card_rows = match (read, being_read) {
+        (Some(_), _) => wiki_card_rows(read, &title_text),
+        (None, Some(shown)) => unread_page_rows(target, &title_text, shown),
+        (None, None) => Vec::new(),
     };
     set_segment_rows(commands, zones.cards, &card_rows);
 
@@ -771,6 +846,41 @@ fn line(text: impl Into<String>, tone: DossierTone) -> Vec<DossierSegment> {
         text: text.into(),
         tone,
     }]
+}
+
+/// The cards zone of a page whose read is under way: the page's own text up to its first
+/// card, and under it the line that says the page is being read.
+///
+/// A template renders from the title, the view and the period alone, so this text needs no
+/// card fact and shows at once. Text after the first card leads to a card that is not read
+/// yet, so it waits for the read. With no observation to write the text for, and where the
+/// template fails, the line stands alone: the read's own paint names a template's fault.
+fn unread_page_rows(
+    target: &WikiPageTarget,
+    title: &str,
+    shown: Option<ObservationShown>,
+) -> Vec<Vec<DossierSegment>> {
+    let subject = target.subject();
+    let blocks = shown
+        .and_then(|shown| {
+            let page = template::PageContext {
+                title: title.to_owned(),
+                visibility: shown.visibility,
+                period: shown.period,
+                subject_id: subject.id().to_owned(),
+            };
+            template::render(subject.kind(), &page).ok()
+        })
+        .unwrap_or_default();
+    let mut rows: Vec<Vec<DossierSegment>> = blocks
+        .into_iter()
+        .map_while(|block| match block {
+            PageBlock::Text(text) => Some(line(text, DossierTone::Bone)),
+            PageBlock::Card(_) | PageBlock::FullViewCard(_) => None,
+        })
+        .collect();
+    rows.push(line(READ_IN_FLIGHT, DossierTone::BoneDim));
+    rows
 }
 
 /// One part of a page as the panel paints it, in page order.
@@ -1514,6 +1624,7 @@ mod tests {
             workplace_site: None,
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 
@@ -1578,6 +1689,7 @@ mod tests {
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
             ..expected_request(&subject)
         };
         let outcomes = [
@@ -3577,5 +3689,72 @@ mod tests {
             .write_message(WikiControl::Link(target("7")));
         frames(&mut app);
         assert_eq!(page_scroll(&mut app).to_bits(), 0.0_f32.to_bits());
+    }
+
+    // ---- The play check of 2026-12-16, third run: fault 17 ----
+
+    const READING_LINE: &str = "Reading the committed observation";
+
+    /// A read of `page` that never ends.
+    fn in_flight_for(page: &WikiPageTarget) -> WikiFetchState {
+        WikiFetchState::InFlight {
+            target: page.clone(),
+            request: expected_request(page.subject()),
+            task: AsyncComputeTaskPool::get_or_init(TaskPool::default)
+                .spawn(std::future::pending::<Result<WikiPageRead, WikiFetchError>>()),
+        }
+    }
+
+    #[test]
+    fn a_page_being_read_shows_its_opening_text_and_then_the_reading_line() {
+        for (kind, id, opening, after_a_card) in [
+            (
+                ArchiveSubjectKind::County,
+                "26163",
+                "The subject is a county: the local arm of the settler state.",
+                Some("The county moves with the country around it."),
+            ),
+            (
+                ArchiveSubjectKind::Workplace,
+                "7",
+                "The subject is a business: a place where people sell their hours",
+                Some("What the business owns and owes"),
+            ),
+            (
+                ArchiveSubjectKind::Organization,
+                "90",
+                "The subject is an organization.",
+                None,
+            ),
+        ] {
+            let page = page_of(kind, id, "The subject");
+            let mut app = painted_page(page.clone(), None, in_flight_for(&page));
+            let cards = zone_text(&mut app, WikiZone::Cards);
+            assert!(
+                cards.starts_with(opening),
+                "{kind:?} opens with its own text while it is read: {cards}"
+            );
+            assert!(
+                cards
+                    .trim_end()
+                    .ends_with("Reading the committed observation…"),
+                "{kind:?} ends with the reading line: {cards}"
+            );
+            assert_eq!(cards.matches(READING_LINE).count(), 1, "{kind:?}: {cards}");
+            if let Some(later) = after_a_card {
+                assert!(
+                    !cards.contains(later),
+                    "{kind:?} shows text that leads to a card not read yet: {cards}"
+                );
+            }
+        }
+        // The county's page carries its background and the credit before its first card.
+        let county = page_of(ArchiveSubjectKind::County, "26163", "Wayne County");
+        let mut app = painted_page(county.clone(), None, in_flight_for(&county));
+        let cards = zone_text(&mut app, WikiZone::Cards);
+        assert!(
+            cards.contains("Adapted from the Wikipedia article"),
+            "{cards}"
+        );
     }
 }

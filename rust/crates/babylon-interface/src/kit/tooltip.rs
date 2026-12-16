@@ -12,6 +12,14 @@
 //! [`TooltipBodyRequested`] with the box's body; the application fills the body
 //! in the same update, after [`TooltipSystems::Step`].
 //!
+//! A box never covers the anchor it opened from while a side of the anchor has
+//! room for it: it opens under the anchor, else above it, else beside it, one
+//! small step away, so the pointer reaches the box before the close delay ends.
+//! Its size is known only after layout, so a box is hidden until two updates
+//! measure the same size. Where no side has room, the box stands over its
+//! anchor, and a click on the box where a covered link lies asks for that link's
+//! page.
+//!
 //! A box is a UI root: it is drawn on the default UI camera. Give its root a
 //! target camera on `Added<TooltipBox>` where an application has several.
 

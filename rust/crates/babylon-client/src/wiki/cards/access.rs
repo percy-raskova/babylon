@@ -21,10 +21,11 @@ use babylon_persistence::production_observation::{self, WorkChangeScope};
 use babylon_persistence::CausalEventError;
 use babylon_practice_contract::{CausalEvent, EventCause, EventDecision, EventId};
 
+use crate::class_graph::read::{ClassGraphReading, ClassGraphRefusal, PageObservation};
 use crate::navigation::GodMode;
 use crate::organizer::event_page::{self, PeriodRecord};
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
-use crate::wiki::card::{CardOutcome, CardRequest, OrganizerKnowledge};
+use crate::wiki::card::{CardOutcome, CardRequest, ClassReading, OrganizerKnowledge};
 
 /// The honest line when the committed observation is not the one requested.
 const SNAPSHOT_DRIFT: &str = "The economic snapshot did not match the page's committed identity: ";
@@ -368,49 +369,89 @@ pub(crate) fn event_rows(
     rows
 }
 
-/// The class hypergraph of the page's county through the full observer's reader, bound to the
-/// page's committed observation. The error is the card's outcome: missing where no period
-/// stores a class reading, refused when the read fails.
-pub(crate) fn class_graph_read(request: &CardRequest) -> Result<CountyClassGraph, CardOutcome> {
-    let refused = |why: &str| CardOutcome::Refused(why.to_owned());
+/// The honest line of a class card at the founding.
+const NO_CLASS_PERIOD: &str = "No period has closed yet, so the record holds no class reading.";
+
+/// What the client's reading of the county's class hypergraph holds for the page of `request`
+/// (ADR354); `None` while the client's read of that observation is in flight.
+///
+/// A known-only request and a request of another kind ask nothing, so a graph the full view
+/// read never reaches a known-only page (UI-09). The founding stores no class reading, which
+/// needs no read to say. Otherwise the answer is the client's one reading of the request's
+/// own campaign, period, county, foundation and tick identity: the graph, or why there is
+/// none.
+#[must_use]
+pub(crate) fn class_reading(
+    request: &CardRequest,
+    reading: Option<&ClassGraphReading>,
+) -> Option<ClassReading> {
     if request.visibility != ObserverVisibility::FullObserver {
-        return Err(refused("The class hypergraph is a full-view reading."));
+        return Some(ClassReading::NotAsked);
     }
-    let (county, _) = request
-        .subject
-        .class_parts()
-        .ok_or_else(|| refused("The page's subject is not a class identity."))?;
-    let county = CountyGeoid::try_from(county)
-        .map_err(|_| refused("The page's subject names no county."))?;
-    let Some(tick_hash) = request.tick_hash.filter(|_| request.tick > 0) else {
-        return Err(CardOutcome::Missing(
-            "No period has closed yet, so the record holds no class reading.".to_owned(),
+    let Some((county, _)) = request.subject.class_parts() else {
+        return Some(ClassReading::NotAsked);
+    };
+    let Ok(county) = CountyGeoid::try_from(county) else {
+        return Some(ClassReading::Refused(
+            "The page's subject names no county.".to_owned(),
         ));
     };
-    let reader = ObserverEconomyReader::from_observer_env()
-        .map_err(|error| CardOutcome::Refused(error.to_string()))?;
-    reader
-        .county_class_graph_for_frame(
-            request.campaign,
-            request.tick,
-            county,
-            &crate::dossier::hex_bytes(request.foundation),
-            &crate::dossier::hex_bytes(tick_hash),
-        )
-        .map_err(|error| match error {
-            ObserverEconomyError::ClassHypergraphNotCaptured => CardOutcome::Missing(
-                "This campaign has no class hypergraph: its opening seeded none, so no period stores one.".to_owned(),
-            ),
-            ObserverEconomyError::ClassHypergraphPeriodNotKept => CardOutcome::Missing(
-                "The class reading is kept for the last two periods only; this period is older.".to_owned(),
-            ),
-            other => CardOutcome::Refused(other.to_string()),
-        })
+    let Some(tick_hash) = request.tick_hash.filter(|_| request.tick > 0) else {
+        return Some(ClassReading::Missing(NO_CLASS_PERIOD.to_owned()));
+    };
+    let Some(reading) = reading else {
+        return Some(ClassReading::Refused(
+            "The client keeps no reading of the class hypergraph.".to_owned(),
+        ));
+    };
+    let page = PageObservation {
+        campaign: request.campaign,
+        tick: request.tick,
+        county,
+        foundation: request.foundation,
+        tick_hash,
+    };
+    Some(match reading.result_of(&page)? {
+        Ok(graph) => ClassReading::Graph(Box::new(graph.clone())),
+        Err(refusal) => unread_class(*refusal),
+    })
+}
+
+/// Why the client's read returned no graph, as a class card states it: missing where the
+/// record stores no class reading for the observation, refused where the read failed.
+fn unread_class(refusal: ClassGraphRefusal) -> ClassReading {
+    match refusal {
+        ClassGraphRefusal::NoPeriodClosed => ClassReading::Missing(NO_CLASS_PERIOD.to_owned()),
+        ClassGraphRefusal::NotCaptured | ClassGraphRefusal::NotKept => {
+            ClassReading::Missing(refusal.words())
+        }
+        ClassGraphRefusal::SourceChanged => {
+            ClassReading::Refused(ObserverEconomyError::SourceChanged.to_string())
+        }
+        ClassGraphRefusal::Unavailable(error) => ClassReading::Refused(error.to_string()),
+    }
+}
+
+/// The class hypergraph the request carries, or the card's outcome where it carries none. A
+/// class card composes from this and reads nothing itself, so one reading serves every card
+/// of the page.
+pub(crate) fn class_graph(request: &CardRequest) -> Result<&CountyClassGraph, CardOutcome> {
+    match &request.class_reading {
+        ClassReading::Graph(graph) => Ok(graph.as_ref()),
+        ClassReading::Missing(why) => Err(CardOutcome::Missing(why.clone())),
+        ClassReading::Refused(why) => Err(CardOutcome::Refused(why.clone())),
+        ClassReading::NotAsked => Err(CardOutcome::Refused(
+            "The page's request carries no class reading.".to_owned(),
+        )),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::class_graph::read::{self, ClassGraphKey};
+    use crate::classes::mapping::fixture;
+    use crate::observer::{ObservationContext, Perspective};
     use crate::test_support::EnvVarGuard;
     use babylon_material_circuit::SiteId;
     use babylon_persistence::identity::CampaignId;
@@ -429,6 +470,7 @@ mod tests {
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 
@@ -534,5 +576,155 @@ mod tests {
             tones,
             [DossierTone::Bone, DossierTone::Gold, DossierTone::BoneDim]
         );
+    }
+
+    // ---- The play check of 2026-12-16, third run: fault 17 ----
+
+    /// The request of the page of the lumpen of Wayne County at the fixture observation.
+    fn class_request(visibility: ObserverVisibility) -> CardRequest {
+        CardRequest {
+            subject: ArchivePageRef::try_new(ArchiveSubjectKind::Class, "26163-lumpen".to_owned())
+                .expect("the authored fixture satisfies the constructor invariants"),
+            visibility,
+            workplace_site: None,
+            ..request()
+        }
+    }
+
+    /// The key of the client's reading of the observation `class_request` names.
+    fn key_of_the_request() -> ClassGraphKey {
+        ClassGraphKey {
+            context: ObservationContext {
+                campaign: request().campaign,
+                perspective: Perspective::FullObserver,
+                tick: 3,
+                generation: 5,
+            },
+            county: read::wayne(),
+            foundation: "ab".repeat(32),
+            tick_hash: Some("cd".repeat(32)),
+        }
+    }
+
+    #[test]
+    fn a_class_page_takes_the_graph_the_client_holds_of_its_own_observation() {
+        let held = ClassGraphReading::of(key_of_the_request(), Ok(fixture::wayne_graph()));
+        assert_eq!(
+            class_reading(
+                &class_request(ObserverVisibility::FullObserver),
+                Some(&held)
+            ),
+            Some(ClassReading::Graph(Box::new(fixture::wayne_graph())))
+        );
+    }
+
+    /// One way a key can name another observation.
+    type Change = fn(&mut ClassGraphKey);
+
+    #[test]
+    fn a_reading_of_another_observation_is_not_the_pages() {
+        let changes: [(&str, Change); 7] = [
+            ("campaign", |key| {
+                key.context.campaign = CampaignId::from_uuid(Uuid::from_u128(9));
+            }),
+            ("period", |key| key.context.tick = 4),
+            ("view", |key| {
+                key.context.perspective = Perspective::PlayerKnowledge;
+            }),
+            ("county", |key| {
+                key.county = CountyGeoid::try_from("26125").expect("five ASCII digits");
+            }),
+            ("foundation", |key| key.foundation = "ef".repeat(32)),
+            ("tick identity", |key| {
+                key.tick_hash = Some("ef".repeat(32));
+            }),
+            ("no tick identity", |key| key.tick_hash = None),
+        ];
+        for (what, change) in changes {
+            let mut key = key_of_the_request();
+            change(&mut key);
+            let held = ClassGraphReading::of(key, Ok(fixture::wayne_graph()));
+            assert_eq!(
+                class_reading(
+                    &class_request(ObserverVisibility::FullObserver),
+                    Some(&held)
+                ),
+                None,
+                "a reading of another {what} answers nothing of this page"
+            );
+        }
+    }
+
+    #[test]
+    fn a_known_only_page_and_a_page_of_another_kind_never_take_the_graph() {
+        // The client holds the full view's graph of the very same campaign and period.
+        let held = ClassGraphReading::of(key_of_the_request(), Ok(fixture::wayne_graph()));
+        assert_eq!(
+            class_reading(
+                &class_request(ObserverVisibility::KnownPreview),
+                Some(&held)
+            ),
+            Some(ClassReading::NotAsked)
+        );
+        assert_eq!(
+            class_reading(&request(), Some(&held)),
+            Some(ClassReading::NotAsked)
+        );
+    }
+
+    #[test]
+    fn the_founding_and_each_refusal_of_the_read_are_named() {
+        let founding = CardRequest {
+            tick: 0,
+            tick_hash: None,
+            ..class_request(ObserverVisibility::FullObserver)
+        };
+        assert_eq!(
+            class_reading(&founding, None),
+            Some(ClassReading::Missing(NO_CLASS_PERIOD.to_owned()))
+        );
+        let request = class_request(ObserverVisibility::FullObserver);
+        assert!(matches!(
+            class_reading(&request, None),
+            Some(ClassReading::Refused(_))
+        ));
+        for (refusal, expected) in [
+            (
+                ClassGraphRefusal::NotCaptured,
+                ClassReading::Missing(ClassGraphRefusal::NotCaptured.words()),
+            ),
+            (
+                ClassGraphRefusal::NotKept,
+                ClassReading::Missing(ClassGraphRefusal::NotKept.words()),
+            ),
+            (
+                ClassGraphRefusal::SourceChanged,
+                ClassReading::Refused(ObserverEconomyError::SourceChanged.to_string()),
+            ),
+            (
+                ClassGraphRefusal::Unavailable(ObserverEconomyError::Database),
+                ClassReading::Refused(ObserverEconomyError::Database.to_string()),
+            ),
+        ] {
+            let held = ClassGraphReading::of(key_of_the_request(), Err(refusal));
+            assert_eq!(class_reading(&request, Some(&held)), Some(expected));
+        }
+    }
+
+    #[test]
+    fn a_class_card_takes_what_the_request_carries_and_reads_nothing() {
+        let mut request = class_request(ObserverVisibility::FullObserver);
+        request.class_reading = ClassReading::Graph(Box::new(fixture::wayne_graph()));
+        assert_eq!(class_graph(&request), Ok(&fixture::wayne_graph()));
+        request.class_reading = ClassReading::Missing("no period stores one".to_owned());
+        assert_eq!(
+            class_graph(&request),
+            Err(CardOutcome::Missing("no period stores one".to_owned()))
+        );
+        request.class_reading = ClassReading::NotAsked;
+        assert!(matches!(
+            class_graph(&request),
+            Err(CardOutcome::Refused(_))
+        ));
     }
 }

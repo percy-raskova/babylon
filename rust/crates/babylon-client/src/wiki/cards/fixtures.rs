@@ -12,7 +12,9 @@ use uuid::Uuid;
 
 use super::access::PeriodEventsRead;
 use crate::ui::dossier_compose::DossierSegment;
-use crate::wiki::card::{AgencyFacts, AgencyVisit, CardRequest, MethodUse, OrganizerKnowledge};
+use crate::wiki::card::{
+    AgencyFacts, AgencyVisit, CardRequest, ClassReading, MethodUse, OrganizerKnowledge,
+};
 
 /// The identity of a case of City PD's file, as the outcome that opened it writes it.
 pub(crate) const CASE_HEX: &str =
@@ -52,6 +54,7 @@ fn request(subject: ArchivePageRef, known: OrganizerKnowledge) -> CardRequest {
         workplace_site: None,
         workplace_company: None,
         known,
+        class_reading: ClassReading::NotAsked,
     }
 }
 

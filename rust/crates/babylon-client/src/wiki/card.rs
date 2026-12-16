@@ -9,6 +9,9 @@
 //! A page of a live kind (ADR354) has no retained Archive page. Its request also carries what
 //! the organizer view the client holds says of the subject, as an owned snapshot
 //! ([`OrganizerKnowledge`]), so a card of a live kind still composes from its request alone.
+//! A class page's request carries the county's class hypergraph in the same way
+//! ([`ClassReading`]): the client reads it once for the page, and both class cards compose
+//! from that one reading.
 //!
 //! A card shows only what its reader returns. Empty reads say what is missing
 //! and why; refused reads name the refusal; neither invents a value, a
@@ -17,7 +20,7 @@
 
 use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::identity::CampaignId;
-use babylon_persistence::observer_reader::ObserverVisibility;
+use babylon_persistence::observer_reader::{CountyClassGraph, ObserverVisibility};
 use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
 use babylon_practice_contract::{OrganizerStrikeFund, OrganizerStrikePay};
 
@@ -66,6 +69,30 @@ pub struct CardRequest {
     /// What the organizer view the client holds says of a live subject; a part of the
     /// observation's identity, so a changed view is another request.
     pub known: OrganizerKnowledge,
+    /// What the client's one read of the county's class hypergraph holds for a class page in
+    /// the full view; a part of the observation's identity.
+    pub class_reading: ClassReading,
+}
+
+/// The class hypergraph of a class page's county at the page's committed observation, as the
+/// client's one read of it left it (ADR342, ADR354).
+///
+/// The client holds one reading of a county's class hypergraph, which the Classes workspace
+/// draws. The page takes its snapshot from that reading, so a page opened from the workspace
+/// reads nothing, and a page opened elsewhere is read once and not once for each card. The
+/// graph is a full-view reading: a known-only request never carries it (UI-09).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ClassReading {
+    /// The page shows no class value: its subject is no class, or its view is the known-only
+    /// view.
+    #[default]
+    NotAsked,
+    /// The graph of the page's committed observation.
+    Graph(Box<CountyClassGraph>),
+    /// The record stores no class reading for the observation; the words say why.
+    Missing(String),
+    /// The read refused, in the reader's words.
+    Refused(String),
 }
 
 /// What the organizer view the client holds says of a live page's subject (ADR354).
@@ -249,6 +276,7 @@ mod tests {
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 

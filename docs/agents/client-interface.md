@@ -106,8 +106,12 @@ do not pass one to the Archive: each Archive constructor and the Archive reader 
 subject has a wiki page and no Archive dossier page: the wiki reads no Archive for it, and the page
 states a title, a question and a status of its own. A card of a live kind composes from its
 request, which carries what the organizer's view holds of the subject (`OrganizerKnowledge`), or
-reads the full observer's readers in the full view. ADR354 is proposed: the Director has not ruled
-on it.
+reads the full observer's readers in the full view. A class card reads nothing: the request of a
+class page carries the county's class hypergraph (`ClassReading`) from the client's one reading
+of it (`class_graph/read.rs`), which the Classes workspace draws. The page takes it for its own
+campaign, period, county, foundation and tick identity, in the full view only, and waits for that
+one read where the client does not hold the graph yet. ADR354 is proposed: the Director has not
+ruled on it.
 
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never
@@ -314,7 +318,9 @@ one request. A template places a card that only the full view reads with `full_v
 text that states that limit. The known-only page paints nothing in that place while the card
 holds no rows (UI-09), and the card's refusal stays in its data. The question line says that the
 Archive page is being read only while a read is in flight. An Archive with no page of the subject
-is an ordinary answer and is not painted as a fault.
+is an ordinary answer and is not painted as a fault. A page whose read is under way shows its own
+text at once, up to its first card, with the line that says it is being read under it: a template
+needs only the title, the view and the period.
 
 The cards zone is in the body face, because it holds prose and names. Bevy's exact face holds
 U+0020 to U+007E only. A test in `wiki/page.rs` reads the shipped faces and fails when a page
@@ -328,13 +334,20 @@ page mark of a link come from `src/tooltip.rs`, which every screen's tooltips sh
 link closes every box (`TooltipState::close_all`). A screen whose tooltips show full-view values
 closes them when the view no longer shows those values (UI-09), as `classes/tooltip.rs` does.
 
-The kit moves a box to keep it inside the window, and it does not limit the height of a box. A
-screen therefore keeps each box short. A tooltip of the Classes workspace lists the four
-strongest ties of its node, says how many more there are, and ends with the link to the class's
-wiki page, whose card lists every tie. A tooltip line puts its count before its link, because the
-pieces of a line wrap as wholes and a piece must not open a line with punctuation. The class
-reading counts the household nodes of the graph, and each is a household group (ADR342): the
-tooltips, the class cards and the class page name that count "household groups".
+A box never covers the anchor it opened from while a side of the anchor has room for it. The kit
+opens a box under its anchor, else above it, else to its right, else to its left, `SPACE_4` away,
+so the pointer reaches the box inside the close delay. The size of a box is known only after
+layout, so the kit spawns a box hidden, and shows it in its place once two updates measure the
+same size. Where no side has room, the box is moved into the window over its anchor, and a click
+on the box where a covered link lies asks for that link's page.
+
+The kit does not limit the height of a box. A screen therefore keeps each box short. A tooltip of
+the Classes workspace lists the four strongest ties of its node, says how many more there are,
+and ends with the link to the class's wiki page, whose card lists every tie. A tooltip line puts
+its count before its link, because the pieces of a line wrap as wholes and a piece must not open a
+line with punctuation. The class reading counts the household nodes of the graph, and each is a
+household group (ADR342): the tooltips, the class cards and the class page name that count
+"household groups".
 
 `MoneyMode` values carry their choice: `Flow` holds money or labour, and map or Sankey.
 `Freight` holds map or network. `Company` holds parent, consolidated or investment. These are

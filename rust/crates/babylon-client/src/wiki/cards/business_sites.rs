@@ -183,7 +183,7 @@ fn member_row(member: &EliminatedMember, bound_site: SiteId) -> Vec<DossierSegme
 mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
-    use crate::wiki::card::OrganizerKnowledge;
+    use crate::wiki::card::{ClassReading, OrganizerKnowledge};
     use babylon_kernel::currency::Currency;
     use babylon_kernel::economic_identity::EconomicFunction;
     use babylon_persistence::company_statements::CompanyBalance;
@@ -245,6 +245,7 @@ mod tests {
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 
@@ -327,6 +328,7 @@ mod tests {
         let request = CardRequest {
             workplace_company: Some(CompanyId::from_bytes([7; 32])),
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
             ..request()
         };
         match opening_outcome(&report, &request, SiteId::from_bytes([4; 32])) {
@@ -346,6 +348,7 @@ mod tests {
             workplace_site: None,
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
             ..request()
         };
         match render(&request) {

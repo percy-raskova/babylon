@@ -63,7 +63,13 @@ ADR354_live_wiki_kinds:
     of its request, and the snapshot is part of the request's identity. In
     the full view a card reads the full observer's readers: the committed
     events of the period for an agency and a stoppage, and the county's
-    class hypergraph for a class.
+    class hypergraph for a class. A class card opens no reader of its own.
+    The request of a class page carries the county's class hypergraph from
+    the client's one reading of it, the reading the Classes workspace
+    draws. A page opened from the workspace therefore reads nothing, and a
+    page the client holds no graph for is read once for all its cards. The
+    page takes the graph only for its own campaign, period, county,
+    foundation and tick identity, and only in the full view.
 
     The cards. `agency-record` and `stoppage-call` compose from the snapshot
     and show the same record in both views. `agency-acts` and
@@ -76,8 +82,9 @@ ADR354_live_wiki_kinds:
     mode: who did what after what and what it cost. Neither shows a
     decision's stored body in any mode, because a card is a function of its
     request and the request does not carry god mode. `class-standing` and
-    `class-ties` read the class hypergraph in the full view and return
-    missing in the known-only view, before they open a reader.
+    `class-ties` compose from the class hypergraph the request carries in
+    the full view. In the known-only view they return missing and look at no
+    graph, and a known-only request carries none.
 
     A template places each of these four cards with `full_view_card`, beside
     text that states the limit of the known-only view. The known-only page
@@ -143,7 +150,12 @@ ADR354_live_wiki_kinds:
       and a method City PD holds and has not used, and check that no
       known-only page shows any of them.
     - Card tests check that each full-view-only card refuses in the known
-      view without reading, and that each class card is missing there.
+      view without reading, and that each class card is missing there,
+      whatever its request carries.
+    - Page tests check that a class page opened from the Classes workspace
+      composes from the graph the client holds with no further read, that a
+      page the client holds no graph for is read once for both cards, and
+      that a known-only page takes nothing of a graph the full view read.
     - Page tests check that a live page skips the Archive read and states its
       own title, question and status, and that the City PD page installs in
       play from the organizer's view with no database.

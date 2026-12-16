@@ -7,6 +7,7 @@
 //! shown as zero.
 
 use crate::human_numbers;
+use crate::tooltip;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{
     CardKindId, CardOutcome, CardRequest, CardSpec, OrganizerKnowledge, StoppageFacts,
@@ -124,9 +125,9 @@ pub(crate) fn compose(facts: &StoppageFacts) -> Vec<Vec<DossierSegment>> {
         Some(pay) => known(
             "Pay now",
             format!(
-                "{} an hour on {} member hours a period",
+                "{} an hour on {} a period",
                 human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
-                human_numbers::grouped(u128::from(pay.member_hours))
+                tooltip::counted(u128::from(pay.member_hours), "member hour", "member hours")
             ),
         ),
         None => gap("Pay now", PAY_UNKNOWN),
@@ -244,6 +245,20 @@ mod tests {
                 }),
             }),
         }
+    }
+
+    // The play check of 2026-12-16, third run: fault 18.
+    #[test]
+    fn one_member_hour_is_singular() {
+        let mut facts = facts();
+        facts.pay = Some(OrganizerStrikePay {
+            rate_micros_per_hour: 21_500_000,
+            member_hours: 1,
+        });
+        assert_eq!(
+            fixtures::lines(&compose(&facts))[2],
+            "Pay now | $21.50 an hour on 1 member hour a period"
+        );
     }
 
     #[test]

@@ -170,7 +170,7 @@ pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegmen
 mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
-    use crate::wiki::card::OrganizerKnowledge;
+    use crate::wiki::card::{ClassReading, OrganizerKnowledge};
     use babylon_material_circuit::{AccountId, IncomeReceipt, IncomeStatement, SiteId};
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::ObserverVisibility;
@@ -269,6 +269,7 @@ mod tests {
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 
@@ -303,6 +304,7 @@ mod tests {
             workplace_site: None,
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
             ..request()
         };
         match render(&request) {

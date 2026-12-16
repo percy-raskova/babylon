@@ -1,4 +1,4 @@
-//! The read of Wayne County's class hypergraph for the viewed period (ADR342).
+//! The read of a county's class hypergraph for the viewed period (ADR342).
 //!
 //! The read follows the one loader pattern of rule UI-07. Its key is one committed
 //! observation: the session's context, the county, the foundation and the tick identity. Its
@@ -6,21 +6,31 @@
 //! value, a default or a zero. No status type exists: the task in flight and the result say
 //! where the read stands.
 //!
-//! The class values are a full-view reading (UI-09). The client asks for them only while the
-//! Classes workspace shows and the session is keyed to the full view, and it drops them when
-//! either ends.
+//! The client shows the class values in two places: the Classes workspace, which draws Wayne
+//! County, and the wiki page of a class (ADR354), which takes its county's graph from this
+//! reading. One read serves both, and it serves every card of a page.
+//!
+//! The class values are a full-view reading (UI-09). The client asks for them only while one
+//! of those two places shows and the session is keyed to the full view, and the reading turns
+//! from them when either ends. The graph of the observation the reading turned from stays in
+//! memory, so the same committed observation is not read from the database twice: the page a
+//! class tooltip opens, and the way back to the workspace, show it at once. Nothing of it
+//! stays when the full view ends.
 
 use babylon_kernel::geography::CountyGeoid;
+use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
     CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
 };
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
+use crate::cli;
 use crate::navigation::{Navigation, Perspective, Workspace, WorldLive};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
+use crate::wiki::nav::WikiNavigation;
 
 /// The FIPS code of Wayne County, Michigan: the one county the workspace shows.
 pub(crate) const WAYNE_FIPS: [u8; 5] = *b"26163";
@@ -43,6 +53,40 @@ pub(crate) struct ClassGraphKey {
     pub(crate) foundation: String,
     /// The tick identity of the installed frame; absent only at the founding.
     pub(crate) tick_hash: Option<String>,
+}
+
+impl ClassGraphKey {
+    /// Whether `other` names the same committed observation in the same view. The generation
+    /// of the session's reads is left out: one committed period under one tick identity holds
+    /// one graph, however often the session asked for it.
+    fn same_observation(&self, other: &Self) -> bool {
+        self.context.campaign == other.context.campaign
+            && self.context.perspective == other.context.perspective
+            && self.context.tick == other.context.tick
+            && self.county == other.county
+            && self.foundation == other.foundation
+            && self.tick_hash == other.tick_hash
+    }
+}
+
+/// The committed observation of one county that a wiki page asks the reading about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PageObservation {
+    pub(crate) campaign: CampaignId,
+    /// The committed period.
+    pub(crate) tick: u64,
+    pub(crate) county: CountyGeoid,
+    /// The foundation digest the page's request binds.
+    pub(crate) foundation: [u8; 32],
+    /// The tick identity the page's request binds.
+    pub(crate) tick_hash: [u8; 32],
+}
+
+/// The graph of an observation the reading turned from.
+#[derive(Debug)]
+struct HeldGraph {
+    key: ClassGraphKey,
+    graph: CountyClassGraph,
 }
 
 /// Why a read returned no graph.
@@ -89,16 +133,32 @@ impl ClassGraphRefusal {
     }
 }
 
-/// The class hypergraph of the observation the workspace shows, as the last read left it.
+/// The class hypergraph of the observation the client shows, as the last read left it.
 #[derive(Resource, Default, Debug)]
 pub(crate) struct ClassGraphReading {
     key: Option<ClassGraphKey>,
     result: Option<Result<CountyClassGraph, ClassGraphRefusal>>,
+    /// The graph of the last observation the reading turned from, for a later ask of the
+    /// same observation. It is in no result while it waits here.
+    held: Option<HeldGraph>,
 }
 
 impl ClassGraphReading {
-    /// The observation asked for; `None` outside the workspace, outside the full view and
-    /// while no frame of the viewed period is installed.
+    /// A reading of `key` as its read left it, for a test that needs no application.
+    #[cfg(test)]
+    pub(crate) const fn of(
+        key: ClassGraphKey,
+        result: Result<CountyClassGraph, ClassGraphRefusal>,
+    ) -> Self {
+        Self {
+            key: Some(key),
+            result: Some(result),
+            held: None,
+        }
+    }
+
+    /// The observation asked for; `None` where no class value shows, outside the full view
+    /// and while no frame of the viewed period is installed.
     #[cfg(test)]
     pub(crate) fn key(&self) -> Option<&ClassGraphKey> {
         self.key.as_ref()
@@ -113,6 +173,25 @@ impl ClassGraphReading {
     /// The graph of the observation asked for, when its read returned one.
     pub(crate) fn graph(&self) -> Option<&CountyClassGraph> {
         self.result.as_ref()?.as_ref().ok()
+    }
+
+    /// The result of the read of `page` in the full view; `None` while that read is in flight
+    /// and while the reading is of another observation.
+    pub(crate) fn result_of(
+        &self,
+        page: &PageObservation,
+    ) -> Option<&Result<CountyClassGraph, ClassGraphRefusal>> {
+        let key = self.key.as_ref()?;
+        let asked = key.context.campaign == page.campaign
+            && key.context.perspective == Perspective::FullObserver
+            && key.context.tick == page.tick
+            && key.county == page.county
+            && cli::identity_bytes(&key.foundation) == Some(page.foundation)
+            && key.tick_hash.as_deref().and_then(cli::identity_bytes) == Some(page.tick_hash);
+        if !asked {
+            return None;
+        }
+        self.result.as_ref()
     }
 
     /// The words the workspace shows in place of the graph; `None` while a graph shows.
@@ -130,15 +209,41 @@ impl ClassGraphReading {
         }
     }
 
-    /// Turns to `wanted`. A result stays only while its own observation is asked for.
+    /// Turns to `wanted`. A result stays only while its own observation is asked for. The
+    /// graph of the observation left is kept aside, and comes back as the result when the
+    /// same observation is asked for again, so that observation is read once.
     fn turn_to(&mut self, wanted: Option<ClassGraphKey>) {
         if self.key == wanted {
             return;
         }
+        if let (Some(key), Some(Ok(graph))) = (self.key.take(), self.result.take()) {
+            self.held = Some(HeldGraph { key, graph });
+        }
         // The founding stores no class reading, so no read is asked of the database.
         let founding = wanted.as_ref().is_some_and(|key| key.context.tick == 0);
-        self.result = founding.then_some(Err(ClassGraphRefusal::NoPeriodClosed));
+        self.result = if founding {
+            Some(Err(ClassGraphRefusal::NoPeriodClosed))
+        } else {
+            match (self.held.take(), &wanted) {
+                (Some(held), Some(key)) if held.key.same_observation(key) => Some(Ok(held.graph)),
+                (held, _) => {
+                    self.held = held;
+                    None
+                }
+            }
+        };
         self.key = wanted;
+    }
+
+    /// Whether the reading keeps the graph of an observation it turned from.
+    const fn holds_a_graph_aside(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// Forgets the graph kept aside. The class values are a full-view reading, so nothing of
+    /// them stays when the full view ends.
+    fn forget_held(&mut self) {
+        self.held = None;
     }
 
     /// Takes the answer of the read of `key`, and drops the answer of any other observation.
@@ -208,34 +313,54 @@ fn read(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     )
 }
 
-/// The observation the workspace shows; `None` where no class value may show.
+/// The county whose class values the client shows: Wayne in the Classes workspace, else the
+/// county of the class page the wiki shows. The wiki page is a panel of the map's dossier
+/// rail, so the two never show together.
+fn county_shown(position: &Navigation, wiki: Option<&WikiNavigation>) -> Option<CountyGeoid> {
+    if position.workspace() == Some(Workspace::Classes) {
+        return Some(wayne());
+    }
+    if !position.shows_dossier() {
+        return None;
+    }
+    let (county, _) = wiki?.current()?.subject().class_parts()?;
+    CountyGeoid::try_from(county).ok()
+}
+
+/// Whether the session's reads and the player's view are both of the full view.
+fn in_full_view(session: &ObserverSession, position: &Navigation) -> bool {
+    let context = session.context();
+    position.perspective() == Perspective::FullObserver
+        && context.perspective == Perspective::FullObserver
+}
+
+/// The observation the client shows; `None` where no class value may show.
 fn wanted(
     session: &ObserverSession,
     frame: &ObserverFrame,
     position: &Navigation,
+    wiki: Option<&WikiNavigation>,
 ) -> Option<ClassGraphKey> {
-    let context = session.context();
-    if position.workspace() != Some(Workspace::Classes)
-        || position.perspective() != Perspective::FullObserver
-        || context.perspective != Perspective::FullObserver
-    {
+    if !in_full_view(session, position) {
         return None;
     }
+    let county = county_shown(position, wiki)?;
     let installed = frame.for_session(session)?;
     Some(ClassGraphKey {
-        context,
-        county: wayne(),
+        context: session.context(),
+        county,
         foundation: installed.foundation_digest.clone(),
         tick_hash: installed.tick_content_hash.clone(),
     })
 }
 
-/// Keeps the reading on the observation the workspace shows. It runs only while the world is
+/// Keeps the reading on the observation the client shows. It runs only while the world is
 /// live, as rule UI-03 asks of a system that keeps no change tick.
 fn follow(
     session: Option<Res<ObserverSession>>,
     frame: Option<Res<ObserverFrame>>,
     cache: Option<Res<ObservationCache>>,
+    wiki: Option<Res<WikiNavigation>>,
     position: Navigation,
     mut reading: ResMut<ClassGraphReading>,
     mut worker: ResMut<Worker>,
@@ -243,9 +368,15 @@ fn follow(
     let wanted = session
         .as_deref()
         .zip(frame.as_deref())
-        .and_then(|(session, frame)| wanted(session, frame, &position));
+        .and_then(|(session, frame)| wanted(session, frame, &position, wiki.as_deref()));
     if reading.key != wanted {
         reading.turn_to(wanted);
+    }
+    let full_view = session
+        .as_deref()
+        .is_some_and(|session| in_full_view(session, &position));
+    if !full_view && reading.holds_a_graph_aside() {
+        reading.forget_held();
     }
     if let Some(job) = &mut worker.pending {
         let Some(answer) = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))
@@ -350,14 +481,23 @@ mod tests {
     };
     use bevy::prelude::*;
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use babylon_kernel::geography::CountyGeoid;
+
     use super::support::{self as reading, FOUNDATION};
     use super::{
         read, wayne, Answer, ClassGraphKey, ClassGraphReading, ClassGraphRefusal, Source, Worker,
         NOT_READ,
     };
     use crate::classes;
-    use crate::navigation::{support, ClassesRail, NavigationSnapshot as At, Perspective, Place};
+    use crate::classes::scene::ClassSceneModel;
+    use crate::navigation::{
+        support, ClassesRail, MapRail, NavigationSnapshot as At, Perspective, Place,
+    };
     use crate::observer::ObserverSession;
+    use crate::wiki::nav::{WikiNavigation, WikiPageTarget};
+    use babylon_persistence::ArchiveSubjectKind;
 
     /// A graph a test can tell from another by the period it was asked for.
     fn graph(period: u64) -> CountyClassGraph {
@@ -598,5 +738,163 @@ mod tests {
             ClassGraphRefusal::NoPeriodClosed.words(),
             "No period has closed yet, so the record holds no class hypergraph."
         );
+    }
+
+    // ---- The play check of 2026-12-16, third run: fault 17 ----
+
+    static COUNTED_READS: AtomicUsize = AtomicUsize::new(0);
+
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the function stands in for the read, which can refuse"
+    )]
+    fn counted(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+        COUNTED_READS.fetch_add(1, Ordering::SeqCst);
+        Ok(graph(key.context.tick))
+    }
+
+    #[test]
+    fn the_graph_of_an_observation_left_comes_back_without_a_second_read() {
+        let mut app = app_at(At::in_game_at(Place::CLASSES), counted);
+        reading::settle(&mut app);
+        assert_eq!(COUNTED_READS.load(Ordering::SeqCst), 1);
+
+        // The workspace is left: the reading turns from the class values.
+        support::show(&mut app, Place::MAP);
+        app.update();
+        assert_eq!(reading(&app).key(), None);
+        assert_eq!(reading(&app).graph(), None);
+
+        // The same committed observation is asked for again: its graph is there at once.
+        support::show(&mut app, Place::CLASSES);
+        app.update();
+        assert_eq!(reading(&app).graph(), Some(&graph(1)));
+        assert!(!in_flight(&app));
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(
+            COUNTED_READS.load(Ordering::SeqCst),
+            1,
+            "one committed observation is read once"
+        );
+    }
+
+    #[test]
+    fn nothing_of_the_graph_stays_when_the_full_view_ends() {
+        let mut app = app_at(At::in_game_at(Place::CLASSES), answers);
+        reading::settle(&mut app);
+        support::show(&mut app, Place::MAP);
+        app.update();
+        assert!(
+            reading(&app).holds_a_graph_aside(),
+            "the graph of the observation left waits for a later ask"
+        );
+
+        support::view(&mut app, Perspective::PlayerKnowledge);
+        app.update();
+        assert!(!reading(&app).holds_a_graph_aside());
+        assert_eq!(reading(&app).graph(), None);
+
+        // Back in the full view the observation is read anew.
+        support::view(&mut app, Perspective::FullObserver);
+        support::show(&mut app, Place::CLASSES);
+        app.update();
+        assert_eq!(reading(&app).graph(), None);
+        assert!(in_flight(&app));
+    }
+
+    #[test]
+    fn a_graph_kept_aside_answers_only_its_own_observation() {
+        let mut app = app_at(At::in_game_at(Place::CLASSES), answers);
+        reading::settle(&mut app);
+        support::show(&mut app, Place::MAP);
+        app.update();
+
+        // Another period is another observation: its graph is read, and not taken from aside.
+        reading::observe(&mut app, 2);
+        support::show(&mut app, Place::CLASSES);
+        app.update();
+        assert_eq!(reading(&app).graph(), None);
+        reading::settle(&mut app);
+        assert_eq!(reading(&app).graph(), Some(&graph(2)));
+    }
+
+    fn class_page(county: &str) -> WikiNavigation {
+        let mut navigation = WikiNavigation::default();
+        navigation.open(
+            WikiPageTarget::new(
+                ArchiveSubjectKind::Class,
+                format!("{county}-lumpen"),
+                Some("Lumpen".into()),
+            )
+            .expect("the authored fixture satisfies the constructor invariants"),
+        );
+        navigation
+    }
+
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the function stands in for the read, which can refuse"
+    )]
+    fn of_its_county(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+        Ok(CountyClassGraph {
+            county: key.county,
+            ..graph(key.context.tick)
+        })
+    }
+
+    #[test]
+    fn an_open_class_page_asks_for_the_graph_of_its_own_county() {
+        let oakland = CountyGeoid::try_from("26125").expect("five ASCII digits");
+        let mut app = app_at(At::in_game_at(Place::Map(MapRail::Dossier)), of_its_county);
+        app.insert_resource(class_page("26125"));
+        reading::settle(&mut app);
+        assert_eq!(
+            reading(&app).key().map(|key| key.county),
+            Some(oakland),
+            "the page's county, not the workspace's"
+        );
+        assert_eq!(
+            reading(&app).graph().map(|graph| graph.county),
+            Some(oakland)
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(
+            app.world().resource::<ClassSceneModel>().scene().is_none(),
+            "the workspace draws Wayne County alone"
+        );
+
+        // The page shows only on the dossier rail: elsewhere nothing asks for the graph.
+        support::show(&mut app, Place::MAP);
+        app.update();
+        assert_eq!(reading(&app).key(), None);
+    }
+
+    #[test]
+    fn a_class_page_asks_for_no_graph_in_the_known_only_view_and_no_other_page_asks() {
+        let mut known = app_at(At::in_game_at(Place::Map(MapRail::Dossier)), answers);
+        support::view(&mut known, Perspective::PlayerKnowledge);
+        known.insert_resource(class_page("26163"));
+        for _ in 0..3 {
+            known.update();
+        }
+        assert_eq!(reading(&known).key(), None);
+        assert!(!in_flight(&known));
+
+        let mut workplace = app_at(At::in_game_at(Place::Map(MapRail::Dossier)), answers);
+        let mut navigation = WikiNavigation::default();
+        navigation.open(
+            WikiPageTarget::new(ArchiveSubjectKind::Workplace, "7", None)
+                .expect("the authored fixture satisfies the constructor invariants"),
+        );
+        workplace.insert_resource(navigation);
+        for _ in 0..3 {
+            workplace.update();
+        }
+        assert_eq!(reading(&workplace).key(), None);
+        assert!(!in_flight(&workplace));
     }
 }

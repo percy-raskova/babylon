@@ -2,13 +2,21 @@
 
 use bevy::prelude::*;
 
-use super::{drawn, labels, scene};
+use super::{drawn, labels, mapping, scene, tooltip};
+use crate::atlas::CountyAtlas;
 use crate::class_graph;
+use crate::class_graph::read::WAYNE_FIPS;
 use crate::class_layout::HypergraphLayoutPlugin;
-use crate::navigation::{Navigate, Navigation, NavigationSet, Perspective, Reach, Workspace};
+use crate::map::SelectedCounty;
+use crate::navigation::{
+    MapRail, Navigate, Navigation, NavigationSet, Perspective, Place, Reach, Workspace,
+};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverFeedback;
+use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
+use babylon_persistence::observer_reader::ClassRelation;
+use babylon_persistence::ArchivePageRef;
 
 /// The key that opens the workspace from the live world.
 const ENTRY_KEY: KeyCode = KeyCode::KeyG;
@@ -22,6 +30,8 @@ pub(crate) const KNOWN_ONLY_REFUSAL: &str =
 pub enum ClassesCommand {
     /// Enter the workspace.
     Open,
+    /// Open the wiki page of this class of the county the workspace shows (ADR354).
+    OpenPage(ClassRelation),
 }
 
 /// The root of the scene of the class hypergraph. It stays spawned and hides by state.
@@ -39,6 +49,7 @@ impl Plugin for ClassesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ObserverFeedback>()
             .add_message::<ClassesCommand>()
+            .add_message::<WikiPageRequested>()
             .add_plugins(HypergraphLayoutPlugin)
             .add_systems(Update, inputs.in_set(ObserverSet::Input))
             .add_systems(
@@ -53,7 +64,18 @@ impl Plugin for ClassesPlugin {
         scene::install(app);
         drawn::install(app);
         labels::install(app);
+        tooltip::install(app);
     }
+}
+
+/// The wiki page of one class of Wayne County, the county the workspace shows.
+pub(crate) fn class_page(relation: ClassRelation) -> Option<WikiPageTarget> {
+    let county = std::str::from_utf8(&WAYNE_FIPS).ok()?;
+    let subject = ArchivePageRef::class(county, relation).ok()?;
+    Some(WikiPageTarget::of(
+        subject,
+        Some(format!("{} of Wayne County", mapping::class_name(relation))),
+    ))
 }
 
 fn inputs(
@@ -70,12 +92,14 @@ fn inputs(
     }
 }
 
-fn navigate(
+pub(super) fn navigate(
     mut commands: MessageReader<ClassesCommand>,
     position: Navigation,
     time: Res<Time>,
     mut feedback: ResMut<ObserverFeedback>,
     mut intents: MessageWriter<Navigate>,
+    mut pages: MessageWriter<WikiPageRequested>,
+    (atlas, mut selected): (Option<Res<CountyAtlas>>, Option<ResMut<SelectedCounty>>),
 ) {
     // The reducer applies an intent after this system, so the commands of one frame follow
     // the place in this value, and the last one is asked for once.
@@ -90,6 +114,23 @@ fn navigate(
                 intents.write(Navigate::ClosePopover);
                 if position.perspective() == Perspective::PlayerKnowledge {
                     feedback.reject(KNOWN_ONLY_REFUSAL, time.elapsed_secs_f64());
+                }
+            }
+            // The wiki page is a panel of the map's dossier rail, so the reducer is asked
+            // for that place and the page for the class. The dossier behind the panel is the
+            // county's own, where the map holds the county.
+            ClassesCommand::OpenPage(relation) => {
+                if let Some(target) = class_page(*relation) {
+                    if let (Some(atlas), Some(selected)) = (atlas.as_ref(), selected.as_mut()) {
+                        let county = std::str::from_utf8(&WAYNE_FIPS)
+                            .ok()
+                            .and_then(|fips| atlas.index_of_fips(fips));
+                        if county.is_some() {
+                            selected.0 = county;
+                        }
+                    }
+                    pages.write(WikiPageRequested { target });
+                    reach.show(Place::Map(MapRail::Dossier));
                 }
             }
         }

@@ -1,5 +1,5 @@
-//! What the wiki takes from the organizer's view: what the view holds of a live subject, as an
-//! owned snapshot for the page request (ADR354).
+//! What the wiki takes from the organizer's view: the page of a live subject, and what the view
+//! holds of it as an owned snapshot for the page request (ADR354).
 //!
 //! A wiki card is a pure function of its request and reads no resource. The page asks this
 //! module once for what the organization's view of the committed period holds of its subject,
@@ -7,7 +7,7 @@
 //! readings show: what the organization knows. Nothing here reads City PD's file, the State's
 //! holding, or a forecast of a workplace where the organization may not call.
 
-use babylon_persistence::runtime_session::{CityPdEncounter, OrganizerView};
+use babylon_persistence::runtime_session::{CityPdEncounter, OrganizerStrikeCall, OrganizerView};
 use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
 
 use super::{detention, doctrine, presentation, strike_sites, workspace, OrganizerClient};
@@ -16,9 +16,13 @@ use crate::wiki::card::{
     AgencyFacts, AgencyVisit, AskForecast, MethodUse, OrganizerKnowledge, StoppageFacts,
     StoppageForecast,
 };
+use crate::wiki::nav::WikiPageTarget;
+
+/// The name the organizer's screens give the agency that visits and detains.
+pub(crate) const AGENCY_NAME: &str = "City PD";
 
 /// The visits the view discloses, in the order the client holds them.
-fn visits<'a>(
+pub(super) fn visits<'a>(
     client: &'a OrganizerClient,
     view: &'a OrganizerView,
 ) -> impl Iterator<Item = &'a CityPdEncounter> {
@@ -26,6 +30,73 @@ fn visits<'a>(
         workspace::disclosed_encounter(client, view, encounter)
             && encounter.resolve_period <= view.period
     })
+}
+
+/// The wiki page of the agency the organization has met.
+///
+/// `None` until a visit discloses the agency's identity: no other fact of the view carries it,
+/// so a method used or a detention alone names no page.
+pub(crate) fn agency_page(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Option<WikiPageTarget> {
+    let view = client.view_in(session)?;
+    let visitor = visits(client, view)
+        .max_by_key(|encounter| encounter.resolve_period)?
+        .visitor_actor_id;
+    WikiPageTarget::new(
+        ArchiveSubjectKind::Agency,
+        visitor.to_string(),
+        Some(AGENCY_NAME.to_owned()),
+    )
+}
+
+/// The title of the page of a stoppage: where its call stands.
+fn stoppage_title(view: &OrganizerView, call: OrganizerStrikeCall) -> String {
+    format!(
+        "Stoppage at {}",
+        strike_sites::workplace_name(view, call.workplace)
+    )
+}
+
+/// The wiki page of the stoppage whose call stands; `None` while the view holds no call.
+pub(crate) fn stoppage_page(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Option<WikiPageTarget> {
+    let view = client.view_in(session)?;
+    let call = view.strike?.call?;
+    let subject = ArchivePageRef::stoppage(view.actor_id, call.called_period).ok()?;
+    Some(WikiPageTarget::of(
+        subject,
+        Some(stoppage_title(view, call)),
+    ))
+}
+
+/// The wiki page of the organization's own workplace, the business it organizes at.
+pub(crate) fn workplace_page(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Option<WikiPageTarget> {
+    let view = client.view_in(session)?;
+    WikiPageTarget::new(
+        ArchiveSubjectKind::Workplace,
+        view.workplace_id.to_string(),
+        Some(view.workplace_label.clone()),
+    )
+}
+
+/// The wiki page of the county whose review the campaign holds, under `label`; `None` in a
+/// campaign with no county review.
+pub(crate) fn county_page(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    label: Option<String>,
+) -> Option<WikiPageTarget> {
+    client.view_in(session)?;
+    let review = client.county_review.as_ref()?;
+    let fips = std::str::from_utf8(&review.county).ok()?;
+    WikiPageTarget::new(ArchiveSubjectKind::County, fips, label)
 }
 
 /// What the client's organizer view of `period` holds of `subject`.

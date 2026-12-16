@@ -3,30 +3,31 @@
 //!
 //! A tooltip reads only the organizer's in-memory view of the committed period, so it opens at
 //! once. What it shows is what the organization knows: the view is the known-only projection.
-//! A link inside a tooltip is an anchor for the next tooltip; a click on it opens the reading that
-//! stands for its page until the wiki has a page of that kind.
-
-use std::fmt::Write as _;
+//! A link inside a tooltip is an anchor for the next tooltip; a click on it opens its page. City
+//! PD, the stoppage, the county and the organization's own workplace have wiki pages (ADR354):
+//! the link opens the page once the view names the subject, and until then what stands for it.
+//! Each of their tooltips ends with a link to that page, where there is one.
 
 use babylon_interface::kit::{
-    self, AnchorReach, TooltipAnchor, TooltipBodyRequested, TooltipKey, TooltipPageRequested,
-    TooltipSystems,
+    TooltipAnchor, TooltipBodyRequested, TooltipKey, TooltipPageRequested, TooltipSystems,
 };
-use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle};
+use babylon_interface::theme::{InterfaceFonts, Theme};
 use babylon_practice_contract::{OrganizerAidKind, OrganizerStrikeCall, OrganizerView};
 use bevy::prelude::{
     App, Changed, Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Query, Res,
-    Text, Update,
+    Update,
 };
 
+use super::archive_nav::WikiWayIn;
 use super::county::Standing;
 use super::presentation;
 use super::scene::OrganizerSubject;
 use super::strike_sites;
 use super::ui::{ActionButton, OrganizerAction};
-use super::{OrganizerClient, OrganizerInspector};
+use super::{archive_nav, wiki_facts, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
+use crate::tooltip::{self, Composed as Body, Span};
 
 /// What a tooltip stands for: one of the organizer's subjects, or a body it meets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +40,8 @@ pub(super) enum Tip {
     Strike,
     /// The county and its review of relief.
     County,
+    /// The wiki page of a subject the organizer's screen stands for.
+    Page(WikiWayIn),
 }
 
 const PREFIX: &str = "organizer/";
@@ -61,6 +64,7 @@ impl Tip {
             Self::CityPd => format!("{PREFIX}city-pd"),
             Self::Strike => format!("{PREFIX}strike"),
             Self::County => format!("{PREFIX}county"),
+            Self::Page(way_in) => format!("{PREFIX}page/{}", way_in_word(way_in)),
         };
         TooltipKey::new(spelled)
     }
@@ -75,6 +79,12 @@ impl Tip {
             _ => {}
         }
         let (kind, id) = rest.split_once('/')?;
+        if kind == "page" {
+            return WikiWayIn::ALL
+                .into_iter()
+                .find(|way_in| way_in_word(*way_in) == id)
+                .map(Self::Page);
+        }
         let id: u64 = id.parse().ok()?;
         let subject = match kind {
             "collective" => OrganizerSubject::Collective(id),
@@ -88,13 +98,63 @@ impl Tip {
         Some(Self::Subject(subject))
     }
 
-    /// What a click on this tip's link opens: its reading, until the wiki has its page.
-    fn page(self) -> OrganizerAction {
-        match self {
-            Self::Subject(subject) => OrganizerAction::SelectSubject(subject),
-            Self::CityPd => OrganizerAction::Inspect(OrganizerInspector::Doctrine),
-            Self::Strike => OrganizerAction::Inspect(OrganizerInspector::StrikeFund),
-            Self::County => OrganizerAction::Inspect(OrganizerInspector::CountyLedger),
+    /// What a click on this tip's link opens; `None` where nothing stands for it. A subject of
+    /// the board is selected. City PD, the stoppage, the county and the organization's own
+    /// workplace open their wiki page where the view names the subject, and otherwise what
+    /// stands for it: City PD has no page before a visit discloses it, a stoppage none while
+    /// no call stands, the county none without a county review.
+    pub(super) fn page(
+        self,
+        client: &OrganizerClient,
+        session: &ObserverSession,
+    ) -> Option<OrganizerAction> {
+        let own_workplace = client
+            .view_in(session)
+            .map(|view| OrganizerSubject::Workplace(view.workplace_id));
+        let (way_in, otherwise) = match self {
+            // The business the organization organizes at has a page; any other subject of
+            // the board is selected there.
+            Self::Subject(subject) if Some(subject) == own_workplace => (
+                WikiWayIn::Workplace,
+                Some(OrganizerAction::SelectSubject(subject)),
+            ),
+            Self::Subject(subject) => return Some(OrganizerAction::SelectSubject(subject)),
+            Self::Page(WikiWayIn::Workplace) => (
+                WikiWayIn::Workplace,
+                own_workplace.map(OrganizerAction::SelectSubject),
+            ),
+            Self::CityPd | Self::Page(WikiWayIn::Agency) => (
+                WikiWayIn::Agency,
+                Some(OrganizerAction::Inspect(OrganizerInspector::Doctrine)),
+            ),
+            Self::Strike | Self::Page(WikiWayIn::Stoppage) => (
+                WikiWayIn::Stoppage,
+                Some(OrganizerAction::Inspect(OrganizerInspector::StrikeFund)),
+            ),
+            Self::County | Self::Page(WikiWayIn::County) => (
+                WikiWayIn::County,
+                Some(OrganizerAction::Inspect(OrganizerInspector::CountyLedger)),
+            ),
+        };
+        if archive_nav::wiki_page(way_in, client, session).is_some() {
+            Some(OrganizerAction::OpenWikiPage(way_in))
+        } else {
+            otherwise
+        }
+    }
+
+    /// The tip a board control opens on hover: its subject, or the county for each of the
+    /// county's four readings.
+    fn of_control(action: OrganizerAction) -> Option<Self> {
+        match action {
+            OrganizerAction::SelectSubject(subject) => Some(Self::Subject(subject)),
+            OrganizerAction::Inspect(
+                OrganizerInspector::CountyLedger
+                | OrganizerInspector::CountyRoster
+                | OrganizerInspector::CountySession
+                | OrganizerInspector::FoodRun,
+            ) => Some(Self::County),
+            _ => None,
         }
     }
 }
@@ -133,10 +193,83 @@ pub(super) fn compose(tip: Tip, client: &OrganizerClient, session: &ObserverSess
         };
     };
     match tip {
-        Tip::Subject(subject) => subject_tip(subject, view),
-        Tip::CityPd => city_pd_tip(client, view),
-        Tip::Strike => strike_tip(view),
-        Tip::County => county_tip(client),
+        Tip::Subject(subject) => {
+            let own = subject == OrganizerSubject::Workplace(view.workplace_id);
+            let composed = subject_tip(subject, view);
+            if own {
+                with_page_link(composed, WikiWayIn::Workplace, client, session)
+            } else {
+                composed
+            }
+        }
+        Tip::CityPd => with_page_link(
+            city_pd_tip(client, view),
+            WikiWayIn::Agency,
+            client,
+            session,
+        ),
+        Tip::Strike => with_page_link(strike_tip(view), WikiWayIn::Stoppage, client, session),
+        Tip::County => with_page_link(county_tip(client), WikiWayIn::County, client, session),
+        Tip::Page(way_in) => page_tip(way_in, client, session),
+    }
+}
+
+/// The word that spells a way-in inside a tooltip key.
+const fn way_in_word(way_in: WikiWayIn) -> &'static str {
+    match way_in {
+        WikiWayIn::Agency => "agency",
+        WikiWayIn::Stoppage => "stoppage",
+        WikiWayIn::County => "county",
+        WikiWayIn::Workplace => "workplace",
+    }
+}
+
+/// `composed` with a last line that links the subject's wiki page, where the view names one.
+fn with_page_link(
+    mut composed: Composed,
+    way_in: WikiWayIn,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Composed {
+    if archive_nav::wiki_page(way_in, client, session).is_some() {
+        composed.lines.push(line(vec![
+            words("Its record: "),
+            Piece::Link(Tip::Page(way_in), "the wiki page".into()),
+        ]));
+    }
+    composed
+}
+
+/// The tooltip of a wiki page link: what the page holds, or that there is none yet.
+fn page_tip(way_in: WikiWayIn, client: &OrganizerClient, session: &ObserverSession) -> Composed {
+    let Some(page) = archive_nav::wiki_page(way_in, client, session) else {
+        return Composed {
+            heading: "No wiki page yet".into(),
+            lines: vec![line(vec![words(match way_in {
+                WikiWayIn::Agency => "City PD has a page once a visit of it is on our record.",
+                WikiWayIn::Stoppage => "A stoppage has a page while its call stands.",
+                WikiWayIn::County => "The county has a page in a campaign with a county review.",
+                WikiWayIn::Workplace => "The view names no workplace of ours.",
+            })])],
+        };
+    };
+    let holds = match way_in {
+        WikiWayIn::Agency => {
+            "What City PD has done to us: the methods it has used on us, its visits and the members it holds."
+        }
+        WikiWayIn::Stoppage => "What we asked, where, and whether we can hold out.",
+        WikiWayIn::County => "The county's record, and who gained and lost work there.",
+        WikiWayIn::Workplace => "The business's record: its people, its accounts and its sites.",
+    };
+    Composed {
+        heading: page.label().map_or_else(
+            || "The county's wiki page".to_owned(),
+            |label| format!("Wiki page: {label}"),
+        ),
+        lines: vec![
+            line(vec![words(holds)]),
+            line(vec![words("Click to open it.")]),
+        ],
     }
 }
 
@@ -188,8 +321,8 @@ fn subject_tip(subject: OrganizerSubject, view: &OrganizerView) -> Composed {
                     |p| {
                         vec![
                             line(vec![words(format!(
-                                "{} hours committed a period",
-                                p.promised_hours
+                                "{} committed a period",
+                                hours(p.promised_hours)
                             ))]),
                             line(vec![words(format!("Concern: {}", p.concern))]),
                         ]
@@ -204,12 +337,13 @@ fn organization_tip(view: &OrganizerView) -> Composed {
     let promised: u64 = view.positions.iter().map(|p| p.promised_hours).sum();
     let mut lines = vec![
         line(vec![words(format!(
-            "{} hours of organizing time this period",
-            view.available_hours
+            "{} of organizing time this period",
+            hours(view.available_hours)
         ))]),
         line(vec![words(format!(
-            "{} contributors, {promised} hours committed a period",
-            view.positions.len()
+            "{}, {} committed a period",
+            tooltip::counted(view.positions.len() as u128, "contributor", "contributors"),
+            hours(promised)
         ))]),
         line(vec![
             words("Organizing at "),
@@ -221,17 +355,17 @@ fn organization_tip(view: &OrganizerView) -> Composed {
     ];
     if let Some(doctrine) = &view.doctrine {
         lines.push(line(vec![words(format!(
-            "Holds {} points of line, {} hours of upkeep a period",
-            doctrine.held.len(),
-            doctrine.upkeep_hours
+            "Holds {} of line, {} of upkeep a period",
+            tooltip::counted(doctrine.held.len() as u128, "point", "points"),
+            hours(doctrine.upkeep_hours)
         ))]));
     }
     if !view.state_nodes_used.is_empty() {
         lines.push(line(vec![
             Piece::Link(Tip::CityPd, "City PD".into()),
             words(format!(
-                " has used {} of its methods on us",
-                view.state_nodes_used.len()
+                " has used {} on us",
+                tooltip::counted(view.state_nodes_used.len() as u128, "method", "methods")
             )),
         ]));
     }
@@ -318,14 +452,13 @@ fn city_pd_tip(client: &OrganizerClient, view: &OrganizerView) -> Composed {
             used.first_period
         ))]));
     }
-    let visits = client.city_pd_encounters.len();
+    // The visits the view discloses, as the agency's wiki page lists them.
+    let visits = wiki_facts::visits(client, view).count();
     if visits > 0 {
-        let mut visited = format!("{visits} visit");
-        if visits != 1 {
-            visited.push('s');
-        }
-        let _ = write!(visited, " to the organization's places on record");
-        lines.push(line(vec![words(visited)]));
+        lines.push(line(vec![words(format!(
+            "{} to the organization's places on record",
+            tooltip::counted(visits as u128, "visit", "visits")
+        ))]));
     }
     lines.push(line(vec![
         words("Paid by "),
@@ -376,9 +509,9 @@ fn strike_tip(view: &OrganizerView) -> Composed {
         .filter(|_| call.workplace.is_none());
     if let Some(pay) = own_pay {
         lines.push(line(vec![words(format!(
-            "Pay now {} an hour, {} member hours a period",
+            "Pay now {} an hour, {} a period",
             human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
-            human_numbers::grouped(u128::from(pay.member_hours))
+            tooltip::counted(pay.member_hours.into(), "member hour", "member hours")
         ))]));
     }
     Composed {
@@ -412,19 +545,23 @@ fn county_tip(client: &OrganizerClient) -> Composed {
     }
 }
 
-/// Gives every board control that selects a subject a tooltip for that subject.
+/// A count of hours with its noun.
+fn hours(count: u64) -> String {
+    tooltip::counted(count.into(), "hour", "hours")
+}
+
+/// Gives every board control that stands for a subject a tooltip of it: a control that selects
+/// a subject, and each of the county's four readings.
 fn anchor_subject_controls(
     mut commands: Commands,
     controls: Query<(Entity, &ActionButton), Changed<ActionButton>>,
 ) {
     for (entity, button) in &controls {
-        match button.0 {
-            OrganizerAction::SelectSubject(subject) => {
-                commands
-                    .entity(entity)
-                    .insert(TooltipAnchor(Tip::Subject(subject).key()));
+        match Tip::of_control(button.0) {
+            Some(tip) => {
+                commands.entity(entity).insert(TooltipAnchor(tip.key()));
             }
-            _ => {
+            None => {
                 commands.entity(entity).remove::<TooltipAnchor>();
             }
         }
@@ -452,88 +589,66 @@ fn fill_bodies(
             continue;
         };
         let composed = compose(tip, &client, &session);
-        spawn_body(&mut commands, *theme, &fonts, request.body, &composed);
+        tooltip::spawn_body(
+            &mut commands,
+            *theme,
+            &fonts,
+            request.body,
+            &composed.shown(),
+        );
     }
 }
 
-fn spawn_body(
-    commands: &mut Commands,
-    theme: Theme,
-    fonts: &InterfaceFonts,
-    body: Entity,
-    composed: &Composed,
-) {
-    commands.entity(body).with_child(text::text(
-        &theme,
-        fonts,
-        TypeStyle::BodyStrong,
-        ColorToken::Ink,
-        &composed.heading,
-    ));
-    for pieces in &composed.lines {
-        let row = kit::tooltip_line(commands);
-        for piece in pieces {
-            let shown = match piece {
-                Piece::Words(shown) => commands.spawn(text::text(
-                    &theme,
-                    fonts,
-                    TypeStyle::BodySm,
-                    ColorToken::InkMuted,
-                    shown,
-                )),
-                Piece::Link(tip, shown) => commands.spawn((
-                    text::text(
-                        &theme,
-                        fonts,
-                        TypeStyle::BodySmStrong,
-                        ColorToken::Gold,
-                        shown,
-                    ),
-                    TooltipAnchor(tip.key()),
-                )),
-            }
-            .id();
-            commands.entity(row).add_child(shown);
-        }
-        commands.entity(body).add_child(row);
-    }
-}
-
-/// A link in the last box reads as a page link: the kit marks it, and the arrow says so.
-fn mark_page_links(mut texts: Query<(&mut Text, &AnchorReach), Changed<AnchorReach>>) {
-    for (mut shown, reach) in &mut texts {
-        let arrow = " \u{203a}";
-        let has = shown.0.ends_with(arrow);
-        match reach {
-            AnchorReach::Page if !has => shown.0.push_str(arrow),
-            AnchorReach::NextBox if has => {
-                let kept = shown.0.len() - arrow.len();
-                shown.0.truncate(kept);
-            }
-            _ => {}
+impl Composed {
+    /// The tooltip as the client's shared body takes it: each link by its key.
+    fn shown(&self) -> Body {
+        Body {
+            heading: self.heading.clone(),
+            lines: self
+                .lines
+                .iter()
+                .map(|pieces| {
+                    pieces
+                        .iter()
+                        .map(|piece| match piece {
+                            Piece::Words(shown) => Span::Words(shown.clone()),
+                            Piece::Link(tip, shown) => Span::Link {
+                                key: tip.key(),
+                                words: shown.clone(),
+                            },
+                        })
+                        .collect()
+                })
+                .collect(),
         }
     }
 }
 
-/// A click on a link inside a box opens what stands for its page.
+/// A click on a link inside a box opens its page, or what stands for it.
 fn open_pages(
     mut pages: MessageReader<TooltipPageRequested>,
+    client: Res<OrganizerClient>,
+    session: Option<Res<ObserverSession>>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
+    let Some(session) = session else {
+        return;
+    };
     for page in pages.read() {
-        if let Some(tip) = Tip::from_key(&page.key) {
-            actions.write(tip.page());
+        let action = Tip::from_key(&page.key).and_then(|tip| tip.page(&client, &session));
+        if let Some(action) = action {
+            actions.write(action);
         }
     }
 }
 
 pub(super) fn install(app: &mut App) {
+    tooltip::install(app);
     app.add_systems(
         Update,
         (
             anchor_subject_controls.before(TooltipSystems::Step),
             fill_bodies.after(TooltipSystems::Step),
-            mark_page_links.after(TooltipSystems::Place),
             open_pages,
         ),
     );

@@ -28,11 +28,15 @@ use babylon_persistence::{
 use babylon_client::observer_audio::ObserverAudioSettings;
 use babylon_client::production::ProductionCommand;
 use babylon_client::production::ProductionNavigation;
+use babylon_client::wiki::nav::WikiPageRequested;
 use bevy::asset::AssetPlugin;
-use bevy::picking::backend::HitData;
+use bevy::picking::backend::{HitData, PointerHits};
 use bevy::picking::events::{Pointer, PointerClick};
 use bevy::picking::hover::HoverMap;
-use bevy::picking::pointer::{Location, PointerButton, PointerId};
+use bevy::picking::pointer::{
+    Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
+use bevy::picking::{InteractionPlugin, PickingPlugin};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::PrimaryWindow;
@@ -988,6 +992,182 @@ fn unchanged_card_and_unfinished_task_preserve_the_rendered_subtree() {
             .collect::<Vec<_>>(),
         pending
     );
+}
+
+// ---- the wiki way-in, through Bevy's own pointer pipeline ----
+
+/// Every wiki page the card asked for, copied in the frame that asked.
+#[derive(Resource, Default)]
+struct WikiPagesAsked(Vec<WikiPageRequested>);
+
+fn record_wiki_pages(
+    mut asked: ResMut<WikiPagesAsked>,
+    mut pages: MessageReader<WikiPageRequested>,
+) {
+    asked.0.extend(pages.read().cloned());
+}
+
+fn mouse_location() -> Location {
+    Location {
+        target: bevy::camera::NormalizedRenderTarget::None {
+            width: 1,
+            height: 1,
+        },
+        position: Vec2::ZERO,
+    }
+}
+
+/// The production card with Bevy's own pointer reception, hover and click systems, and a
+/// mouse pointer. A test supplies only the hit under the mouse, as a picking backend does.
+fn new_mouse_app() -> (ReaderDsnGuard, App) {
+    let (dsn_guard, mut app) = new_app();
+    app.add_plugins((PickingPlugin, InteractionPlugin))
+        .init_resource::<WikiPagesAsked>()
+        .add_systems(Last, record_wiki_pages);
+    app.world_mut()
+        .spawn((PointerId::Mouse, PointerLocation::new(mouse_location())));
+    // Bevy bubbles a pointer event from child to parent through a query that names `Window`.
+    // The game always has a window; this app has none, and until the component is known to
+    // the world the query cannot be made and no pointer event leaves its first target.
+    app.world_mut().register_component::<Window>();
+    (dsn_guard, app)
+}
+
+/// The words of the way-in control on screen now.
+fn wiki_way_in_words(app: &mut App) -> Option<Entity> {
+    let root = card_root(app);
+    find_entity_with_text(app, root, "Archive wiki")
+}
+
+/// The way-in control on screen now: the node that holds the "Archive wiki" words.
+fn wiki_way_in(app: &mut App) -> Option<Entity> {
+    let words = wiki_way_in_words(app)?;
+    app.world().get::<ChildOf>(words).map(ChildOf::parent)
+}
+
+/// One update with the mouse over the way-in that is on screen in this frame, and a button
+/// action if any. The topmost thing under the mouse is the control's words, as in the
+/// window, so the click reaches the control by bubbling.
+fn mouse_frame_on_way_in(app: &mut App, action: Option<PointerAction>) {
+    let over = wiki_way_in_words(app);
+    let camera = app.world_mut().spawn_empty().id();
+    let picks = over
+        .map(|entity| (entity, HitData::new(camera, 0.0, None, None)))
+        .into_iter()
+        .collect();
+    app.world_mut()
+        .write_message(PointerHits::new(PointerId::Mouse, picks, 1.0));
+    if let Some(action) = action {
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            mouse_location(),
+            action,
+        ));
+    }
+    app.update();
+}
+
+/// A press and its release on the way-in, frames apart, as a hand makes a click.
+fn click_way_in_with_the_mouse(app: &mut App) {
+    mouse_frame_on_way_in(app, None);
+    mouse_frame_on_way_in(app, Some(PointerAction::Press(PointerButton::Primary)));
+    mouse_frame_on_way_in(app, None);
+    mouse_frame_on_way_in(app, Some(PointerAction::Release(PointerButton::Primary)));
+    app.update();
+}
+
+/// The index of the card's own row that is `entity` or holds it.
+fn card_row(app: &mut App, entity: Entity) -> usize {
+    let root = card_root(app);
+    let world = app.world();
+    let mut row = entity;
+    while let Some(parent) = world.get::<ChildOf>(row).map(ChildOf::parent) {
+        if parent == root {
+            break;
+        }
+        row = parent;
+    }
+    world
+        .get::<Children>(root)
+        .and_then(|rows| rows.iter().position(|candidate| candidate == row))
+        .expect("the entity is in a row of the card")
+}
+
+/// The county's own dossier carries the way-in to the county's wiki page, right under its
+/// header and above its places, and a mouse click on it asks for that page.
+#[test]
+fn the_county_dossier_opens_the_county_wiki_page_with_the_mouse() {
+    let (_dsn_guard, mut app) = new_mouse_app();
+    seize_card(&mut app, fixture_projection());
+    app.update();
+    assert_eq!(
+        app.world().resource::<DossierPageView>(),
+        &DossierPageView::Card
+    );
+    let way_in = wiki_way_in(&mut app).expect("the county dossier carries the wiki way-in");
+    let header = zone_entity(&mut app, DossierZone::DualTick);
+    let places = zone_entity(&mut app, DossierZone::Places);
+    let row = card_row(&mut app, way_in);
+    assert_eq!(
+        row,
+        card_row(&mut app, header) + 1,
+        "the way-in stands right under the header"
+    );
+    assert!(
+        row < card_row(&mut app, places),
+        "the way-in stands above the places, so a long page never pushes it out of sight"
+    );
+
+    click_way_in_with_the_mouse(&mut app);
+    let asked = &app.world().resource::<WikiPagesAsked>().0;
+    assert_eq!(asked.len(), 1, "one click asks for one page: {asked:?}");
+    let target = &asked[0].target;
+    assert_eq!(target.subject().kind(), ArchiveSubjectKind::County);
+    assert_eq!(target.subject().id(), "01001");
+    assert_eq!(target.label(), Some("Autauga County"));
+    assert_eq!(
+        wiki_way_in(&mut app),
+        Some(way_in),
+        "the control was not spawned anew while the mouse was on it"
+    );
+}
+
+/// A subject page's way-in answers the mouse as the county's does.
+#[test]
+fn a_subject_page_opens_its_wiki_page_with_the_mouse() {
+    let (_dsn_guard, mut app) = new_mouse_app();
+    seize_card(&mut app, fixture_projection());
+    click_chip(&mut app, "Prattville");
+    app.update();
+    let mut read = fixture_projection();
+    read.subject = ArchivePageRef::try_new(ArchiveSubjectKind::Place, "0101076".into())
+        .expect("the authored fixture satisfies the constructor invariants");
+    let installed = installed_fixture(&app, read);
+    *app.world_mut().resource_mut::<DossierFetchState>() = DossierFetchState::Idle;
+    app.world_mut().resource_mut::<ActiveCountyDossier>().0 = Some(installed);
+    app.update();
+    assert!(
+        wiki_way_in(&mut app).is_some(),
+        "the subject page carries the wiki way-in"
+    );
+
+    click_way_in_with_the_mouse(&mut app);
+    let asked = &app.world().resource::<WikiPagesAsked>().0;
+    assert_eq!(asked.len(), 1, "one click asks for one page: {asked:?}");
+    let target = &asked[0].target;
+    assert_eq!(target.subject().kind(), ArchiveSubjectKind::Place);
+    assert_eq!(target.subject().id(), "0101076");
+    assert_eq!(target.label(), Some("Prattville"));
+}
+
+/// No dossier, no way-in: a card that shows no installed page offers no wiki page.
+#[test]
+fn a_card_with_no_installed_dossier_has_no_wiki_way_in() {
+    let (_dsn_guard, mut app) = new_mouse_app();
+    app.update();
+    assert_eq!(wiki_way_in(&mut app), None);
+    seize_card(&mut app, fixture_projection());
+    assert!(wiki_way_in(&mut app).is_some());
 }
 
 fn root_containing_text(app: &mut App, text: &str) -> Entity {

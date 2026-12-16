@@ -32,6 +32,12 @@ impl WikiPageTarget {
             .map(|subject| Self { subject, label })
     }
 
+    /// Bind a subject identity that is already well formed with its optional label.
+    #[must_use]
+    pub const fn of(subject: ArchivePageRef, label: Option<String>) -> Self {
+        Self { subject, label }
+    }
+
     /// The exact subject identity this page is about.
     #[must_use]
     pub const fn subject(&self) -> &ArchivePageRef {

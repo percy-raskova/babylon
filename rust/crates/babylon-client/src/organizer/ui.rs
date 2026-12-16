@@ -13,7 +13,7 @@ mod report_view;
 #[path = "partner_map.rs"]
 mod partner_map;
 
-use super::archive_nav;
+use super::archive_nav::{self, WikiWayIn};
 use super::scene::{
     BodyShape, OrganizerScene, OrganizerSceneMode, OrganizerSubject, RelationKind, SceneNode,
 };
@@ -90,6 +90,8 @@ pub(crate) enum OrganizerAction {
     /// Open the organizer's own organization wiki page through the archive
     /// context the wiki panel already shows in.
     OpenOrganizationWiki,
+    /// Open the wiki page of a subject the view names (ADR354).
+    OpenWikiPage(WikiWayIn),
     /// Moves the county roster by this many pages.
     RosterPage(i8),
     /// Picks the position in this slot of the roster's page for a review contact.
@@ -1240,7 +1242,9 @@ pub(super) fn visible(
     ) {
         return open.is_reading();
     }
-    view == Some(Workspace::Organizer) && !open.is_reading()
+    // A tooltip link is followed from the board and from a reading alike.
+    let from_a_reading_too = matches!(action, OrganizerAction::OpenWikiPage(_));
+    view == Some(Workspace::Organizer) && (from_a_reading_too || !open.is_reading())
 }
 
 fn link_enabled(link: DatedLink, client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -1353,16 +1357,8 @@ pub(super) fn enabled(
         OrganizerAction::ArchiveWorkplace
         | OrganizerAction::ArchiveSelection
         | OrganizerAction::ArchiveOrganization
-        | OrganizerAction::OpenOrganizationWiki => {
-            client.view.is_some()
-                && (matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
-                    || (session.phase == SessionPhase::Advancing
-                        && session.advance_pending()
-                        && client
-                            .view
-                            .as_ref()
-                            .is_some_and(|view| view.period == session.viewed_tick)))
-        }
+        | OrganizerAction::OpenOrganizationWiki
+        | OrganizerAction::OpenWikiPage(_) => archive_nav::reachable(client, session),
         OrganizerAction::SetSceneMode(_) => client.scene_for(session).is_some(),
         OrganizerAction::SelectSubject(subject) => client
             .scene_for(session)
@@ -1566,6 +1562,7 @@ fn pauses_playback(action: OrganizerAction) -> bool {
                 | OrganizerAction::ArchiveWorkplace
                 | OrganizerAction::ArchiveOrganization
                 | OrganizerAction::OpenOrganizationWiki
+                | OrganizerAction::OpenWikiPage(_)
                 | OrganizerAction::Refresh
         )
 }
@@ -1742,6 +1739,9 @@ fn perform_action(
         }
         OrganizerAction::OpenOrganizationWiki => {
             return archive_nav::open_organization_wiki(state, reach, commands, wiki);
+        }
+        OrganizerAction::OpenWikiPage(way_in) => {
+            return archive_nav::open_wiki_page(way_in, state, reach, commands, wiki);
         }
         OrganizerAction::CloseInspector => {
             close_inspector(client, reach, focus);

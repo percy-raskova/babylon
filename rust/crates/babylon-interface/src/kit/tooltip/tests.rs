@@ -6,10 +6,13 @@ use bevy::camera::NormalizedRenderTarget;
 use bevy::input::mouse::MouseButtonInput;
 use bevy::input::ButtonState;
 use bevy::math::Vec2;
-use bevy::picking::backend::HitData;
+use bevy::picking::backend::{HitData, PointerHits};
 use bevy::picking::events::{Pointer, PointerClick};
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::{Location, PointerButton, PointerId};
+use bevy::picking::pointer::{
+    Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
+use bevy::picking::{InteractionPlugin, PickingPlugin};
 use bevy::prelude::{
     App, ChildOf, Entity, IntoScheduleConfigs, MessageReader, MouseButton, Node, ResMut, Resource,
     Update, With,
@@ -229,4 +232,115 @@ fn a_click_on_an_anchor_in_a_box_asks_for_its_page_and_on_the_screen_does_not() 
             key: TooltipKey::new("class:labour-aristocracy"),
         }]
     );
+}
+
+#[test]
+fn a_page_request_closes_every_box() {
+    let mut app = app();
+    let (screen, root) = open_on_screen(&mut app);
+    lock_with_middle_click(&mut app);
+    let body = app.world().resource::<Seen>().bodies[0].body;
+    let inner = anchor(&mut app, "inner:1", Some(body));
+    hover(&mut app, screen, false);
+    hover(&mut app, root, true);
+    hover(&mut app, inner, true);
+    run_for(&mut app, 10);
+    assert_eq!(
+        boxes(&mut app).len(),
+        2,
+        "two boxes are open before the click"
+    );
+    // The pointer is where the click was: on the link, inside both boxes.
+    click(&mut app, inner);
+    assert_eq!(app.world().resource::<Seen>().pages.len(), 1);
+    assert_eq!(
+        boxes(&mut app).len(),
+        0,
+        "no box stays open over what the click opened"
+    );
+    assert_eq!(app.world().resource::<TooltipState>().layers().len(), 0);
+}
+
+/// Where the mouse is in the tests that drive Bevy's own picking.
+fn mouse_location() -> Location {
+    Location {
+        target: NormalizedRenderTarget::None {
+            width: 1,
+            height: 1,
+        },
+        position: Vec2::ZERO,
+    }
+}
+
+/// One update with the mouse over `over`, or over nothing, and a button action if any. A
+/// picking backend reports the entity under the pointer; Bevy's own hover, press and click
+/// systems do the rest.
+fn mouse_frame(app: &mut App, over: Option<Entity>, action: Option<PointerAction>) {
+    let camera = app.world_mut().spawn_empty().id();
+    let picks = over
+        .map(|entity| (entity, HitData::new(camera, 0.0, None, None)))
+        .into_iter()
+        .collect();
+    app.world_mut()
+        .write_message(PointerHits::new(PointerId::Mouse, picks, 1.0));
+    if let Some(action) = action {
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            mouse_location(),
+            action,
+        ));
+    }
+    app.update();
+}
+
+fn mouse_frames(app: &mut App, over: Option<Entity>, updates: usize) {
+    for _ in 0..updates {
+        mouse_frame(app, over, None);
+    }
+}
+
+#[test]
+fn a_mouse_click_on_a_link_asks_for_its_page_once_and_leaves_no_box_open() {
+    let mut app = app();
+    app.add_plugins((PickingPlugin, InteractionPlugin));
+    app.world_mut()
+        .spawn((PointerId::Mouse, PointerLocation::new(mouse_location())));
+    let screen = anchor(&mut app, "county:26163", None);
+    // The pointer rests on the control: its box opens, then locks.
+    mouse_frames(&mut app, Some(screen), 24);
+    assert_eq!(boxes(&mut app).len(), 1, "the control's box is open");
+    let body = app.world().resource::<Seen>().bodies[0].body;
+    let link = anchor(&mut app, "agency:94", Some(body));
+    // The pointer moves onto the link inside the locked box: the link's own box opens.
+    mouse_frames(&mut app, Some(link), 24);
+    assert_eq!(boxes(&mut app).len(), 2, "the link's box is open too");
+
+    mouse_frame(
+        &mut app,
+        Some(link),
+        Some(PointerAction::Press(PointerButton::Primary)),
+    );
+    mouse_frame(&mut app, Some(link), None);
+    mouse_frame(
+        &mut app,
+        Some(link),
+        Some(PointerAction::Release(PointerButton::Primary)),
+    );
+    // The link left with its box, so nothing is under the pointer where the click was.
+    for frame in 0..30 {
+        mouse_frame(&mut app, None, None);
+        assert_eq!(
+            boxes(&mut app).len(),
+            0,
+            "a box is open {frame} frames after the click"
+        );
+    }
+    assert_eq!(
+        app.world().resource::<Seen>().pages,
+        vec![TooltipPageRequested {
+            key: TooltipKey::new("agency:94"),
+        }],
+        "the click asked for the link's page once"
+    );
+    assert_eq!(app.world().resource::<TooltipState>().layers().len(), 0);
 }

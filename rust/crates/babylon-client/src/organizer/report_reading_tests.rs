@@ -2,8 +2,8 @@
 use super::OrganizerInspectorRoot;
 use super::Scope;
 use super::{
-    tests, ActionButton, Destination, DispatchDestination, OrganizerAction,
-    OrganizerEvidenceRequested, TextPart,
+    county_tests, tests, ActionButton, Destination, DispatchDestination, OrganizerAction,
+    OrganizerEvidenceRequested, TextPart, WikiWayIn,
 };
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
@@ -16,11 +16,14 @@ use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFrame};
+use crate::organizer::tests as organizer_fixtures;
 use crate::organizer::{OrganizerClient, OrganizerInspector};
 use crate::visit_history::NavigationAction;
 use crate::visit_history::NavigationButton;
 use crate::wiki::nav::WikiPageRequested;
-use babylon_persistence::runtime_session::{OrganizerObservation, OrganizerReport};
+use babylon_persistence::runtime_session::{
+    OrganizerObservation, OrganizerReport, OrganizerStrikeCall, OrganizerStrikeNotice,
+};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
@@ -584,4 +587,97 @@ fn opening_the_organization_wiki_lands_on_the_collective_page() {
         requested[0].2.as_deref(),
         Some(view.organization_label.as_str())
     );
+}
+
+/// The report reading with every subject that has a wiki page named by the view: a visit of
+/// City PD on record, a standing call at the organization's own workplace and a county review.
+fn report_knowing_every_page() -> App {
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    app.init_resource::<RecordedPageRequests>()
+        .add_systems(Update, record_page_requests);
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    client.city_pd_encounters = vec![organizer_fixtures::encounter_fixture()];
+    client.county_review = Some(county_tests::fixture());
+    client.view.as_mut().expect("admitted view").strike = Some(OrganizerStrikeNotice {
+        call: Some(OrganizerStrikeCall {
+            asked_steps: 2,
+            called_period: 3,
+            workplace: None,
+        }),
+        pay: None,
+        fund: None,
+    });
+    app
+}
+
+#[test]
+fn each_wiki_way_in_lands_on_the_page_of_its_subject_in_the_archive() {
+    for way_in in WikiWayIn::ALL {
+        let mut app = report_knowing_every_page();
+        let view = app
+            .world()
+            .resource::<OrganizerClient>()
+            .view
+            .clone()
+            .expect("admitted view");
+        let county = {
+            let atlas = app.world().resource::<CountyAtlas>();
+            let index = atlas.index_of_fips("26163").expect("Wayne County");
+            atlas.county(index).expect("Wayne County").name.to_owned()
+        };
+        let expected = match way_in {
+            WikiWayIn::Agency => ("agency", "94".to_owned(), "City PD".to_owned()),
+            WikiWayIn::Stoppage => (
+                "stoppage",
+                format!("{}-3", view.actor_id),
+                format!("Stoppage at {}", view.workplace_label),
+            ),
+            WikiWayIn::County => ("county", "26163".to_owned(), county),
+            WikiWayIn::Workplace => (
+                "workplace",
+                view.workplace_id.to_string(),
+                view.workplace_label.clone(),
+            ),
+        };
+        app.world_mut()
+            .write_message(OrganizerAction::OpenWikiPage(way_in));
+        settle(&mut app);
+        assert_eq!(
+            support::position(&app).workspace(),
+            Some(Workspace::Map),
+            "{way_in:?}"
+        );
+        assert!(support::position(&app).shows_dossier(), "{way_in:?}");
+        assert_eq!(
+            app.world().resource::<RecordedPageRequests>().0,
+            vec![(expected.0.to_owned(), expected.1, Some(expected.2))],
+            "{way_in:?}"
+        );
+    }
+}
+
+#[test]
+fn a_wiki_way_in_whose_subject_the_view_does_not_name_opens_nothing() {
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    app.init_resource::<RecordedPageRequests>()
+        .add_systems(Update, record_page_requests);
+    // The fixture's status carries a visit of City PD; without it the view names no agency.
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .city_pd_encounters
+        .clear();
+    for way_in in [WikiWayIn::Agency, WikiWayIn::Stoppage, WikiWayIn::County] {
+        app.world_mut()
+            .write_message(OrganizerAction::OpenWikiPage(way_in));
+        settle(&mut app);
+        assert_eq!(
+            support::position(&app).workspace(),
+            Some(Workspace::Organizer),
+            "{way_in:?}"
+        );
+        assert!(
+            app.world().resource::<RecordedPageRequests>().0.is_empty(),
+            "{way_in:?} has no page before the view names its subject"
+        );
+    }
 }

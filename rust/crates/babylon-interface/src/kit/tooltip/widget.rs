@@ -112,6 +112,16 @@ impl TooltipState {
     pub fn layers(&self) -> &[Layer] {
         self.stack.layers()
     }
+
+    /// Closes every open box at once. A click on a link does this, and so does an
+    /// application when what the boxes show may no longer be shown.
+    pub fn close_all(&mut self, commands: &mut Commands) {
+        if self.stack.close_all().is_some() {
+            for slots in self.boxes.drain(..) {
+                commands.entity(slots.root).despawn();
+            }
+        }
+    }
 }
 
 /// The timing the kit steps the stack with.
@@ -372,7 +382,8 @@ fn keep_inside(node: &mut Node, size: Vec2, room: Vec2) {
     }
 }
 
-/// A click on an anchor inside a box asks for its page.
+/// A click on an anchor inside a box asks for its page and closes every box, so no box stays
+/// open over what the click opened.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Bevy observer parameters are taken by value"
@@ -381,14 +392,18 @@ pub(crate) fn request_page_on_click(
     click: On<PointerClick>,
     anchors: Query<&TooltipAnchor>,
     reads: HoverReads,
+    mut commands: Commands,
+    mut state: ResMut<TooltipState>,
     mut pages: MessageWriter<TooltipPageRequested>,
 ) {
     let Ok(anchor) = anchors.get(click.entity) else {
         return;
     };
-    if matches!(reads.place_of(click.entity), AnchorPlace::InLayer(_)) {
-        pages.write(TooltipPageRequested {
-            key: anchor.0.clone(),
-        });
+    if !matches!(reads.place_of(click.entity), AnchorPlace::InLayer(_)) {
+        return;
     }
+    pages.write(TooltipPageRequested {
+        key: anchor.0.clone(),
+    });
+    state.close_all(&mut commands);
 }

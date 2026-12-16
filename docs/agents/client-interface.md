@@ -301,7 +301,17 @@ Perspective                     FullObserver · PlayerKnowledge; a root state, b
 ```
 
 The wiki page is not a workspace. It is a panel that shows with `MapRail::Dossier` (ruling R1
-of stage 3).
+of stage 3). A link that opens a wiki page from another workspace asks the reducer for
+`Place::Map(MapRail::Dossier)` and writes `WikiPageRequested`: the organizer's
+`OrganizerAction::OpenWikiPage` and the Classes workspace's `ClassesCommand::OpenPage` do so. The
+county's dossier and a subject page carry the "Archive wiki" control, which answers the keyboard
+and the mouse.
+
+A tooltip (ADR353, ADR354) reads only what the client holds in memory and never the database. A
+tooltip key is an opaque string: a screen spells its own keys and resolves them. The body and the
+page mark of a link come from `src/tooltip.rs`, which every screen's tooltips share. A click on a
+link closes every box (`TooltipState::close_all`). A screen whose tooltips show full-view values
+closes them when the view no longer shows those values (UI-09), as `classes/tooltip.rs` does.
 
 `MoneyMode` values carry their choice: `Flow` holds money or labour, and map or Sankey.
 `Freight` holds map or network. `Company` holds parent, consolidated or investment. These are
@@ -448,7 +458,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   the pointer and the keys as the map's camera does (`src/orbit.rs`). The parts stay spawned
   and hide by state (UI-04). An equal reading is not laid out again. `labels.rs` is a kit
   surface that leaves with the workspace. It puts a kit text at each node. While no graph is
-  read, it shows the reason in a kit missing-state frame, and no number (UI-07).
+  read, it shows the reason in a kit missing-state frame, and no number (UI-07). A label takes
+  the pointer and anchors the tooltip of its node (`tooltip.rs`), which reads the drawn scene
+  and nothing else. A class's tooltip links its wiki page, the class page of ADR354.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

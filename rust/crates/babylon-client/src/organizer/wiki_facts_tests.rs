@@ -12,6 +12,7 @@ use babylon_practice_contract::{
 
 use uuid::Uuid;
 
+use super::AGENCY_NAME;
 use crate::organizer::{tests, wiki_facts};
 use crate::wiki::card::{AgencyVisit, MethodUse, OrganizerKnowledge};
 
@@ -304,4 +305,89 @@ fn a_stoppage_of_another_call_or_another_organization_is_not_held() {
             "{id}"
         );
     }
+}
+
+#[test]
+fn no_agency_page_exists_until_a_visit_discloses_the_agency() {
+    let (mut client, session) = tests::ready();
+    let view = client.view.as_mut().expect("the fixture has a view");
+    view.state_nodes_used = vec![OrganizerStateNodeUse {
+        node: TreeNodeId::new("observe-public-activity").expect("a valid slug"),
+        first_period: 2,
+    }];
+    assert_eq!(
+        wiki_facts::agency_page(&client, &session),
+        None,
+        "a method used on us names no agency identity"
+    );
+    client.city_pd_encounters = vec![tests::encounter_fixture()];
+    let page = wiki_facts::agency_page(&client, &session).expect("the visit names its visitor");
+    assert_eq!(page.subject(), &subject(ArchiveSubjectKind::Agency, "94"));
+    assert_eq!(page.label(), Some(AGENCY_NAME));
+}
+
+#[test]
+fn a_visit_the_view_does_not_disclose_names_no_agency_page() {
+    let (mut client, session) = tests::ready();
+    let mut foreign = tests::encounter_fixture();
+    foreign.controlled_actor_id = 77;
+    let mut later = tests::encounter_fixture();
+    later.resolve_period = 4;
+    client.city_pd_encounters = vec![foreign, later];
+    assert_eq!(wiki_facts::agency_page(&client, &session), None);
+}
+
+#[test]
+fn the_stoppage_page_is_named_by_the_standing_call_and_where_it_stands() {
+    let (mut client, session) = tests::ready();
+    assert_eq!(
+        wiki_facts::stoppage_page(&client, &session),
+        None,
+        "no call stands"
+    );
+    let view = client.view.as_mut().expect("the fixture has a view");
+    view.strike = Some(OrganizerStrikeNotice {
+        call: Some(OrganizerStrikeCall {
+            asked_steps: 2,
+            called_period: 3,
+            workplace: None,
+        }),
+        pay: None,
+        fund: None,
+    });
+    let page = wiki_facts::stoppage_page(&client, &session).expect("a call stands");
+    assert_eq!(
+        page.subject(),
+        &subject(ArchiveSubjectKind::Stoppage, "90-3")
+    );
+    assert_eq!(page.label(), Some("Stoppage at Fixture workplace"));
+    assert!(
+        matches!(
+            wiki_facts::known(&client, &session, page.subject(), 3),
+            OrganizerKnowledge::Stoppage(_)
+        ),
+        "the page the view names is the stoppage the view holds"
+    );
+
+    let view = client.view.as_mut().expect("the fixture has a view");
+    view.other_strike_workplaces = vec![elsewhere()];
+    view.county_workplaces = vec![OrganizerCountyWorkplace {
+        workplace: elsewhere(),
+        label: "Rouge stamping plant".into(),
+    }];
+    view.strike = Some(OrganizerStrikeNotice {
+        call: Some(OrganizerStrikeCall {
+            asked_steps: 1,
+            called_period: 2,
+            workplace: Some(elsewhere()),
+        }),
+        pay: None,
+        fund: None,
+    });
+    let page = wiki_facts::stoppage_page(&client, &session).expect("a call stands");
+    assert_eq!(
+        page.subject(),
+        &subject(ArchiveSubjectKind::Stoppage, "90-2")
+    );
+    assert_eq!(page.label(), Some("Stoppage at Rouge stamping plant"));
 }

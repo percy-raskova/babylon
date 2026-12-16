@@ -189,6 +189,47 @@ fn the_michigan_minimum_wage_row_holds_its_schedule() {
     );
 }
 
+/// 29 U.S.C. 206(a)(1)(C): $7.25 an hour since 24 July 2009, before the game opens, so the row
+/// is law from period 1. Michigan's floor is higher from period 2 and is the one in force there.
+#[test]
+fn the_federal_minimum_wage_row_is_the_floor_until_michigan_s_opens() {
+    let federal = practice_contract::federal_minimum_wage_row();
+    assert_eq!(federal.validate(), Ok(()));
+    assert_eq!(federal.jurisdiction, LawJurisdiction::Nation);
+    assert_eq!(federal.lever, Lever::MinimumWage);
+    assert_eq!(federal.scope, LawScope::Employers);
+    assert_eq!(
+        federal.enacting_act,
+        EnactingAct::Observed("29 U.S.C. 206(a)(1)(C)".to_owned())
+    );
+    for period in [1, 2, 260] {
+        assert_eq!(federal.floor_at(period), Some(7_250_000), "period {period}");
+    }
+    let michigan = practice_contract::michigan_minimum_wage_row();
+    let laws = register(vec![federal.clone(), michigan.clone()]);
+    assert_eq!(laws.status_at(&federal, 1), Ok(Some(LawStatus::InForce)));
+    let floor = |period: u64| {
+        laws.floor_at(LawScope::Employers, WAYNE, period)
+            .expect("the floors compose")
+    };
+    assert_eq!(
+        floor(1),
+        Some(FloorInForce {
+            hourly_micros: 7_250_000,
+            row: id(&federal)
+        }),
+        "the federal row alone in period 1"
+    );
+    assert_eq!(
+        floor(2),
+        Some(FloorInForce {
+            hourly_micros: 12_480_000,
+            row: id(&michigan)
+        }),
+        "Michigan's higher floor from period 2"
+    );
+}
+
 #[test]
 fn two_floors_on_one_scope_compose_by_the_higher() {
     let michigan = practice_contract::michigan_minimum_wage_row();

@@ -1,6 +1,9 @@
 #[path = "government/body.rs"]
 mod body;
 
+#[path = "government/calendar.rs"]
+mod calendar;
+
 #[path = "government/election.rs"]
 mod election;
 

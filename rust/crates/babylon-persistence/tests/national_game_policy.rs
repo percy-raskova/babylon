@@ -2170,3 +2170,163 @@ fn agitation_terms_are_designed_two_hexes_of_detroit_and_absent_from_an_earlier_
         );
     }
 }
+
+/// The game's defines as the game captures them: the rebuilt country's defines, its side files and
+/// `game.toml`.
+fn game_defines() -> String {
+    let input = babylon_persistence::economic_catalog::national_game_catalog_input();
+    let source = input
+        .sources
+        .iter()
+        .find(|source| {
+            source.kind()
+                == babylon_persistence::economic_catalog::SourceArtifactKind::NationalGamePolicy
+        })
+        .expect("the game's defines");
+    std::str::from_utf8(source.bytes())
+        .expect("policy text")
+        .to_owned()
+}
+
+/// The `[county_government]` table of `game.toml`, from its header to the end of its block.
+fn county_government_table() -> String {
+    const GAME: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/scenarios/national-rebuilt/game.toml"
+    ));
+    let from = GAME
+        .find("[county_government]\n")
+        .expect("game.toml writes the county's government");
+    let block = &GAME[from..];
+    let end = block.find("\n\n").map_or(block.len(), |end| end + 1);
+    block[..end].to_owned()
+}
+
+/// Elections and government design, F.3 step 0: the game captures the Wayne County Commission's
+/// Observed terms; a text without the table has no county government, and the feature is off.
+#[test]
+fn the_county_government_is_off_unless_the_defines_write_it() {
+    for shipped in [SOURCE, TWELVE] {
+        assert_eq!(
+            NationalGamePolicy::parse(shipped)
+                .expect("national policy")
+                .county_government,
+            None,
+            "a text without the table has no county government"
+        );
+    }
+    let game = NationalGamePolicy::parse(&game_defines()).expect("the game's policy");
+    let government = game
+        .county_government
+        .expect("the game captures the county's government");
+    assert_eq!(government.county.as_str(), "26163");
+    assert_eq!(
+        Some(government.county),
+        game.county_review.as_ref().map(|review| review.county),
+        "the body counts the county review's roster"
+    );
+    assert_eq!(
+        government.terms,
+        babylon_practice_contract::wayne_county_commission_terms(),
+        "15 seats (Charter 3.111), overridden by two thirds (Charter 3.115(5))"
+    );
+    assert_eq!(
+        government.calendar.term_years(),
+        4,
+        "2021 PA 121, MCL 46.410"
+    );
+    assert_eq!(government.calendar.last_election_year(), 2024);
+    assert_eq!(
+        government.filing_fee,
+        Currency::from_micro_units(100_000_000),
+        "MCL 46.411"
+    );
+}
+
+/// Design B.7, with the August primary of the owner's ruling: filing closes, the primary, the
+/// November count and the seating of the five cycles of a 260-period game.
+#[test]
+fn the_county_calendar_holds_five_cycles_with_their_primaries() {
+    let government = NationalGamePolicy::parse(&game_defines())
+        .expect("the game's policy")
+        .county_government
+        .expect("the county's government");
+    let cycles = government
+        .calendar
+        .cycles_through(babylon_persistence::economic_catalog::NATIONAL_GAME_FINAL_PERIOD)
+        .expect("the calendar");
+    let periods: Vec<(u16, u64, u64, u64, u64)> = cycles
+        .iter()
+        .map(|cycle| {
+            (
+                cycle.election_year,
+                cycle.filing_closes,
+                cycle.primary,
+                cycle.count,
+                cycle.seated,
+            )
+        })
+        .collect();
+    assert_eq!(
+        periods,
+        vec![
+            (2028, 44, 47, 51, 53),
+            (2032, 96, 99, 103, 105),
+            (2036, 148, 152, 155, 157),
+            (2040, 200, 204, 207, 209),
+            (2044, 252, 256, 259, 261),
+        ]
+    );
+}
+
+#[test]
+fn the_county_government_table_is_refused_when_wrong() {
+    let table = county_government_table();
+    let with = |table: &str| format!("{TWELVE}\n{table}");
+    assert!(
+        NationalGamePolicy::parse(&with(&table)).is_ok(),
+        "the table parses on the rebuilt country's defines"
+    );
+    let county_terms = NationalGamePolicyError::Profile("county government terms".to_owned());
+    for (old, new) in [
+        ("seats = 15\n", "seats = 0\n"),
+        (
+            "veto_override_numerator = 2\n",
+            "veto_override_numerator = 4\n",
+        ),
+        ("term_years = 4\n", "term_years = 0\n"),
+        ("last_election_year = 2024\n", "last_election_year = 2020\n"),
+        ("filing_fee_usd = 100\n", "filing_fee_usd = 0\n"),
+        (
+            "evidence_class = \"Observed\"\n",
+            "evidence_class = \"Designed\"\n",
+        ),
+    ] {
+        expect_error_on(&with(&replace_once(&table, old, new)), county_terms.clone());
+    }
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            "county = \"26163\"\n",
+            "county = \"26125\"\n",
+        )),
+        NationalGamePolicyError::Location,
+    );
+    let source_line = table
+        .lines()
+        .find(|line| line.starts_with("seats_source = "))
+        .expect("the seats name their source")
+        .to_owned();
+    expect_error_on(
+        &with(&replace_once(&table, &source_line, "seats_source = \" \"")),
+        county_terms.clone(),
+    );
+    assert!(
+        NationalGamePolicy::parse(&with(&format!("{table}districts = 15\n"))).is_err(),
+        "an unknown key refuses"
+    );
+    expect_error_on(
+        &format!("{SOURCE}\n{table}"),
+        NationalGamePolicyError::Profile("county_government".to_owned()),
+    );
+}

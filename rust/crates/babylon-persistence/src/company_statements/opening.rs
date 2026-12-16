@@ -3,7 +3,8 @@ use super::endpoint::ReciprocalClaims;
 use super::{CompanyBalance, CompanyOpening, CompanyStatementsError, EliminatedMember};
 use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::national_economy::companies::{CompanyKey, CompanyTreasury};
-use crate::site_financial_statements;
+use crate::site_financial_statements::{self, SiteBalanceSheet};
+use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{AccountId, CircuitAccounting, CompanyId, MaterialCircuitState};
 use std::collections::BTreeMap;
 
@@ -64,14 +65,7 @@ pub fn project_opening(
         let sheet = sheets.remove(&AccountId::Site(site)).ok_or(refusal)?;
         let owner = AccountId::Company(company);
         let investment = *holdings.get(&(owner, site)).ok_or(refusal)?;
-        // The founding seeds two things after the treasury sweep. Equipment stands on order, and its buyer
-        // has paid its maker an advance out of the cash the sweep left (PER-379). A lender's claim on a
-        // public account's opening debt is its own opening capital, beside what the sweep left (ADR362 R9).
-        let swept_cash = sheet
-            .cash
-            .checked_add(sheet.equipment_advances_paid)?
-            .checked_sub(sheet.equipment_advances_received)?;
-        let swept_capital = sheet.total_equity.checked_sub(sheet.public_debt_held)?;
+        let (swept_cash, swept_capital) = swept(&sheet)?;
         if owners.get(&site) != Some(&Some(owner))
             || source.company != company
             || swept_cash != source.remaining_cash
@@ -119,6 +113,20 @@ pub fn project_opening(
         return Err(CompanyStatementsError::TreasuryMismatch(company));
     }
     Ok(reports)
+}
+
+/// A member's cash and capital as the treasury sweep left them.
+///
+/// The founding seeds two things after the sweep. Equipment stands on order, and its buyer has paid its
+/// maker an advance out of the cash the sweep left (PER-379). A lender's claim on a public account's
+/// opening debt is its own opening capital, beside what the sweep left (ADR362 R9).
+fn swept(sheet: &SiteBalanceSheet) -> Result<(Currency, Currency), CompanyStatementsError> {
+    let cash = sheet
+        .cash
+        .checked_add(sheet.equipment_advances_paid)?
+        .checked_sub(sheet.equipment_advances_received)?;
+    let capital = sheet.total_equity.checked_sub(sheet.public_debt_held)?;
+    Ok((cash, capital))
 }
 
 fn consolidate(

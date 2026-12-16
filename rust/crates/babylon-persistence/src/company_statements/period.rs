@@ -11,8 +11,7 @@ use crate::economic_flows::Principals;
 use crate::{michigan_economy, site_financial_statements};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    equipment_advance_order_id, AccountId, CircuitAccounting, CompanyId, MaterialCircuitState,
-    OutboundOrderId, SiteId,
+    AccountId, CircuitAccounting, CompanyId, MaterialCircuitState, OutboundOrderId, SiteId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::BTreeMap;
@@ -258,9 +257,11 @@ fn admitted_orders(
                 .ok_or(CompanyStatementsError::BasisMismatch)?;
             // A unit of an equipment order with an advance cost its buyer the advance and the rest (PER-379).
             let advance = match s.order {
-                OutboundOrderId::Delivery(order) => principals.purchases.get(
-                    &OutboundOrderId::Delivery(equipment_advance_order_id(order)),
-                ),
+                OutboundOrderId::Delivery(order) => {
+                    principals.purchases.get(&OutboundOrderId::Delivery(
+                        babylon_material_circuit::equipment_advance_order_id(order),
+                    ))
+                }
                 _ => None,
             };
             if advance

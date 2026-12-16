@@ -1641,7 +1641,7 @@ pub(crate) fn site_financial_statements(
     }
     let books = site_financial_statements::project(
         site,
-        history.opening(expected).map(|r| r.state()),
+        history.opening(expected).map(MaterialWorldRegister::state),
         register.state(),
         history.receipt().map(|(r, _)| r),
     )?;

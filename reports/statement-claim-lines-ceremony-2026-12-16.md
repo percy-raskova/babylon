@@ -212,12 +212,29 @@ here: the refusal is the one the last ceremony measured, by the same code.
 
 ## Checks in the cloud
 
-See the commit that adds this record for the final list. Measured before
-it: the offline national test (above); the live county debt test (above);
-`current_schema::live_tests::` with the capture in (8 passed, the drift
-test failed, as expected); the persistence lib suite before the census
-(934 passed, 2 failed: the two layout tests the census then fixed).
-`reference_catalog` needs h3 and does not run in the cloud.
+Cloud container, 4 cores, PostgreSQL 17.11. Live runs went through the
+uncommitted runner copy; each started and removed its own container.
+
+| check | result |
+| --- | --- |
+| `national_opening_books` before the change | failed: `SiteBooks(BalanceSheetMismatch)` |
+| `national_opening_books` after | passed (137 s) |
+| `current_schema::live_tests::` with the capture in | 8 passed, 1 failed (the drift test), as step 1 expects |
+| `cargo test -p babylon-persistence --lib --locked` | 936 passed, 0 failed, 85 ignored |
+| `cargo test -p babylon-material-circuit --locked` | passed |
+| client tests of the cards, the accounting reading, the command output and the money map | 109 passed |
+| live `county_debt::` | 1 passed (835 s); run before a last refactor that changes no behaviour (a helper split out, a function path qualified) |
+| `cargo fmt --all -- --check` | clean |
+| `cargo clippy --workspace --exclude babylon-client --all-targets --locked -- -D warnings -D clippy::cognitive_complexity` | clean |
+| `cargo clippy -p babylon-client --all-targets --locked -- -D warnings`, `cargo build -p babylon-client --locked` | clean |
+| `cargo run -p bsl-lint --locked -- all` | exit 0 |
+| `python3 tools/check_client_interface.py` | exit 0 |
+| `python3 tools/check_baseline_ceremony.py --range` over this branch's commits | no violation |
+
+Not run in the cloud: the live focuses `money_journal`, `runtime`, `reader`
+and `client` whole, and `reference_catalog` (needs h3). No pinned value
+moved: no baseline or pinned digest was re-pinned other than the census
+fixtures, the marker and the footprints.
 
 ## Steps that close this on the Director's computer
 

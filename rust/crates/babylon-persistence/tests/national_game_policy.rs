@@ -2052,9 +2052,8 @@ fn organization_terms_are_designed_bounded_and_absent_from_an_earlier_text() {
             terms.member_assignment_hours,
             terms.struggle_hours_per_item,
             terms.split_threshold,
-            terms.dues_per_period_micros
         ),
-        (2, 2, 3, 5_000_000)
+        (2, 2, 3)
     );
     let section = SOURCE
         .find("[organizer.organization]")
@@ -2073,16 +2072,53 @@ fn organization_terms_are_designed_bounded_and_absent_from_an_earlier_text() {
         ("struggle_hours_per_item = 2", "struggle_hours_per_item = 0"),
         ("struggle_hours_per_item = 2", "struggle_hours_per_item = 9"),
         ("split_threshold = 3", "split_threshold = 0"),
-        (
-            "dues_per_period_micros = 5000000",
-            "dues_per_period_micros = -1",
-        ),
         ("split_threshold = 3", "split_threshold = 3\nunknown = 1"),
     ] {
         let changed = written.replacen(from, to, 1);
         assert_ne!(changed, written, "{from} is written");
         assert!(
             NationalGamePolicy::parse(&format!("{before}{changed}")).is_err(),
+            "{to} is refused"
+        );
+    }
+}
+
+/// ADR363 R2 (the Director's ruling of 2026-12-15, "members organize members"): the rebuilt scenario
+/// writes two Designed numbers, and a text that writes one without the other is refused.
+#[test]
+fn members_contact_hours_are_designed_written_together_and_within_the_household_cap() {
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the rebuilt scenario parses");
+    let terms = policy
+        .organizer
+        .organization
+        .as_ref()
+        .expect("the rebuilt scenario writes the organization's terms");
+    assert_eq!(
+        (terms.member_contact_hours, terms.member_contact_cost_hours),
+        (1, 2)
+    );
+    let earlier = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");
+    let earlier = earlier.organizer.organization.expect("its terms");
+    assert_eq!(
+        (
+            earlier.member_contact_hours,
+            earlier.member_contact_cost_hours
+        ),
+        (0, 0),
+        "a text that writes neither number gives no contact hours"
+    );
+    for (from, to) in [
+        ("member_contact_hours = 1", "member_contact_hours = 0"),
+        (
+            "member_contact_cost_hours = 2",
+            "member_contact_cost_hours = 0",
+        ),
+        ("member_contact_hours = 1", "member_contact_hours = 9999"),
+    ] {
+        let changed = TWELVE.replacen(from, to, 1);
+        assert_ne!(changed, TWELVE, "{from} is written");
+        assert!(
+            NationalGamePolicy::parse(&changed).is_err(),
             "{to} is refused"
         );
     }

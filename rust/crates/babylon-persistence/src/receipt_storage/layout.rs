@@ -239,6 +239,9 @@ const FIELDS_49: &[Field] = &[f(0, K::OrganizationAccount), f(32, K::FinalDemand
 /// A share of wages (format 24): the household and the organization; the share, the pay, the amount and the
 /// index of its transfer are kept raw.
 const FIELDS_50: &[Field] = &[f(0, K::FinalDemandPrincipal), f(32, K::OrganizationAccount)];
+/// An organization payment (format 24, PER-385): the organization and the payee's account; the amount and the
+/// index of its transfer are kept raw.
+const FIELDS_51: &[Field] = &[f(0, K::OrganizationAccount), a(33, 32)];
 pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
     Ok(match tag {
         1 | 17 => FIELDS_1,
@@ -287,6 +290,7 @@ pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
         48 => FIELDS_48,
         49 => FIELDS_49,
         50 => FIELDS_50,
+        51 => FIELDS_51,
         _ => return Err(Error::Family),
     })
 }

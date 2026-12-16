@@ -781,13 +781,17 @@ fn a_forces_detention_is_an_act_by_that_force_under_its_own_write() {
     assert_eq!(
         events.act.causes,
         vec![practice_contract::EventCause::Decision(
-            practice_contract::force_detention_decision_digest(
-                ForceKind::Federal,
-                &decision,
-                PLENTY,
-                PRICE
+            practice_contract::detention_event_decision_digest(
+                practice_contract::force_detention_decision_digest(
+                    ForceKind::Federal,
+                    &decision,
+                    PLENTY,
+                    PRICE
+                ),
+                5,
             )
-        )]
+        )],
+        "the record names the force's decision with the period the detention began"
     );
     let outcome = events.outcome.expect("an outcome");
     let [write] = outcome.writes.as_slice() else {

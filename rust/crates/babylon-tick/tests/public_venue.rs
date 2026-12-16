@@ -314,6 +314,214 @@ fn agitation_requires_the_held_receipt_and_its_closed_debit() {
     .is_err());
 }
 
+/// The fixture campaign with strike terms and no agitation terms, so a call needs no
+/// readiness at the workplace, and a call of one hour, as the contact test's, so the
+/// household's free time covers it.
+fn calling_config() -> OrganizerConfig {
+    let mut config = organizer_aid_fixture::config();
+    config.contact_hours = 1;
+    config.strike = Some(babylon_practice_contract::OrganizerStrikeTerms {
+        site_id: [0x51; 32],
+        unit_id: [0x52; 32],
+    });
+    config
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one committed call is published, admitted both ways and refused field by field"
+)]
+fn a_strike_call_requires_the_called_receipt_and_its_closed_debit() {
+    use babylon_practice_contract::{OrganizerOutcome, PublicVenueRecordKind};
+    let config = calling_config();
+    let policy = PublicVenuePolicy::new(
+        config.campaign_id,
+        config.workplace_id,
+        config.controlled_actor_id,
+        config.workplace_partner.actor_id,
+        config.workplace_partner.authority_id,
+        900,
+        config.controlled_actor_id,
+        config.content_digest,
+        [9; 32],
+    )
+    .expect("public venue fixture supplies valid evidence");
+    let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+        .expect("public venue fixture supplies valid evidence");
+    let mut session =
+        organizer_aid_fixture::authored_session(foundation, config.clone(), false, false);
+    let accepted = organizer_aid_fixture::commitment(
+        &session,
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
+    );
+    let candidate = organizer_aid_fixture::prepare(&session, Some(&accepted));
+    let mut sink = CollectingSink::default();
+    organizer_aid_fixture::commit(&mut session, &mut sink, candidate);
+    let register = session.material();
+    let state = register.organizer_state().expect("organizer state");
+    let entries = register
+        .organizer_journal()
+        .expect("organizer journal")
+        .latest()
+        .expect("the period's entries");
+    let receipt = &entries.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::StrikeCalled);
+    let publish = |organizer: &OrganizerState, entries: &OrganizerPeriodJournalEntries| {
+        public_venue::publish_public_strike_call(
+            &policy,
+            &config,
+            &accepted,
+            organizer,
+            entries,
+            register.state(),
+        )
+    };
+    let publication = publish(state, entries).expect("the call is published");
+    assert_eq!(publication.period, entries.period);
+    assert_eq!(
+        publication.kind,
+        PublicVenueRecordKind::StrikeCalled {
+            organizer_receipt_id: receipt.receipt_id,
+        }
+    );
+    // The agitation publication refuses a call, and the call's one a changed act.
+    assert!(public_venue::publish_public_agitation(
+        &policy,
+        &config,
+        &accepted,
+        state,
+        entries,
+        register.state()
+    )
+    .is_err());
+    let mut not_called = entries.clone();
+    not_called.receipts[0].outcome = OrganizerOutcome::InsufficientTime;
+    assert!(publish(state, &not_called).is_err());
+    let mut standing = entries.clone();
+    standing.receipts[0].standing_work = true;
+    assert!(publish(state, &standing).is_err());
+    let mut more_hours = entries.clone();
+    more_hours.receipts[0].hours_spent += 1;
+    assert!(publish(state, &more_hours).is_err());
+    let mut no_witness = state.clone();
+    no_witness.last_period_time_witness = None;
+    assert_eq!(
+        publish(&no_witness, entries),
+        Err(public_venue::PublicVenueEvidenceError::MissingHouseholdDebit)
+    );
+
+    // Only a record in the venue's history is a source, by the live proof or the cold one.
+    let notice = babylon_practice_contract::initial_public_venue_notice(&policy)
+        .expect("public venue fixture supplies valid evidence");
+    let mut history = PublicVenueHistory {
+        policy: policy.clone(),
+        records: vec![notice],
+    };
+    let live = || PublicVenueSourceProof::StrikeCall {
+        config: &config,
+        commitment: &accepted,
+        organizer: state,
+        entries,
+        closed: register.state(),
+    };
+    let cold = |record| PublicVenueSourceProof::CommittedStrikeCall {
+        config: &config,
+        organizer: state,
+        entries,
+        closed: register.state(),
+        record,
+    };
+    assert_eq!(
+        public_venue::admit_public_venue_source(&history, live())
+            .expect_err("an unpublished call is no source"),
+        public_venue::PublicVenueEvidenceError::InvalidPublicationAccess
+    );
+    history.records.push(publication.clone());
+    history.validate().expect("the history with the call");
+    let source = public_venue::admit_public_venue_source(&history, live())
+        .expect("the published call is a source");
+    assert_eq!(source.record(), &publication);
+    assert_eq!(
+        public_venue::admit_public_venue_source(&history, cold(&publication))
+            .expect("the committed call is the same source"),
+        source
+    );
+    // An agitation proof never admits a call's record.
+    assert_eq!(
+        public_venue::admit_public_venue_source(
+            &history,
+            PublicVenueSourceProof::CommittedAgitation {
+                config: &config,
+                organizer: state,
+                entries,
+                closed: register.state(),
+                record: &publication,
+            }
+        ),
+        Err(public_venue::PublicVenueEvidenceError::InvalidPublicationAccess)
+    );
+}
+
+/// ADR363 R2: the venue publishes the members' contacts only from a period whose meeting reports them. A period
+/// with no meeting, or a meeting that reports none, publishes nothing.
+#[test]
+fn member_contacts_are_published_only_where_the_meeting_reports_them() {
+    use babylon_practice_contract::PublicVenueRecordKind;
+    let config = calling_config();
+    let policy = PublicVenuePolicy::new(
+        config.campaign_id,
+        config.workplace_id,
+        config.controlled_actor_id,
+        config.workplace_partner.actor_id,
+        config.workplace_partner.authority_id,
+        900,
+        config.controlled_actor_id,
+        config.content_digest,
+        [9; 32],
+    )
+    .expect("public venue fixture supplies valid evidence");
+    let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+        .expect("public venue fixture supplies valid evidence");
+    let mut session =
+        organizer_aid_fixture::authored_session(foundation, config.clone(), false, false);
+    let accepted = organizer_aid_fixture::commitment(
+        &session,
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
+    );
+    let candidate = organizer_aid_fixture::prepare(&session, Some(&accepted));
+    let mut sink = CollectingSink::default();
+    organizer_aid_fixture::commit(&mut session, &mut sink, candidate);
+    let register = session.material();
+    let state = register.organizer_state().expect("organizer state");
+    let entries = register
+        .organizer_journal()
+        .expect("organizer journal")
+        .latest()
+        .expect("the period's entries");
+    assert!(entries
+        .meeting
+        .as_ref()
+        .is_none_or(|meeting| meeting.member_contacts.is_empty()));
+    assert_eq!(
+        public_venue::publish_member_contacts(&policy, &config, state, entries, register.state()),
+        Err(public_venue::PublicVenueEvidenceError::InvalidOrganizerEvidence)
+    );
+    // The period's own venue holds the call and no record of members' contacts.
+    assert!(register
+        .public_venue()
+        .is_none_or(|history| history.records.iter().all(|record| !matches!(
+            record.kind,
+            PublicVenueRecordKind::MemberContactsMade { .. }
+        ))));
+}
+
 fn assert_shared_household_debits(context: ContactContext<'_>) {
     let ContactContext {
         register, entries, ..

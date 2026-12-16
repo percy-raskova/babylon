@@ -679,7 +679,7 @@ mod force_line {
         PerceivedThreat {
             open_cases,
             known_members,
-            strikes_last_13: 0,
+            public_acts_last_13: 0,
         }
     }
 
@@ -753,7 +753,7 @@ mod force_line {
             vec![
                 ThreatCount::OpenCases,
                 ThreatCount::KnownMembers,
-                ThreatCount::StrikesLast13
+                ThreatCount::PublicActsLast13
             ],
             "an unchanged threat needs any count to grow"
         );
@@ -778,7 +778,7 @@ mod force_line {
         };
         assert_eq!(
             line(tiers::tier_force(Jurisdiction::Nation, &grown)).must_grow,
-            vec![ThreatCount::KnownMembers, ThreatCount::StrikesLast13],
+            vec![ThreatCount::KnownMembers, ThreatCount::PublicActsLast13],
             "a fallen count must recover, and one must rise"
         );
         let adopted = TierForceSources {

@@ -337,6 +337,10 @@ impl NativeAudit {
         {
             return Err("native organizer mutation requires the pending period proof".into());
         }
+        // The audit holds every accepted ruling to its period's proof, so it withdraws none.
+        if matches!(request, RuntimeSessionRequest::WithdrawOrganizer { .. }) {
+            return Err("native qualification withdraws no accepted ruling".into());
+        }
         self.custody.stage(session, request, preview)
     }
 

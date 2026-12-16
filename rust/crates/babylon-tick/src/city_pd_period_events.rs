@@ -260,7 +260,8 @@ pub fn city_pd_period_events(
         return Err(EventError::InputMismatch.into());
     }
     stoppage_case_events(before, after, next.organizer_journal(), ordinal, &mut filed)?;
-    adoption_events(before, after, forces, period, ordinal, &mut filed)?;
+    let paid = state_tree_turn::force_share(&after.config, next.state());
+    adoption_events(before, after, paid, forces, period, ordinal, &mut filed)?;
     Ok(filed)
 }
 
@@ -426,17 +427,23 @@ fn force_detention_events(
     )?
     .ok_or(EventError::InputMismatch)?;
     // The body is the decision the force made, then the odds its resolution drew the length from.
+    // The record names the decision with the period the detention began (#1223), whichever force
+    // decided it.
     let odds = vec![babylon_practice_contract::force_detention_length_odds(
         kind, length,
     )];
+    let named = babylon_practice_contract::detention_event_decision_digest(
+        intent.ranking_digest,
+        held.detention.from_period,
+    );
     filed.decisions.push(match kind {
         ForceKind::CityPd => EventDecision::from_body(
-            intent.ranking_digest,
+            named,
             DecisionKind::CityPdDecision,
             &DetentionDecisionBody::new(pending, odds),
         )?,
         kind => EventDecision::from_body(
-            intent.ranking_digest,
+            named,
             DecisionKind::ForceDecision,
             &ForceDecisionBody::new(kind, pending, odds),
         )?,
@@ -457,6 +464,7 @@ fn force_detention_events(
 fn adoption_events(
     before: &CityPdRegister,
     after: &CityPdRegister,
+    paid: Option<(i128, i128)>,
     forces: &StateForces,
     period: u64,
     ordinal: u32,
@@ -466,8 +474,9 @@ fn adoption_events(
         return Ok(());
     };
     // The turn read the cases and the file as City PD's resolution of the period left them.
-    let turn = state_tree_turn::state_tree_turn(
+    let turn = state_tree_turn::state_tree_turn_paid(
         &after.config,
+        paid,
         forces,
         &after.state.cases,
         record,

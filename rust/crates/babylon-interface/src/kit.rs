@@ -17,6 +17,7 @@ pub mod missing_state;
 pub mod plate;
 pub mod plugin;
 pub mod ramp_rule;
+pub mod setting_row;
 #[cfg(test)]
 pub(crate) mod test_support;
 pub mod view_badge;

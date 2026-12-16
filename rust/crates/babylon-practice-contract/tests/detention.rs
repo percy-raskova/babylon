@@ -5,9 +5,9 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, Detention, DetentionAgendaItem,
     DetentionAnswer, DetentionDecision, DetentionDraw, DetentionError, DetentionHold,
-    DetentionPayment, DocumentedParticipant, EventActor, EventCost, EventLog, EventPractice,
-    ParticipantStanding, COLD_CONTACT_PERIODS, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
-    DETENTION_WATCH_PERIODS,
+    DetentionPayment, DocumentedParticipant, EventActor, EventCause, EventCost, EventLog,
+    EventPractice, ParticipantStanding, COLD_CONTACT_PERIODS, DETENTION_LENGTH_SLOT,
+    DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
 };
 
 const ORGANIZATION: u64 = 41;
@@ -389,6 +389,54 @@ fn a_detention_and_its_support_are_events_with_their_causes() {
     assert!(
         practice_contract::detention_events(&decision, &other, draw, PD, NODE, payment, 0).is_err(),
         "a detention of another length than drawn is refused"
+    );
+}
+
+/// City PD can detain the same member twice from the same ranking, means and price; the record
+/// of events keeps one body for each decision it names, so each act names its decision with the
+/// period its detention began.
+#[test]
+fn a_second_detention_from_the_same_decision_is_named_apart_in_the_record() {
+    let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
+    let available = cost(100, 1_000_000_000);
+    let decision = practice_contract::decide_detention(&cases, &file(), available, PRICE)
+        .expect("well formed");
+    let DetentionDecision::Detain { target, .. } = &decision else {
+        panic!("PD detains");
+    };
+    let draw = DetentionDraw {
+        periods: 2,
+        drawn: 4,
+    };
+    let payment = DetentionPayment {
+        available,
+        price: PRICE,
+    };
+    let basis = practice_contract::detention_decision_digest(&decision, available, PRICE);
+    let cause = |from_period: u64| {
+        let held = Detention::new(target, from_period, draw);
+        practice_contract::detention_events(&decision, &held, draw, PD, NODE, payment, 0)
+            .expect("the detention matches its decision")
+            .expect("a detention is an act")
+            .act
+            .causes
+    };
+    let first = cause(10);
+    assert_eq!(
+        first,
+        vec![EventCause::Decision(
+            practice_contract::detention_event_decision_digest(basis, 10)
+        )]
+    );
+    assert_ne!(
+        first,
+        vec![EventCause::Decision(basis)],
+        "the record's name is not the basis itself"
+    );
+    assert_ne!(
+        cause(14),
+        first,
+        "a later detention from the same basis is another decision in the record"
     );
 }
 

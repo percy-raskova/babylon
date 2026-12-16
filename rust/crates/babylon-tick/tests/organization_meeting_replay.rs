@@ -33,7 +33,8 @@ fn terms() -> OrganizerOrganizationTerms {
         member_assignment_hours: ASSIGNED_HOURS,
         struggle_hours_per_item: STRUGGLE_HOURS,
         split_threshold: 1,
-        dues_per_period_micros: 5_000_000,
+        member_contact_hours: 0,
+        member_contact_cost_hours: 0,
     }
 }
 

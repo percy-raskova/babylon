@@ -3,7 +3,8 @@
 //! for all of them. It also says which readings stay open over a period of the past.
 use super::ui::OrganizerAction;
 use super::{
-    closing_report, detention, doctrine, strike_fund, OrganizerClient, OrganizerInspector,
+    closing_report, detention, doctrine, organize_sites, strike_fund, strike_sites,
+    OrganizerClient, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
 
@@ -16,6 +17,8 @@ pub(super) fn control_visible(
 ) -> Option<bool> {
     closing_report::control_visible(action, session, open)
         .or_else(|| strike_fund::control_visible(action, client, session, open))
+        .or_else(|| strike_sites::control_visible(action, client, session, open))
+        .or_else(|| organize_sites::control_visible(action, client, session, open))
         .or_else(|| detention::control_visible(action, client, session, open))
 }
 
@@ -28,6 +31,8 @@ pub(super) fn has_entry(
     match reading {
         OrganizerInspector::ClosingReport => Some(closing_report::has_entry(session)),
         OrganizerInspector::StrikeFund => Some(strike_fund::has_entry(client, session)),
+        OrganizerInspector::StrikeSites => Some(strike_sites::has_entry(client, session)),
+        OrganizerInspector::OrganizeSites => Some(organize_sites::has_entry(client, session)),
         OrganizerInspector::Detention => Some(detention::has_entry(client, session)),
         OrganizerInspector::Doctrine => Some(doctrine::has_entry(client, session)),
         _ => None,
@@ -43,8 +48,24 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::Meeting
                 | OrganizerInspector::ClosingReport
                 | OrganizerInspector::StrikeFund
+                | OrganizerInspector::StrikeSites
+                | OrganizerInspector::OrganizeSites
                 | OrganizerInspector::Detention
         )
+    )
+}
+
+/// Whether `reading` closes when the player picks a practice in it: the readings whose rows draft one.
+pub(super) const fn closes_on_choice(reading: OrganizerInspector) -> bool {
+    matches!(
+        reading,
+        OrganizerInspector::Direction
+            | OrganizerInspector::Practices
+            | OrganizerInspector::Hearing
+            | OrganizerInspector::Doctrine
+            | OrganizerInspector::StrikeSites
+            | OrganizerInspector::OrganizeSites
+            | OrganizerInspector::CountyRoster
     )
 }
 

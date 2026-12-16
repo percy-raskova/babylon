@@ -52,6 +52,7 @@ fn streamed_envelope_matches_independent_v4_bytes_and_digest() {
         families(),
         &register,
         &receipts,
+        None,
     )
     .expect("the fixture call `compose` succeeds for the authored inputs");
     let attested = CommittedMaterialTickEnvelope::attest(
@@ -60,6 +61,7 @@ fn streamed_envelope_matches_independent_v4_bytes_and_digest() {
         families(),
         &register,
         &receipts,
+        None,
     )
     .expect("the fixture call `attest` succeeds for the authored inputs");
     // V3 was independently constructed by vector-construction.py. V4 differs only in the
@@ -96,6 +98,7 @@ fn streamed_envelope_covers_buffer_boundaries_and_every_family() {
             families(),
             &register,
             &receipts,
+            None,
         )
         .expect("the fixture call `compose` succeeds for the authored inputs");
         let attested = CommittedMaterialTickEnvelope::attest(
@@ -104,6 +107,7 @@ fn streamed_envelope_covers_buffer_boundaries_and_every_family() {
             families(),
             &register,
             &receipts,
+            None,
         )
         .expect("the fixture call `attest` succeeds for the authored inputs");
         assert_eq!(attested.digest(), complete.digest(), "length={length}");
@@ -118,6 +122,7 @@ fn streamed_envelope_covers_buffer_boundaries_and_every_family() {
         families(),
         &register,
         &receipts,
+        None,
     )
     .expect("the fixture call `attest` succeeds for the authored inputs")
     .digest();
@@ -147,6 +152,7 @@ fn streamed_envelope_covers_buffer_boundaries_and_every_family() {
             families,
             &register,
             &receipts,
+            None,
         )
         .expect("the fixture call `attest` succeeds for the authored inputs");
         assert_ne!(changed.digest(), expected, "family={family}");
@@ -158,6 +164,7 @@ fn streamed_envelope_covers_buffer_boundaries_and_every_family() {
             families(),
             &register,
             &receipts,
+            None,
         )
         .expect("the fixture call `attest` succeeds for the authored inputs")
         .digest(),
@@ -175,6 +182,7 @@ fn streamed_envelope_covers_buffer_boundaries_and_every_family() {
             families(),
             &register,
             &receipts,
+            None,
         )
         .expect("the fixture call `attest` succeeds for the authored inputs")
         .digest(),
@@ -193,8 +201,9 @@ fn streamed_envelope_covers_empty_optional_families() {
         archive_dirty_receipt: row(1, vec![]),
     };
     let identity = self::identity(&[]);
-    let complete = CommittedMaterialTickEnvelope::compose(campaign(), &identity, empty, &[], &[])
-        .expect("the fixture call `compose` succeeds for the authored inputs");
+    let complete =
+        CommittedMaterialTickEnvelope::compose(campaign(), &identity, empty, &[], &[], None)
+            .expect("the fixture call `compose` succeeds for the authored inputs");
     let empty = CommittedTickRowFamilies {
         graph: vec![],
         state: vec![],
@@ -203,8 +212,9 @@ fn streamed_envelope_covers_empty_optional_families() {
         checkpoint: vec![],
         archive_dirty_receipt: row(1, vec![]),
     };
-    let attested = CommittedMaterialTickEnvelope::attest(campaign(), &identity, empty, &[], &[])
-        .expect("the fixture call `attest` succeeds for the authored inputs");
+    let attested =
+        CommittedMaterialTickEnvelope::attest(campaign(), &identity, empty, &[], &[], None)
+            .expect("the fixture call `attest` succeeds for the authored inputs");
     assert_eq!(attested.digest(), complete.digest());
     assert_eq!(attested.encoded_bytes(), complete.canonical_bytes().len());
 }
@@ -223,6 +233,7 @@ fn streamed_envelope_retains_receipt_binding_and_row_order_refusals() {
             families(),
             &register,
             &changed,
+            None,
         ),
         Err(RustPersistenceRuntimeError::CampaignConflict)
     ));
@@ -233,6 +244,7 @@ fn streamed_envelope_retains_receipt_binding_and_row_order_refusals() {
             families(),
             &register,
             &changed,
+            None,
         ),
         Err(RustPersistenceRuntimeError::CampaignConflict)
     ));
@@ -252,6 +264,7 @@ fn streamed_envelope_retains_receipt_binding_and_row_order_refusals() {
             changed(),
             &register,
             &receipts,
+            None,
         )
         .expect_err("the inconsistent sections are refused");
         let error = CommittedMaterialTickEnvelope::attest(
@@ -260,6 +273,7 @@ fn streamed_envelope_retains_receipt_binding_and_row_order_refusals() {
             changed(),
             &register,
             &receipts,
+            None,
         )
         .expect_err("the fixture call `attest` fails for the authored inputs");
         let (
@@ -302,10 +316,10 @@ fn streamed_envelope_preserves_actual_family_body_ceiling_refusals() {
     };
     let identity = identity(&[]);
     let complete =
-        CommittedMaterialTickEnvelope::compose(campaign(), &identity, families(), &[], &[])
+        CommittedMaterialTickEnvelope::compose(campaign(), &identity, families(), &[], &[], None)
             .expect_err("the inconsistent sections are refused");
     let attested =
-        CommittedMaterialTickEnvelope::attest(campaign(), &identity, families(), &[], &[])
+        CommittedMaterialTickEnvelope::attest(campaign(), &identity, families(), &[], &[], None)
             .expect_err("the fixture call `attest` fails for the authored inputs");
     let (
         RustPersistenceRuntimeError::SemanticEnvelope(complete),
@@ -403,4 +417,66 @@ fn streamed_envelope_chunk_partitions_preserve_concat_and_bound_scratch() {
             "chunk_bytes={chunk_bytes}"
         );
     }
+}
+
+#[test]
+fn a_history_checkpoint_digest_closes_the_envelope_as_family_nine() {
+    let register = vec![0x91; 65_537];
+    let receipts = vec![0xa3; 65_535];
+    let identity = identity(&receipts);
+    let without = CommittedMaterialTickEnvelope::compose(
+        campaign(),
+        &identity,
+        families(),
+        &register,
+        &receipts,
+        None,
+    )
+    .expect("the fixture call `compose` succeeds for the authored inputs");
+    let with = CommittedMaterialTickEnvelope::compose(
+        campaign(),
+        &identity,
+        families(),
+        &register,
+        &receipts,
+        Some([0x5c; 32]),
+    )
+    .expect("the fixture call `compose` succeeds for the authored inputs");
+    let mut expected = without.canonical_bytes().to_vec();
+    expected.push(9);
+    expected.extend_from_slice(&1_u64.to_be_bytes());
+    expected.extend_from_slice(&0_u32.to_be_bytes());
+    expected.extend_from_slice(&32_u32.to_be_bytes());
+    expected.extend_from_slice(&[0x5c; 32]);
+    assert_eq!(
+        with.canonical_bytes(),
+        expected,
+        "family 9 follows the receipts and leaves every earlier byte unchanged"
+    );
+    let attested = CommittedMaterialTickEnvelope::attest(
+        campaign(),
+        &identity,
+        families(),
+        &register,
+        &receipts,
+        Some([0x5c; 32]),
+    )
+    .expect("the fixture call `attest` succeeds for the authored inputs");
+    assert_eq!(attested.digest(), with.digest());
+    assert_eq!(attested.encoded_bytes(), expected.len());
+    let other = CommittedMaterialTickEnvelope::attest(
+        campaign(),
+        &identity,
+        families(),
+        &register,
+        &receipts,
+        Some([0x5d; 32]),
+    )
+    .expect("the fixture call `attest` succeeds for the authored inputs");
+    assert_ne!(
+        other.digest(),
+        with.digest(),
+        "the envelope digest binds the exact checkpoint digest"
+    );
+    assert_ne!(without.digest(), with.digest());
 }

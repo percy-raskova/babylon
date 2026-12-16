@@ -957,6 +957,7 @@ mod tests {
             assigned_work: vec![],
             acts: vec![],
             detentions,
+            member_contacts: vec![],
         }
     }
 

@@ -221,7 +221,8 @@ pub enum TierForce {
 pub enum ThreatCount {
     OpenCases,
     KnownMembers,
-    StrikesLast13,
+    /// The organization's public acts City PD documented in the last 13 periods (ADR344 R4).
+    PublicActsLast13,
 }
 
 /// The force at a tier, the State tree nodes it pays for, and the State's next step.
@@ -269,11 +270,7 @@ impl<'a> TierForceSources<'a> {
                 .payroll(pd.detention.as_ref().map(|record| &record.terms)),
             forces,
             tree: pd.state_tree.as_ref(),
-            threat_now: PerceivedThreat::from_city_pd(
-                cases,
-                pd.known_members(),
-                babylon_practice_contract::stoppages_documented(cases, period),
-            ),
+            threat_now: PerceivedThreat::from_city_pd(cases, pd.known_members(), period),
         }
     }
 }
@@ -332,9 +329,9 @@ pub fn tier_force(jurisdiction: Jurisdiction, sources: &TierForceSources<'_>) ->
                 remembered.known_members,
             ),
             (
-                ThreatCount::StrikesLast13,
-                now.strikes_last_13,
-                remembered.strikes_last_13,
+                ThreatCount::PublicActsLast13,
+                now.public_acts_last_13,
+                remembered.public_acts_last_13,
             ),
         ]
         .into_iter()

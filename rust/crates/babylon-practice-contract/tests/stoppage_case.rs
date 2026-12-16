@@ -5,7 +5,7 @@ use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdError, DecisionKind, DocumentedRecord,
     EventActor, EventCause, EventCost, EventId, EventKind, EventPractice, ObservedStoppage,
     OrganizationMemberId, PerceivedThreat, StoppageCaseBasis, TreeHolding, TreeNodeId,
-    DETAIN_KNOWN_ORGANIZERS, STRIKE_MEMORY_PERIODS, WATCH_THE_WORKPLACE,
+    DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE,
 };
 use serde_json::Value;
 
@@ -228,7 +228,7 @@ fn a_stoppage_case_carries_no_receipt_and_no_witness() {
 }
 
 #[test]
-fn the_threat_counts_the_stoppage_cases_of_the_last_thirteen_periods() {
+fn a_stoppage_case_is_an_open_case_and_no_second_public_act() {
     let cases = [captured(WORKPLACE)];
     let records = [filed(ORGANIZATION, RECORD)];
     let held = holding(2);
@@ -244,25 +244,13 @@ fn the_threat_counts_the_stoppage_cases_of_the_last_thirteen_periods() {
                 .expect("the case opens");
         file.push(opened);
     }
-    assert_eq!(STRIKE_MEMORY_PERIODS, 13, "the ruling's 13 turns (Q3)");
-    assert_eq!(
-        practice_contract::stoppages_documented(&cases, 6),
-        0,
-        "a captured record is no strike"
-    );
-    assert_eq!(practice_contract::stoppages_documented(&file, 6), 2);
-    assert_eq!(
-        practice_contract::stoppages_documented(&file, 14),
-        2,
-        "a case opened in period 2 is within the 13 periods that end with period 14"
-    );
-    assert_eq!(practice_contract::stoppages_documented(&file, 15), 1);
-    assert_eq!(practice_contract::stoppages_documented(&file, 18), 0);
-    assert_eq!(
-        PerceivedThreat::from_city_pd(&file, 0, practice_contract::stoppages_documented(&file, 6))
-            .strikes_last_13,
-        2
-    );
+    // The venue publishes each call as a public record of the organization's act; the threat
+    // counts that record. The case watch-the-workplace opens from the same call is City PD's
+    // file on it: an open case, not a second act.
+    let threat = PerceivedThreat::from_city_pd(&file, 0, 6);
+    assert_eq!(threat.open_cases, 2, "the two stoppage cases are open");
+    assert_eq!(threat.public_acts_last_13, 0);
+    assert_eq!(practice_contract::public_acts_documented(&file, 6), 0);
 }
 
 #[test]

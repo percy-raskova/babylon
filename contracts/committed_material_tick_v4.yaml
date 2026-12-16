@@ -8,8 +8,16 @@ graph_storage:
   component_digests:
     relation: babylon_state.graph_component_digest_v1
     rows_per_period: 9
-    component_tags: {1: nodes, 2: node_f64, 3: edges, 4: hyperedges, 5: edge_f64, 6: node_currency,
-      7: hyperedge_f64, 8: membership_f64, 9: membership_currency}
+    component_tags:
+      1: nodes
+      2: node_f64
+      3: edges
+      4: hyperedges
+      5: edge_f64
+      6: node_currency
+      7: hyperedge_f64
+      8: membership_f64
+      9: membership_currency
     fields: [row_count, body_bytes, component_sha256]
     digest: sha256_of_the_component's_existing_graph_semantic_rows_v1_row_frames_in_canonical_key_order
     body_bytes: Sum_of_8_plus_key_plus_payload_bytes_of_those_rows
@@ -28,9 +36,15 @@ graph_storage:
       decoded state names the campaign scope, and its nine recomputed digests equal the stored rows.
     older_period: The node and node_f64 rows recompute digests 1 and 2 exactly; the other seven are carried as
       stored and bound by the envelope.
-  removed_relations: [graph_edge_v1, graph_edge_f64_v1, graph_hyperedge_v1, graph_hyperedge_member_v1,
-    graph_hyperedge_f64_v1, graph_hyperedge_member_f64_v1, graph_hyperedge_member_currency_v1,
-    graph_node_currency_v1]
+  removed_relations:
+    - graph_edge_v1
+    - graph_edge_f64_v1
+    - graph_hyperedge_v1
+    - graph_hyperedge_member_v1
+    - graph_hyperedge_f64_v1
+    - graph_hyperedge_member_f64_v1
+    - graph_hyperedge_member_currency_v1
+    - graph_node_currency_v1
   class_reading: The class hypergraph is read from the keyframe; an older period is refused as not kept.
   inspection_copy: No predecessor period crosses; a predecessor period holds no keyframe.
 event_storage:
@@ -58,7 +72,9 @@ envelope:
     - {tag: 2, name: graph_and_h3_state, codec: existing_material_state_rows_v1}
     - {tag: 3, name: bsl_event, codec: existing_event_rows_v2}
     - {tag: 4, name: choice_receipt, codec: existing_choice_receipt_rows_v1}
-    - {tag: 5, name: graph_full_checkpoint, codec: nine_checkpoint_sections_v1_with_section_1_as_checkpoint_reference_v1}
+    - tag: 5
+      name: graph_full_checkpoint
+      codec: nine_checkpoint_sections_v1_with_section_1_as_checkpoint_reference_v1
     - {tag: 6, name: archive_dirty_receipt, count: 1, hash: combined_material_tick_content_v3}
     - tag: 7
       name: complete_material_register
@@ -67,6 +83,8 @@ envelope:
       payload: captured_material_world_register_v7_v8_or_v9_bytes
     - {tag: 8, name: material_receipts, count: 1, key: empty,
        payload: captured_material_tick_receipts_v20_v21_or_v22_bytes}
+    - {tag: 9, name: observer_history_checkpoint, count: zero_or_one, key: empty,
+       payload: sha256_of_the_period_history_checkpoint_v1_bytes, present: only_when_the_period_stores_one}
   family_frame: u8_tag_then_u64_big_endian_count
   row_frame: u32_big_endian_key_length_then_key_then_u32_big_endian_payload_length_then_payload
   ordering: Existing six families preserve strict canonical key order; singular added families cannot reorder.
@@ -86,8 +104,8 @@ envelope:
   checkpoint_reference_v1_row:
     key: checkpoint_family_row_tag_1_then_u8_section_tag_1_then_u32_big_endian_ordinal
     payload: u8_completeness_tag_then_u64_big_endian_decoded_length_then_exact_32_byte_sha256
-  maximum_complete_bytes: 2430979641
-  maximum_complete_basis: register_1000000000_plus_six_component_families_67108864_each_plus_bounded_receipts_1028326274_plus_framing_183
+  maximum_complete_bytes: 2430979690 # 2430979641 plus the history checkpoint family, ceremony of 2026-12-12.
+  maximum_complete_basis: register_1000000000_plus_six_component_families_67108864_each_plus_bounded_receipts_1028326274_plus_framing_183_plus_history_checkpoint_family_49
 receipts:
   version: 20
   domain: "babylon.material-tick-receipts.v20\0"
@@ -127,6 +145,12 @@ receipts:
       capital_contribution: 5
       transport_service: 6
       mutual_aid: 7
+      trade_credit: 8
+      trade_credit_payment: 9
+      organization_payment: 10
+      public_debt_sale: 11
+      public_debt_interest: 12
+      public_debt_repayment: 13
     unused_identity: Cash purposes require exactly 32 zero bytes.
   rows:
     - {tag: 1, fields: [process_id, site_id, planned_batches, produced_batches], width: 80}
@@ -710,16 +734,17 @@ opening_records_receipts:
 order_receipts:
   version: 24
   activation: The close had the orders of its period (ADR323) and the world writes format 23. A period without
-    orders writes its earlier format, byte for byte. Only hours withheld, rates set, payments from a fund and
-    shares of wages are carried; a close with any other kind of order is refused.
+    orders writes its earlier format, byte for byte. Only hours withheld, rates set, payments from a fund, shares
+    of wages and organization payments are carried; a close with any other kind of order is refused.
   domain: "babylon.material-tick-receipts.v24\0"
-  family_count: 50
-  layout: The 46 families of format 23 in their order and widths, followed by the four families below.
+  family_count: 51
+  layout: The 46 families of format 23 in their order and widths, followed by the five families below.
   families:
     - {tag: 47, name: withheld, width: 112, maximum_rows: 131072}
     - {tag: 48, name: rates, width: 100, maximum_rows: 65536}
     - {tag: 49, name: fund_payments, width: 84, maximum_rows: 65536}
     - {tag: 50, name: wage_shares, width: 102, maximum_rows: 65536}
+    - {tag: 51, name: organization_payments, width: 85, maximum_rows: 65536}
   withheld:
     row: Member 32, workplace 32, payee 32, the member's hours on the rolls u64, the hours withheld u64. The
       period is the register's. Rows are in member order, no member twice, and no more withheld than on the
@@ -744,8 +769,15 @@ order_receipts:
       exactly where the amount is nothing and no transfer was made.
     join: Where an amount was taken, the transfer at the row's index among the period's money transfers is
       mutual aid that took the amount from the household's cash and gave it to the organization's.
-  maximum_complete_bytes: 1028325824
-  maximum_complete_basis: The format 22 maximum less 450 bytes, as format 23 gives up the room of its new
+  organization_payments:
+    row: Organization 32, the payee's account kind u8 (1 workplace, 4 public, 5 company), the payee's id 32, the
+      amount i128 micro-units, the index of its transfer u32 (PER-385; bail to the county). The period is the
+      register's. Rows are in organization and payee order, no pair twice, each amount is positive, and no payee
+      is a household or an organization.
+    join: The transfer at the row's index among the period's money transfers is an organization payment that
+      took the amount from the organization's cash and gave it to the payee's.
+  maximum_complete_bytes: 1028325774
+  maximum_complete_basis: The format 22 maximum less 500 bytes, as format 23 gives up the room of its new
     families' longer stored headers.
   maximum_stored_bytes: 1028328628
 persistence:

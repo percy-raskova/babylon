@@ -8,13 +8,13 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     AgendaItemId, Band, EventCause, EventKind, EventLog, LiberalActKind, MeetingChoice, MemberRole,
     MembershipDecision, OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMember,
-    OrganizationMemberId, OrganizerAidCashStatus, OrganizerAidSupportStatus, OrganizerAllocation,
-    OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerError,
-    OrganizerMaterialSupport, OrganizerMeetingChoiceBasis, OrganizerMeetingOrder,
-    OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerPeriodTimeResources, OrganizerReceipt, OrganizerRefusal, OrganizerReviewConfig,
-    OrganizerState, OrganizerStrikeTerms, PositionKey, PublicContactRecord,
-    ResolvedOrganizerPeriod,
+    OrganizationMemberId, OrganizationWorkplace, OrganizerAidCashStatus, OrganizerAidSupportStatus,
+    OrganizerAllocation, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
+    OrganizerDoctrineTerms, OrganizerDuesTerms, OrganizerError, OrganizerMaterialSupport,
+    OrganizerMeetingChoiceBasis, OrganizerMeetingOrder, OrganizerOrganizationTerms,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodTimeResources, OrganizerReceipt,
+    OrganizerRefusal, OrganizerReviewConfig, OrganizerState, OrganizerStrikeTerms, PositionKey,
+    PublicContactRecord, ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
 };
 
 use super::agitation;
@@ -25,17 +25,22 @@ use super::support;
 pub(super) const ORGANIZATION: u64 = 101;
 const STRUGGLE_HOURS: u64 = 3;
 pub(super) const ASSIGNED_HOURS: u64 = 2;
-const DUES: i128 = 5_000_000;
-/// A year of dues: the dues of every four-week period of one year.
-const YEAR_OF_DUES: i128 = DUES * babylon_kernel::clock::TICKS_PER_YEAR as i128;
+/// The organization's share of a member's pay net of the wage tax, in basis points (PF3).
+const DUES_BPS: u16 = 200;
+/// The pay of a period of a working household of the fixtures, net of the wage tax.
+const PAY: i128 = 1_000_000_000;
+/// A year of dues on that pay: two percent of it, every four-week period of one year.
+const YEAR_OF_DUES: i128 =
+    PAY * DUES_BPS as i128 / 10_000 * babylon_kernel::clock::TICKS_PER_YEAR as i128;
 
-fn terms() -> OrganizerOrganizationTerms {
+pub(super) fn terms() -> OrganizerOrganizationTerms {
     OrganizerOrganizationTerms {
         member_hours_cap: 16,
         member_assignment_hours: ASSIGNED_HOURS,
         struggle_hours_per_item: STRUGGLE_HOURS,
         split_threshold: 2,
-        dues_per_period_micros: DUES,
+        member_contact_hours: 0,
+        member_contact_cost_hours: 0,
     }
 }
 
@@ -45,6 +50,23 @@ pub(super) fn config() -> OrganizerConfig {
     config.organization = Some(terms());
     practice_contract::validate_organizer_config(&config)
         .expect("the fixture's organizer body opens a roster under the terms");
+    config
+}
+
+/// The same campaign with an account of its own, a strike site and dues of two percent of pay
+/// (PF3): the campaign whose households weigh a year of dues.
+pub(super) fn dues_config() -> OrganizerConfig {
+    let mut config = aid::captured_collection();
+    config.organization = Some(terms());
+    config.strike = Some(OrganizerStrikeTerms {
+        site_id: [21; 32],
+        unit_id: [22; 32],
+    });
+    config.dues = Some(OrganizerDuesTerms {
+        share_bps: DUES_BPS,
+    });
+    practice_contract::validate_organizer_config(&config)
+        .expect("the fixture's organizer body opens a roster under the terms and dues");
     config
 }
 
@@ -109,6 +131,7 @@ pub(super) fn period_with(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the practice of the period resolves");
@@ -120,6 +143,7 @@ pub(super) fn period_with(
         practice,
         resources,
         households,
+        &OrganizationWorkplace::none(),
         detentions,
         &[],
     )
@@ -663,6 +687,64 @@ fn struggle_past_the_free_hours_slides_and_never_refuses_the_period() {
     );
 }
 
+#[test]
+fn a_period_of_doctrine_study_leaves_the_meeting_no_organizer_hour_to_struggle_with() {
+    let mut config = config();
+    config.doctrine = Some(OrganizerDoctrineTerms {});
+    practice_contract::validate_organizer_config(&config).expect("the campaign plays the tree");
+    let (state, journal, _) = skipped_work(&config, 0);
+    // The organizer household has 7 hours this period, short of the thesis's 8.
+    let mut seven = resources(&config, 3);
+    for capacity in &mut seven.capacities {
+        if capacity.resource_id == seven.bindings[0].budget_id {
+            capacity.available = 7;
+        }
+    }
+    assert_eq!(seven.bindings[0].contributor_id, 201);
+    let mut holding = journal.clone();
+    let hold = period(
+        &config,
+        &state,
+        &mut holding,
+        Some(&struggle_order(&config, &state, OrganizerChoice::Hold)),
+        &seven,
+        &[facts(202, 0, 8)],
+    );
+    let met = hold.journal.meeting.as_ref().expect("the period met");
+    assert_eq!(
+        (met.choices[0].basis, met.hours_spent),
+        (OrganizerMeetingChoiceBasis::Ordered, STRUGGLE_HOURS),
+        "with no study the meeting struggles on the organizer's hours"
+    );
+    let thesis = OrganizerChoice::DeclareDoctrine {
+        node: TreeNodeId::new(practice_contract::LABOUR_ARISTOCRACY_THESIS)
+            .expect("an authored slug")
+            .identity(TreeKind::Doctrine),
+    };
+    let mut studying = journal;
+    let study = period(
+        &config,
+        &state,
+        &mut studying,
+        Some(&struggle_order(&config, &state, thesis)),
+        &seven,
+        &[facts(202, 0, 8)],
+    );
+    assert_eq!(
+        (
+            study.journal.receipts[0].outcome,
+            study.journal.receipts[0].hours_spent
+        ),
+        (OrganizerOutcome::DoctrineStudied, 7)
+    );
+    let met = study.journal.meeting.as_ref().expect("the period met");
+    assert_eq!(
+        (met.choices[0].basis, met.hours_spent),
+        (OrganizerMeetingChoiceBasis::HoursShort, 0),
+        "the study took the hours the meeting would have struggled with"
+    );
+}
+
 /// Give household 204 `cash` of local aid in period 1 and let it weigh the invitation in period 2.
 fn aided_household_decides(
     cash: i128,
@@ -672,7 +754,7 @@ fn aided_household_decides(
     ResolvedOrganizerPeriod,
     ResolvedOrganizerPeriod,
 ) {
-    let config = config();
+    let config = dues_config();
     let opening = practice_contract::initial_organizer_state(&config).expect("opens");
     let mut command = support::command(&config, &opening, OrganizerChoice::LocalAid);
     command.allocation = OrganizerAllocation::Aid {
@@ -699,6 +781,7 @@ fn aided_household_decides(
         OrganizerMaterialSupport {
             aid: &[dispatch],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the gift's period resolves");
@@ -711,6 +794,7 @@ fn aided_household_decides(
         practice,
         &first_resources,
         &[],
+        &OrganizationWorkplace::none(),
         &practice_contract::OrganizationDetentions::none(),
         &[],
     )
@@ -735,7 +819,7 @@ fn aided_household_decides(
 
 #[test]
 fn a_household_reached_by_aid_is_invited_and_joins_when_the_aid_is_more_than_a_year_of_dues() {
-    let (_, first, second) = aided_household_decides(YEAR_OF_DUES + 1, 1_000_000_000);
+    let (_, first, second) = aided_household_decides(YEAR_OF_DUES + 1, PAY);
     let invited = &first.journal.meeting.as_ref().expect("met").invitations;
     assert!(
         invited.iter().any(|row| row.household == household(204)),
@@ -760,7 +844,7 @@ fn a_household_reached_by_aid_is_invited_and_joins_when_the_aid_is_more_than_a_y
         .expect("the invited household decided");
     assert_eq!(row.decision, MembershipDecision::Join);
     assert_eq!(row.brought_micros, YEAR_OF_DUES + 1);
-    assert_eq!(row.pay_per_period_micros, 1_000_000_000);
+    assert_eq!(row.pay_per_period_micros, PAY);
     let book = second.state.organization.as_ref().expect("the book");
     let member = book
         .roster
@@ -773,7 +857,7 @@ fn a_household_reached_by_aid_is_invited_and_joins_when_the_aid_is_more_than_a_y
 
 #[test]
 fn a_paid_household_declines_when_the_aid_is_no_more_than_a_year_of_dues() {
-    let (_, _, second) = aided_household_decides(YEAR_OF_DUES, 1_000_000_000);
+    let (_, _, second) = aided_household_decides(YEAR_OF_DUES, PAY);
     let receipt = second.journal.meeting.as_ref().expect("met");
     let row = receipt
         .membership
@@ -806,7 +890,7 @@ fn a_household_with_no_pay_owes_no_dues_and_joins_on_any_aid() {
 
 #[test]
 fn a_member_leaves_when_a_year_of_dues_is_more_than_what_it_was_brought() {
-    let config = config();
+    let config = dues_config();
     let (state, mut journal) = with_supporter(&config);
     // Household 202 has pay and received no aid: a year of dues is more than nothing.
     let second = period(
@@ -929,7 +1013,7 @@ fn a_completed_contact_invites_the_partner_household_and_a_household_without_rec
 
 #[test]
 fn the_meeting_events_of_consecutive_periods_validate_in_one_log() {
-    let config = config();
+    let config = dues_config();
     let (state, mut journal, second) = skipped_work(&config, 0);
     let accepted = struggle_order(&config, &state, OrganizerChoice::Hold);
     let third = period(
@@ -946,7 +1030,7 @@ fn the_meeting_events_of_consecutive_periods_validate_in_one_log() {
         let mut ordinal = 0;
         for receipt in &entries.receipts {
             let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
-            let act = practice_contract::organizer_receipt_events(receipt, digest, ordinal)
+            let act = practice_contract::organizer_receipt_events(receipt, None, digest, ordinal)
                 .expect("a receipt is an act and its outcome");
             log.append(act.act).expect("the act appends");
             log.append(act.outcome.expect("a receipt has an outcome"))
@@ -1001,6 +1085,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         second,
         &resources(&config, 2),
         &[],
+        &OrganizationWorkplace::none(),
         &practice_contract::OrganizationDetentions::none(),
         &[],
     );
@@ -1017,6 +1102,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the practice resolves");
@@ -1028,6 +1114,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         practice.clone(),
         &resources(&bare, 1),
         &[],
+        &OrganizationWorkplace::none(),
         &practice_contract::OrganizationDetentions::none(),
         &[],
     )
@@ -1151,6 +1238,7 @@ fn second_contact(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the practice of the period resolves");
@@ -1176,6 +1264,7 @@ fn second_contact(
         practice,
         &resources(config, 2),
         &[],
+        &OrganizationWorkplace::none(),
         &OrganizationDetentions::none(),
         &published,
     )
@@ -1245,7 +1334,7 @@ fn agitating_config() -> OrganizerConfig {
     config
 }
 
-fn accept(
+pub(super) fn accept(
     config: &OrganizerConfig,
     state: &OrganizerState,
     choice: OrganizerChoice,
@@ -1648,7 +1737,10 @@ fn a_strike_call_names_the_members_at_the_struck_workplace() {
     let resolved = next_period(
         &config,
         members,
-        OrganizerChoice::CallStrike { asked_steps: 1 },
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
         16,
     );
     let called = own_receipt(&resolved);
@@ -1702,7 +1794,13 @@ fn a_receipt_that_involves_no_member_names_nobody() {
                 site: agitation::HEXAGON,
             },
         ),
-        (&calling, OrganizerChoice::CallStrike { asked_steps: 1 }),
+        (
+            &calling,
+            OrganizerChoice::CallStrike {
+                asked_steps: 1,
+                workplace: None,
+            },
+        ),
     ] {
         let resolved = next_period(config, with_members(config, &[202, 203]), choice, 0);
         assert_eq!(

@@ -15,7 +15,10 @@ const TERMS: OrganizerStrikeTerms = OrganizerStrikeTerms {
 };
 
 fn call(asked_steps: u16) -> OrganizerChoice {
-    OrganizerChoice::CallStrike { asked_steps }
+    OrganizerChoice::CallStrike {
+        asked_steps,
+        workplace: None,
+    }
 }
 
 fn at_period(period: u64) -> (OrganizerConfig, OrganizerState) {
@@ -32,6 +35,7 @@ fn standing(period: u64) -> (OrganizerConfig, OrganizerState) {
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 2,
         called_period: period,
+        workplace: None,
     });
     (config, state)
 }
@@ -73,6 +77,7 @@ fn resolve(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the choice resolves")
@@ -128,6 +133,7 @@ fn a_call_costs_the_contact_hours_and_writes_what_is_asked_as_the_organizations_
         Some(OrganizerStrikeCall {
             asked_steps: 2,
             called_period: 4,
+            workplace: None,
         })
     );
     babylon_practice_contract::validate_organizer_receipt(receipt).expect("the receipt holds");
@@ -325,6 +331,7 @@ fn a_standing_call_needs_the_terms_and_a_step_in_range() {
     wide.strike_call = Some(OrganizerStrikeCall {
         asked_steps: ORGANIZER_MAX_ASKED_STEPS + 1,
         called_period: 5,
+        workplace: None,
     });
     assert_eq!(
         babylon_practice_contract::validate_organizer_state(&wide),
@@ -334,6 +341,7 @@ fn a_standing_call_needs_the_terms_and_a_step_in_range() {
     later.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 1,
         called_period: 6,
+        workplace: None,
     });
     assert_eq!(
         babylon_practice_contract::validate_organizer_state(&later),
@@ -374,6 +382,7 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
             call: Some(OrganizerStrikeCall {
                 asked_steps: 2,
                 called_period: 1,
+                workplace: None,
             }),
             pay: None,
             fund: None,
@@ -493,6 +502,7 @@ fn a_call_spends_the_readiness_it_needed() {
         Some(OrganizerStrikeCall {
             asked_steps: 2,
             called_period: 4,
+            workplace: None,
         })
     );
     assert_eq!(
@@ -554,6 +564,7 @@ fn the_other_refusals_of_a_call_come_before_readiness_and_a_withdrawal_needs_non
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 2,
         called_period: 5,
+        workplace: None,
     });
     assert_eq!(
         refusal(&config, &state, call(1)),

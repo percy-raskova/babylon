@@ -70,6 +70,7 @@ pub(crate) fn kept_hours_by_site(
 /// What the orders of the period ask of the attendance close.
 pub(crate) struct OrderedHours {
     withheld_bps: BTreeMap<StaffingMemberId, u16>,
+    withheld_exact: BTreeMap<StaffingMemberId, u64>,
     above: BTreeMap<StaffingMemberId, u64>,
     paid_floor: BTreeMap<(SiteId, UnitId), u64>,
 }
@@ -79,12 +80,14 @@ impl OrderedHours {
     pub(crate) const fn none() -> Self {
         Self {
             withheld_bps: BTreeMap::new(),
+            withheld_exact: BTreeMap::new(),
             above: BTreeMap::new(),
             paid_floor: BTreeMap::new(),
         }
     }
 
-    /// The orders' withheld shares (PF2); hours above the rolls and floors stay empty until they are built.
+    /// The orders' withheld shares and exact hours withheld (PF2, ADR348); hours above the rolls and floors stay
+    /// empty until they are built.
     pub(crate) fn of(orders: &PeriodOrders) -> Self {
         Self {
             withheld_bps: orders
@@ -92,12 +95,36 @@ impl OrderedHours {
                 .iter()
                 .map(|order| (order.member_id, order.share_bps))
                 .collect(),
+            withheld_exact: orders
+                .withheld_hours
+                .iter()
+                .map(|order| (order.member_id, order.hours))
+                .collect(),
             above: BTreeMap::new(),
             paid_floor: BTreeMap::new(),
         }
     }
 
-    /// `capacity - withheld_hours(capacity, bps) + above` of the member.
+    /// The hours of `capacity` the member withholds: its share of them, or the hours ordered and never more.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn withheld(
+        &self,
+        member: StaffingMemberId,
+        capacity: u64,
+    ) -> Result<u64, MaterialCircuitError> {
+        match (
+            self.withheld_bps.get(&member),
+            self.withheld_exact.get(&member),
+        ) {
+            (Some(bps), _) => withheld_hours(capacity, *bps),
+            (None, Some(hours)) => Ok((*hours).min(capacity)),
+            (None, None) => Ok(0),
+        }
+    }
+
+    /// `capacity - withheld + above` of the member.
     ///
     /// # Errors
     /// `Arithmetic` on overflow.
@@ -106,10 +133,7 @@ impl OrderedHours {
         member: StaffingMemberId,
         capacity: u64,
     ) -> Result<u64, MaterialCircuitError> {
-        let withheld = match self.withheld_bps.get(&member) {
-            Some(bps) => withheld_hours(capacity, *bps)?,
-            None => 0,
-        };
+        let withheld = self.withheld(member, capacity)?;
         let above = self.above.get(&member).copied().unwrap_or(0);
         capacity
             .checked_sub(withheld)
@@ -123,9 +147,9 @@ impl OrderedHours {
     }
 }
 
-/// One receipt per withheld order, in key order: the member's hours on the rolls this period (its labor row, read
-/// before the close changes anything) and the hours withheld of them. The orders were validated: every member has
-/// terms.
+/// One receipt per withheld order, of either kind, in member order: the member's hours on the rolls this period (its
+/// labor row, read before the close changes anything) and the hours withheld of them. The orders were validated:
+/// every member has terms, and none is in both lists.
 ///
 /// # Errors
 /// `PayrollInvariant` for a member with no terms or no labor row of the period; `Arithmetic` on overflow.
@@ -133,7 +157,7 @@ pub(crate) fn withheld_receipts(
     state: &MaterialCircuitState,
     orders: &PeriodOrders,
 ) -> Result<Vec<OrderReceipt>, MaterialCircuitError> {
-    if orders.withheld.is_empty() {
+    if orders.withheld.is_empty() && orders.withheld_hours.is_empty() {
         return Ok(Vec::new());
     }
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
@@ -145,26 +169,33 @@ pub(crate) fn withheld_receipts(
         .filter(|row| row.period == state.period)
         .map(|row| (row.member_id, row.available_hours))
         .collect();
-    orders
+    let ordered = OrderedHours::of(orders);
+    let mut members: Vec<StaffingMemberId> = orders
         .withheld
         .iter()
-        .map(|order| {
+        .map(|order| order.member_id)
+        .chain(orders.withheld_hours.iter().map(|order| order.member_id))
+        .collect();
+    members.sort_unstable();
+    members
+        .into_iter()
+        .map(|member_id| {
             let terms = economy
                 .employment
                 .iter()
-                .find(|row| row.member_id == order.member_id)
+                .find(|row| row.member_id == member_id)
                 .ok_or(MaterialCircuitError::PayrollInvariant)?;
             let rolls_hours = rolls
-                .get(&order.member_id)
+                .get(&member_id)
                 .copied()
                 .ok_or(MaterialCircuitError::PayrollInvariant)?;
             Ok(OrderReceipt::Withheld(WithheldReceipt {
                 period: state.period,
-                member_id: order.member_id,
+                member_id,
                 site_id: terms.site_id,
                 payee: terms.payee,
                 rolls_hours,
-                withheld_hours: withheld_hours(rolls_hours, order.share_bps)?,
+                withheld_hours: ordered.withheld(member_id, rolls_hours)?,
             }))
         })
         .collect()

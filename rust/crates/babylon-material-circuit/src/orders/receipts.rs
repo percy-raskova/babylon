@@ -1,6 +1,8 @@
 //! What each order did, in the order the orders acted (ADR323). Derived: each figure is read from the close.
 
-use super::model::{AboveRollsCause, FundPaymentOrder, StaffingOrder, WageShareOrder};
+use super::model::{
+    AboveRollsCause, FundPaymentOrder, OrganizationPaymentOrder, StaffingOrder, WageShareOrder,
+};
 use crate::{
     FinalDemandPrincipalId, MaterialCircuitError, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
 };
@@ -24,6 +26,8 @@ pub enum OrderReceipt {
     FundPayment(FundPaymentReceipt),
     /// A share of wages.
     WageShare(WageShareReceipt),
+    /// A payment of an organization to an account that is not a household's.
+    OrganizationPayment(OrganizationPaymentReceipt),
 }
 
 /// A rate order applied.
@@ -130,6 +134,18 @@ pub struct FundPaymentReceipt {
     pub period: u64,
     /// The order.
     pub order: FundPaymentOrder,
+    /// The index of its transfer in the period's `money_transfers`.
+    pub transfer_ordinal: u32,
+}
+
+/// A payment of an organization to an account that is not a household's, and where it stands in the period's
+/// money transfers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrganizationPaymentReceipt {
+    /// The period.
+    pub period: u64,
+    /// The order.
+    pub order: OrganizationPaymentOrder,
     /// The index of its transfer in the period's `money_transfers`.
     pub transfer_ordinal: u32,
 }

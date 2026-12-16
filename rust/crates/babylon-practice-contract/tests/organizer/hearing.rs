@@ -88,6 +88,7 @@ fn resolve(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("hearing resolves")
@@ -326,6 +327,7 @@ fn review_period_uses_the_prior_settlement_once_even_across_reopen() {
                 OrganizerMaterialSupport {
                     aid: &[],
                     collection: None,
+                    funds_micros: 0,
                 },
             )
             .expect("later period advances");

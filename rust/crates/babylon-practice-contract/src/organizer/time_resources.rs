@@ -1,6 +1,7 @@
 //! Period-specific finite time; aliases bind one shared supply exactly once.
 use super::{
-    OrganizerConfig, OrganizerError, OrganizerPartner, OrganizerTimeBindingMode, OrganizerTimeUse,
+    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerPartner,
+    OrganizerPeriodJournalEntries, OrganizerTimeBindingMode, OrganizerTimeUse,
 };
 use crate::{
     PracticeIntent, PracticeResourceAllocationContract, PracticeResourceAllocationMode,
@@ -301,6 +302,29 @@ pub(super) fn allocate_hours(
     let mut time_use: Vec<_> = selected.into_values().flatten().collect();
     time_use.sort_by_key(|row| (row.contributor_id, row.actor_id));
     Ok(Some(time_use))
+}
+
+/// Whether a receipt of `choice` paid its hours from the organizer body's own standing hours rather
+/// than from a participant's promise to a practice. A doctrine declaration does (see `doctrine`), as the
+/// held line's upkeep and the meeting's struggle do; `doctrine::declare` takes those hours from the
+/// supplied budgets itself.
+pub(super) const fn paid_from_standing_hours(choice: OrganizerChoice) -> bool {
+    matches!(choice, OrganizerChoice::DeclareDoctrine { .. })
+}
+
+/// The hours the period's receipts so far took from participants' promises and the supplied budgets
+/// do not yet carry: what a later allocation in the same period subtracts first. A collection's hours
+/// are left out because the material close debited them itself, and a declaration's because the
+/// organizer body's standing hours paid them and the declaration already took them from the budgets.
+pub(super) fn promised_uses(
+    entries: &OrganizerPeriodJournalEntries,
+) -> impl Iterator<Item = &OrganizerTimeUse> {
+    entries
+        .receipts()
+        .filter(|receipt| {
+            receipt.choice != OrganizerChoice::Collect && !paid_from_standing_hours(receipt.choice)
+        })
+        .flat_map(|receipt| &receipt.time_use)
 }
 
 /// Detached current-period allocation remainder. The caller supplies only

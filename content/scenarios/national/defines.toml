@@ -518,14 +518,13 @@ aid_body_label = "Wayne Local Aid Partners"
 # The organization's internal life (PER-401). A cadre or supporter is assigned
 # member_assignment_hours a period and gives at most the organizer's contributor_hours_cap; a
 # meeting spends struggle_hours_per_item organizer hours to struggle over one liberal act and
-# names split pressure at split_threshold slides of one member; a member household with pay
-# owes the flat dues each period.
+# names split pressure at split_threshold slides of one member. A member's dues are the pay
+# fight's share of its pay (ADR348 R5), not a figure of this section.
 [organizer.organization]
 evidence_class = "Designed"
 member_assignment_hours = 2
 struggle_hours_per_item = 2
 split_threshold = 3
-dues_per_period_micros = 5000000
 
 # Agitation (PER-56). Designed numbers: the source data places a workplace in its county, not in a
 # hex, so both hexes are authored. They are real H3 resolution-7 cells in Detroit, Wayne County.

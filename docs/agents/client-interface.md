@@ -104,8 +104,10 @@ request carries it and cites it. Binds now. The Director ruled on 2026-11-29 tha
 the palette. Inside a game the `Perspective` state sets the kit's `Theme` resource, and no other
 client code writes it. Outside a game the menus keep the play palette (ruling R3 of stage 3).
 Development runs in god mode (ruling of 2026-12-03). The `GodMode` resource in `navigation/` is
-on by default, and `--god-mode off` or `BABYLON_GOD_MODE=off` turns it off at start-up. In god
-mode a play campaign still opens in the known-only view, and the player can switch it to the
+on by default. At start-up `--god-mode` or `BABYLON_GOD_MODE` sets it, else `[debug] god_mode` in
+the player's settings file (PER-414). The God mode row of the settings page changes it at once.
+Out of god mode an organizer campaign in the full view switches back to the known-only view. In
+god mode a play campaign still opens in the known-only view, and the player can switch it to the
 full view. God mode makes more views reachable. It does not put two views on one page, and no
 campaign request, save or hash reads it.
 
@@ -375,6 +377,16 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   committed receipts, and the closing report repeats them for the final period. A figure the
   view does not carry is stated as not known, with what is missing (UI-07). Its word in the
   control protocol is `"StrikeFund"`.
+- **Where to organize** (ADR360) is the reading `OrganizerInspector::OrganizeSites`. The
+  board's "Where to organize" button opens it at the live period of a campaign that captured the
+  workplaces of its county. It answers "Where do we organize next, and what do we know of each
+  workplace?": each workplace of the county by its label, our members' households there, the
+  period we investigated it, and the forecast of a call there (W, L, L against W and whether each
+  ask wins). The known view shows the forecast only where we have investigated or have members;
+  the full view in god mode shows it at every workplace (UI-09). A forecast the view does not
+  carry is stated as not known (UI-07). Under each workplace, "Investigate" and "Organize here"
+  draft the act there; drafting one closes the reading. Its word in the control protocol is
+  `"OrganizeSites"`.
 - **The City PD detention notice** (PER-403) is the reading `OrganizerInspector::Detention`.
   A detention of a member that begins in the live period pauses play, as a new City PD
   check-in does, and the reading opens once through the board's own action. The board's "City

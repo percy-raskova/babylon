@@ -17,11 +17,11 @@ fn id(slug: &str) -> TreeNodeId {
     TreeNodeId::new(slug).expect("the fixture slug is valid")
 }
 
-fn threat(open_cases: u64, known_members: u64, strikes_last_13: u64) -> PerceivedThreat {
+fn threat(open_cases: u64, known_members: u64, public_acts_last_13: u64) -> PerceivedThreat {
     PerceivedThreat {
         open_cases,
         known_members,
-        strikes_last_13,
+        public_acts_last_13,
     }
 }
 
@@ -530,8 +530,67 @@ fn perceived_threat_counts_only_open_cases() {
     ];
     assert_eq!(
         PerceivedThreat::from_city_pd(&cases, 12, 1),
-        threat(2, 12, 1),
-        "two open cases, the closed one left out, with the caller's counts"
+        threat(2, 12, 0),
+        "two open cases, the closed one left out, with the caller's member count; the desk's \
+         notices are no act of the organization's"
+    );
+}
+
+/// A case City PD opened on the public record of the organization's act of `observed`, read by
+/// the visit of `acquired`.
+fn documented(source: u8, observed: u64, acquired: u64, status: CityPdCaseStatus) -> CityPdCase {
+    let mut case = CityPdCase {
+        source_id: [source; 32],
+        source_kind: CityPdCaseSource::ObservedOrganizerReceipt,
+        source_receipt_id: Some([source.wrapping_add(100); 32]),
+        case_source_witness_id: Some([source.wrapping_add(200); 32]),
+        observed_period: observed,
+        acquired_period: acquired,
+        ..case(20, status)
+    };
+    case.case_id = practice_contract::city_pd_case_id(&case).expect("valid City PD test fixture");
+    case
+}
+
+#[test]
+fn the_threat_counts_the_documented_public_acts_of_the_last_thirteen_periods() {
+    assert_eq!(
+        practice_contract::PUBLIC_ACT_MEMORY_PERIODS,
+        13,
+        "the Director's 13 turns (2026-12-08 Q3, 2026-12-12)"
+    );
+    let mut stoppage = case(20, CityPdCaseStatus::Open);
+    stoppage.source_kind = CityPdCaseSource::ObservedStoppage;
+    stoppage.source_id = [90; 32];
+    stoppage.observed_period = 5;
+    stoppage.acquired_period = 5;
+    stoppage.case_id =
+        practice_contract::city_pd_case_id(&stoppage).expect("valid City PD test fixture");
+    let cases = [
+        case(20, CityPdCaseStatus::Closed),
+        documented(1, 1, 2, CityPdCaseStatus::Closed),
+        documented(2, 2, 3, CityPdCaseStatus::Closed),
+        documented(5, 5, 7, CityPdCaseStatus::Open),
+        stoppage,
+    ];
+    let count = |period| practice_contract::public_acts_documented(&cases, period);
+    assert_eq!(
+        count(7),
+        3,
+        "open or closed, each documented act counts once"
+    );
+    assert_eq!(
+        count(13),
+        3,
+        "the act of period 1 is within the 13 periods that end with period 13"
+    );
+    assert_eq!(count(14), 2, "and leaves the count in period 14");
+    assert_eq!(count(17), 1);
+    assert_eq!(count(18), 0, "quiet periods let the count fall to nothing");
+    assert_eq!(
+        PerceivedThreat::from_city_pd(&cases, 1, 7),
+        threat(2, 1, 3),
+        "the documented act's case and the stoppage case are the open ones"
     );
 }
 

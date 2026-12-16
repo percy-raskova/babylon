@@ -36,8 +36,8 @@ pub use policy::{
     GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
     GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
     GamePlaceGrant, GamePrice, GameProcurement, GameProfile, GameProfileWage, GameProgram,
-    GameProgramRecipients, GameProgramTerms, GameRecipe, GameServiceReach, GameWages, GameWant,
-    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
-    OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
+    GameProgramRecipients, GameProgramTerms, GamePublicDebt, GameRecipe, GameServiceReach,
+    GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError,
+    OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
     MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

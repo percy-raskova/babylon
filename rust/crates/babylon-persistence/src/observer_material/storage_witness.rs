@@ -7,10 +7,30 @@ use super::{CampaignId, MaterialObservationRow, ObserverEconomyError};
 
 const ROW_DOMAIN: &[u8] = b"babylon.observer-material-storage.v1\0";
 const PREFIX_DOMAIN: &[u8] = b"babylon.observer-material-prefix.v1\0";
+const ANCHOR_DOMAIN: &[u8] = b"babylon.observer-material-history-anchor.v1\0";
 const PAGE_ROWS: i64 = 128;
 
 pub(super) fn seed() -> [u8; 32] {
     Sha256::digest(PREFIX_DOMAIN).into()
+}
+
+/// The seed of a history resumed from the checkpoint stored with `tick`, whose bytes hash to
+/// `checkpoint`. Its fold then covers the rows from `tick - 1` on.
+pub(super) fn anchored_seed(tick: u64, checkpoint: [u8; 32]) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(ANCHOR_DOMAIN);
+    hash.update(tick.to_be_bytes());
+    hash.update(checkpoint);
+    hash.finalize().into()
+}
+
+/// Where a history's storage witness starts: the founding, or a stored checkpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WitnessStart {
+    /// Every row from the founding row on.
+    Founding,
+    /// The checkpoint stored with `tick` and the rows from `tick - 1` on.
+    Checkpoint { tick: u64 },
 }
 
 pub(super) fn append(prefix: [u8; 32], row: [u8; 32]) -> [u8; 32] {
@@ -51,10 +71,43 @@ pub(super) fn fingerprint(row: &MaterialObservationRow) -> Result<[u8; 32], Obse
 pub(super) fn verify_prefix(
     transaction: &mut impl GenericClient,
     campaign: CampaignId,
+    start: WitnessStart,
     through: u64,
     expected: [u8; 32],
 ) -> Result<(), ObserverEconomyError> {
+    let (mut prefix, first) = match start {
+        WitnessStart::Founding => (seed(), 0),
+        WitnessStart::Checkpoint { tick } => {
+            let tick_sql = i64::try_from(tick).map_err(|_| ObserverEconomyError::TickAbsent)?;
+            let digest: Vec<u8> = transaction
+                .query_opt(
+                    "SELECT pg_catalog.sha256(checkpoint_bytes) \
+                     FROM public.v_observer_history_checkpoint_v1 \
+                     WHERE campaign_id=$1 AND resolve_tick=$2",
+                    &[campaign.as_uuid(), &tick_sql],
+                )
+                .map_err(|_| ObserverEconomyError::Database)?
+                .ok_or(ObserverEconomyError::InvalidProjection)?
+                .try_get(0)
+                .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+            let first = tick_sql
+                .checked_sub(1)
+                .ok_or(ObserverEconomyError::InvalidProjection)?;
+            (
+                anchored_seed(
+                    tick,
+                    digest
+                        .try_into()
+                        .map_err(|_| ObserverEconomyError::InvalidProjection)?,
+                ),
+                first,
+            )
+        }
+    };
     let through = i64::try_from(through).map_err(|_| ObserverEconomyError::TickAbsent)?;
+    if through < first {
+        return Err(ObserverEconomyError::InvalidProjection);
+    }
     let frames = [
         "register_storage_bytes",
         "receipt_storage_bytes",
@@ -78,8 +131,7 @@ pub(super) fn verify_prefix(
          WHERE campaign_id=$1 AND resolve_tick BETWEEN $2 AND $4 \
          ORDER BY resolve_tick LIMIT 129"
     );
-    let mut prefix = seed();
-    let mut start = 0_i64;
+    let mut start = first;
     loop {
         let end = start
             .checked_add((through - start).min(PAGE_ROWS - 1))

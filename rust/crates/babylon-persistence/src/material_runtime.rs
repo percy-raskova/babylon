@@ -38,10 +38,22 @@ pub(crate) use reconstruction_tests::persisted_graph_copy;
 mod diagnostics_tests;
 
 #[cfg(test)]
+mod city_pd_bail_tests;
+
+#[cfg(test)]
+mod public_debt_tests;
+
+#[cfg(test)]
+mod doctrine_purchase_tests;
+
+#[cfg(test)]
 mod city_pd_detention_tests;
 
 #[cfg(test)]
 mod city_pd_stoppage_tests;
+
+#[cfg(test)]
+mod city_pd_threat_tests;
 
 #[cfg(test)]
 mod city_pd_witness_tests;
@@ -51,6 +63,9 @@ mod company_cash_floor_tests;
 
 #[cfg(test)]
 mod maintenance_tests;
+
+#[cfg(test)]
+mod withdraw_live_tests;
 
 #[path = "material_runtime/runtime.rs"]
 mod runtime;

@@ -13,13 +13,16 @@
 //!
 //! The State advances by its budget and its perceived threat together.
 //! Perceived threat is what City PD has documented: its open cases on known
-//! public organizing, the known size of the organization, and strikes in the
-//! last 13 turns. No rule here compares an amount with a designed constant
-//! that sets where the answer turns. The State adopts when its threat has grown
-//! since its last adoption, by its own counts, and when its own available
-//! hours and money pay the node's cost and upkeep. A node only opens acts or
-//! sets tags, never a numeric bonus. Everything here is a pure value: no graph
-//! mutation and no I/O.
+//! public organizing, the known size of the organization, and the
+//! organization's public acts in the last 13 turns, as the Director ruled on
+//! 2026-12-12 (ADR344 R4): "Threat counts documented agitation, contacts and
+//! called strikes over 13 turns; steady public work escalates the State, quiet
+//! turns let it cool." No rule here compares an amount with a designed
+//! constant that sets where the answer turns. The State adopts when its threat
+//! has grown since its last adoption, by its own counts, and when its own
+//! available hours and money pay the node's cost and upkeep. A node only opens
+//! acts or sets tags, never a numeric bonus. Everything here is a pure value:
+//! no graph mutation and no I/O.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -28,9 +31,9 @@ use babylon_kernel::content_digest;
 use serde::Serialize;
 
 use crate::{
-    AdoptionRefusal, CausalEvent, CityPdCase, CityPdCaseStatus, EventActor, EventCause, EventCost,
-    EventError, ForceKind, NodeGrant, NodeTag, TreeCatalog, TreeHolding, TreeKind, TreeNode,
-    TreeNodeId,
+    AdoptionRefusal, CausalEvent, CityPdCase, CityPdCaseSource, CityPdCaseStatus, EventActor,
+    EventCause, EventCost, EventError, ForceKind, NodeGrant, NodeTag, TreeCatalog, TreeHolding,
+    TreeKind, TreeNode, TreeNodeId,
 };
 
 /// Slug of the root node, held at the opening.
@@ -111,8 +114,22 @@ const FEDERAL_CHARGES_COST: EventCost = WATCH_THE_WORKPLACE_COST;
 // Designed: node 3's upkeep, one agent shift each period to keep it.
 const FEDERAL_CHARGES_UPKEEP: EventCost = WATCH_THE_WORKPLACE_UPKEEP;
 
-/// Domain of the content digest that names a State tree decision.
-pub const STATE_TREE_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.state-tree-decision.v1";
+/// How many periods back the State counts the public acts City PD has documented: the 13 turns
+/// of the Director's rulings of 2026-12-08 (Q3) and 2026-12-12 ("over 13 turns", ADR344 R4),
+/// the period it decides in and the 12 before it.
+///
+/// Designed, by the Director: one year of four-week periods. It stands where a memory shape
+/// would, under Amendment AO. Gameplay: the player can read the window and plan against it, so
+/// steady public work escalates the State and a quiet spell lets it cool on a clock the player
+/// sees. Realism: a police file judges an organization by its record over the past year, and
+/// an act drops out of that review a year on. Effort: a principled number would need an
+/// observed account of how fast a police unit's attention to a public act decays, which no
+/// source this game holds supplies, for a count that only orders the State's next step.
+pub const PUBLIC_ACT_MEMORY_PERIODS: u64 = 13;
+
+/// Domain of the content digest that names a State tree decision. Version 2: the third count
+/// is the public acts City PD has documented, no longer the strikes its cases record.
+pub const STATE_TREE_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.state-tree-decision.v2";
 
 fn slug_id(slug: &str) -> TreeNodeId {
     TreeNodeId::new(slug).expect("the State tree slugs are authored slugs")
@@ -230,15 +247,42 @@ pub struct PerceivedThreat {
     pub open_cases: u64,
     /// The known size of the organization.
     pub known_members: u64,
-    /// Strikes City PD knows of in the last 13 turns.
-    pub strikes_last_13: u64,
+    /// The organization's public acts City PD has documented in the last 13 turns
+    /// ([`public_acts_documented`]).
+    pub public_acts_last_13: u64,
+}
+
+/// How many of the organization's public acts City PD has documented whose act fell in the
+/// [`PUBLIC_ACT_MEMORY_PERIODS`] periods that end with `period`.
+///
+/// Each is a case City PD opened on a public record of an act of the organization's that a
+/// paid visit read from the workplace's venue: a held agitation, a completed contact or a
+/// called strike (`CityPdCaseSource::ObservedOrganizerReceipt`), documented by `period`. One
+/// record is one act, and the act's period is the record's, so a case counts from the period it
+/// was documented until 13 periods after its act, open or closed. The desk's own opening notice
+/// is no act of the organization's, and a case opened from a stoppage is City PD's file on a
+/// call the venue already publishes, so neither counts here; both count among the open cases.
+#[must_use]
+pub fn public_acts_documented(cases: &[CityPdCase], period: u64) -> u64 {
+    let mut count = 0_u64;
+    for case in cases {
+        if case.source_kind == CityPdCaseSource::ObservedOrganizerReceipt
+            && case.acquired_period <= period
+            && case.observed_period <= period
+            && period - case.observed_period < PUBLIC_ACT_MEMORY_PERIODS
+        {
+            count = count.saturating_add(1);
+        }
+    }
+    count
 }
 
 impl PerceivedThreat {
-    /// The threat City PD's case list documents, with the caller's known
-    /// member and strike counts. Only open cases count.
+    /// The threat City PD's case list documents at the end of `period`, with the caller's
+    /// known member count: its open cases, and the public acts it has documented in the 13
+    /// periods that end with `period`.
     #[must_use]
-    pub fn from_city_pd(cases: &[CityPdCase], known_members: u64, strikes_last_13: u64) -> Self {
+    pub fn from_city_pd(cases: &[CityPdCase], known_members: u64, period: u64) -> Self {
         let mut open_cases = 0_u64;
         for case in cases {
             if case.status == CityPdCaseStatus::Open {
@@ -248,7 +292,7 @@ impl PerceivedThreat {
         Self {
             open_cases,
             known_members,
-            strikes_last_13,
+            public_acts_last_13: public_acts_documented(cases, period),
         }
     }
 
@@ -260,7 +304,11 @@ impl PerceivedThreat {
     }
 
     fn counts(self) -> [u64; 3] {
-        [self.open_cases, self.known_members, self.strikes_last_13]
+        [
+            self.open_cases,
+            self.known_members,
+            self.public_acts_last_13,
+        ]
     }
 }
 
@@ -444,10 +492,10 @@ pub struct StateTreeDecisionBasis<'basis> {
 pub struct StateTreeDecisionBody {
     pub open_cases: u64,
     pub known_members: u64,
-    pub strikes_last_13: u64,
+    pub public_acts_last_13: u64,
     pub remembered_open_cases: u64,
     pub remembered_known_members: u64,
-    pub remembered_strikes_last_13: u64,
+    pub remembered_public_acts_last_13: u64,
     pub last_adoption_period: Option<u64>,
     pub available: EventCost,
     /// The force whose paid time the decision read; absent for City PD, so a
@@ -464,10 +512,10 @@ impl StateTreeDecisionBasis<'_> {
         StateTreeDecisionBody {
             open_cases: self.threat_now.open_cases,
             known_members: self.threat_now.known_members,
-            strikes_last_13: self.threat_now.strikes_last_13,
+            public_acts_last_13: self.threat_now.public_acts_last_13,
             remembered_open_cases: remembered.open_cases,
             remembered_known_members: remembered.known_members,
-            remembered_strikes_last_13: remembered.strikes_last_13,
+            remembered_public_acts_last_13: remembered.public_acts_last_13,
             last_adoption_period: self.memory.last_adoption_period,
             available: self.available,
             payer: match self.payer {

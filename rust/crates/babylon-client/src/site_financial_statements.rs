@@ -92,6 +92,10 @@ fn purpose(value: MoneyTransferPurpose) -> &'static str {
             CashTransferPurpose::MutualAid => "mutual_aid",
             CashTransferPurpose::TradeCredit => "trade_credit",
             CashTransferPurpose::TradeCreditPayment => "trade_credit_payment",
+            CashTransferPurpose::OrganizationPayment => "organization_payment",
+            CashTransferPurpose::PublicDebtSale => "public_debt_sale",
+            CashTransferPurpose::PublicDebtInterest => "public_debt_interest",
+            CashTransferPurpose::PublicDebtRepayment => "public_debt_repayment",
         },
     }
 }

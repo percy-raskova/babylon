@@ -105,7 +105,7 @@ fn stale_version_twelve_refuses_before_organizer_status() {
         rows.as_slice(),
         [
             RuntimeSessionResponse::Hello {
-                protocol_version: 22,
+                protocol_version: 23,
                 ..
             },
             RuntimeSessionResponse::Error {
@@ -116,6 +116,46 @@ fn stale_version_twelve_refuses_before_organizer_status() {
             RuntimeSessionResponse::Stopped { request_id: 99, .. },
         ]
     ));
+}
+
+#[test]
+fn a_withdrawal_reaches_the_admitted_campaign_and_its_refusal_names_the_request() {
+    let rows = lifecycle(
+        &[
+            RuntimeSessionRequest::WithdrawOrganizer {
+                protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+                request_id: 1,
+                scope: RuntimeSessionScope::default(),
+                commitment_id: [4; 32],
+            },
+            support::switching(RuntimeSessionScope::default(), A, 2),
+            RuntimeSessionRequest::WithdrawOrganizer {
+                protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+                request_id: 3,
+                scope: support::scope(1, A),
+                commitment_id: [4; 32],
+            },
+            stop_at(support::scope(1, A)),
+        ],
+        vec![Ok(support::backend())],
+    );
+    let errors: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            RuntimeSessionResponse::Error {
+                request_id, code, ..
+            } => Some((*request_id, *code)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            (Some(1), RuntimeSessionErrorCode::CampaignAbsent),
+            (Some(3), RuntimeSessionErrorCode::OrganizerUnavailable),
+        ],
+        "no campaign is open, then the campaign plays no organizer"
+    );
 }
 
 #[test]

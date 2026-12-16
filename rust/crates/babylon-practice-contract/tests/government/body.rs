@@ -164,6 +164,65 @@ fn a_body_is_held_by_the_organization_that_can_pass_a_bill_alone() {
 }
 
 #[test]
+fn a_seat_changes_hands_and_the_other_seats_stand() {
+    let seat = |number: u16, organization: u64| Seat {
+        body: WAYNE,
+        number,
+        organization,
+        seated_period: 53,
+        term_ends_period: 105,
+        seated_by: Some(EventId([5; 32])),
+    };
+    let body = opening()
+        .with_seat(seat(3, ORGANIZATION))
+        .expect("the winner of seat 3 is seated");
+    assert_eq!(body.validate(), Ok(()));
+    assert_eq!(body.seats[2], seat(3, ORGANIZATION));
+    assert_eq!(body.seats_held_by(ORGANIZATION), 1);
+    for (before, after) in opening().seats.iter().zip(&body.seats) {
+        if after.number != 3 {
+            assert_eq!(
+                before, after,
+                "seat {}: nobody but the seat counted changes hands",
+                after.number
+            );
+        }
+    }
+    let mut seated = opening();
+    for number in 1..=8 {
+        seated = seated
+            .with_seat(seat(number, ORGANIZATION))
+            .expect("a seat of the body");
+    }
+    assert_eq!(seated.held_by(), Ok(Some(ORGANIZATION)));
+    for number in [0, 16] {
+        assert_eq!(
+            opening().with_seat(seat(number, ORGANIZATION)),
+            Err(GovernmentError::NoSuchSeat),
+            "the Commission has seats 1 to 15 and no seat {number}"
+        );
+    }
+    assert_eq!(
+        opening().with_seat(seat(3, 0)),
+        Err(GovernmentError::SeatWithoutHolder)
+    );
+    assert_eq!(
+        opening().with_seat(Seat {
+            body: LawJurisdiction::State(MICHIGAN),
+            ..seat(3, ORGANIZATION)
+        }),
+        Err(GovernmentError::SeatOutsideBody)
+    );
+    assert_eq!(
+        opening().with_seat(Seat {
+            term_ends_period: 52,
+            ..seat(3, ORGANIZATION)
+        }),
+        Err(GovernmentError::InvalidSeatTerm)
+    );
+}
+
+#[test]
 fn a_malformed_body_is_refused() {
     let good = opening();
     let mut short = good.clone();

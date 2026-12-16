@@ -46,6 +46,12 @@ const FILES: [&str; 2] = [
     include_str!("../../wiki-content/counties-wikipedia/counties-30-72.json"),
 ];
 
+/// Characters of the imported text that draw nothing: a word joiner and a zero-width no-break
+/// space, which Wikipedia's pronunciation and coordinate templates leave in four leads. The
+/// page's body face lacks the word joiner, so a page would draw an empty box for it. No letter
+/// and no accent is among them.
+const DRAWS_NOTHING: [char; 2] = ['\u{2060}', '\u{feff}'];
+
 static COUNTIES: LazyLock<BTreeMap<String, Article>> = LazyLock::new(|| {
     FILES
         .iter()
@@ -53,6 +59,12 @@ static COUNTIES: LazyLock<BTreeMap<String, Article>> = LazyLock::new(|| {
             serde_json::from_str::<CountySet>(file)
                 .unwrap_or_else(|error| panic!("a compiled-in county file does not parse: {error}"))
                 .counties
+        })
+        .map(|(fips, mut article)| {
+            article
+                .text
+                .retain(|character| !DRAWS_NOTHING.contains(&character));
+            (fips, article)
         })
         .collect()
 });
@@ -77,6 +89,26 @@ mod tests {
         let credit = wayne.credit();
         assert!(credit.contains("CC BY-SA 4.0"), "{credit}");
         assert!(credit.contains(&wayne.revision), "{credit}");
+    }
+
+    #[test]
+    fn no_county_text_holds_a_character_that_draws_nothing() {
+        // Four leads hold a word joiner or a zero-width no-break space, from Wikipedia's
+        // pronunciation and coordinate templates. Neither draws anything, and the page's
+        // body face lacks the word joiner, so neither reaches a page.
+        for (fips, article) in &*super::COUNTIES {
+            assert!(
+                !article.text.contains(['\u{2060}', '\u{feff}']),
+                "{fips} holds a character that draws nothing: {:?}",
+                article.text
+            );
+        }
+        let aroostook = county("23003").expect("Aroostook County, Maine is in the set");
+        assert!(
+            aroostook.text.contains("-RUU-"),
+            "the respelling keeps its letters: {}",
+            aroostook.text
+        );
     }
 
     #[test]

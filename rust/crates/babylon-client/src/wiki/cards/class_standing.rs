@@ -15,7 +15,7 @@ use babylon_persistence::ArchiveSubjectKind;
 use super::access;
 
 /// The one decision question this card answers.
-const QUESTION: &str = "How many households stand in this class here?";
+const QUESTION: &str = "How many household groups stand in this class here?";
 
 /// This card's stable kind identity.
 pub const KIND: CardKindId = CardKindId::new("class-standing");
@@ -91,9 +91,10 @@ pub(crate) fn compose(
     };
     let mut rows = vec![
         row(
-            "Households",
+            // The reader counts the household nodes of the graph, each a household group.
+            "Household groups",
             format!(
-                "{} of the {} households in the county's class relations",
+                "{} of the {} household groups in the county's class relations",
                 human_numbers::grouped(class.households.into()),
                 human_numbers::grouped(graph.households.into())
             ),
@@ -173,7 +174,7 @@ mod tests {
         assert_eq!(
             fixtures::lines(&rows),
             vec![
-                "Households | 150,000 of the 700,000 households in the county's class relations",
+                "Household groups | 150,000 of the 700,000 household groups in the county's class relations",
                 "Persons | 300,000",
                 "Hours on the clock | 480,000",
                 "Income | $9,876,543.21",
@@ -181,6 +182,16 @@ mod tests {
                 "Hours of unknown kind | 0",
                 "Units never measured | 0",
             ]
+        );
+    }
+
+    #[test]
+    fn the_question_names_what_the_reader_counts() {
+        assert!(
+            !QUESTION
+                .replace("household group", "")
+                .contains("household"),
+            "the reader counts household groups: {QUESTION}"
         );
     }
 

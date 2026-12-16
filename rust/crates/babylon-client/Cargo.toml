@@ -85,3 +85,6 @@ babylon-bsl = { path = "../babylon-bsl" }
 # harness shape as babylon-persistence's reader_role_live, self-contained
 # per crate.
 postgres = { version = "=0.19.14", features = ["with-uuid-1"] }
+# The wiki's font test reads each shipped face's character map, so a page text with a character
+# its face lacks fails a test and not a player's eyes. The version the lock already holds.
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }

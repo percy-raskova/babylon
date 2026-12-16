@@ -200,9 +200,9 @@ pub fn cards_for(kind: ArchiveSubjectKind) -> impl Iterator<Item = &'static Card
         .filter(move |spec| spec.serves(kind))
 }
 
-/// The committed-period citation every card carries, naming the view. The
-/// separators are ASCII pipes: card rows render in the exact-role font,
-/// which does not carry the middle-dot glyph.
+/// The committed-period citation every card carries, naming the view. Every
+/// card of a page reads the page's one request, so the page paints this once,
+/// under its cards. The separators are ASCII pipes.
 #[must_use]
 pub fn citation(request: &CardRequest) -> String {
     let view = match request.visibility {

@@ -4,7 +4,10 @@
 //! hypergraph (ADR342, ADR354). Nothing grants the organization a class reading yet, so in the
 //! known-only view the card is missing and reads nothing. In the full view a row counts the
 //! households the class shares with one group or one owner, as the Classes workspace draws
-//! them, and apportions no person, hour or money amount between them.
+//! them, and apportions no person, hour or money amount between them. The reader counts the
+//! household nodes of the graph, each a household group (ADR342), so a row names them so. The
+//! card lists every tie; a tooltip of the Classes workspace lists the strongest and sends the
+//! reader here for the rest.
 
 use crate::classes::mapping::{self, ClassScene, EdgeKind};
 use crate::human_numbers;
@@ -16,7 +19,7 @@ use babylon_persistence::ArchiveSubjectKind;
 use super::access;
 
 /// The one decision question this card answers.
-const QUESTION: &str = "Which groups and owners share households with this class?";
+const QUESTION: &str = "Which workforce groups and owners share household groups with this class?";
 
 /// This card's stable kind identity.
 pub const KIND: CardKindId = CardKindId::new("class-ties");
@@ -91,7 +94,7 @@ pub(crate) fn compose(relation: ClassRelation, graph: &CountyClassGraph) -> Card
                 },
                 DossierSegment {
                     text: format!(
-                        " | {} households shared",
+                        " | {} household groups shared",
                         human_numbers::grouped(shared.households.into())
                     ),
                     tone: DossierTone::BoneDim,
@@ -142,9 +145,19 @@ mod tests {
         assert_eq!(
             fixtures::lines(&rows),
             vec![
-                "Works in | Manufacturing | in county | 25,000 households shared",
-                "Holds a claim on | forge-motor | 500 households shared",
+                "Works in | Manufacturing | in county | 25,000 household groups shared",
+                "Holds a claim on | forge-motor | 500 household groups shared",
             ]
+        );
+    }
+
+    #[test]
+    fn the_question_names_what_the_reader_counts() {
+        assert!(
+            !QUESTION
+                .replace("household group", "")
+                .contains("household"),
+            "the reader counts household groups: {QUESTION}"
         );
     }
 

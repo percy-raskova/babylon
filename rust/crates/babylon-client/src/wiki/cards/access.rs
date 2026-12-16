@@ -233,8 +233,8 @@ pub(crate) fn class_not_granted(request: &CardRequest) -> Option<CardOutcome> {
     }
 }
 
-/// The text of a row in the card font, which carries no middle dot: the organizer's words
-/// separate with one, and a card row separates with a pipe.
+/// The text of a card row: the organizer's words separate with a middle dot, and a card row
+/// separates with a pipe.
 #[must_use]
 pub(crate) fn exact_font(text: &str) -> String {
     text.replace('\u{b7}', "|")

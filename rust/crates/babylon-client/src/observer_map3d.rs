@@ -26,6 +26,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::{grouped, ObserverFrame, ObserverUiState, ObserverViewport};
 use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
 use crate::organizer::{OrganizerInspector, OrganizerOverlay};
+use crate::wiki::page::WikiPageCover;
 
 #[path = "money_map.rs"]
 pub(crate) mod money_map;
@@ -555,6 +556,7 @@ pub(crate) fn install_pointer_navigation_fixture(app: &mut App) -> Entity {
 struct NavigationInput<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     overlays: OrganizerOverlays<'w, 's>,
+    wiki_page: WikiPageCover<'w, 's>,
     money: Option<Res<'w, MoneyView>>,
     viewport: Res<'w, ObserverViewport>,
     ui: Res<'w, ObserverUiState>,
@@ -604,9 +606,13 @@ fn navigate(
         .cursor_position()
         .zip(input.viewport.0)
         .is_some_and(|(cursor, rect)| {
+            let point = cursor * window.scale_factor();
+            // An open wiki page lies over the map, and the wheel that scrolls it is not the
+            // map's: the page covers the points it is drawn on, as the organizer's papers do.
             rect.contains(cursor)
+                && !input.wiki_page.contains(point)
                 && (input.position.workspace() != Some(Workspace::Organizer)
-                    || !overlay_contains(&input.overlays, cursor * window.scale_factor()))
+                    || !overlay_contains(&input.overlays, point))
         })
         && !input
             .buttons
@@ -1556,6 +1562,58 @@ mod tests {
         assert_ne!(
             app.world().resource::<MapOrbit>().rig.distance.to_bits(),
             distance
+        );
+    }
+
+    #[test]
+    fn an_open_wiki_page_keeps_the_wheel_and_the_drags_over_it_from_the_map() {
+        use crate::wiki::page::WikiPageRoot;
+
+        // The cursor is at (100, 100) with the wheel turned and the right button held.
+        let mut app = orbit_app();
+        let original = app.world().resource::<MapOrbit>().transform();
+        let distance = app.world().resource::<MapOrbit>().rig.distance.to_bits();
+        let page = app
+            .world_mut()
+            .spawn((
+                WikiPageRoot,
+                Visibility::Visible,
+                ComputedNode {
+                    size: Vec2::splat(120.0),
+                    ..default()
+                },
+                UiGlobalTransform::from_translation(Vec2::splat(100.0)),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().resource::<MapOrbit>().rig.distance.to_bits(),
+            distance,
+            "the wheel over an open page must not zoom the map behind it"
+        );
+        assert_eq!(
+            app.world().resource::<MapOrbit>().transform(),
+            original,
+            "a drag over an open page must not turn the map behind it"
+        );
+
+        // The controls: the same gesture moves the camera beside the page, and under a page
+        // that is hidden.
+        app.world_mut()
+            .entity_mut(page)
+            .insert(UiGlobalTransform::from_translation(Vec2::splat(400.0)));
+        app.update();
+        let beside = app.world().resource::<MapOrbit>().transform();
+        assert_ne!(beside, original, "the map takes the wheel beside the page");
+        app.world_mut().entity_mut(page).insert((
+            UiGlobalTransform::from_translation(Vec2::splat(100.0)),
+            Visibility::Hidden,
+        ));
+        app.update();
+        assert_ne!(
+            app.world().resource::<MapOrbit>().transform(),
+            beside,
+            "a hidden page covers nothing"
         );
     }
 

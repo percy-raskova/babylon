@@ -5,9 +5,16 @@
 //! is a full-view reading, and a tooltip reads it only while the workspace draws it
 //! ([`Drawn`]): in the known-only view, and while words stand in the graph's place, a box
 //! that is still open says that the reading holds no such node and shows no value (UI-09). A
-//! class lists the workforce groups and the owners that share households with it, and links
-//! its wiki page. A group or an owner lists its classes, and each class there links the
+//! class lists the workforce groups and the owners that share household groups with it, and
+//! links its wiki page. A group or an owner lists its classes, and each class there links the
 //! class's own tooltip and page.
+//!
+//! A box must fit the window, and the kit does not limit its height. So a tooltip lists the
+//! [`STRONGEST`] ties, the strongest first, and one line says how many more there are and where
+//! they are listed. The way to the wiki page stays the last line of a class's box.
+//!
+//! The reader counts the household nodes of the graph, and each is a household group
+//! (ADR342). A tooltip names the count so.
 
 use babylon_interface::kit::{
     TooltipBodyRequested, TooltipKey, TooltipPageRequested, TooltipState, TooltipSystems,
@@ -81,8 +88,52 @@ fn link(tip: &Tip, shown: impl Into<String>) -> Span {
     }
 }
 
-fn households(count: u64) -> String {
-    tooltip::counted(count.into(), "household", "households")
+/// The ties a box lists before it says how many more there are.
+const STRONGEST: usize = 4;
+
+/// One tie of a node: the node at its other end, and the household groups the two share.
+struct Tie<'scene> {
+    kind: EdgeKind,
+    other: &'scene str,
+    households: u64,
+}
+
+/// The ties a box lists, the strongest first, and the count of those it leaves out.
+///
+/// Ties of one count keep the order they come in, which is the scene's: the workforce groups
+/// in the reader's order and then the owners, or the classes in class order. A box lists
+/// every tie when at most one would be left out, because the line that stands for one tie
+/// saves no room.
+fn strongest(mut ties: Vec<Tie<'_>>) -> (Vec<Tie<'_>>, usize) {
+    // A stable sort, so ties of one count keep their order.
+    ties.sort_by_key(|tie| std::cmp::Reverse(tie.households));
+    if ties.len() <= STRONGEST + 1 {
+        return (ties, 0);
+    }
+    let more = ties.len() - STRONGEST;
+    ties.truncate(STRONGEST);
+    (ties, more)
+}
+
+/// `count` household groups, with the verb that agrees with the count.
+///
+/// The count opens the line and the link ends it. The pieces of a line wrap as wholes, so no
+/// piece that opens a line of the box starts with punctuation.
+fn groups_that(count: u64, one: &str, many: &str) -> Span {
+    words(format!(
+        "{} {} ",
+        tooltip::counted(count.into(), "household group", "household groups"),
+        if count == 1 { one } else { many }
+    ))
+}
+
+/// The name the scene gives the node `id`, or the id where the scene holds no such node.
+fn name_of<'scene>(scene: &'scene ClassScene, id: &'scene str) -> &'scene str {
+    scene
+        .nodes
+        .iter()
+        .find(|node| node.id == id)
+        .map_or(id, |node| node.name.as_str())
 }
 
 /// The title of the wiki page of a class of the county the workspace shows.
@@ -97,7 +148,7 @@ pub(crate) fn compose(tip: &Tip, scene: Option<&ClassScene>) -> Composed {
         Tip::Page(relation) => Composed {
             heading: page_title(*relation),
             lines: vec![vec![words(
-                "The wiki page of this class: how many households stand in it, and whom it shares them with. Click to open it.",
+                "The wiki page of this class: how many household groups stand in it, and whom it shares them with. Click to open it.",
             )]],
         },
         Tip::Node(id) => scene
@@ -132,34 +183,45 @@ fn node_tip(scene: &ClassScene, node: &SceneNode) -> Composed {
     }
 }
 
-/// One line for each workforce group and owner the class shares households with.
+/// The strongest ties of a class: the workforce groups and the owners it shares household
+/// groups with. Its wiki page lists every one.
 fn class_lines(lines: &mut Vec<Vec<Span>>, scene: &ClassScene, class: &SceneNode) {
-    for edge in &scene.edges {
-        let Some((anchor, classes)) = edge.spokes.split_first() else {
-            continue;
-        };
-        let Some(shared) = classes.iter().find(|spoke| spoke.node == class.id) else {
-            continue;
-        };
-        let name = scene
-            .nodes
-            .iter()
-            .find(|node| node.id == anchor.node)
-            .map_or(anchor.node.as_str(), |node| node.name.as_str());
+    let ties = scene
+        .edges
+        .iter()
+        .filter_map(|edge| {
+            let (anchor, classes) = edge.spokes.split_first()?;
+            let shared = classes.iter().find(|spoke| spoke.node == class.id)?;
+            Some(Tie {
+                kind: edge.kind,
+                other: anchor.node.as_str(),
+                households: shared.households,
+            })
+        })
+        .collect();
+    let (shown, more) = strongest(ties);
+    for tie in shown {
         lines.push(vec![
-            words(match edge.kind {
-                EdgeKind::Workforce => "Works in ",
-                EdgeKind::Ownership => "Holds a claim on ",
-            }),
-            link(&Tip::Node(anchor.node.clone()), name),
-            words(format!(": {}", households(shared.households))),
+            match tie.kind {
+                EdgeKind::Workforce => groups_that(tie.households, "works in", "work in"),
+                EdgeKind::Ownership => {
+                    groups_that(tie.households, "holds a claim on", "hold a claim on")
+                }
+            },
+            link(&Tip::Node(tie.other.to_owned()), name_of(scene, tie.other)),
         ]);
+    }
+    if more > 0 {
+        lines.push(vec![words(format!(
+            "And {more} more ties. The wiki page lists every one."
+        ))]);
     }
 }
 
-/// One line for each class a workforce group or an owner shares households with.
+/// The strongest ties of a workforce group or an owner: the classes it shares household
+/// groups with.
 fn anchor_lines(lines: &mut Vec<Vec<Span>>, scene: &ClassScene, anchor: &SceneNode) {
-    let joined = scene
+    let ties: Vec<Tie<'_>> = scene
         .edges
         .iter()
         .filter(|edge| {
@@ -167,28 +229,34 @@ fn anchor_lines(lines: &mut Vec<Vec<Span>>, scene: &ClassScene, anchor: &SceneNo
                 .first()
                 .is_some_and(|first| first.node == anchor.id)
         })
-        .flat_map(|edge| edge.spokes.iter().skip(1));
-    let mut any = false;
-    for spoke in joined {
-        let name = scene
-            .nodes
-            .iter()
-            .find(|node| node.id == spoke.node)
-            .map_or(spoke.node.as_str(), |node| node.name.as_str());
-        lines.push(vec![
-            words("Shares households with "),
-            link(&Tip::Node(spoke.node.clone()), name),
-            words(format!(": {}", households(spoke.households))),
-        ]);
-        any = true;
-    }
-    if !any {
+        .flat_map(|edge| {
+            edge.spokes.iter().skip(1).map(|spoke| Tie {
+                kind: edge.kind,
+                other: spoke.node.as_str(),
+                households: spoke.households,
+            })
+        })
+        .collect();
+    if ties.is_empty() {
         lines.push(vec![words(match anchor.kind {
-            NodeKind::WorkforceGroup => "No class of the county shares a household with it.",
+            NodeKind::WorkforceGroup => "No class of the county shares a household group with it.",
             NodeKind::Owner | NodeKind::OtherOwners | NodeKind::Class => {
                 "No class of the county holds a claim on it."
             }
         })]);
+        return;
+    }
+    let (shown, more) = strongest(ties);
+    for tie in shown {
+        lines.push(vec![
+            groups_that(tie.households, "shared with", "shared with"),
+            link(&Tip::Node(tie.other.to_owned()), name_of(scene, tie.other)),
+        ]);
+    }
+    if more > 0 {
+        lines.push(vec![words(format!(
+            "And {more} more classes. Each class's wiki page lists its own ties."
+        ))]);
     }
 }
 

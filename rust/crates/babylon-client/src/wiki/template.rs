@@ -2,7 +2,8 @@
 //!
 //! Each page kind has one template under `templates/`. It is baseline text written once, with
 //! `{{ card("<card kind>") }}` where a card's rows go, and three values: `title`, `view` and
-//! `period`. A county page also has `background` and `credit`, and a class page has `tag`, the
+//! `period`. `{{ full_view_card("<card kind>") }}` places a card that only the full view reads:
+//! the text beside it states that limit, and the known-only page paints nothing in its place. A county page also has `background` and `credit`, and a class page has `tag`, the
 //! tag of its class; each is empty on a page of another kind. Rendering is strict: an unknown value, a card the kind does not serve, or a card
 //! placed twice fails loudly. A card a template does not place follows the text, in registry
 //! order, so no card is lost when a card is added and the template is not yet updated.
@@ -20,6 +21,9 @@ use super::card;
 /// The separator around a card's place in rendered text. It cannot appear in authored text.
 const MARK: char = '\u{1e}';
 
+/// What follows the first [`MARK`] of a card the template keeps for the full view.
+const FULL_VIEW: char = '\u{1f}';
+
 /// One block of a rendered page, in page order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PageBlock {
@@ -27,6 +31,10 @@ pub enum PageBlock {
     Text(String),
     /// The place of the card of this kind.
     Card(&'static str),
+    /// The place of a card of this kind that only the full view reads. The template's own text
+    /// states that limit, so the known-only page paints nothing here while the card holds no
+    /// rows.
+    FullViewCard(&'static str),
 }
 
 /// What a page template is rendered with.
@@ -85,14 +93,10 @@ pub fn render(
     let mut environment = Environment::empty();
     environment.set_undefined_behavior(UndefinedBehavior::Strict);
     let names = served.clone();
-    environment.add_function("card", move |name: String| -> Result<String, Error> {
-        let Some(found) = names.iter().copied().find(|served| *served == name) else {
-            return Err(Error::new(
-                ErrorKind::InvalidOperation,
-                format!("no card {name:?} serves this page kind"),
-            ));
-        };
-        Ok(format!("{MARK}{found}{MARK}"))
+    environment.add_function("card", move |name: String| place(&names, &name, ""));
+    let names = served.clone();
+    environment.add_function("full_view_card", move |name: String| {
+        place(&names, &name, FULL_VIEW.encode_utf8(&mut [0; 4]))
     });
     environment
         .add_template(kind.as_str(), source(kind))
@@ -126,7 +130,7 @@ pub fn render(
     let mut blocks = split(&rendered, &served);
     let mut placed = BTreeSet::new();
     for block in &blocks {
-        if let PageBlock::Card(name) = block {
+        if let PageBlock::Card(name) | PageBlock::FullViewCard(name) = block {
             if !placed.insert(*name) {
                 return Err(TemplateError(format!("card {name:?} is placed twice")));
             }
@@ -141,13 +145,32 @@ pub fn render(
     Ok(blocks)
 }
 
+/// The marked place of the card `name` in rendered text, or the failure when the page kind
+/// serves no such card. `prefix` is empty, or [`FULL_VIEW`] for a card kept for the full view.
+fn place(served: &[&'static str], name: &str, prefix: &str) -> Result<String, Error> {
+    let Some(found) = served.iter().copied().find(|served| *served == name) else {
+        return Err(Error::new(
+            ErrorKind::InvalidOperation,
+            format!("no card {name:?} serves this page kind"),
+        ));
+    };
+    Ok(format!("{MARK}{prefix}{found}{MARK}"))
+}
+
 /// Splits rendered text into paragraphs and card places.
 fn split(rendered: &str, served: &[&'static str]) -> Vec<PageBlock> {
     let mut blocks = Vec::new();
     for (index, part) in rendered.split(MARK).enumerate() {
         if index % 2 == 1 {
-            if let Some(name) = served.iter().copied().find(|served| *served == part) {
-                blocks.push(PageBlock::Card(name));
+            let (name, full_view) = part
+                .strip_prefix(FULL_VIEW)
+                .map_or((part, false), |name| (name, true));
+            if let Some(name) = served.iter().copied().find(|served| *served == name) {
+                blocks.push(if full_view {
+                    PageBlock::FullViewCard(name)
+                } else {
+                    PageBlock::Card(name)
+                });
             }
             continue;
         }
@@ -191,7 +214,7 @@ mod tests {
             let mut cards: Vec<&str> = blocks
                 .iter()
                 .filter_map(|block| match block {
-                    PageBlock::Card(name) => Some(*name),
+                    PageBlock::Card(name) | PageBlock::FullViewCard(name) => Some(*name),
                     PageBlock::Text(_) => None,
                 })
                 .collect();
@@ -207,13 +230,7 @@ mod tests {
     #[test]
     fn the_county_page_carries_its_wikipedia_background_and_its_credit() {
         let blocks = render(ArchiveSubjectKind::County, &page()).expect("the county page renders");
-        let texts: Vec<&str> = blocks
-            .iter()
-            .filter_map(|block| match block {
-                PageBlock::Text(text) => Some(text.as_str()),
-                PageBlock::Card(_) => None,
-            })
-            .collect();
+        let texts = texts(&blocks);
         assert!(texts
             .iter()
             .any(|text| text.starts_with("Adapted from the Wikipedia article")));
@@ -240,9 +257,88 @@ mod tests {
             .iter()
             .filter_map(|block| match block {
                 PageBlock::Text(text) => Some(text.as_str()),
-                PageBlock::Card(_) => None,
+                PageBlock::Card(_) | PageBlock::FullViewCard(_) => None,
             })
             .collect()
+    }
+
+    /// The cards a template keeps for the full view, in page order.
+    fn full_view_cards(blocks: &[PageBlock]) -> Vec<&'static str> {
+        blocks
+            .iter()
+            .filter_map(|block| match block {
+                PageBlock::FullViewCard(name) => Some(*name),
+                PageBlock::Text(_) | PageBlock::Card(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_template_that_keeps_a_card_for_the_full_view_states_that_limit_in_its_text() {
+        for kind in KINDS {
+            let subject_id = match kind {
+                ArchiveSubjectKind::Class => "26163-proletariat",
+                ArchiveSubjectKind::Stoppage => "90-3",
+                _ => "26163",
+            };
+            let context = PageContext {
+                subject_id: subject_id.into(),
+                ..page()
+            };
+            let blocks = render(kind, &context).unwrap_or_else(|error| panic!("{kind:?}: {error}"));
+            let kept: &[&str] = match kind {
+                ArchiveSubjectKind::Agency => &["agency-acts"],
+                ArchiveSubjectKind::Class => &["class-standing", "class-ties"],
+                ArchiveSubjectKind::Stoppage => &["stoppage-record"],
+                ArchiveSubjectKind::County
+                | ArchiveSubjectKind::Organization
+                | ArchiveSubjectKind::Place
+                | ArchiveSubjectKind::Workplace => &[],
+            };
+            assert_eq!(full_view_cards(&blocks), kept, "{kind:?}");
+            let stated = texts(&blocks)
+                .iter()
+                .filter(|text| text.contains("in play; the full view does."))
+                .count();
+            assert_eq!(
+                stated,
+                usize::from(!kept.is_empty()),
+                "{kind:?} states the limit of the known-only view once, where it keeps a card back"
+            );
+        }
+    }
+
+    #[test]
+    fn the_class_page_says_that_its_counts_are_of_household_groups() {
+        let context = PageContext {
+            title: "Ownership of Wayne County".into(),
+            subject_id: "26163-ownership".into(),
+            ..page()
+        };
+        let blocks = render(ArchiveSubjectKind::Class, &context).expect("the class page renders");
+        let paragraphs = texts(&blocks);
+        assert!(
+            paragraphs[0].contains("household groups"),
+            "the page says what its counts count: {}",
+            paragraphs[0]
+        );
+        for paragraph in &paragraphs[1..] {
+            assert!(
+                !paragraph
+                    .replace("household group", "")
+                    .contains("households"),
+                "a count of the page is of household groups: {paragraph}"
+            );
+        }
+    }
+
+    #[test]
+    fn split_tells_a_card_kept_for_the_full_view_from_a_card() {
+        let blocks = split("\u{1e}\u{1f}a\u{1e}\u{1e}b\u{1e}", &["a", "b"]);
+        assert_eq!(
+            blocks,
+            vec![PageBlock::FullViewCard("a"), PageBlock::Card("b")]
+        );
     }
 
     #[test]

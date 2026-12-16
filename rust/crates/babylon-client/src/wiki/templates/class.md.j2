@@ -1,4 +1,4 @@
-{{ title }} is a class as it stands in one county: the households that live by the same relation to work and to property. A class is a relation and not a list of persons, so one household can stand in more than one. This is a settler nation that lives in part on what its empire takes from the oppressed nations, and every class here stands somewhere in that taking.
+{{ title }} is a class as it stands in one county: the households that live by the same relation to work and to property. A class is a relation and not a list of persons, so one household can stand in more than one. The game counts households in groups and not one by one, so each count on this page is of household groups. This is a settler nation that lives in part on what its empire takes from the oppressed nations, and every class here stands somewhere in that taking.
 {% if tag == "proletariat" %}
 The proletariat sells its hours and is paid less than those hours make. It has nothing to keep in the settler bargain. In this country it is small, and much of it is of the oppressed nations.
 {% elif tag == "labour-aristocracy" %}
@@ -8,14 +8,11 @@ The labour reserve is held out of work, or let in by the hour. The owners keep i
 {% elif tag == "lumpen" %}
 The lumpen live outside the wage, by what they can find, take or be given. The police know them best. They can be won by either side.
 {% elif tag == "ownership" %}
-Ownership is the claim on what the hours of others make: profit and the payments made out of it. It is a relation of money, so it holds households and an income and may hold no person.
+Ownership is the claim on what the hours of others make: profit and the payments made out of it. It is a relation of money, so it holds household groups and an income and may hold no person.
 {% elif tag == "public-revenue" %}
 Public revenue is what the state takes in taxes and pays out again, to its police, its offices and its relief rolls. It is a relation of money, and a household that lives by it lives by the state's favour.
 {% endif %}
-How many households stand in it here:
+How many household groups stand in it here, and which workplaces and owners it shares them with, is a reading of the whole county. Nothing grants an organization that reading yet, so no page shows it in play; the full view does.
 
-{{ card("class-standing") }}
-
-A class also shows in whom it shares households with: the workplaces its people work in, and the owners they hold claims on.
-
-{{ card("class-ties") }}
+{{ full_view_card("class-standing") }}
+{{ full_view_card("class-ties") }}

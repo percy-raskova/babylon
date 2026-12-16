@@ -307,11 +307,34 @@ of stage 3). A link that opens a wiki page from another workspace asks the reduc
 county's dossier and a subject page carry the "Archive wiki" control, which answers the keyboard
 and the mouse.
 
+A wiki page paints what a reader needs once. Cards that share one missing reason or one refusal
+state it once, and the first of them says how many other cards it stands for. One line under the
+cards cites the view, the campaign and the period, because every card of a page reads the page's
+one request. A template places a card that only the full view reads with `full_view_card`, beside
+text that states that limit. The known-only page paints nothing in that place while the card
+holds no rows (UI-09), and the card's refusal stays in its data. The question line says that the
+Archive page is being read only while a read is in flight. An Archive with no page of the subject
+is an ordinary answer and is not painted as a fault.
+
+The cards zone is in the body face, because it holds prose and names. Bevy's exact face holds
+U+0020 to U+007E only. A test in `wiki/page.rs` reads the shipped faces and fails when a page
+text holds a character that its face lacks. The open page lies over the map: `WikiPageCover`
+keeps the wheel and a drag over the page from the map's navigator. A newly opened page starts at
+the top, and a repaint of the page already shown keeps the reader's place.
+
 A tooltip (ADR353, ADR354) reads only what the client holds in memory and never the database. A
 tooltip key is an opaque string: a screen spells its own keys and resolves them. The body and the
 page mark of a link come from `src/tooltip.rs`, which every screen's tooltips share. A click on a
 link closes every box (`TooltipState::close_all`). A screen whose tooltips show full-view values
 closes them when the view no longer shows those values (UI-09), as `classes/tooltip.rs` does.
+
+The kit moves a box to keep it inside the window, and it does not limit the height of a box. A
+screen therefore keeps each box short. A tooltip of the Classes workspace lists the four
+strongest ties of its node, says how many more there are, and ends with the link to the class's
+wiki page, whose card lists every tie. A tooltip line puts its count before its link, because the
+pieces of a line wrap as wholes and a piece must not open a line with punctuation. The class
+reading counts the household nodes of the graph, and each is a household group (ADR342): the
+tooltips, the class cards and the class page name that count "household groups".
 
 `MoneyMode` values carry their choice: `Flow` holds money or labour, and map or Sankey.
 `Freight` holds map or network. `Company` holds parent, consolidated or investment. These are

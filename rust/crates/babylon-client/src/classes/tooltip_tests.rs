@@ -4,7 +4,11 @@
 use std::time::Duration;
 
 use babylon_interface::kit::{TooltipAnchor, TooltipBox, TooltipKey};
-use babylon_persistence::observer_reader::{ClassRelation, ObserverEconomyReader};
+use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_persistence::observer_reader::{
+    ClassLink, ClassLinkTarget, ClassRelation, CountyClassGraph, ObserverEconomyReader,
+    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
+};
 use babylon_persistence::ArchivePageRef;
 use bevy::camera::NormalizedRenderTarget;
 use bevy::picking::backend::{HitData, PointerHits};
@@ -24,6 +28,8 @@ use crate::navigation::{
     support as navigation, MapRail, NavigationSnapshot as At, Perspective, Place,
 };
 use crate::tooltip::{Composed, Span};
+use crate::wiki::card::CardOutcome;
+use crate::wiki::cards::class_ties;
 use crate::wiki::nav::WikiPageRequested;
 
 const ARISTOCRACY: ClassRelation = ClassRelation::LabourAristocracy;
@@ -104,8 +110,8 @@ fn a_class_lists_whom_it_shares_households_with_and_links_its_wiki_page() {
         shown(&composed),
         vec![
             "300,000 persons",
-            "Works in Manufacturing \u{b7} in county: 25,000 households",
-            "Holds a claim on forge-motor: 500 households",
+            "25,000 household groups work in Manufacturing \u{b7} in county",
+            "500 household groups hold a claim on forge-motor",
             "Its record: the wiki page",
         ]
     );
@@ -128,7 +134,7 @@ fn a_workforce_group_lists_its_classes_and_links_each_class() {
     let lines = shown(&composed);
     assert_eq!(lines[0], "90,000 employed");
     assert!(
-        lines.contains(&"Shares households with Labour aristocracy: 25,000 households".to_owned()),
+        lines.contains(&"25,000 household groups shared with Labour aristocracy".to_owned()),
         "{lines:?}"
     );
     assert!(
@@ -141,6 +147,202 @@ fn a_workforce_group_lists_its_classes_and_links_each_class() {
             .all(|key| matches!(Tip::from_key(key), Some(Tip::Node(_)))),
         "a group has no page of its own"
     );
+}
+
+// ---- Fault 15 of the play check: a box that fits the window, and what a count counts ----
+
+const PROLETARIAT: ClassRelation = ClassRelation::Proletariat;
+
+fn tie(class: ClassRelation, target: ClassLinkTarget, households: u64) -> ClassLink {
+    ClassLink {
+        class,
+        target,
+        households,
+    }
+}
+
+/// The Wayne graph with the proletariat tied to five workforce groups, one named owner and
+/// the other owners: seven ties, three of them of seven household groups each.
+fn many_ties() -> CountyClassGraph {
+    let mut graph = fixture::wayne_graph();
+    for (function, households) in [
+        (EconomicFunction::Food, 7),
+        (EconomicFunction::Extraction, 9),
+        (EconomicFunction::BusinessServices, 7),
+    ] {
+        let key = WorkforceGroupKey {
+            function: Some(function),
+            placement: WorkplacePlacement::InCounty,
+        };
+        graph.workforces.push(WorkforceGroup {
+            key,
+            workplaces: 1,
+            households,
+            employed: households,
+            reserve: 0,
+            hours: 0,
+            wages_micros: 0,
+        });
+        graph.links.push(tie(
+            PROLETARIAT,
+            ClassLinkTarget::Workforce(key),
+            households,
+        ));
+    }
+    graph.links.push(tie(
+        PROLETARIAT,
+        ClassLinkTarget::Owner("forge-motor".into()),
+        7,
+    ));
+    graph
+        .links
+        .push(tie(PROLETARIAT, ClassLinkTarget::OtherOwners, 2));
+    graph
+}
+
+#[test]
+fn a_class_with_many_ties_shows_its_four_strongest_then_how_many_more_then_its_wiki_page() {
+    let graph = many_ties();
+    let scene = ClassScene::of(&graph);
+    let composed = super::compose(&class_tip(PROLETARIAT), Some(&scene));
+    assert_eq!(
+        shown(&composed),
+        vec![
+            "1,200,000 persons",
+            "60,000 household groups work in Manufacturing \u{b7} in county",
+            "30,000 household groups work in Household services \u{b7} outside county",
+            "9 household groups work in Extraction \u{b7} in county",
+            // Three ties count seven: the first in the scene's order stands for them.
+            "7 household groups work in Food \u{b7} in county",
+            "And 3 more ties. The wiki page lists every one.",
+            "Its record: the wiki page",
+        ]
+    );
+    assert_eq!(
+        links(&composed).last(),
+        Some(&Tip::Page(PROLETARIAT).key()),
+        "the box ends with the way to the wiki page"
+    );
+    // The page does list every one: the card of the class's ties has a row for each.
+    let CardOutcome::Rows(rows) = class_ties::compose(PROLETARIAT, &graph) else {
+        panic!("the class has ties");
+    };
+    assert_eq!(rows.len(), 4 + 3);
+}
+
+#[test]
+fn a_class_with_one_tie_over_four_shows_them_all() {
+    let mut graph = many_ties();
+    graph.links.retain(|link| {
+        link.class != PROLETARIAT
+            || !matches!(
+                link.target,
+                ClassLinkTarget::Owner(_) | ClassLinkTarget::OtherOwners
+            )
+    });
+    let scene = ClassScene::of(&graph);
+    let lines = shown(&super::compose(&class_tip(PROLETARIAT), Some(&scene)));
+    assert_eq!(lines.len(), 1 + 5 + 1, "{lines:?}");
+    assert!(
+        lines.iter().all(|line| !line.contains("more")),
+        "a line that stands for one tie saves no room: {lines:?}"
+    );
+}
+
+#[test]
+fn a_group_many_classes_share_shows_the_four_strongest_and_how_many_more() {
+    let mut graph = fixture::wayne_graph();
+    graph.classes[5].households = 3;
+    for (class, households) in [
+        (ClassRelation::Lumpen, 40),
+        (ClassRelation::Ownership, 40),
+        (ClassRelation::PublicRevenue, 3),
+    ] {
+        graph.links.push(tie(
+            class,
+            ClassLinkTarget::Workforce(fixture::MAKING),
+            households,
+        ));
+    }
+    let scene = ClassScene::of(&graph);
+    let group = node_named(&scene, "Manufacturing \u{b7} in county");
+    let composed = super::compose(&Tip::Node(group), Some(&scene));
+    assert_eq!(
+        shown(&composed),
+        vec![
+            "90,000 employed",
+            "60,000 household groups shared with Proletariat",
+            "25,000 household groups shared with Labour aristocracy",
+            "5,000 household groups shared with Labour reserve",
+            // Two classes share forty: the first in class order stands for them.
+            "40 household groups shared with Lumpen",
+            "And 2 more classes. Each class's wiki page lists its own ties.",
+        ]
+    );
+}
+
+#[test]
+fn one_household_group_takes_the_singular() {
+    let mut graph = fixture::wayne_graph();
+    for link in &mut graph.links {
+        if link.class == ARISTOCRACY {
+            link.households = 1;
+        }
+    }
+    let scene = ClassScene::of(&graph);
+    let lines = shown(&super::compose(&class_tip(ARISTOCRACY), Some(&scene)));
+    assert_eq!(
+        lines[1..3],
+        [
+            "1 household group works in Manufacturing \u{b7} in county",
+            "1 household group holds a claim on forge-motor",
+        ]
+    );
+}
+
+/// Every tip of the scene: each node's, and each class's page.
+fn every_tip(scene: &ClassScene) -> Vec<Composed> {
+    scene
+        .nodes
+        .iter()
+        .map(|node| Tip::Node(node.id.clone()))
+        .chain(ClassRelation::ALL.map(Tip::Page))
+        .map(|tip| super::compose(&tip, Some(scene)))
+        .collect()
+}
+
+#[test]
+fn no_piece_that_can_wrap_onto_a_line_of_its_own_starts_with_punctuation() {
+    let scene = ClassScene::of(&many_ties());
+    for composed in every_tip(&scene) {
+        for spans in &composed.lines {
+            // The pieces of a line wrap as wholes, so each piece after the first can open a
+            // line of the box.
+            for span in spans.iter().skip(1) {
+                let (Span::Words(words) | Span::Link { words, .. }) = span;
+                assert!(
+                    words.starts_with(char::is_alphanumeric),
+                    "{:?} can open a line of the box {:?}",
+                    words,
+                    composed.heading
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_count_of_households_a_tip_shows_is_named_as_household_groups() {
+    let scene = ClassScene::of(&many_ties());
+    for composed in every_tip(&scene) {
+        for line in shown(&composed) {
+            assert!(
+                !line.replace("household group", "").contains("household"),
+                "the reader counts household groups, and the box {:?} says: {line}",
+                composed.heading
+            );
+        }
+    }
 }
 
 #[test]
@@ -291,7 +493,7 @@ fn the_mouse_goes_from_a_class_label_to_the_wiki_page_of_the_class() {
     assert_eq!(boxes(&mut app), 1, "the label's box is open");
     let text = box_text(&mut app);
     assert!(text.contains("Labour aristocracy"), "{text}");
-    assert!(text.contains("25,000 households"), "{text}");
+    assert!(text.contains("25,000 household groups"), "{text}");
 
     let link = anchor_of(&mut app, &Tip::Page(ARISTOCRACY).key())
         .expect("the box links the wiki page of the class");

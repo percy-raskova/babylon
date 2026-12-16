@@ -8,7 +8,7 @@ mod projection;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use balances::collect_selected;
+pub(crate) use balances::{account_claims, collect_selected};
 pub use model::{
     CashFlowCategory, CashFlowStatement, CashFlowTransfer, PlanningControl, SiteAccountingPeriod,
     SiteBalanceSheet, SiteBookStatements, SiteCashFlowTotals, SiteFinancialStatements,

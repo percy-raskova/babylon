@@ -32,7 +32,7 @@ const NO_BOUND_COMPANY: &str =
 const FOUNDATION: &str = "Company-books reads begin with the first committed period.";
 
 /// The returned balance fields, in their declared order.
-const BALANCE_FIELDS: usize = 11;
+const BALANCE_FIELDS: usize = 13;
 
 /// The returned elimination lines: three opening-to-closing pairs and six
 /// single amounts.
@@ -97,10 +97,20 @@ fn book_rows(books: &CompanyBookPeriod) -> Vec<Vec<DossierSegment>> {
         pair_row("Spendable cash", &opening.cash, &closing.cash),
         pair_row("Restricted funds", &opening.reserves, &closing.reserves),
         pair_row("Receivables", &opening.receivables, &closing.receivables),
+        pair_row(
+            "Advances on equipment",
+            &opening.advances,
+            &closing.advances,
+        ),
         pair_row("Inventory", &opening.inventory, &closing.inventory),
         pair_row("Freight", &opening.freight, &closing.freight),
         pair_row("Equipment", &opening.equipment, &closing.equipment),
         pair_row("Investments", &opening.investments, &closing.investments),
+        pair_row(
+            "Public debt held",
+            &opening.public_debt,
+            &closing.public_debt,
+        ),
         pair_row("Assets", &opening.assets, &closing.assets),
         pair_row("Liabilities", &opening.liabilities, &closing.liabilities),
         pair_row("Equity", &opening.equity, &closing.equity),
@@ -250,12 +260,14 @@ mod tests {
         assert_eq!(row_text(&rows[0]), "Parent books");
         assert_eq!(row_text(&rows[1]), "Spendable cash  $1.00 → $1.50");
         assert_eq!(row_text(&rows[2]), "Restricted funds  $0.00 → $0.00");
-        assert_eq!(row_text(&rows[11]), "Retained earnings  $0.00 → $0.00");
-        assert_eq!(row_text(&rows[12]), "Consolidated books");
-        assert_eq!(row_text(&rows[13]), "Spendable cash  $2.00 → $2.50");
-        assert_eq!(row_text(&rows[24]), "Consolidation eliminations");
-        assert_eq!(row_text(&rows[25]), "Member investments  $0.00 → $0.00");
-        assert_eq!(row_text(&rows[33]), "Unrealized margin  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[4]), "Advances on equipment  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[9]), "Public debt held  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[13]), "Retained earnings  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[14]), "Consolidated books");
+        assert_eq!(row_text(&rows[15]), "Spendable cash  $2.00 → $2.50");
+        assert_eq!(row_text(&rows[28]), "Consolidation eliminations");
+        assert_eq!(row_text(&rows[29]), "Member investments  $0.00 → $0.00");
+        assert_eq!(row_text(&rows[37]), "Unrealized margin  $0.00 → $0.00");
     }
 
     #[test]
@@ -267,7 +279,7 @@ mod tests {
         assert_eq!(rows.len(), 3 + 2 * BALANCE_FIELDS + ELIMINATION_ROWS);
         for (index, row) in rows.iter().enumerate() {
             let text = row_text(row);
-            if matches!(index, 0 | 12 | 24) {
+            if matches!(index, 0 | 14 | 28) {
                 assert!(!text.contains('$'), "a heading carries no amount: {text}");
             } else {
                 assert!(text.contains("$0.00"), "zero stays explicit: {text}");
@@ -275,7 +287,7 @@ mod tests {
         }
         accounts.eliminations.margin_created = money(1_250_000);
         let rows = compose(&accounts);
-        assert_eq!(row_text(&rows[31]), "Margin created  $1.25");
+        assert_eq!(row_text(&rows[35]), "Margin created  $1.25");
     }
 
     #[test]

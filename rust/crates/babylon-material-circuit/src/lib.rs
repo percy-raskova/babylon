@@ -140,9 +140,10 @@ pub use technique::{
     IndustryFrontier, MechanizationIndustry, MechanizationRange, ProcessTechnique,
 };
 pub use valuation::{
-    CapitalAccount, CompanyBasisAsset, CompanyBasisMovement, CompanySale, EquityCarryingValue,
-    FreightCarryingValue, HistoricalCostBook, HistoricalCostSnapshot, IncomeReceipt,
-    IncomeStatement, StockCarryingValue, MAX_CARRYING_STOCKS, MAX_COMPANY_BASIS_MOVEMENTS,
+    AccountClaim, AccountClaimKind, CapitalAccount, CompanyBasisAsset, CompanyBasisMovement,
+    CompanySale, EquityCarryingValue, FreightCarryingValue, HistoricalCostBook,
+    HistoricalCostSnapshot, IncomeReceipt, IncomeStatement, StockCarryingValue,
+    MAX_CARRYING_STOCKS, MAX_COMPANY_BASIS_MOVEMENTS,
 };
 
 pub use tiers::{

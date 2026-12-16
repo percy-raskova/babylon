@@ -64,6 +64,8 @@ pub struct SiteBookStatements {
 }
 
 /// No liabilities are inferred from unpaid tax assessments or purchase promises.
+/// The claims the circuit's net-asset law counts are on the sheet: an advance on equipment not yet delivered
+/// (PER-379), a bill between businesses (PER-393) and a claim on a public account's debt book (ADR362).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteBalanceSheet {
     pub cash: Currency,
@@ -74,8 +76,18 @@ pub struct SiteBalanceSheet {
     pub freight: Currency,
     pub equity_investments: Currency,
     pub equipment: Currency,
+    /// Advances this buyer paid on equipment its makers have not delivered.
+    pub equipment_advances_paid: Currency,
+    /// Bills, due and overdue, that buyers owe this maker.
+    pub bills_receivable: Currency,
+    /// Principal and interest that public accounts owe this lender.
+    pub public_debt_held: Currency,
     pub total_assets: Currency,
     pub wage_payables: Currency,
+    /// Advances this maker was paid on equipment it has not delivered.
+    pub equipment_advances_received: Currency,
+    /// Bills, due and overdue, that this buyer owes its makers.
+    pub bills_payable: Currency,
     pub total_liabilities: Currency,
     pub opening_capital: Currency,
     pub contributed_capital: Currency,

@@ -1,9 +1,7 @@
 //! Reconcile physical identities and per-account net assets without recapture.
 use super::Result;
-use crate::DebtBook;
 use crate::MaterialCatalog;
 use crate::{AccountId, CircuitAccounting, MaterialCircuitError, MaterialCircuitState};
-use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
 pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> Result<()> {
@@ -66,11 +64,11 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
     }
     super::equipment::validate_assets(catalog, state, costs)?;
     let mut net_assets = costs.net_assets(&economy.book)?;
-    // An advance on equipment not yet delivered is its buyer's asset and its maker's debt (PER-379).
-    for (buyer, maker, advance) in crate::equipment::advance::outstanding(state)? {
+    // An advance, a bill and a public debt claim are their creditor's asset and their debtor's debt.
+    for claim in state.account_claims()? {
         for (account, value) in [
-            (buyer, advance),
-            (maker, super::sub(super::zero(), advance)?),
+            (claim.creditor, claim.amount),
+            (claim.debtor, super::sub(super::zero(), claim.amount)?),
         ] {
             let total = net_assets
                 .get_mut(&account)
@@ -78,23 +76,6 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
             *total = super::add(*total, value)?;
         }
     }
-    // A bill between businesses is its maker's asset and its buyer's debt (PER-393).
-    for bill in &economy.financial.bills {
-        let owed = super::add(bill.due, bill.overdue)?;
-        for (account, value) in [
-            (AccountId::Site(bill.creditor), owed),
-            (
-                AccountId::Site(bill.debtor),
-                super::sub(super::zero(), owed)?,
-            ),
-        ] {
-            let total = net_assets
-                .get_mut(&account)
-                .ok_or(MaterialCircuitError::ValuationInvariant)?;
-            *total = super::add(*total, value)?;
-        }
-    }
-    add_public_debt(&mut net_assets, &economy.financial.debt_books)?;
     for (account, assets) in net_assets {
         let row = &costs.accounts[&account];
         if assets
@@ -104,31 +85,6 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
             )?
         {
             return Err(MaterialCircuitError::ValuationInvariant);
-        }
-    }
-    Ok(())
-}
-
-/// A public account's bond is its holder's asset and the account's debt (ADR362).
-fn add_public_debt(
-    net_assets: &mut BTreeMap<AccountId, Currency>,
-    books: &[DebtBook],
-) -> Result<()> {
-    for debt in books {
-        for claim in &debt.claims {
-            let owed = super::add(super::add(claim.principal, claim.arrears)?, claim.due)?;
-            for (account, value) in [
-                (AccountId::Site(claim.holder), owed),
-                (
-                    AccountId::Public(debt.account),
-                    super::sub(super::zero(), owed)?,
-                ),
-            ] {
-                let total = net_assets
-                    .get_mut(&account)
-                    .ok_or(MaterialCircuitError::ValuationInvariant)?;
-                *total = super::add(*total, value)?;
-            }
         }
     }
     Ok(())

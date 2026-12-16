@@ -11,7 +11,7 @@ use crate::economic_flows::Principals;
 use crate::{michigan_economy, site_financial_statements};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, CompanyId, MaterialCircuitState, SiteId,
+    AccountId, CircuitAccounting, CompanyId, MaterialCircuitState, OutboundOrderId, SiteId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::BTreeMap;
@@ -255,8 +255,25 @@ fn admitted_orders(
                 .purchases
                 .get(&s.order)
                 .ok_or(CompanyStatementsError::BasisMismatch)?;
-            let amount = terms
-                .price
+            // A unit of an equipment order with an advance cost its buyer the advance and the rest (PER-379).
+            let advance = match s.order {
+                OutboundOrderId::Delivery(order) => {
+                    principals.purchases.get(&OutboundOrderId::Delivery(
+                        babylon_material_circuit::equipment_advance_order_id(order),
+                    ))
+                }
+                _ => None,
+            };
+            if advance
+                .is_some_and(|paid| paid.payer != terms.payer || paid.recipient != terms.recipient)
+            {
+                return Err(CompanyStatementsError::BasisMismatch);
+            }
+            let unit_price = match advance {
+                Some(paid) => terms.price.checked_add(paid.price)?,
+                None => terms.price,
+            };
+            let amount = unit_price
                 .micro_units()
                 .checked_mul(i128::from(row.quantity))
                 .ok_or(CompanyStatementsError::Arithmetic)?;

@@ -15,7 +15,7 @@ use babylon_kernel::content_digest;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::{CountyDebtOrder, EventId};
+use crate::{CountyDebtOrder, CountyReviewError, EventId};
 
 /// Current wire schema of the government's values.
 pub const GOVERNMENT_SCHEMA_VERSION: u32 = 1;
@@ -101,6 +101,37 @@ pub enum GovernmentError {
     InvalidSeatTerm,
     /// A seat's number is not one of the body's.
     NoSuchSeat,
+    /// An exact sum, difference or product left its range.
+    Arithmetic,
+    /// The County Review refuses the electorate's configuration or roster, for its own reason.
+    Electorate(CountyReviewError),
+    /// The electorate is of another place than the body's.
+    ElectorateOutsideBody,
+    /// The free hours are not one figure for each configured group.
+    FreeHoursShape,
+    /// The county's pay rows are not in order of crew and unique, or a row names a crew the
+    /// configuration does not hold, a crew that is paid no wage, or no hours.
+    CountyPayNotCanonical,
+    /// People work away from, or at, a crew the county's account funds. The roster holds them by
+    /// crew and not by household, so it cannot give those households' county income.
+    AwayAtCountyCrew,
+    /// A programme's bills are not in the register's order and unique.
+    ProgrammeNotCanonical,
+    /// A bill is a row of another jurisdiction than the body's.
+    BillOutsideBody,
+    /// Reach rows are not in order of district and position and unique, or a row is empty.
+    ReachNotCanonical,
+    /// Reach names a position the roster does not hold.
+    ReachOutsideRoster,
+    /// More households know a programme than the district holds at the position.
+    ReachExceedsHouseholds,
+    /// A slate names no organization, or its seats are not in order and unique.
+    SlateNotCanonical,
+    /// A slate challenges a seat its own organization holds.
+    SlateHoldsSeat,
+    /// Two slates challenge one seat, or an organization has two slates. Reach is counted slate
+    /// by slate, so it cannot say which households know two programmes.
+    SeatContestedTwice,
     /// A value could not be written or read as canonical JSON.
     Codec,
     /// A value exceeds its size bound.

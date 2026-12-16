@@ -369,6 +369,15 @@ pub enum EnactingAct {
     Observed(String),
 }
 
+impl EnactingAct {
+    fn validate(&self) -> Result<(), GovernmentError> {
+        match self {
+            Self::Observed(source) if source.is_empty() => Err(GovernmentError::InvalidSource),
+            Self::Observed(_) | Self::Event(_) => Ok(()),
+        }
+    }
+}
+
 /// A row's name: the content digest of its canonical bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct LawRowId(pub [u8; 32]);
@@ -422,12 +431,7 @@ impl LawRow {
             LawValue::DebtOrder(_) | LawValue::Prohibition => {}
         }
         self.validate_band()?;
-        match &self.enacting_act {
-            EnactingAct::Observed(source) if source.is_empty() => {
-                Err(GovernmentError::InvalidSource)
-            }
-            EnactingAct::Observed(_) | EnactingAct::Event(_) => Ok(()),
-        }
+        self.enacting_act.validate()
     }
 
     fn validate_floor(&self, steps: &[FloorStep]) -> Result<(), GovernmentError> {
@@ -629,7 +633,7 @@ impl LawRegister {
             return Ok(None);
         }
         for above in &self.rows {
-            // A row is preempted only from above, so this descent ends at the nation.
+            // A row is preempted only from above, so this climb ends at the nation.
             if above.preempts(row) && self.status_at(above, period)? == Some(LawStatus::InForce) {
                 return Ok(Some(LawStatus::Preempted { by: above.id()? }));
             }

@@ -6,6 +6,8 @@ Babylon splits its license by kind of content, not by directory tree shape:
 
 - **Code and the Bevy image estate: AGPL-3.0-or-later.** Read [`LICENSE`](LICENSE).
 - **CC0 audio estates: CC0-1.0.** Read [`LICENSE-ASSETS`](LICENSE-ASSETS).
+- **County background text in the wiki: CC BY-SA 4.0.** It is adapted from Wikipedia. See
+  "Third-party license".
 - **Phi and Panopticon themes: author-authorized distribution.** See the permission below.
 
 The project verified `LICENSE` against the FSF canonical text at
@@ -76,6 +78,10 @@ for these two themes; the separate CC0 audio estates above retain their licenses
 - `.design-sync/fonts-nerd/iosevka-nerd-mono.woff` — Iosevka Nerd Font,
   ships under its own upstream license (SIL OFL 1.1). This repository does
   not hold copyright over this file and does not relicense it AGPL or CC0.
+- `rust/crates/babylon-client/wiki-content/counties-wikipedia/` — county
+  background text adapted from the English Wikipedia, CC BY-SA 4.0. Its
+  `LICENSE.md` states the source, the changes and the share-alike term;
+  its two `counties-*.json` files name each article and revision. It is not AGPL or CC0.
 <!-- vale on -->
 
 ## Known gaps — flagged, not yet decided

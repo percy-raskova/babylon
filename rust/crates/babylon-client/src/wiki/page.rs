@@ -27,7 +27,7 @@ use bevy::text::LineBreak;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
 use crate::navigation::{Navigation, NavigationSnapshot, Place};
-use crate::observer::{ObservationContext, ObserverSession};
+use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverFontRole, ObserverFrame, ObserverUiState};
@@ -276,11 +276,44 @@ impl WikiReadIdentity<'_> {
         page_request(target, self.campaign.0, session, snapshot)
     }
 
-    /// The session still shows the observation the captured read bound.
+    /// The session still shows the observation the captured read bound, under
+    /// the same view.
     fn observation_still_open(&self, request: &CardRequest) -> bool {
+        self.view_still_open(request)
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|session| session.viewed_tick == request.tick)
+    }
+
+    /// The session still shows the campaign and the view the captured read
+    /// bound. A read under one view never shows under the other (UI-09).
+    fn view_still_open(&self, request: &CardRequest) -> bool {
         self.session.as_ref().is_some_and(|session| {
-            session.campaign == request.campaign && session.viewed_tick == request.tick
+            session.campaign == request.campaign
+                && session.context().perspective == perspective_of(request.visibility)
         })
+    }
+}
+
+/// The player's view that a read capability serves.
+const fn perspective_of(visibility: ObserverVisibility) -> Perspective {
+    match visibility {
+        ObserverVisibility::FullObserver => Perspective::FullObserver,
+        ObserverVisibility::KnownPreview => Perspective::PlayerKnowledge,
+    }
+}
+
+/// Drop the installed page when the session turns to another campaign or
+/// view, so a full-view page never stays on screen in the known-only view
+/// while the next read runs, or after it fails.
+fn drop_page_of_another_view(identity: WikiReadIdentity, mut installed: ResMut<InstalledWikiPage>) {
+    let stale = installed
+        .0
+        .as_ref()
+        .is_some_and(|read| !identity.view_still_open(&read.request));
+    if stale {
+        installed.0 = None;
     }
 }
 
@@ -631,6 +664,7 @@ fn wiki_card_rows(read: Option<&WikiPageRead>, title: &str) -> Vec<Vec<DossierSe
         title: title.to_owned(),
         visibility: read.request.visibility,
         period: read.request.tick,
+        subject_id: read.request.subject.id().to_owned(),
     };
     let mut card_rows: Vec<Vec<DossierSegment>> = Vec::new();
     match template::render(read.request.subject.kind(), &page) {
@@ -1163,6 +1197,7 @@ impl Plugin for WikiPlugin {
                 Update,
                 (
                     close_hidden_wiki_page,
+                    drop_page_of_another_view,
                     drive_wiki_page,
                     collect_wiki_page,
                     apply_wiki_controls,
@@ -1412,6 +1447,72 @@ mod tests {
             }
             other => panic!("expected one in-flight page read, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_full_view_page_leaves_when_the_player_turns_to_the_known_view() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(session())
+            .insert_resource(frame())
+            .insert_resource(DossierCampaignId(campaign_id()))
+            .insert_resource(InstalledWikiPage(Some(installed_read(
+                target("7").subject().clone(),
+            ))))
+            .add_systems(Update, drop_page_of_another_view);
+        app.update();
+        let installed = app.world().resource::<InstalledWikiPage>();
+        assert!(installed.0.is_some(), "the same view keeps its page");
+
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .set_perspective(Perspective::PlayerKnowledge);
+        app.update();
+        let installed = app.world().resource::<InstalledWikiPage>();
+        assert!(installed.0.is_none(), "the full-view page left");
+    }
+
+    #[test]
+    fn a_full_view_read_in_flight_never_installs_in_the_known_view() {
+        let read = installed_read(target("7").subject().clone());
+        let pool = AsyncComputeTaskPool::get_or_init(TaskPool::new);
+        let task = pool.spawn(async move { Ok(read) });
+        let mut session = session();
+        session.set_perspective(Perspective::PlayerKnowledge);
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(session)
+            .insert_resource(frame())
+            .insert_resource(DossierCampaignId(campaign_id()))
+            .init_resource::<InstalledWikiPage>()
+            .init_resource::<WikiNavigation>()
+            .insert_resource(WikiFetchState::InFlight {
+                target: target("7"),
+                request: expected_request(target("7").subject()),
+                task,
+            })
+            .add_systems(Update, collect_wiki_page);
+        app.world_mut()
+            .resource_mut::<WikiNavigation>()
+            .open(target("7"));
+        for _ in 0..1000 {
+            app.update();
+            if matches!(
+                app.world().resource::<WikiFetchState>(),
+                WikiFetchState::Idle
+            ) {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        assert!(
+            matches!(
+                app.world().resource::<WikiFetchState>(),
+                WikiFetchState::Idle
+            ),
+            "the read completed and was dropped"
+        );
+        assert!(app.world().resource::<InstalledWikiPage>().0.is_none());
     }
 
     #[test]

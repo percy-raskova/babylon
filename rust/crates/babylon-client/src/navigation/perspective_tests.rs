@@ -111,7 +111,7 @@ fn the_key_of_the_sessions_reads_is_read_only_by_the_named_files() {
     );
 }
 
-const KEY_READERS: [&str; 12] = [
+const KEY_READERS: [&str; 13] = [
     "navigation/reducer.rs",
     "observer_controls.rs",
     "observer_io/qualification/advance.rs",
@@ -124,6 +124,7 @@ const KEY_READERS: [&str; 12] = [
     "production/view.rs",
     "session_log.rs",
     "visit_history/history.rs",
+    "wiki/page.rs",
 ];
 
 /// The scene workspace `Navigation::scene` answered in the frame, for each kind of campaign.

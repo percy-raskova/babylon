@@ -13,6 +13,7 @@ use babylon_persistence::observer_reader::ObserverVisibility;
 use babylon_persistence::ArchiveSubjectKind;
 use minijinja::{context, Environment, Error, ErrorKind, UndefinedBehavior};
 
+use super::background::{self, Article};
 use super::card;
 
 /// The separator around a card's place in rendered text. It cannot appear in authored text.
@@ -36,6 +37,8 @@ pub struct PageContext {
     pub visibility: ObserverVisibility,
     /// The committed period the page reads.
     pub period: u64,
+    /// The subject's id: for a county, its five-digit FIPS code.
+    pub subject_id: String,
 }
 
 /// Why a page template did not render.
@@ -93,6 +96,10 @@ pub fn render(
         ObserverVisibility::FullObserver => "full observer view",
         ObserverVisibility::KnownPreview => "known-only view",
     };
+    let background = match kind {
+        ArchiveSubjectKind::County => background::county(&page.subject_id),
+        _ => None,
+    };
     let rendered = environment
         .get_template(kind.as_str())
         .and_then(|template| {
@@ -100,6 +107,8 @@ pub fn render(
                 title => page.title.as_str(),
                 view => view,
                 period => page.period,
+                background => background.map_or("", |article| article.text.as_str()),
+                credit => background.map(Article::credit).unwrap_or_default(),
             })
         })
         .map_err(|error| TemplateError(error.to_string()))?;
@@ -161,6 +170,7 @@ mod tests {
             title: "Wayne County".into(),
             visibility: ObserverVisibility::KnownPreview,
             period: 4,
+            subject_id: "26163".into(),
         }
     }
 
@@ -186,6 +196,25 @@ mod tests {
             served.sort_unstable();
             assert_eq!(cards, served, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn the_county_page_carries_its_wikipedia_background_and_its_credit() {
+        let blocks = render(ArchiveSubjectKind::County, &page()).expect("the county page renders");
+        let texts: Vec<&str> = blocks
+            .iter()
+            .filter_map(|block| match block {
+                PageBlock::Text(text) => Some(text.as_str()),
+                PageBlock::Card(_) => None,
+            })
+            .collect();
+        assert!(texts
+            .iter()
+            .any(|text| text.starts_with("Adapted from the Wikipedia article")));
+        assert!(
+            texts.iter().any(|text| text.contains("Detroit")),
+            "{texts:?}"
+        );
     }
 
     #[test]

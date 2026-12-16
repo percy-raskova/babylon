@@ -29,14 +29,19 @@ ADR353_nested_tooltips_and_page_templates:
     the committed period and never queries the database per hover. A tooltip
     shows only what that snapshot holds, and says so when it holds nothing.
 
-    A wiki page renders its kind's template, strict MiniJinja, with three
-    values: the title, the view and the period. `card("<kind>")` places a
+    A wiki page renders its kind's template, strict MiniJinja, with the
+    title, the view and the period, and on a county page its background and
+    the background's credit. `card("<kind>")` places a
     registered card's rows. A card the kind does not serve, a card placed
     twice or an unknown value fails the render. A card the template does not
     place follows the text in registry order, and a failed template names its
     failure and shows every card, so a template never hides a card.
-    Baseline text is written by Claude; it states no figure, which only the
-    cards supply.
+    Baseline text is written by Claude; it states no figure of the campaign,
+    which only the cards supply. A county page also carries the lead of the
+    county's English Wikipedia article as real-world background, under the
+    Director's ruling of 2026-12-14: that text is a separately credited
+    CC BY-SA 4.0 set in `wiki-content/counties-wikipedia/`, apart from the
+    CC0 content, and the page names its article, revision and licence.
   alternatives: |
     Querying Postgres on each hover would delay every box by a read and load
     the database with reads the snapshot already answers. A tooltip system

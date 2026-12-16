@@ -74,3 +74,49 @@ identity `ArchivePageRef` (UI-08), the view sets what is shown (UI-09).
 | 6 | Pull request | `check:static`, the Python unit suite, the Rust gate |
 
 Each step is one commit or more, pushed to the branch.
+
+## Pages for City PD, a stoppage and a class (design of 2026-12-15)
+
+**Choice.** `agency`, `stoppage` and `class` become *live* kinds of `ArchiveSubjectKind`. The wiki
+names, templates and cards them like any other kind. The Archive stores nothing for them: its
+constructors refuse a live kind, so none reaches a stored row or a hash.
+
+**Where the cards read.** In the known-only view a card composes from the organizer view that the
+client already holds in memory, the same facts its tooltip shows. The Director preferred this on
+2026-12-14 ("pull everything from in-memory then, since that's where the state lies for the game").
+In the full view a card reads the observer readers that exist. So the slice changes no SQL.
+
+**Why no SQL.** Any SQL edit moves the schema marker, and a runtime refuses a database on another
+marker. A view over the stored organizer receipts would strand every saved campaign and would
+still show less than the tooltip, because pay, the fund, the forecast and the methods City PD used
+on us are in no table that the known-only role can read. Views stay the way to serve past periods
+later.
+
+**Identity.**
+
+| Kind | Id | Source |
+| --- | --- | --- |
+| agency | the actor id of City PD | `StateApparatus` events; `visitor_actor_id` of a visit |
+| stoppage | `<organization actor id>-<called period>` | the strike notice's call |
+| class | `<county FIPS>-<class tag>` | the county class hypergraph's edge |
+
+**Cards.**
+
+| Card | Question | Known view | Full view |
+| --- | --- | --- | --- |
+| agency-record | What has this agency done to us? | methods used, visits, detentions | same |
+| agency-acts | What did this agency decide this period? | refused, names the full view | the period's events |
+| stoppage-call | What did we ask, where, and can we hold? | call, ask, pay, fund, forecast | same |
+| stoppage-record | Who stopped, and did the employer give way? | refused | the period's events |
+| class-standing | How many households stand in this class here? | missing: nothing grants it yet | class hypergraph |
+| class-ties | Which groups and owners share households with it? | missing, same reason | same read |
+
+A City PD page in play never names a case or a member from its file, although the county's public
+reasons count them.
+
+**A fault the review found, fixed first.** The page painted any installed read of its subject, so a
+full-view page stayed on screen after the player turned to the known-only view, and a full-view
+read in flight could still install. A page now leaves when the view or the campaign changes.
+
+**Order.** The decision record; the kinds and their refusal by storage; the pages, agency first;
+the tooltip links and class anchors; a play check.

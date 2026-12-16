@@ -116,6 +116,7 @@ fn organized(slice: DonorsSlice) -> (OrganizerConfig, OrganizerState) {
         contracts: vec![],
         whole_member_workplaces: vec![],
         investigated_workplaces: vec![],
+        organizing_demands: vec![],
     });
     (config, state)
 }
@@ -379,13 +380,26 @@ fn a_working_slice_at_a_county_workplace_pays_dues_there_and_the_meeting_reads_t
     assert!(PayFightReceipts::of(&closed, &twice).is_err());
 }
 
-/// ADR360 R3: the meeting reads the groups paid a wage at the workplace the period's contact was
-/// made at: at the retailer nobody is paid a wage, at the employer the donors are.
+/// ADR360 R3, ADR363 R2: the meeting reads the groups paid a wage at the workplace the period's
+/// contact was made at and at each workplace where a slice works or is invited, in workplace
+/// order: a member slice weighs the rise of a call, a demand or a contract on its own hours there,
+/// and its contacts reach its fellow workers there, whatever the period's act was. With no slice
+/// anywhere the retailer's groups alone are read, and nobody is paid a wage there.
 #[test]
-fn the_meeting_reads_the_groups_of_the_workplace_the_contact_was_made_at() {
-    let (config, state) = organized(DonorsSlice::Member);
+fn the_meeting_reads_the_groups_of_each_workplace_where_a_slice_works() {
     let (_, transition, receipts) = first_close();
-    let pools = |organized_at: Option<OrganizerStrikeTerms>| {
+    let pools = |slice: Option<DonorsSlice>, organized_at: Option<OrganizerStrikeTerms>| {
+        let (config, mut state) = organized(slice.unwrap_or(DonorsSlice::Member));
+        if slice.is_none() {
+            let book = state.organization.as_mut().expect("the book");
+            let organizer = book.roster.organizer().clone();
+            book.roster = OrganizationRoster::new(
+                config.controlled_actor_id,
+                8,
+                [(organizer.id, organizer)].into_iter().collect(),
+            )
+            .expect("the organizer alone");
+        }
         organization_workplace::facts(&Reading {
             state: &transition.state,
             period: 1,
@@ -401,20 +415,96 @@ fn the_meeting_reads_the_groups_of_the_workplace_the_contact_was_made_at() {
         .pools
         .to_vec()
     };
+    let donors = vec![OrganizationPoolFacts {
+        household: agency_control::donor().as_bytes(),
+        site_id: pay_fight_tests::terms().site_id,
+        unit_id: pay_fight_tests::terms().unit_id,
+        workers: 4,
+        hours_per_worker: 160,
+    }];
     assert!(
-        pools(None).is_empty(),
+        pools(None, None).is_empty(),
         "nobody is paid a wage at the retailer"
     );
+    assert_eq!(pools(None, Some(pay_fight_tests::terms())), donors);
     assert_eq!(
-        pools(Some(pay_fight_tests::terms())),
-        vec![OrganizationPoolFacts {
-            household: agency_control::donor().as_bytes(),
-            site_id: pay_fight_tests::terms().site_id,
-            unit_id: pay_fight_tests::terms().unit_id,
-            workers: 4,
-            hours_per_worker: 160,
-        }]
+        pools(Some(DonorsSlice::Member), None),
+        donors,
+        "a member slice's workplace is read though the period's act was not there"
     );
+    assert_eq!(
+        pools(Some(DonorsSlice::Invited), None),
+        donors,
+        "and an invited slice's"
+    );
+}
+
+/// ADR363 R1 and R2: each slice is shown one step of pay an hour on its rate at its workplace,
+/// which an organizing demand standing there asks ($24 an hour, 250 basis points: 60 cents), and
+/// a member slice its households' part of the hours its group has free for contribution: one of
+/// the donors' four households has a quarter of the 400 hours their time receipt left free less
+/// the 40 already given, 90.
+#[test]
+fn a_slice_is_shown_the_step_a_demand_asks_and_the_hours_its_households_have_free() {
+    use babylon_material_circuit::{
+        HouseholdContributionReceipt, HouseholdContributionUse, HouseholdTimeAccounting,
+        HouseholdTimeBook, HouseholdTimeReceipt,
+    };
+    let (_, transition, receipts) = first_close();
+    let mut closed = transition.state.clone();
+    let CircuitAccounting::Monetary(economy) = &mut closed.accounting else {
+        panic!("the paid world keeps money");
+    };
+    economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook {
+        lifecycle: None,
+        receipts: vec![HouseholdTimeReceipt {
+            principal_id: agency_control::donor(),
+            period: 1,
+            labor_unit_id: agency_control::unit(90),
+            endowment_hours: 1_040,
+            attended_hours: 640,
+            protected_hours: 0,
+            protected_unresolved_hours: 0,
+            unpaid_requested_hours: 0,
+            unpaid_allocated_hours: 0,
+            unpaid_unresolved_hours: 0,
+            contribution_available_hours: 400,
+        }],
+        contributions: vec![HouseholdContributionReceipt {
+            period: 1,
+            contribution: HouseholdContributionUse {
+                use_id: [0x51; 32],
+                principal_id: agency_control::donor(),
+                actor_id: 7,
+                contributor_id: 7,
+                hours: 40,
+            },
+        }],
+    });
+    for (slice, free) in [(DonorsSlice::Member, 90), (DonorsSlice::Invited, 0)] {
+        let (config, state) = organized(slice);
+        let facts = organization_workplace::facts(&Reading {
+            state: &closed,
+            period: 1,
+            config: &config,
+            opening: &state,
+            call: None,
+            receipts: &receipts,
+            book: &PayFightBook::default(),
+            organized_at: None,
+        })
+        .expect("the meeting's facts");
+        let workplace = facts.workplace();
+        let [row] = workplace.slices else {
+            panic!("one slice: {:?}", workplace.slices);
+        };
+        assert_eq!(row.demand_step_micros_per_hour, Some(600_000));
+        assert_eq!(row.asked_rise_micros_per_hour, None, "no call stands");
+        assert_eq!(
+            row.contact_free_hours, free,
+            "an invited slice is not yet a member and gives none"
+        );
+    }
 }
 
 /// ADR348 R10 at a county workplace: an invited slice at the employer is offered strike pay, and

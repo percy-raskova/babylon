@@ -1816,7 +1816,9 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg
                 WHEN r.purpose IN ('shift_reservation','wage_payment','shift_cancellation') THEN
                     r.reference_kind='shift' AND octet_length(r.reference_id)=32
                 WHEN r.purpose IN ('tax','public_transfer','household_transfer','ownership_distribution',
-                        'capital_contribution','transport_service','mutual_aid') THEN
+                        'capital_contribution','transport_service','mutual_aid','trade_credit',
+                        'trade_credit_payment','organization_payment','public_debt_sale',
+                        'public_debt_interest','public_debt_repayment') THEN
                     r.reference_kind IS NULL AND r.reference_id IS NULL
                 ELSE false END
             AND CASE
@@ -1844,7 +1846,9 @@ CREATE TABLE babylon_state.money_movement_total_v1 (
     resolve_tick bigint NOT NULL,
     purpose text NOT NULL CHECK (purpose IN ('purchase_reservation','delivery_settlement','purchase_refund',
         'shift_reservation','wage_payment','shift_cancellation','tax','public_transfer',
-        'household_transfer','ownership_distribution','capital_contribution','transport_service','mutual_aid')),
+        'household_transfer','ownership_distribution','capital_contribution','transport_service','mutual_aid',
+        'trade_credit','trade_credit_payment','organization_payment','public_debt_sale',
+        'public_debt_interest','public_debt_repayment')),
     movement_count bigint NOT NULL CHECK (movement_count > 0),
     amount_micros numeric NOT NULL CHECK (scale(amount_micros) = 0 AND amount_micros > 0
         AND amount_micros <= movement_count::numeric * 170141183460469231731687303715884105727),

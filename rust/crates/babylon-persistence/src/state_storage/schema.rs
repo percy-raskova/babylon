@@ -1,9 +1,23 @@
 //! Source-model framing for every current material-circuit state branch. Every
 //! variable row is parsed and bounded before its raw or closed variant storage
 //! encoding is chosen. The circuit's own published constants own the domain and
-//! schema version, so a wire bump cannot leave this walker behind.
+//! schema version, and `tests.rs` holds the walker to every version the circuit
+//! decodes, so a wire bump cannot leave this walker behind.
 use super::{StorageError, MAX_BYTES};
-use crate::state_storage::{layout, tail};
+use crate::state_storage::{debt, layout, tail};
+use babylon_material_circuit::{
+    MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION as BILLS,
+    MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as BILLS_TECHNIQUES,
+    MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION as LIFECYCLE_BILLS,
+    MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_BILLS_TECHNIQUES,
+    MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS,
+    MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS_TECHNIQUES,
+    MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION as LIFECYCLE,
+    MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_TECHNIQUES,
+    MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as PROGRAMS,
+    MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION as PROGRAMS_TECHNIQUES,
+    MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION as TECHNIQUES,
+};
 
 pub(super) const REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v7\0";
 /// A register with a county review section.
@@ -16,6 +30,9 @@ const PAY_FIGHT_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.pf\0"
 const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-fight.v1\0";
 const STATE_DOMAIN: &[u8] = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES;
 const STATE_VERSION: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION;
+/// The first version of a state with public debt books (ADR362).
+const FIRST_WITH_BOOKS: u16 =
+    babylon_material_circuit::MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION;
 #[derive(Clone, Debug)]
 pub(super) struct Section {
     pub id: u16,
@@ -113,7 +130,8 @@ impl StateParser<'_> {
     ) -> Result<(), StorageError> {
         let start = self.cursor.pos;
         let count = self.cursor.number(4)?;
-        if count > 65536 {
+        // The circuit's general bound, by its name: a copied number falls behind when the circuit raises it.
+        if count > babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS {
             return Err(StorageError::Count);
         }
         for _ in 0..count {
@@ -206,7 +224,13 @@ impl StateParser<'_> {
         // The domain is NUL-terminated and followed by the published version.
         self.cursor.expect(&[0])?;
         let version = self.cursor.number(2)?;
-        let (lifecycle, extended, billed, techniques) = versions(version)?;
+        let Carried {
+            lifecycle,
+            extended,
+            billed,
+            techniques,
+            books,
+        } = versions(version)?;
         // The admitting catalog digest authenticates the definitions this frame
         // was encoded against; the definitions themselves live in the catalog.
         self.cursor.take(32)?;
@@ -239,40 +263,97 @@ impl StateParser<'_> {
             self.rows(layout::TECHNIQUES)?;
             self.rows(layout::FRONTIERS)?;
         }
+        if books {
+            let start = self.cursor.pos;
+            debt::walk(&mut self.cursor)?;
+            self.record(debt::SECTION, start, None);
+        }
         self.cursor.done()
     }
 }
-/// Whether a state of this version carries the lifecycle section, the public programs' tail, the bills and the rows
-/// of the processes' techniques.
-fn versions(version: usize) -> Result<(bool, bool, bool, bool), StorageError> {
-    use babylon_material_circuit::{
-        MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION as BILLS,
-        MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as BILLS_TECHNIQUES,
-        MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION as LIFECYCLE_BILLS,
-        MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_BILLS_TECHNIQUES,
-        MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS,
-        MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS_TECHNIQUES,
-        MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION as LIFECYCLE,
-        MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_TECHNIQUES,
-        MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as PROGRAMS,
-        MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION as PROGRAMS_TECHNIQUES,
-        MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION as TECHNIQUES,
-    };
-    match u16::try_from(version).map_err(|_| StorageError::Version)? {
-        STATE_VERSION => Ok((false, false, false, false)),
-        LIFECYCLE => Ok((true, false, false, false)),
-        PROGRAMS => Ok((false, true, false, false)),
-        LIFECYCLE_PROGRAMS => Ok((true, true, false, false)),
-        BILLS => Ok((false, true, true, false)),
-        LIFECYCLE_BILLS => Ok((true, true, true, false)),
-        TECHNIQUES => Ok((false, false, false, true)),
-        LIFECYCLE_TECHNIQUES => Ok((true, false, false, true)),
-        PROGRAMS_TECHNIQUES => Ok((false, true, false, true)),
-        LIFECYCLE_PROGRAMS_TECHNIQUES => Ok((true, true, false, true)),
-        BILLS_TECHNIQUES => Ok((false, true, true, true)),
-        LIFECYCLE_BILLS_TECHNIQUES => Ok((true, true, true, true)),
-        _ => Err(StorageError::Version),
+/// What a state of a version carries past its base fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one optional part of the state, and together they name its version"
+)]
+pub(super) struct Carried {
+    /// The lifecycle section.
+    pub lifecycle: bool,
+    /// The public programs' tail.
+    pub extended: bool,
+    /// The bills between businesses, after the public programs' tail.
+    pub billed: bool,
+    /// The rows of the processes' techniques and of the industries' frontiers.
+    pub techniques: bool,
+    /// The public debt books (ADR362), the state's last tail.
+    pub books: bool,
+}
+
+/// The versions without public debt books, in rising order. The circuit numbers their versions with the books in
+/// this order, from `MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION` on (ADR362): 22 becomes 35, and 34
+/// becomes 46.
+const WITHOUT_BOOKS: [u16; 12] = [
+    STATE_VERSION,
+    LIFECYCLE,
+    PROGRAMS,
+    LIFECYCLE_PROGRAMS,
+    BILLS,
+    LIFECYCLE_BILLS,
+    TECHNIQUES,
+    LIFECYCLE_TECHNIQUES,
+    PROGRAMS_TECHNIQUES,
+    LIFECYCLE_PROGRAMS_TECHNIQUES,
+    BILLS_TECHNIQUES,
+    LIFECYCLE_BILLS_TECHNIQUES,
+];
+
+// A version put out of its order above, or one that reaches the first version with books, does not build.
+const _: () = {
+    let mut at = 1;
+    while at < WITHOUT_BOOKS.len() {
+        assert!(WITHOUT_BOOKS[at - 1] < WITHOUT_BOOKS[at]);
+        at += 1;
     }
+    assert!(WITHOUT_BOOKS[WITHOUT_BOOKS.len() - 1] < FIRST_WITH_BOOKS);
+};
+
+/// What a state of this version carries: the lifecycle section, the public programs' tail, the bills, the rows of
+/// the processes' techniques and the public debt books. A version the circuit does not write is refused.
+pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
+    let version = u16::try_from(version).map_err(|_| StorageError::Version)?;
+    // A version from the first with books on is the version without them at the same place in the order.
+    let (without_books, books) = match version.checked_sub(FIRST_WITH_BOOKS) {
+        Some(at) => (
+            *WITHOUT_BOOKS
+                .get(usize::from(at))
+                .ok_or(StorageError::Version)?,
+            true,
+        ),
+        None => (version, false),
+    };
+    let (lifecycle, extended, billed, techniques) = match without_books {
+        STATE_VERSION => (false, false, false, false),
+        LIFECYCLE => (true, false, false, false),
+        PROGRAMS => (false, true, false, false),
+        LIFECYCLE_PROGRAMS => (true, true, false, false),
+        BILLS => (false, true, true, false),
+        LIFECYCLE_BILLS => (true, true, true, false),
+        TECHNIQUES => (false, false, false, true),
+        LIFECYCLE_TECHNIQUES => (true, false, false, true),
+        PROGRAMS_TECHNIQUES => (false, true, false, true),
+        LIFECYCLE_PROGRAMS_TECHNIQUES => (true, true, false, true),
+        BILLS_TECHNIQUES => (false, true, true, true),
+        LIFECYCLE_BILLS_TECHNIQUES => (true, true, true, true),
+        _ => return Err(StorageError::Version),
+    };
+    Ok(Carried {
+        lifecycle,
+        extended,
+        billed,
+        techniques,
+        books,
+    })
 }
 /// The complete v24 lifecycle extension owns its declared byte length. A truncated row
 /// cannot borrow the following state section's count or identity bytes.

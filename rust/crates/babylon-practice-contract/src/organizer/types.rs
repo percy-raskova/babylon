@@ -21,7 +21,7 @@ use super::{
 };
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
-    OrganizerOrganizationTerms, OrganizerStateNodeUse,
+    OrganizerOrganizationTerms, OrganizerOrganizingDemand, OrganizerStateNodeUse,
 };
 use crate::county_review::{ContactPreview, PositionKey};
 
@@ -249,9 +249,11 @@ pub struct OrganizerStrikeFund {
 /// premises the record states: each group's cash, hours on the rolls and rate held as the period opens; the ask on
 /// the mean hours the workplace's waged people worked over its last thirteen periods with no hours withheld there
 /// (ADR349 R11), and no forecast where it has none; a period with
-/// every waged hour there withheld makes the workplace no profit, and one with only some withheld is struck, its
-/// cost shown both where it makes no profit and where it makes the usual profit; the fund keeps its cash as the
-/// period opens and takes nothing more; one year ahead.
+/// every waged hour there withheld makes the workplace no profit, or, where owners or unpaid family work there
+/// too and keep working, the usual profit less the part the waged hours make of it by hours on the rolls (ADR363
+/// R3.3); one with only some withheld is struck, its cost shown both where it costs what a full stoppage does and
+/// where it makes the usual profit; the fund keeps its cash as the period opens and takes nothing more; one year
+/// ahead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeForecast {
@@ -265,8 +267,9 @@ pub struct OrganizerStrikeForecast {
     /// W: the strikers' pay a period, those hours at their rates, in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub strikers_pay_micros: i128,
-    /// L: what a period with every waged hour there withheld costs its employer (PF7, no profit while struck),
-    /// in micros.
+    /// L: what a period with every waged hour there withheld costs its employer on PF7's count (no profit while
+    /// struck; where owners or unpaid family work there too, the waged part of the fall in profit expected while
+    /// they keep working, as the struck close counts it, ADR363 R3.3), in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub lost_profit_micros: i128,
     /// The unstruck periods L is the mean of, at most a year's.
@@ -1077,6 +1080,11 @@ pub struct OrganizerView {
     /// written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_forecast: Vec<OrganizerStrikeForecast>,
+    /// The organizing demands that stand, in site and unit order (ADR363 R1): where a slice weighs a
+    /// rise of one step of pay as what membership would bring before any call. An empty list is not
+    /// written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub organizing_demands: Vec<OrganizerOrganizingDemand>,
 }
 
 impl OrganizerView {

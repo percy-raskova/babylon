@@ -357,11 +357,25 @@ aid_body_label = "Wayne Local Aid Partners"
 # meeting spends struggle_hours_per_item organizer hours to struggle over one liberal act and
 # names split pressure at split_threshold slides of one member. A member's dues are the pay
 # fight's share of its pay (ADR348 R5), not a figure of this section.
+#
+# Members organize members (ADR363 R2, the Director's ruling of 2026-12-15). Two Designed numbers
+# under Amendment AO. member_contact_hours: the hours a period each member household of a slice
+# gives to contacts with its fellow workers at its own workplace. (1) Reach grows with membership,
+# so a workplace the organization has won people at keeps organizing itself and a win can
+# snowball. (2) One hour in a period of four weeks is what a worker who has joined can give at
+# work without being an organizer. (3) A principled figure would need each worker's hours of talk
+# with fellow workers by workplace, which no source the economy holds carries.
+# member_contact_cost_hours: the hours of members' contact that reach one household there. (1) It
+# sets how fast a workplace grows: at one hour given and two taken, two member households reach
+# one household a period. (2) It is the length of the organizer's own contact (contact_hours).
+# (3) A principled figure would need a record of organizing conversations by outcome.
 [organizer.organization]
 evidence_class = "Designed"
 member_assignment_hours = 2
 struggle_hours_per_item = 2
 split_threshold = 3
+member_contact_hours = 1
+member_contact_cost_hours = 2
 
 # Agitation (PER-56). Designed numbers: the source data places a workplace in its county, not in a
 # hex, so both hexes are authored. They are real H3 resolution-7 cells in Detroit, Wayne County.

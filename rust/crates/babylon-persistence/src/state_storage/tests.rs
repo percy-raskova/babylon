@@ -4,7 +4,7 @@ use super::register::{
     expand, restore_section, Block, OpeningRegister, StorageError, StoredSection, DOMAIN, MAX_BYTES,
 };
 use super::schema::{Cursor, Section};
-use super::{offers, register, schema};
+use super::{debt, offers, register, schema};
 use crate::economic_catalog::NationalOpponent;
 use crate::material_storage::MaterialProvenance;
 use crate::michigan_content::MichiganContentPreset;
@@ -2471,4 +2471,198 @@ fn every_section_raised_to_the_circuits_bound_is_stored_and_restored_at_that_bou
             "section {id}"
         );
     }
+}
+
+/// The circuit writes a state under one of its versions, and the store must walk every one of them: a version the
+/// store does not know refuses the game at its creation, as versions 35 to 46 did (the public debt books of
+/// ADR362). The circuit's own decoder says which versions it knows: it refuses an unknown one as `WireVersion`
+/// before it reads anything else of the frame, and a known one of a frame cut there as `WireTruncated`.
+#[test]
+fn every_state_version_the_circuit_decodes_is_a_version_the_store_walks() {
+    use babylon_material_circuit::{
+        MaterialCircuitError, MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
+        MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
+    };
+    let foundation = opening(MichiganContentPreset::FourWeekStandard);
+    let catalog = foundation.material_catalog();
+    let mut decoded = Vec::new();
+    let mut unwalked = Vec::new();
+    for version in 0..=u16::MAX {
+        let frame = [
+            MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
+            &[0],
+            &version.to_be_bytes(),
+        ]
+        .concat();
+        let known = match babylon_material_circuit::decode_material_circuit_state(catalog, &frame) {
+            Err(MaterialCircuitError::WireVersion) => false,
+            Err(MaterialCircuitError::WireTruncated) => true,
+            other => {
+                panic!("a frame cut after version {version} is refused another way: {other:?}")
+            }
+        };
+        let walked = schema::versions(usize::from(version)).is_ok();
+        assert!(
+            known || !walked,
+            "the store walks version {version}, which the circuit does not decode"
+        );
+        if known {
+            decoded.push(version);
+            if !walked {
+                unwalked.push(version);
+            }
+        }
+    }
+    // The probe reads the decoder's versions: the first without debt books and the first with them are there.
+    for published in [
+        MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
+        MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
+    ] {
+        assert!(decoded.contains(&published), "version {published}");
+    }
+    assert_eq!(
+        unwalked,
+        Vec::<u16>::new(),
+        "state versions the circuit decodes and the store refuses"
+    );
+}
+
+/// The same register under its version with public debt books, with `books` put at the end of the state and the
+/// state's length restated. The circuit numbers the versions with books in the order of the versions without.
+fn with_books(bytes: &[u8], books: &[u8]) -> (Vec<u8>, u16, usize) {
+    let parsed = schema::sections(bytes).expect("the register is walked");
+    let state = parsed
+        .iter()
+        .find(|section| section.id == 1)
+        .expect("the state's header")
+        .start;
+    let end = parsed
+        .iter()
+        .find(|section| section.id == 69)
+        .expect("the frame after the state")
+        .start;
+    let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
+    let old = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes"));
+    let new: u16 = match old {
+        22 => 35,
+        24 => 36,
+        25 => 37,
+        26 => 38,
+        27 => 39,
+        28 => 40,
+        29 => 41,
+        30 => 42,
+        31 => 43,
+        32 => 44,
+        33 => 45,
+        34 => 46,
+        other => panic!("the state is of version {other}"),
+    };
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
+        + u64::try_from(books.len()).expect("short books");
+    let mut out = [&bytes[..end], books, &bytes[end..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out[version..version + 2].copy_from_slice(&new.to_be_bytes());
+    (out, new, version)
+}
+
+/// A state with public debt books (ADR362) is walked under each of its versions, with the books as its last
+/// section, kept whole. The national game's state is one: before the store knew these versions it refused the
+/// game at its creation.
+#[test]
+fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    let books = debt::tests::books();
+    let (bytes, version, at) = with_books(&base, &books);
+    assert!(matches!(version, 35..=40));
+    let parsed = schema::sections(&bytes).expect("a state with debt books is walked");
+    let whole = parsed
+        .iter()
+        .flat_map(|section| section.raw(&bytes).iter().copied())
+        .collect::<Vec<_>>();
+    assert_eq!(whole, bytes, "the sections cover the register");
+    let index = parsed
+        .iter()
+        .position(|section| section.id == debt::SECTION)
+        .expect("the books' section");
+    assert_eq!(parsed[index + 1].id, 69, "the books end the state");
+    assert_eq!(parsed[index].raw(&bytes), books);
+    assert_eq!(parsed[index].count, None);
+    // Kept whole: no layout, so stored as it is and restored to the same bytes, and the last section a state names.
+    assert!(layout::layout(debt::SECTION).is_none());
+    assert_eq!((debt::SECTION, layout::LAST_SECTION), (79, 79));
+    let mut lookup = TypedLookup::default();
+    let framed = |selected: &Block| {
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], selected)
+            .expect("the stored books are framed");
+        register::stored_section(&mut Cursor::new(&wire)).expect("section 79 is read back")
+    };
+    let selected =
+        register::block(&bytes, &parsed[index], None, &mut lookup).expect("the books are stored");
+    assert_eq!(selected.mode, 1, "books the opening lacks are stored whole");
+    let stored = framed(&selected);
+    assert_eq!(stored.id, debt::SECTION);
+    assert!(
+        lookup.entries().is_empty(),
+        "nothing in the books is interned"
+    );
+    assert_eq!(
+        restore_section(&stored, None, &lookup, 0).expect("the books are restored"),
+        books
+    );
+    // Books that are the opening's are not stored again, and books that changed since are stored whole.
+    let opening_books = Some((&parsed[index], books.as_slice()));
+    let unchanged = register::block(&bytes, &parsed[index], opening_books, &mut lookup)
+        .expect("the opening's books are stored");
+    assert_eq!(unchanged.mode, 0);
+    assert_eq!(
+        restore_section(&framed(&unchanged), opening_books, &lookup, 0)
+            .expect("the opening's books are restored"),
+        books
+    );
+    let mut earlier = books.clone();
+    *earlier.last_mut().expect("the books have bytes") ^= 1;
+    let since = Some((&parsed[index], earlier.as_slice()));
+    let changed = register::block(&bytes, &parsed[index], since, &mut lookup)
+        .expect("the changed books are stored");
+    assert_eq!(changed.mode, 1);
+    assert_eq!(
+        restore_section(&framed(&changed), since, &lookup, 0)
+            .expect("the changed books are restored"),
+        books
+    );
+    // The version says whether books are there: neither missing nor unnamed books are walked.
+    let mut missing = base.clone();
+    missing[at..at + 2].copy_from_slice(&version.to_be_bytes());
+    assert!(
+        schema::sections(&missing).is_err(),
+        "version {version} has books"
+    );
+    let mut unnamed = bytes.clone();
+    unnamed[at..at + 2].copy_from_slice(&base[at..at + 2]);
+    assert!(
+        matches!(schema::sections(&unnamed), Err(StorageError::Trailing)),
+        "the version without books has none"
+    );
+    // The books follow the rows of the techniques and the frontiers where the version names those too.
+    let rows = technique_rows(&[(41, 3, 0, 700_000_000, 0)]);
+    let frontiers = frontier_rows(&[(43, 3, 5)]);
+    let (stepped, _, _) = with_techniques(&base, &[rows.as_slice(), &frontiers].concat());
+    let (bytes, version, _) = with_books(&stepped, &books);
+    assert!(matches!(version, 41..=46));
+    let parsed = schema::sections(&bytes).expect("a state with techniques and books is walked");
+    let ids = parsed.iter().map(|section| section.id).collect::<Vec<_>>();
+    let index = ids
+        .iter()
+        .position(|id| *id == layout::TECHNIQUES)
+        .expect("the techniques' section");
+    assert_eq!(
+        ids[index..index + 4],
+        [layout::TECHNIQUES, layout::FRONTIERS, debt::SECTION, 69]
+    );
+    assert_eq!(parsed[index + 2].raw(&bytes), books);
 }

@@ -99,6 +99,8 @@ pub enum GovernmentError {
     SeatWithoutHolder,
     /// A seat's term ends before it starts.
     InvalidSeatTerm,
+    /// A seat's number is not one of the body's.
+    NoSuchSeat,
     /// A value could not be written or read as canonical JSON.
     Codec,
     /// A value exceeds its size bound.

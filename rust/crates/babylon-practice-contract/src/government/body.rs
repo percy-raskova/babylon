@@ -224,6 +224,23 @@ impl Body {
         Ok(())
     }
 
+    /// The body with one seat changed: `seat` stands in place of the seat of its number, and every
+    /// other seat stands as it was. This is how the winner of a count is seated.
+    ///
+    /// # Errors
+    ///
+    /// `NoSuchSeat` for a number the body does not have, and the refusals of [`Body::validate`].
+    pub fn with_seat(mut self, seat: Seat) -> Result<Self, GovernmentError> {
+        let held = self
+            .seats
+            .iter_mut()
+            .find(|held| held.number == seat.number)
+            .ok_or(GovernmentError::NoSuchSeat)?;
+        *held = seat;
+        self.validate()?;
+        Ok(self)
+    }
+
     /// The seats `organization` holds.
     #[must_use]
     pub fn seats_held_by(&self, organization: u64) -> usize {

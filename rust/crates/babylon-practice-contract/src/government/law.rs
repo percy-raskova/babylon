@@ -603,6 +603,41 @@ fn row_key(row: &LawRow) -> Result<RowKey, GovernmentError> {
     Ok((row.jurisdiction, row.lever, row.effective.from, row.id()?))
 }
 
+/// `rows` put in the register's order, or none where a row is given twice. A register and a
+/// slate's programme keep their rows this way.
+///
+/// # Errors
+///
+/// The refusals of [`LawRow::validate`].
+pub(super) fn in_register_order(rows: Vec<LawRow>) -> Result<Option<Vec<LawRow>>, GovernmentError> {
+    let mut keyed = Vec::with_capacity(rows.len());
+    for row in rows {
+        keyed.push((row_key(&row)?, row));
+    }
+    keyed.sort_by_key(|(key, _)| *key);
+    if !keyed.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+        return Ok(None);
+    }
+    Ok(Some(keyed.into_iter().map(|(_, row)| row).collect()))
+}
+
+/// Whether `rows` stand in the register's order, each once.
+///
+/// # Errors
+///
+/// The refusals of [`LawRow::validate`].
+pub(super) fn stand_in_register_order(rows: &[LawRow]) -> Result<bool, GovernmentError> {
+    let mut last: Option<RowKey> = None;
+    for row in rows {
+        let key = row_key(row)?;
+        if last.is_some_and(|last| last >= key) {
+            return Ok(false);
+        }
+        last = Some(key);
+    }
+    Ok(true)
+}
+
 impl LawRegister {
     /// The register of `rows`, put in its order.
     ///
@@ -610,17 +645,10 @@ impl LawRegister {
     ///
     /// The refusals of [`LawRow::validate`], and `RegisterNotCanonical` for a row given twice.
     pub fn new(rows: Vec<LawRow>) -> Result<Self, GovernmentError> {
-        let mut keyed = Vec::with_capacity(rows.len());
-        for row in rows {
-            keyed.push((row_key(&row)?, row));
-        }
-        keyed.sort_by_key(|(key, _)| *key);
-        if !keyed.windows(2).all(|pair| pair[0].0 < pair[1].0) {
-            return Err(GovernmentError::RegisterNotCanonical);
-        }
+        let rows = in_register_order(rows)?.ok_or(GovernmentError::RegisterNotCanonical)?;
         Ok(Self {
             schema_version: GOVERNMENT_SCHEMA_VERSION,
-            rows: keyed.into_iter().map(|(_, row)| row).collect(),
+            rows,
         })
     }
 
@@ -634,15 +662,11 @@ impl LawRegister {
         if self.schema_version != GOVERNMENT_SCHEMA_VERSION {
             return Err(GovernmentError::UnsupportedSchema);
         }
-        let mut last: Option<RowKey> = None;
-        for row in &self.rows {
-            let key = row_key(row)?;
-            if last.is_some_and(|last| last >= key) {
-                return Err(GovernmentError::RegisterNotCanonical);
-            }
-            last = Some(key);
+        if stand_in_register_order(&self.rows)? {
+            Ok(())
+        } else {
+            Err(GovernmentError::RegisterNotCanonical)
         }
-        Ok(())
     }
 
     /// Where `row` stands in `period` under this register's rows (design D.4). `row` need not be

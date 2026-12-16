@@ -36,6 +36,7 @@ use babylon_kernel::clock::TICKS_PER_YEAR;
 use serde::{Deserialize, Serialize};
 
 use super::body::{Body, Seat};
+use super::law;
 use super::law::{GovernmentError, LawJurisdiction, LawRegister, LawRow, LawStatus, Lever};
 use crate::county_review;
 use crate::{CountyReviewConfig, HourCharge, PayMode, PositionKey, Roster, Ties};
@@ -107,15 +108,8 @@ impl Programme {
     ///
     /// The refusals of [`LawRow::validate`], and `ProgrammeNotCanonical` for a bill given twice.
     pub fn new(bills: Vec<LawRow>) -> Result<Self, GovernmentError> {
-        match LawRegister::new(bills) {
-            Ok(register) => Ok(Self {
-                bills: register.rows,
-            }),
-            Err(GovernmentError::RegisterNotCanonical) => {
-                Err(GovernmentError::ProgrammeNotCanonical)
-            }
-            Err(refusal) => Err(refusal),
-        }
+        let bills = law::in_register_order(bills)?.ok_or(GovernmentError::ProgrammeNotCanonical)?;
+        Ok(Self { bills })
     }
 
     /// Checks every bill, and the bills' order.
@@ -125,7 +119,7 @@ impl Programme {
     /// The refusals of [`LawRow::validate`], and `ProgrammeNotCanonical` for bills out of order
     /// or a bill that stands twice.
     pub fn validate(&self) -> Result<(), GovernmentError> {
-        if Self::new(self.bills.clone())?.bills == self.bills {
+        if law::stand_in_register_order(&self.bills)? {
             Ok(())
         } else {
             Err(GovernmentError::ProgrammeNotCanonical)

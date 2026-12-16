@@ -1,0 +1,1224 @@
+//! The count (ADR364 R3 to R6; design B.1 to B.5): the electorate of a district, what a household
+//! knows, the one rule, the hours a vote costs, and who takes a seat.
+//!
+//! Every wage, rate, price, hour and count of households below is a fixture of these tests. It is
+//! the figure of no county.
+use babylon_practice_contract as practice_contract;
+use babylon_practice_contract::{
+    AwayRow, Band, Body, BodyCount, CountyCrewPay, CountyDebtOrder, CountyReviewConfig,
+    CountyReviewCrew, CountyReviewError, CountyReviewGroup, Electorate, EnactingAct, EventId,
+    FloorStep, GovernmentError, GroupKind, HourCharge, LawEffective, LawJurisdiction, LawRegister,
+    LawRow, LawScope, LawValue, Lever, PayMode, PositionKey, Programme, Reach, ReachRow, Roster,
+    RosterGroup, RosterRow, RowCount, Seat, Slate, COMPARISON_PERIODS,
+    COUNTY_REVIEW_SCHEMA_VERSION, MICHIGAN, VOTE_HOURS, WAYNE_COUNTY,
+};
+
+const WAYNE: LawJurisdiction = LawJurisdiction::Place(WAYNE_COUNTY);
+/// The organization that holds the owners' seats.
+const INCUMBENTS: u64 = 900;
+/// The player's organization.
+const ORGANIZATION: u64 = 7;
+/// Another organization.
+const THIRD: u64 = 31;
+const DOLLAR: i128 = 1_000_000;
+/// The going wage of the fixture county: an hour is worth 26 dollars.
+const GOING_WAGE: i128 = 26 * DOLLAR;
+const UNIT_PRICE: i128 = 280 * DOLLAR;
+/// The hours one person at work is paid for in a period, at every crew of these tests.
+const HOURS: u64 = 100;
+const SEATS: u16 = 15;
+const B50: Band = Band::Bottom50;
+const N40: Band = Band::Next40;
+
+/// A county as a count reads it.
+struct County {
+    config: CountyReviewConfig,
+    roster: Roster,
+    pay: Vec<CountyCrewPay>,
+    free_hours: Vec<u64>,
+}
+
+impl County {
+    fn electorate(&self) -> Electorate<'_> {
+        Electorate {
+            config: &self.config,
+            roster: &self.roster,
+            county_pay: &self.pay,
+            free_hours: &self.free_hours,
+        }
+    }
+}
+
+fn config(groups: usize, crew_groups: &[u32]) -> CountyReviewConfig {
+    CountyReviewConfig {
+        schema_version: COUNTY_REVIEW_SCHEMA_VERSION,
+        campaign_id: [1; 16],
+        actor_id: 9,
+        authority_id: [2; 16],
+        county: WAYNE_COUNTY,
+        administration_label: "Administration".to_owned(),
+        claimants_body_label: "Claimants".to_owned(),
+        aid_body_label: "Aid".to_owned(),
+        public_account_id: [3; 32],
+        unit_price_micros: UNIT_PRICE,
+        going_wage_micros: GOING_WAGE,
+        session_hours: 2,
+        bring_hours: 2,
+        first_session_period: 1,
+        groups: (0..groups)
+            .map(|index| CountyReviewGroup {
+                group_id: [u8::try_from(index).expect("few groups") + 1; 32],
+                label: format!("Group {index}"),
+                kind: GroupKind::Ordinary,
+                opening_households: 0,
+                roll_units: 0,
+                has_ownership_income: false,
+                receives_mutual_aid: false,
+            })
+            .collect(),
+        crews: crew_groups
+            .iter()
+            .enumerate()
+            .map(|(index, group)| CountyReviewCrew {
+                crew_id: [u8::try_from(index).expect("few crews") + 1; 32],
+                group: *group,
+                site_id: [4; 32],
+                unit_id: [5; 32],
+                workplace_label: format!("Workplace {index}"),
+                pay_mode: PayMode::Wage,
+            })
+            .collect(),
+        content_digest: [8; 32],
+        policy_source_digest: [9; 32],
+    }
+}
+
+/// A county from the group of each crew, the households at each position, the hourly rate in
+/// dollars of each crew the county's account funds, and each group's free hours.
+fn county(
+    crew_groups: &[u32],
+    positions: &[(PositionKey, u64)],
+    funded: &[(u32, i128)],
+    free_hours: &[u64],
+) -> County {
+    let config = config(free_hours.len(), crew_groups);
+    let mut groups = vec![
+        RosterGroup {
+            households: 0,
+            departed_units: 0,
+        };
+        free_hours.len()
+    ];
+    let mut rows = Vec::new();
+    for (key, households) in positions {
+        groups[usize::try_from(key.group).expect("a small group")].households += households;
+        rows.push(RosterRow {
+            key: *key,
+            households: *households,
+            reached: 0,
+        });
+    }
+    rows.sort_by_key(|row| row.key);
+    County {
+        config,
+        roster: Roster {
+            period: 50,
+            groups,
+            rows,
+            away: Vec::new(),
+        },
+        pay: funded
+            .iter()
+            .map(|(crew, dollars)| CountyCrewPay {
+                crew: *crew,
+                hourly_micros: dollars * DOLLAR,
+                hours_per_person: HOURS,
+            })
+            .collect(),
+        free_hours: free_hours.to_vec(),
+    }
+}
+
+/// Outside the labor force, on no roll: the county pays them nothing.
+const NOT_PAID: PositionKey = PositionKey {
+    group: 0,
+    band: B50,
+    crew: None,
+    at_work: 0,
+    seeking: 0,
+    units: 0,
+};
+/// One relief unit and no work.
+const RELIEF: PositionKey = PositionKey {
+    units: 1,
+    ..NOT_PAID
+};
+/// One person at work at the clinic, which the county's account funds at 15 dollars an hour.
+const CLINIC: PositionKey = PositionKey {
+    crew: Some(0),
+    at_work: 1,
+    ..NOT_PAID
+};
+/// One person at work at the plant, which the county does not fund.
+const PLANT: PositionKey = PositionKey {
+    band: N40,
+    crew: Some(1),
+    at_work: 1,
+    ..NOT_PAID
+};
+
+/// The county of the table in B.3: in each district 20, 10, 30 and 40 households.
+fn usual() -> County {
+    county(
+        &[0, 0],
+        &[(NOT_PAID, 300), (RELIEF, 150), (CLINIC, 450), (PLANT, 600)],
+        &[(0, 15)],
+        &[1_000_000],
+    )
+}
+
+fn opening() -> Body {
+    Body::opening(
+        WAYNE,
+        practice_contract::wayne_county_commission_terms(),
+        INCUMBENTS,
+        1,
+        53,
+    )
+    .expect("the body opens")
+}
+
+fn michigan() -> LawRegister {
+    LawRegister::new(vec![
+        practice_contract::michigan_minimum_wage_row(),
+        practice_contract::michigan_local_labour_preemption_row(),
+        practice_contract::michigan_public_strike_ban_row(),
+    ])
+    .expect("Michigan's rows form a register")
+}
+
+fn floor_bill(lever: Lever, scope: LawScope, hourly_micros: i128) -> LawRow {
+    LawRow {
+        jurisdiction: WAYNE,
+        lever,
+        scope,
+        value: LawValue::Floor(vec![FloorStep {
+            from_period: 55,
+            hourly_micros,
+        }]),
+        band: None,
+        effective: LawEffective {
+            from: 55,
+            until: None,
+        },
+        enacting_act: EnactingAct::Event(EventId([7; 32])),
+    }
+}
+
+/// A pledge of a pay floor for the county's own workers.
+fn county_floor(hourly_micros: i128) -> LawRow {
+    floor_bill(
+        Lever::CountyPayFloor,
+        LawScope::CountyFundedWorkplaces,
+        hourly_micros,
+    )
+}
+
+fn all_seats() -> Vec<u16> {
+    (1..=SEATS).collect()
+}
+
+fn slate(organization: u64, bills: Vec<LawRow>, seats: Vec<u16>, reach: Reach) -> Slate {
+    let programme = Programme::new(bills).expect("the bills form a programme");
+    Slate::new(organization, programme, seats, reach).expect("the slate is well formed")
+}
+
+fn nobody() -> Reach {
+    Reach::new(Vec::new()).expect("no reach is a reach")
+}
+
+/// Every household of the county knows the programme.
+fn everybody(county: &County) -> Reach {
+    let rows: Vec<(PositionKey, u64)> = county
+        .roster
+        .rows
+        .iter()
+        .map(|row| (row.key, row.households))
+        .collect();
+    Reach::county_wide(SEATS, &rows).expect("a reach of every household")
+}
+
+/// `households` of one position, in one district.
+fn at_doors(seat: u16, key: PositionKey, households: u64) -> Reach {
+    Reach::new(vec![ReachRow {
+        seat,
+        key,
+        households,
+    }])
+    .expect("a canvass in one district")
+}
+
+fn count_under(
+    county: &County,
+    body: &Body,
+    register: &LawRegister,
+    slates: &[Slate],
+) -> Result<BodyCount, GovernmentError> {
+    practice_contract::count_body(&county.electorate(), body, register, slates)
+}
+
+fn count(county: &County, slates: &[Slate]) -> BodyCount {
+    count_under(county, &opening(), &michigan(), slates).expect("the count is held")
+}
+
+/// The count of one position in one district.
+fn row(count: &BodyCount, seat: u16, key: PositionKey) -> RowCount {
+    let seat_count = count
+        .seats
+        .iter()
+        .find(|counted| counted.seat == seat)
+        .expect("the seat was counted");
+    *seat_count
+        .rows
+        .iter()
+        .find(|row| row.key == key)
+        .expect("the district holds the position")
+}
+
+/// `(households, reached, kept, switched, without hours)`.
+fn figures(row: RowCount) -> (u64, u64, u64, u64, u64) {
+    (
+        row.households,
+        row.reached,
+        row.kept,
+        row.switched,
+        row.without_hours,
+    )
+}
+
+/// Every vote for a challenger, over the seats counted.
+fn switched(count: &BodyCount) -> u64 {
+    count.seats.iter().map(|seat| seat.challenger_votes).sum()
+}
+
+#[test]
+fn a_vote_costs_one_hour_and_a_comparison_runs_a_year() {
+    assert_eq!(VOTE_HOURS, 1);
+    assert_eq!(COMPARISON_PERIODS, 13);
+}
+
+#[test]
+fn a_household_the_county_does_not_pay_and_nobody_reached_does_not_vote() {
+    let held = count(
+        &usual(),
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            all_seats(),
+            nobody(),
+        )],
+    );
+    assert_eq!(
+        figures(row(&held, 1, NOT_PAID)),
+        (20, 0, 0, 0, 0),
+        "nothing in its books comes from the county under either slate"
+    );
+    assert_eq!(
+        figures(row(&held, 1, PLANT)),
+        (40, 0, 0, 0, 0),
+        "pay from a workplace the county does not fund is no pay from the county"
+    );
+}
+
+#[test]
+fn a_household_the_county_pays_and_nobody_reached_votes_for_the_holder() {
+    let held = count(
+        &usual(),
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            all_seats(),
+            nobody(),
+        )],
+    );
+    assert_eq!(
+        figures(row(&held, 1, RELIEF)),
+        (10, 0, 10, 0, 0),
+        "a relief unit is something, and the unknown slate offers nothing it can count"
+    );
+    assert_eq!(figures(row(&held, 1, CLINIC)), (30, 0, 30, 0, 0));
+    for seat in &held.seats {
+        assert_eq!(
+            (seat.holder_votes, seat.challenger_votes, seat.winner),
+            (40, 0, INCUMBENTS),
+            "seat {}: the county's own payroll is the holder's standing vote",
+            seat.seat
+        );
+    }
+}
+
+#[test]
+fn a_reached_household_the_programme_pays_more_votes_for_the_challenger() {
+    let county = usual();
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            all_seats(),
+            everybody(&county),
+        )],
+    );
+    assert_eq!(
+        figures(row(&held, 1, CLINIC)),
+        (30, 30, 0, 30, 0),
+        "five dollars more for 100 hours in each of 13 periods is worth more than an hour"
+    );
+    assert_eq!(held.seats[0].winner, ORGANIZATION);
+    // 2 cents more an hour for 100 hours in each of 13 periods is 26 dollars: the hour exactly.
+    let an_hour = slate(
+        ORGANIZATION,
+        vec![county_floor(15 * DOLLAR + 20_000)],
+        all_seats(),
+        everybody(&county),
+    );
+    assert_eq!(
+        figures(row(&count(&county, &[an_hour]), 1, CLINIC)),
+        (30, 30, 0, 0, 0),
+        "a gain worth the hour and no more moves nobody"
+    );
+    let more_than_an_hour = slate(
+        ORGANIZATION,
+        vec![county_floor(15 * DOLLAR + 20_001)],
+        all_seats(),
+        everybody(&county),
+    );
+    assert_eq!(
+        figures(row(&count(&county, &[more_than_an_hour]), 1, CLINIC)),
+        (30, 30, 0, 30, 0)
+    );
+}
+
+#[test]
+fn a_reached_household_the_programme_changes_nothing_for_does_not_vote() {
+    let county = usual();
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            all_seats(),
+            everybody(&county),
+        )],
+    );
+    assert_eq!(
+        figures(row(&held, 1, RELIEF)),
+        (10, 10, 0, 0, 0),
+        "a pay floor leaves a relief unit as it was: nothing is at stake"
+    );
+    assert_eq!(figures(row(&held, 1, NOT_PAID)), (20, 20, 0, 0, 0));
+    assert_eq!(figures(row(&held, 1, PLANT)), (40, 40, 0, 0, 0));
+    let under_the_rate = slate(
+        ORGANIZATION,
+        vec![county_floor(14 * DOLLAR)],
+        all_seats(),
+        everybody(&county),
+    );
+    assert_eq!(
+        figures(row(&count(&county, &[under_the_rate]), 1, CLINIC)),
+        (30, 30, 0, 0, 0),
+        "a floor under the crew's rate lifts nobody"
+    );
+}
+
+#[test]
+fn a_household_a_programme_costs_votes_for_the_holder_when_the_loss_is_worth_the_hour() {
+    // No lever of the slice lowers a household's county income, so the rule is asked directly:
+    // what each slate would leave in the household's books, the holder first.
+    let rule = |worths: &[i128]| practice_contract::household_vote(worths, GOING_WAGE);
+    assert_eq!(
+        rule(&[100 * DOLLAR, 60 * DOLLAR]),
+        Ok(Some(0)),
+        "a loss of 40 dollars is worth more than the hour"
+    );
+    assert_eq!(
+        rule(&[100 * DOLLAR, 80 * DOLLAR]),
+        Ok(None),
+        "a loss of 20 dollars is not"
+    );
+    assert_eq!(rule(&[100 * DOLLAR, 126 * DOLLAR]), Ok(None));
+    assert_eq!(rule(&[100 * DOLLAR, 126 * DOLLAR + 1]), Ok(Some(1)));
+    assert_eq!(
+        rule(&[100 * DOLLAR, 150 * DOLLAR, 140 * DOLLAR]),
+        Ok(None),
+        "the largest must exceed the next, whichever slate the next is"
+    );
+    assert_eq!(
+        rule(&[100 * DOLLAR, 150 * DOLLAR, 110 * DOLLAR]),
+        Ok(Some(1))
+    );
+    assert_eq!(rule(&[100 * DOLLAR]), Ok(None), "one slate is no choice");
+    assert_eq!(
+        rule(&[i128::MAX, i128::MIN]),
+        Err(GovernmentError::Arithmetic)
+    );
+}
+
+#[test]
+fn a_preempted_pledge_moves_no_vote() {
+    let county = usual();
+    let with = |bills: Vec<LawRow>, register: &LawRegister| {
+        let slates = [slate(ORGANIZATION, bills, all_seats(), everybody(&county))];
+        count_under(&county, &opening(), register, &slates).expect("the count is held")
+    };
+    let no_pledge = with(Vec::new(), &michigan());
+    assert_eq!(switched(&no_pledge), 0);
+    let ordinance = floor_bill(Lever::PrivatePayFloor, LawScope::Employers, 20 * DOLLAR);
+    assert_eq!(
+        with(vec![ordinance], &michigan()),
+        no_pledge,
+        "a wage floor for private employers is void under Michigan's row, and no household gains"
+    );
+    assert_eq!(
+        switched(&with(vec![county_floor(20 * DOLLAR)], &michigan())),
+        450
+    );
+    // A row of no law: it forbids a county the floor for its own workers.
+    let forbidding = LawRegister::new(vec![LawRow {
+        jurisdiction: LawJurisdiction::State(MICHIGAN),
+        lever: Lever::LocalLabourPreemption,
+        scope: LawScope::LocalGovernmentalBodies,
+        value: LawValue::Preempts(vec![Lever::CountyPayFloor]),
+        band: None,
+        effective: LawEffective {
+            from: 1,
+            until: None,
+        },
+        enacting_act: EnactingAct::Observed("a fixture of this test".to_owned()),
+    }])
+    .expect("the row forms a register");
+    assert_eq!(
+        with(vec![county_floor(20 * DOLLAR)], &forbidding),
+        no_pledge,
+        "the same pledge moves nobody where a row above forbids it"
+    );
+}
+
+#[test]
+fn the_slate_with_the_most_votes_takes_the_seat_and_a_tie_keeps_the_holder() {
+    let county = usual();
+    let canvass = |households: u64| {
+        let slates = [slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            all_seats(),
+            at_doors(1, CLINIC, households),
+        )];
+        count(&county, &slates)
+    };
+    let tied = canvass(20);
+    assert_eq!(figures(row(&tied, 1, CLINIC)), (30, 20, 10, 20, 0));
+    assert_eq!(
+        (
+            tied.seats[0].holder_votes,
+            tied.seats[0].challenger_votes,
+            tied.seats[0].winner
+        ),
+        (20, 20, INCUMBENTS),
+        "20 to keep and 20 to switch: the holder keeps the seat"
+    );
+    let won = canvass(21);
+    assert_eq!(
+        (
+            won.seats[0].holder_votes,
+            won.seats[0].challenger_votes,
+            won.seats[0].winner
+        ),
+        (19, 21, ORGANIZATION)
+    );
+    for seat in &won.seats[1..] {
+        assert_eq!(
+            (seat.holder_votes, seat.challenger_votes, seat.winner),
+            (40, 0, INCUMBENTS),
+            "seat {}: a canvass lands in its own district and in no other",
+            seat.seat
+        );
+    }
+    let seated = opening()
+        .with_seat(Seat {
+            body: WAYNE,
+            number: won.seats[0].seat,
+            organization: won.seats[0].winner,
+            seated_period: 53,
+            term_ends_period: 105,
+            seated_by: Some(EventId([5; 32])),
+        })
+        .expect("the winner is seated");
+    assert_eq!(seated.seats_held_by(ORGANIZATION), 1);
+    assert_eq!(seated.seats_held_by(INCUMBENTS), 14);
+}
+
+#[test]
+fn a_seat_nobody_challenges_is_not_counted() {
+    let county = usual();
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            vec![3],
+            nobody(),
+        )],
+    );
+    assert_eq!(
+        held.seats
+            .iter()
+            .map(|seat| seat.seat)
+            .collect::<Vec<u16>>(),
+        vec![3],
+        "only the seat that was filed for is counted"
+    );
+    assert_eq!(
+        (held.seats[0].holder, held.seats[0].challenger),
+        (INCUMBENTS, ORGANIZATION)
+    );
+    assert_eq!(
+        held.hour_charges,
+        vec![HourCharge {
+            group: 0,
+            hours: 40
+        }],
+        "nobody votes, and nobody spends an hour, where no seat is contested"
+    );
+    let undeclared = count(&county, &[]);
+    assert_eq!(undeclared.seats, Vec::new());
+    assert_eq!(undeclared.hour_charges, Vec::new());
+    let unfiled = count(
+        &county,
+        &[slate(ORGANIZATION, Vec::new(), Vec::new(), nobody())],
+    );
+    assert_eq!(
+        unfiled, undeclared,
+        "a campaign that files for no seat contests none"
+    );
+}
+
+#[test]
+fn the_households_the_county_pays_keep_whoever_holds_the_seat() {
+    let county = usual();
+    let body = opening()
+        .with_seat(Seat {
+            body: WAYNE,
+            number: 2,
+            organization: ORGANIZATION,
+            seated_period: 53,
+            term_ends_period: 105,
+            seated_by: Some(EventId([5; 32])),
+        })
+        .expect("the organization is seated");
+    let challenge = [slate(INCUMBENTS, Vec::new(), vec![2], nobody())];
+    let held = count_under(&county, &body, &michigan(), &challenge).expect("the count is held");
+    assert_eq!(
+        (
+            held.seats[0].holder,
+            held.seats[0].holder_votes,
+            held.seats[0].winner
+        ),
+        (ORGANIZATION, 40, ORGANIZATION)
+    );
+}
+
+#[test]
+fn the_fifteenth_split_is_exact_and_remainders_follow_seat_order() {
+    let share = |households: u64, seat: u16| {
+        practice_contract::district_share(households, SEATS, seat).expect("a seat of the body")
+    };
+    for households in [0, 1, 7, 14, 15, 16, 47, 450, 1_793_561, u64::MAX] {
+        let shares: Vec<u64> = (1..=SEATS).map(|seat| share(households, seat)).collect();
+        let total: u128 = shares.iter().map(|share| u128::from(*share)).sum();
+        assert_eq!(
+            total,
+            u128::from(households),
+            "the fifteen districts hold every household of {households} once"
+        );
+        let over = usize::try_from(households % 15).expect("a remainder under 15");
+        for (index, held) in shares.iter().enumerate() {
+            assert_eq!(
+                *held,
+                households / 15 + u64::from(index < over),
+                "{households} households, seat {}: the remainder goes to the first {over} seats",
+                index + 1
+            );
+        }
+    }
+    assert_eq!(
+        practice_contract::district_share(47, SEATS, 0),
+        Err(GovernmentError::NoSuchSeat)
+    );
+    assert_eq!(
+        practice_contract::district_share(47, SEATS, 16),
+        Err(GovernmentError::NoSuchSeat)
+    );
+    assert_eq!(
+        practice_contract::district_share(47, 0, 1),
+        Err(GovernmentError::InvalidTerms)
+    );
+}
+
+#[test]
+fn a_district_holds_its_fifteenth_of_each_row_and_of_each_reach() {
+    let county = county(&[0], &[(RELIEF, 7), (CLINIC, 47)], &[(0, 15)], &[1_000_000]);
+    let reach = Reach::county_wide(SEATS, &[(CLINIC, 22)]).expect("22 households reached");
+    assert_eq!(
+        reach
+            .rows
+            .iter()
+            .map(|row| (row.seat, row.households))
+            .collect::<Vec<(u16, u64)>>(),
+        (1..=15_u16)
+            .map(|seat| (seat, if seat <= 7 { 2 } else { 1 }))
+            .collect::<Vec<(u16, u64)>>(),
+        "a reach at a workplace falls one fifteenth in each district, the remainder in seat order"
+    );
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            all_seats(),
+            reach,
+        )],
+    );
+    assert_eq!(figures(row(&held, 1, CLINIC)), (4, 2, 2, 2, 0));
+    assert_eq!(figures(row(&held, 2, CLINIC)), (4, 2, 2, 2, 0));
+    assert_eq!(figures(row(&held, 3, CLINIC)), (3, 2, 1, 2, 0));
+    assert_eq!(figures(row(&held, 8, CLINIC)), (3, 1, 2, 1, 0));
+    assert_eq!(figures(row(&held, 7, RELIEF)), (1, 0, 1, 0, 0));
+    assert_eq!(
+        held.seats[7]
+            .rows
+            .iter()
+            .map(|row| row.key)
+            .collect::<Vec<PositionKey>>(),
+        vec![CLINIC],
+        "seat 8 holds no household of a row of 7, and counts no such row"
+    );
+    let households: u64 = held
+        .seats
+        .iter()
+        .flat_map(|seat| &seat.rows)
+        .map(|row| row.households)
+        .sum();
+    assert_eq!(households, 54, "every household is in one district");
+}
+
+/// One group short of hours and one with hours to spare.
+fn short_of_hours() -> County {
+    let garage = PositionKey {
+        group: 1,
+        crew: Some(1),
+        ..CLINIC
+    };
+    county(
+        &[0, 1],
+        &[(RELIEF, 150), (CLINIC, 450), (garage, 150)],
+        &[(0, 15), (1, 15)],
+        &[25, 1_000],
+    )
+}
+
+#[test]
+fn hours_are_charged_and_votes_stop_when_a_groups_hours_run_out() {
+    let county = short_of_hours();
+    let garage = county.roster.rows[2].key;
+    let reach = Reach::county_wide(SEATS, &[(CLINIC, 450)]).expect("the clinic is reached");
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            vec![1, 2],
+            reach,
+        )],
+    );
+    assert_eq!(
+        figures(row(&held, 1, RELIEF)),
+        (10, 0, 10, 0, 0),
+        "the first row of the first seat counted has its hours"
+    );
+    assert_eq!(
+        figures(row(&held, 1, CLINIC)),
+        (30, 30, 0, 15, 15),
+        "15 hours are left for 30 households that would vote"
+    );
+    assert_eq!(
+        figures(row(&held, 2, RELIEF)),
+        (10, 0, 0, 0, 10),
+        "the group's hours ran out in seat 1: nobody of it votes after that"
+    );
+    assert_eq!(figures(row(&held, 2, CLINIC)), (30, 30, 0, 0, 30));
+    assert_eq!(
+        figures(row(&held, 2, garage)),
+        (10, 0, 10, 0, 0),
+        "another group's hours are its own"
+    );
+    assert_eq!(
+        held.hour_charges,
+        vec![
+            HourCharge {
+                group: 0,
+                hours: 25
+            },
+            HourCharge {
+                group: 1,
+                hours: 20
+            },
+        ],
+        "one hour for each vote admitted"
+    );
+    assert_eq!(
+        (held.seats[0].holder_votes, held.seats[0].challenger_votes),
+        (20, 15)
+    );
+    assert_eq!(
+        (held.seats[1].holder_votes, held.seats[1].challenger_votes),
+        (10, 0)
+    );
+}
+
+#[test]
+fn hours_that_run_out_inside_a_row_are_shared_by_those_who_would_vote() {
+    let cut = |households: u64, reached: u64, hours: u64| {
+        let county = county(&[0], &[(CLINIC, households)], &[(0, 15)], &[hours]);
+        let slates = [slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            vec![1],
+            at_doors(1, CLINIC, reached),
+        )];
+        let held = count(&county, &slates);
+        assert_eq!(held.hour_charges, vec![HourCharge { group: 0, hours }]);
+        figures(row(&held, 1, CLINIC))
+    };
+    assert_eq!(
+        cut(450, 12, 15),
+        (30, 12, 9, 6, 15),
+        "15 hours for 18 to keep and 12 to switch: in proportion"
+    );
+    assert_eq!(
+        cut(30, 1, 1),
+        (2, 1, 1, 0, 1),
+        "an exact tie goes to the household nobody reached, as the roster's splits do"
+    );
+}
+
+/// Five crews the county funds, 150 households at each, at these hourly rates in dollars.
+fn ladder_county(rates: [i128; 5]) -> County {
+    let crews: Vec<u32> = (0..5).collect();
+    let positions: Vec<(PositionKey, u64)> = crews
+        .iter()
+        .map(|crew| {
+            (
+                PositionKey {
+                    crew: Some(*crew),
+                    ..CLINIC
+                },
+                150,
+            )
+        })
+        .collect();
+    let funded: Vec<(u32, i128)> = crews.iter().copied().zip(rates).collect();
+    county(&[0; 5], &positions, &funded, &[1_000_000])
+}
+
+/// The households that vote for a challenger whose programme everybody knows, at each floor of
+/// a ladder from 13 to 23 dollars.
+fn up_the_ladder(county: &County) -> Vec<u64> {
+    [13, 15, 17, 19, 21, 23]
+        .into_iter()
+        .map(|floor: i128| {
+            let slates = [slate(
+                ORGANIZATION,
+                vec![county_floor(floor * DOLLAR)],
+                all_seats(),
+                everybody(county),
+            )];
+            switched(&count(county, &slates))
+        })
+        .collect()
+}
+
+/// The mutation test of Amendment AM (design B.5).
+#[test]
+fn uniform_crew_rates_give_a_step_and_the_real_spread_a_rise_row_by_row() {
+    let spread = up_the_ladder(&ladder_county([14, 16, 18, 20, 22]));
+    let uniform = up_the_ladder(&ladder_county([18; 5]));
+    assert_eq!(
+        uniform,
+        vec![0, 0, 0, 750, 750, 750],
+        "one rate: a floor under it admits nobody and a floor above it admits every reached \
+         household at once"
+    );
+    assert_eq!(
+        spread,
+        vec![0, 150, 300, 450, 600, 750],
+        "rates that differ: each floor of the ladder admits one more row"
+    );
+    assert_ne!(
+        uniform, spread,
+        "the shape of the count comes from the spread of the rows: a count that is the same \
+         with and without the spread reads no household's own rate"
+    );
+}
+
+/// A county and two slates given in two orders that mean the same.
+fn two_orders() -> (County, Vec<Slate>, Vec<Slate>) {
+    let county = usual();
+    let order = LawRow {
+        jurisdiction: WAYNE,
+        lever: Lever::OrderWhenShort,
+        scope: LawScope::CountyDebtBook,
+        value: LawValue::DebtOrder(CountyDebtOrder::Creditors),
+        band: None,
+        effective: LawEffective {
+            from: 55,
+            until: None,
+        },
+        enacting_act: EnactingAct::Event(EventId([6; 32])),
+    };
+    let doors = vec![
+        ReachRow {
+            seat: 1,
+            key: CLINIC,
+            households: 21,
+        },
+        ReachRow {
+            seat: 2,
+            key: CLINIC,
+            households: 4,
+        },
+        ReachRow {
+            seat: 2,
+            key: RELIEF,
+            households: 3,
+        },
+    ];
+    let first = vec![
+        slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR), order.clone()],
+            vec![1, 2],
+            Reach::new(doors.clone()).expect("a reach"),
+        ),
+        slate(THIRD, Vec::new(), vec![3], nobody()),
+    ];
+    let second = vec![
+        slate(THIRD, Vec::new(), vec![3], nobody()),
+        slate(
+            ORGANIZATION,
+            vec![order, county_floor(20 * DOLLAR)],
+            vec![2, 1],
+            Reach::new(doors.into_iter().rev().collect()).expect("a reach"),
+        ),
+    ];
+    (county, first, second)
+}
+
+#[test]
+fn one_state_gives_one_count() {
+    let (county, first, second) = two_orders();
+    let bytes = |count: &BodyCount| serde_json::to_vec(count).expect("a count is plain data");
+    let held = count(&county, &first);
+    assert_eq!(
+        held.seats
+            .iter()
+            .map(|seat| seat.winner)
+            .collect::<Vec<u64>>(),
+        vec![ORGANIZATION, INCUMBENTS, INCUMBENTS]
+    );
+    let again = count(&county, &first);
+    assert_eq!(again, held);
+    assert_eq!(
+        bytes(&again),
+        bytes(&held),
+        "the same state gives the same bytes"
+    );
+    let reordered = count(&county, &second);
+    assert_eq!(
+        bytes(&reordered),
+        bytes(&held),
+        "the order slates, seats, bills and reach rows are given in is no part of the state"
+    );
+    assert_eq!(first[0], second[1]);
+}
+
+/// The first refusal of a count of the usual county, with one thing changed.
+fn refusal(
+    change: impl FnOnce(&mut County),
+    slates: impl FnOnce(&County) -> Vec<Slate>,
+) -> Option<GovernmentError> {
+    let mut county = usual();
+    change(&mut county);
+    let slates = slates(&county);
+    count_under(&county, &opening(), &michigan(), &slates).err()
+}
+
+fn filed(county: &County) -> Vec<Slate> {
+    vec![slate(
+        ORGANIZATION,
+        vec![county_floor(20 * DOLLAR)],
+        all_seats(),
+        everybody(county),
+    )]
+}
+
+#[test]
+fn an_electorate_the_count_cannot_read_is_refused() {
+    assert_eq!(refusal(|_| {}, filed), None);
+    assert_eq!(
+        refusal(|county| county.roster.rows.swap(0, 1), filed),
+        Some(GovernmentError::Electorate(
+            CountyReviewError::RosterNotCanonical
+        ))
+    );
+    assert_eq!(
+        refusal(|county| county.config.county = *b"26125", filed),
+        Some(GovernmentError::ElectorateOutsideBody)
+    );
+    assert_eq!(
+        refusal(|county| county.free_hours.push(5), filed),
+        Some(GovernmentError::FreeHoursShape)
+    );
+    let pay = |crew: u32, hourly_micros: i128, hours_per_person: u64| CountyCrewPay {
+        crew,
+        hourly_micros,
+        hours_per_person,
+    };
+    for (rows, refused) in [
+        (
+            vec![pay(1, 15 * DOLLAR, HOURS), pay(0, 15 * DOLLAR, HOURS)],
+            GovernmentError::CountyPayNotCanonical,
+        ),
+        (
+            vec![pay(0, 15 * DOLLAR, HOURS), pay(0, 16 * DOLLAR, HOURS)],
+            GovernmentError::CountyPayNotCanonical,
+        ),
+        (
+            vec![pay(2, 15 * DOLLAR, HOURS)],
+            GovernmentError::CountyPayNotCanonical,
+        ),
+        (
+            vec![pay(0, 15 * DOLLAR, 0)],
+            GovernmentError::CountyPayNotCanonical,
+        ),
+        (vec![pay(0, 0, HOURS)], GovernmentError::InvalidRate),
+    ] {
+        assert_eq!(
+            refusal(|county| county.pay = rows, filed),
+            Some(refused),
+            "the county's pay rows are one for each funded crew, in order, with a rate and hours"
+        );
+    }
+    assert_eq!(
+        refusal(
+            |county| county.config.crews[0].pay_mode = PayMode::WorkingOwner,
+            filed
+        ),
+        Some(GovernmentError::CountyPayNotCanonical),
+        "a crew that is paid no wage has no rate"
+    );
+}
+
+#[test]
+fn people_who_work_away_at_a_crew_the_county_funds_stop_the_count() {
+    let away = |home: u32, host: u32| {
+        move |county: &mut County| {
+            county.roster.away = vec![AwayRow {
+                home,
+                host,
+                at_work: 1,
+                seeking: 0,
+            }];
+        }
+    };
+    assert_eq!(
+        refusal(away(1, 0), filed),
+        Some(GovernmentError::AwayAtCountyCrew),
+        "the roster does not say which households of the plant's rows are paid by the clinic"
+    );
+    assert_eq!(
+        refusal(away(0, 1), filed),
+        Some(GovernmentError::AwayAtCountyCrew),
+        "nor which households of the clinic's rows are paid by the plant"
+    );
+    let private = |county: &mut County| {
+        county.config.crews.push(CountyReviewCrew {
+            crew_id: [3; 32],
+            workplace_label: "Workplace 2".to_owned(),
+            ..county.config.crews[1].clone()
+        });
+        away(1, 2)(county);
+    };
+    assert_eq!(
+        refusal(private, filed),
+        None,
+        "people away between two crews the county does not fund are no county income either way"
+    );
+}
+
+#[test]
+fn a_ballot_the_count_cannot_read_is_refused() {
+    let floor = || vec![county_floor(20 * DOLLAR)];
+    let with = |slates: Vec<Slate>| refusal(|_| {}, |_| slates);
+    assert_eq!(
+        with(vec![slate(ORGANIZATION, floor(), vec![16], nobody())]),
+        Some(GovernmentError::NoSuchSeat)
+    );
+    assert_eq!(
+        with(vec![
+            slate(ORGANIZATION, floor(), vec![1, 2], nobody()),
+            slate(THIRD, floor(), vec![2], nobody()),
+        ]),
+        Some(GovernmentError::SeatContestedTwice),
+        "reach is counted slate by slate: it cannot say which households know both programmes"
+    );
+    assert_eq!(
+        with(vec![
+            slate(ORGANIZATION, floor(), vec![1], nobody()),
+            slate(ORGANIZATION, floor(), vec![2], nobody()),
+        ]),
+        Some(GovernmentError::SeatContestedTwice),
+        "an organization has one slate"
+    );
+    assert_eq!(
+        with(vec![slate(INCUMBENTS, floor(), vec![1], nobody())]),
+        Some(GovernmentError::SlateHoldsSeat)
+    );
+    let michigans = practice_contract::michigan_public_strike_ban_row();
+    assert_eq!(
+        with(vec![slate(
+            ORGANIZATION,
+            vec![michigans],
+            vec![1],
+            nobody()
+        )]),
+        Some(GovernmentError::BillOutsideBody),
+        "a county's slate pledges the county's rows"
+    );
+    assert_eq!(
+        with(vec![slate(
+            ORGANIZATION,
+            floor(),
+            vec![1],
+            at_doors(1, CLINIC, 31)
+        )]),
+        Some(GovernmentError::ReachExceedsHouseholds),
+        "district 1 holds 30 households of the clinic's row"
+    );
+    let nowhere = PositionKey { units: 9, ..CLINIC };
+    assert_eq!(
+        with(vec![slate(
+            ORGANIZATION,
+            floor(),
+            vec![1],
+            at_doors(1, nowhere, 1)
+        )]),
+        Some(GovernmentError::ReachOutsideRoster)
+    );
+    assert_eq!(
+        with(vec![slate(
+            ORGANIZATION,
+            floor(),
+            vec![1],
+            at_doors(16, CLINIC, 1)
+        )]),
+        Some(GovernmentError::NoSuchSeat)
+    );
+}
+
+#[test]
+fn a_slate_a_programme_and_a_reach_have_one_spelling() {
+    let programme = Programme::new(vec![county_floor(20 * DOLLAR)]).expect("a programme");
+    assert_eq!(
+        Programme::new(vec![county_floor(20 * DOLLAR), county_floor(20 * DOLLAR)]),
+        Err(GovernmentError::ProgrammeNotCanonical),
+        "a bill is pledged once"
+    );
+    let mut unsorted = Programme::new(vec![
+        county_floor(20 * DOLLAR),
+        floor_bill(Lever::PrivatePayFloor, LawScope::Employers, 20 * DOLLAR),
+    ])
+    .expect("a programme");
+    unsorted.bills.swap(0, 1);
+    assert_eq!(
+        unsorted.validate(),
+        Err(GovernmentError::ProgrammeNotCanonical)
+    );
+    assert_eq!(
+        Programme::new(vec![county_floor(0)]),
+        Err(GovernmentError::InvalidRate),
+        "a bill is a row of law, and is refused as one"
+    );
+    assert_eq!(
+        Slate::new(0, programme.clone(), vec![1], nobody()),
+        Err(GovernmentError::SlateNotCanonical),
+        "a slate is an organization's"
+    );
+    assert_eq!(
+        Slate::new(ORGANIZATION, programme.clone(), vec![1, 1], nobody()),
+        Err(GovernmentError::SlateNotCanonical),
+        "a seat is filed for once"
+    );
+    let mut backwards = Slate::new(ORGANIZATION, programme, vec![2, 1], nobody()).expect("a slate");
+    assert_eq!(backwards.seats, vec![1, 2]);
+    backwards.seats.swap(0, 1);
+    assert_eq!(
+        backwards.validate(),
+        Err(GovernmentError::SlateNotCanonical)
+    );
+    let summed = Reach::new(vec![
+        ReachRow {
+            seat: 2,
+            key: CLINIC,
+            households: 4,
+        },
+        ReachRow {
+            seat: 1,
+            key: CLINIC,
+            households: 0,
+        },
+        ReachRow {
+            seat: 2,
+            key: CLINIC,
+            households: 5,
+        },
+    ])
+    .expect("a reach");
+    assert_eq!(
+        summed.rows,
+        vec![ReachRow {
+            seat: 2,
+            key: CLINIC,
+            households: 9,
+        }],
+        "households reached twice over in one district and position add up, and none is no row"
+    );
+    let mut empty = summed.clone();
+    empty.rows[0].households = 0;
+    assert_eq!(empty.validate(), Err(GovernmentError::ReachNotCanonical));
+    assert_eq!(
+        Reach::new(vec![
+            ReachRow {
+                seat: 1,
+                key: CLINIC,
+                households: u64::MAX,
+            },
+            ReachRow {
+                seat: 1,
+                key: CLINIC,
+                households: 1,
+            },
+        ]),
+        Err(GovernmentError::Arithmetic)
+    );
+}

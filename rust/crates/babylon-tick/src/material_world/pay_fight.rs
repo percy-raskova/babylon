@@ -411,6 +411,10 @@ pub(super) fn whole_member_workplaces(
 /// one worker a household, as many as the group still employs there, at the group's hours a person. In order of
 /// household, workplace and unit. None where the organization has no account of its own.
 ///
+/// A slice whose member identity `held` names is held by a force in the next period and pays no dues while held
+/// (the Director's ruling of 2026-12-16): the share owes dues on the hours of its other households alone, counted
+/// as its hours are.
+///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub(super) fn member_shares(
@@ -418,6 +422,7 @@ pub(super) fn member_shares(
     state: &OrganizerState,
     material: &MaterialCircuitState,
     workers: &[GroupWorkers],
+    held: &BTreeSet<[u8; 32]>,
 ) -> Result<Vec<MemberShare>, MaterialWorldError> {
     let (Some(book), Some(collection)) = (&state.organization, &config.collection) else {
         return Ok(Vec::new());
@@ -436,6 +441,19 @@ pub(super) fn member_shares(
             .min(employed)
             .checked_mul(hours_per_worker)
             .ok_or(MaterialWorldError::Arithmetic)?;
+        let mut held_households = 0_u64;
+        for (member, slice) in book.roster.slices_of(household.as_bytes(), site, unit) {
+            if held.contains(&member.id.to_bytes()) {
+                held_households = held_households
+                    .checked_add(slice.households)
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+            }
+        }
+        let dues_hours = households
+            .saturating_sub(held_households)
+            .min(employed)
+            .checked_mul(hours_per_worker)
+            .ok_or(MaterialWorldError::Arithmetic)?;
         out.push(MemberShare {
             organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
             household,
@@ -444,6 +462,7 @@ pub(super) fn member_shares(
             households,
             group_households: group_households(material, household).unwrap_or(employed),
             hours,
+            dues_hours,
         });
     }
     Ok(out)

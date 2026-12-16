@@ -117,6 +117,7 @@ impl Held {
                     households: 1,
                     group_households: 4,
                     hours: 10,
+                    dues_hours: 10,
                 }],
             },
             part_struck: PartStruck::UsualProfit,

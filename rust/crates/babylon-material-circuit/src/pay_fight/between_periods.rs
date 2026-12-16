@@ -109,6 +109,9 @@ pub struct MemberShare {
     /// The share's hours on the rolls there in the next period: its workers' at their hours a person, never more
     /// than its group's own there.
     pub hours: u64,
+    /// The part of `hours` whose pay owes the organization dues: the hours of the share's households that no force
+    /// holds in the next period (the Director's ruling of 2026-12-16), never more than `hours`.
+    pub dues_hours: u64,
 }
 
 /// What organizations put to one close's weighings (PF3, PF10; ADR348).
@@ -512,7 +515,8 @@ pub fn weigh(
 /// The member shares by household, workplace and unit (ADR348 R6).
 ///
 /// # Errors
-/// `Shares` for shares out of order, holding no household, of an organization with no account in the book, or of a
+/// `Shares` for shares out of order, holding no household, owing dues on more than their hours, of an organization
+/// with no account in the book, or of a
 /// household that pays the same organization dues as a whole member.
 fn member_shares(
     economy: &MonetaryCircuit,
@@ -530,6 +534,7 @@ fn member_shares(
     };
     let valid = asked.shares.iter().all(|share| {
         share.households > 0
+            && share.dues_hours <= share.hours
             && !whole(share)
             && economy
                 .book
@@ -1445,7 +1450,8 @@ pub(super) fn decide_households(
 /// The dues of the next period of each member share whose organization takes dues and that works there (ADR348
 /// R6): `share_bps` of the pay of its own hours, through its group's one member at the workplace, in order of
 /// household, organization and member: a group with shares at several workplaces owes each its own (ADR360 R5). A share that stops has no pay and owes nothing; a share with no hours or whose group
-/// has no member paid a wage there has no row.
+/// has no member paid a wage there has no row. The hours that owe are the share's `dues_hours`: a household a
+/// force holds pays no dues while held.
 ///
 /// # Errors
 /// `Shares` for a group with more than one member at a share's workplace.
@@ -1480,14 +1486,14 @@ fn share_dues(
         if members.len() > 1 {
             return Err(PayFightError::Shares);
         }
-        let (Some(member_id), false, true) = (members.first(), out, share.hours > 0) else {
+        let (Some(member_id), false, true) = (members.first(), out, share.dues_hours > 0) else {
             continue;
         };
         orders.push(ShareDuesOrder {
             payer: household,
             organization: share.organization,
             member_id: *member_id,
-            hours: share.hours,
+            hours: share.dues_hours,
             share_bps: terms.share_bps,
         });
     }

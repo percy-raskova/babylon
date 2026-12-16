@@ -6,6 +6,8 @@
 //! lost; the meeting reads the groups of the workplace the period's contact was made at, and each
 //! slice's figures at its own workplace.
 
+use std::collections::BTreeSet;
+
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     CircuitAccounting, LaborCapacityRow, MaterialCatalog, MaterialCircuitState,
@@ -145,8 +147,14 @@ fn weighed_orders(
     transition: &MaterialCircuitTransition,
     receipts: &PayFightReceipts,
 ) -> PeriodOrders {
-    let shares = pay_fight::member_shares(config, state, &transition.state, &receipts.workers)
-        .expect("the member shares");
+    let shares = pay_fight::member_shares(
+        config,
+        state,
+        &transition.state,
+        &receipts.workers,
+        &BTreeSet::new(),
+    )
+    .expect("the member shares");
     let asks = PayFightAsks {
         shares,
         ..PayFightAsks::of(config, state)
@@ -233,7 +241,13 @@ fn a_slice_joined_at_a_county_workplace_makes_it_a_call_site_whose_fund_pays_it_
     });
     let (catalog, transition, receipts) = first_close();
     assert_eq!(
-        pay_fight::member_shares(&config, &state, &transition.state, &receipts.workers),
+        pay_fight::member_shares(
+            &config,
+            &state,
+            &transition.state,
+            &receipts.workers,
+            &BTreeSet::new()
+        ),
         Ok(vec![MemberShare {
             organization: organization(),
             household: agency_control::donor(),
@@ -242,8 +256,32 @@ fn a_slice_joined_at_a_county_workplace_makes_it_a_call_site_whose_fund_pays_it_
             households: 1,
             group_households: 4,
             hours: 160,
+            dues_hours: 160,
         }]),
         "the slice is a share of one of the donors' four households, one worker's hours"
+    );
+    // While a force holds the slice in the next period it pays no dues there; its hours stay on the share
+    // (the Director's ruling of 2026-12-16).
+    let slice = state
+        .organization
+        .as_ref()
+        .and_then(|book| book.roster.members().find(|member| member.slice.is_some()))
+        .expect("the slice is on the roster")
+        .id
+        .to_bytes();
+    let held = pay_fight::member_shares(
+        &config,
+        &state,
+        &transition.state,
+        &receipts.workers,
+        &BTreeSet::from([slice]),
+    )
+    .expect("the member shares");
+    assert_eq!(
+        held.iter()
+            .map(|share| (share.hours, share.dues_hours))
+            .collect::<Vec<_>>(),
+        vec![(160, 0)]
     );
     assert_eq!(
         PayFightAsks::of(&config, &state).calls,

@@ -26,6 +26,8 @@
 //! detentions in force through [`in_force`], which draws the length of each
 //! that begins in the period exactly as City PD's own resolution does.
 
+use std::collections::BTreeSet;
+
 use babylon_kernel::replay::RngSeedContext;
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision,
@@ -152,6 +154,35 @@ pub fn in_force(
         held.push(begun);
     }
     held.sort_by_key(|row| row.detention.participant_id);
+    Ok(held)
+}
+
+/// The members a force holds in `period`, read at the close before it: each whose detention in
+/// force still holds in `period`, and each a force decided to detain in `period`. No length is
+/// drawn here: a detention that begins in `period` holds in it, whatever its length.
+///
+/// # Errors
+///
+/// Returns [`CityPdRegisterError::Limit`] when a release period overflows, and
+/// [`CityPdRegisterError::Decision`] for a decision with no one ranked.
+pub(crate) fn held_in(
+    record: &CityPdDetentionRecord,
+    period: u64,
+) -> Result<BTreeSet<[u8; 32]>, CityPdRegisterError> {
+    let mut held = BTreeSet::new();
+    for row in &record.held {
+        if holds(&row.detention, period)? {
+            held.insert(row.detention.participant_id);
+        }
+    }
+    for (_, pending) in pending_detentions(record) {
+        let CityPdDecision::Detain(intent) = &pending.decision.decision else {
+            return Err(CityPdRegisterError::Decision);
+        };
+        if intent.resolve_period == period {
+            held.insert(intent.target_member_id);
+        }
+    }
     Ok(held)
 }
 
@@ -972,6 +1003,37 @@ mod tests {
             later.first_detentions,
             BTreeMap::from([(ForceKind::CityPd, 1)]),
             "a later detention keeps the first period"
+        );
+    }
+
+    #[test]
+    fn the_members_held_in_a_period_are_those_still_held_and_those_decided_for_it() {
+        let mut record = file();
+        record.held = vec![HeldDetention {
+            detention: Detention {
+                participant_id: member(3),
+                organization_id: ORGANIZATION,
+                from_period: 1,
+                periods: 2,
+                supported_at: None,
+                force: None,
+            },
+            drawn: 1,
+            outcome_event: None,
+        }];
+        assert_eq!(
+            held_in(&record, 2).expect("a reading"),
+            BTreeSet::from([member(3)])
+        );
+        assert!(
+            held_in(&record, 3).expect("a reading").is_empty(),
+            "member 3 is free from period 3"
+        );
+        record.pending = decided(&record);
+        assert_eq!(
+            held_in(&record, 3).expect("a reading"),
+            BTreeSet::from([member(5)]),
+            "the member City PD decided to detain in period 3 is held in it"
         );
     }
 

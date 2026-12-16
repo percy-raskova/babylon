@@ -5,6 +5,7 @@ use super::agency_paid_receipt;
 use super::aid_receipt;
 use super::city_pd::DecodedCityPdAttemptEvidence;
 use super::city_pd::{self, CityPdRegister, CityPdRegisterError};
+use super::city_pd_detention;
 use super::collection_receipt;
 use super::county_review::{
     self, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
@@ -1481,14 +1482,28 @@ impl PreparedMaterialWorld {
             self.register.organizer_journal(),
             self.register.completed_tick,
         )?;
-        // The member shares are read from the roster and this close's staffing (ADR348 R6).
+        // The member shares are read from the roster and this close's staffing (ADR348 R6). A slice a force holds
+        // in the next period pays no dues in it (the Director's ruling of 2026-12-16).
+        let next_period = self
+            .register
+            .completed_tick
+            .checked_add(1)
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        let held = match self.register.city_pd().and_then(|pd| pd.detention.as_ref()) {
+            Some(record) => city_pd_detention::held_in(record, next_period)?,
+            None => BTreeSet::new(),
+        };
         let shares = match (
             self.register.organizer_config(),
             self.register.organizer_state(),
         ) {
-            (Some(config), Some(state)) => {
-                pay_fight::member_shares(config, state, &self.register.state, &receipts.workers)?
-            }
+            (Some(config), Some(state)) => pay_fight::member_shares(
+                config,
+                state,
+                &self.register.state,
+                &receipts.workers,
+                &held,
+            )?,
             _ => Vec::new(),
         };
         let asks = PayFightAsks {

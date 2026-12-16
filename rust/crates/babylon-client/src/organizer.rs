@@ -16,7 +16,7 @@ mod developments;
 mod editor;
 pub(crate) mod interface_tour;
 
-mod event_page;
+pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
@@ -44,6 +44,7 @@ mod reading_entry;
 pub(crate) mod resource_hud;
 mod strike_fund;
 mod strike_sites;
+pub(crate) mod wiki_facts;
 mod withdraw;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;

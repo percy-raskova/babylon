@@ -102,7 +102,12 @@ Archive stores a page for a retained kind: county, place, workplace and organiza
 nothing for a live kind: agency, stoppage and class. A live subject has the same identity type. Its
 id is the agency's actor id, `<organization actor id>-<called period>` for a stoppage, and
 `<county FIPS>-<class tag>` for a class. Do not add a second identity type for a live subject, and
-do not pass one to the Archive: each Archive constructor and the Archive reader refuse it.
+do not pass one to the Archive: each Archive constructor and the Archive reader refuse it. A live
+subject has a wiki page and no Archive dossier page: the wiki reads no Archive for it, and the page
+states a title, a question and a status of its own. A card of a live kind composes from its
+request, which carries what the organizer's view holds of the subject (`OrganizerKnowledge`), or
+reads the full observer's readers in the full view. ADR354 is proposed: the Director has not ruled
+on it.
 
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never

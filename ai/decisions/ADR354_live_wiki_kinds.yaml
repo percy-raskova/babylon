@@ -1,9 +1,9 @@
 ADR354_live_wiki_kinds:
-  status: accepted
+  status: proposed
   date: '2026-12-15'
   title: Agency, stoppage and class are live wiki kinds that the Archive never stores
   evidence_class: Designed
-  authority: Director direction of 2026-12-14 in the project thread (PER-413) and the design of 2026-12-15 in the plan; the ruling of 2026-11-28 and repository rules require this record.
+  authority: Proposed under the Director's direction of 2026-12-14 in the project thread (PER-413) and the design of 2026-12-15 in the plan. The ruling of 2026-11-28 and repository rules require this record. The Director has not ruled on this record.
   context: |
     ADR353 left three page links without a page: City PD, a stoppage and a
     class each opened the organizer reading that stood for them. The Director
@@ -46,11 +46,12 @@ ADR354_live_wiki_kinds:
     one. So no live identity reaches a stored row, a rendered page or a hash.
     The Archive reader refuses a live subject before it opens a connection.
 
-    The producer of a live kind is the engine's existing writers. The
-    organizer runtime writes the view of each committed period, the period
-    commit writes the causal events, and the tick writes the class
-    hypergraph. This record counts them as the producer the ruling of
-    2026-11-28 asks for. No worker, table, view, index or migration is added.
+    This record proposes that the engine's existing writers count as the
+    producer the ruling of 2026-11-28 asks for: the organizer runtime writes
+    the view of each committed period, the period commit writes the causal
+    events, and the tick writes the class hypergraph. The Director has not
+    ruled on that reading. No worker, table, view, index or migration is
+    added.
 
     A page of a live kind skips the Archive read. It has a title and a
     decision question of its own, and its status line says that the Archive
@@ -64,16 +65,30 @@ ADR354_live_wiki_kinds:
     events of the period for an agency and a stoppage, and the county's
     class hypergraph for a class.
 
+    The cards. `agency-record` and `stoppage-call` compose from the snapshot
+    and show the same record in both views. `agency-acts` and
+    `stoppage-record` are full-view cards: in the known-only view each
+    returns a refusal that names the full view, before it opens a reader. In
+    the full view `agency-acts` lists the acts of the agency in the period
+    and the events that came after them, and `stoppage-record` lists the
+    strike acts of the calling organization in the period and the events
+    that came after them, each in the words of the events page outside god
+    mode: who did what after what and what it cost. Neither shows a
+    decision's stored body in any mode, because a card is a function of its
+    request and the request does not carry god mode. `class-standing` and
+    `class-ties` read the class hypergraph in the full view and return
+    missing in the known-only view, before they open a reader.
+
     What play shows. An agency page shows the methods the agency has used on
-    the organization, its visits on record and the detentions of the
-    organization's members. A stoppage page shows the call, the ask, the
-    pay, the fund and the forecast. What play does not show: the agency's
-    cases, the members its file knows, the methods it holds and has not used
-    on the organization, any act it decided this period, and who stopped at a
-    struck workplace. A card of those facts returns a refusal that names the
-    full view. A class card returns missing in play, because nothing grants
-    the organization a class reading yet. A page of an agency or a stoppage
-    that the organization has not met shows nothing of it.
+    the organization, the visits the view discloses up to its period, and the
+    detentions of the organization's members. A stoppage page shows the
+    call, the ask, the pay, the fund and the forecast. What play does not
+    show: the agency's cases, the members its file knows, the methods it
+    holds and has not used on the organization, any act it decided this
+    period, and who stopped at a struck workplace. A class card returns
+    missing in play, because nothing grants the organization a class reading
+    yet. A page of an agency or a stoppage that the organization has not met
+    shows nothing of it.
 
     UI-08 is amended. One subject identity still holds, and it is still
     `ArchivePageRef`. A subject kind is now retained or live. A drawn thing
@@ -94,8 +109,11 @@ ADR354_live_wiki_kinds:
     is not of it. Views stay the way to serve past periods later, in a
     change that moves the schema marker on purpose. A grant for class
     readings needs its own record before a class card shows a value in play.
-    The class view's node labels take the pointer, so that a label can anchor
-    a tooltip.
+    The tooltip links of ADR353 still open the organizer readings; a later
+    change of this lane gives them the pages. Whether the committed events of a period say who stopped and
+    whether the employer gave way has not been checked against a played
+    campaign: `stoppage-record` shows what the record holds and says so when
+    it holds no strike act.
   verification:
     - Persistence tests pin the three identity grammars and that each Archive
       constructor and the storage path refuse a live kind.
@@ -105,8 +123,7 @@ ADR354_live_wiki_kinds:
     - Card tests check that each full-view-only card refuses in the known
       view without reading, and that each class card is missing there.
     - Page tests check that a live page skips the Archive read and states its
-      own title, question and status.
-    - Tooltip tests check that the City PD and stoppage links open their wiki
-      pages once an id is known and keep the organizer reading until then.
+      own title, question and status, and that the City PD page installs in
+      play from the organizer's view with no database.
   source_record: docs/superpowers/plans/2026-12-14-wiki-tooltips-and-live-pages.md
   implementation_record: rust/crates/babylon-client/src/wiki/

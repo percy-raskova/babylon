@@ -228,6 +228,7 @@ fn separator() -> DossierSegment {
 mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
+    use crate::wiki::card::OrganizerKnowledge;
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::{OrderId, SiteId};
     use babylon_persistence::identity::CampaignId;
@@ -319,6 +320,7 @@ mod tests {
             visibility: ObserverVisibility::FullObserver,
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
         }
     }
 
@@ -374,6 +376,7 @@ mod tests {
         let request = CardRequest {
             workplace_site: None,
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
             ..request()
         };
         match render(&request) {

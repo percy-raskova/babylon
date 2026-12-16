@@ -4,10 +4,13 @@
 //! the retained Archive dossier for the subject through the fog-safe
 //! reader, the workplace's economy site resolved from snapshot rows the
 //! reader already returned, and every registry card rendered against that
-//! request. The page states which view it is showing, keeps back and
-//! forward history, and links subjects with the fog-safe placeholder for
-//! unknown pages. Nothing on the page invents a value: each card carries
-//! its own rows, its own missing reason, or its own named refusal.
+//! request. A page of a live kind (ADR354) has no retained dossier: it skips
+//! the Archive read, carries what the organizer view holds of its subject,
+//! and states a title, a question and a status of its own. The page states
+//! which view it is showing, keeps back and forward history, and links
+//! subjects with the fog-safe placeholder for unknown pages. Nothing on the
+//! page invents a value: each card carries its own rows, its own missing
+//! reason, or its own named refusal.
 
 use babylon_material_circuit::SiteId;
 use babylon_persistence::archive_revision::{
@@ -16,7 +19,7 @@ use babylon_persistence::archive_revision::{
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
-use babylon_persistence::{ArchiveSubjectKind, SemanticArchiveReader};
+use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind, SemanticArchiveReader};
 
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -31,10 +34,11 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverFontRole, ObserverFrame, ObserverUiState};
+use crate::organizer::{wiki_facts, OrganizerClient};
 use crate::palette;
 use crate::ui::dossier_card;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
-use crate::wiki::card::{self, CardOutcome, CardRequest, CardSpec};
+use crate::wiki::card::{self, CardOutcome, CardRequest, CardSpec, OrganizerKnowledge};
 use crate::wiki::nav::{WikiNavigation, WikiPageRequested, WikiPageTarget};
 use crate::wiki::template;
 use crate::wiki::workplace::{self, WorkplaceSiteBinding};
@@ -48,6 +52,54 @@ const WIKI_SURFACE: SurfaceId = SurfaceId::ArchiveWiki;
 /// The honest line when a page has neither baseline text nor a card.
 const NO_CARDS_YET: &str = "This page has no text and no card yet.";
 
+/// What the status line of a live page says in place of the Archive's state.
+const LIVE_STATUS: &str = " · live page: the Archive keeps no page of this kind";
+
+/// The decision question of a page with no retained Archive page: a live kind's own question
+/// (ADR354), or the honest line while a retained page is being read.
+#[must_use]
+const fn page_question(kind: ArchiveSubjectKind) -> &'static str {
+    match kind {
+        ArchiveSubjectKind::Agency => {
+            "What has this agency done to us, and what should we expect of it next?"
+        }
+        ArchiveSubjectKind::Class => {
+            "Where does this class stand here, and whom does it share households with?"
+        }
+        ArchiveSubjectKind::Stoppage => "Can this stoppage hold out until the employer gives way?",
+        ArchiveSubjectKind::County
+        | ArchiveSubjectKind::Organization
+        | ArchiveSubjectKind::Place
+        | ArchiveSubjectKind::Workplace => {
+            "The committed Archive page for this subject is being read."
+        }
+    }
+}
+
+/// The title of a page: the retained page's own, else the label its opener carried, else a
+/// title a live identity spells itself, else the fog chip.
+#[must_use]
+fn page_title(target: &WikiPageTarget, retained: Option<&str>) -> String {
+    let subject = target.subject();
+    retained
+        .or(target.label())
+        .map(str::to_owned)
+        .or_else(|| live_title(subject))
+        .unwrap_or_else(|| babylon_persistence::fog_chip(subject.kind().as_str(), subject.id()))
+}
+
+/// The title a live identity spells with no label: only public structure, as a fog chip.
+fn live_title(subject: &ArchivePageRef) -> Option<String> {
+    if let Some((_, called_period)) = subject.stoppage_parts() {
+        return Some(format!("Stoppage called in period {called_period}"));
+    }
+    let (county, relation) = subject.class_parts()?;
+    Some(format!(
+        "{} of county {county}",
+        crate::classes::mapping::class_name(relation)
+    ))
+}
+
 /// One complete page read at an exact committed observation.
 ///
 /// No `Debug` or `PartialEq`: the carried `CardSpec` is a bare fn-pointer
@@ -56,8 +108,9 @@ const NO_CARDS_YET: &str = "This page has no text and no card yet.";
 pub struct WikiPageRead {
     /// The exact request every card rendered against.
     pub request: CardRequest,
-    /// The retained Archive dossier for the subject, with its own state.
-    pub archive: ArchiveDossierRead,
+    /// The retained Archive dossier for the subject, with its own state;
+    /// `None` for a live kind, which the Archive never stores (ADR354).
+    pub archive: Option<ArchiveDossierRead>,
     /// Every card for the page kind, in registry order, with its outcome.
     pub cards: Vec<(&'static CardSpec, CardOutcome)>,
 }
@@ -190,6 +243,9 @@ pub fn page_request(
         // The owning company is resolved off-thread by `fetch_page`, never
         // on the frame thread; unbound stays `None`.
         workplace_company: None,
+        // The reading identity adds what the organizer view holds of a live
+        // subject; a request built without that view asks nothing of it.
+        known: OrganizerKnowledge::NotAsked,
     })
 }
 
@@ -227,8 +283,13 @@ fn bound_workplace_site(
 
 /// Read one whole page at the request's committed observation.
 fn fetch_page(mut request: CardRequest) -> Result<WikiPageRead, WikiFetchError> {
-    let scope = committed_scope(&request)?;
-    let archive = archive_page_read(&scope, &request)?;
+    // The Archive stores no page of a live kind, so a live page reads none.
+    let archive = if request.subject.kind().retained() {
+        let scope = committed_scope(&request)?;
+        Some(archive_page_read(&scope, &request)?)
+    } else {
+        None
+    };
     // The owning-company binding runs beside the archive read, off-thread;
     // a refused or absent binding stays unbound and no card guesses one.
     request.workplace_company = super::cards::access::owning_company_read(&request);
@@ -267,13 +328,18 @@ struct WikiReadIdentity<'w> {
     campaign: Res<'w, crate::ui::dossier_card::DossierCampaignId>,
     session: Option<Res<'w, ObserverSession>>,
     frame: Option<Res<'w, ObserverFrame>>,
+    organizer: Option<Res<'w, OrganizerClient>>,
 }
 
 impl WikiReadIdentity<'_> {
     fn page_request(&self, target: &WikiPageTarget) -> Option<CardRequest> {
         let session = self.session.as_ref()?;
         let snapshot = self.frame.as_ref()?.for_session(session)?;
-        page_request(target, self.campaign.0, session, snapshot)
+        let mut request = page_request(target, self.campaign.0, session, snapshot)?;
+        if let Some(organizer) = self.organizer.as_ref() {
+            request.known = wiki_facts::known(organizer, session, &request.subject, request.tick);
+        }
+        Some(request)
     }
 
     /// The session still shows the observation the captured read bound, under
@@ -544,14 +610,11 @@ fn paint_wiki_zones(
         .0
         .as_ref()
         .filter(|read| read.request.subject == *target.subject());
-    let retained = read.and_then(|read| dossier::retained_page(&read.archive));
+    let retained = read
+        .and_then(|read| read.archive.as_ref())
+        .and_then(dossier::retained_page);
 
-    let title_text = retained
-        .map(|page| page.title.clone())
-        .or_else(|| target.label().map(str::to_owned))
-        .unwrap_or_else(|| {
-            babylon_persistence::fog_chip(target.subject().kind().as_str(), target.subject().id())
-        });
+    let title_text = page_title(target, retained.map(|page| page.title.as_str()));
     set_line(
         commands,
         zones.title,
@@ -562,7 +625,7 @@ fn paint_wiki_zones(
     );
 
     let question_text = retained.map_or_else(
-        || "The committed Archive page for this subject is being read.".into(),
+        || page_question(target.subject().kind()).to_owned(),
         |page| page.question.clone(),
     );
     set_line(
@@ -619,14 +682,21 @@ fn wiki_status_segments(
         text: format!("{view} · committed period {}", read.request.tick),
         tone: DossierTone::BoneDim,
     }];
-    match &read.archive.state {
+    let Some(archive) = &read.archive else {
+        segments.push(DossierSegment {
+            text: LIVE_STATUS.to_owned(),
+            tone: DossierTone::Gold,
+        });
+        return segments;
+    };
+    match &archive.state {
         ArchiveDossierState::Ready {
             verified_through_tick,
             ..
         } => segments.push(DossierSegment {
             text: format!(
                 " · Archive verified through {verified_through_tick} of durable {}",
-                read.archive.durable_tick
+                archive.durable_tick
             ),
             tone: DossierTone::Gold,
         }),
@@ -744,7 +814,8 @@ fn current_page_links<'a>(
         .0
         .as_ref()
         .filter(|read| read.request.subject == *target.subject())
-        .and_then(|read| dossier::retained_page(&read.archive))
+        .and_then(|read| read.archive.as_ref())
+        .and_then(dossier::retained_page)
         .map_or(&[], |page| page.links.as_slice())
 }
 
@@ -1219,8 +1290,10 @@ impl Plugin for WikiPlugin {
 mod tests {
     use super::*;
     use crate::navigation::{support, MapRail, NavigationSnapshot, PopoverKind};
-    use crate::test_support::HeadlessVisibilityPlugin;
+    use crate::organizer::tests as organizer_fixtures;
+    use crate::test_support::{EnvVarGuard, HeadlessVisibilityPlugin};
     use crate::ui::dossier_card::DossierCampaignId;
+    use crate::wiki::cards::fixtures;
     use babylon_persistence::archive_revision::{
         ArchiveChangePage, ArchiveDossierPage, ArchiveDossierState, ArchiveDossierUnavailable,
         ArchiveLinkedPageState as LinkedState,
@@ -1290,6 +1363,7 @@ mod tests {
             visibility: ObserverVisibility::FullObserver,
             workplace_site: None,
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
         }
     }
 
@@ -1353,6 +1427,7 @@ mod tests {
         let request = CardRequest {
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
             ..expected_request(&subject)
         };
         let outcomes = [
@@ -1368,7 +1443,7 @@ mod tests {
             .collect();
         WikiPageRead {
             request,
-            archive: archive_read(subject),
+            archive: Some(archive_read(subject)),
             cards,
         }
     }
@@ -1379,7 +1454,7 @@ mod tests {
             .expect("the authored fixture satisfies the constructor invariants");
         let read = WikiPageRead {
             request: expected_request(&subject),
-            archive: archive_read(subject),
+            archive: Some(archive_read(subject)),
             cards: Vec::new(),
         };
         let rows = wiki_card_rows(Some(&read), "Detroit");
@@ -1722,7 +1797,10 @@ mod tests {
     fn an_unavailable_read_names_the_reason_the_state_carries() {
         let reason = ArchiveDossierUnavailable::SubjectNotDisclosed;
         let mut read = installed_read(subject("7"));
-        read.archive.state = ArchiveDossierState::Unavailable(reason);
+        read.archive
+            .as_mut()
+            .expect("the fixture read carries a retained dossier")
+            .state = ArchiveDossierState::Unavailable(reason);
         let segments = wiki_status_segments(Some(&read), &WikiFetchState::Idle);
         let text: String = segments
             .iter()
@@ -2274,6 +2352,277 @@ mod tests {
                 ),
                 position.world_live(),
                 "the page read at {position:?}"
+            );
+        }
+    }
+
+    // ---- Pages of the live kinds (ADR354) ----
+
+    /// Every word a zone shows, in order.
+    fn zone_text(app: &mut App, zone: WikiZone) -> String {
+        let root = zone_entity(app, zone);
+        let mut shown = String::new();
+        let mut pending = vec![root];
+        while let Some(entity) = pending.pop() {
+            if let Some(span) = app.world().get::<TextSpan>(entity) {
+                shown.push_str(&span.0);
+                shown.push('\n');
+            }
+            if let Some(children) = app.world().get::<Children>(entity) {
+                pending.extend(children.iter().rev());
+            }
+        }
+        shown
+    }
+
+    #[test]
+    fn a_live_page_reads_no_archive_and_a_retained_page_needs_its_reader() {
+        let reader = EnvVarGuard::lock("BABYLON_READER_DSN");
+        reader.remove();
+        assert!(
+            matches!(
+                fetch_page(expected_request(&subject("7"))),
+                Err(WikiFetchError::ReaderAbsent(_))
+            ),
+            "a retained page reads the Archive"
+        );
+        let read = fetch_page(fixtures::agency_request(fixtures::known_agency()))
+            .expect("a live page reads no Archive, so it needs no Archive reader");
+        assert!(read.archive.is_none());
+        let kinds: Vec<&str> = read
+            .cards
+            .iter()
+            .map(|(spec, _)| spec.kind.as_str())
+            .collect();
+        assert_eq!(kinds, ["agency-record", "agency-acts"]);
+    }
+
+    #[test]
+    fn a_known_only_agency_page_shows_our_record_and_nothing_of_the_agencys_file() {
+        let read = fetch_page(fixtures::agency_request(fixtures::known_agency()))
+            .expect("a known-only live page reads no database");
+        let shown = fixtures::text(&wiki_card_rows(Some(&read), "City PD"));
+        assert!(
+            shown.starts_with("City PD is an agency of the settler state"),
+            "{shown}"
+        );
+        assert!(shown.contains(fixtures::USED_METHOD), "{shown}");
+        assert!(
+            shown.contains("Member 0a0b0c0d | taken in period 3"),
+            "our own detained member is ours to know:\n{shown}"
+        );
+        assert!(
+            shown.contains("KNOWN ONLY | What an agency decides is a full-view reading"),
+            "the full-view card names its refusal:\n{shown}"
+        );
+        // What the full fixture of this period holds, and play must never show: a case of
+        // City PD's file, a member its file knows, and a method it holds and has not used.
+        for hidden in fixtures::HIDDEN_FROM_PLAY {
+            assert!(!shown.contains(hidden), "{hidden} shows in play:\n{shown}");
+        }
+        for hidden in ["case-opened", "city-pd/detained", fixtures::FILE_BODY_MARK] {
+            assert!(!shown.contains(hidden), "{hidden} shows in play:\n{shown}");
+        }
+        assert!(
+            shown.contains("known-only view | campaign"),
+            "each card cites the view it read:\n{shown}"
+        );
+    }
+
+    #[test]
+    fn an_agency_the_organization_has_not_met_shows_only_its_baseline_text_and_two_gaps() {
+        let read = fetch_page(fixtures::agency_request(OrganizerKnowledge::SubjectNotHeld))
+            .expect("a known-only live page reads no database");
+        let shown = fixtures::text(&wiki_card_rows(Some(&read), "State agency"));
+        assert!(shown.contains("records no visit of this agency"), "{shown}");
+        assert!(!shown.contains(fixtures::USED_METHOD), "{shown}");
+        assert!(!shown.contains("Methods used on us"), "{shown}");
+    }
+
+    #[test]
+    fn a_known_only_stoppage_page_refuses_the_record_and_a_class_page_is_missing() {
+        let stoppage = fetch_page(fixtures::stoppage_request(
+            OrganizerKnowledge::SubjectNotHeld,
+        ))
+        .expect("a known-only live page reads no database");
+        let outcomes: Vec<&CardOutcome> =
+            stoppage.cards.iter().map(|(_, outcome)| outcome).collect();
+        assert!(
+            matches!(outcomes[0], CardOutcome::Missing(_)),
+            "{outcomes:?}"
+        );
+        assert!(
+            matches!(outcomes[1], CardOutcome::Refused(why) if why.contains("full view")),
+            "{outcomes:?}"
+        );
+
+        let class = fetch_page(fixtures::class_request())
+            .expect("a known-only live page reads no database");
+        assert_eq!(class.cards.len(), 2);
+        for (spec, outcome) in &class.cards {
+            assert!(
+                matches!(outcome, CardOutcome::Missing(why) if why.contains("Nothing grants")),
+                "{} is {outcome:?}",
+                spec.kind.as_str()
+            );
+        }
+        let shown = fixtures::text(&wiki_card_rows(
+            Some(&class),
+            "Labour aristocracy of Wayne County",
+        ));
+        assert!(
+            shown.contains("bribe out of imperial super-profits"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_live_page_states_a_title_a_question_and_a_status_of_its_own() {
+        let agency = WikiPageTarget::new(ArchiveSubjectKind::Agency, "94", Some("City PD".into()))
+            .expect("the authored fixture satisfies the constructor invariants");
+        let read = fetch_page(fixtures::agency_request(fixtures::known_agency()))
+            .expect("a known-only live page reads no database");
+        let mut navigation = WikiNavigation::default();
+        navigation.open(target("7"));
+        navigation.open(agency);
+        let mut app = panel_app(ObserverUiState::default(), navigation, Some(read));
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(zone_text(&mut app, WikiZone::Title), "City PD\n");
+        assert_eq!(
+            zone_text(&mut app, WikiZone::Question),
+            "What has this agency done to us, and what should we expect of it next?\n"
+        );
+        let status = zone_text(&mut app, WikiZone::Status);
+        assert!(
+            status.contains("known-only view · committed period 3"),
+            "{status}"
+        );
+        assert!(
+            status.contains("live page: the Archive keeps no page of this kind"),
+            "{status}"
+        );
+        assert!(!status.contains("Archive verified"), "{status}");
+        let cards = zone_text(&mut app, WikiZone::Cards);
+        assert!(
+            cards.contains("What has this agency done to us?"),
+            "{cards}"
+        );
+        assert!(cards.contains(fixtures::USED_METHOD), "{cards}");
+
+        // Back and Close work as on any page.
+        let back = control_entity(&mut app, &WikiControl::Back);
+        assert!(available(&app, back), "the page before is reachable");
+        app.world_mut().trigger(click(back));
+        app.update();
+        assert_eq!(
+            app.world().resource::<WikiNavigation>().current(),
+            Some(&target("7"))
+        );
+        let close = control_entity(&mut app, &WikiControl::Close);
+        app.world_mut().trigger(click(close));
+        app.update();
+        assert_eq!(app.world().resource::<WikiNavigation>().current(), None);
+    }
+
+    #[test]
+    fn a_live_page_with_no_label_titles_itself_from_its_identity_alone() {
+        let stoppage = WikiPageTarget::new(ArchiveSubjectKind::Stoppage, "90-3", None)
+            .expect("the authored fixture satisfies the constructor invariants");
+        assert_eq!(page_title(&stoppage, None), "Stoppage called in period 3");
+        let class = WikiPageTarget::new(ArchiveSubjectKind::Class, "26163-lumpen", None)
+            .expect("the authored fixture satisfies the constructor invariants");
+        assert_eq!(page_title(&class, None), "Lumpen of county 26163");
+        let agency = WikiPageTarget::new(ArchiveSubjectKind::Agency, "94", None)
+            .expect("the authored fixture satisfies the constructor invariants");
+        assert_eq!(
+            page_title(&agency, None),
+            babylon_persistence::fog_chip("agency", "94")
+        );
+        assert_eq!(page_title(&target("7"), Some("Retained")), "Retained");
+    }
+
+    #[test]
+    fn the_city_pd_page_opens_in_play_with_what_the_organizers_view_holds() {
+        let (mut client, mut session) = organizer_fixtures::ready();
+        session.set_perspective(Perspective::PlayerKnowledge);
+        client.city_pd_encounters = vec![organizer_fixtures::encounter_fixture()];
+        let campaign = session.campaign;
+        let frame = ObserverFrame(
+            Some(ObserverEconomySnapshot {
+                campaign_id: campaign.as_uuid().to_string(),
+                resolve_tick: session.viewed_tick,
+                foundation_digest: "ab".repeat(32),
+                nominal_world_hash: None,
+                tick_content_hash: session.content_hash.clone(),
+                envelope_digest: None,
+                visibility: ObserverVisibility::KnownPreview,
+                counties: Vec::new(),
+                production: None,
+            }),
+            None,
+        );
+        // The visit on record is by actor 94: its page is the agency's.
+        let page =
+            WikiPageTarget::new(ArchiveSubjectKind::Agency, "94", Some("City PD".to_owned()))
+                .expect("a well-formed agency identity");
+        let mut navigation = WikiNavigation::default();
+        navigation.open(page.clone());
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, HeadlessVisibilityPlugin))
+            .insert_resource(session)
+            .insert_resource(frame)
+            .insert_resource(DossierCampaignId(campaign))
+            .insert_resource(ObserverUiState::default())
+            .insert_resource(client)
+            .add_message::<WikiPageRequested>()
+            .add_plugins(WikiPlugin)
+            .insert_resource(navigation);
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
+        for _ in 0..1000 {
+            app.update();
+            if app.world().resource::<InstalledWikiPage>().0.is_some() {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        let installed = app
+            .world()
+            .resource::<InstalledWikiPage>()
+            .0
+            .as_ref()
+            .expect("the live page installs with no database");
+        assert_eq!(installed.request.subject, *page.subject());
+        assert_eq!(
+            installed.request.visibility,
+            ObserverVisibility::KnownPreview
+        );
+        assert!(
+            matches!(&installed.request.known, OrganizerKnowledge::Agency(facts) if facts.visits.len() == 1),
+            "the request carries the organization's own record: {:?}",
+            installed.request.known
+        );
+        assert!(installed.archive.is_none());
+        app.update();
+        app.update();
+        assert_eq!(zone_text(&mut app, WikiZone::Title), "City PD\n");
+        let cards = zone_text(&mut app, WikiZone::Cards);
+        assert!(cards.contains("Visits on record"), "{cards}");
+        // Each span of a row is on its own line here.
+        assert!(cards.contains("Period 2\n | Fixture workplace"), "{cards}");
+        // A live page has no subject chip, so Close alone must stay from frame to frame.
+        let close = control_entity(&mut app, &WikiControl::Close);
+        for frame in 0..3 {
+            app.update();
+            assert_eq!(
+                control_entity(&mut app, &WikiControl::Close),
+                close,
+                "Close was spawned anew in frame {frame}"
             );
         }
     }

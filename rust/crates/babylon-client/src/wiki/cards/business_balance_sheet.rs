@@ -170,6 +170,7 @@ pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegmen
 mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
+    use crate::wiki::card::OrganizerKnowledge;
     use babylon_material_circuit::{AccountId, IncomeReceipt, IncomeStatement, SiteId};
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::ObserverVisibility;
@@ -267,6 +268,7 @@ mod tests {
             visibility: ObserverVisibility::FullObserver,
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
         }
     }
 
@@ -300,6 +302,7 @@ mod tests {
         let request = CardRequest {
             workplace_site: None,
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
             ..request()
         };
         match render(&request) {

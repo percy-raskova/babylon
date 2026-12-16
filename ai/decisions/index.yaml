@@ -108,7 +108,7 @@ decisions:
     file: ADR341_a_playable_country_for_v1.yaml
   ADR354_live_wiki_kinds:
     title: Agency, stoppage and class are live wiki kinds that the Archive never stores
-    status: proposed
+    status: accepted
     date: '2026-12-15'
     file: ADR354_live_wiki_kinds.yaml
   ADR353_nested_tooltips_and_page_templates:

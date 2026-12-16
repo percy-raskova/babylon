@@ -110,8 +110,9 @@ reads the full observer's readers in the full view. A class card reads nothing: 
 class page carries the county's class hypergraph (`ClassReading`) from the client's one reading
 of it (`class_graph/read.rs`), which the Classes workspace draws. The page takes it for its own
 campaign, period, county, foundation and tick identity, in the full view only, and waits for that
-one read where the client does not hold the graph yet. ADR354 is proposed: the Director has not
-ruled on it.
+one read where the client does not hold the graph yet. The Director accepted ADR354 on
+2026-12-16, with its one exception to ADR353: normal play may leave out a card that only the full
+view can read when the page's text already says so.
 
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never

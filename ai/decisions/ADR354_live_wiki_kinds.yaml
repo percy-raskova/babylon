@@ -1,9 +1,9 @@
 ADR354_live_wiki_kinds:
-  status: proposed
+  status: accepted
   date: '2026-12-15'
   title: Agency, stoppage and class are live wiki kinds that the Archive never stores
   evidence_class: Designed
-  authority: Proposed under the Director's direction of 2026-12-14 in the project thread (PER-413) and the design of 2026-12-15 in the plan. The ruling of 2026-11-28 and repository rules require this record. The Director has not ruled on this record.
+  authority: The Director's direction of 2026-12-14 in the project thread (PER-413), the ruling of 2026-11-28, and the Director's two rulings of 2026-12-16 in the project chat, which accept this record's reading of a producer and its one exception to ADR353.
   context: |
     ADR353 left three page links without a page: City PD, a stoppage and a
     class each opened the organizer reading that stood for them. The Director
@@ -46,12 +46,11 @@ ADR354_live_wiki_kinds:
     one. So no live identity reaches a stored row, a rendered page or a hash.
     The Archive reader refuses a live subject before it opens a connection.
 
-    This record proposes that the engine's existing writers count as the
-    producer the ruling of 2026-11-28 asks for: the organizer runtime writes
-    the view of each committed period, the period commit writes the causal
-    events, and the tick writes the class hypergraph. The Director has not
-    ruled on that reading. No worker, table, view, index or migration is
-    added.
+    The engine's existing records count as the producer the ruling of
+    2026-11-28 asks for (the Director, 2026-12-16): the organizer runtime
+    writes the view of each committed period, the period commit writes the
+    causal events, and the tick writes the class hypergraph. No worker,
+    table, view, index or migration is added.
 
     A page of a live kind skips the Archive read. It has a title and a
     decision question of its own. Its status line states its view and its
@@ -92,8 +91,9 @@ ADR354_live_wiki_kinds:
     text has said it once. The card's refusal or missing reason stays in the
     card's data. The page decides this from its view and the card's outcome,
     and reads nothing of the full view. ADR353 says that a template never
-    hides a card; this is the one case where a template leaves a card to its
-    own text, and the Director has not ruled on it.
+    hides a card. This is the one exception, which the Director accepted on
+    2026-12-16: normal play may leave out a card that only the full view can
+    read when the page's text already says so.
 
     What play shows. An agency page shows the methods the agency has used on
     the organization, the visits the view discloses up to its period, and the

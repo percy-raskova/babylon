@@ -266,6 +266,16 @@ pub(crate) fn resolve(
         }
         file.sort_by_key(|row| row.lead);
     }
+    // The first detention each force begins is kept after its member is free, for the State's
+    // tree to read (the Director's ruling of 2026-12-16).
+    let mut first_detentions = record.first_detentions.clone();
+    for row in &held {
+        if row.detention.from_period == period {
+            first_detentions
+                .entry(row.detention.force_kind())
+                .or_insert(period);
+        }
+    }
     let mut in_force_after = Vec::with_capacity(held.len());
     for row in held {
         if holds(&row.detention, period)? {
@@ -280,6 +290,7 @@ pub(crate) fn resolve(
         pending: None,
         held: in_force_after,
         forces: Vec::new(),
+        first_detentions,
     })
 }
 
@@ -582,6 +593,13 @@ pub(crate) fn validate(
             return Err(E::History);
         }
     }
+    if record
+        .first_detentions
+        .values()
+        .any(|first| *first > completed_tick)
+    {
+        return Err(E::History);
+    }
     let config_digest = babylon_practice_contract::city_pd_config_digest(&register.config)
         .map_err(|_| E::Binding)?;
     for (kind, pending) in pending_detentions(record) {
@@ -617,7 +635,7 @@ pub(crate) fn validate(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
     use babylon_practice_contract::{
@@ -695,6 +713,7 @@ mod tests {
             &tree_fixture::open_cases(1),
             &tree_fixture::opening(),
             2,
+            &BTreeSet::new(),
             2,
         )
         .expect("a turn");
@@ -784,6 +803,7 @@ mod tests {
             &cases,
             &remembered,
             2,
+            &BTreeSet::new(),
             2,
         )
         .expect("a turn");
@@ -935,6 +955,24 @@ mod tests {
         let free =
             resolve_period(&current, 3 + row.detention.periods, None).expect("the release period");
         assert_eq!(free.held.len(), 0);
+        // The first detention City PD began stays on the record after its member is free, for
+        // the State's tree: the organization outlasted it from period 4.
+        assert_eq!(
+            free.first_detentions,
+            BTreeMap::from([(ForceKind::CityPd, 3)])
+        );
+        assert!(free.detained_before(3).is_empty());
+        assert_eq!(free.detained_before(4), BTreeSet::from([ForceKind::CityPd]));
+        let mut again = free;
+        again.first_detentions = BTreeMap::from([(ForceKind::CityPd, 1)]);
+        again.pending = decided(&again);
+        let later = resolve_period(&again, 3, None).expect("a second detention");
+        assert_eq!(later.held.len(), 1);
+        assert_eq!(
+            later.first_detentions,
+            BTreeMap::from([(ForceKind::CityPd, 1)]),
+            "a later detention keeps the first period"
+        );
     }
 
     fn meeting(
@@ -1303,6 +1341,7 @@ mod tests {
                 &tree_fixture::open_cases(period),
                 &record,
                 0,
+                &tree_fixture::below_detained(),
                 u64::from(period),
             )
             .expect("a turn")
@@ -1314,6 +1353,7 @@ mod tests {
             &tree_fixture::open_cases(4),
             &record,
             0,
+            &tree_fixture::below_detained(),
             5,
         )
         .expect("a turn");

@@ -387,6 +387,13 @@ pub struct CityPdDetentionRecord {
     /// order; absent when none did (ADR347 E.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forces: Vec<ForceDetentionChoice>,
+    /// The period each force first began a detention, by force; absent until one does, so a
+    /// record of a campaign no force has detained in keeps its bytes. A held row leaves the
+    /// record when its member is free, and the State's tree reads whether the tier below a
+    /// node's payer has detained at any close after (the Director's ruling of 2026-12-16), so
+    /// the fact is kept here, one period a force.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub first_detentions: BTreeMap<ForceKind, u64>,
 }
 
 impl CityPdDetentionRecord {
@@ -401,7 +408,20 @@ impl CityPdDetentionRecord {
             pending: None,
             held: Vec::new(),
             forces: Vec::new(),
+            first_detentions: BTreeMap::new(),
         }
+    }
+
+    /// The forces that began a detention in a period before `period`: those whose detention
+    /// the organization has outlasted into `period`, which the State's tree reads when it
+    /// decides at the close of `period` (the Director's ruling of 2026-12-16).
+    #[must_use]
+    pub fn detained_before(&self, period: u64) -> BTreeSet<ForceKind> {
+        self.first_detentions
+            .iter()
+            .filter(|(_, first)| **first < period)
+            .map(|(force, _)| *force)
+            .collect()
     }
 
     /// How many members the file names: the known members of City PD's

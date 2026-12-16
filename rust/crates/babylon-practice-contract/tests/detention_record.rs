@@ -1,13 +1,15 @@
 //! Behavior contract for City PD's detention decision on the wire (schema v3)
 //! and for its saved detention record (ADR344 R1 and R2, PER-385).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, CityPdDetentionRecord,
     CityPdError, Detention, DetentionDecision, DetentionRecordError, DetentionTerms,
     DetentionWatch, DocumentableLead, DocumentedLead, DocumentedRecord, EventCost, EventId,
-    HeldDetention, LiberalActKind, OrganizationMemberId, ParticipantStanding, PendingDetention,
-    RankedParticipant, CITY_PD_DETENTION_SCHEMA_VERSION, CITY_PD_SCHEMA_VERSION,
+    ForceKind, HeldDetention, LiberalActKind, OrganizationMemberId, ParticipantStanding,
+    PendingDetention, RankedParticipant, CITY_PD_DETENTION_SCHEMA_VERSION, CITY_PD_SCHEMA_VERSION,
     DETENTION_WATCH_PERIODS,
 };
 
@@ -134,6 +136,7 @@ fn record() -> CityPdDetentionRecord {
             outcome_event: Some(EventId([8; 32])),
         }],
         forces: vec![],
+        first_detentions: BTreeMap::new(),
     }
 }
 
@@ -232,6 +235,38 @@ fn the_record_reads_back_from_its_canonical_bytes_and_refuses_another_spelling()
     );
     assert_eq!(opening.known_members(), 0);
     assert_eq!(record.known_members(), 2);
+}
+
+#[test]
+fn the_record_keeps_each_forces_first_detention_and_says_who_detained_before_a_period() {
+    let plain = record();
+    let bytes = practice_contract::encode_city_pd_detention_record(&plain).expect("it encodes");
+    assert!(
+        !String::from_utf8_lossy(&bytes).contains("first_detentions"),
+        "a record no force has detained in keeps its bytes"
+    );
+    assert!(plain.detained_before(9).is_empty());
+    let detained = CityPdDetentionRecord {
+        first_detentions: BTreeMap::from([(ForceKind::CityPd, 3), (ForceKind::StatePolice, 6)]),
+        ..record()
+    };
+    let bytes = practice_contract::encode_city_pd_detention_record(&detained).expect("it encodes");
+    assert_eq!(
+        practice_contract::decode_city_pd_detention_record(&bytes).expect("it decodes"),
+        detained
+    );
+    assert!(
+        detained.detained_before(3).is_empty(),
+        "the organization has not yet outlasted a detention that begins in the period"
+    );
+    assert_eq!(
+        detained.detained_before(4),
+        BTreeSet::from([ForceKind::CityPd])
+    );
+    assert_eq!(
+        detained.detained_before(7),
+        BTreeSet::from([ForceKind::CityPd, ForceKind::StatePolice])
+    );
 }
 
 #[test]

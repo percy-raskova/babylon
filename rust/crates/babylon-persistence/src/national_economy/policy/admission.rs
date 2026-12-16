@@ -22,16 +22,18 @@ use babylon_material_circuit::{CompanyConditionOrder, CompanyPortfolioPolicy};
 
 use super::GameOrganizerPolicy;
 use super::{
-    GameAidPolicy, GameCityPdPolicy, GameCountyReviewPolicy, GameDetentionPolicy,
-    GameHouseholdSupportClaimant,
+    GameAidPolicy, GameCityPdPolicy, GameCountyGovernmentPolicy, GameCountyReviewPolicy,
+    GameDetentionPolicy, GameHouseholdSupportClaimant,
 };
 use crate::national_economy::companies::{
     CompanyCaptureError, CompanyPolicy, ExperimentalPopulation,
 };
 use babylon_kernel::content_digest;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
     CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId, MEMBER_DUES_BPS,
 };
+use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, VoteShare, GOVERNMENT_OPENING};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -63,6 +65,7 @@ struct RawPolicy {
     household_support_claimant: Option<RawHouseholdSupportClaimant>,
     city_pd: Option<RawCityPd>,
     county_review: Option<RawCountyReview>,
+    county_government: Option<RawCountyGovernment>,
     organizer: GameOrganizerPolicy,
     markets: RawMarkets,
     equipment: RawEquipment,
@@ -201,6 +204,80 @@ impl RawCountyReview {
             aid_body_label: self.aid_body_label,
         })
     }
+}
+
+/// The `[county_government]` table as written (ADR364): the Wayne County Commission's Observed terms, each with
+/// its source.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCountyGovernment {
+    evidence_class: String,
+    county: String,
+    seats: u16,
+    seats_source: String,
+    veto_override_numerator: u16,
+    veto_override_denominator: u16,
+    veto_override_source: String,
+    term_years: u16,
+    last_election_year: u16,
+    term_source: String,
+    /// Whole dollars.
+    filing_fee_usd: u64,
+    filing_fee_source: String,
+}
+
+/// The `[county_government]` table admitted: under schema 8 only, for the county review's own county, and only
+/// where the body's terms and its calendar hold. Absent, the game has no county government.
+fn county_government(
+    raw: Option<RawCountyGovernment>,
+    schema_version: u16,
+    county_review: Option<&GameCountyReviewPolicy>,
+) -> Result<Option<GameCountyGovernmentPolicy>, Error> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if schema_version != 8 {
+        return Err(Error::Profile("county_government".into()));
+    }
+    let terms_error = || Error::Profile("county government terms".into());
+    if raw.evidence_class != "Observed"
+        || [
+            &raw.seats_source,
+            &raw.veto_override_source,
+            &raw.term_source,
+            &raw.filing_fee_source,
+        ]
+        .into_iter()
+        .any(|source| source.trim().is_empty())
+        || raw.filing_fee_usd == 0
+    {
+        return Err(terms_error());
+    }
+    let county = CountyGeoid::try_from(raw.county.as_str()).map_err(|_| Error::Location)?;
+    if county_review.map(|review| review.county) != Some(county) {
+        return Err(Error::Location);
+    }
+    let terms = BodyTerms {
+        seats: raw.seats,
+        veto_override: VoteShare {
+            numerator: raw.veto_override_numerator,
+            denominator: raw.veto_override_denominator,
+        },
+    };
+    terms.validate().map_err(|_| terms_error())?;
+    let calendar =
+        CountyElectionCalendar::new(GOVERNMENT_OPENING, raw.last_election_year, raw.term_years)
+            .map_err(|_| terms_error())?;
+    let filing_fee = i128::from(raw.filing_fee_usd)
+        .checked_mul(1_000_000)
+        .map(Currency::from_micro_units)
+        .ok_or(Error::Arithmetic)?;
+    Ok(Some(GameCountyGovernmentPolicy {
+        county,
+        terms,
+        calendar,
+        filing_fee,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -724,7 +801,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let trades = trade_set(raw.schema_version);
     let wages = wages(&raw, trades)?;
     let grain = grain(&raw.grain)?;
-    let county_review_terms = review_and_aid(&mut raw)?;
+    let (county_review, county_government) = county_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
@@ -755,9 +832,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &crossing_services,
     )?;
     let equipment = equipment(raw.equipment, &commodities, trades)?;
-    let source_digest = content_digest::sha256_of(source.as_bytes());
-    let grain_identity_policy_digest =
-        grain_identity_digest(raw.companies.as_ref(), source_digest)?;
+    let (source_digest, grain_identity_policy_digest) =
+        source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies, raw.schema_version)?,
         grain,
@@ -781,7 +857,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
             .map(RawHouseholdSupportClaimant::admit)
             .transpose()?,
         city_pd: raw.city_pd.map(RawCityPd::admit).transpose()?,
-        county_review: county_review_terms,
+        county_review,
+        county_government,
         organizer: raw.organizer,
         financial,
         households,
@@ -920,11 +997,38 @@ fn county_review(
 /// The review's county and its two body labels repeat the hearing's and the local partner's; the
 /// capture reads the names from those, so a table that disagrees with them is refused here.
 /// The organizer's, the county review's and the aid's terms checked; the county review's admitted.
-fn review_and_aid(raw: &mut RawPolicy) -> Result<Option<GameCountyReviewPolicy>, Error> {
+/// The county review's terms and the county's government, which counts the review's roster; the organizer's and
+/// the aid's terms checked on the way.
+fn county_and_aid(
+    raw: &mut RawPolicy,
+) -> Result<
+    (
+        Option<GameCountyReviewPolicy>,
+        Option<GameCountyGovernmentPolicy>,
+    ),
+    Error,
+> {
     validate_organizer(&raw.organizer)?;
     let terms = county_review(raw.county_review.take(), &raw.organizer)?;
     validate_aid(&raw.aid)?;
-    Ok(terms)
+    let government = county_government(
+        raw.county_government.take(),
+        raw.schema_version,
+        terms.as_ref(),
+    )?;
+    Ok((terms, government))
+}
+
+/// The digest of the policy's text, and the digest its geographic identity is kept under.
+fn source_digests(
+    source: &str,
+    companies: Option<&RawCompanies>,
+) -> Result<([u8; 32], [u8; 32]), Error> {
+    let source_digest = content_digest::sha256_of(source.as_bytes());
+    Ok((
+        source_digest,
+        grain_identity_digest(companies, source_digest)?,
+    ))
 }
 
 fn validate_county_review(

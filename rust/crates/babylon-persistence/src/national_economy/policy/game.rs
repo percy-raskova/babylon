@@ -5,6 +5,7 @@ use crate::national_economy::grain::NationalGrainPolicy;
 
 use super::admission;
 use babylon_practice_contract::OrganizerSharingBasis;
+use babylon_practice_contract::{BodyTerms, CountyElectionCalendar};
 
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
@@ -56,6 +57,9 @@ pub struct NationalGamePolicy {
     pub city_pd: Option<GameCityPdPolicy>,
     /// Required from policy schema 7; the county review's session terms and its three names.
     pub county_review: Option<GameCountyReviewPolicy>,
+    /// The county's government (`[county_government]`, ADR364): the Wayne County Commission's Observed terms and
+    /// its election calendar. Admitted under schema 8 only; `None` when absent, and the feature is off.
+    pub county_government: Option<GameCountyGovernmentPolicy>,
     pub organizer: GameOrganizerPolicy,
     pub financial: GameFinancialPolicy,
     pub households: GameHouseholdPolicy,
@@ -799,6 +803,21 @@ pub struct GameCountyReviewPolicy {
     pub administration_label: String,
     pub claimants_body_label: String,
     pub aid_body_label: String,
+}
+
+/// The county's government (`[county_government]`, ADR364; elections and government design, F.3 step 0): one
+/// body, the county's legislature, and when it is elected. Each number is Observed and names its source in the
+/// table; the calendar's periods are Derived from them and the Designed opening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameCountyGovernmentPolicy {
+    /// The county the body governs: the county review's, whose roster is counted.
+    pub county: CountyGeoid,
+    /// The body's seats and the share that overrides the executive's veto.
+    pub terms: BodyTerms,
+    /// When the body is elected: every term after the last election before the game.
+    pub calendar: CountyElectionCalendar,
+    /// What a candidate pays to file, not refunded.
+    pub filing_fee: Currency,
 }
 
 /// Captured Designed gift terms; ordinary market prices remain independent.

@@ -46,6 +46,29 @@ opening_debt_usd = 534040000
 opening_debt_class = "Observed"
 opening_debt_source = "Wayne County, Michigan, Annual Comprehensive Financial Report for the fiscal year ended September 30, 2024, Management's Discussion and Analysis, long-term debt table: governmental activities general obligation bonds (backed by the County) $534,040 thousand; https://www.waynecountymi.gov/files/assets/mainsite/v/1/management-amp-budget/documents/financial-reporting/acfr/fiscal-year-2023-2024-acfr.pdf, read 2026-12-14"
 
+# The county's government (ADR364; elections and government design, F.3 step 0): the Wayne County Commission,
+# the one body whose seats the game counts, from the county review's roster of Wayne's households. Absent, the
+# game has no county government. Each number below is Observed and names its source. The calendar is Derived
+# from them and from the Designed opening of 1 January 2025 (babylon-practice-contract,
+# government/calendar.rs): filing closes on the fifteenth Tuesday before the August primary (MCL 168.163, by
+# MCL 46.411), the primary is the Tuesday after the first Monday of August (MCL 168.534), the count is the
+# November election, the Tuesday after the first Monday of November (MCL 168.641(1)(c)), and the members take
+# their seats on 1 January after it (MCL 46.410(2)). Each of the 15 districts counts an equal fifteenth of
+# the roster (Derived: the roster holds no residence). Read 2026-12-16.
+[county_government]
+evidence_class = "Observed"
+county = "26163"
+seats = 15
+seats_source = "Wayne County Charter (as amended through 6 August 2024), section 3.111: 15 commissioners, elected by single-member districts"
+veto_override_numerator = 2
+veto_override_denominator = 3
+veto_override_source = "Wayne County Charter, section 3.115(5): the Commission overrides the County Executive's veto by two thirds of the commissioners serving"
+term_years = 4
+last_election_year = 2024
+term_source = "MCL 45.514, as 2021 PA 121 amended it, and MCL 46.410(2): a commissioner elected at or after the 2024 general November election serves 4 years from 1 January after the election"
+filing_fee_usd = 100
+filing_fee_source = "MCL 46.411: a candidate for county commissioner files a petition or pays a nonrefundable fee of $100"
+
 [economy_adjustment]
 enabled = true
 pay_fight_weighings = true

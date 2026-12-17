@@ -302,6 +302,7 @@ fn whole_member_elsewhere() -> (OrganizerConfig, OrganizerState) {
         contracts: vec![],
         whole_member_workplaces: vec![],
         investigated_workplaces: vec![],
+        organizing_demands: vec![],
     });
     (config, state)
 }
@@ -639,6 +640,7 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
         contracts: vec![],
         whole_member_workplaces: vec![],
         investigated_workplaces: vec![],
+        organizing_demands: vec![],
     });
     let (site, unit) = (
         agency_control::site(agency_control::EMPLOYER),

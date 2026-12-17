@@ -2287,6 +2287,77 @@ fn publish_organizer_act(
     Ok(())
 }
 
+/// Publish at the public venue the contacts the organization's member households made at their
+/// own workplaces in the period just sealed (ADR363 R2), and admit the record as a source City PD
+/// may read from the next period on. Members who talk to the people they work beside organize in
+/// the open, as the organizer's own workplace contact does (ADR344 R4). A period whose meeting
+/// reports no such contact leaves the venue as it was.
+fn publish_member_contacts(
+    candidate: &mut PreparedMaterialWorld,
+    catalog: &MaterialCatalog,
+    config: &OrganizerConfig,
+    resolver: &StableElementResolver,
+) -> Result<(), String> {
+    use crate::public_venue::PublicVenueSourceProof;
+    let register = candidate.register();
+    let Some(history) = register.public_venue() else {
+        return Ok(());
+    };
+    let Some(entries) = register
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .filter(|entries| {
+            entries
+                .meeting
+                .as_ref()
+                .is_some_and(|meeting| !meeting.member_contacts.is_empty())
+        })
+    else {
+        return Ok(());
+    };
+    let organizer = register
+        .organizer_state()
+        .ok_or_else(|| "public venue lacks organizer state".to_owned())?;
+    let record = crate::public_venue::publish_member_contacts(
+        &history.policy,
+        config,
+        organizer,
+        entries,
+        register.state(),
+    )
+    .map_err(|error| format!("public member contacts refused: {error}"))?;
+    let mut next_history = history.clone();
+    next_history.records.push(record.clone());
+    next_history
+        .records
+        .sort_by_key(|row| (row.period, row.source_id));
+    candidate
+        .set_public_venue(catalog, next_history, resolver)
+        .map_err(|error| format!("public venue refused: {error}"))?;
+    let register = candidate.register();
+    let proof = PublicVenueSourceProof::CommittedMemberContacts {
+        config,
+        organizer: register
+            .organizer_state()
+            .ok_or_else(|| "public venue lacks organizer state".to_owned())?,
+        entries: register
+            .organizer_journal()
+            .and_then(|journal| journal.latest())
+            .ok_or_else(|| "public venue lacks organizer evidence".to_owned())?,
+        closed: register.state(),
+        record: &record,
+    };
+    let token = crate::public_venue::admit_public_venue_source(
+        register
+            .public_venue()
+            .ok_or_else(|| "public venue vanished".to_owned())?,
+        proof,
+    )
+    .map_err(|error| format!("public source admission refused: {error}"))?;
+    candidate.add_venue_source(token);
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one governed causal schedule; extraction would hide the phase order phase_order.rs enumerates"
@@ -2580,6 +2651,8 @@ where
                         )
                         .map_err(|message| transaction_error(identity, message))?;
                     }
+                    publish_member_contacts(candidate, catalog, config, identity.stable_resolver())
+                        .map_err(|message| transaction_error(identity, message))?;
                     organizer_completed = true;
                     babylon_bsl::causal_contract::EffectSignature::OrganizerPractice
                 }

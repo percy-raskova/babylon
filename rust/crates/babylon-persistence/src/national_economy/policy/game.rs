@@ -54,6 +54,8 @@ pub struct NationalGamePolicy {
     pub household_support_claimant: Option<GameHouseholdSupportClaimant>,
     /// Required from policy schema 7; names the City PD's books, not its engine lines.
     pub city_pd: Option<GameCityPdPolicy>,
+    /// The forces above City PD (ADR347 B.1), each where the content authors it.
+    pub forces: GameForces,
     /// Required from policy schema 7; the county review's session terms and its three names.
     pub county_review: Option<GameCountyReviewPolicy>,
     pub organizer: GameOrganizerPolicy,
@@ -137,6 +139,24 @@ pub struct GameCreditPolicy {
     /// Bills between businesses (`bills`): at restocking a maker sells to a business buyer on terms out of its cash
     /// above its payroll floor.
     pub bills: bool,
+    /// Public debt (`public_debt`, ADR362): Wayne's account keeps a debt book, borrows its businesses' idle cash
+    /// when short and chooses whether its creditors or City PD's force are paid first.
+    pub public_debt: Option<GamePublicDebt>,
+}
+
+/// The terms of public debt (`[credit.public_debt]`, ADR362).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GamePublicDebt {
+    /// Observed: the 2024 yield of long-term tax-exempt municipal bonds, in basis points a year.
+    pub base_rate_bps: u32,
+    /// Designed (Amendment AO): what each skip of the last year adds, in basis points a year.
+    pub step_bps: u32,
+    /// Observed: the legal highest rate of a Michigan municipal security, in basis points a year.
+    pub highest_rate_bps: u32,
+    /// Designed (Amendment AO): the bound on what the county owes, in periods of its receipts.
+    pub bound_periods: u32,
+    /// Observed: what Wayne's account opens owing, its governmental general obligation bonds.
+    pub opening_debt: Currency,
 }
 
 /// The `Designed` terms of mechanization on reinvestment (PER-388), from `mechanization.toml`.
@@ -758,6 +778,30 @@ pub struct GameCityPdPolicy {
     pub detention: Option<GameDetentionPolicy>,
 }
 
+/// The forces above City PD that the content authors (ADR347 B.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameForces {
+    /// `[state_police]`: the Michigan State Police.
+    pub state_police: Option<GameForcePolicy>,
+    /// `[federal_force]`: the federal force.
+    pub federal_force: Option<GameForcePolicy>,
+}
+
+/// A force above City PD (ADR347 B.1): its sourced positions and its detention terms. The wage
+/// and the payroll are worked out from the opening, never written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameForcePolicy {
+    /// The state force's Observed positions, or the national positions of which the federal
+    /// force takes Michigan's share of persons.
+    pub positions: u64,
+    pub positions_source: String,
+    /// The force's paid hours one detention takes, priced at the force's hourly wage.
+    pub detention_hours: u64,
+    /// The periods of a detained member's hours that support pays for; None where the force
+    /// allows no support.
+    pub detention_support_periods: Option<u64>,
+}
+
 /// Designed terms of City PD's detention act (ADR344 R1, PER-385), which the Director approved by
 /// card on 2026-12-10 07:27Z. The money is worked out from the wages and never written here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -863,6 +907,14 @@ pub struct GameOrganizationPolicy {
     pub struggle_hours_per_item: u64,
     /// The slides of one member at which the meeting names split pressure.
     pub split_threshold: u32,
+    /// Designed (Amendment AO, ADR363 R2): the hours a period each member household of a slice gives to contacts
+    /// at its own workplace; nothing where the section writes none.
+    #[serde(default)]
+    pub member_contact_hours: u64,
+    /// Designed (Amendment AO, ADR363 R2): the hours of members' contact that reach one household; written
+    /// exactly where `member_contact_hours` is.
+    #[serde(default)]
+    pub member_contact_cost_hours: u64,
 }
 
 /// The organization plays the doctrine tree (PER-403; the Director's card of 2026-12-11): it declares a

@@ -6,13 +6,14 @@ use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{
-    organize_sites, presentation, workspace, OrganizerClient, OrganizerInspector,
+    organize_sites, organizing_demand, presentation, workspace, OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
-    OrganizerInvestigatedWorkplace, OrganizerMeetingNotice, OrganizerRefusal, OrganizerSliceNotice,
-    OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizerInvestigatedWorkplace, OrganizerMeetingNotice, OrganizerOrganizingDemand,
+    OrganizerRefusal, OrganizerSliceNotice, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
+    OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 
@@ -342,5 +343,59 @@ fn an_act_at_a_workplace_the_view_does_not_list_is_refused() {
     assert_eq!(
         organize_sites::refusal(view, organize(THERE)),
         Some(OrganizerRefusal::OrganizeAtUnavailable)
+    );
+}
+
+/// ADR363 R1 (the Director's ruling of 2026-12-15): the reading says where our organizing demand stands, what it
+/// asks, the contact that declared it and the last period it counts; where none stands, what would declare one.
+#[test]
+fn the_reading_names_the_organizing_demand_at_each_workplace() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.organizing_demands = vec![OrganizerOrganizingDemand {
+            workplace: THERE,
+            period: 2,
+        }];
+    }
+    app.update();
+    let body = known(&as_player(app));
+    assert_lines(
+        &body,
+        &[
+            "Our demand there · a rise of 2.5% (1 step) for those who join, since our contact of period 2. It counts in a household's weighing of joining through period 15, or until we put a call there; a new contact there renews it.",
+            "Our demand there · none. A contact declares one only at a workplace we have investigated in an earlier period.",
+        ],
+    );
+    assert!(
+        body.contains("Our members there give contact hours at their own workplace each period"),
+        "the reading says members organize members: {body}"
+    );
+}
+
+/// A demand whose year has run counts no more, and the reading says a contact would declare it again.
+#[test]
+fn a_demand_a_year_old_no_longer_counts() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.period = 16;
+        view.organizing_demands = vec![OrganizerOrganizingDemand {
+            workplace: THERE,
+            period: 2,
+        }];
+    }
+    assert_eq!(
+        organizing_demand::line(
+            app.world()
+                .resource::<OrganizerClient>()
+                .view
+                .as_ref()
+                .expect("the view"),
+            THERE
+        ),
+        "Our demand there · none now: the one our contact of period 2 declared counted through period 15. A contact there declares it again."
     );
 }

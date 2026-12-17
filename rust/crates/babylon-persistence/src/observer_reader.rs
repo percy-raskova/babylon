@@ -4,6 +4,7 @@ mod class_graph;
 mod company_decision;
 mod household;
 mod site_procurement;
+mod tiers;
 pub use household::HouseholdPeriodReport;
 pub use site_procurement::{
     CommodityOutcome, EarlierOrderDelivery, ProcurementQuantities, SiteProcurementOrder,

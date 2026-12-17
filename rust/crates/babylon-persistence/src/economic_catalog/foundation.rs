@@ -9,7 +9,7 @@ use babylon_material_circuit::PayFightWeighings;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::CityPdCaseStatus;
 use babylon_practice_contract::PublicVenueHistory;
-use babylon_practice_contract::{CityPdConfig, DetentionTerms};
+use babylon_practice_contract::{CityPdConfig, DetentionTerms, StateForces};
 use babylon_tick::material_world::{CityPdRegister, CountyReviewRegister, PayFightRegister};
 
 use crate::national_economy::NationalGamePolicy;
@@ -184,6 +184,34 @@ impl CapturedEconomicCatalog {
         .map(Some)
         .map_err(|_| EconomicCatalogError::Foundation)
     }
+    /// The state and federal forces the captured national policy authors (ADR347 B.1, E.2),
+    /// recomputed from the defines and the opening each time the campaign is admitted and never
+    /// stored. A campaign without City PD carries neither force.
+    /// # Errors
+    /// Refuses a force whose payroll site, wage or detention terms the opening does not hold.
+    pub(crate) fn state_forces(&self) -> Result<StateForces, EconomicCatalogError> {
+        if self.input.city_pd.is_none() {
+            return Ok(StateForces::default());
+        }
+        let Some(policy) = self
+            .input
+            .sources
+            .iter()
+            .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
+        else {
+            return Ok(StateForces::default());
+        };
+        crate::national_economy::forces::assemble(
+            &policy,
+            &self.opening,
+            self.input
+                .county_review
+                .as_ref()
+                .map(|review| review.going_wage_micros),
+        )
+    }
+
     /// The county review's section as the campaign opens: its captured configuration and the
     /// roster it was captured with.
     pub(crate) fn initial_county_review(

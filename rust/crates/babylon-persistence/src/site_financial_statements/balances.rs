@@ -3,8 +3,8 @@ use super::projection;
 use super::{SiteBalanceSheet, SiteStatementsError};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CapitalAccount, HistoricalCostSnapshot, MonetaryBookSnapshot, SiteId,
-    StockCarryingValue,
+    AccountClaim, AccountClaimKind, AccountId, CapitalAccount, HistoricalCostSnapshot,
+    MaterialCircuitState, MonetaryBookSnapshot, SiteId, StockCarryingValue,
 };
 use std::collections::BTreeMap;
 
@@ -22,8 +22,13 @@ impl SiteBalanceSheet {
             freight: zero,
             equity_investments: zero,
             equipment: zero,
+            equipment_advances_paid: zero,
+            bills_receivable: zero,
+            public_debt_held: zero,
             total_assets: zero,
             wage_payables: zero,
+            equipment_advances_received: zero,
+            bills_payable: zero,
             total_liabilities: zero,
             opening_capital: capital.opening_capital,
             contributed_capital: capital.contributed_capital,
@@ -42,23 +47,63 @@ impl SiteBalanceSheet {
             self.freight,
             self.equity_investments,
             self.equipment,
+            self.equipment_advances_paid,
+            self.bills_receivable,
+            self.public_debt_held,
         ])?;
         self.total_equity = projection::sum([
             self.opening_capital,
             self.contributed_capital,
             self.retained_earnings,
         ])?;
-        self.total_liabilities = self.wage_payables;
+        self.total_liabilities = projection::sum([
+            self.wage_payables,
+            self.equipment_advances_received,
+            self.bills_payable,
+        ])?;
         if projection::sub(self.total_assets, self.total_liabilities)? != self.total_equity {
             return Err(SiteStatementsError::BalanceSheetMismatch);
         }
         Ok(())
     }
+
+    /// A claim is on its creditor's sheet as an asset.
+    fn claim_held(&mut self, claim: &AccountClaim) -> Result<(), SiteStatementsError> {
+        let line = match claim.kind {
+            AccountClaimKind::EquipmentAdvance => &mut self.equipment_advances_paid,
+            AccountClaimKind::Bill => &mut self.bills_receivable,
+            AccountClaimKind::PublicDebt => &mut self.public_debt_held,
+        };
+        *line = projection::add(*line, claim.amount)?;
+        Ok(())
+    }
+
+    /// A claim is on its debtor's sheet as a liability. A public account issues the public debt, and it has
+    /// no sheet here: the line for what it owes does not exist.
+    fn claim_owed(&mut self, claim: &AccountClaim) -> Result<(), SiteStatementsError> {
+        let line = match claim.kind {
+            AccountClaimKind::EquipmentAdvance => &mut self.equipment_advances_received,
+            AccountClaimKind::Bill => &mut self.bills_payable,
+            AccountClaimKind::PublicDebt => return Err(SiteStatementsError::BalanceSheetMismatch),
+        };
+        *line = projection::add(*line, claim.amount)?;
+        Ok(())
+    }
+}
+
+/// The claims between accounts that the circuit's net-asset law counts at this register.
+pub(crate) fn account_claims(
+    state: &MaterialCircuitState,
+) -> Result<Vec<AccountClaim>, SiteStatementsError> {
+    state
+        .account_claims()
+        .map_err(|_| SiteStatementsError::Arithmetic)
 }
 
 pub(super) fn collect(
     money: &MonetaryBookSnapshot,
     costs: &HistoricalCostSnapshot,
+    claims: &[AccountClaim],
     only: Option<SiteId>,
     stock_basis: impl FnMut(SiteId, &StockCarryingValue) -> Result<(), SiteStatementsError>,
 ) -> Result<Balances, SiteStatementsError> {
@@ -69,13 +114,15 @@ pub(super) fn collect(
     if only.is_some() && !money.accounts.iter().any(|row| selected(row.id).is_some()) {
         return Err(SiteStatementsError::SiteAbsent);
     }
-    collect_selected(money, costs, selected, stock_basis)
+    collect_selected(money, costs, claims, selected, stock_basis)
 }
 
-/// Read the same legal balance-sheet lines for selected native account principals.
+/// Read the same legal balance-sheet lines for selected native account principals. `claims` are the
+/// register's own ([`account_claims`]), so each sheet reconciles as the circuit's net-asset law does.
 pub(crate) fn collect_selected<K: Copy + Ord>(
     money: &MonetaryBookSnapshot,
     costs: &HistoricalCostSnapshot,
+    claims: &[AccountClaim],
     selected: impl Fn(AccountId) -> Option<K>,
     mut stock_basis: impl FnMut(K, &StockCarryingValue) -> Result<(), SiteStatementsError>,
 ) -> Result<BTreeMap<K, SiteBalanceSheet>, SiteStatementsError> {
@@ -151,6 +198,14 @@ pub(crate) fn collect_selected<K: Copy + Ord>(
         if let Some(site) = selected(AccountId::Site(row.owner)) {
             let balance = entry(&mut balances, &site)?;
             balance.equipment = projection::add(balance.equipment, row.amount)?;
+        }
+    }
+    for claim in claims {
+        if let Some(site) = selected(claim.creditor) {
+            entry(&mut balances, &site)?.claim_held(claim)?;
+        }
+        if let Some(site) = selected(claim.debtor) {
+            entry(&mut balances, &site)?.claim_owed(claim)?;
         }
     }
     for balance in balances.values_mut() {

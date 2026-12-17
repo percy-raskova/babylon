@@ -19,7 +19,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CountyReviewConfig, CountyReviewError, CountyReviewGroup, CountyReviewState, CrewMove,
-    CrewPeriodFacts, GroupKind, HourCharge, PayMode, SupportLine,
+    CrewPeriodFacts, GroupKind, HourCharge, PayMode, PerceivedThreat, SupportLine,
 };
 
 use super::register;
@@ -720,6 +720,33 @@ pub(super) fn hold_cap_to_lines(
         budget.period_cap = Currency::from_micro_units(rows);
     }
     Ok(())
+}
+
+/// The county's choice between its creditors and City PD's force (ADR362 R6), where `account` keeps a debt book:
+/// the book compares City PD's documented `threat` and its creditors' pressure with its memory. Without a book
+/// nothing changes.
+pub(super) fn choose_debt_order(
+    account: PublicAccountId,
+    threat: PerceivedThreat,
+    state: &mut MaterialCircuitState,
+) -> Result<(), MaterialWorldError> {
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        return Err(CountyReviewRegisterError::Economy.into());
+    };
+    let Some(book) = economy
+        .financial
+        .debt_books
+        .iter_mut()
+        .find(|book| book.account == account)
+    else {
+        return Ok(());
+    };
+    book.choose([
+        threat.open_cases,
+        threat.known_members,
+        threat.public_acts_last_13,
+    ])
+    .map_err(|_| CountyReviewRegisterError::Arithmetic.into())
 }
 
 /// Replaces the household support rows of the configured groups with the session's lines, at

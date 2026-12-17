@@ -143,7 +143,8 @@ pub struct Ask {
     pub rate_before: Currency,
     /// The rate asked.
     pub asked_rate: Currency,
-    /// The hours the workplace worked in the period before the stoppage.
+    /// The hours the ask is priced on: the mean waged hours the workplace and unit worked over the workplace's last
+    /// thirteen unstruck periods, as of the close the call was first put at (PF7, amended by ADR349 R11).
     pub hours_before: u64,
     /// The first period the call stands for.
     pub since: u64,
@@ -178,10 +179,10 @@ pub(super) struct ShareLedger {
 pub struct PayFightBook {
     pub(super) sites: BTreeMap<SiteId, SiteLedger>,
     pub(super) asks: BTreeMap<(SiteId, UnitId), Ask>,
-    /// The hours each workplace and unit's waged people worked in the last period in which no hours were
-    /// withheld at the workplace (PF7): what a call put there fixes its ask on. A workplace and unit where they
-    /// worked none has no row.
-    pub(super) worked: BTreeMap<(SiteId, UnitId), u64>,
+    /// The hours each workplace and unit's waged people worked in each of the workplace's unstruck periods its
+    /// ledger keeps, oldest first and one for each of them (ADR349 R11): the periods L is the mean of, whose mean a
+    /// call put there fixes its ask on. A workplace and unit where they worked none in any of them has no row.
+    pub(super) worked: BTreeMap<(SiteId, UnitId), Vec<u64>>,
     pub(super) households: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), Vec<Dated>>,
     pub(super) shares: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), ShareLedger>,
 }
@@ -193,12 +194,19 @@ impl PayFightBook {
         &self.asks
     }
 
-    /// The hours a call put at `site` and `unit` fixes its ask on (PF7, "the hours the workplace worked in the
-    /// period before the stoppage"): those its waged people worked in the last period in which no hours were
-    /// withheld at the workplace, as of the last close; nothing where they worked none.
-    #[must_use]
-    pub fn hours_before(&self, site: SiteId, unit: UnitId) -> u64 {
-        self.worked.get(&(site, unit)).copied().unwrap_or(0)
+    /// The hours a call put at `site` and `unit` fixes its ask on (PF7 as ADR349 R11 amends it, the Director's
+    /// ruling of 2026-12-14): the mean of the hours its waged people worked there in each of the workplace's last
+    /// thirteen unstruck periods, the periods L is the mean of, as of the last close, rounded up to the hour. None
+    /// where the workplace has no unstruck period kept, or its waged people there worked no hours in any of them:
+    /// there is then no year of the ask to weigh, and no call there is priced.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub fn hours_before(&self, site: SiteId, unit: UnitId) -> Result<Option<u64>, PayFightError> {
+        match self.worked.get(&(site, unit)) {
+            Some(hours) => weighings::mean_hours(hours),
+            None => Ok(None),
+        }
     }
 
     /// What stoppages at `site` have cost its employer within the year counted to `period`: the workplace's own
@@ -229,7 +237,7 @@ impl PayFightBook {
             worked: self
                 .worked
                 .get(&(site, unit))
-                .map(|hours| BTreeMap::from([((site, unit), *hours)]))
+                .map(|hours| BTreeMap::from([((site, unit), hours.clone())]))
                 .unwrap_or_default(),
             households: self
                 .households
@@ -791,6 +799,7 @@ fn count_sites(
         .filter(|row| row.withheld_hours > 0)
         .map(|row| row.site_id)
         .collect();
+    let rolls = closed_rolls(closed)?;
     let mut sites: BTreeSet<SiteId> = book.sites.keys().copied().collect();
     sites.extend(profits.keys().copied());
     sites.extend(struck.iter().copied());
@@ -798,7 +807,12 @@ fn count_sites(
         let ledger = book.sites.entry(site).or_default();
         let profit = profits.get(&site).copied().unwrap_or(nothing);
         if struck.contains(&site) {
-            let cost = weighings::struck_period_cost(&ledger.unstruck, profit)?;
+            let (waged, all) = rolls.get(&site).copied().unwrap_or((0, 0));
+            let cost = weighings::waged_part_of_cost(
+                weighings::struck_period_cost(&ledger.unstruck, profit)?,
+                waged,
+                all,
+            )?;
             if cost > nothing {
                 ledger.counts.push(Dated {
                     period: closed.period,
@@ -817,9 +831,41 @@ fn count_sites(
     Ok(struck)
 }
 
-/// PF7's base of what is asked: at each workplace with no hours withheld in the closed period, the hours its waged
-/// people worked there in it, unit by unit, replace the ones kept; a workplace with hours withheld keeps the hours
-/// of its last unstruck period, so a call put after a stoppage asks on the hours worked before it.
+/// The hours on the rolls at each workplace in the closed period: its waged people's, and everyone's who works
+/// there, working owners and unpaid family with them (ADR363 R3). A member whose hours were withheld had the hours
+/// its withheld receipt states; every other member, those its labor of the period states.
+///
+/// # Errors
+/// `Arithmetic` where a workplace's hours pass `u64`.
+fn closed_rolls(
+    closed: &PayFightReading<'_>,
+) -> Result<BTreeMap<SiteId, (u64, u64)>, PayFightError> {
+    let out: BTreeMap<StaffingMemberId, u64> = closed
+        .withheld
+        .iter()
+        .map(|row| (row.member_id, row.rolls_hours))
+        .collect();
+    let mut rolls: BTreeMap<SiteId, (u64, u64)> = BTreeMap::new();
+    for row in closed.member_labor_use {
+        let hours = out
+            .get(&row.member_id)
+            .copied()
+            .unwrap_or(row.available_hours);
+        let (waged, all) = rolls.entry(row.site_id).or_insert((0, 0));
+        *all = all.checked_add(hours).ok_or(PayFightError::Arithmetic)?;
+        if matches!(row.compensation, LaborCompensation::Wage(_)) {
+            *waged = waged.checked_add(hours).ok_or(PayFightError::Arithmetic)?;
+        }
+    }
+    Ok(rolls)
+}
+
+/// PF7's base of what is asked (ADR349 R11): at each workplace with no hours withheld in the closed period, the
+/// hours its waged people worked there in it, unit by unit, join the hours of its earlier unstruck periods, one for
+/// each period its ledger keeps, so a unit that worked none in it adds nothing worked; the oldest leave with the
+/// profits L reads. A workplace with hours withheld keeps its hours unchanged, so a call put after a stoppage asks
+/// on the periods before it. Run after `count_sites`, which has kept the closed period's profit. Hours at a
+/// workplace with no ledger, which made no income statement, are not kept: it has no unstruck period to price on.
 ///
 /// # Errors
 /// `Arithmetic` where a workplace's hours pass `u64`.
@@ -837,9 +883,37 @@ fn count_worked(
             .checked_add(row.attended_hours)
             .ok_or(PayFightError::Arithmetic)?;
     }
-    book.worked.retain(|(site, _), _| struck.contains(site));
+    // Each workplace kept the closed period's profit, and its ledger holds this many unstruck periods now.
+    let kept: BTreeMap<SiteId, usize> = book
+        .sites
+        .iter()
+        .filter(|(site, _)| !struck.contains(site))
+        .map(|(site, ledger)| (*site, ledger.unstruck.len()))
+        .collect();
+    for ((site, unit), rows) in &mut book.worked {
+        if kept.contains_key(site) {
+            // The hours worked there in the closed period: none where nobody worked.
+            rows.push(worked.remove(&(*site, *unit)).unwrap_or(0));
+        }
+    }
+    for ((site, unit), hours) in worked {
+        if let Some(periods) = kept.get(&site) {
+            if hours > 0 {
+                // First worked in the closed period: nothing worked in the periods kept before it.
+                let mut rows = vec![0; periods.saturating_sub(1)];
+                rows.push(hours);
+                book.worked.insert((site, unit), rows);
+            }
+        }
+    }
+    for ((site, _), rows) in &mut book.worked {
+        if let Some(periods) = kept.get(site) {
+            let extra = rows.len().saturating_sub(*periods);
+            rows.drain(..extra);
+        }
+    }
     book.worked
-        .extend(worked.into_iter().filter(|(_, hours)| *hours > 0));
+        .retain(|_, rows| rows.iter().any(|hours| *hours > 0));
     Ok(())
 }
 
@@ -897,9 +971,10 @@ fn give_way(
 }
 
 /// The calls for the next period: a call withdrawn closes its ask; a new call fixes what is asked, its steps on the
-/// rate standing and the hours the workplace worked in the period before the stoppage (PF7): its last period with
-/// no hours withheld there, the closed period where none were. A call at a workplace whose employer gave way at
-/// this close is not put again.
+/// rate standing and the mean hours the workplace and unit worked over the workplace's last thirteen unstruck
+/// periods (PF7 as ADR349 R11 amends it), the closed period among them where none were withheld. A call at a
+/// workplace whose employer gave way at this close is not put again. A call where the book has no such hours is
+/// not priced: no ask is fixed, so nobody is asked to stop, until a close gives it hours.
 fn put_calls(
     book: &mut PayFightBook,
     closed: &PayFightReading<'_>,
@@ -940,7 +1015,11 @@ fn put_calls(
             .checked_mul(i128::from(call.asked_steps))
             .map(Currency::from_micro_units)
             .ok_or(PayFightError::Arithmetic)?;
-        let hours_before = book.hours_before(call.site_id, call.unit_id);
+        let Some(hours_before) = book.hours_before(call.site_id, call.unit_id)? else {
+            // No unstruck period to price the ask on (ADR349 R11): the call is refused a price, nothing is asked
+            // and nobody is asked to stop; it is priced at the first close that gives it one.
+            continue;
+        };
         book.asks.insert(
             key,
             Ask {

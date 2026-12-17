@@ -18,7 +18,7 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
     CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, PerceivedThreat,
-    StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
+    StateForces, StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
 use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
@@ -86,6 +86,7 @@ impl CityPdRegister {
         tick: u64,
         resolver: &StableElementResolver,
         subject: Option<&DetentionSubject>,
+        forces: &StateForces,
         roll: Option<CityPdRollInput<'_>>,
     ) -> Result<(), CityPdRegisterError> {
         let CircuitAccounting::Monetary(money) = &material.accounting else {
@@ -113,19 +114,22 @@ impl CityPdRegister {
             .map_err(|_| CityPdRegisterError::Decision)?,
         );
         if let Some(record) = &self.state_tree {
-            let turn = super::state_tree_turn::state_tree_turn(
+            let turn = super::state_tree_turn::state_tree_turn_paid(
                 &self.config,
+                super::state_tree_turn::force_share(&self.config, material),
+                forces,
                 &self.state.cases,
                 record,
                 self.known_members(),
                 tick,
             )?;
-            // The detention is decided after the tree's turn, from what the turn left of the
-            // force's paid time, and only once the tree holds the node that opens the act.
+            // The detentions are decided after the tree's turn, from what the turn left of each
+            // force's paid time, and only by a force whose act a node the tree holds opens.
             if let Some(detention) = &mut self.detention {
                 let choice = match subject {
                     Some(subject) => city_pd_detention::decide(
                         &self.config,
+                        forces,
                         &self.state.cases,
                         &turn,
                         detention,
@@ -136,6 +140,7 @@ impl CityPdRegister {
                 };
                 detention.pending = choice.pending;
                 detention.watch = choice.watch;
+                detention.forces = choice.forces;
             }
             self.state_tree = Some(turn.record);
         }
@@ -627,16 +632,29 @@ fn validate_payroll_grant(
     let site = AccountId::Site(SiteId::from_bytes(config.payroll_site_account_id));
     let public = PublicAccountId::from_bytes(config.public_account_id);
     let mut grant = 0_i128;
+    let mut payroll_rows = 0_usize;
+    // Under public debt (ADR362 R7) the force's payroll is a row of its own, of the payroll's amount, beside the
+    // site's reduced grant; without it the grant covers the payroll.
     for row in allocations.iter().filter(|row| {
         row.public_account == public
             && row.recipient == site
-            && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
+            && matches!(
+                row.treatment,
+                PublicTransferTreatment::ProviderOperatingGrant
+                    | PublicTransferTreatment::AgencyPayroll
+            )
     }) {
+        if row.treatment == PublicTransferTreatment::AgencyPayroll {
+            payroll_rows += 1;
+            if row.amount_per_period.micro_units() != config.payroll_micros {
+                return Err(CityPdRegisterError::Payroll);
+            }
+        }
         grant = grant
             .checked_add(row.amount_per_period.micro_units())
             .ok_or(CityPdRegisterError::Payroll)?;
     }
-    if grant < config.payroll_micros {
+    if grant < config.payroll_micros || payroll_rows > 1 {
         return Err(CityPdRegisterError::Payroll);
     }
     Ok(())

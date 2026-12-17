@@ -165,12 +165,19 @@ pub enum PublicVenueRecordKind {
     /// as a workplace contact is, so the record names the organizer's receipt and nothing else:
     /// which workplace stays the organization's own record.
     WorkplaceContactMade { organizer_receipt_id: [u8; 32] },
+    /// The contacts the organization's member households made with their fellow workers at their
+    /// own workplaces in a period (ADR363 R2). Organizing in the open, so it is public as the
+    /// organizer's own workplace contact is: the record names the receipt of the meeting that
+    /// reports them and nothing else; who gave the hours and where stays the organization's own
+    /// record.
+    MemberContactsMade { organizer_receipt_id: [u8; 32] },
 }
 
 impl PublicVenueRecordKind {
     /// The organizer's receipt for the act this record publishes: a completed contact, a held
-    /// agitation, a called strike or a contact made at another workplace. None for the desk's own
-    /// notice and for City PD's check-in.
+    /// agitation, a called strike or a contact made at another workplace; for the members' own
+    /// contacts, the receipt of the meeting that reports them. None for the desk's own notice and
+    /// for City PD's check-in.
     #[must_use]
     pub const fn organizer_receipt_id(&self) -> Option<[u8; 32]> {
         match self {
@@ -186,6 +193,9 @@ impl PublicVenueRecordKind {
                 organizer_receipt_id,
             }
             | Self::WorkplaceContactMade {
+                organizer_receipt_id,
+            }
+            | Self::MemberContactsMade {
                 organizer_receipt_id,
             } => Some(*organizer_receipt_id),
             Self::AuthoredInitialNotice | Self::PaidVisit { .. } => None,
@@ -284,6 +294,9 @@ impl PublicVenueRecord {
                 organizer_receipt_id,
             }
             | PublicVenueRecordKind::WorkplaceContactMade {
+                organizer_receipt_id,
+            }
+            | PublicVenueRecordKind::MemberContactsMade {
                 organizer_receipt_id,
             } if self.period > 0 && *organizer_receipt_id != [0; 32] => Ok(()),
             _ => Err(PublicVenueError::InvalidRecord),

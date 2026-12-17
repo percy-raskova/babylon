@@ -116,9 +116,10 @@ fn earlier_compilers_keep_their_digests() {
             let cut = text
                 .find("[city_pd]")
                 .expect("the shipped policy holds [city_pd]");
-            // What is cut holds exactly the two sections, the organization's terms (PER-401),
-            // agitation's (PER-56) and the doctrine tree's (PER-403), all written after them, so
-            // that a section added after them is not cut unseen.
+            // What is cut holds exactly the two sections, the forces above City PD (ADR347,
+            // PER-411), the organization's terms (PER-401), agitation's (PER-56) and the doctrine
+            // tree's (PER-403), all written after them, so that a section added after them is not
+            // cut unseen.
             let sections: Vec<&str> = text[cut..]
                 .lines()
                 .filter(|line| line.starts_with('['))
@@ -127,6 +128,8 @@ fn earlier_compilers_keep_their_digests() {
                 sections,
                 [
                     "[city_pd]",
+                    "[state_police]",
+                    "[federal_force]",
                     "[county_review]",
                     "[organizer.organization]",
                     "[organizer.agitation]",

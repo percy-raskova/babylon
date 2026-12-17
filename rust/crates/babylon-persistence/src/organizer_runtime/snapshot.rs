@@ -221,7 +221,7 @@ pub(crate) fn aid_snapshot_matches(
             .collect::<Vec<_>>()
             == snapshot.pending_aid
         && aid_history(journal, &expected_view) == snapshot.aid_resolutions
-        && super::county_review::projection(register, journal)? == snapshot.county_review)
+        && super::county_review::projection(catalog, register, journal)? == snapshot.county_review)
 }
 
 /// Whether what the snapshot says the strike fund took and paid in the period that closed is what that
@@ -330,7 +330,7 @@ pub(crate) fn captured_organizer_snapshot(
         aid_resolutions: aid_history(journal, &view),
         collection: collection_preview::projection(register.state(), config, state.period)?,
         collection_resolutions: collection_history(journal, &view),
-        county_review: super::county_review::projection(register, journal)?,
+        county_review: super::county_review::projection(catalog, register, journal)?,
         view,
         pending,
         duration,

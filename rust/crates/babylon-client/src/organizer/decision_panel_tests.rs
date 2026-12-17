@@ -5,8 +5,8 @@ use crate::organizer::event_page::{self, PeriodRecord};
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, DecisionKind,
     DetentionDecisionBody, DetentionDraw, DrawOdds, DrawOutcomeOdds, EventActor, EventCause,
-    EventCost, EventDecision, EventKind, PendingDetention, PerceivedThreat, RankedParticipant,
-    StateTreeDecisionBasis, StateTreeMemory,
+    EventCost, EventDecision, EventKind, ForceKind, PendingDetention, PerceivedThreat,
+    RankedParticipant, StateTreeDecisionBasis, StateTreeMemory,
 };
 use serde_json::json;
 
@@ -109,6 +109,7 @@ fn tree_decision(memory: StateTreeMemory) -> EventDecision {
     let basis = StateTreeDecisionBasis {
         threat_now: &threat_now,
         memory: &memory,
+        payer: ForceKind::CityPd,
         available: EventCost {
             hours: 160,
             money_micros: 3_840_000_000,

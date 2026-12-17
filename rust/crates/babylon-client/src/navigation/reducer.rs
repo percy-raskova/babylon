@@ -127,6 +127,8 @@ fn apply(world: &mut World, intent: Navigate) {
         can_continue: session.is_some_and(observer_title::can_continue),
         organizer: session.is_some_and(|session| session.organizer_enabled),
         god_mode: world.get_resource::<GodMode>().copied().unwrap_or_default(),
+        full_view: session
+            .is_some_and(|session| session.context().perspective == Perspective::FullObserver),
     };
     let Some(step) = table::decide(position, facts, intent) else {
         log::debug!("Navigation refused {intent:?} at {position:?}");

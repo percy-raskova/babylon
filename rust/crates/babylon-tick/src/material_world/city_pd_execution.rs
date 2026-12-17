@@ -115,12 +115,14 @@ pub(crate) fn resolve(
             });
         }
     }
-    decide_after_close(candidate, catalog, resolver, pd, rng, odds)
+    close_period(candidate, catalog, resolver, pd, rng, odds)
 }
 
-/// After the period's visit: the detention record, the stoppage watch, and the next decision,
-/// rolled on recorded odds when the host recorded some.
-fn decide_after_close(
+/// The rest of City PD's period once its visit resolved: the detentions that begin in it, the
+/// case a stoppage opens, the outcome each detention files, and the decisions for the next
+/// period, which the State's tree turn and every force that weighs make from the file as the
+/// period left it. The next visit rolls on recorded odds when the host recorded some.
+fn close_period(
     candidate: &mut PreparedMaterialWorld,
     catalog: &MaterialCatalog,
     resolver: &StableElementResolver,
@@ -134,12 +136,14 @@ fn decide_after_close(
     open_stoppage_case(candidate, &mut pd, period, subject.as_ref())?;
     file_detention_outcome(candidate, &mut pd, period)?;
     let roll = visit_roll(odds, rng, &pd.config, period)?;
+    let forces = *candidate.forces();
     pd.decide_next(
         catalog,
         candidate.register().state(),
         period,
         resolver,
         subject.as_ref(),
+        &forces,
         roll,
     )?;
     candidate.set_city_pd(catalog, pd, resolver)
@@ -233,7 +237,7 @@ fn open_stoppage_case(
     Ok(())
 }
 
-/// Keep, on the detention that began in `period`, the identity of the outcome event the
+/// Keep, on each detention that began in `period`, the identity of the outcome event the
 /// period's record files for it, so that the organization's support act can cite it later.
 fn file_detention_outcome(
     candidate: &PreparedMaterialWorld,
@@ -243,7 +247,7 @@ fn file_detention_outcome(
     let before = candidate
         .city_pd_opening()
         .ok_or(MaterialWorldError::Wire)?;
-    let outcome = crate::city_pd_period_events::detention_outcome_event(
+    let outcomes = crate::city_pd_period_events::detention_outcome_events(
         before,
         pd,
         candidate.register().organizer_journal(),
@@ -251,15 +255,21 @@ fn file_detention_outcome(
         period,
     )
     .map_err(|_| MaterialWorldError::Wire)?;
-    let began = pd
+    let mut began: Vec<_> = pd
         .detention
         .iter_mut()
         .flat_map(|record| &mut record.held)
-        .find(|row| row.detention.from_period == period);
-    match (began, outcome) {
-        (Some(row), Some(outcome)) => row.outcome_event = Some(outcome),
-        (None, None) => {}
-        _ => return Err(MaterialWorldError::Wire),
+        .filter(|row| row.detention.from_period == period)
+        .collect();
+    if began.len() != outcomes.len() {
+        return Err(MaterialWorldError::Wire);
+    }
+    for (member, outcome) in outcomes {
+        let row = began
+            .iter_mut()
+            .find(|row| row.detention.participant_id == member)
+            .ok_or(MaterialWorldError::Wire)?;
+        row.outcome_event = Some(outcome);
     }
     Ok(())
 }

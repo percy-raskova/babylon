@@ -232,6 +232,12 @@ pub enum CashTransferPurpose {
     /// An organization pays an account that is not a household's, by order: bail to the county, a purchase
     /// from a business (PER-385). What the payment is for lives in the event that cites its receipt.
     OrganizationPayment,
+    /// A business buys a public account's bonds out of its idle cash (ADR362 R1, PER-393 step 2).
+    PublicDebtSale,
+    /// A public account pays a holder of its bonds interest and arrears (ADR362 R4).
+    PublicDebtInterest,
+    /// A public account repays a holder principal out of its idle cash (ADR362 R3).
+    PublicDebtRepayment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -33,8 +33,8 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     OrganizerAidKind, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
     OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview,
-    OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView,
-    PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizerView, PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::CityPdRegister;
@@ -584,7 +584,10 @@ fn wayne_ranking(
             reason = "a ratio for the record's ordering and reading, not a mechanic"
         )]
         let ratio = if w > 0 { l as f64 / w as f64 } else { f64::MAX };
-        let wins = forecast.asks.iter().any(|ask| ask.wins_after.is_some());
+        let wins = forecast
+            .asks
+            .iter()
+            .any(|ask| ask.wins_after.zip(ask.wins_after_full_only).is_some());
         let own = site.site_id.as_bytes() == workplace;
         rows.push((
             ratio,
@@ -807,8 +810,8 @@ fn best_call(
             let wins = forecast_of(workplace)?
                 .asks
                 .iter()
-                .find(|ask| ask.asked_steps == steps)?
-                .wins_after?;
+                .find(|ask| ask.asked_steps == steps)
+                .and_then(sure_win)?;
             Some((
                 (steps, std::cmp::Reverse(wins), workplace.is_none()),
                 (steps, workplace),
@@ -818,7 +821,7 @@ fn best_call(
     if let Some((_, best)) = winner {
         return Some((
             call(best),
-            "call where the forecast wins: the largest winning ask",
+            "call where the forecast wins both ways: the largest winning ask",
         ));
     }
     if view.strike_forecast.is_empty() {
@@ -853,6 +856,16 @@ fn best_call(
         })
 }
 
+/// The period of the call after which the forecast has the employer give way both ways ADR349 R9 shows a period
+/// with only some hours withheld: as making no profit and as making the usual profit. The struck close counts the
+/// actual profit drop, which lies between the two, so this is the win the run can count on; none where either way
+/// does not win within the year.
+fn sure_win(ask: &OrganizerStrikeAskForecast) -> Option<u32> {
+    ask.wins_after
+        .zip(ask.wins_after_full_only)
+        .map(|(no_profit, usual_profit)| no_profit.max(usual_profit))
+}
+
 /// The forecast the view carries at a workplace: as a place to call, or as another workplace of the county. The
 /// view carries every county workplace's; the client's known view shows one only once investigated (R7).
 fn forecast_row(
@@ -865,15 +878,12 @@ fn forecast_row(
         .find(|row| row.workplace == workplace)
 }
 
-/// How good a forecast is: its largest winning ask and the sooner win, then L over W, compared exactly.
+/// How good a forecast is: its largest ask that wins both ways and the sooner win, then L over W, compared exactly.
 fn forecast_order(a: &OrganizerStrikeForecast, b: &OrganizerStrikeForecast) -> Ordering {
     let winning = |row: &OrganizerStrikeForecast| {
         row.asks
             .iter()
-            .filter_map(|ask| {
-                ask.wins_after
-                    .map(|wins| (ask.asked_steps, std::cmp::Reverse(wins)))
-            })
+            .filter_map(|ask| sure_win(ask).map(|wins| (ask.asked_steps, std::cmp::Reverse(wins))))
             .max()
     };
     winning(a).cmp(&winning(b)).then_with(|| {
@@ -1506,4 +1516,30 @@ fn each_line_the_run_plays_is_a_trunk_of_the_doctrine_tree_root_first() {
             "{line} runs its root, then each node on the one before"
         );
     }
+}
+
+/// The run claims a win only where the forecast shows one both ways a part-struck period's profit may go (ADR349
+/// R9): where only the reading that such a period makes no profit wins, the struck close, which counts the actual
+/// profit drop, may never see the employer give way.
+#[test]
+fn the_run_counts_on_a_win_only_where_the_forecast_shows_it_both_ways() {
+    let ask = |wins_after, wins_after_full_only| OrganizerStrikeAskForecast {
+        asked_steps: 1,
+        year_of_ask_micros: 0,
+        periods_needed: None,
+        struck_without_fund: 0,
+        struck_with_fund: 0,
+        deciders: Vec::new(),
+        periods: Vec::new(),
+        wins_after,
+        wins_after_full_only,
+    };
+    assert_eq!(sure_win(&ask(Some(3), Some(5))), Some(5));
+    assert_eq!(sure_win(&ask(Some(4), Some(4))), Some(4));
+    assert_eq!(
+        sure_win(&ask(Some(3), None)),
+        None,
+        "a win only if a part stoppage makes no profit is no win to count on"
+    );
+    assert_eq!(sure_win(&ask(None, None)), None);
 }

@@ -87,6 +87,14 @@ consumer = "rust/crates/babylon-persistence/src/recorded_labor.rs::babylon_recor
 effect = "Labour hours carried through each period; class readings use them."
 
 [[subsystem]]
+id = "crate/babylon-decision"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-decision"
+consumer = "rust/crates/babylon-persistence/src/material_runtime/decision_host.rs::babylon_decision"
+effect = "The City PD decision model's odds, recorded after each close and rolled at the next period (Amendment AN; PER-398)."
+
+[[subsystem]]
 id = "crate/babylon-practice-contract"
 kind = "crate"
 status = "live"

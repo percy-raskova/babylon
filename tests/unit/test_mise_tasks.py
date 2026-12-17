@@ -37,6 +37,7 @@ PEDANTIC_RUST_PACKAGES = [
     "babylon-bsl",
     "babylon-circuit-worlds",
     "babylon-client",
+    "babylon-decision",
     "babylon-evidence",
     "babylon-graph",
     "babylon-interface",

@@ -25,6 +25,8 @@ mod county_review;
 pub(crate) mod county_review_execution;
 #[cfg(test)]
 mod county_review_tests;
+#[cfg(test)]
+mod county_seats_fixture_tests;
 mod opening_receipt;
 mod order_receipt;
 pub mod state_tree_turn;

@@ -960,6 +960,11 @@ pub struct GameAgitationPolicy {
     pub neighbourhood_cell: String,
     /// The organizer hours one act of agitation costs.
     pub agitation_hours: u64,
+    /// The district of the county's body the neighbourhood hex votes in, numbered from 1 (ADR364 R4): where a
+    /// canvass and the members' doors land. Written only in a game whose county holds elections, and read only
+    /// with its `[county_government]`.
+    #[serde(default)]
+    pub neighbourhood_district: Option<u16>,
 }
 
 impl GameAgitationPolicy {

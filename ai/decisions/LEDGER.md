@@ -40,21 +40,58 @@ Newest first. "Director" is the project owner. Quotes are the Director's words.
 | 2026-10-25 | Life Raft: the opportunist and militia routes are "true-by-default, not set in stone". Households move to the revolutionary side only for a proven material alternative (food, housing, clinics, defence, and survival against a State operation), not "a fiery speech". P(S\|A) takes the better of the reformist buffer and the militia payout. | `docs/gameplay/research/20-reactionary-subject-fascist-militias-and-life-raft-bifurcation.md` §1 item 3 and L681–903 |
 | 2026-08-14 | Ideology is "a gravitational pull that commands labor viz a viz hegemony" (W12); organized mass work moves minds and communications alone move nothing (W5); organizations carry lines, populations carry shares (W6); the old [-1,1] ideology scalar is struck (W11). | ADR204 |
 | 2026-08-14 | The Consciousness Coupling Law draft is superseded by non-adoption; its rule that verbs touch the ledger and edges, never the worldview directly, is kept. | Worldview spec of 2026-08-14; draft at `ai/_inbox/amendment-consciousness-coupling-law.md` |
-| 2026-06-29 | f to r (fascist to revolutionary) is not a class dynamic; r to f and r to l (sellout, informants) are. A household at f moves to r only when its fascist offer fails and a movement edge exists. | Older claude.ai project "babylon", chat "Ideology as Shannon entropy and value production" |
+| 2026-06-29 | f to r (fascist to revolutionary) is not a class dynamic; r to f and r to l (sellout, informants) are. A household at f moves to r only through the f to r gate in §1.2: it is losing its stake, it is next to a revolutionary pole, and it has a solidarity edge. | Older claude.ai project "babylon", chat "Ideology as Shannon entropy and value production"; spec-071 §9.4 |
 
-### Open: MELT and the hours-to-dollars conversion
+### 1.1 Settled: MELT, converting labour hours and dollars
 
-Two records bear on converting labour hours to dollars. The research task is
-checking which one governs; this line will name it.
+Settled. Do not reopen this or ask the Director about it.
 
-- 2026-07-17, older claude.ai project "babylon", chat "MELT summary": the
-  monetary expression of labour time is τ = GDP ÷ hours, national. The
-  labour-aristocracy threshold is W > τ·γ_basket (about $44 an hour). The
-  Python implementation is in history at
-  `f754af423^:src/babylon/domain/economics/melt/` (`melt_calculator.py`,
-  `class_position.py`, `rent_differential.py`).
-- 2026-11-21, wells ruling 1: "no rate between hours and money, ever". It was
-  given for the wells display (rulings 3 and 13 leave the engine untouched).
+- There is one national MELT (monetary expression of labour time) per tick
+  for each currency zone: τ = money value added ÷ living labour hours. Money
+  ÷ τ gives hours (TVT Axiom B4).
+- Timing follows TSSI: inputs are valued at historical cost, and τ is
+  recomputed every tick. The wage is the money wage v of the New
+  Interpretation.
+- The transformation problem is handled by tracking the gap between value
+  and price, not by solving prices of production (THE_FORMALISM D6; ADR038
+  US3, Σprice = τΣvalue).
+- The labour-aristocracy line is wage > τ·γ_basket (about $44 an hour in the
+  July figures).
+- In the Director's words: "agents make decisions based on money but the
+  actual economic engine of babylon circulates labor hours in the form of
+  {s,v,c}", and "Dollars become an imperfect commodity fetish of hours in the
+  most classic sense". On 2026-12-17 the Director added: "i thought this is
+  why we did all that work abouy TSSP and transformation problen which we
+  discussed in old babylon project".
+- Sources: older claude.ai project "babylon", chats "Converting dollars to
+  hours in profit" (2026-04-06/07) and "MELT summary" (2026-07-17);
+  `ai/_inbox/archive/wage-value-contradiction.md`; `ai/THE_FORMALISM.md` D6;
+  ADR038.
+- How this sits with wells ruling 1 ("no rate between hours and money,
+  ever", ADR317 R1) is inferred, not ruled: R1 is a rule for drawing the
+  wells, which rulings 3 and 13 keep off the engine, and MELT governs the
+  engine. Confirm with the Director only if the two ever conflict in code.
+- Code: the Python version is at `f754af423^:src/babylon/domain/economics/melt/`
+  (`melt_calculator.py`, `class_position.py`, `rent_differential.py`). Rust
+  has no MELT code yet; port that one.
+
+### 1.2 Settled: how classes orient
+
+Confirmed on 2026-12-17 by the research task against the records named.
+These refine the class-orientation ruling in the table above.
+
+| Ruling | Source |
+| --- | --- |
+| Acquiescence is one offer, liberal while imperial rent is secure and fascist once it is threatened. Liberalism and fascism are not two separate options for a class. | Director's comment on the Class orientation report, 2026-12-17: "read george Jackson blood on my eye bc liberalism is a kind of fascism also see mim"; `reports/director-essay-fascism-digest-2026-08-17.md` |
+| Agitation is a baseline every population carries; organization gives it direction. | Director's comment on the Class orientation report, 2026-12-17: "people naturally have a baseline of agitation, organization and a movemeny are what channels it and gives it shaoe"; ADR016 |
+| A delivered social wage lowers the subsistence bar a household must clear. Reform redistributes value; it never creates it. | ADR135 (P25 U9); `f754af423^:src/babylon/engine/systems/survival.py` |
+| The f to r gate: a household moves from fascist to revolutionary only when it is losing its stake, is next to a revolutionary pole, and has a solidarity edge. Otherwise the flow is zero. | spec-071 §9.4; `apply_fr_gate` in `f754af423^:src/babylon/formulas/consciousness_routing.py`, added in `9612eab18` |
+| When imperial rent falls, agitation is routed to the three poles by material position, not created fresh. | ADR016, ADR082; `route_agitation_to_ternary` and `compute_agitation_delta` in the same file |
+
+Older code worth reading before porting: `src/babylon/formulas/survival_calculus.py`
+(its sigmoid does not carry over under Amendments AM and AN),
+`src/babylon/domain/bifurcation/` and
+`src/babylon/domain/economics/crisis/bifurcation.py`, all at `f754af423^`.
 
 ## 2. The Constitution
 

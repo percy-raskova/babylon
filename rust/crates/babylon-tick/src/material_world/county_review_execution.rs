@@ -72,8 +72,22 @@ pub(crate) fn resolve(
         )?,
         || county_government::county_pay(opening.config(), &facts, register.state()),
     )?;
+    // The county's law follows its seats: a bill moved last period is voted on the body as it now
+    // stands, and the one this period moved waits for the next (ADR364, design D.3).
+    let government = super::county_law::hold_law(
+        government,
+        governed.government,
+        super::county_law::period_motion(
+            register.organizer_config(),
+            register
+                .organizer_journal()
+                .and_then(|journal| journal.latest()),
+            period,
+        ),
+        period,
+    )?;
     let next = CountyReviewState {
-        government: governed.government,
+        government,
         ..held.next
     };
     candidate.set_county_review(

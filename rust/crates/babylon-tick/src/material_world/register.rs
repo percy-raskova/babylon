@@ -7,6 +7,7 @@ use super::campaign_fee;
 use super::city_pd::DecodedCityPdAttemptEvidence;
 use super::city_pd::{self, CityPdRegister, CityPdRegisterError};
 use super::collection_receipt;
+use super::county_law;
 use super::county_review::{
     self, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };
@@ -1529,6 +1530,7 @@ impl PreparedMaterialWorld {
             receipts,
             &asks,
         )?;
+        let next = self.with_county_floor(next)?;
         let mut sections = self.sections();
         if let Some((config, state, _)) = &mut sections.organizer {
             outcomes.called_period = state
@@ -1638,17 +1640,31 @@ impl PreparedMaterialWorld {
                 catalog, &mut state, period, &uses,
             )?;
         }
+        let account = PublicAccountId::from_bytes(config.public_account_id);
+        let opens = period
+            .checked_add(1)
+            .ok_or(CountyReviewRegisterError::Arithmetic)?;
+        // A county pay floor in force at the next opening raises the grant of each workplace it lifts, before
+        // the cap is held to the rows; the weighings of this close write the rates (ADR364, design D.2).
+        if let Some(floor) =
+            county_law::floor_in_force(next.government.as_ref(), config.county, opens)?
+        {
+            let lifts = county_law::floor_lifts(account, floor, &state)?;
+            if !lifts.is_empty() && self.register.pay_fight.is_none() {
+                return Err(CountyReviewRegisterError::PayFloorWithoutOrders.into());
+            }
+            county_law::raise_grants(account, &lifts, &mut state)?;
+        }
         county_review::hold_cap_to_lines(&config, catalog, &mut state)?;
         // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it
-        // reads the threat City PD documented in the period that closed.
-        if let Some(pd) = self.register.city_pd() {
-            let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
-            county_review::choose_debt_order(
-                PublicAccountId::from_bytes(config.public_account_id),
-                threat,
-                &mut state,
-            )?;
-        }
+        // reads the threat City PD documented in the period that closed. A row of the county's law in force at
+        // the next opening sets the order in its place, and the county's own rule is not called (design D.6).
+        let threat = self
+            .register
+            .city_pd()
+            .map(|pd| PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period));
+        let ordered = county_law::order_in_force(next.government.as_ref(), opens)?;
+        county_law::hold_debt_order(account, ordered, threat, &mut state)?;
         self.register = MaterialWorldRegister::build(
             catalog,
             period,
@@ -1660,6 +1676,34 @@ impl PreparedMaterialWorld {
             Some(resolver),
         )?;
         Ok(())
+    }
+    /// The weighed section with the county pay floor's rate orders for the next opening (ADR364, design D.2):
+    /// the floor in force then lifts the rows the county's step raised the grants of, from the same closed
+    /// state. A world whose county keeps no floor keeps the section as weighed.
+    fn with_county_floor(
+        &self,
+        weighed: PayFightRegister,
+    ) -> Result<PayFightRegister, MaterialWorldError> {
+        let Some(county) = self.register.county_review.as_ref() else {
+            return Ok(weighed);
+        };
+        let opens = self
+            .register
+            .completed_tick
+            .checked_add(1)
+            .ok_or(CountyReviewRegisterError::Arithmetic)?;
+        let Some(floor) = county_law::floor_in_force(
+            county.state().government.as_ref(),
+            county.config().county,
+            opens,
+        )?
+        else {
+            return Ok(weighed);
+        };
+        let account = PublicAccountId::from_bytes(county.config().public_account_id);
+        let lifts = county_law::floor_lifts(account, floor, &self.register.state)?;
+        let orders = county_law::floor_orders(weighed.orders().cloned(), &lifts, floor, opens)?;
+        PayFightRegister::try_new(weighed.book().clone(), orders)
     }
     pub(crate) fn set_public_venue(
         &mut self,

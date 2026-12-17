@@ -310,9 +310,10 @@ pub(super) fn standing_body(
 }
 
 /// The Observed rows of law above the county that a pledge is weighed under: Michigan's minimum
-/// wage, its local labour preemption and its public strike ban, and the federal minimum wage. A
-/// row the Commission enacts joins them at step 5.
-fn law_in_force() -> Result<LawRegister, GovernmentError> {
+/// wage, its local labour preemption and its public strike ban, and the federal minimum wage. The
+/// rows the Commission enacts are weighed with them (`county_law::register_of`); none preempts a
+/// pledge, so the count reads these alone.
+pub(super) fn law_in_force() -> Result<LawRegister, GovernmentError> {
     LawRegister::new(vec![
         babylon_practice_contract::michigan_minimum_wage_row(),
         babylon_practice_contract::michigan_local_labour_preemption_row(),
@@ -487,7 +488,9 @@ pub(super) fn hold_government(
     }
     let votes = count.hour_charges.clone();
     // The county's law stands through the count: a count changes seats, not rows.
-    let law = government.map(|government| government.law).unwrap_or_default();
+    let law = government
+        .map(|government| government.law)
+        .unwrap_or_default();
     Ok(HeldGovernment {
         government: Some(CountyGovernment {
             body,

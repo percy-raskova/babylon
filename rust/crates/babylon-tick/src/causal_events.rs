@@ -142,6 +142,25 @@ pub fn material_period_events_with_debt(
         for event in government.events {
             push(&mut events, &mut ordinal, event)?;
         }
+        // The county's law follows its seats (ADR364, design D.3): the motion the period moved, the
+        // roll call it took, and each row in its first period.
+        let moved = organizer_acts(next.organizer_journal(), period)?
+            .into_iter()
+            .find(|(receipt, _)| receipt.outcome == OrganizerOutcome::BillMoved)
+            .map(|(_, act)| act.act.event_id());
+        let law = crate::material_world::county_law::law_events(
+            county.state().government.as_ref(),
+            period,
+            county.config().actor_id,
+            ordinal,
+            moved,
+        )?;
+        for decision in law.decisions {
+            decisions.insert(decision.digest, decision);
+        }
+        for event in law.events {
+            push(&mut events, &mut ordinal, event)?;
+        }
     }
     if let Some(outcomes) = pay_fight.filter(|outcomes| !outcomes.is_empty()) {
         // A call withdrawn in the period still stood when its people were out.

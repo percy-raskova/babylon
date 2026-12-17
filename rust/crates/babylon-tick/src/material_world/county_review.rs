@@ -60,6 +60,9 @@ pub enum CountyReviewRegisterError {
     /// A crew at a workplace the county funds is not paid a wage, or its hours do not divide among
     /// its people, so the count cannot read each household's pay from the county (ADR364).
     CountyPay,
+    /// A county pay floor in force lifts a workplace in a world whose pay fight is not weighed, so
+    /// no order can carry the floor's rate to the next opening (ADR364, design D.2).
+    PayFloorWithoutOrders,
     /// An exact sum left its range.
     Arithmetic,
 }

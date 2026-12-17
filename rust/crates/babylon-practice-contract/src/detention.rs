@@ -50,6 +50,7 @@
 //! the organizer's period, which reads [`Detention::holds`] and
 //! [`Detention::contacts_cold`].
 
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
@@ -188,7 +189,7 @@ const fn is_false(value: &bool) -> bool {
 /// The order a ranking keeps: every current member before every former one, then most
 /// documented ties first, then the lower participant identity, compared as bytes.
 #[must_use]
-pub fn ranking_order(a: &RankedParticipant, b: &RankedParticipant) -> std::cmp::Ordering {
+pub fn ranking_order(a: &RankedParticipant, b: &RankedParticipant) -> Ordering {
     a.former_member
         .cmp(&b.former_member)
         .then(b.documented_ties.cmp(&a.documented_ties))

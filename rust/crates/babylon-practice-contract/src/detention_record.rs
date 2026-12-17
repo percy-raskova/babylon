@@ -22,6 +22,7 @@
 //! City PD add is absent while unused, so a City PD-only record keeps its bytes. A record reads back only
 //! through [`validate_city_pd_detention_record`].
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
@@ -551,7 +552,7 @@ pub fn documented_participants(
 fn ranked(ranking: &[RankedParticipant]) -> bool {
     ranking
         .windows(2)
-        .all(|pair| detention::ranking_order(&pair[0], &pair[1]) == std::cmp::Ordering::Less)
+        .all(|pair| detention::ranking_order(&pair[0], &pair[1]) == Ordering::Less)
 }
 
 /// Check `kind`'s pending detention. City PD's price is its record's terms; a force above City

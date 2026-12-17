@@ -13,6 +13,7 @@ use babylon_kernel::tick_content_hash::RefDigest;
 use babylon_material_circuit::AccountId;
 use babylon_material_circuit::AidBook;
 use babylon_material_circuit::AidMandate;
+use babylon_material_circuit::AidReceiving;
 use babylon_material_circuit::AidTransport;
 use babylon_material_circuit::AttendancePlan;
 use babylon_material_circuit::CapacityReservations;
@@ -82,6 +83,7 @@ use babylon_material_circuit::SupplierTransport;
 use babylon_material_circuit::UnitId;
 use babylon_practice_contract::OrganizerAidBinding;
 use babylon_practice_contract::OrganizerAidKind;
+use babylon_practice_contract::OrganizerAllocation;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommand;
 use babylon_practice_contract::OrganizerCommitment;
@@ -89,6 +91,7 @@ use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerContribution;
 use babylon_practice_contract::OrganizerGiftConsent;
 use babylon_practice_contract::OrganizerHouseholdBinding;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerParticipant;
 use babylon_practice_contract::OrganizerPartner;
 use babylon_practice_contract::OrganizerPartnerPolicy;
@@ -101,7 +104,7 @@ use babylon_tick::material_replay::{
 };
 use babylon_tick::material_staffing::{StaffingComposition, StaffingNodeBinding};
 use babylon_tick::material_state::MaterialState;
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 use babylon_tick::replay_session::{ReplayCommitDisposition, ReplayTickSession};
 
 pub(crate) type Session = MaterialReplaySession<HypergraphStore>;
@@ -162,7 +165,7 @@ fn node(id: u8) -> LogisticsNodeId {
 pub(crate) fn good(id: u8) -> GoodId {
     GoodId::from_bytes([id; 32])
 }
-fn process(id: u8) -> ProcessId {
+pub(crate) fn process(id: u8) -> ProcessId {
     ProcessId::from_bytes([id; 32])
 }
 fn corridor(id: u8) -> CorridorId {
@@ -177,7 +180,7 @@ pub(crate) fn household() -> FinalDemandPrincipalId {
 pub(crate) fn units() -> UnitId {
     UnitId::from_bytes([1; 32])
 }
-fn hours() -> UnitId {
+pub(crate) fn hours() -> UnitId {
     UnitId::from_bytes([2; 32])
 }
 pub(crate) fn money(value: i128) -> Currency {
@@ -429,6 +432,7 @@ pub(crate) struct Materials {
 pub(crate) fn opening() -> Materials {
     let recurring = recurring();
     let catalog = MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         site_logistics_nodes: [1, 2, 3]
             .into_iter()
@@ -466,7 +470,10 @@ pub(crate) fn opening() -> Materials {
             good_id: good(2),
             unit_id: units(),
             hours_per_unit: 1,
+            units: 1,
         }],
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         aid_mandates: vec![],
         household_time_policy: vec![],
@@ -643,7 +650,11 @@ pub(crate) fn mandate(routed: bool) -> AidMandate {
         labor_unit_id: hours(),
         hours_per_unit: 2,
         maximum_quantity: 2,
-        cash_per_unit: money(3),
+        maximum_cash: money(1_450_000_000),
+        initial_quantity: 1,
+        initial_cash: money(0),
+        food_receiving: AidReceiving::Accept,
+        cash_receiving: AidReceiving::Accept,
         transport: if routed {
             AidTransport::Routed {
                 route_id: route(2),
@@ -658,6 +669,13 @@ pub(crate) fn mandate(routed: bool) -> AidMandate {
 
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
+        doctrine: None,
+        agitation: None,
+        dues: None,
+        organization: None,
+        strike: None,
+        hearing: None,
+        review: None,
         schema_version: ORGANIZER_SCHEMA_VERSION,
         collection: None,
         campaign_id: [1; 16],
@@ -710,6 +728,7 @@ pub(crate) fn config() -> OrganizerConfig {
             .collect(),
         },
         aid_bindings: vec![OrganizerAidBinding {
+            report_sharing: babylon_practice_contract::OrganizerReportSharing::withheld(),
             kind: OrganizerAidKind::Local,
             mandate_id: [91; 32],
             source_hash: [92; 32],
@@ -719,6 +738,11 @@ pub(crate) fn config() -> OrganizerConfig {
             recipient_principal_id: recipient().as_bytes(),
             social_class_target: [97; 32],
             receiving_consent: OrganizerGiftConsent::Accept,
+            cash_receiving_consent: OrganizerGiftConsent::Accept,
+            maximum_food_quantity: 2,
+            maximum_cash_micros: 1_450_000_000,
+            initial_food_quantity: 1,
+            initial_cash_micros: 0,
             partner: OrganizerPartner {
                 actor_id: 120,
                 authority_id: [20; 16],
@@ -729,6 +753,7 @@ pub(crate) fn config() -> OrganizerConfig {
             },
             coordination_hours: 3,
         }],
+        county_workplaces: Vec::new(),
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,
@@ -739,30 +764,22 @@ pub(crate) fn config() -> OrganizerConfig {
     }
 }
 
-fn staffing() -> StaffingComposition {
+fn staffing(catalog: &MaterialCatalog) -> StaffingComposition {
     StaffingComposition::try_new(
         [
-            (
-                1,
-                "consumers",
-                1,
-                StaffingWorkSource::Production(process(1)),
-            ),
-            (
-                2,
-                "maintainers",
-                2,
-                StaffingWorkSource::Production(process(2)),
-            ),
-            (
-                3,
-                "merchants",
-                1,
-                StaffingWorkSource::MerchantHandling(site(3)),
-            ),
+            (1, "consumers", 1, Some(process(1))),
+            (2, "maintainers", 2, Some(process(2))),
+            (3, "merchants", 1, None),
         ]
         .into_iter()
-        .map(|(id, name, persons, source)| {
+        .map(|(id, name, persons, production)| {
+            let mut sources: Vec<_> = production
+                .into_iter()
+                .map(StaffingWorkSource::Production)
+                .collect();
+            if catalog.merchants.iter().any(|m| m.site_id == site(id)) {
+                sources.push(StaffingWorkSource::MerchantHandling(site(id)));
+            }
             StaffingNodeBinding::try_new(
                 StableElementKey::Node {
                     scenario: "organizer/replay".into(),
@@ -774,7 +791,7 @@ fn staffing() -> StaffingComposition {
                     hours(),
                     persons,
                     StaffingPolicy::one_period(4).expect("the one-period fixture advances"),
-                    vec![source],
+                    sources,
                 )
                 .expect("the authored fixture satisfies the constructor invariants"),
                 vec![
@@ -807,6 +824,17 @@ pub(crate) fn try_session(
     rules: &str,
     material: Materials,
     organizer: OrganizerConfig,
+) -> Result<Session, MaterialReplayError> {
+    try_session_with_pay_fight(foundation, rules, material, organizer, None)
+}
+
+/// `try_session` whose world weighs the pay fight from the given section (ADR323).
+pub(crate) fn try_session_with_pay_fight(
+    foundation: &MichiganDynamicHexFoundation,
+    rules: &str,
+    material: Materials,
+    organizer: OrganizerConfig,
+    pay_fight: Option<PayFightRegister>,
 ) -> Result<Session, MaterialReplayError> {
     let Materials {
         catalog,
@@ -842,13 +870,20 @@ pub(crate) fn try_session(
         .expect("the authored fixture satisfies the constructor invariants")
         .with_organizer(&catalog, config, state, OrganizerPeriodJournal::empty())
         .expect("the fixture builder accepts the authored options");
+    let material = match pay_fight {
+        Some(section) => material
+            .with_pay_fight(&catalog, section, None)
+            .expect("the opening pay fight section fits"),
+        None => material,
+    };
+    let staffing = staffing(&catalog);
     MaterialReplaySession::new(
         graph,
         material,
         catalog,
         content_digest::sha256_of(b"organizer-replay-fixture-foundation"),
         babylon_kernel::clock::CampaignDuration::Finite { final_period: 8 },
-        staffing(),
+        staffing,
     )
 }
 
@@ -865,6 +900,37 @@ pub(crate) fn commitment(session: &Session, choice: OrganizerChoice) -> Organize
         config,
         state,
         &OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
+            allocation: if choice == OrganizerChoice::Collect {
+                OrganizerAllocation::Collection {
+                    target_cash_micros: config
+                        .collection
+                        .as_ref()
+                        .expect("captured collection terms")
+                        .maximum_cash_micros,
+                }
+            } else if matches!(
+                choice,
+                OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
+            ) {
+                OrganizerAllocation::Aid {
+                    food_quantity: config
+                        .aid_bindings
+                        .iter()
+                        .find(|row| {
+                            matches!(
+                                (choice, row.kind),
+                                (OrganizerChoice::LocalAid, OrganizerAidKind::Local)
+                                    | (OrganizerChoice::RemoteAid, OrganizerAidKind::Remote)
+                            )
+                        })
+                        .expect("selected binding")
+                        .maximum_food_quantity,
+                    cash_micros: 6,
+                }
+            } else {
+                OrganizerAllocation::None
+            },
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,
             authority_id: config.input_authority_id,
@@ -877,6 +943,27 @@ pub(crate) fn commitment(session: &Session, choice: OrganizerChoice) -> Organize
         },
     )
     .expect("the fixture admits the organizer actor")
+}
+
+pub(crate) fn commitment_with_allocation(
+    session: &Session,
+    choice: OrganizerChoice,
+    allocation: OrganizerAllocation,
+) -> OrganizerCommitment {
+    let mut command = commitment(session, choice).command;
+    command.allocation = allocation;
+    babylon_practice_contract::admit_organizer(
+        session
+            .material()
+            .organizer_config()
+            .expect("captured config"),
+        session
+            .material()
+            .organizer_state()
+            .expect("captured state"),
+        &command,
+    )
+    .expect("explicit selected allocation is admitted")
 }
 
 pub(crate) fn prepare(session: &Session, accepted: Option<&OrganizerCommitment>) -> Candidate {
@@ -914,10 +1001,6 @@ pub(crate) fn authored_session(
 ) -> Session {
     authored_session_with_loss(foundation, organizer, no_time, routed, 0)
 }
-#[allow(
-    clippy::too_many_lines,
-    reason = "one authored boundary keeps the complete session fixture and its controls together"
-)]
 pub(crate) fn authored_session_with_loss(
     foundation: &MichiganDynamicHexFoundation,
     organizer: OrganizerConfig,
@@ -925,6 +1008,22 @@ pub(crate) fn authored_session_with_loss(
     routed: bool,
     loss_ppm: u32,
 ) -> Session {
+    try_session(
+        foundation,
+        &format!("{MATERIAL}\n{PRODUCTS}\n{PRACTICE}"),
+        authored_materials(no_time, routed, loss_ppm),
+        organizer,
+    )
+    .expect("the fixture opens a session")
+}
+
+/// The authored definitions and conserved opening of the aid fixture, before any session binds
+/// them: the opening allocation, the actual mutual-aid contribution and the time controls.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one authored boundary keeps the complete session fixture and its controls together"
+)]
+pub(crate) fn authored_materials(no_time: bool, routed: bool, loss_ppm: u32) -> Materials {
     let Materials {
         mut catalog,
         mut state,
@@ -1012,11 +1111,5 @@ pub(crate) fn authored_session_with_loss(
     if no_time {
         catalog.household_time_policy[0].hours_per_eligible_person = 4;
     }
-    try_session(
-        foundation,
-        &format!("{MATERIAL}\n{PRODUCTS}\n{PRACTICE}"),
-        Materials { catalog, state },
-        organizer,
-    )
-    .expect("the fixture opens a session")
+    Materials { catalog, state }
 }

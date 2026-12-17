@@ -1,14 +1,17 @@
 //! Native instances use the ordinary BSL declaration/type admission path.
 
+use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicOpening};
-use crate::national_counties::NationalCountyReference;
-use crate::national_economy::NationalAidCapture;
+use crate::national_economy::companies::CompanyCapture;
+use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use babylon_bsl::scenario_seed::{
-    EdgeSeed, GraphSeed, HyperedgeSeed, NodeSeed, SeedAttribute, SeedValue,
+    EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::stable_element::StableElementKey;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
+use babylon_tick::company_graph;
+use babylon_tick::material_staffing::STANDING_FIELDS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -21,7 +24,7 @@ fn attribute(field: &str, value: u64) -> Result<SeedAttribute> {
         ),
     })
 }
-fn local<'a>(scope: &str, key: &'a StableElementKey) -> Result<&'a str> {
+pub(super) fn local<'a>(scope: &str, key: &'a StableElementKey) -> Result<&'a str> {
     key.canonical_bytes()
         .map_err(|_| EconomicCatalogError::Identity)?;
     match key {
@@ -44,16 +47,37 @@ fn node(
         attributes,
     })
 }
+fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<NodeSeed>> {
+    let Some(companies) = companies else {
+        return Ok(Vec::new());
+    };
+    let fields = company_graph::FIELDS
+        .iter()
+        .map(|field| attribute(field, 0))
+        .collect::<Result<Vec<_>>>()?;
+    companies
+        .companies
+        .iter()
+        .map(|company| {
+            node(
+                scope,
+                &company_graph::company_key(scope, company.key.id()),
+                "COMPANY",
+                fields.clone(),
+            )
+        })
+        .collect()
+}
+
 pub(super) fn national_seed(
     scope: &str,
     opening: &EconomicOpening,
-    counties: &NationalCountyReference,
-    aid: &NationalAidCapture,
+    sources: &NationalSources,
     organizer: Option<&OrganizerConfig>,
     city_pd: Option<&CityPdConfig>,
 ) -> Result<GraphSeed> {
-    let mut nodes = Vec::new();
-    for county in counties.counties() {
+    let mut nodes = company_nodes(scope, sources.companies.as_ref())?;
+    for county in sources.counties.counties() {
         let geoid = county.geoid();
         nodes.push(NodeSeed {
             local_name: format!("county-{geoid}"),
@@ -67,6 +91,7 @@ pub(super) fn national_seed(
             )?],
         });
     }
+    let seeks_in_place = opening.seeks_in_place();
     let pools: BTreeMap<_, _> = opening.staffing.iter().map(|r| (&r.workplace, r)).collect();
     if pools.len() != opening.staffing.len() {
         return Err(EconomicCatalogError::Opening("duplicate workplace memory"));
@@ -79,15 +104,17 @@ pub(super) fn national_seed(
         let pool = pools
             .get(&site.subject)
             .ok_or(EconomicCatalogError::Opening("absent workplace memory"))?;
-        nodes.push(node(
-            scope,
-            &site.subject,
-            "BUSINESS",
-            vec![attribute(
-                "business/previous-unretained-labor-hours",
-                pool.previous_unretained_hours,
-            )?],
-        )?);
+        let mut fields = vec![attribute(
+            "business/previous-unretained-labor-hours",
+            pool.previous_unretained_hours,
+        )?];
+        if seeks_in_place {
+            // What the stop rule remembers of a workplace (PER-371): free, with nothing counted.
+            for field in STANDING_FIELDS {
+                fields.push(attribute(field, 0)?);
+            }
+        }
+        nodes.push(node(scope, &site.subject, "BUSINESS", fields)?);
     }
     if sites != pools.keys().copied().collect() {
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
@@ -116,14 +143,19 @@ pub(super) fn national_seed(
             )?);
         }
     }
-    append_aid_classes(scope, opening, aid, &mut nodes)?;
+    append_aid_classes(scope, opening, &sources.aid, &mut nodes)?;
     let mut edges = Vec::new();
     let mut hyperedges = Vec::new();
     if let Some(config) = organizer {
-        let organizer = organizer_rows(scope, opening, aid, config)?;
+        let organizer = organizer_rows(scope, opening, sources, config)?;
         nodes.extend(organizer.nodes);
         edges = organizer.edges;
         hyperedges = organizer.hyperedges;
+    }
+    if sources.class_hypergraph {
+        hyperedges.extend(super::class_graph::class_hyperedges(
+            scope, opening, sources,
+        )?);
     }
     if city_pd.is_some() {
         nodes.push(node(
@@ -197,17 +229,22 @@ struct OrganizerSeedRows {
     edges: Vec<EdgeSeed>,
     hyperedges: Vec<HyperedgeSeed>,
 }
-type OrganizerActors = [(u64, &'static str, u64); 5];
+type OrganizerActor = (u64, &'static str, u64);
 fn organizer_rows(
     scope: &str,
     opening: &EconomicOpening,
-    aid: &NationalAidCapture,
+    sources: &NationalSources,
     config: &OrganizerConfig,
 ) -> Result<OrganizerSeedRows> {
-    validate_organizer_seed(scope, opening, aid, config)?;
+    validate_organizer_seed(scope, opening, &sources.aid, config)?;
     let actors = organizer_actors(config);
     let mut nodes = organization_nodes(&actors)?;
-    let names = participant_nodes(aid, config, &mut nodes)?;
+    let names = participant_nodes(
+        &sources.aid,
+        sources.support_claimant.as_ref(),
+        config,
+        &mut nodes,
+    )?;
     let hyperedges = participant_bodies(&actors, config, &names)?;
     Ok(OrganizerSeedRows {
         nodes,
@@ -262,8 +299,8 @@ fn validate_organizer_seed(
     }
     Ok(())
 }
-fn organizer_actors(config: &OrganizerConfig) -> OrganizerActors {
-    [
+fn organizer_actors(config: &OrganizerConfig) -> Vec<OrganizerActor> {
+    let mut actors = vec![
         (
             config.controlled_actor_id,
             "wayne-organizing-collective",
@@ -289,9 +326,17 @@ fn organizer_actors(config: &OrganizerConfig) -> OrganizerActors {
             "cook-independent-solidarity-partners",
             17031,
         ),
-    ]
+    ];
+    if let Some(hearing) = &config.hearing {
+        actors.push((
+            hearing.claimant_actor_id,
+            crate::national_economy::organizer::CLAIMANTS_ASSEMBLY,
+            26163,
+        ));
+    }
+    actors
 }
-fn organization_nodes(actors: &OrganizerActors) -> Result<Vec<NodeSeed>> {
+fn organization_nodes(actors: &[OrganizerActor]) -> Result<Vec<NodeSeed>> {
     let mut nodes = Vec::new();
     for (_, name, county) in actors {
         nodes.push(NodeSeed {
@@ -313,23 +358,35 @@ fn organization_nodes(actors: &OrganizerActors) -> Result<Vec<NodeSeed>> {
 }
 fn participant_nodes(
     aid: &NationalAidCapture,
+    claimant: Option<&NationalSupportClaimant>,
     config: &OrganizerConfig,
     nodes: &mut Vec<NodeSeed>,
 ) -> Result<BTreeMap<u64, String>> {
     let mut participant_names = BTreeMap::new();
+    let babylon_practice_contract::OrganizerTimeBindingMode::Household { bindings } =
+        &config.time_binding
+    else {
+        return Err(EconomicCatalogError::Identity);
+    };
     for participant in &config.participants {
-        let child = aid
-            .children
-            .iter()
-            .find(|c| c.contributor == participant.contributor_id)
-            .ok_or(EconomicCatalogError::Identity)?;
-        let babylon_practice_contract::OrganizerTimeBindingMode::Household { bindings } =
-            &config.time_binding
-        else {
-            return Err(EconomicCatalogError::Identity);
+        let claimant_member = config.hearing.as_ref().is_some_and(|hearing| {
+            participant
+                .commitments
+                .iter()
+                .any(|c| c.actor_id == hearing.claimant_actor_id)
+        });
+        let principal = if claimant_member {
+            claimant.ok_or(EconomicCatalogError::Identity)?.principal
+        } else {
+            aid.children
+                .iter()
+                .find(|child| child.contributor == participant.contributor_id)
+                .ok_or(EconomicCatalogError::Identity)?
+                .principal
         };
-        if !bindings.iter().any(|b| {
-            b.contributor_id == child.contributor && b.principal_id == child.principal.as_bytes()
+        if !bindings.iter().any(|binding| {
+            binding.contributor_id == participant.contributor_id
+                && binding.principal_id == principal.as_bytes()
         }) {
             return Err(EconomicCatalogError::Identity);
         }
@@ -344,21 +401,20 @@ fn participant_nodes(
     Ok(participant_names)
 }
 fn participant_bodies(
-    actors: &OrganizerActors,
+    actors: &[OrganizerActor],
     config: &OrganizerConfig,
     participant_names: &BTreeMap<u64, String>,
 ) -> Result<Vec<HyperedgeSeed>> {
     let mut hyperedges = Vec::new();
     for (actor, name, _) in actors {
-        let mut members = vec![(*name).to_owned()];
+        let mut members = vec![MemberSeed::bare(name)];
         for participant in &config.participants {
             if participant.commitments.iter().any(|c| c.actor_id == *actor) {
-                members.push(
+                members.push(MemberSeed::bare(
                     participant_names
                         .get(&participant.contributor_id)
-                        .ok_or(EconomicCatalogError::Identity)?
-                        .clone(),
-                );
+                        .ok_or(EconomicCatalogError::Identity)?,
+                ));
             }
         }
         if members.len() < 2 {
@@ -411,7 +467,7 @@ mod organizer_seed_tests {
             [7; 32],
         )
         .expect("the fixture call `config` succeeds for the authored inputs");
-        let actors: OrganizerActors = [
+        let actors = [
             (1, "wayne-organizing-collective", 26163),
             (2, "wayne-workplace-committee", 26163),
             (3, "wayne-neighborhood-contact-group", 26163),
@@ -449,7 +505,7 @@ mod organizer_seed_tests {
             .map(|name| {
                 bodies
                     .iter()
-                    .filter(|body| body.members.contains(name))
+                    .filter(|body| body.members.iter().any(|m| &m.local_name == name))
                     .count()
             })
             .collect::<Vec<_>>();

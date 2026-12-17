@@ -5,6 +5,7 @@ use super::HistoricalCostBook;
 use super::IncomeReceipt;
 use super::IncomeStatement;
 use super::Result;
+use super::{CompanyBasisAsset, CompanyBasisMovement, CompanySale};
 use crate::payments::AttendanceLedger;
 use crate::payments::LaborUse;
 use crate::AgencyAttendanceOutcome;
@@ -14,6 +15,7 @@ use crate::AidMandate;
 use crate::EquipmentWearReceipt;
 use crate::GoodId;
 use crate::HouseholdConsumptionReceipt;
+use crate::LaborCoefficient;
 use crate::LaborUseReceipt;
 use crate::LocalTransferReceipt;
 use crate::MaintenanceReceipt;
@@ -24,8 +26,8 @@ use crate::MoneyTransferReceipt;
 use crate::ServicePerformanceReceipt;
 use crate::{
     AccountId, CircuitAccounting, FinalDemandOrder, FreightLotId, MaterialCircuitError,
-    MaterialCircuitState, MemberLaborUseReceipt, OrderRow, OutboundOrderId, ProcessOutput,
-    RoutedFreightLot, SiteId, UnitId, WageAccrualReceipt, MAX_MATERIAL_CIRCUIT_ROWS,
+    MaterialCircuitState, MemberLaborUseReceipt, OrderId, OrderRow, OutboundOrderId, ProcessOutput,
+    RoutedFreightLot, SiteId, UnitId, WageAccrualReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -36,25 +38,62 @@ pub(crate) struct CostClose {
     pub(super) attendance: AttendanceLedger,
     pub(crate) wear_receipts: Vec<EquipmentWearReceipt>,
     pub(super) goods: GoodsCostLedger,
+    /// Household orders whose goods are used at the purchase and never stocked: wants.
+    used_at_purchase: BTreeSet<OrderId>,
 }
 pub(super) struct ActiveCosts {
+    pub(super) company_basis: Option<Vec<CompanyBasisMovement>>,
     pub(super) book: HistoricalCostBook,
     pub(super) income: BTreeMap<AccountId, IncomeStatement>,
     pub(super) contributions: BTreeMap<AccountId, Currency>,
     pub(super) distributions: BTreeMap<AccountId, Currency>,
+    /// What each workplace set aside for equipment at this close before its owners were paid (PER-370). It is
+    /// a part of the workplace's earnings and of its cash, and no account of its own.
+    pub(super) funds: BTreeMap<AccountId, Currency>,
 }
 
 impl CostClose {
     pub(crate) fn attendance_members(&self) -> &[MemberLaborUseReceipt] {
         self.attendance.members()
     }
-    pub(crate) fn new(state: &MaterialCircuitState) -> Self {
+    /// The wages and the hours this site has funded for the period, for one kind of labor.
+    ///
+    /// Every member row of the site and labor unit counts, working owners included: their hours
+    /// are funded and their wage is 0.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn funded_wage(&self, site: SiteId, unit: UnitId) -> Result<(Currency, u64)> {
+        let mut wages = Currency::from_micro_units(0);
+        let mut hours = 0_u64;
+        for row in self.attendance.of_site_unit(site, unit) {
+            wages = super::add(wages, row.accrued_wages)?;
+            hours = hours
+                .checked_add(row.attended_hours)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        Ok((wages, hours))
+    }
+    /// Tests only: a close whose attendance holds these member rows, for what reads the funded wages.
+    #[cfg(test)]
+    pub(crate) fn with_members(
+        state: &MaterialCircuitState,
+        catalog: &MaterialCatalog,
+        members: Vec<MemberLaborUseReceipt>,
+    ) -> Self {
+        let mut costs = Self::new(state, catalog);
+        costs.attendance = AttendanceLedger::from_members(members);
+        costs
+    }
+    pub(crate) fn new(state: &MaterialCircuitState, catalog: &MaterialCatalog) -> Self {
         let active = match &state.accounting {
             CircuitAccounting::PhysicalControl => None,
             CircuitAccounting::Monetary(economy) => Some(ActiveCosts {
                 book: economy.costs.clone(),
+                company_basis: (!catalog.company_payouts.is_empty()).then(Vec::new),
                 contributions: BTreeMap::new(),
                 distributions: BTreeMap::new(),
+                funds: BTreeMap::new(),
                 income: economy
                     .costs
                     .accounts
@@ -68,9 +107,22 @@ impl CostClose {
             wear_receipts: Vec::new(),
             goods: GoodsCostLedger::default(),
             attendance: AttendanceLedger::default(),
+            used_at_purchase: BTreeSet::new(),
         }
     }
 
+    /// The goods of this household order are used at the purchase, not stocked: the payment is the
+    /// household's consumption expense.
+    pub(crate) fn use_at_purchase(&mut self, order: OrderId) {
+        self.used_at_purchase.insert(order);
+    }
+
+    pub(crate) fn take_company_basis(&mut self) -> Vec<CompanyBasisMovement> {
+        self.active
+            .as_mut()
+            .and_then(|a| a.company_basis.take())
+            .unwrap_or_default()
+    }
     pub(crate) fn admit_attendance(&mut self, attendance: AttendanceLedger) {
         self.attendance = attendance;
     }
@@ -87,15 +139,17 @@ impl CostClose {
         key: StockKey,
         available: u64,
         quantity: u64,
+        destination: CompanyBasisAsset,
     ) -> Result<Currency> {
         self.active.as_mut().map_or(Ok(super::zero()), |a| {
-            a.book.take_stock(key, available, quantity)
+            a.withdraw(key, available, quantity, Some(destination), None)
         })
     }
 
+    /// A batch's output at cost: its inputs and the wages of `labor`, the batch's labour at its process's step.
     pub(crate) fn output(
         &mut self,
-        catalog: &MaterialCatalog,
+        labor: &LaborCoefficient,
         output: &ProcessOutput,
         batches: u64,
         inputs: Currency,
@@ -106,11 +160,9 @@ impl CostClose {
         let Some(active) = &mut self.active else {
             return Ok(());
         };
-        let labor_index = catalog
-            .labor_coefficients
-            .binary_search_by_key(&output.process_id, |r| r.process_id)
-            .map_err(|_| MaterialCircuitError::ProcessInvariant)?;
-        let labor = &catalog.labor_coefficients[labor_index];
+        if labor.process_id != output.process_id {
+            return Err(MaterialCircuitError::ProcessInvariant);
+        }
         let hours = labor
             .quantity_per_batch
             .checked_mul(batches)
@@ -124,6 +176,11 @@ impl CostClose {
             output.unit_id,
         );
         let carrying = super::add(inputs, wages)?;
+        active.entire(
+            CompanyBasisAsset::Process(output.site_id, output.process_id),
+            CompanyBasisAsset::Stock(output.site_id, output.good_id, output.unit_id),
+            inputs,
+        )?;
         active.book.credit_stock(key, carrying)?;
         let quantity = output
             .quantity_per_batch
@@ -158,12 +215,23 @@ impl CostClose {
             return Err(MaterialCircuitError::MonetaryInvariant);
         };
         let owner = AccountId::Site(row.provider_site_id);
-        let cost = active.book.take_stock(
+        let payment = super::amount(row.performed_quantity, row.unit_price)?;
+        let order = OutboundOrderId::Service(row.order_id);
+        let destination = match row.buyer {
+            AccountId::Site(site) => Some(CompanyBasisAsset::Handoff(site, order)),
+            _ => None,
+        };
+        let cost = active.withdraw(
             (owner, row.good_id, row.unit_id),
             available,
             row.performed_quantity,
+            destination,
+            Some(CompanySale {
+                order,
+                buyer: row.buyer,
+                proceeds: payment,
+            }),
         )?;
-        let payment = super::amount(row.performed_quantity, row.unit_price)?;
         active.sale(owner, payment, cost)
     }
     pub(crate) fn receive_service(&mut self, row: &ServicePerformanceReceipt) -> Result<()> {
@@ -174,10 +242,17 @@ impl CostClose {
             .active
             .as_mut()
             .ok_or(MaterialCircuitError::MonetaryInvariant)?;
-        active.book.credit_stock(
-            (row.buyer, row.good_id, row.unit_id),
-            super::amount(row.performed_quantity, row.unit_price)?,
-        )
+        let payment = super::amount(row.performed_quantity, row.unit_price)?;
+        if let AccountId::Site(site) = row.buyer {
+            active.entire(
+                CompanyBasisAsset::Handoff(site, OutboundOrderId::Service(row.order_id)),
+                CompanyBasisAsset::Stock(site, row.good_id, row.unit_id),
+                payment,
+            )?;
+        }
+        active
+            .book
+            .credit_stock((row.buyer, row.good_id, row.unit_id), payment)
     }
     pub(crate) fn consume_service(
         &mut self,
@@ -189,7 +264,7 @@ impl CostClose {
         let Some(active) = &mut self.active else {
             return Ok(());
         };
-        let cost = active.book.take_stock(key, available, quantity)?;
+        let cost = active.withdraw(key, available, quantity, None, None)?;
         let statement = active.statement(key.0)?;
         if finite_sink {
             statement.final_demand_outlay = super::add(statement.final_demand_outlay, cost)?;
@@ -202,7 +277,7 @@ impl CostClose {
         let Some(active) = &mut self.active else {
             return Ok(());
         };
-        let cost = active.book.take_stock(key, quantity, quantity)?;
+        let cost = active.withdraw(key, quantity, quantity, None, None)?;
         let statement = active.statement(key.0)?;
         statement.unused_service_expense = super::add(statement.unused_service_expense, cost)?;
         Ok(())
@@ -239,10 +314,16 @@ impl CostClose {
         let AccountId::Site(owner) = key.0 else {
             return Err(MaterialCircuitError::ValuationInvariant);
         };
-        if active.book.freight.len() >= MAX_MATERIAL_CIRCUIT_ROWS {
+        if active.book.freight.len() >= crate::MAX_FREIGHT_LOTS {
             return Err(MaterialCircuitError::RowLimit);
         }
-        let cost = active.book.take_stock(key, available, quantity)?;
+        let cost = active.withdraw(
+            key,
+            available,
+            quantity,
+            Some(CompanyBasisAsset::Freight(owner, lot)),
+            None,
+        )?;
         if active
             .book
             .freight
@@ -275,6 +356,15 @@ impl CostClose {
             .checked_sub(lost_quantity)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         let retained = super::sub(opening, lost_cost)?;
+        let source = CompanyBasisAsset::Freight(lot.source_site_id, lot.lot_id);
+        active.transfer(&CompanyBasisMovement {
+            source,
+            destination: None,
+            sale: None,
+            available: lot.quantity,
+            quantity: lost_quantity,
+            opening,
+        })?;
         let statement = active.statement(owner)?;
         statement.freight_loss_expense = super::add(statement.freight_loss_expense, lost_cost)?;
         if remaining == 0 || final_arrival {
@@ -288,6 +378,22 @@ impl CostClose {
             if owner != AccountId::Site(lot.source_site_id) {
                 return Err(MaterialCircuitError::ValuationInvariant);
             }
+            active.transfer(&CompanyBasisMovement {
+                source,
+                destination: Some(CompanyBasisAsset::Stock(
+                    lot.destination_site_id,
+                    lot.good_id,
+                    lot.unit_id,
+                )),
+                sale: Some(CompanySale {
+                    order: OutboundOrderId::Delivery(lot.order_id),
+                    buyer: AccountId::Site(lot.destination_site_id),
+                    proceeds: payment,
+                }),
+                available: remaining,
+                quantity: remaining,
+                opening: retained,
+            })?;
             active.sale(owner, payment, retained)?;
             active.book.credit_stock(
                 (
@@ -312,7 +418,7 @@ impl CostClose {
             .active
             .as_mut()
             .ok_or(MaterialCircuitError::ValuationInvariant)?;
-        if active.book.freight.len() >= MAX_MATERIAL_CIRCUIT_ROWS {
+        if active.book.freight.len() >= crate::MAX_FREIGHT_LOTS {
             return Err(MaterialCircuitError::RowLimit);
         }
         if active.book.freight.contains_key(&lot) {
@@ -333,7 +439,6 @@ impl CostClose {
         mandate: &AidMandate,
         available: u64,
         quantity: u64,
-        cash: Currency,
     ) -> Result<Currency> {
         let active = self
             .active
@@ -348,7 +453,7 @@ impl CostClose {
             available,
             quantity,
         )?;
-        self.grant_aid(mandate, carrying, cash)?;
+        self.grant_aid(mandate, carrying)?;
         Ok(carrying)
     }
 
@@ -372,12 +477,7 @@ impl CostClose {
         Ok(())
     }
 
-    pub(crate) fn grant_aid(
-        &mut self,
-        mandate: &AidMandate,
-        carrying: Currency,
-        cash: Currency,
-    ) -> Result<()> {
+    pub(crate) fn grant_aid(&mut self, mandate: &AidMandate, carrying: Currency) -> Result<()> {
         let active = self
             .active
             .as_mut()
@@ -390,13 +490,10 @@ impl CostClose {
             ),
             carrying,
         )?;
-        let total = super::add(carrying, cash)?;
         let donor = active.statement(AccountId::Household(mandate.donor))?;
         donor.gift_expense = super::add(donor.gift_expense, carrying)?;
-        let payer = active.statement(mandate.payer)?;
-        payer.gift_expense = super::add(payer.gift_expense, cash)?;
         let recipient = active.statement(AccountId::Household(mandate.recipient))?;
-        recipient.gift_income = super::add(recipient.gift_income, total)?;
+        recipient.gift_income = super::add(recipient.gift_income, carrying)?;
         Ok(())
     }
 
@@ -445,15 +542,20 @@ impl CostClose {
             return Ok(());
         };
         let owner = AccountId::Site(order.supplier_site_id);
-        let cost =
-            active
-                .book
-                .take_stock((owner, order.good_id, order.unit_id), available, quantity)?;
-        active.sale(
-            owner,
-            purchase_amount(state, OutboundOrderId::Delivery(order.order_id), quantity)?,
-            cost,
+        let id = OutboundOrderId::Delivery(order.order_id);
+        let proceeds = purchase_amount(state, id, quantity)?;
+        let cost = active.withdraw(
+            (owner, order.good_id, order.unit_id),
+            available,
+            quantity,
+            Some(CompanyBasisAsset::Handoff(order.buyer_site_id, id)),
+            Some(CompanySale {
+                order: id,
+                buyer: AccountId::Site(order.buyer_site_id),
+                proceeds,
+            }),
         )?;
+        active.sale(owner, proceeds, cost)?;
         self.goods.released(
             (order.supplier_site_id, order.good_id, order.unit_id),
             quantity,
@@ -473,6 +575,14 @@ impl CostClose {
             state,
             OutboundOrderId::Delivery(receipt.order_id),
             receipt.quantity,
+        )?;
+        active.entire(
+            CompanyBasisAsset::Handoff(
+                receipt.buyer_site_id,
+                OutboundOrderId::Delivery(receipt.order_id),
+            ),
+            CompanyBasisAsset::Stock(receipt.buyer_site_id, receipt.good_id, receipt.unit_id),
+            paid,
         )?;
         active.book.credit_stock(
             (
@@ -495,14 +605,22 @@ impl CostClose {
             return Ok(());
         };
         let seller = AccountId::Site(order.retailer_site_id);
-        let cost =
-            active
-                .book
-                .take_stock((seller, order.good_id, order.unit_id), available, quantity)?;
+        let buyer = AccountId::Household(order.demand_principal_id);
         let payment = purchase_amount(
             state,
             OutboundOrderId::LocalFinalDemand(order.order_id),
             quantity,
+        )?;
+        let cost = active.withdraw(
+            (seller, order.good_id, order.unit_id),
+            available,
+            quantity,
+            None,
+            Some(CompanySale {
+                order: OutboundOrderId::LocalFinalDemand(order.order_id),
+                buyer,
+                proceeds: payment,
+            }),
         )?;
         active.sale(seller, payment, cost)?;
         self.goods.released(
@@ -510,9 +628,11 @@ impl CostClose {
             quantity,
             cost,
         )?;
-        let buyer = AccountId::Household(order.demand_principal_id);
         let key = (buyer, order.good_id, order.unit_id);
-        if active.book.stocks.contains_key(&key) {
+        if self.used_at_purchase.contains(&order.order_id) {
+            let statement = active.statement(buyer)?;
+            statement.consumption_expense = super::add(statement.consumption_expense, payment)?;
+        } else if active.book.stocks.contains_key(&key) {
             active.book.credit_stock(key, payment)?;
         } else {
             let statement = active.statement(buyer)?;
@@ -565,10 +685,12 @@ impl CostClose {
         };
         let binding = &receipt.binding;
         let owner = AccountId::Site(binding.provider_site_id);
-        let materials = active.book.take_stock(
+        let materials = active.withdraw(
             (owner, binding.spare_good_id, binding.spare_unit_id),
             receipt.available_spare_parts,
             receipt.consumed_spare_parts,
+            None,
+            None,
         )?;
         let wages = self.attendance.consume(
             binding.provider_site_id,
@@ -751,5 +873,90 @@ fn purchase_amount(
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(super::zero());
     };
-    super::amount(quantity, economy.book.purchase(order)?.unit_price)
+    // A unit of an equipment order with an advance cost its buyer the advance and the rest (PER-379).
+    let advance = match order {
+        OutboundOrderId::Delivery(id) => crate::equipment::advance::of_a_unit(&economy.book, id),
+        _ => 0,
+    };
+    let unit_price = economy
+        .book
+        .purchase(order)?
+        .unit_price
+        .micro_units()
+        .checked_add(advance)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    super::amount(quantity, Currency::from_micro_units(unit_price))
+}
+
+#[cfg(test)]
+mod funded_wage_tests {
+    use super::*;
+    use crate::{FinalDemandPrincipalId, LaborCompensation, StaffingMemberId};
+
+    fn row(
+        member: u8,
+        site: u8,
+        compensation: LaborCompensation,
+        hours: u64,
+    ) -> MemberLaborUseReceipt {
+        let wages =
+            Currency::from_micro_units(compensation.wage_rate().micro_units() * i128::from(hours));
+        MemberLaborUseReceipt {
+            member_id: StaffingMemberId::from_bytes([member; 32]),
+            site_id: SiteId::from_bytes([site; 32]),
+            unit_id: UnitId::from_bytes([2; 32]),
+            payee: FinalDemandPrincipalId::from_bytes([member; 32]),
+            compensation,
+            period: 1,
+            available_hours: hours,
+            planned_hours: hours,
+            unplanned_hours: 0,
+            attended_hours: hours,
+            unattended_hours: 0,
+            production_hours: hours,
+            handling_hours: 0,
+            maintenance_hours: 0,
+            installation_hours: 0,
+            idle_hours: 0,
+            accrued_wages: wages,
+            production_wages: wages,
+            handling_wages: Currency::from_micro_units(0),
+            maintenance_wages: Currency::from_micro_units(0),
+            installation_wages: Currency::from_micro_units(0),
+            idle_wages: Currency::from_micro_units(0),
+        }
+    }
+
+    #[test]
+    fn a_working_owners_hours_count_and_their_wage_is_nothing() {
+        let costs = CostClose {
+            active: None,
+            attendance: AttendanceLedger::from_members(vec![
+                row(
+                    1,
+                    7,
+                    LaborCompensation::Wage(Currency::from_micro_units(20_000_000)),
+                    10,
+                ),
+                row(2, 7, LaborCompensation::WorkingOwner, 10),
+                row(
+                    3,
+                    8,
+                    LaborCompensation::Wage(Currency::from_micro_units(99_000_000)),
+                    5,
+                ),
+            ]),
+            wear_receipts: Vec::new(),
+            goods: GoodsCostLedger::default(),
+            used_at_purchase: BTreeSet::new(),
+        };
+        let (wages, hours) = costs
+            .funded_wage(SiteId::from_bytes([7; 32]), UnitId::from_bytes([2; 32]))
+            .expect("the rows add");
+        assert_eq!((wages.micro_units(), hours), (200_000_000, 20));
+        let none = costs
+            .funded_wage(SiteId::from_bytes([9; 32]), UnitId::from_bytes([2; 32]))
+            .expect("no rows add to nothing");
+        assert_eq!((none.0.micro_units(), none.1), (0, 0));
+    }
 }

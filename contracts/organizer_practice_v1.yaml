@@ -4,14 +4,17 @@ meta:
   authority: ADR262
   evidence_class: Designed
   owners: [babylon-practice-contract, babylon-tick, babylon-persistence]
-  scope: Captured Wayne collective, two independent partners, and one workplace
+  scope: >-
+    Captured Wayne collective, independent partner organizations, one workplace,
+    an optional Wayne relief hearing, and an optional county review contact
 
 encoding:
-  runtime_session_protocol_version: 11
+  runtime_session_protocol_version: 23
   outer: exact_ASCII_domain_then_NUL_then_canonical_UTF8_JSON
-  version: config_and_state_schema_version_7_where_present
-  current_domains: {config: "babylon.organizer-config.v7\0", state: "babylon.organizer-state.v5\0",
-                    receipt: "babylon.organizer-receipt.v2\0"}
+  version: config_and_state_schema_version_12_where_present
+  current_domains: {config: "babylon.organizer-config.v12\0", state: "babylon.organizer-state.v10\0",
+                    receipt: "babylon.organizer-receipt.v2\0", commitment: "babylon.organizer-commitment.v3\0",
+                    period_entries: "babylon.organizer-period-entries.v5\0", journal: "babylon.organizer-journal.v5\0"}
   field_order: Rust_declared_struct_field_order
   numbers: whole_unsigned_integers_and_strict_nonnegative_i128_decimal_cash_strings
   byte_arrays: fixed_length_JSON_unsigned_integer_arrays
@@ -33,10 +36,14 @@ captured_content:
   contributors: attributed_participant_bodies_with_finite_whole_hours
   promises: disjoint_actor_commitments_whose_sum_cannot_exceed_contributor_hours
   communication: workplace_record_permissions_and_bounded_contact_scope
+  aid_partner_roster: known_actor_and_label_independent_of_action_availability
+  aid_partner_geography: recipient_county_only_when_located_in_the_committed_material_principal_roster
+  partner_report_sharing: independent_Designed_scopes_for_food_required_period_services_and_labor_time
+  partner_reports: Derived_opening_food_assessment_or_completed_material_receipts_with_exact_subject_and_dated_grant
   initial_knowledge: attributed_period_specific_observations
   costs: captured_scenario_defines_organizer_table
   source_digest: authored_declarations_and_organizer_defines
-  collection: independent_cash_consent_cap_protected_floor_fixed_hours_and_mandate_source
+  collection: independent_cash_consent_initial_target_cap_protected_floor_fixed_hours_and_mandate_source
   collection_preview: controlled_actor_contributor_captured_participant_label_and_mandate_source_hash
   collection_terms: Designed_with_current_committed_period_as_verification_date
 
@@ -50,18 +57,24 @@ admission:
     - resource_contract_digest
     - stable_submission_nonce
     - typed_choice_and_inquiry_question
+    - required_typed_allocation_None_or_Collection_target_cash_micros_or_Aid_food_quantity_and_cash_micros
   durable: accepted_commitment_persisted_before_acknowledgement
   retry: exact_nonce_and_bytes_return_original_commitment
   conflict: changed_bytes_for_existing_nonce_refuse
   period: at_most_one_accepted_commitment_per_organization
   effect: no_time_advance_or_material_mutation
   immutable: accepted_commitment_cannot_be_revised
+  withdraw: the_unconsumed_commitment_for_the_next_period_named_by_its_identity_may_be_deleted_whole_under_the_campaign_lock_then_another_admitted_a_consumed_one_is_committed_history_and_refuses
+  allocation: Collect_requires_positive_target_Aid_requires_food_and_cash_within_captured_caps_other_practices_require_None
+  draft: schema_4_required_collection_and_aid_allocations_initials_from_captured_policy_no_command_authority
   failure: failed_tick_leaves_pending_commitment_available_for_retry
 
 causal_order:
   - Within material-cycle, staffing, household reproduction and due payments precede collection.
   - Collection freezes eligible cash after reproduction and due payments, before collection and distributions.
-  - A lawful gift is min(cap, max(0, eligible cash - protected floor)); zero refuses, positive below cap is partial.
+  - A lawful gift is min(selected target, max(0, eligible cash - protected floor));
+    zero refuses, positive below target is partial.
+  - The uncollected remainder ends at the original close and never retries automatically.
   - Full and partial gifts consume the captured fixed hours once; refusals transfer zero and perform zero hours.
   - Same-period incoming gifts and later ownership payouts cannot fund another collection.
   - Ownership distributions and the remaining material close finish before organizer-products.
@@ -70,6 +83,7 @@ causal_order:
   - organizer-practice resolves the admitted ruling or authorized routine after ooda.
   - Inquiry acquires a permitted report about the opening completed period.
   - New contact products are available only to the following period's reducer.
+  - The hearing uses the appointment period's time left after ordinary and pending aid practices.
   - Graph, material, organizer state, observations, receipts and marker publish atomically.
 
 practices:
@@ -85,6 +99,41 @@ practices:
   partner_response: independent_permission_policy_and_capacity
   player_ruling: no_subsequent_NPC_vote
   no_material_privilege: no_factory_stock_staffing_production_or_maintenance_writes
+
+hearing:
+  authorizing_body: Wayne County places the opening and reply at the named bodies' disposal under the hearing rules.
+  appointment: one_captured_county_period_with_a_later_named_review
+  notice: public_dates_labels_claims_and_counted_delegating_households
+  claimant: independent_home_appointment_even_if_the_player_waits
+  invitation: controlled_actor_commitment_charged_before_invited_group_can_attend
+  authority: separate_mandates_for_the_named_delegates_at_this_appointment
+  attendance: independent_shared_household_time_debit_for_each_attending_group
+  testimony: a_paid_authorized_delegate_enters_only_its_own_named_claim_on_the_hearing_date
+  county_docket: county_standing_rules_place_two_speaking_turns_under_the_parties_settled_terms
+  claimant_only: record_claimant_demand_and_reserve_opening_and_reply_review_turns_for_claimants
+  joint_minutes: record_both_demands_and_reserve_opening_for_claimants_and_reply_for_aid_partners
+  settlement: each_party_to_the_offer_must_attend_and_accept_within_its_captured_mandate
+  outside_mandate: refer_to_members_without_granting_review_turns
+  receipt: period_authorities_claims_actual_time_debits_and_ordered_review_entitlements
+  absent_mandate: withheld_from_public_notice_and_report
+  review_roll: consume_pending_settled_rights_once_at_scheduled_review_and_publish_ordered_speakers
+  unagreed_review_roll: publish_no_authorized_speakers
+  review_scope: authorized_agenda_only_no_attendance_or_debit_claim
+  material_effect: no_appropriation_or_payment
+  retention: canonical_journal_bound_to_nominal_material_world_hash
+
+review_contact:
+  authorizing_body: the county review configured for the campaign names its county and first session period
+  choice: reach_one_household_in_one_named_position_before_the_next_session
+  availability: refused_without_a_configured_review_or_before_the_first_session_period
+  cost: contact_hours_from_the_controlled_actor_only
+  standing_routine: replaced_for_the_period_like_any_other_ordinary_practice
+  intent: organize_with_control_parameter_9_and_a_position_target_digest
+  receipt: made_or_insufficient_time_the_session_records_whether_a_household_was_reached
+  roster: unknown_to_this_contract
+  snapshot: the_status_snapshot_gains_an_optional_county_review_projection_absent_without_a_county_review
+  preview: the_preview_gains_an_optional_contact_preview_present_only_for_a_review_contact_with_a_session_seen
+  session_line: the_whole_snapshot_travels_in_one_status_line_so_the_runtime_session_line_bound_is_1048576_bytes
 
 cooperation:
   initial_report_access: through_captured_initial_agreement_period
@@ -112,8 +161,31 @@ knowledge:
   projection: player_preview_and_inspector_use_only_lawfully_acquired_observations
   collection_history: exact_amount_outcome_and_commitment_for_controlled_actor_recent_eight_receipts
 
+independent_aid:
+  selection: food_u64_and_nonnegative_i128_cash_micros_at_least_one_positive
+  national_terms: food_0_to_4_initial_1_cash_0_to_1450000000_initial_0
+  capture: exact_material_mandate_caps_initials_source_and_independent_receiving_terms
+  action_parameters: food_key_4_kind_3_u64_BE_cash_key_5_kind_2_i128_BE
+  cash: one_original_dispatch_attempt_after_ordinary_order_admission
+  cash_actual: min_requested_lawful_available_payer_cash_with_transfer_and_gift_cost_postings
+  cash_remainder: terminal_no_reserve_refund_retry_or_substitution
+  food: protected_surplus_real_fulfillment_time_physical_freight_loss_arrival_and_consumption
+  food_credit: min_actual_grant_and_shared_remaining_household_good_unit_period_consumption_in_original_identity_order
+  household_consumption: separate_aggregate_not_parcel_lineage_or_marginal_causality
+  preview: required_nullable_food_and_funding_authority_with_balance_only_for_controlled_treasury
+  audit: boundary_v2_separate_qualifying_support_food_credit_cash_amount_and_actual_periods
+  response: first_positive_settled_cash_or_consumed_food_one_independent_attempt
+  retained: original_command_dispatch_support_cash_result_response_receipt_and_cumulative_food_loss
+  response_outcomes: success_refusal_no_response_or_insufficient_time_never_retried
+  no_support: all_legs_terminal_without_qualifying_support_NoQualifyingSupport
+  later_food: no_second_cash_transfer_response_time_charge_or_consumed_action_input
+  ordinary_purchasing: cash_from_P_plus_1_can_fund_P_plus_2_no_rerun_or_immediate_time_release
+  current_material: >-
+    Capture selects the receipt format. National household reproduction uses state schema 24 and receipt v22.
+  receiving: no_inferred_participation_or_report_access
+
 replay_successor:
-  material_register: material_world_register_v5
+  material_register: material_world_register_v7
   action_inputs: existing_ordered_practice_batch_binds_all_accepted_commands_including_zero_hour_controls
   tick_payload_layout: 2
   action_outcome_section_tag: 4

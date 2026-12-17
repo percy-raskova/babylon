@@ -8,7 +8,7 @@ use crate::national_economy::NationalGamePolicy;
 use super::{collection_preview, material_preview, OrganizerCollectionPreview};
 
 use babylon_practice_contract::{
-    OrganizerCommand, OrganizerCommitment, OrganizerPreview, OrganizerView,
+    CountyReviewProjection, OrganizerCommand, OrganizerCommitment, OrganizerPreview, OrganizerView,
 };
 
 use postgres::{GenericClient, IsolationLevel};
@@ -24,12 +24,18 @@ use crate::ArchiveEvidenceClass;
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::clock::CampaignDuration;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::MaterialCatalog;
+use babylon_material_circuit::{FinalDemandPrincipalId, MaterialCircuitState};
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerCollectionResolution;
+use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerPeriodJournal;
+use babylon_tick::material_world::MaterialTickReceipts;
 use postgres::Row;
 use std::collections::BTreeSet;
+
+use super::strike_fund::ClosedFundReceipts;
 
 /// The portion of the controlled body's incidence authorized for this view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +112,74 @@ pub struct OrganizerSnapshot {
     #[serde(deserialize_with = "collection_preview::required_nullable")]
     pub collection: Option<OrganizerCollectionPreview>,
     pub collection_resolutions: Vec<OrganizerCollectionResolution>,
+    /// The county review as the player sees it. Absent for a campaign with no county review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_review: Option<CountyReviewProjection>,
+}
+
+fn disclose_partner_counties(
+    view: &mut OrganizerView,
+    config: &OrganizerConfig,
+    state: &MaterialCircuitState,
+) {
+    for partner in &mut view.aid_partners {
+        let Some(binding) = config.aid_bindings.iter().find(|binding| {
+            binding.partner.actor_id == partner.actor_id && binding.kind == partner.kind
+        }) else {
+            continue;
+        };
+        let id = FinalDemandPrincipalId::from_bytes(binding.recipient_principal_id);
+        partner.location = state
+            .final_demand_principals
+            .binary_search_by_key(&id, |principal| principal.id)
+            .ok()
+            .map(|index| state.final_demand_principals[index].location)
+            .filter(|location| matches!(location, EconomicLocation::County(_)));
+    }
+}
+
+/// Put what the organization's own households are paid at its workplace on the notice of the call (PF3, PF10).
+fn disclose_strike_pay(
+    view: &mut OrganizerView,
+    config: &OrganizerConfig,
+    register: &babylon_tick::material_world::MaterialWorldRegister,
+) {
+    if let (Some(notice), Some(organizer)) = (&mut view.strike, register.organizer_state()) {
+        notice.pay = super::strike_pay::disclosed(config, organizer, register.state());
+    }
+}
+
+/// Put the fund's cash and the orders on it for the period that opens on the notice of the call (PF3).
+fn disclose_strike_fund(
+    view: &mut OrganizerView,
+    config: &OrganizerConfig,
+    register: &babylon_tick::material_world::MaterialWorldRegister,
+) {
+    let Some(notice) = &mut view.strike else {
+        return;
+    };
+    if let Some(flows) = super::strike_fund::disclosed(
+        config,
+        register.organizer_state(),
+        register.state(),
+        register.pay_fight(),
+    ) {
+        notice.fund.get_or_insert_default().flows = Some(flows);
+    }
+}
+
+/// Put on the view what only the world's register knows: the public venue, the partners' counties, the pay
+/// and the fund behind the call, and the nodes of the State's tree City PD has used on the organization.
+fn disclose_register_facts(
+    view: &mut OrganizerView,
+    config: &OrganizerConfig,
+    register: &babylon_tick::material_world::MaterialWorldRegister,
+) {
+    view.public_workplace_contact = register.public_venue().is_some();
+    disclose_partner_counties(view, config, register.state());
+    disclose_strike_pay(view, config, register);
+    disclose_strike_fund(view, config, register);
+    super::state_nodes::disclose(view, config, register);
 }
 
 /// Bind received aid disclosures to the exact authenticated material register.
@@ -130,7 +204,11 @@ pub(crate) fn aid_snapshot_matches(
         config.controlled_actor_id,
     )
     .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?;
-    expected_view.public_workplace_contact = register.public_venue().is_some();
+    disclose_register_facts(&mut expected_view, config, register);
+    // The register keeps no receipt of a closed period: `closed_fund_answers` answers for those figures
+    // and for the forecast read from them.
+    super::strike_fund::carry_closed(&mut expected_view.strike, snapshot.view.strike.as_ref());
+    super::strike_fund::carry_forecast(&mut expected_view, &snapshot.view);
     let encounters_match = encounter_snapshot_matches(register, snapshot)?;
     Ok(encounters_match
         && expected_view == snapshot.view
@@ -142,11 +220,60 @@ pub(crate) fn aid_snapshot_matches(
             .map(material_preview::pending)
             .collect::<Vec<_>>()
             == snapshot.pending_aid
-        && journal
-            .latest()
-            .map(material_preview::resolutions)
-            .unwrap_or_default()
-            == snapshot.aid_resolutions)
+        && aid_history(journal, &expected_view) == snapshot.aid_resolutions
+        && super::county_review::projection(catalog, register, journal)? == snapshot.county_review)
+}
+
+/// Whether what the snapshot says the strike fund took and paid in the period that closed is what that
+/// period's committed receipts hold (PER-403), and its forecast of a call the one they give (ADR349 R7). A
+/// snapshot that carries no such figure claims nothing.
+pub(crate) fn closed_fund_answers(
+    register: &babylon_tick::material_world::MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+    snapshot: &OrganizerSnapshot,
+) -> Result<bool, RuntimeSessionErrorCode> {
+    let config = register
+        .organizer_config()
+        .ok_or(RuntimeSessionErrorCode::OrganizerUnavailable)?;
+    let closed = ClosedFundReceipts::of(receipts);
+    Ok(receipts.resolve_tick == snapshot.view.period
+        && super::strike_fund::closed_answers(
+            config,
+            register.pay_fight(),
+            register.organizer_state().zip(register.organizer_journal()),
+            &closed,
+            snapshot.view.strike.as_ref(),
+        )
+        && super::strike_fund::forecast_answers(register, &closed, &snapshot.view))
+}
+
+/// Put on a disclosure made from `register` what the strike fund took and paid in the period that closed,
+/// from that period's committed `receipts` (PER-403). Receipts of another period disclose nothing.
+pub(crate) fn disclose_closed_fund(
+    snapshot: &mut OrganizerSnapshot,
+    register: &babylon_tick::material_world::MaterialWorldRegister,
+    receipts: &MaterialTickReceipts,
+) {
+    let closed = ClosedFundReceipts::of(receipts);
+    if let Some(config) = register.organizer_config() {
+        super::strike_fund::disclose_closed(
+            &mut snapshot.view.strike,
+            config,
+            register.pay_fight(),
+            register.organizer_state().zip(register.organizer_journal()),
+            snapshot.view.period,
+            Some(&closed),
+        );
+    }
+    super::strike_fund::disclose_forecast(&mut snapshot.view, register, Some(&closed));
+}
+
+/// Carry onto a disclosure made from a register alone the closed period's fund figures `shown` holds: the
+/// register keeps no receipt of a closed period and cannot refuse them. Figures the disclosure read from
+/// receipts stay its own.
+pub(crate) fn carry_closed_fund(snapshot: &mut OrganizerSnapshot, shown: &OrganizerSnapshot) {
+    super::strike_fund::carry_closed(&mut snapshot.view.strike, shown.view.strike.as_ref());
+    super::strike_fund::carry_forecast(&mut snapshot.view, &shown.view);
 }
 
 /// Audit a response against an already authenticated register. Live admission
@@ -182,7 +309,7 @@ pub(crate) fn captured_organizer_snapshot(
         config.controlled_actor_id,
     )
     .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?;
-    view.public_workplace_contact = register.public_venue().is_some();
+    disclose_register_facts(&mut view, config, register);
     Ok(OrganizerSnapshot {
         body: OrganizerBodyDisclosure::Unavailable,
         body_scope: OrganizerBodyScope {
@@ -200,12 +327,10 @@ pub(crate) fn captured_organizer_snapshot(
             .iter()
             .map(material_preview::pending)
             .collect(),
-        aid_resolutions: journal
-            .latest()
-            .map(material_preview::resolutions)
-            .unwrap_or_default(),
+        aid_resolutions: aid_history(journal, &view),
         collection: collection_preview::projection(register.state(), config, state.period)?,
         collection_resolutions: collection_history(journal, &view),
+        county_review: super::county_review::projection(catalog, register, journal)?,
         view,
         pending,
         duration,
@@ -355,6 +480,41 @@ fn project_body(
         contributors,
         evidence_class: ArchiveEvidenceClass::Designed,
     }))
+}
+
+fn aid_history(
+    journal: &OrganizerPeriodJournal,
+    view: &OrganizerView,
+) -> Vec<super::material_preview::OrganizerAidResolution> {
+    let retained: BTreeSet<_> = view
+        .receipts
+        .iter()
+        .filter(|r| r.actor_id == view.actor_id && r.period <= view.period)
+        .map(|r| r.receipt_id)
+        .collect();
+    let original: BTreeSet<_> = journal
+        .periods
+        .iter()
+        .flat_map(|p| &p.aid_receipts)
+        .filter(|r| retained.contains(&r.practice.receipt_id))
+        .map(|r| r.authorization.gift.commitment.commitment_id)
+        .collect();
+    journal
+        .periods
+        .iter()
+        .filter(|p| p.period <= view.period)
+        .flat_map(material_preview::resolutions)
+        .filter(|r| {
+            r.practice.actor_id == view.actor_id
+                && original.contains(&r.pending.original_commitment_id)
+                && (retained.contains(&r.practice.receipt_id)
+                    || r.practice.period == r.pending.dispatch_period
+                    || r.pending
+                        .response
+                        .as_ref()
+                        .is_some_and(|response| response.receipt_id == r.practice.receipt_id))
+        })
+        .collect()
 }
 
 // Collection amounts and outcomes follow the actor's retained practice
@@ -552,6 +712,21 @@ impl DurableMaterialRuntime {
         {
             return Err(RuntimeSessionErrorCode::StorageRefused);
         }
+        if let Some(config) = register.organizer_config() {
+            super::strike_fund::disclose_closed(
+                &mut snapshot.view.strike,
+                config,
+                register.pay_fight(),
+                register.organizer_state().zip(register.organizer_journal()),
+                snapshot.view.period,
+                self.closed_fund.as_ref(),
+            );
+        }
+        super::strike_fund::disclose_forecast(
+            &mut snapshot.view,
+            register,
+            self.closed_fund.as_ref(),
+        );
         let source = match self.tail() {
             None if snapshot.view.period == 0 => OrganizerBodySource::Foundation {
                 foundation_digest: self.session().foundation_digest(),
@@ -591,6 +766,13 @@ impl DurableMaterialRuntime {
         if command.campaign_id != *self.campaign_id().canonical_bytes() {
             return Err(RuntimeSessionErrorCode::OrganizerRefused);
         }
+        material_preview::validate_selected(
+            self.session().catalog(),
+            register.state(),
+            config,
+            state.period,
+            command,
+        )?;
         let mut client = self
             .organizer_connection()
             .map_err(|error| classify(&error))?;
@@ -599,8 +781,10 @@ impl DurableMaterialRuntime {
         if !self.session().duration().can_advance(state.period) {
             return Err(RuntimeSessionErrorCode::HorizonComplete);
         }
-        babylon_practice_contract::preview_organizer(config, state, command)
-            .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)
+        let mut preview = babylon_practice_contract::preview_organizer(config, state, command)
+            .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?;
+        preview.review = super::county_review::review_preview(register, command)?;
+        Ok(preview)
     }
     /// Durably admit one immutable ruling without advancing the campaign.
     /// # Errors
@@ -622,6 +806,13 @@ impl DurableMaterialRuntime {
         {
             return Err(RuntimeSessionErrorCode::OrganizerRefused);
         }
+        material_preview::validate_selected(
+            self.session().catalog(),
+            register.state(),
+            config,
+            state.period,
+            command,
+        )?;
         let command_bytes =
             serde_json::to_vec(command).map_err(|_| RuntimeSessionErrorCode::InvalidRequest)?;
         let mut client = self
@@ -634,7 +825,14 @@ impl DurableMaterialRuntime {
         tx.batch_execute("SET LOCAL search_path TO pg_catalog; SET LOCAL synchronous_commit TO on")
             .map_err(MaterialRuntimeError::from)
             .map_err(|error| classify(&error))?;
-        tx.query_one("SELECT campaign_id FROM babylon_state.material_campaign_foundation_v3 WHERE campaign_id=$1 FOR UPDATE", &[self.campaign_id().as_uuid()]).map_err(MaterialRuntimeError::from).map_err(|error| classify(&error))?;
+        // Serialize commands against each other and advances while allowing financial foreign keys.
+        tx.query_one(
+            "SELECT campaign_id FROM babylon_state.material_campaign_foundation_v3
+             WHERE campaign_id=$1 FOR NO KEY UPDATE",
+            &[self.campaign_id().as_uuid()],
+        )
+        .map_err(MaterialRuntimeError::from)
+        .map_err(|error| classify(&error))?;
         if let Some(row) = tx.query_opt("SELECT commitment_bytes,command_bytes,nonce,resolves_period,commitment_sha256 FROM babylon_state.organizer_command_v1 WHERE campaign_id=$1 AND nonce=$2", &[self.campaign_id().as_uuid(), &&command.nonce[..]]).map_err(MaterialRuntimeError::from).map_err(|error| classify(&error))? {
             if row.get::<_,Vec<u8>>("command_bytes") != command_bytes { return Err(RuntimeSessionErrorCode::OrganizerNonceConflict); }
             return stored_commitment(&row, self.campaign_id()).map_err(|error| classify(&error));
@@ -662,11 +860,84 @@ impl DurableMaterialRuntime {
             .map_err(|error| classify(&error))?;
         Ok(accepted)
     }
+    /// Withdraw the accepted ruling `commitment_id` that waits for the next period, so that
+    /// another may be submitted in its place.
+    ///
+    /// A ruling joins committed history only when its period commits and consumes it; until then
+    /// its row carries no reference to a committed period, so deleting it rewrites no history.
+    /// The deletion holds the campaign's lock, as submission and the advance do, so it happens
+    /// wholly before or wholly after an advance, and an advance prepared on the withdrawn ruling
+    /// refuses at its commit.
+    ///
+    /// # Errors
+    /// Refuses with [`RuntimeSessionErrorCode::OrganizerNotPending`] when no unconsumed ruling
+    /// named `commitment_id` waits for the next period, and on a stale tail or storage failure.
+    pub fn withdraw_organizer_command(
+        &self,
+        commitment_id: &[u8; 32],
+    ) -> Result<OrganizerCommitment, RuntimeSessionErrorCode> {
+        if self.session().material().organizer_config().is_none() {
+            return Err(RuntimeSessionErrorCode::OrganizerUnavailable);
+        }
+        let next = self
+            .session()
+            .completed_tick()
+            .checked_add(1)
+            .ok_or(RuntimeSessionErrorCode::InvalidRequest)?;
+        let period = i64::try_from(next).map_err(|_| RuntimeSessionErrorCode::InvalidRequest)?;
+        let mut client = self
+            .organizer_connection()
+            .map_err(|error| classify(&error))?;
+        let mut tx = client
+            .transaction()
+            .map_err(MaterialRuntimeError::from)
+            .map_err(|error| classify(&error))?;
+        tx.batch_execute("SET LOCAL search_path TO pg_catalog; SET LOCAL synchronous_commit TO on")
+            .map_err(MaterialRuntimeError::from)
+            .map_err(|error| classify(&error))?;
+        tx.query_one(
+            "SELECT campaign_id FROM babylon_state.material_campaign_foundation_v3
+             WHERE campaign_id=$1 FOR NO KEY UPDATE",
+            &[self.campaign_id().as_uuid()],
+        )
+        .map_err(MaterialRuntimeError::from)
+        .map_err(|error| classify(&error))?;
+        self.require_organizer_tail(&mut tx)
+            .map_err(|error| classify(&error))?;
+        let Some((pending, None)) = capture_pending(&mut tx, self.campaign_id(), next)
+            .and_then(CapturedOrganizerCommand::admit)
+            .map_err(|error| classify(&error))?
+        else {
+            return Err(RuntimeSessionErrorCode::OrganizerNotPending);
+        };
+        if pending.commitment_id != *commitment_id {
+            return Err(RuntimeSessionErrorCode::OrganizerNotPending);
+        }
+        let deleted = tx
+            .execute(
+                "DELETE FROM babylon_state.organizer_command_v1
+                 WHERE campaign_id=$1 AND nonce=$2 AND resolves_period=$3 AND consumed_period IS NULL",
+                &[
+                    self.campaign_id().as_uuid(),
+                    &&pending.command.nonce[..],
+                    &period,
+                ],
+            )
+            .map_err(MaterialRuntimeError::from)
+            .map_err(|error| classify(&error))?;
+        if deleted != 1 {
+            return Err(RuntimeSessionErrorCode::StorageRefused);
+        }
+        tx.commit()
+            .map_err(MaterialRuntimeError::from)
+            .map_err(|error| classify(&error))?;
+        Ok(pending)
+    }
     fn require_organizer_tail(
         &self,
         client: &mut impl GenericClient,
     ) -> Result<(), MaterialRuntimeError> {
-        let row = client.query_one("SELECT count(*),coalesce(max(resolve_tick),0),coalesce(bool_and(envelope_layout_version=3),true) FROM babylon_state.tick_commit WHERE campaign_id=$1", &[self.campaign_id().as_uuid()])?;
+        let row = client.query_one("SELECT count(*),coalesce(max(resolve_tick),0),coalesce(bool_and(envelope_layout_version=4),true) FROM babylon_state.tick_commit WHERE campaign_id=$1", &[self.campaign_id().as_uuid()])?;
         let count: i64 = row.try_get(0)?;
         let tick: i64 = row.try_get(1)?;
         let versions: bool = row.try_get(2)?;
@@ -776,6 +1047,7 @@ mod collection_history_tests {
             social_class_target: binding.social_class_target,
             labor_unit_id: catalog.aid_mandates[0].labor_unit_id.as_bytes(),
             cash_consent: OrganizerGiftConsent::Accept,
+            initial_cash_micros: 8,
             maximum_cash_micros: 8,
             protected_cash_floor_micros: 2,
             collection_hours: 2,

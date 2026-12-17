@@ -7,6 +7,9 @@ use babylon_kernel::content_digest;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::HistoricalCostBook;
 use babylon_material_circuit::{AgencyAttendanceOutcome, MaterialCatalog, MaterialCircuitState};
+use babylon_practice_contract::OrganizerAllocation;
+use babylon_practice_contract::OrganizerConfig;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
     CityPdOutcome, OrderedPracticeActionBatch, OrganizerChoice, OrganizerCommand,
     OrganizerCommitment, PublicVenueHistory, PublicVenuePolicy, PublicVenueRecordKind,
@@ -21,9 +24,9 @@ use super::MaterialRuntimeFoundation;
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 
-type Session = MaterialReplaySession<HypergraphStore>;
+pub(super) type Session = MaterialReplaySession<HypergraphStore>;
 
-fn national_foundation(name: &str) -> MaterialRuntimeFoundation {
+pub(super) fn national_foundation(name: &str) -> MaterialRuntimeFoundation {
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7031));
     CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_catalog_input(),
@@ -37,7 +40,7 @@ fn national_foundation(name: &str) -> MaterialRuntimeFoundation {
     .expect("foundation")
 }
 
-fn controlled_register(
+pub(super) fn controlled_register(
     foundation: &MaterialRuntimeFoundation,
     catalog: &MaterialCatalog,
     state: MaterialCircuitState,
@@ -68,7 +71,26 @@ fn controlled_register(
         .expect("public venue opening")
 }
 
-fn controlled_session(
+/// The county review's section, which the national campaign's rules require beside the City PD's.
+pub(super) fn with_county_review(
+    register: MaterialWorldRegister,
+    foundation: &MaterialRuntimeFoundation,
+    catalog: &MaterialCatalog,
+) -> MaterialWorldRegister {
+    register
+        .with_county_review(
+            catalog,
+            foundation
+                .register
+                .county_review()
+                .expect("the national campaign's county review")
+                .clone(),
+            Some(foundation.graph.stable_resolver()),
+        )
+        .expect("the county review binds beside the City PD")
+}
+
+pub(super) fn controlled_session(
     foundation: MaterialRuntimeFoundation,
     register: MaterialWorldRegister,
     catalog_override: Option<MaterialCatalog>,
@@ -86,7 +108,7 @@ fn controlled_session(
     .expect("controlled material host")
 }
 
-fn actions(
+pub(super) fn actions(
     session: &Session,
     commitment: Option<&OrganizerCommitment>,
 ) -> OrderedPracticeActionBatch {
@@ -143,9 +165,28 @@ fn alternate_reader_register(foundation: &MaterialRuntimeFoundation) -> Material
         foundation.graph.stable_resolver(),
     )
     .expect("real zero-cash opening decision");
-    register
+    let register = register
         .with_city_pd(&foundation.catalog, pd, foundation.graph.stable_resolver())
-        .expect("bound PD")
+        .expect("bound PD");
+    with_county_review(register, foundation, &foundation.catalog)
+}
+
+pub(super) fn opening_command(
+    config: &OrganizerConfig,
+    choice: OrganizerChoice,
+) -> OrganizerCommand {
+    OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
+        allocation: OrganizerAllocation::None,
+        campaign_id: config.campaign_id,
+        actor_id: config.controlled_actor_id,
+        authority_id: config.input_authority_id,
+        expected_period: 0,
+        content_digest: config.content_digest,
+        resource_digest: babylon_practice_contract::organizer_resource_digest().expect("resources"),
+        nonce: [1; 16],
+        choice,
+    }
 }
 
 #[test]
@@ -155,16 +196,7 @@ fn paid_visit_with_no_authorized_player_witness_still_completes() {
     let mut session = controlled_session(foundation, register, None);
     let config = session.material().organizer_config().expect("organizer");
     let state = session.material().organizer_state().expect("state");
-    let command = OrganizerCommand {
-        campaign_id: config.campaign_id,
-        actor_id: config.controlled_actor_id,
-        authority_id: config.input_authority_id,
-        expected_period: 0,
-        content_digest: config.content_digest,
-        resource_digest: babylon_practice_contract::organizer_resource_digest().expect("resources"),
-        nonce: [1; 16],
-        choice: OrganizerChoice::Hold,
-    };
+    let command = opening_command(config, OrganizerChoice::Hold);
     let commitment =
         babylon_practice_contract::admit_organizer(config, state, &command).expect("hold");
     let first = session
@@ -258,6 +290,7 @@ fn public_budget_shortage_leaves_no_pending_visit() {
         foundation.graph.stable_resolver(),
     )
     .expect("bound zero-cash PD");
+    let register = with_county_review(register, &foundation, &foundation.catalog);
     let session = controlled_session(foundation, register, None);
     let first = session
         .prepare_advance(&actions(&session, None))
@@ -322,6 +355,7 @@ fn genuine_household_time_shortfall_does_not_complete_the_visit() {
         foundation.graph.stable_resolver(),
     )
     .expect("bound PD");
+    let register = with_county_review(register, &foundation, &catalog);
     let mut session = controlled_session(foundation, register, Some(catalog));
     for period in 1..=2 {
         let candidate = session
@@ -370,16 +404,7 @@ fn genuine_household_time_shortfall_does_not_complete_the_visit() {
 fn commit_reinforce_first_period(session: &mut Session) {
     let config = session.material().organizer_config().expect("organizer");
     let state = session.material().organizer_state().expect("state");
-    let command = OrganizerCommand {
-        campaign_id: config.campaign_id,
-        actor_id: config.controlled_actor_id,
-        authority_id: config.input_authority_id,
-        expected_period: 0,
-        content_digest: config.content_digest,
-        resource_digest: babylon_practice_contract::organizer_resource_digest().expect("resources"),
-        nonce: [1; 16],
-        choice: OrganizerChoice::Reinforce,
-    };
+    let command = opening_command(config, OrganizerChoice::Reinforce);
     let commitment =
         babylon_practice_contract::admit_organizer(config, state, &command).expect("reinforce");
     let first = session
@@ -429,7 +454,7 @@ fn assert_hidden_restore(
     );
 }
 
-fn p1_contact_source(register: &MaterialWorldRegister) -> [u8; 32] {
+pub(super) fn p1_contact_source(register: &MaterialWorldRegister) -> [u8; 32] {
     register
         .public_venue()
         .expect("public venue")
@@ -617,17 +642,7 @@ fn national_input_order_preserves_paid_visit_and_world_identity() {
         let mut session = foundation.into_session().expect("host");
         let config = session.material().organizer_config().expect("organizer");
         let state = session.material().organizer_state().expect("state");
-        let command = OrganizerCommand {
-            campaign_id: config.campaign_id,
-            actor_id: config.controlled_actor_id,
-            authority_id: config.input_authority_id,
-            expected_period: 0,
-            content_digest: config.content_digest,
-            resource_digest: babylon_practice_contract::organizer_resource_digest()
-                .expect("resources"),
-            nonce: [1; 16],
-            choice: OrganizerChoice::Hold,
-        };
+        let command = opening_command(config, OrganizerChoice::Hold);
         let commitment =
             babylon_practice_contract::admit_organizer(config, state, &command).expect("hold");
         let first = session

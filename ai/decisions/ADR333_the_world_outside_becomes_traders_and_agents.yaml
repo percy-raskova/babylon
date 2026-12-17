@@ -1,0 +1,252 @@
+ADR333_the_world_outside_becomes_traders_and_agents:
+  title: The regions abroad stop being simulated and become traders that roll; only named states and the European Union take dice; movements abroad are organizations; a state pursues what the class holding it takes
+  date: '2026-11-28'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-28, typed: "international trade and other
+        countries are complex and large enough that we can outsource that
+        to the decision probability model imo for more emergent engaging
+        gameplay dynamics".
+    - >-
+        Director, 2026-11-28, asked what is handed to the dice: "Also how
+        much they buy and sell", whose text was: "The regions abroad stop
+        being simulated workplace by workplace. Each becomes one trader
+        whose orders and offers are rolled each period. Lighter and faster.
+        But the hours worked abroad leave the game, so unequal exchange
+        becomes an assumed figure and not a result. Amendment AN forbids it
+        today (no model odds for prices or shocks, no dice for a pooled
+        economy), so the law would change again, and the country's opening
+        would be rebuilt." This was not the option the lead recommended.
+    - >-
+        Director, 2026-11-28, asked which actors abroad take dice: "Named
+        states and the EU (Recommended)", whose text was: "Only actors that
+        are one authority in life roll: your four standalone actors, the
+        states that are already regions of their own (Canada, Mexico,
+        India, Japan), the European Union for its trade, and the states you
+        named. A named state acts on its region's economy; it is not a new
+        economy. You read "El Salvador signs", never "Latin America
+        decides". More to write; nothing in the law changes."
+    - >-
+        Director, 2026-11-28, asked whether movements abroad act by the
+        dice too: "Yes, as organizations like yours (Recommended)", whose
+        text was: "A liberation movement abroad is a single organization
+        with its own menu, hours and money, as yours is. When its
+        conditions allow, taking power is one of its acts, and the state it
+        takes changes what it is after. You can help or fail it from inside
+        the United States: the arms corridor you choke is the one sent
+        against it. Neither side gets a privileged mechanic, as your record
+        says."
+    - >-
+        Director, 2026-11-28, asked what a state abroad is after: "What the
+        class holding it takes (Recommended)", whose text was: "One rule
+        for every state: it pursues what the class that holds it takes in a
+        year, counted from the game's own accounts. A core state: the
+        profit its owners bring home. A comprador state: its rulers' cut of
+        what leaves the country. A rival: its own owners' profit. A
+        people's state: the hours its working people get back. A state
+        changes its aim only by changing hands."
+    - >-
+        Director, 2026-11-28, asked when the world abroad is rebuilt this
+        way: "After this plan's last tasks (Recommended)", whose text was:
+        "The run building now finishes shared custom and its proof that day
+        one is at rest. Then, before anything more is built on the regions
+        abroad, I design the traders and agents abroad in one pass, bring
+        it to you (with wording for the law if it must change), and rebuild
+        the opening on it. The opening's long proofs (34 and 400 months)
+        are then run once, on the new world. The decision model itself
+        still arrives with the agencies; until then each state follows its
+        own ranking."
+  context: |
+    Since the rebuilt opening (ADR313) the world outside the country has
+    been twelve regions, each a coarse economy of its own: one workplace a
+    trade, and household accounts that stand for the region's whole
+    population. ADR313 O11 computes each region's mix of jobs so that the
+    region is in balance, and ADR314 gave every region the same rules and
+    one money. The porch record of 25 October abstracts the world into
+    regional trade blocs and four standalone actors (China, Russia, Iran
+    and Israel). On 21 November the Director ruled which regions are core,
+    rivals and periphery and named comprador states; ADR314 left "tariffs
+    and other politics of trade" and a finer map of states for later.
+    Amendment AN (ADR329) gives dice to a single actor's choice among the
+    acts open to it and to nothing else.
+
+    On 28 November the Director gave the direction quoted first under
+    authority. A sweep of the records found no earlier ruling on what
+    other countries' rulers do. Five questions were then put.
+  decision: |
+    W1. THE REGIONS ABROAD ARE NO LONGER SIMULATED. No workplace and no
+        household abroad is held by the engine. The world outside the
+        country is traders at the border. A trader offers goods to the
+        country and orders goods from it, and how much it buys and sells is
+        chosen period by period. The Director took this knowing the costs
+        stated beside it: the hours worked abroad leave the game, so
+        unequal exchange becomes an assumed figure and not a result; the
+        law may have to change; the country's opening is rebuilt. Not
+        picked: "What rulers and movements do (Recommended)", under which
+        the regions would have stayed economies.
+
+    W2. ONLY NAMED STATES AND THE EUROPEAN UNION TAKE DICE. They are the
+        porch record's four standalone actors, the states that are regions
+        of their own today, the European Union for its trade, and the
+        states the Director named on 21 November. A pooled region never
+        rolls. Not picked: "Each region as one actor"; "Regions first,
+        states carved out".
+
+    W3. MOVEMENTS ABROAD ARE ORGANIZATIONS. A liberation movement abroad is
+        a single organization with its own menu, hours and money. Taking
+        power is one of its acts when its conditions allow, and the state
+        it takes changes what it is after. Not picked: "Yes, and factions
+        inside states"; "No, states only".
+
+    W4. A STATE PURSUES WHAT THE CLASS THAT HOLDS IT TAKES, counted from
+        the game's own accounts. A core state: the profit its owners bring
+        home. A comprador state: its rulers' cut of what leaves the
+        country. A rival: its own owners' profit. A people's state: the
+        hours its working people get back. A state changes its aim only by
+        changing hands. Not picked: "Its treasury"; "Written state by
+        state".
+
+    W5. WHEN. The shared custom plan's last tasks finish as planned, the
+        regions abroad included. Then nothing more is built on the regions
+        abroad. The design is written in one pass and brought to the
+        Director, with wording for the law if it must change. The opening
+        is rebuilt on it, and the opening's long proofs (34 and 400
+        periods) are run once, on the new world. The decision model itself
+        still arrives with the agencies; until then each state follows its
+        own ranking. Not picked: "Stop and do it now"; "After the opening
+        is proven".
+
+    W6. NOTHING IS BUILT FROM THIS RECORD. It rules the frame. The design
+        says how, and is approved before a plan is written.
+  corrections_told_to_the_director:
+    - >-
+        Beside the option picked under W1 the lead had written "Lighter and
+        faster" without counting. Counted the same hour and told in the
+        question that W5 answers: of about 7,700 workplaces that hold
+        machines, 132 are abroad, so a played period will barely speed up.
+        What the change buys is different. Those 132 workplaces stand for
+        everyone outside the country: in period 1 their need for food is
+        218.8 thousand million units against the country's 9.38, 23 times;
+        their machines as new are $113,750 thousand million against $6,161,
+        18 times. The country's numbers must balance against all of it, and
+        the opening's worst shortages are there.
+  amends:
+    - >-
+        The order of work (ADR325 N1, ADR327 S1, ADR330 T7): after the
+        shared custom plan the traders' design and the rebuilt opening come
+        before the rest of stage 5. Stage 5's held border work (Task 14e's
+        netted machines, Task 14f's border checks) is planned again against
+        traders and is not built as written. The opening's long proofs
+        (stage 5, Tasks 16 to 18) follow the rebuilt opening. The pay
+        fight's first part, the agencies and the dice keep their order
+        after that.
+    - >-
+        ADR313 O11, ADR314 A19 and A20 and its calls "One money for the
+        world, and the same rules in every region" and "core-owned
+        workplaces abroad", ADR326 S2 and S6, and the sentences of ADR317,
+        ADR322 and ADR323 that read hours or work abroad: each is read
+        again or superseded by W1. Which, sentence by sentence, is worked
+        out in the design and recorded when the design is approved. Until
+        then those records keep their bytes and nothing is built against
+        them abroad beyond the shared custom plan.
+  lead_readings_for_the_director_to_check:
+    - >-
+        1. W1 and W2 together. W1's text says each region becomes one
+        trader that rolls; W2 says a pooled region never rolls. Read as:
+        the traders that roll are the named states and the European Union.
+        The unnamed rest of a region is a node that stands for many, so it
+        takes no dice and trades by a fixed rule.
+    - >-
+        2. The law. W1's text says Amendment AN forbids it today. That was
+        written for a pooled region that rolls. Checked sentence by
+        sentence the same day: under W2 a named state's government is one
+        actor, and how much it orders and offers are acts on its own menu
+        under the law as signed; a movement abroad may roll, and must if
+        states do (forbidden item 16). Two limits follow from the law. A
+        state never rolls a price: the engine prices a trader's goods by
+        its rule for every seller (forbidden item 7). And taking power is
+        an attempt settled by what each side fields, never a rolled
+        outcome (Amendment AJ; Article III). The one sentence that might
+        need the Director's reading was Article II's on partitions. It
+        was brought with the design and ruled the same day: core and
+        periphery are read from the books and drive no rule, and no
+        amendment is needed (ADR334, V8).
+    - >-
+        3. The United States' dependencies stay simulated. They are inside
+        the country's own circuit.
+    - >-
+        4. The porch record of 25 October stands: trade blocs and four
+        standalone actors; Israel as the United States' franchise, never
+        the reverse; the player cracks the rent from inside the country;
+        delinking as a way out of the late game; no world map. ADR165
+        stands: the United States' own tariffs move by legislation and
+        elections.
+    - >-
+        5. The hours ledger still reads an import's hours. With no work
+        abroad in the engine they are a figure a trader's goods carry.
+        The reference database holds goods trade by partner in dollars, a
+        split by product only for Canada and Mexico, and no wages or
+        hours abroad. Told this, the Director answered: "Lets keep in
+        mind this is a game and we want it to be engaging, dynamic, and
+        entertaining with a degree of realism: what should we do?" and
+        then: "internatnional t trade is one of those areas we can have
+        creative interpretationsw ith". That hands the call to the
+        gameplay compass. DELEGATED BY THE DIRECTOR AND ADJUDICATED BY THE
+        LEAD: nothing is fetched now. Each named state gets a card: who
+        holds it, what it mostly sells and buys, the hours behind a
+        dollar of its goods, and its trade with the United States in
+        real dollars. The product character and the hours figure are
+        Designed, each with a public record, anchored on the tiers and
+        the regional series the database holds. A table is fetched only
+        when play shows a card giving an absurd result. Which kind each
+        named state is, and the hours figure by kind, are the line: they
+        were brought to the Director with the design and ruled the same
+        day (ADR334). V4 of that record replaces the hours figure of
+        this reading: every card opens with the country's own hours
+        behind each product and its own wage, and the database's series
+        are comparison cases, never inputs.
+    - >-
+        6. The machines' orders design follows the traders' design, because
+        the makers' export book changes with it.
+  open_questions:
+    - >-
+        What the engine's border is, and which of its checks a good that
+        enters or leaves the world must answer to.
+    - >-
+        Where work that leaves the country goes when no workplace abroad
+        exists (ADR314 A19 and A20).
+    - >-
+        Which states are named at the first build, and which data name
+        their products.
+    - >-
+        What a movement's hours and money are counted from when no
+        household abroad is held.
+    - >-
+        How the opening's balances are stated when the border replaces
+        twelve regions.
+    - >-
+        These five stood open when the frame was ruled. The design
+        approved the same day answers each (ADR334; the design's rules
+        X10, X14, X1, X19 and X13, in that order). What it leaves open
+        is listed in ADR334.
+  verification: |
+    This record is the Director's five picks, quoted. No code, scenario,
+    campaign format or stored data changes by it. `mise run
+    check:adr-catalog` passes with it in the index.
+  related:
+    - ADR165_p26_director_rulings_trade_slate
+    - ADR184_capacity_belongs_to_organizations
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR314_how_the_economy_adjusts
+    - ADR322_whose_hours
+    - ADR323_the_pay_fight
+    - ADR325_the_countrys_numbers_before_the_pay_fight
+    - ADR326_seven_choices_of_the_countrys_numbers
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR329_amendment_an_storms_and_dice
+    - ADR330_three_trades_paced_public_bodies_know_bid_reopen_show
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted
+    - ADR334_the_world_outside_design_approved_holders_franchise_cast

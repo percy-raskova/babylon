@@ -45,6 +45,7 @@ fn assert_loaded_asset_contract(app: &App) {
     }
 
     let linear_images = [
+        ("economic-map-atlas", &assets.economic_map_atlas),
         ("hero-liberty", &assets.hero_liberty),
         ("hero-red-apparatus", &assets.hero_red_apparatus),
         ("hero-empire-anatomized", &assets.hero_empire_anatomized),
@@ -56,6 +57,15 @@ fn assert_loaded_asset_contract(app: &App) {
         ("banner-carceral", &assets.banner_carceral),
         ("banner-topology", &assets.banner_topology),
         ("banner-collapse", &assets.banner_collapse),
+        ("group-wayne-collective", &assets.group_wayne_collective),
+        (
+            "group-workplace-committee",
+            &assets.group_workplace_committee,
+        ),
+        (
+            "group-neighborhood-contact",
+            &assets.group_neighborhood_contact,
+        ),
     ];
     for (id, handle) in linear_images {
         let image = images
@@ -70,6 +80,12 @@ fn assert_loaded_asset_contract(app: &App) {
 
     let layouts = world.resource::<Assets<TextureAtlasLayout>>();
     let atlas_layouts = [
+        (
+            "economic-map-atlas",
+            &assets.economic_map_layout,
+            UVec2::new(512, 384),
+            12,
+        ),
         (
             "interface-atlas",
             &assets.interface_layout,

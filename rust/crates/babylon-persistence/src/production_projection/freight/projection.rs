@@ -335,6 +335,7 @@ pub(in crate::production_projection) fn capacity_order(
         unit_id: michigan_economy::digest_hex(&fact.unit.as_bytes()),
         requested: fact.requested,
         dispatched: fact.quantity,
+        withdrawn: fact.withdrawn,
         remaining_unshipped: fact.remaining,
         grams_per_unit: fact.grams_per_unit,
         requested_grams: u128::from(fact.requested) * u128::from(fact.grams_per_unit),

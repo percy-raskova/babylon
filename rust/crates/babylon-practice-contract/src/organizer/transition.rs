@@ -2,7 +2,9 @@ use super::aid::OrganizerAidResolutionReceipt;
 use super::aid::OrganizerAidSupport;
 use super::aid::OrganizerAidSupportStatus;
 use super::aid::OrganizerPendingAidPractice;
+use super::doctrine::DeclarationSupply;
 use super::time_resources::OrganizerPeriodTimeResources;
+use super::OrganizerAllocation;
 use super::OrganizerChoice;
 use super::OrganizerCommand;
 use super::OrganizerCommitment;
@@ -12,6 +14,7 @@ use super::OrganizerError;
 use super::OrganizerInquiry;
 use super::OrganizerLearnedAuthority;
 use super::OrganizerMaterialSupport;
+use super::OrganizerMeetingOrder;
 use super::OrganizerObservation;
 use super::OrganizerOutcome;
 use super::OrganizerPartner;
@@ -24,11 +27,13 @@ use super::OrganizerReceipt;
 use super::OrganizerRefusal;
 use super::OrganizerReport;
 use super::OrganizerState;
+use super::OrganizerStrikeCall;
 use super::OrganizerWorkplaceFacts;
 use super::ResolvedOrganizerPeriod;
 
 use std::collections::BTreeSet;
 
+use crate::county_review::{Band, PositionKey};
 use babylon_kernel::content_digest;
 
 use crate::CampaignId;
@@ -42,9 +47,27 @@ use crate::{
 };
 use babylon_kernel::replay::ReplaySessionId;
 
-fn target_identity(domain: &[u8], id: u64) -> [u8; 32] {
+pub(super) fn target_identity(domain: &[u8], id: u64) -> [u8; 32] {
     let mut bytes = Vec::from(domain);
     bytes.extend_from_slice(&id.to_be_bytes());
+    content_digest::sha256_of(&bytes)
+}
+
+/// The target of a review contact: the position's own sixteen bytes under their own domain.
+fn position_target_identity(key: PositionKey) -> [u8; 32] {
+    let mut bytes = Vec::from(&b"babylon.organizer-review-position.v1"[..]);
+    bytes.extend_from_slice(&key.group.to_be_bytes());
+    bytes.push(match key.band {
+        Band::Bottom50 => 0,
+        Band::Next40 => 1,
+        Band::Next9 => 2,
+        Band::Top1 => 3,
+    });
+    bytes.push(u8::from(key.crew.is_some()));
+    bytes.extend_from_slice(&key.crew.unwrap_or(0).to_be_bytes());
+    for count in [key.at_work, key.seeking, key.units] {
+        bytes.extend_from_slice(&count.to_be_bytes());
+    }
     content_digest::sha256_of(&bytes)
 }
 
@@ -102,11 +125,21 @@ pub(super) fn intent_for_authorized_commitment(
                 .collection
                 .as_ref()
                 .ok_or(OrganizerError::InvalidCommitment)?;
+            let OrganizerAllocation::Collection { target_cash_micros } =
+                commitment.command.allocation
+            else {
+                return Err(OrganizerError::InvalidCommitment);
+            };
             (
                 PracticeId::MutualAid,
                 PracticeTargetTag::SocialClass,
                 row.social_class_target,
-                vec![],
+                vec![PracticeParameter {
+                    key_u8: 3,
+                    value_kind_u8: 2,
+                    value_length_u16: 16,
+                    value_bytes: target_cash_micros.to_be_bytes().to_vec(),
+                }],
             )
         }
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
@@ -116,13 +149,40 @@ pub(super) fn intent_for_authorized_commitment(
                 PracticeId::MutualAid,
                 PracticeTargetTag::SocialClass,
                 binding.social_class_target,
-                vec![],
+                match commitment.command.allocation {
+                    OrganizerAllocation::Aid {
+                        food_quantity,
+                        cash_micros,
+                    } => vec![
+                        PracticeParameter {
+                            key_u8: 4,
+                            value_kind_u8: 3,
+                            value_length_u16: 8,
+                            value_bytes: food_quantity.to_be_bytes().to_vec(),
+                        },
+                        PracticeParameter {
+                            key_u8: 5,
+                            value_kind_u8: 2,
+                            value_length_u16: 16,
+                            value_bytes: cash_micros.to_be_bytes().to_vec(),
+                        },
+                    ],
+                    _ => return Err(OrganizerError::InvalidCommitment),
+                },
             )
         }
         OrganizerChoice::Inquiry(question) => (
             PracticeId::Investigate,
             PracticeTargetTag::Facility,
-            target_identity(b"babylon.organizer-target.v1", config.workplace_id),
+            // A question about another workplace of the county targets that workplace (ADR360 R7).
+            if let OrganizerInquiry::Workplace(workplace) = question {
+                super::strike_workplace::county_target(
+                    b"babylon.organizer-investigated-workplace.v1",
+                    &workplace,
+                )
+            } else {
+                target_identity(b"babylon.organizer-target.v1", config.workplace_id)
+            },
             vec![PracticeParameter {
                 key_u8: 1,
                 value_kind_u8: 1,
@@ -130,8 +190,36 @@ pub(super) fn intent_for_authorized_commitment(
                 value_bytes: vec![match question {
                     OrganizerInquiry::WorkLost => 1,
                     OrganizerInquiry::MaintenanceReceived => 2,
+                    OrganizerInquiry::Workplace(_) => 3,
                 }],
             }],
+        ),
+        // A contact at another workplace of the county addresses the people paid a wage there and
+        // carries no figure (ADR360 R1).
+        OrganizerChoice::OrganizeAt { workplace } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::strike_workplace::county_target(b"babylon.organizer-organize-at.v1", &workplace),
+            vec![],
+        ),
+        OrganizerChoice::InviteToHearing(offer) => (
+            PracticeId::Organize,
+            PracticeTargetTag::Organization,
+            target_identity(
+                b"babylon.organizer-hearing-venue.v1",
+                config
+                    .hearing
+                    .as_ref()
+                    .ok_or(OrganizerError::InvalidCommitment)?
+                    .claimant_actor_id,
+            ),
+            control_parameter(offer.parameter()),
+        ),
+        OrganizerChoice::ReviewContact(key) => (
+            PracticeId::Organize,
+            PracticeTargetTag::Organization,
+            position_target_identity(key),
+            control_parameter(9),
         ),
         OrganizerChoice::Reinforce => (
             PracticeId::Organize,
@@ -169,6 +257,40 @@ pub(super) fn intent_for_authorized_commitment(
             ),
             control_parameter(4),
         ),
+        // A strike targets the workplace's labor process and carries no figure (ADR234): what is asked is the
+        // organization's own record.
+        // A call elsewhere targets its workplace and unit under their own domain (ADR349).
+        OrganizerChoice::CallStrike { workplace, .. } => (
+            PracticeId::Strike,
+            PracticeTargetTag::LaborProcess,
+            workplace.map_or(config.workplace_process_id, |workplace| {
+                super::strike_workplace::target(&workplace)
+            }),
+            vec![],
+        ),
+        // Agitation addresses a class and carries no figure. The hex is where the act happens, not what it
+        // aims at (Amendment U), so the site stays in the order and on the receipt.
+        OrganizerChoice::Agitate { .. } => (
+            PracticeId::Agitate,
+            PracticeTargetTag::SocialClass,
+            super::agitation::target(config).ok_or(OrganizerError::InvalidCommitment)?,
+            vec![],
+        ),
+        // A declaration is the organization working on itself. It carries no control: the node it
+        // declares is the evidence the intent names, so two declarations are two intents.
+        OrganizerChoice::DeclareDoctrine { .. } => (
+            PracticeId::Organize,
+            PracticeTargetTag::Organization,
+            target_identity(b"babylon.organizer-target.v1", config.controlled_actor_id),
+            vec![],
+        ),
+        // The organization stops what it keeps standing (control 3, as a pause), aimed at itself.
+        OrganizerChoice::WithdrawStrike => (
+            PracticeId::Organize,
+            PracticeTargetTag::Organization,
+            target_identity(b"babylon.organizer-target.v1", config.controlled_actor_id),
+            control_parameter(3),
+        ),
     };
     let value = PracticeIntent {
         schema_version: 2,
@@ -192,6 +314,8 @@ pub(super) fn intent_for_authorized_commitment(
             digests.sort_unstable();
             digests.dedup();
             digests
+        } else if let OrganizerChoice::DeclareDoctrine { node } = commitment.command.choice {
+            vec![node]
         } else if commitment.command.choice == OrganizerChoice::Collect {
             let row = config
                 .collection
@@ -209,7 +333,7 @@ pub(super) fn intent_for_authorized_commitment(
     Ok(value)
 }
 
-fn control_parameter(value: u8) -> Vec<PracticeParameter> {
+pub(super) fn control_parameter(value: u8) -> Vec<PracticeParameter> {
     vec![PracticeParameter {
         key_u8: 2,
         value_kind_u8: 1,
@@ -454,6 +578,8 @@ fn routine_commitment(
     let mut nonce = [0; 16];
     nonce.copy_from_slice(&digest[..16]);
     let command = OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
+        allocation: OrganizerAllocation::None,
         campaign_id: config.campaign_id,
         actor_id: config.controlled_actor_id,
         authority_id: config.input_authority_id,
@@ -464,10 +590,25 @@ fn routine_commitment(
         choice: OrganizerChoice::Hold,
     };
     Ok(OrganizerCommitment {
-        commitment_id: super::contract::identity(b"babylon.organizer-commitment.v1", &command)?,
+        commitment_id: super::contract::identity(b"babylon.organizer-commitment.v3", &command)?,
         command,
         resolves_period,
     })
+}
+
+/// The outcome of a choice that spends one actor's hours and writes no contact product.
+fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
+    match choice {
+        OrganizerChoice::InviteToHearing(_) => Some(OrganizerOutcome::HearingInvitationIssued),
+        OrganizerChoice::ReviewContact(_) => Some(OrganizerOutcome::ReviewContactMade),
+        OrganizerChoice::CallStrike { .. } => Some(OrganizerOutcome::StrikeCalled),
+        OrganizerChoice::Agitate { .. } => Some(OrganizerOutcome::AgitationHeld),
+        OrganizerChoice::OrganizeAt { .. } => Some(OrganizerOutcome::WorkplaceContactMade),
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
+            Some(OrganizerOutcome::WorkplaceInvestigated)
+        }
+        _ => None,
+    }
 }
 
 fn partner_for_choice(
@@ -475,6 +616,17 @@ fn partner_for_choice(
     choice: OrganizerChoice,
 ) -> Option<&OrganizerPartner> {
     match choice {
+        // The organizer asks about another workplace alone (ADR360 R7).
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_))
+        | OrganizerChoice::PauseStanding
+        | OrganizerChoice::Collect
+        | OrganizerChoice::InviteToHearing(_)
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::DeclareDoctrine { .. } => None,
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => Some(&config.workplace_partner),
         OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
             Some(&config.neighborhood_partner)
@@ -482,7 +634,6 @@ fn partner_for_choice(
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             super::aid::aid_binding(config, choice).map(|row| &row.partner)
         }
-        OrganizerChoice::PauseStanding | OrganizerChoice::Collect => None,
     }
 }
 
@@ -571,6 +722,13 @@ pub fn organizer_input_authority_ledger(
             PracticeAuthorityKind::DeterministicPolicy,
         )
     }));
+    if let Some(hearing) = &config.hearing {
+        actors.push((
+            hearing.claimant_actor_id,
+            hearing.claimant_authority_id,
+            PracticeAuthorityKind::DeterministicPolicy,
+        ));
+    }
     for (actor_id, authority_id, authority_kind) in actors {
         rows.push(crate::PracticeInputAuthority {
             schema_version: 2,
@@ -627,18 +785,21 @@ pub fn organizer_resolved_action_batch(
         }
         intents.push(intent);
     }
-    for pending in &state.pending_aid {
-        let period = state
-            .period
-            .checked_add(1)
-            .ok_or(OrganizerError::Arithmetic)?;
-        let (intent, response) = super::aid::delayed_aid_intents(config, pending, period)?;
-        if let Some(partner) = partner_for_choice(config, pending.gift.commitment.command.choice) {
-            if partner_response(config, partner)? == OrganizerPartnerResponse::Participated {
-                intents.push(response);
-            }
-        }
-        intents.push(intent);
+
+    if config
+        .hearing
+        .as_ref()
+        .is_some_and(|hearing| state.period.checked_add(1) == Some(hearing.period))
+    {
+        let base =
+            intent_for_authorized_commitment(config, state.period, commitment, accepted.is_none())?;
+        intents.extend(super::hearing::attendance_intents(
+            config,
+            state.period,
+            commitment,
+            &base,
+            true,
+        )?);
     }
     intents.sort_by_key(crate::practice_proposal_key);
     let items = intents
@@ -720,6 +881,8 @@ fn inquiry_report(question: OrganizerInquiry, opening: &OrganizerState) -> Optio
             consumed_batches: facts.maintenance_consumed_batches,
             expired_batches: facts.maintenance_expired_batches,
         },
+        // A question about another workplace is no partner's report (ADR360 R7).
+        OrganizerInquiry::Workplace(_) => return None,
     })
 }
 
@@ -756,6 +919,8 @@ pub fn resolve_organizer_practice(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            // The fixed-time control path moves no money for the organization.
+            funds_micros: 0,
         },
     )
 }
@@ -813,7 +978,13 @@ pub fn resolve_organizer_practice_with_time(
         commitment.commitment_id,
     )?;
     let mut next = reduced.clone();
+    // Readiness fades once a resolved period, before the period's own act reads or raises it.
+    super::agitation::fade(&mut next);
     let mut entries = OrganizerPeriodJournalEntries::new(facts.period);
+    // The held line's upkeep comes off the organizer body's hours first, as the State pays its own
+    // tree's upkeep before it acts; the period's acts draw on what is left.
+    let mut supply = resources.clone();
+    super::doctrine::pay_upkeep(config, &mut next, facts.period, &mut supply, &mut entries)?;
     let mut receipt = OrganizerReceipt {
         receipt_id,
         commitment_id: accepted.map(|row| row.commitment_id),
@@ -845,10 +1016,54 @@ pub fn resolve_organizer_practice_with_time(
         // The original accepted gift replaces ordinary work once, without
         // dispatch being mislabeled as performed mutual-aid practice.
         receipt.outcome = OrganizerOutcome::AidScheduled;
+    } else if let OrganizerChoice::DeclareDoctrine { node } = choice {
+        super::doctrine::declare(
+            config,
+            &mut next,
+            node,
+            &mut DeclarationSupply {
+                period: facts.period,
+                resources: &mut supply,
+                funds_micros: material_support.funds_micros,
+            },
+            &mut receipt,
+            &mut entries,
+        )?;
+    } else if let Some(issued) = single_actor_outcome(choice) {
+        let intent = practice_intent_with_origin(config, opening, commitment, false)?;
+        if let Some(time_use) =
+            super::time_resources::allocate_single_actor_hours(config, &intent, required, &supply)?
+        {
+            receipt.time_use = time_use;
+            receipt.hours_spent = required;
+            receipt.outcome = issued;
+            match choice {
+                OrganizerChoice::CallStrike {
+                    asked_steps,
+                    workplace,
+                } => {
+                    super::agitation::spend_for_call(config, &mut next, asked_steps)?;
+                    next.strike_call = Some(OrganizerStrikeCall {
+                        asked_steps,
+                        called_period: facts.period,
+                        workplace,
+                    });
+                }
+                OrganizerChoice::Agitate { site } => {
+                    super::agitation::hold(config, &mut next, site)?;
+                }
+                _ => {}
+            }
+        } else {
+            receipt.outcome = OrganizerOutcome::InsufficientTime;
+        }
     } else if choice == OrganizerChoice::PauseStanding {
         next.standing.authorized = false;
         next.standing.paused_reason = Some(OrganizerPauseReason::Explicit);
         receipt.outcome = OrganizerOutcome::StandingPaused;
+    } else if choice == OrganizerChoice::WithdrawStrike {
+        next.strike_call = None;
+        receipt.outcome = OrganizerOutcome::StrikeWithdrawn;
     } else if required > super::contract::committed_hours(config, config.controlled_actor_id)? {
         // A saved practice can lose eligibility between periods; no invented
         // resource refill or silent execution replaces missing commitments.
@@ -863,7 +1078,7 @@ pub fn resolve_organizer_practice_with_time(
             opening,
             &mut next,
             commitment,
-            resources,
+            &supply,
             &mut receipt,
             accepted.is_none(),
             &mut entries,
@@ -875,10 +1090,24 @@ pub fn resolve_organizer_practice_with_time(
         opening,
         &mut next,
         fresh_aid,
-        resources,
+        &supply,
         aid_support,
         &mut entries,
     )?;
+    if config
+        .hearing
+        .as_ref()
+        .is_some_and(|hearing| hearing.period == facts.period)
+    {
+        let base = intent_for_authorized_commitment(
+            config,
+            opening.period,
+            commitment,
+            accepted.is_none(),
+        )?;
+        super::hearing::resolve(config, commitment, &base, &supply, &mut entries)?;
+    }
+    super::hearing::advance_review(config, opening, &mut next, &mut entries)?;
     set_time_witness(config, &mut next, &entries)?;
     super::contract::validate_organizer_pair(config, &next)?;
     super::contract::validate_organizer_period_entries(config, &entries)?;
@@ -971,12 +1200,14 @@ fn execute_practice(
     receipt.hours_spent = required;
     match choice {
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
-            return Err(OrganizerError::AidSupportMissing)
+            return Err(OrganizerError::AidSupportMissing);
         }
         OrganizerChoice::Inquiry(question) => {
             let allowed = match question {
                 OrganizerInquiry::WorkLost => partner.permits_work_report,
                 OrganizerInquiry::MaintenanceReceived => partner.permits_maintenance_report,
+                // Resolved alone before any partner is asked (ADR360 R7).
+                OrganizerInquiry::Workplace(_) => return Err(OrganizerError::InvalidCommitment),
             };
             if allowed && receipt.partner_response == OrganizerPartnerResponse::Participated {
                 if let Some(report) = inquiry_report(question, opening) {
@@ -1019,9 +1250,15 @@ fn execute_practice(
                 receipt.outcome = OrganizerOutcome::ContactUncompleted;
             }
         }
-        OrganizerChoice::PauseStanding | OrganizerChoice::Collect => {
-            return Err(OrganizerError::InvalidCommitment)
-        }
+        OrganizerChoice::PauseStanding
+        | OrganizerChoice::Collect
+        | OrganizerChoice::InviteToHearing(_)
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::DeclareDoctrine { .. } => return Err(OrganizerError::InvalidCommitment),
     }
     Ok(())
 }
@@ -1109,12 +1346,10 @@ fn resolve_pending_aid(
     next.pending_aid.clear();
     let remaining_pledge =
         super::collection::remaining_collection_pledge(config, entries, next.period)?;
-    let mut performed = super::aid::organizer_period_receipts(entries)
-        .filter(|row| row.choice != OrganizerChoice::Collect)
-        .flat_map(|row| row.time_use.iter())
+    let mut performed = super::time_resources::promised_uses(entries)
         .cloned()
         .collect::<Vec<_>>();
-    for authorization in pending {
+    for mut authorization in pending {
         let support = supports
             .iter()
             .find(|row| row.original_commitment_id == authorization.gift.commitment.commitment_id)
@@ -1122,56 +1357,58 @@ fn resolve_pending_aid(
         super::aid::validate_support(&authorization, support, next.period)?;
         let choice = authorization.gift.commitment.command.choice;
         let mut receipt = aid_attempt_receipt(&authorization, next.period)?;
-        match support.status {
-            OrganizerAidSupportStatus::AwaitingDelivery => {
-                receipt.outcome = OrganizerOutcome::AidAwaitingSupport;
-                next.pending_aid.push(authorization.clone());
-            }
-            OrganizerAidSupportStatus::TerminalFailure
-            | OrganizerAidSupportStatus::Granted {
-                consumed_quantity: 0,
-                ..
-            } => {}
-            OrganizerAidSupportStatus::Granted { .. } => {
-                let (intent, _) =
-                    super::aid::delayed_aid_intents(config, &authorization, next.period)?;
-                let partner =
-                    partner_for_choice(config, choice).ok_or(OrganizerError::InvalidCommitment)?;
-                receipt.partner_actor_id = Some(partner.actor_id);
-                receipt.partner_response = partner_response(config, partner)?;
-                let (remaining, supply) = super::time_resources::remaining_after_uses(
-                    &remaining_pledge,
-                    resources,
-                    &performed,
-                )?;
-                let binding = super::aid::aid_binding(config, choice)
-                    .ok_or(OrganizerError::AidSupportMismatch)?;
-                let time_use = super::time_resources::allocate_hours(
-                    &remaining,
-                    &intent,
-                    (receipt.partner_response == OrganizerPartnerResponse::Participated)
-                        .then_some(partner),
-                    binding.coordination_hours,
-                    &supply,
-                    Some(binding),
-                )?;
-                if let Some(uses) = time_use {
-                    receipt.outcome =
-                        if receipt.partner_response == OrganizerPartnerResponse::Participated {
-                            OrganizerOutcome::AidPracticeCompleted
-                        } else {
-                            OrganizerOutcome::AidPracticeUncompleted
-                        };
-                    receipt.hours_spent = binding.coordination_hours;
-                    performed.extend(uses.iter().cloned());
-                    receipt.time_use = uses;
-                } else {
-                    receipt.outcome = OrganizerOutcome::InsufficientTime;
+        let qualifies = support.material_postings.payer_cash_granted_micros > 0
+            || matches!(support.status, OrganizerAidSupportStatus::Granted { consumed_quantity, .. } if consumed_quantity > 0);
+        if authorization.response.is_some() {
+            receipt.outcome = OrganizerOutcome::AidResponseRetained;
+        } else if qualifies {
+            let (intent, _) = super::aid::delayed_aid_intents(config, &authorization, next.period)?;
+            let partner =
+                partner_for_choice(config, choice).ok_or(OrganizerError::InvalidCommitment)?;
+            receipt.partner_actor_id = Some(partner.actor_id);
+            receipt.partner_response = partner_response(config, partner)?;
+            let (remaining, supply) = super::time_resources::remaining_after_uses(
+                &remaining_pledge,
+                resources,
+                &performed,
+            )?;
+            let binding = super::aid::aid_binding(config, choice)
+                .ok_or(OrganizerError::AidSupportMismatch)?;
+            let time_use = super::time_resources::allocate_hours(
+                &remaining,
+                &intent,
+                (receipt.partner_response == OrganizerPartnerResponse::Participated)
+                    .then_some(partner),
+                binding.coordination_hours,
+                &supply,
+                Some(binding),
+            )?;
+            if let Some(uses) = time_use {
+                receipt.outcome =
                     if receipt.partner_response == OrganizerPartnerResponse::Participated {
-                        receipt.partner_response = OrganizerPartnerResponse::UnableToParticipate;
-                    }
+                        OrganizerOutcome::AidPracticeCompleted
+                    } else {
+                        OrganizerOutcome::AidPracticeUncompleted
+                    };
+                receipt.hours_spent = binding.coordination_hours;
+                performed.extend(uses.iter().cloned());
+                receipt.time_use = uses;
+            } else {
+                receipt.outcome = OrganizerOutcome::InsufficientTime;
+                if receipt.partner_response == OrganizerPartnerResponse::Participated {
+                    receipt.partner_response = OrganizerPartnerResponse::UnableToParticipate;
                 }
             }
+            authorization.response = Some(receipt.clone());
+        } else if support.status == OrganizerAidSupportStatus::AwaitingDelivery {
+            receipt.outcome = OrganizerOutcome::AidAwaitingSupport;
+        }
+        authorization.lost_quantity = authorization
+            .lost_quantity
+            .checked_add(support.material_postings.lost_quantity)
+            .ok_or(OrganizerError::Arithmetic)?;
+        if support.status == OrganizerAidSupportStatus::AwaitingDelivery {
+            next.pending_aid.push(authorization.clone());
         }
         let row = OrganizerAidResolutionReceipt {
             authorization,
@@ -1199,7 +1436,7 @@ fn aid_attempt_receipt(
         period,
         choice,
         standing_work: false,
-        outcome: OrganizerOutcome::AidNotProvisioned,
+        outcome: OrganizerOutcome::NoQualifyingSupport,
         hours_spent: 0,
         partner_actor_id: None,
         partner_response: OrganizerPartnerResponse::NotRequested,

@@ -1,7 +1,8 @@
 use super::{RuntimeSessionResponse, RuntimeSessionScope};
 use crate::organizer_runtime::{
-    OrganizerAidOrdinaryOffer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
-    OrganizerBodyScope, OrganizerCollectionPreview, OrganizerMaterialAidPreview, OrganizerSnapshot,
+    OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidTransportPreview,
+    OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerCollectionPreview,
+    OrganizerMaterialAidPreview, OrganizerSnapshot,
 };
 use babylon_kernel::clock::CampaignDuration;
 use babylon_practice_contract::{
@@ -9,6 +10,40 @@ use babylon_practice_contract::{
 };
 use serde_json::Value;
 use uuid::Uuid;
+
+/// The aid preview of the reply: the amounts under test in its money fields.
+fn aid_preview(payer: i128, gift: i128, price: i128) -> OrganizerMaterialAidPreview {
+    OrganizerMaterialAidPreview {
+        initial_food_quantity: 1,
+        initial_cash_micros: 0,
+        cash_receiving_consent: OrganizerGiftConsent::Accept,
+        kind: OrganizerAidKind::Local,
+        mandate_id: [1; 32],
+        period: 0,
+        donor_id: [2; 32],
+        recipient_actor_id: 3,
+        good_id: [4; 32],
+        unit_id: [5; 32],
+        food: Some(crate::runtime_session::OrganizerAidFoodPreview {
+            donor_stock: 10,
+            own_need: 2,
+            grams_per_unit: 100,
+            ordinary_offer: Some(OrganizerAidOrdinaryOffer {
+                seller_id: [6; 32],
+                unit_price: price,
+            }),
+            labor_unit_id: [7; 32],
+            fulfillment_hours_per_unit: 1,
+            time: None,
+            transport: OrganizerAidTransportPreview::Local,
+        }),
+        funding: OrganizerAidFunding::Organization { cash_micros: payer },
+        maximum_quantity: 3,
+        maximum_cash_micros: gift,
+        coordination_hours: 1,
+        receiving_consent: OrganizerGiftConsent::Accept,
+    }
+}
 
 fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
     RuntimeSessionResponse::OrganizerStatus {
@@ -18,6 +53,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             campaign_id: Some(Uuid::from_u128(1).to_string()),
         },
         snapshot: Box::new(OrganizerSnapshot {
+            county_review: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {
                 campaign_id: *Uuid::from_u128(1).as_bytes(),
@@ -28,6 +64,15 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             },
             city_pd_encounters: Vec::new(),
             view: OrganizerView {
+                doctrine: None,
+                meeting: None,
+                agitation: None,
+                agitation_readiness: Vec::new(),
+                state_nodes_used: Vec::new(),
+                hearing: None,
+                hearing_receipt: None,
+                hearing_review: None,
+                strike: None,
                 period: 0,
                 actor_id: 1,
                 authority_id: [1; 16],
@@ -55,35 +100,18 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 total_receipt_count: 0,
                 receipts: vec![],
                 positions: vec![],
+                aid_partners: vec![],
                 aid_options: vec![],
+                other_strike_workplaces: Vec::new(),
+                strike_forecast: Vec::new(),
+                county_workplaces: Vec::new(),
+                investigated_workplaces: Vec::new(),
+                organizing_demands: Vec::new(),
+                county_forecast: Vec::new(),
             },
             pending: None,
             duration: CampaignDuration::Continuous,
-            aid: vec![OrganizerMaterialAidPreview {
-                kind: OrganizerAidKind::Local,
-                mandate_id: [1; 32],
-                period: 0,
-                donor_id: [2; 32],
-                recipient_id: [3; 32],
-                good_id: [4; 32],
-                unit_id: [5; 32],
-                donor_stock: 10,
-                own_need: 2,
-                grams_per_unit: 100,
-                payer_cash: payer,
-                ordinary_offer: Some(OrganizerAidOrdinaryOffer {
-                    seller_id: [6; 32],
-                    unit_price: price,
-                }),
-                maximum_quantity: 3,
-                gift_cash_per_unit: gift,
-                labor_unit_id: [7; 32],
-                fulfillment_hours_per_unit: 1,
-                coordination_hours: 1,
-                receiving_consent: OrganizerGiftConsent::Accept,
-                time: None,
-                transport: OrganizerAidTransportPreview::Local,
-            }],
+            aid: vec![aid_preview(payer, gift, price)],
             pending_aid: vec![],
             aid_resolutions: vec![],
             collection: None,
@@ -109,9 +137,15 @@ fn tagged_organizer_money_roundtrips_exact_full_i128() {
         let wire: Value =
             serde_json::from_slice(&encoded).expect("the authored bytes match the declared schema");
         let aid = &wire["snapshot"]["aid"][0];
-        assert_eq!(aid["payer_cash"], payer.to_string());
-        assert_eq!(aid["gift_cash_per_unit"], gift.to_string());
-        assert_eq!(aid["ordinary_offer"]["unit_price"], price.to_string());
+        assert_eq!(
+            aid["funding"]["organization"]["cash_micros"],
+            payer.to_string()
+        );
+        assert_eq!(aid["maximum_cash_micros"], gift.to_string());
+        assert_eq!(
+            aid["food"]["ordinary_offer"]["unit_price"],
+            price.to_string()
+        );
     }
 }
 
@@ -130,8 +164,8 @@ fn organizer_body_fields_are_required_in_current_wire_and_fixtures() {
         );
     }
     for bytes in [
-        include_str!("../../tests/fixtures/national_organizer_opening_v13.json"),
-        include_str!("../../tests/fixtures/national_organizer_pending_v13.json"),
+        include_str!("../../tests/fixtures/national_organizer_opening_v20.json"),
+        include_str!("../../tests/fixtures/national_organizer_pending_v20.json"),
     ] {
         let snapshot: OrganizerSnapshot =
             serde_json::from_str(bytes).expect("current fixture is complete");
@@ -141,6 +175,26 @@ fn organizer_body_fields_are_required_in_current_wire_and_fixtures() {
         assert_eq!(
             snapshot.body_scope.content_digest,
             snapshot.view.content_digest
+        );
+        let mut known =
+            serde_json::to_value(&snapshot.view.aid_partners[0]).expect("known partner wire");
+        let object = known.as_object_mut().expect("partner object");
+        assert!(object.remove("location").is_some());
+        assert!(
+            serde_json::from_value::<super::OrganizerKnownAidPartner>(known.clone()).is_err(),
+            "current wire must disclose location or explicit absence"
+        );
+        known["location"] = Value::Null;
+        assert!(
+            serde_json::from_value::<super::OrganizerKnownAidPartner>(known.clone())
+                .expect("unknown county")
+                .location
+                .is_none()
+        );
+        known["location"] = serde_json::json!("foreign:canada");
+        assert!(
+            serde_json::from_value::<super::OrganizerKnownAidPartner>(known).is_err(),
+            "a market cannot be used as a county"
         );
     }
 }
@@ -166,12 +220,14 @@ fn tagged_organizer_money_refuses_noncanonical_numeric_and_overflow_values() {
         serde_json::json!("-170141183460469231731687303715884105729"),
         serde_json::json!("99999999999999999999999999999999999999999"),
     ];
-    for field in ["payer_cash", "gift_cash_per_unit", "unit_price"] {
+    for field in ["cash_micros", "maximum_cash_micros", "unit_price"] {
         for value in &bad {
             let mut changed = valid.clone();
             let aid = &mut changed["snapshot"]["aid"][0];
             if field == "unit_price" {
-                aid["ordinary_offer"][field] = value.clone();
+                aid["food"]["ordinary_offer"][field] = value.clone();
+            } else if field == "cash_micros" {
+                aid["funding"]["organization"][field] = value.clone();
             } else {
                 aid[field] = value.clone();
             }
@@ -201,6 +257,7 @@ fn collection_snapshot_requires_evidence_and_exact_cash_strings() {
         contributor_label: "Fixture contributor".into(),
         source_hash: [16; 32],
         cash_consent: OrganizerGiftConsent::Accept,
+        initial_cash_micros: i128::MAX,
         maximum_cash_micros: i128::MAX,
         protected_cash_floor_micros: 0,
         collection_hours: 2,
@@ -237,6 +294,7 @@ fn collection_snapshot_requires_evidence_and_exact_cash_strings() {
         );
     }
     for field in [
+        "initial_cash_micros",
         "actor_id",
         "contributor_id",
         "contributor_label",
@@ -255,4 +313,41 @@ fn collection_snapshot_requires_evidence_and_exact_cash_strings() {
     let mut absent = wire;
     absent["snapshot"]["collection"] = Value::Null;
     assert!(serde_json::from_value::<RuntimeSessionResponse>(absent).is_ok());
+}
+
+#[test]
+fn unavailable_preview_legs_have_required_explicit_representations() {
+    let valid = serde_json::to_value(reply(42, 3, 7)).expect("wire value");
+    let mut legacy = valid.clone();
+    let offer = legacy["snapshot"]["aid"][0].as_object_mut().expect("offer");
+    offer.remove("funding");
+    offer.insert("payer_cash".into(), Value::from("42"));
+    assert!(serde_json::from_value::<RuntimeSessionResponse>(legacy).is_err());
+    for bad in [
+        Value::Null,
+        serde_json::json!({"mandated": {"cash_micros": "7"}}),
+        serde_json::json!({"organization": {}}),
+    ] {
+        let mut changed = valid.clone();
+        changed["snapshot"]["aid"][0]["funding"] = bad;
+        assert!(serde_json::from_value::<RuntimeSessionResponse>(changed).is_err());
+    }
+    for (field, absent) in [
+        ("food", Value::Null),
+        ("funding", Value::from("unavailable")),
+    ] {
+        let mut unavailable = valid.clone();
+        unavailable["snapshot"]["aid"][0][field] = absent;
+        let decoded: RuntimeSessionResponse =
+            serde_json::from_value(unavailable.clone()).expect("explicit unavailable leg");
+        assert_eq!(serde_json::to_value(decoded).expect("wire"), unavailable);
+        unavailable["snapshot"]["aid"][0]
+            .as_object_mut()
+            .expect("offer")
+            .remove(field);
+        assert!(
+            serde_json::from_value::<RuntimeSessionResponse>(unavailable).is_err(),
+            "missing {field} is not unavailable"
+        );
+    }
 }

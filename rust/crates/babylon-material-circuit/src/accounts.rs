@@ -10,13 +10,13 @@ use std::collections::BTreeMap;
 
 use babylon_kernel::currency::Currency;
 
-use crate::OrderId;
 use crate::{FinalDemandPrincipalId, OutboundOrderId, SiteId, MAX_MATERIAL_CIRCUIT_ROWS};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
 crate::model::identity_type!(OrganizationAccountId);
 crate::model::identity_type!(PublicAccountId);
+crate::model::identity_type!(CompanyId);
 crate::model::identity_type!(ShiftId);
 
 /// Owner namespaces stay distinct even when their underlying bytes coincide.
@@ -26,6 +26,31 @@ pub enum AccountId {
     Household(FinalDemandPrincipalId),
     Organization(OrganizationAccountId),
     Public(PublicAccountId),
+    Company(CompanyId),
+}
+impl AccountId {
+    /// Stable account namespace shared by material state, settlement and order identities.
+    #[must_use]
+    pub const fn wire_parts(self) -> (u8, [u8; 32]) {
+        match self {
+            Self::Site(id) => (1, id.as_bytes()),
+            Self::Household(id) => (2, id.as_bytes()),
+            Self::Organization(id) => (3, id.as_bytes()),
+            Self::Public(id) => (4, id.as_bytes()),
+            Self::Company(id) => (5, id.as_bytes()),
+        }
+    }
+    #[must_use]
+    pub const fn from_wire_parts(tag: u8, bytes: [u8; 32]) -> Option<Self> {
+        match tag {
+            1 => Some(Self::Site(SiteId::from_bytes(bytes))),
+            2 => Some(Self::Household(FinalDemandPrincipalId::from_bytes(bytes))),
+            3 => Some(Self::Organization(OrganizationAccountId::from_bytes(bytes))),
+            4 => Some(Self::Public(PublicAccountId::from_bytes(bytes))),
+            5 => Some(Self::Company(CompanyId::from_bytes(bytes))),
+            _ => None,
+        }
+    }
 }
 
 /// Nonnegative spendable cash; reserves belong only to their separate principal.
@@ -33,43 +58,6 @@ pub enum AccountId {
 pub struct CashAccount {
     pub id: AccountId,
     pub cash: Currency,
-}
-
-/// Funded household gift; cash follows accepted physical units, never a sale.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AidCashReserve {
-    pub id: OrderId,
-    pub payer: AccountId,
-    pub donor: crate::FinalDemandPrincipalId,
-    pub recipient: crate::FinalDemandPrincipalId,
-    pub quantity: u64,
-    pub cash_per_unit: Currency,
-    pub granted: u64,
-    pub refunded: u64,
-}
-impl AidCashReserve {
-    /// Outstanding donor-owned cash, separate from spendable balances.
-    /// # Errors
-    /// Refuses identical households, invalid quantities, negative amounts or overflow.
-    pub fn reserved_amount(&self) -> Result<Currency, MonetaryError> {
-        if self.donor == self.recipient
-            || self.payer == AccountId::Household(self.recipient)
-            || self.quantity == 0
-            || self.cash_per_unit.micro_units() <= 0
-        {
-            return Err(MonetaryError::InvalidAid);
-        }
-        quantity_amount(self.quantity, self.cash_per_unit)?;
-        let closed = self
-            .granted
-            .checked_add(self.refunded)
-            .ok_or(MonetaryError::Arithmetic)?;
-        let quantity = self
-            .quantity
-            .checked_sub(closed)
-            .ok_or(MonetaryError::QuantityExceedsPrincipal)?;
-        quantity_amount(quantity, self.cash_per_unit)
-    }
 }
 
 /// A price fixed at admission, in micro-currency per native order unit.
@@ -237,6 +225,19 @@ pub enum CashTransferPurpose {
     CapitalContribution,
     TransportService,
     MutualAid,
+    /// A maker advances a business buyer the price of goods it buys of the maker, on a bill (PER-393).
+    TradeCredit,
+    /// A buyer pays a maker on a bill (PER-393).
+    TradeCreditPayment,
+    /// An organization pays an account that is not a household's, by order: bail to the county, a purchase
+    /// from a business (PER-385). What the payment is for lives in the event that cites its receipt.
+    OrganizationPayment,
+    /// A business buys a public account's bonds out of its idle cash (ADR362 R1, PER-393 step 2).
+    PublicDebtSale,
+    /// A public account pays a holder of its bonds interest and arrears (ADR362 R4).
+    PublicDebtInterest,
+    /// A public account repays a holder principal out of its idle cash (ADR362 R3).
+    PublicDebtRepayment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -244,7 +245,6 @@ pub enum MoneyLocation {
     Cash(AccountId),
     PurchaseReserve(OutboundOrderId),
     PayrollReserve(ShiftId),
-    AidReserve(OrderId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,9 +256,6 @@ pub enum MoneyTransferPurpose {
     WagePayment(ShiftId),
     ShiftCancellation(ShiftId),
     Cash(CashTransferPurpose),
-    AidReservation(OrderId),
-    AidGrant(OrderId),
-    AidRefund(OrderId),
 }
 
 /// Signed cash or reserve delta. One transfer always has two opposite postings.
@@ -300,7 +297,6 @@ pub struct MonetaryBookSnapshot {
     pub accounts: Vec<CashAccount>,
     pub purchases: Vec<PurchaseEscrow>,
     pub shifts: Vec<FundedShift>,
-    pub aid: Vec<AidCashReserve>,
 }
 
 /// A bounded current book; every operation validates before any mutation.
@@ -309,7 +305,6 @@ pub struct MonetaryBook {
     accounts: BTreeMap<AccountId, Currency>,
     purchases: BTreeMap<OutboundOrderId, PurchaseEscrow>,
     shifts: BTreeMap<ShiftId, FundedShift>,
-    aid: BTreeMap<OrderId, AidCashReserve>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,9 +328,6 @@ pub enum MonetaryError {
     ShiftNotReserved,
     ShiftNotAccrued,
     OpenPrincipal,
-    InvalidAid,
-    DuplicateAid,
-    UnknownAid,
 }
 
 impl std::fmt::Display for MonetaryError {
@@ -355,7 +347,6 @@ impl MonetaryBook {
             accounts,
             purchases: vec![],
             shifts: vec![],
-            aid: vec![],
         })
     }
 
@@ -369,13 +360,7 @@ impl MonetaryBook {
         if snapshot.accounts.len() > crate::MAX_MONETARY_ACCOUNTS {
             return Err(MonetaryError::RowLimit);
         }
-        if snapshot
-            .purchases
-            .len()
-            .checked_add(snapshot.aid.len())
-            .ok_or(MonetaryError::Arithmetic)?
-            > crate::MAX_MATERIAL_ORDER_PRINCIPALS
-        {
+        if snapshot.purchases.len() > crate::MAX_MATERIAL_ORDER_PRINCIPALS {
             return Err(MonetaryError::RowLimit);
         }
         row_limit(snapshot.shifts.len())?;
@@ -383,7 +368,6 @@ impl MonetaryBook {
             accounts: BTreeMap::new(),
             purchases: BTreeMap::new(),
             shifts: BTreeMap::new(),
-            aid: BTreeMap::new(),
         };
         for row in snapshot.accounts {
             if row.cash.micro_units() < 0 {
@@ -399,14 +383,6 @@ impl MonetaryBook {
             book.cash(row.seller)?;
             if book.purchases.insert(row.order, row).is_some() {
                 return Err(MonetaryError::DuplicatePurchase);
-            }
-        }
-        for row in snapshot.aid {
-            row.reserved_amount()?;
-            book.cash(row.payer)?;
-            book.cash(AccountId::Household(row.recipient))?;
-            if book.aid.insert(row.id, row).is_some() {
-                return Err(MonetaryError::DuplicateAid);
             }
         }
         for row in snapshot.shifts {
@@ -431,7 +407,6 @@ impl MonetaryBook {
                 .collect(),
             purchases: self.purchases.values().cloned().collect(),
             shifts: self.shifts.values().cloned().collect(),
-            aid: self.aid.values().cloned().collect(),
         }
     }
 
@@ -481,9 +456,6 @@ impl MonetaryBook {
         for purchase in self.purchases.values() {
             total = add(total, purchase.reserved_amount()?)?;
         }
-        for gift in self.aid.values() {
-            total = add(total, gift.reserved_amount()?)?;
-        }
         for shift in self.shifts.values() {
             total = add(total, shift.reserved_amount()?)?;
         }
@@ -504,13 +476,7 @@ impl MonetaryBook {
         if self.purchases.contains_key(&row.order) {
             return Err(MonetaryError::DuplicatePurchase);
         }
-        if self
-            .purchases
-            .len()
-            .checked_add(self.aid.len())
-            .ok_or(MonetaryError::Arithmetic)?
-            >= crate::MAX_MATERIAL_ORDER_PRINCIPALS
-        {
+        if self.purchases.len() >= crate::MAX_MATERIAL_ORDER_PRINCIPALS {
             return Err(MonetaryError::RowLimit);
         }
         self.cash(row.seller)?;
@@ -524,6 +490,37 @@ impl MonetaryBook {
         )?;
         self.accounts.insert(row.buyer, cash);
         self.purchases.insert(row.order, row);
+        Ok(receipt)
+    }
+
+    /// Add units to a standing principal at its price: their money leaves the buyer's cash for the order's
+    /// reserve. For an order paid at delivery, whose principal holds the units funded so far.
+    /// # Errors
+    /// Refuses unknown orders, zero units, insufficient cash or overflow.
+    pub fn add_purchase_units(
+        &mut self,
+        order: OutboundOrderId,
+        units: u64,
+    ) -> Result<MoneyTransferReceipt, MonetaryError> {
+        let mut row = self.purchase(order)?.clone();
+        if units == 0 {
+            return Err(MonetaryError::ZeroQuantity);
+        }
+        row.quantity = row
+            .quantity
+            .checked_add(units)
+            .ok_or(MonetaryError::Arithmetic)?;
+        row.validate()?;
+        let amount = quantity_amount(units, row.unit_price)?;
+        let cash = self.cash_after_debit(row.buyer, amount)?;
+        let receipt = transfer_receipt(
+            MoneyTransferPurpose::PurchaseReservation(order),
+            MoneyLocation::Cash(row.buyer),
+            MoneyLocation::PurchaseReserve(order),
+            amount,
+        )?;
+        self.accounts.insert(row.buyer, cash);
+        self.purchases.insert(order, row);
         Ok(receipt)
     }
 
@@ -550,6 +547,51 @@ impl MonetaryBook {
         cumulative_refunded: u64,
     ) -> Result<PurchaseMovementReceipt, MonetaryError> {
         self.resolve_purchase(order, cumulative_refunded, PurchaseResolution::Refunded)
+    }
+
+    /// Take back units of a purchase that no one will ever ship: the principal shrinks by `units`
+    /// and their money returns to the buyer. A principal cancelled whole leaves the book.
+    /// # Errors
+    /// Refuses unknown orders, zero units, or more units than remain open.
+    pub fn cancel_purchase_units(
+        &mut self,
+        order: OutboundOrderId,
+        units: u64,
+    ) -> Result<PurchaseMovementReceipt, MonetaryError> {
+        let mut row = self.purchase(order)?.clone();
+        let open = row
+            .quantity
+            .checked_sub(row.closed_quantity()?)
+            .ok_or(MonetaryError::QuantityExceedsPrincipal)?;
+        if units == 0 {
+            return Err(MonetaryError::ZeroQuantity);
+        }
+        if units > open {
+            return Err(MonetaryError::QuantityExceedsPrincipal);
+        }
+        let amount = quantity_amount(units, row.unit_price)?;
+        let buyer = row.buyer;
+        let cash = add(self.cash(buyer)?, amount)?;
+        let transfer = transfer_receipt(
+            MoneyTransferPurpose::PurchaseRefund(order),
+            MoneyLocation::PurchaseReserve(order),
+            MoneyLocation::Cash(buyer),
+            amount,
+        )?;
+        row.quantity -= units;
+        if row.quantity == 0 {
+            self.purchases.remove(&order);
+        } else {
+            row.validate()?;
+            self.purchases.insert(order, row);
+        }
+        self.accounts.insert(buyer, cash);
+        Ok(PurchaseMovementReceipt {
+            order,
+            quantity: units,
+            cumulative_quantity: units,
+            transfer,
+        })
     }
 
     fn resolve_purchase(
@@ -755,108 +797,6 @@ impl MonetaryBook {
         self.accounts.insert(sender, debited_cash);
         self.accounts.insert(recipient, credited_cash);
         Ok(receipt)
-    }
-
-    /// Reserve the exact cash accompanying a newly accepted physical gift.
-    /// # Errors
-    /// Refuses malformed/reused principals, absent owners, bound overflow or insufficient cash.
-    pub fn reserve_aid(
-        &mut self,
-        row: AidCashReserve,
-    ) -> Result<MoneyTransferReceipt, MonetaryError> {
-        let amount = row.reserved_amount()?;
-        if row.granted != 0 || row.refunded != 0 {
-            return Err(MonetaryError::InvalidAid);
-        }
-        if self.aid.contains_key(&row.id) {
-            return Err(MonetaryError::DuplicateAid);
-        }
-        if self
-            .purchases
-            .len()
-            .checked_add(self.aid.len())
-            .ok_or(MonetaryError::Arithmetic)?
-            >= crate::MAX_MATERIAL_ORDER_PRINCIPALS
-        {
-            return Err(MonetaryError::RowLimit);
-        }
-        self.cash(AccountId::Household(row.recipient))?;
-        let donor = row.payer;
-        let after = self.cash_after_debit(donor, amount)?;
-        let receipt = transfer_receipt(
-            MoneyTransferPurpose::AidReservation(row.id),
-            MoneyLocation::Cash(donor),
-            MoneyLocation::AidReserve(row.id),
-            amount,
-        )?;
-        self.accounts.insert(donor, after);
-        self.aid.insert(row.id, row);
-        Ok(receipt)
-    }
-
-    /// Settle a physical grant or refund a physical loss using cumulative units.
-    /// # Errors
-    /// Refuses unknown, nonincreasing or excessive units; no balance changes on refusal.
-    pub fn resolve_aid(
-        &mut self,
-        id: OrderId,
-        cumulative: u64,
-        refund: bool,
-    ) -> Result<MoneyTransferReceipt, MonetaryError> {
-        let mut row = self
-            .aid
-            .get(&id)
-            .cloned()
-            .ok_or(MonetaryError::UnknownAid)?;
-        let previous = if refund { row.refunded } else { row.granted };
-        let newly_closed = cumulative
-            .checked_sub(previous)
-            .filter(|n| *n > 0)
-            .ok_or(MonetaryError::NonIncreasingQuantity)?;
-        if refund {
-            row.refunded = cumulative;
-        } else {
-            row.granted = cumulative;
-        }
-        row.reserved_amount()?;
-        let amount = quantity_amount(newly_closed, row.cash_per_unit)?;
-        let recipient = if refund {
-            row.payer
-        } else {
-            AccountId::Household(row.recipient)
-        };
-        let after = add(self.cash(recipient)?, amount)?;
-        let purpose = if refund {
-            MoneyTransferPurpose::AidRefund(id)
-        } else {
-            MoneyTransferPurpose::AidGrant(id)
-        };
-        let receipt = transfer_receipt(
-            purpose,
-            MoneyLocation::AidReserve(id),
-            MoneyLocation::Cash(recipient),
-            amount,
-        )?;
-        self.accounts.insert(recipient, after);
-        self.aid.insert(id, row);
-        Ok(receipt)
-    }
-
-    /// Read the canonical physical-gift reserve for exact transport joins.
-    /// # Errors
-    /// Refuses a missing gift principal.
-    pub fn aid_reserve(&self, id: OrderId) -> Result<&AidCashReserve, MonetaryError> {
-        self.aid.get(&id).ok_or(MonetaryError::UnknownAid)
-    }
-
-    /// Remove a fully granted/refunded gift after its final material receipt.
-    /// # Errors
-    /// Refuses outstanding cash or an unknown gift.
-    pub fn retire_aid(&mut self, id: OrderId) -> Result<AidCashReserve, MonetaryError> {
-        if self.aid_reserve(id)?.reserved_amount()?.micro_units() != 0 {
-            return Err(MonetaryError::OpenPrincipal);
-        }
-        self.aid.remove(&id).ok_or(MonetaryError::UnknownAid)
     }
 
     fn cash_after_debit(

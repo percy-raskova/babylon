@@ -23,7 +23,17 @@
     reason = "the error carries the full authored refusal context"
 )]
 
+pub mod causal_events;
+#[cfg(test)]
+mod causal_events_tests;
 pub mod choice_receipt;
+pub mod city_pd_period_events;
+#[cfg(test)]
+mod city_pd_period_events_tests;
+pub mod class_reading;
+pub mod class_wage_hours;
+pub mod company_graph;
+pub mod county_debt_period_events;
 
 pub mod committed_event;
 
@@ -40,6 +50,10 @@ pub mod material_staffing;
 pub mod material_state;
 
 pub mod material_world;
+
+pub mod pay_step_events;
+
+pub mod profit_rate;
 
 mod phase_order;
 

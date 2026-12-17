@@ -7,7 +7,12 @@ use crate::state_opponent_codec;
 use serde::{Deserialize, Serialize};
 
 /// Current wire schema.
-pub const CITY_PD_SCHEMA_VERSION: u32 = 1;
+pub const CITY_PD_SCHEMA_VERSION: u32 = 2;
+/// Wire schema of the detention intent, the act ADR344 R1 added to City PD.
+///
+/// The captured config and the visit intent keep [`CITY_PD_SCHEMA_VERSION`],
+/// so a campaign with no detention keeps the bytes it had before the act.
+pub const CITY_PD_DETENTION_SCHEMA_VERSION: u32 = 3;
 /// Maximum retained case or acquired-fact count.
 pub const CITY_PD_MAX_ROWS: usize = 4096;
 /// Largest exactly rankable Capacity price.
@@ -20,6 +25,7 @@ pub enum CityPdError {
     InvalidId,
     InvalidCounty,
     InvalidPrice,
+    InvalidPayroll,
     Arithmetic,
     InvalidProvenance,
     InvalidTiming,
@@ -63,6 +69,14 @@ pub struct CityPdConfig {
     #[serde(with = "super::state_opponent_decimal")]
     pub appropriation_micros: i128,
     pub appropriation_priority: u32,
+    /// The public workplace that employs the force; its payroll is named, not moved.
+    pub payroll_site_account_id: [u8; 32],
+    pub payroll_positions: u64,
+    pub payroll_hours_per_position: u64,
+    #[serde(with = "super::state_opponent_decimal")]
+    pub payroll_micros: i128,
+    /// Visits allowed in one period; the appropriation pays for exactly these.
+    pub visits_per_period: u64,
     pub content_digest: [u8; 32],
     pub policy_source_digest: [u8; 32],
 }
@@ -72,7 +86,23 @@ pub struct CityPdConfig {
 pub enum CityPdCaseSource {
     CapturedPublicRecord,
     ObservedOrganizerReceipt,
+    /// A call of a stoppage standing at a workplace City PD's file links to the organization
+    /// (ADR344 R3, watch-the-workplace). No venue record and no visit stands behind it.
+    ObservedStoppage,
 }
+/// Where a case stands in City PD's watch on its venue.
+///
+/// A case is open until a completed visit on it documents at least one public record City PD
+/// held no case on ([`CityPdReceipt::closes_its_case`]). That visit closes it, and each record it
+/// documented opens a case of its own, so the watch passes from case to case. A visit that
+/// documents nothing new, or that City PD cannot pay for or staff, leaves the case open. Each
+/// period City PD visits the open case it has visited least recently: the cases never visited
+/// first, the one acquired earliest first, then the one whose last completed visit is oldest;
+/// among equals, the lowest case identity. A case no visit can close therefore waits its turn
+/// behind the others and never holds City PD for good, and a case never visited waits only
+/// behind cases acquired before it, however many arrive after it.
+/// The visit's price and hours are those of the one visit a period that the appropriation pays
+/// (ADR304 R1), so returning never spends more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CityPdCaseStatus {
@@ -112,6 +142,31 @@ pub struct CityPdIntent {
     #[serde(with = "super::state_opponent_decimal")]
     pub cost_micros: i128,
 }
+/// City PD's intent to detain one documented member in the next period
+/// (ADR344 R1). The length is not part of it: it is drawn when it resolves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CityPdDetentionIntent {
+    pub intent_id: [u8; 32],
+    pub schema_version: u32,
+    pub campaign_id: [u8; 16],
+    pub actor_id: u64,
+    pub authority_id: [u8; 16],
+    pub config_digest: [u8; 32],
+    /// The identity the organization's roster gives the member to detain.
+    pub target_member_id: [u8; 32],
+    /// The organization City PD's file places the member in.
+    pub organization_id: u64,
+    /// The digest of the ranking, what the force had and the price.
+    pub ranking_digest: [u8; 32],
+    pub source_period: u64,
+    pub resolve_period: u64,
+    /// The price in the force's paid hours.
+    pub price_hours: u64,
+    /// The price in the force's payroll money.
+    #[serde(with = "super::state_opponent_decimal")]
+    pub price_micros: i128,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CityPdDecision {
@@ -123,6 +178,8 @@ pub enum CityPdDecision {
         required_micros: i128,
     },
     Selected(CityPdIntent),
+    /// Detain the best-documented member (schema v3, ADR344 R1).
+    Detain(CityPdDetentionIntent),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,6 +218,16 @@ pub struct CityPdReceipt {
     pub player_witness_evidence_id: Option<[u8; 32]>,
 }
 
+impl CityPdReceipt {
+    /// Whether this visit closes the case it was made on: it was completed and documented at
+    /// least one public record City PD held no case on. A visit that documented nothing new
+    /// leaves its case open (see [`CityPdCaseStatus`]).
+    #[must_use]
+    pub fn closes_its_case(&self) -> bool {
+        self.outcome == CityPdOutcome::Completed && !self.acquired_public_fact_ids.is_empty()
+    }
+}
+
 /// Check captured arithmetic, identity, and county syntax.
 ///
 /// # Errors
@@ -175,6 +242,7 @@ pub fn validate_city_pd_config(c: &CityPdConfig) -> Result<(), CityPdError> {
         || [
             c.public_account_id,
             c.agency_account_id,
+            c.payroll_site_account_id,
             c.investigator_household_account_id,
             c.investigator_entitlement_id,
             c.labor_unit_id,
@@ -200,6 +268,24 @@ pub fn validate_city_pd_config(c: &CityPdConfig) -> Result<(), CityPdError> {
         != c.visit_cost_micros
     {
         return Err(CityPdError::InvalidPrice);
+    }
+    if c.visits_per_period == 0
+        || i128::from(c.visits_per_period)
+            .checked_mul(c.visit_cost_micros)
+            .ok_or(CityPdError::Arithmetic)?
+            != c.appropriation_micros
+    {
+        return Err(CityPdError::InvalidPrice);
+    }
+    if c.payroll_positions == 0
+        || c.payroll_hours_per_position == 0
+        || i128::from(c.payroll_positions)
+            .checked_mul(i128::from(c.payroll_hours_per_position))
+            .and_then(|hours| hours.checked_mul(c.hourly_wage_micros))
+            .ok_or(CityPdError::Arithmetic)?
+            != c.payroll_micros
+    {
+        return Err(CityPdError::InvalidPayroll);
     }
     Ok(())
 }
@@ -228,7 +314,7 @@ pub fn validate_city_pd_case(c: &CityPdCase) -> Result<(), CityPdError> {
     }
     county(c.county)?;
     match c.source_kind {
-        CityPdCaseSource::CapturedPublicRecord
+        CityPdCaseSource::CapturedPublicRecord | CityPdCaseSource::ObservedStoppage
             if c.source_receipt_id.is_none() && c.case_source_witness_id.is_none() => {}
         CityPdCaseSource::ObservedOrganizerReceipt
             if c.source_receipt_id.is_some() && c.case_source_witness_id.is_some() => {}
@@ -276,6 +362,40 @@ pub fn validate_city_pd_intent(i: &CityPdIntent) -> Result<(), CityPdError> {
     }
     Ok(())
 }
+/// Validate the detention intent's intrinsic shape and identity.
+///
+/// # Errors
+/// Returns the specific contract error for an invalid field, identity, or bound.
+pub fn validate_city_pd_detention_intent(i: &CityPdDetentionIntent) -> Result<(), CityPdError> {
+    if i.schema_version != CITY_PD_DETENTION_SCHEMA_VERSION {
+        return Err(CityPdError::UnsupportedSchema);
+    }
+    if i.intent_id == [0; 32]
+        || i.campaign_id == [0; 16]
+        || i.actor_id == 0
+        || i.authority_id == [0; 16]
+        || i.config_digest == [0; 32]
+        || i.target_member_id == [0; 32]
+        || i.organization_id == 0
+        || i.ranking_digest == [0; 32]
+    {
+        return Err(CityPdError::InvalidId);
+    }
+    if i.price_micros < 0 || i.price_micros > CITY_PD_MAX_COST {
+        return Err(CityPdError::InvalidPrice);
+    }
+    if i.source_period
+        .checked_add(1)
+        .ok_or(CityPdError::Arithmetic)?
+        != i.resolve_period
+    {
+        return Err(CityPdError::InvalidTiming);
+    }
+    if state_opponent_codec::city_pd_detention_intent_id(i)? != i.intent_id {
+        return Err(CityPdError::InvalidIdentity);
+    }
+    Ok(())
+}
 /// Validate the decision and its embedded intent binding.
 ///
 /// # Errors
@@ -304,6 +424,16 @@ pub fn validate_city_pd_decision(d: &CityPdDecisionReceipt) -> Result<(), CityPd
                 || intent.actor_id != d.actor_id
                 || intent.source_period != d.period
                 || intent.decision_basis_digest != d.decision_basis_digest
+            {
+                return Err(CityPdError::InvalidIdentity);
+            }
+        }
+        CityPdDecision::Detain(intent) => {
+            validate_city_pd_detention_intent(intent)?;
+            if intent.campaign_id != d.campaign_id
+                || intent.actor_id != d.actor_id
+                || intent.source_period != d.period
+                || intent.ranking_digest != d.decision_basis_digest
             {
                 return Err(CityPdError::InvalidIdentity);
             }

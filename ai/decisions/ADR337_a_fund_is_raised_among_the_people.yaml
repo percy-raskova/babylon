@@ -1,0 +1,235 @@
+ADR337_a_fund_is_raised_among_the_people:
+  title: What moves a household to give when an organization asks the people for money; a fund is raised, and how is not yet worked out
+  date: '2026-11-29'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-29, typed, after the lead had said that in the
+        rebuilt country only the best-off households keep money while the pay
+        fight's design leans on workers having some: "the workers have to
+        organize among the people to raise the funds through solidarity that
+        is one example".
+    - >-
+        Director, 2026-11-29, by dialog, asked what moves a household to give:
+        "Both reasons (Recommended)", whose text was: "A household gives if
+        the organization has stood by it before (relief, strike pay, work won
+        for its people), or if winning would bring its own people something.
+        Each decides from its own record, and the screen says which reason
+        moved it. So a fund can be built two ways: by work among the people,
+        and by asking for more than your own members' pay. About two tasks
+        more than one reason alone."
+    - >-
+        The question as put, word for word: "You said the workers have to
+        organize among the people to raise the funds through solidarity. I
+        read it so: no working household is given savings to strike on, and
+        your organization's fund is no longer a sum handed to it at the start.
+        It is raised by collections among the people, and a collection
+        commands nobody. That comes with organizations, in the pay fight's
+        second part; the part being built now does not change. One thing here
+        is yours to rule, because it is a question of the line: when an
+        organization asks the people of a place for money, what moves a
+        household to give?"
+    - >-
+        Director, July 2026 (ADR176, ruling 14): "Funding is a DOCTRINE-PAIR
+        SURFACE (Director verbatim substance): clandestine lines run illegal
+        economies with the state-attention bill; Autonomists crowdfund and
+        REFUSE party enterprise; Scientific socialists run principled party
+        businesses and keep options open. Ship simple at start."
+    - >-
+        Director, 2026-11-19 (ADR305): "1% of the pops owns 1/3 of the wealth,
+        1-10% own next third, 10-50% own last third, >50% have net zero
+        wealth".
+  amends:
+    - >-
+        ADR323, the lead's reading "In the scene the person at the window
+        plays one organization, whose opening fund is a labelled figure of the
+        scene". The player's organization opens the scene with an empty fund
+        and raises it. That is the lead's reading of 29 November, which the
+        Director let stand; it is about the player's organization only.
+  context: |
+    In the rebuilt country only a household that has bought all three tiers,
+    needs, comforts and luxuries, keeps money (ADR313, O7: "Money left after
+    the last tier is kept."). The approved rule of the pay fight has a union
+    give way "when its fund and its members' money run out" (ADR314, A16), and
+    the events design counts on "about three periods of savings and benefit".
+    ADR335 listed this as open and said where it belongs: "with the slice that
+    gives each band its wealth".
+
+    The pay fight's design (approved 24 November, ADR323) gave the player's
+    organization, in the small world's scene, a fund that was "a labelled
+    figure of the scene", and left where an organization's money comes from to
+    the later design of the lines of organizations. Its rules fill a fund by
+    dues from members' pay and by households that keep a fund in common after
+    a fight.
+
+    The engine's part of the fight was built the same day (the pay fight's
+    Part One, Task 1, commit f89b4fdc4): a period's orders can move a share of
+    a household's pay, net of the tax to come, into an organization's fund,
+    and can pay a household from a fund. The engine does not ask whether the
+    payer is a member.
+  decision: |
+    What the Director ruled:
+
+    G1. An organization may ask the people of a place for money, and a
+        household gives for one of two reasons, from its own record. Either
+        the organization has stood by it before (relief, strike pay, work won
+        for its people), or winning would bring its own people something.
+
+    G2. The two reasons are kept apart. The record holds which one moved each
+        giver, and the screen says it.
+
+    G3. The Director's typed sentence stands in its own words, as direction:
+        the workers organize among the people to raise the funds, through
+        solidarity, and that is one example. What the lead reads into it is
+        listed apart, below.
+
+    What this record does not decide:
+
+    - Wealth by band. ADR305 stands: the 10% to 50% band owns the last third
+      and the lower half holds nothing net. ADR335's open question on savings
+      stays where it is, with the slice that gives each band its wealth.
+    - How the rule works. It is PF19 of the pay fight's design, entered there
+      as a ruling with its open points. It is worked out when the second part
+      of the fight's build is detailed, with the count that ends the first
+      part, and what needs a ruling goes to the Director with its arithmetic.
+
+    Solidarity in this rule is a practice with receipts: people giving money,
+    each for its own reason. It is never a score or a state. The design's own
+    line stands: no rule writes solidarity.
+  lead_readings_for_the_director_to_check:
+    - >-
+        The player's organization opens the scene with an EMPTY fund and
+        raises it. This was said in the question and answered without change.
+        It is the lead's wording, let stand.
+    - >-
+        No reserve to strike on is designed. The question's words, "no
+        working household is given savings to strike on", were too wide as
+        written: they do not touch what a household holds by the rule of
+        thirds, which is its own money and which the fight's weighing reads.
+    - >-
+        "One example" is read with July's ruling 14, so that a collection is
+        one way a fund is filled, the first one built, and not the only one.
+    - >-
+        The ask is a collection, and like a call it commands nobody.
+    - >-
+        It is built with organizations, in the second part of the pay fight's
+        build. The first part, workers with no organization, does not change.
+    - >-
+        A union that a world opens with keeps a fund, a labelled figure of
+        that world that stands for its members' dues before the first period.
+        Without it a union never acts. In the real game an organization opens
+        with one dollar of its own.
+  alternatives_rejected:
+    - >-
+        "Those it stood by", whose text was: "Only the record counts: a
+        household gives when that organization has carried it or its people
+        within the last year. A fund is earned by work among the people, which
+        follows your August ruling that mutual aid is how you recruit from the
+        masses. An organization that only looks after its own gets nothing
+        from outside."
+    - >-
+        "Same thing to win", whose text was: "Only the stake counts: a
+        household gives when winning would bring its own people more than the
+        gift costs. That reaches the same owners' other workplaces, and people
+        who look for work when the demand asks work for them. What was done
+        for a household before does not count."
+    - >-
+        "Everyone who can", whose text was: "Every household that is asked and
+        has money left after its needs gives a small set share. Simplest to
+        build and quickest to fill a fund. But giving is then assumed and not
+        earned, and the approved design says that no rule writes solidarity."
+    - >-
+        The lead's own proposal before the Director spoke, a reserve of
+        savings by earning band for the fight. Not designed.
+  corrections_told_to_the_director:
+    - >-
+        The option the Director picked was the lead's text, and two things in
+        it had not been counted before it was shown: that a fund can be built
+        by work among the people, and that it can be built by asking for more
+        than one's own members' pay. A second reader checked the lead's first
+        draft of the rule the same afternoon and proved that, on the approved
+        rules and the small world's figures, neither held in that draft. The
+        ruling stands; making both roads able to fill a fund is the lead's
+        work. Told to the Director on 29 November.
+    - >-
+        The lead's first draft of this record said that having nothing to fall
+        back on is the workers' condition. The Director never said so, and it
+        contradicts ADR305 and the line the pay fight's design cites. It was
+        struck before anything was committed. Told to the Director on 29
+        November.
+  open_questions:
+    - >-
+        By work among the people. If a household gives while what the fund
+        paid it within a year is more than a year of giving, everything it
+        gives is less than what it was paid. Relief and strike pay then come
+        back as a part of their cost, and work among the people fills a fund
+        only through what is won for people, which the employer pays.
+    - >-
+        By asking for more. In the approved design an organization has an
+        open demand only where it has members, and asks work only for its own
+        people. So what is asked reaches nobody outside it but its members'
+        co-workers. Either an organization may write what it asks for people
+        who are not its members, or this road is closed.
+    - >-
+        The first dollar. In a calm world nobody has either reason to give,
+        and paying needs raising. Where the player's organization starts is
+        not settled.
+    - >-
+        The size. At a share like dues, about 1.4% of pay, the four worker
+        households of a place in the small world raise about twenty dollars a
+        period. The approved sketch of the first decision spends ninety. A
+        fund gathered over many periods, a gift in a fight that is more than
+        dues, or a redrawn sketch.
+    - >-
+        Out of needs, or after them. A share of pay is taken before a
+        household buys, and in the small world pay equals needs. A gift taken
+        after buying raises nothing in a squeeze. The real game's collection
+        keeps a household's needs safe.
+    - >-
+        Told apart. Where a rise is asked or won, hours cancel on both sides
+        of the comparison, so every co-worker gives or none does. The
+        weighing must read amounts that differ between households, as
+        Amendment AM asks.
+    - >-
+        A third road, not one of the two that were ruled. People pay into a
+        fund because such a fund would have carried them through their own bad
+        year. It is the lead's, and the Director rules on it before it is
+        built.
+    - >-
+        The line's own entry in the design, with MIM's words on how an
+        organization is funded and on support for strikes.
+    - >-
+        Texts that lean on savings or on a fund that was simply there, and
+        that this record does not change. The events design's "about three
+        periods of savings and benefit"; the homes design's opening cash of
+        two periods of needs; A16's "its members' money"; ADR318's "its
+        savings are gone", which is about small owners; the peacetime verbs
+        design's strike fund of eighteen hundred dollars; the Game Design
+        Standard's open question W-E on where dues and funds come from.
+  verification: |
+    Designed. Nothing is built by this record. One independent reader checked
+    the lead's first draft of the rule against the design, the rulings, the
+    engine as built and the small world's figures, and found five blocking
+    faults; the open questions above are its findings. This record and the
+    design's text were written again by the lead after that check and were
+    not checked a second time. When PF19 is worked out its tests are the two
+    that Amendment AM asks of every weighing, on a world where the amounts it
+    reads differ between households; a calm world raises nothing; an
+    organization that has done nothing among the people of a place, and asks
+    for nothing that reaches them, raises nothing there; each giver's reason
+    is recorded and the two are never added into one figure; money and people
+    stay exact.
+  related:
+    - ADR323_the_pay_fight
+    - ADR335_the_pay_fight_and_the_country_take_turns
+    - ADR305_rule_of_thirds_anchoring_law
+    - ADR314_how_the_economy_adjusts
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR318_who_carries_a_losing_workplace
+    - ADR176_director_rulings_batch_gds_dispositions
+    - ADR190_oq5_restore_mutual_aid_ruling
+    - ADR270_household_time_and_material_organizer
+    - ADR173_audit_and_stops_dispositions
+    - ADR237_strike_proposal_v2

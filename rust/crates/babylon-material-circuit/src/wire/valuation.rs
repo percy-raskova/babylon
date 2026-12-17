@@ -32,7 +32,7 @@ pub(super) fn append(
         out.extend_from_slice(&r.unit_id.as_bytes());
         out.extend_from_slice(&r.amount.micro_units().to_be_bytes());
     }
-    super::append_rows(out, &rows.freight, |b, r| {
+    super::append_bounded_rows(out, &rows.freight, crate::MAX_FREIGHT_LOTS, |b, r| {
         b.extend_from_slice(&r.lot_id.as_bytes());
         accounting::append_account(b, r.owner);
         b.extend_from_slice(&r.amount.micro_units().to_be_bytes());
@@ -86,7 +86,7 @@ pub(super) fn decode(cursor: &mut Cursor<'_>) -> Result<HistoricalCostBook, Mate
             amount: accounting::decode_currency(cursor)?,
         });
     }
-    let freight = super::decode_rows(cursor, |b| {
+    let freight = super::decode_bounded_rows(cursor, crate::MAX_FREIGHT_LOTS, |b| {
         Ok(FreightCarryingValue {
             lot_id: FreightLotId::from_bytes(b.array()?),
             owner: accounting::decode_account(b)?,
@@ -101,7 +101,7 @@ pub(super) fn decode(cursor: &mut Cursor<'_>) -> Result<HistoricalCostBook, Mate
         })
     })?;
     let count = usize::try_from(cursor.u32()?).map_err(|_| MaterialCircuitError::WireLimit)?;
-    if count > 2 * crate::MAX_MATERIAL_CIRCUIT_ROWS {
+    if count > crate::MAX_EQUIPMENT_CARRYING_ROWS {
         return Err(MaterialCircuitError::WireLimit);
     }
     let mut equipment = Vec::with_capacity(count);

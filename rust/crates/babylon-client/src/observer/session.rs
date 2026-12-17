@@ -9,23 +9,7 @@ use babylon_persistence::runtime_session::RuntimeAdvanceStage;
 use bevy::prelude::*;
 use lifecycle::LifecycleState;
 
-/// The two explicitly distinct read capabilities in the observer product.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Perspective {
-    #[default]
-    FullObserver,
-    PlayerKnowledge,
-}
-
-impl Perspective {
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::FullObserver => "FULL OBSERVER",
-            Self::PlayerKnowledge => "PLAYER KNOWLEDGE",
-        }
-    }
-}
+use crate::navigation::Perspective;
 
 /// Every asynchronous read is bound to one immutable context.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +36,9 @@ pub enum SessionPhase {
 #[derive(Resource, Debug)]
 pub struct ObserverSession {
     pub campaign: CampaignId,
-    pub perspective: Perspective,
+    /// The view the session's reads are keyed to. The `Perspective` state is the mode: the
+    /// reducer brings it into line with this value, and no code outside the session reads it.
+    pub(super) view: Perspective,
     pub durable_tick: u64,
     pub viewed_tick: u64,
     pub archive_verified_tick: u64,
@@ -77,7 +63,7 @@ impl ObserverSession {
     pub const fn new(campaign: CampaignId) -> Self {
         Self {
             campaign,
-            perspective: Perspective::FullObserver,
+            view: Perspective::FullObserver,
             durable_tick: 0,
             viewed_tick: 0,
             archive_verified_tick: 0,
@@ -102,7 +88,7 @@ impl ObserverSession {
     pub const fn context(&self) -> ObservationContext {
         ObservationContext {
             campaign: self.campaign,
-            perspective: self.perspective,
+            perspective: self.view,
             tick: self.viewed_tick,
             generation: self.generation,
         }
@@ -265,13 +251,24 @@ impl ObserverSession {
         true
     }
 
+    /// Keys the session's reads to this view: a change pauses playback and invalidates the
+    /// reads in flight.
+    ///
+    /// In the client only the reducer (the player's switch) and the admission of a campaign
+    /// in `observer_io` call it. The `Perspective` state follows at the reducer's next point.
     pub fn set_perspective(&mut self, perspective: Perspective) {
-        if self.perspective == perspective {
+        if self.view == perspective {
             return;
         }
-        self.perspective = perspective;
+        self.view = perspective;
         self.pause_playback();
         self.invalidate();
+    }
+
+    /// Keys the session to this view with no pause and no invalidation, as a fixture.
+    #[cfg(test)]
+    pub(crate) const fn key_view(&mut self, perspective: Perspective) {
+        self.view = perspective;
     }
 
     pub fn inspect_tick(&mut self, tick: u64) {

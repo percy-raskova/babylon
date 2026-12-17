@@ -29,6 +29,8 @@ use babylon_persistence::{
     ArchiveDossierProducer, ArchiveKnowledge, OrganizerDossierProducer, PendingArchiveReceipt,
     SemanticArchiveError,
 };
+use babylon_practice_contract::OrganizerAllocation;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerPartnerPolicy;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
 use postgres::{Config, NoTls};
@@ -44,6 +46,8 @@ fn command(
         .organizer_snapshot()
         .expect("the fixture snapshot builds");
     OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
+        allocation: OrganizerAllocation::None,
         campaign_id: *runtime.campaign_id().canonical_bytes(),
         actor_id: snapshot.view.actor_id,
         authority_id: snapshot.view.authority_id,
@@ -87,6 +91,32 @@ fn counts(config: &Config, campaign: CampaignId) -> Vec<i64> {
     );
     counts
 }
+fn with_finance_foreign_key<T>(
+    config: &Config,
+    campaign: CampaignId,
+    operation: impl FnOnce() -> T,
+) -> T {
+    let mut finance = config.connect(NoTls).expect("finance writer connects");
+    let mut pending = finance.transaction().expect("finance transaction starts");
+    pending
+        .batch_execute("SET CONSTRAINTS ALL IMMEDIATE")
+        .expect("the finance foreign key is checked on insertion");
+    pending
+        .execute(
+            "INSERT INTO babylon_state.economic_flow_location_v1 (
+                 campaign_id,foundation_sha256,location_key,longitude,latitude
+             ) SELECT campaign_id,foundation_sha256,'county:99999',0,0
+                 FROM babylon_state.material_campaign_foundation_v3 WHERE campaign_id=$1",
+            &[campaign.as_uuid()],
+        )
+        .expect("unfinished financial detail takes the real foundation foreign-key lock");
+    let value = operation();
+    pending
+        .rollback()
+        .expect("discard uncommitted finance detail");
+    value
+}
+
 fn qualify_durable_admission(
     runtime: &DurableMaterialRuntime,
     config: &Config,
@@ -104,9 +134,11 @@ fn qualify_durable_admission(
         (16, 12, 8)
     );
     let hold = command(runtime, OrganizerChoice::Hold, 1);
-    let accepted = runtime
-        .submit_organizer_command(&hold)
-        .expect("the fixture submits the organizer command");
+    let accepted = with_finance_foreign_key(config, campaign, || {
+        runtime
+            .submit_organizer_command(&hold)
+            .expect("financial foreign-key validation permits an ordinary organizer commitment")
+    });
     assert_eq!(runtime.session().completed_tick(), 0);
     assert_eq!(
         runtime
@@ -621,7 +653,9 @@ fn organizer_durable_ruling_failure_retry_earned_history_and_contact_recovery() 
             .pending,
         Some(accepted)
     );
-    support::advance_material_period(&mut runtime);
+    with_finance_foreign_key(&target.writer, campaign, || {
+        support::advance_material_period(&mut runtime);
+    });
     support::advance_material_period(&mut runtime);
     let held_scope = support::current_archive_scope(&reader, campaign);
     let inquiry = qualify_failed_inquiry(&mut runtime, &target.writer);
@@ -1161,6 +1195,79 @@ pub(crate) mod state_opponent {
     #[ignore = "requires the task-owned disposable PostgreSQL runtime and national source"]
     fn national_city_pd_committed_contact_and_paid_visit_survive_restart() {
         run_witnessed(HistoricalChecks::Separate);
+    }
+
+    #[test]
+    #[ignore = "requires the task-owned disposable PostgreSQL runtime and national source"]
+    fn national_city_pd_published_agitation_and_its_case_survive_restart() {
+        use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+        use babylon_persistence::economic_catalog::CapturedEconomicCatalog;
+        use babylon_practice_contract::{CityPdCaseSource, PublicVenueRecordKind};
+
+        let target = DisposableTarget::create();
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7099));
+        let foundation = CapturedEconomicCatalog::capture_national_campaign(
+            economic_catalog::national_catalog_input(),
+            campaign,
+        )
+        .expect("actual national capture")
+        .create_foundation(
+            ReplaySessionId::try_from("national-city-pd-agitation-pg").expect("session"),
+            ReplaySeed::new(319),
+        )
+        .expect("actual national foundation");
+        let digest = foundation.digest();
+        let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
+            .expect("persist actual opening");
+        let site = runtime
+            .session()
+            .material()
+            .organizer_config()
+            .and_then(|config| config.agitation)
+            .expect("the national campaign has agitation terms")
+            .workplace_cell;
+        let agitate = super::command(&runtime, OrganizerChoice::Agitate { site }, 44);
+        runtime
+            .submit_organizer_command(&agitate)
+            .expect("admit agitation command");
+        support::advance_material_period(&mut runtime);
+        let p1 = runtime.session().material().canonical_bytes().to_vec();
+        let (source, receipt) = runtime
+            .session()
+            .material()
+            .public_venue()
+            .expect("venue")
+            .records
+            .iter()
+            .find_map(|record| match record.kind {
+                PublicVenueRecordKind::AgitationHeld {
+                    organizer_receipt_id,
+                    site: published,
+                } if record.period == 1 && published == site => {
+                    Some((record.source_id, organizer_receipt_id))
+                }
+                _ => None,
+            })
+            .expect("committed P1 agitation");
+        drop(runtime);
+        let mut runtime = DurableMaterialRuntime::open(&target.writer, campaign, digest)
+            .expect("cold open authenticates P1 agitation and its original debit");
+        assert_eq!(runtime.session().material().canonical_bytes(), p1);
+        support::advance_material_period(&mut runtime);
+        let pd = runtime.session().material().city_pd().expect("PD");
+        assert!(pd.state.cases.iter().any(|case| {
+            case.source_id == source
+                && case.source_kind == CityPdCaseSource::ObservedOrganizerReceipt
+                && case.source_receipt_id == Some(receipt)
+                && (case.observed_period, case.acquired_period) == (1, 2)
+        }));
+        let p2 = runtime.session().material().canonical_bytes().to_vec();
+        drop(runtime);
+        let mut runtime = DurableMaterialRuntime::open(&target.writer, campaign, digest)
+            .expect("cold open authenticates the P2 visit that read the agitation");
+        assert_eq!(runtime.session().material().canonical_bytes(), p2);
+        support::advance_material_period(&mut runtime);
+        assert_eq!(runtime.session().completed_tick(), 3);
     }
 
     #[test]

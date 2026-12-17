@@ -162,7 +162,7 @@ The current composition uses these contracts:
 - ``contracts/current_schema.yaml``
 - ``contracts/campaign_foundation_content.yaml``
 - ``contracts/material_campaign_foundation_v3.yaml``
-- ``contracts/committed_material_tick_v3.yaml``
+- ``contracts/committed_material_tick_v4.yaml``
 - ``contracts/simulation_interval_v1.yaml``
 
 Campaign duration is captured explicitly as continuous or finite with a final
@@ -179,6 +179,17 @@ cannot replace that cursor. Earlier receipts remain in PostgreSQL and are read
 on demand. Reopening validates the prefix in bounded pages; memory is bounded,
 but cold-read work still grows with the campaign's history. Timing output
 reports whether an observation resumed an existing cursor.
+
+A committed period stores what reproducibility and save files need and
+recomputes what is derivable. Its graph family holds nine component digests:
+each is the row count, body bytes and SHA-256 of one component's relational
+graph rows, which are no longer stored. One zstd keyframe of the whole stable
+graph state is kept for the committed tail and the period before it.
+Committing a period deletes older keyframes. Node and node-value rows stay
+per period in their chunk tables. A kept period is authenticated against
+its keyframe. An older period is authenticated against its node rows and
+the first two digests. The class hypergraph is read from the keyframe, so an
+older period refuses it as not kept.
 
 Current format identities remain explicit. The runtime rejects unsupported inputs.
 Independent semantic byte and refusal vectors remain executable. Superseded

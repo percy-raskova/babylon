@@ -1,0 +1,12 @@
+# Mechanization on reinvestment (PER-388), the rulings of 2026-12-05 and 2026-12-06. Not part of the game's
+# captured input: an experiment appends it, after `mechanize_on_reinvest = true` under `[economy_adjustment]`, to
+# turn the switch on. Each step cuts the hours of a batch by a tenth; when a business decides a step, its machines
+# are set from its own wage and machine price of that moment so the step cuts what a unit costs it by 2%. An
+# industry opens each next step after it has built a tenth of its opening fleet. Hours fall to a quarter of the
+# opening at most.
+[mechanization]
+evidence_class = "Designed"
+hours_cut_bps = 1000
+cost_cut_bps = 200
+unlock_share_bps = 1000
+floor_hours_bps = 2500

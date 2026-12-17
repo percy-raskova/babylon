@@ -1,0 +1,273 @@
+//! The state types of the tree and the two computed states.
+
+use bevy::prelude::*;
+
+/// The screen the player is on. The default is the warning that opens the client.
+#[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Screen {
+    /// The content warning shown first.
+    #[default]
+    Warning,
+    /// The production introduction.
+    Intro,
+    /// The title screen. It can hold a loaded campaign.
+    Title,
+    /// The game over a loaded campaign.
+    InGame,
+}
+
+/// The page of the title menu. It exists only on [`Screen::Title`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Screen = Screen::Title)]
+pub enum TitleMenu {
+    /// The home page with New Game, Continue and the other destinations.
+    #[default]
+    Home,
+    /// The list of saved games.
+    SavedGames,
+    /// The list of observer campaigns.
+    Campaigns,
+    /// The settings page.
+    Settings,
+    /// The comparison of two saved games. Back returns to the saved games.
+    Comparison,
+}
+
+/// Whether the title is starting a campaign. It exists only on [`Screen::Title`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Screen = Screen::Title)]
+pub enum Launch {
+    /// Nothing is starting.
+    #[default]
+    Idle,
+    /// A campaign was requested and the runtime has not yet answered.
+    Pending,
+}
+
+/// The overlay over the game world. It exists only on [`Screen::InGame`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Screen = Screen::InGame)]
+pub enum Overlay {
+    /// No overlay: the world is live.
+    #[default]
+    None,
+    /// The pause menu.
+    PauseMenu,
+    /// The in-game settings page, reached from the pause menu.
+    Settings,
+}
+
+/// The popover open over the live world. It exists only while [`Overlay::None`] holds.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Overlay = Overlay::None)]
+pub enum Popover {
+    /// No popover.
+    #[default]
+    None,
+    /// The time controls.
+    TimeControls,
+    /// The lens picker.
+    LensPicker,
+    /// The interface tour. The world under it shows and takes no input.
+    InterfaceTour,
+}
+
+/// The workspace of the game. It exists only on [`Screen::InGame`].
+///
+/// Entering the game gives the workspace the campaign opens in. A visit to the title forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Screen = Screen::InGame)]
+pub enum Workspace {
+    /// The map of the world.
+    #[default]
+    Map,
+    /// The production view of one county.
+    Production,
+    /// The organizer's own workspace.
+    Organizer,
+    /// The class hypergraph of one county.
+    Classes,
+}
+
+/// The rail of the map. It exists only in [`Workspace::Map`], and leaving the map forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Map)]
+pub enum MapRail {
+    /// The inspector of the selected county.
+    #[default]
+    Inspector,
+    /// The Archive dossier. The wiki page is a panel that shows with it.
+    Dossier,
+    /// The history of committed periods.
+    History,
+}
+
+/// The rail of the production view. It exists only in [`Workspace::Production`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Production)]
+pub enum ProductionRail {
+    /// No rail.
+    #[default]
+    Closed,
+    /// The readings of the selected site.
+    Readings,
+    /// The history of committed periods.
+    History,
+}
+
+/// The rail of the class hypergraph. It exists only in [`Workspace::Classes`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Classes)]
+pub enum ClassesRail {
+    /// No rail.
+    #[default]
+    Closed,
+    /// The history of committed periods.
+    History,
+}
+
+/// The inspector of the organizer's workspace. It exists only in [`Workspace::Organizer`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Organizer)]
+pub enum OrganizerInspector {
+    /// No inspector.
+    #[default]
+    Closed,
+    /// The cited evidence.
+    Evidence,
+    /// The relationships of the organization.
+    Relationships,
+    /// The direction of the organization.
+    Direction,
+    /// The receipts of committed acts.
+    Receipts,
+    /// The organizer's personal notes.
+    Notes,
+    /// The review of a pending act.
+    Review,
+    /// The practices of the organization.
+    Practices,
+    /// The hearing.
+    Hearing,
+    /// The organization's next meeting: its agenda and the answer to each item.
+    Meeting,
+    /// The events of the viewed period and what each came after (ADR340).
+    Events,
+    /// The county's ledger.
+    CountyLedger,
+    /// The county's roster.
+    CountyRoster,
+    /// The county's session.
+    CountySession,
+    /// The food run.
+    FoodRun,
+    /// The closing report of a campaign that has run its final period (PER-403).
+    ClosingReport,
+    /// The strike fund behind a call of a stoppage: how long it pays the members who stop
+    /// (PER-403).
+    StrikeFund,
+    /// Where to call a stoppage: the forecast of a call at each workplace where the
+    /// organization has members, and the controls that draft a call there (ADR349).
+    StrikeSites,
+    /// Where to organize: each workplace of the organization's county where it may organize, what
+    /// it knows of each, and the controls that draft an investigation or a contact there (ADR360).
+    OrganizeSites,
+    /// City PD's detention of a member: who was taken, for how long, and whose contacts went
+    /// cold (PER-403).
+    Detention,
+    /// The doctrine tree and the State's tree: which line we declare, and what the police can
+    /// do to us now, as far as we know (PER-403).
+    Doctrine,
+    /// The history of committed periods, which the board's Trends button opens. It is not a
+    /// reading: it shows in the shell's History region and the board under it takes input.
+    History,
+}
+
+/// The view of a campaign: which of the two read capabilities the page shows.
+///
+/// It is a root state, so it holds on every screen. The session keys its reads to a view, and
+/// the reducer brings this state into line with that key at each of its points.
+#[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Perspective {
+    /// Everything the observer product can read.
+    #[default]
+    FullObserver,
+    /// Only what the player knows.
+    PlayerKnowledge,
+}
+
+impl Workspace {
+    /// The workspace a campaign opens in: the organizer's for an organizer campaign and the
+    /// map for any other.
+    #[must_use]
+    pub const fn opening(organizer_campaign: bool) -> Self {
+        if organizer_campaign {
+            Self::Organizer
+        } else {
+            Self::Map
+        }
+    }
+}
+
+impl OrganizerInspector {
+    /// Whether a reading is open over the board: any value but [`Self::Closed`] and
+    /// [`Self::History`].
+    #[must_use]
+    pub const fn is_reading(self) -> bool {
+        !matches!(self, Self::Closed | Self::History)
+    }
+
+    /// The reading open over the board; [`Self::Closed`] while History shows.
+    #[must_use]
+    pub const fn reading(self) -> Self {
+        if self.is_reading() {
+            self
+        } else {
+            Self::Closed
+        }
+    }
+}
+
+impl Perspective {
+    /// The words the interface shows for the view.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FullObserver => "FULL OBSERVER",
+            Self::PlayerKnowledge => "PLAYER KNOWLEDGE",
+        }
+    }
+
+    /// The other view.
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::FullObserver => Self::PlayerKnowledge,
+            Self::PlayerKnowledge => Self::FullObserver,
+        }
+    }
+}
+
+/// Computed: the game world is live, with no overlay over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WorldLive;
+
+impl ComputedStates for WorldLive {
+    type SourceStates = (Screen, Option<Overlay>);
+
+    fn compute((screen, overlay): (Screen, Option<Overlay>)) -> Option<Self> {
+        (screen == Screen::InGame && overlay == Some(Overlay::None)).then_some(Self)
+    }
+}
+
+/// Computed: the title shows the comparison page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Comparing;
+
+impl ComputedStates for Comparing {
+    type SourceStates = Option<TitleMenu>;
+
+    fn compute(page: Option<TitleMenu>) -> Option<Self> {
+        (page == Some(TitleMenu::Comparison)).then_some(Self)
+    }
+}

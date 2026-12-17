@@ -1,5 +1,7 @@
 //! Current lossless state17 storage. Canonical engine bytes remain the authority.
 //! Storage sections have compiled schemas; no identity position maps are stored.
+mod debt;
+
 mod layout;
 
 mod lookup;
@@ -7,6 +9,8 @@ mod lookup;
 mod offers;
 
 mod schema;
+
+mod tail;
 
 #[cfg(test)]
 mod tests;

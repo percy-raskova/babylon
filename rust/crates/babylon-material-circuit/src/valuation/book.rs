@@ -6,12 +6,10 @@ use super::HistoricalCostSnapshot;
 use super::Result;
 use super::StockCarryingValue;
 use super::MAX_CARRYING_STOCKS;
+use crate::DebtBook;
 use crate::EquipmentAssetId;
 use crate::EquipmentCarryingValue;
-use crate::{
-    AccountId, FreightLotId, GoodId, MaterialCircuitError, MonetaryBook, SiteId, UnitId,
-    MAX_MATERIAL_CIRCUIT_ROWS,
-};
+use crate::{AccountId, FreightLotId, GoodId, MaterialCircuitError, MonetaryBook, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
@@ -34,6 +32,11 @@ pub struct HistoricalCostBook {
 }
 
 impl HistoricalCostBook {
+    /// Account capital in canonical order without copying stock or equity positions.
+    pub fn capital_accounts(&self) -> impl Iterator<Item = &CapitalAccount> {
+        self.accounts.values()
+    }
+
     /// Capture explicit opening carrying amounts and derive initial book capital.
     /// Physical stock/lot identity and zero-quantity validation occurs when the
     /// containing material state is admitted. This is never a period balancing plug.
@@ -74,15 +77,49 @@ impl HistoricalCostBook {
         Ok(book)
     }
 
+    /// An opening debt (ADR362): each claim of a public debt book is its holder's opening capital and a charge
+    /// on the account that owes it. Run once, on a book just opened.
+    /// # Errors
+    /// `ValuationInvariant` for an account the book does not hold or one left with negative opening capital;
+    /// `Arithmetic` on overflow.
+    pub fn open_public_debt(&mut self, books: &[DebtBook]) -> Result<()> {
+        for debt in books {
+            for claim in &debt.claims {
+                let owed = super::add(super::add(claim.principal, claim.arrears)?, claim.due)?;
+                for (account, value) in [
+                    (AccountId::Site(claim.holder), owed),
+                    (
+                        AccountId::Public(debt.account),
+                        super::sub(super::zero(), owed)?,
+                    ),
+                ] {
+                    let row = self
+                        .accounts
+                        .get_mut(&account)
+                        .ok_or(MaterialCircuitError::ValuationInvariant)?;
+                    row.opening_capital = super::add(row.opening_capital, value)?;
+                }
+            }
+        }
+        if self
+            .accounts
+            .values()
+            .any(|row| row.opening_capital.micro_units() < 0)
+        {
+            return Err(MaterialCircuitError::ValuationInvariant);
+        }
+        Ok(())
+    }
+
     /// Restore only complete explicit captured state, without recapturing capital.
     /// # Errors
     /// Refuses duplicates, negative costs, unknown owners or bounded row excess.
     pub fn from_snapshot(rows: HistoricalCostSnapshot) -> Result<Self> {
         if rows.accounts.len() > crate::MAX_MONETARY_ACCOUNTS
             || rows.stocks.len() > MAX_CARRYING_STOCKS
-            || rows.freight.len() > MAX_MATERIAL_CIRCUIT_ROWS
+            || rows.freight.len() > crate::MAX_FREIGHT_LOTS
             || rows.equity.len() > crate::MAX_OWNERSHIP_CLAIMS
-            || rows.equipment.len() > 2 * MAX_MATERIAL_CIRCUIT_ROWS
+            || rows.equipment.len() > crate::MAX_EQUIPMENT_CARRYING_ROWS
         {
             return Err(MaterialCircuitError::RowLimit);
         }
@@ -161,6 +198,39 @@ impl HistoricalCostBook {
             }
         }
         Ok(book)
+    }
+
+    /// An owner's capital paid into a workplace after the close: the owner's equity carrying amount and the
+    /// workplace's contributed capital, each up by `amount`; an equity row is made if there is none.
+    ///
+    /// # Errors
+    /// `ValuationInvariant` for a negative amount, an owner that is the workplace itself, or an account the book
+    /// does not hold; `Arithmetic` for a sum that does not fit.
+    pub(crate) fn add_contribution(
+        &mut self,
+        owner: AccountId,
+        issuer: SiteId,
+        amount: Currency,
+    ) -> Result<()> {
+        let site = AccountId::Site(issuer);
+        if amount.micro_units() < 0
+            || owner == site
+            || !self.accounts.contains_key(&owner)
+            || !self.accounts.contains_key(&site)
+        {
+            return Err(MaterialCircuitError::ValuationInvariant);
+        }
+        let equity = self
+            .equity
+            .entry((owner, issuer))
+            .or_insert_with(super::zero);
+        *equity = super::add(*equity, amount)?;
+        let capital = self
+            .accounts
+            .get_mut(&site)
+            .ok_or(MaterialCircuitError::ValuationInvariant)?;
+        capital.contributed_capital = super::add(capital.contributed_capital, amount)?;
+        Ok(())
     }
 
     #[must_use]
@@ -243,9 +313,6 @@ impl HistoricalCostBook {
         for purchase in snapshot.purchases {
             accumulate(&mut totals, purchase.buyer, purchase.reserved_amount()?)?;
         }
-        for gift in snapshot.aid {
-            accumulate(&mut totals, gift.payer, gift.reserved_amount()?)?;
-        }
         for shift in snapshot.shifts {
             accumulate(&mut totals, shift.employer, shift.reserved_amount()?)?;
             let owed = shift.outstanding_wages()?;
@@ -287,6 +354,7 @@ fn accumulate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::EquipmentCohortId;
 
     fn key(index: usize) -> StockKey {
         let mut identity = [0; 32];
@@ -323,7 +391,7 @@ mod tests {
             Currency::from_micro_units(7),
         )
         .expect("the fixture stock account admits the credit");
-        assert_eq!(book.stocks.len(), 393_216);
+        assert_eq!(book.stocks.len(), 524_288);
         book.credit_stock(
             key(MAX_WORKING_CARRYING_STOCKS - 1),
             Currency::from_micro_units(3),
@@ -339,6 +407,38 @@ mod tests {
         );
         assert_eq!(book.stocks.len(), MAX_WORKING_CARRYING_STOCKS);
         assert!(!book.stocks.contains_key(&key(MAX_WORKING_CARRYING_STOCKS)));
+        assert_eq!(
+            HistoricalCostBook::from_snapshot(book.snapshot()),
+            Err(MaterialCircuitError::RowLimit)
+        );
+    }
+
+    #[test]
+    fn equipment_rows_follow_the_installed_cohorts_bound() {
+        let site = SiteId::from_bytes([1; 32]);
+        let asset = |index: usize| {
+            let mut identity = [0; 32];
+            identity[24..].copy_from_slice(
+                &u64::try_from(index)
+                    .expect("the fixture value fits the target range")
+                    .to_be_bytes(),
+            );
+            EquipmentAssetId::Installed(EquipmentCohortId::from_bytes(identity))
+        };
+        let mut book = empty_book();
+        book.equipment = (0..crate::MAX_EQUIPMENT_CARRYING_ROWS)
+            .map(|i| (asset(i), (site, crate::valuation::zero())))
+            .collect();
+        assert!(book.equipment.len() > 2 * crate::MAX_MATERIAL_CIRCUIT_ROWS);
+        assert_eq!(
+            HistoricalCostBook::from_snapshot(book.snapshot())
+                .expect("the snapshot admits a row for each cohort and installation"),
+            book
+        );
+        book.equipment.insert(
+            asset(crate::MAX_EQUIPMENT_CARRYING_ROWS),
+            (site, crate::valuation::zero()),
+        );
         assert_eq!(
             HistoricalCostBook::from_snapshot(book.snapshot()),
             Err(MaterialCircuitError::RowLimit)

@@ -72,13 +72,15 @@ fn row_value(
         .1;
     let field = |index, kind| identity(opening, section, row, index, kind);
     let order = match recipe {
-        HOUSEHOLD => babylon_material_circuit::recurring_household_order_id(
+        HOUSEHOLD => babylon_material_circuit::household_order_id(
             period,
             (
                 FinalDemandPrincipalId::from_bytes(field(0, K::FinalDemandPrincipal)?),
                 GoodId::from_bytes(field(2, K::Good)?),
                 UnitId::from_bytes(field(3, K::Unit)?),
             ),
+            SiteId::from_bytes(field(1, K::Site)?),
+            false,
         ),
         PROCUREMENT => babylon_material_circuit::recurring_procurement_order_id(
             period,

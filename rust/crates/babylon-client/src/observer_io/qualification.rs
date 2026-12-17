@@ -6,16 +6,24 @@ mod aid;
 
 mod read;
 
+mod proof;
+
 mod recovery;
 
 #[path = "qualification/state.rs"]
 mod state;
 
+#[cfg(test)]
+pub(super) use proof::tests::installed_close as installed_close_fixture;
+#[cfg(test)]
+pub(crate) use proof::tests::with_source as with_source_fixture;
+pub(super) use proof::InstalledKnown;
+pub(super) use state::elapsed;
 pub(crate) use state::NativeAudit;
 #[cfg(test)]
 use state::{admit_tick, publication_matches, RECORD_BYTES};
 pub(super) use state::{awaiting_archive, Candidate, Configuration, Work};
-use state::{elapsed, hex, write_named_record, KnownBinding, Opening, Record, Scope};
+use state::{hex, write_named_record, KnownBinding, Opening, Record, Scope};
 
 use super::PreparedObservation;
 use crate::observer::{ObservationContext, Perspective};
@@ -133,6 +141,7 @@ mod tests {
             boundary: None,
             recovery: None,
             advance: None,
+            proof: None,
         };
         let mut session = ObserverSession::new(campaign);
         session.connected_fixture();
@@ -228,12 +237,12 @@ mod tests {
             .expect("the fixture begins the authored transaction")
             .is_none());
         session.viewed_tick = 1;
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         assert!(audit
             .begin(&session)
             .expect("the fixture begins the authored transaction")
             .is_some());
-        session.perspective = Perspective::FullObserver;
+        session.key_view(Perspective::FullObserver);
         session.foundation_digest = Some("0b".repeat(32));
         assert!(audit.begin(&session).is_err());
         session.foundation_digest = Some("0a".repeat(32));
@@ -338,12 +347,12 @@ mod tests {
     fn native_wayne_knowledge_view_keeps_its_visibility_during_private_audit() {
         let directory = Directory::new();
         let (mut audit, mut session) = fixture(&directory);
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         assert!(audit
             .begin(&session)
             .expect("the fixture begins the authored transaction")
             .is_some());
-        assert_eq!(session.perspective, Perspective::PlayerKnowledge);
+        assert_eq!(session.context().perspective, Perspective::PlayerKnowledge);
         assert!(audit.audit.is_none());
     }
 
@@ -358,6 +367,67 @@ mod tests {
         session.archive_verified_tick = 0;
         session.viewed_tick = 0;
         assert!(!awaiting_archive(&session, true));
+    }
+
+    #[test]
+    fn positive_live_known_presentation_starts_before_archive_without_requesting_private_work() {
+        use super::super::{ObservationCache, PendingObservation};
+        use crate::observer_ui::ObserverFrame;
+        use bevy::prelude::*;
+
+        let (_directory, mut audit, mut session, _status) = recovery::tests::source();
+        session.key_view(Perspective::PlayerKnowledge);
+        let request = session.begin_advance().expect("admitted close");
+        let wire = babylon_persistence::runtime_session::RuntimeSessionRequest::Advance {
+            protocol_version:
+                babylon_persistence::runtime_session::RUNTIME_SESSION_PROTOCOL_VERSION,
+            scope: session.runtime_scope().expect("scope").clone(),
+            request_id: request,
+            expected_tail: babylon_persistence::runtime_session::RuntimeSessionTail {
+                resolve_tick: 0,
+                tick_content_hash: None,
+                world_hash: None,
+            },
+        };
+        audit.advance_sent(
+            audit
+                .prepare_advance(&session, &wire)
+                .expect("original custody"),
+        );
+        assert!(session.acknowledge(request, 1, Some("ab".repeat(32))));
+        audit
+            .advance_committed(&session, request)
+            .expect("accepted commit");
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            crate::test_support::HeadlessVisibilityPlugin,
+        ))
+        .insert_resource(session)
+        .insert_resource(audit)
+        .init_resource::<ObservationCache>()
+        .init_resource::<PendingObservation>()
+        .init_resource::<ObserverFrame>()
+        .add_systems(Update, super::super::runtime::start_observation);
+        app.update();
+        assert!(
+            app.world().resource::<PendingObservation>().0.is_some(),
+            "ordinary restricted presentation must start while Archive is lagging"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<ObserverSession>()
+                .archive_verified_tick,
+            0
+        );
+        assert_eq!(
+            app.world()
+                .resource::<NativeAudit>()
+                .audit
+                .as_ref()
+                .map(MaterialAudit::completed_tick),
+            Some(0)
+        );
     }
 
     #[test]

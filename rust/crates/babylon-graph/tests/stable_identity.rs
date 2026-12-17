@@ -490,6 +490,8 @@ struct StateFacts {
     edge_f64: Vec<(String, NodeId, NodeId, String, f64)>,
     node_currency: Vec<(NodeId, String, Currency)>,
     hyperedge_f64: Vec<(HyperedgeId, String, f64)>,
+    membership_f64: Vec<(HyperedgeId, NodeId, String, f64)>,
+    membership_currency: Vec<(HyperedgeId, NodeId, String, Currency)>,
 }
 
 impl StateFacts {
@@ -502,6 +504,8 @@ impl StateFacts {
             edge_f64: graph.all_edge_attributes(),
             node_currency: graph.all_currency_attributes(),
             hyperedge_f64: graph.all_hyperedge_attributes(),
+            membership_f64: graph.all_membership_attributes(),
+            membership_currency: graph.all_membership_currency_attributes(),
         }
     }
 }
@@ -527,6 +531,12 @@ impl CanonicalState for StateFacts {
     }
     fn all_hyperedge_attributes(&self) -> Vec<(HyperedgeId, String, f64)> {
         self.hyperedge_f64.clone()
+    }
+    fn all_membership_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, f64)> {
+        self.membership_f64.clone()
+    }
+    fn all_membership_currency_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, Currency)> {
+        self.membership_currency.clone()
     }
 }
 
@@ -612,10 +622,9 @@ fn stable_state<G: GraphSubstrate + CanonicalState>(value: &StateFixture<G>) -> 
         .expect("the fixture graph encodes its stable state")
 }
 
-#[test]
-fn stable_graph_state_eight_sections_and_scalar_bytes_are_exact() {
-    let value = state_fixture::<MemoryGraph>(false);
-    let expected = [
+/// The eight-section fixture's pinned bytes, shared by the two tests that pin them.
+fn eight_section_pinned_bytes() -> Vec<u8> {
+    [
         b"babylon.stable-graph\0".as_slice(),
         &1_u32.to_be_bytes(),
         &[0x01],
@@ -665,7 +674,13 @@ fn stable_graph_state_eight_sections_and_scalar_bytes_are_exact() {
         &str32("coalition/cohesion"),
         &0.25_f64.to_bits().to_be_bytes(),
     ]
-    .concat();
+    .concat()
+}
+
+#[test]
+fn stable_graph_state_eight_sections_and_scalar_bytes_are_exact() {
+    let value = state_fixture::<MemoryGraph>(false);
+    let expected = eight_section_pinned_bytes();
 
     assert_eq!(stable_state(&value).canonical_bytes(), expected);
 }
@@ -876,5 +891,323 @@ fn stable_graph_state_refuses_non_finite_values_and_strength_aliases() {
     assert_eq!(
         stable_state::encode_stable_graph_state(&invalid, &resolver),
         Err(StableIdentityError::StrengthAttribute)
+    );
+}
+
+/// Two nations over the same two groups, with a value on three memberships.
+fn membership_store(valued: bool) -> StateFixture<HypergraphStore> {
+    let mut graph = HypergraphStore::default();
+    let a = graph
+        .add_node("group")
+        .expect("the fixture adds a node with a registered kind");
+    let b = graph
+        .add_node("group")
+        .expect("the fixture adds a node with a registered kind");
+    let first = graph
+        .add_hyperedge("nation", &[a, b])
+        .expect("the fixture graph admits the authored hyperedge");
+    let second = graph
+        .add_hyperedge("nation", &[a, b])
+        .expect("the fixture graph admits the authored hyperedge");
+    if valued {
+        for (hyperedge, member, value) in [(first, a, 3.0), (second, a, 7.0), (first, b, -0.5)] {
+            graph
+                .update_membership_attribute(hyperedge, member, "nation/households", value)
+                .expect("the fixture membership carries the authored value");
+        }
+    }
+    StateFixture {
+        graph,
+        node_names: HashMap::from([(a, "group-a".to_owned()), (b, "group-b".to_owned())]),
+        hyperedge_names: HashMap::from([
+            (first, "nation-1".to_owned()),
+            (second, "nation-2".to_owned()),
+        ]),
+    }
+}
+
+fn membership_state(
+    value: &StateFixture<HypergraphStore>,
+) -> (StableElementResolver, StableGraphState) {
+    let resolver = StableElementResolver::seal(
+        &value.graph,
+        "demo/world",
+        &value.node_names,
+        &value.hyperedge_names,
+    )
+    .expect("the fixture seals the prepared period");
+    let state = stable_state::encode_stable_graph_state(&value.graph, &resolver)
+        .expect("the fixture graph encodes its stable state");
+    (resolver, state)
+}
+
+#[test]
+fn a_membership_free_stable_graph_keeps_its_bytes() {
+    let value = state_fixture::<MemoryGraph>(false);
+    let state = stable_state(&value);
+    assert_eq!(state.rows().membership_f64().len(), 0);
+    // Section 0x08 is the last: no ninth section, not even a zero count.
+    let tail = [
+        &[0x08_u8][..],
+        &1_u32.to_be_bytes(),
+        &str32("coalition-a"),
+        &str32("coalition/cohesion"),
+        &0.25_f64.to_bits().to_be_bytes(),
+    ]
+    .concat();
+    assert!(state.canonical_bytes().ends_with(&tail));
+    // And the bytes are the pinned array of the eight-section test, whole.
+    assert_eq!(
+        state.canonical_bytes(),
+        eight_section_pinned_bytes().as_slice()
+    );
+    let decoded =
+        StableGraphState::decode(state.canonical_bytes()).expect("a membership-free state decodes");
+    assert_eq!(decoded, state);
+}
+
+#[test]
+fn the_ninth_section_is_pinned_byte_for_byte() {
+    let mut value = state_fixture::<MemoryGraph>(false);
+    let (coalition, workers) = (
+        *value
+            .hyperedge_names
+            .keys()
+            .next()
+            .expect("the fixture has one hyperedge"),
+        *value
+            .node_names
+            .iter()
+            .find(|(_, name)| name.as_str() == "workers")
+            .expect("the fixture has workers")
+            .0,
+    );
+    value
+        .graph
+        .update_membership_attribute(coalition, workers, "coalition/households", 2.5)
+        .expect("the fixture membership carries the authored value");
+    let state = stable_state(&value);
+    let tail = [
+        &[0x09_u8][..],
+        &1_u32.to_be_bytes(),
+        &str32("coalition-a"),
+        &str32("workers"),
+        &str32("coalition/households"),
+        &2.5_f64.to_bits().to_be_bytes(),
+    ]
+    .concat();
+    assert!(state.canonical_bytes().ends_with(&tail));
+    assert_eq!(
+        state.rows().membership_f64(),
+        &[(
+            "coalition-a".to_owned(),
+            "workers".to_owned(),
+            "coalition/households".to_owned(),
+            2.5_f64.to_bits()
+        )]
+    );
+}
+
+#[test]
+fn membership_values_round_trip_through_stable_bytes_and_restore() {
+    let source = membership_store(true);
+    let (_, state) = membership_state(&source);
+    assert_eq!(state.rows().membership_f64().len(), 3);
+    let decoded =
+        StableGraphState::decode(state.canonical_bytes()).expect("the encoded state decodes");
+    assert_eq!(decoded, state);
+
+    let mut target = membership_store(false);
+    let (resolver, bare) = membership_state(&target);
+    assert_eq!(bare.rows().membership_f64().len(), 0);
+    target
+        .graph
+        .restore_stable_state(&resolver, &decoded)
+        .expect("the same topology accepts the checkpoint");
+    assert_eq!(
+        target
+            .graph
+            .state_hash()
+            .expect("the restored store hashes"),
+        source.graph.state_hash().expect("the source store hashes"),
+    );
+    let (_, again) = membership_state(&target);
+    assert_eq!(again.canonical_bytes(), state.canonical_bytes());
+}
+
+#[test]
+fn membership_amounts_round_trip_through_stable_bytes_and_restore_and_clear() {
+    let mut source = membership_store(true);
+    let named = |value: &StateFixture<HypergraphStore>, nation: &str, group: &str| {
+        let id = *value
+            .hyperedge_names
+            .iter()
+            .find(|(_, name)| name.as_str() == nation)
+            .expect("the fixture names the nation")
+            .0;
+        let node = *value
+            .node_names
+            .iter()
+            .find(|(_, name)| name.as_str() == group)
+            .expect("the fixture names the group")
+            .0;
+        (id, node)
+    };
+    // An odd amount over 2^53 micro-units, and one on a membership with no binary64 value.
+    let wages = Currency::from_micro_units(319_502_463_680_743_201);
+    for (nation, group, amount) in [
+        ("nation-1", "group-a", wages),
+        ("nation-2", "group-b", Currency::from_micro_units(9)),
+    ] {
+        let (hyperedge, member) = named(&source, nation, group);
+        source
+            .graph
+            .update_membership_currency(hyperedge, member, "nation/wages", amount)
+            .expect("the fixture membership carries the authored amount");
+    }
+    let (_, state) = membership_state(&source);
+    assert_eq!(state.rows().membership_f64().len(), 3);
+    assert_eq!(
+        state.rows().membership_currency(),
+        [
+            (
+                "nation-1".to_owned(),
+                "group-a".to_owned(),
+                "nation/wages".to_owned(),
+                319_502_463_680_743_201
+            ),
+            (
+                "nation-2".to_owned(),
+                "group-b".to_owned(),
+                "nation/wages".to_owned(),
+                9
+            ),
+        ]
+    );
+    let tail = [
+        &str32("nation-2")[..],
+        &str32("group-b"),
+        &str32("nation/wages"),
+        &9_i128.to_be_bytes(),
+    ]
+    .concat();
+    assert!(state.canonical_bytes().ends_with(&tail));
+    let decoded =
+        StableGraphState::decode(state.canonical_bytes()).expect("the encoded state decodes");
+    assert_eq!(decoded, state);
+
+    let mut target = membership_store(false);
+    let (resolver, bare) = membership_state(&target);
+    target
+        .graph
+        .restore_stable_state(&resolver, &decoded)
+        .expect("the same topology accepts the checkpoint");
+    assert_eq!(
+        target
+            .graph
+            .state_hash()
+            .expect("the restored store hashes"),
+        source.graph.state_hash().expect("the source store hashes"),
+    );
+    let (hyperedge, member) = named(&target, "nation-1", "group-a");
+    assert_eq!(
+        target
+            .graph
+            .membership_attribute_currency(hyperedge, member, "nation/wages"),
+        Ok(wages)
+    );
+    let (_, again) = membership_state(&target);
+    assert_eq!(again.canonical_bytes(), state.canonical_bytes());
+
+    // A restore from a source with no amount leaves none in the live store.
+    target
+        .graph
+        .restore_stable_state(&resolver, &bare)
+        .expect("the same topology accepts the checkpoint");
+    assert_eq!(target.graph.all_membership_currency_attributes().len(), 0);
+    assert_eq!(target.graph.all_membership_attributes().len(), 0);
+}
+
+#[test]
+fn a_restore_clears_values_the_source_does_not_carry() {
+    let source = membership_store(false);
+    let (_, bare) = membership_state(&source);
+    let mut live = membership_store(true);
+    let (resolver, _) = membership_state(&live);
+    let (hyperedge, member) = {
+        let id = *live
+            .hyperedge_names
+            .iter()
+            .find(|(_, name)| name.as_str() == "nation-1")
+            .expect("nation-1")
+            .0;
+        let node = *live
+            .node_names
+            .iter()
+            .find(|(_, name)| name.as_str() == "group-a")
+            .expect("group-a")
+            .0;
+        (id, node)
+    };
+    assert_eq!(
+        live.graph
+            .membership_attribute(hyperedge, member, "nation/households"),
+        Ok(3.0)
+    );
+    live.graph
+        .restore_stable_state(&resolver, &bare)
+        .expect("the same topology accepts the checkpoint");
+    let error = live
+        .graph
+        .membership_attribute(hyperedge, member, "nation/households")
+        .expect_err("no value of the live store survives a restore");
+    assert!(error.message.contains("never written"), "{}", error.message);
+    assert_eq!(live.graph.all_membership_attributes().len(), 0);
+}
+
+#[test]
+fn a_refused_restore_changes_nothing_in_the_store() {
+    // The source has the same two nations but a third group, so the topology
+    // differs and the restore is refused. The live store carries values and
+    // the source carries other values: after the refusal nothing moved.
+    let mut source = membership_store(true);
+    let extra = source
+        .graph
+        .add_node("group")
+        .expect("the fixture adds a node with a registered kind");
+    source.node_names.insert(extra, "group-c".to_owned());
+    let (_, foreign) = membership_state(&source);
+
+    let mut live = membership_store(false);
+    let nation = *live
+        .hyperedge_names
+        .iter()
+        .find(|(_, name)| name.as_str() == "nation-1")
+        .expect("nation-1")
+        .0;
+    let group = *live
+        .node_names
+        .iter()
+        .find(|(_, name)| name.as_str() == "group-a")
+        .expect("group-a")
+        .0;
+    live.graph
+        .update_membership_attribute(nation, group, "nation/households", 11.0)
+        .expect("the fixture membership carries the authored value");
+    let (resolver, _) = membership_state(&live);
+    let before = live.graph.state_hash().expect("the live store hashes");
+
+    assert_eq!(
+        live.graph.restore_stable_state(&resolver, &foreign),
+        Err(StableIdentityError::TopologyChanged)
+    );
+    assert_eq!(
+        live.graph.state_hash().expect("the live store hashes"),
+        before
+    );
+    assert_eq!(
+        live.graph
+            .membership_attribute(nation, group, "nation/households"),
+        Ok(11.0)
     );
 }

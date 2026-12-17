@@ -114,6 +114,13 @@ pub(crate) fn config(
     identity
         .extend_from_slice(&serde_json::to_vec(d).map_err(|_| MichiganDefinesError::Canonical)?);
     let config = OrganizerConfig {
+        doctrine: None,
+        agitation: None,
+        dues: None,
+        organization: None,
+        strike: None,
+        hearing: None,
+        review: None,
         aid_bindings: vec![],
         collection: None,
         schema_version: ORGANIZER_SCHEMA_VERSION,
@@ -128,6 +135,7 @@ pub(crate) fn config(
         neighborhood_partner: partner(2),
         participants,
         time_binding: OrganizerTimeBindingMode::FixedTimeControl,
+        county_workplaces: Vec::new(),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

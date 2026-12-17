@@ -3,10 +3,13 @@
 use super::{
     capture_identity, material_storage, runtime_checkpoint, CampaignId, CapturedMaterialFoundation,
     Config, DurableMaterialRuntime, FoundationReadSource, HypergraphStore, IdentifiedMaterialTick,
-    MaterialComponentIdentity, MaterialEnvelopeRead, MaterialReadAuthority, MaterialReplayError,
-    MaterialReplaySession, MaterialRuntimeError, MaterialRuntimeFoundation, NoTls,
-    StoredMaterialTick, StoredTickReadSource,
+    MaterialComponentIdentity, MaterialEnvelopeRead, MaterialReadAuthority, MaterialReplaySession,
+    MaterialRuntimeError, MaterialRuntimeFoundation, NoTls, StoredMaterialTick,
+    StoredTickReadSource,
 };
+use crate::history_checkpoint;
+use crate::history_checkpoint::HistoryCheckpoint;
+use crate::production_projection::history::OrderHistory;
 use babylon_tick::public_venue::AdmittedPublicVenueSource;
 use material_storage::Error;
 use material_storage::OpeningRegister;
@@ -20,6 +23,7 @@ struct CapturedOpen {
     tick: u64,
     marker: Option<Row>,
     checkpoint: Option<CapturedRuntimeCheckpoint>,
+    history: Option<Vec<u8>>,
 }
 
 impl CapturedOpen {
@@ -38,19 +42,32 @@ impl CapturedOpen {
                 i64::try_from(tick).map_err(|_| MaterialRuntimeError::Bounds)?,
             )?
         };
-        let checkpoint = if tick == 0 {
-            None
+        let (checkpoint, history) = if tick == 0 {
+            (None, None)
         } else {
-            Some(CapturedRuntimeCheckpoint::capture(
-                transaction,
-                campaign,
-                tick,
-            )?)
+            let tick_sql = i64::try_from(tick).map_err(|_| MaterialRuntimeError::Bounds)?;
+            let history = transaction
+                .query_opt(
+                    "SELECT checkpoint_bytes FROM babylon_state.history_checkpoint_v1 \
+                     WHERE campaign_id=$1::uuid AND resolve_tick=$2",
+                    &[campaign.as_uuid(), &tick_sql],
+                )?
+                .map(|row| row.try_get::<_, Vec<u8>>(0))
+                .transpose()?;
+            (
+                Some(CapturedRuntimeCheckpoint::capture(
+                    transaction,
+                    campaign,
+                    tick,
+                )?),
+                history,
+            )
         };
         Ok(Self {
             tick,
             marker,
             checkpoint,
+            history,
         })
     }
 }
@@ -92,16 +109,11 @@ pub(super) fn restore<C>(
     let lookup = OpeningRegister::from_opening(&foundation.register).map_err(Error::State)?;
     let initial_lookup_chain = material_storage::initial_lookup_chain(&lookup)?;
     let stored = if let Some(checkpoint) = captured.checkpoint {
-        let scope = foundation
-            .graph
-            .stable_graph_state()
-            .map_err(MaterialReplayError::Graph)?
-            .scenario_scope()
-            .to_owned();
+        let scope = foundation.graph.stable_resolver().scenario_scope();
         let components = MaterialComponentIdentity::from_foundation(&foundation.graph_foundation);
         Some(checkpoint.admit(
             MaterialReadAuthority::cold(
-                &scope,
+                scope,
                 digest,
                 &components,
                 &lookup,
@@ -126,7 +138,15 @@ pub(super) fn restore<C>(
             )
         })
         .transpose()?;
+    let history = restore_history(
+        &foundation,
+        captured.tick,
+        captured.history,
+        stored.as_ref(),
+    )?;
     let tail_envelope_digest = stored.as_ref().map(|tick| tick.envelope.digest());
+    // The restored tail's own receipts: the fund's figures of the period that closed survive a reopening.
+    let closed_fund = stored.as_ref().map(|tick| tick.closed_fund.clone());
     let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
     let mut session = foundation.into_session()?;
     let (tail, lookup_chain) =
@@ -149,8 +169,41 @@ pub(super) fn restore<C>(
         tail_envelope_digest,
         last_receipt: None,
         last_choice_receipts: Vec::new(),
+        closed_fund,
         body_attribution,
+        history,
     })
+}
+
+/// The observer's order history at the restored tail. The tail's authenticated envelope binds
+/// the digest of the checkpoint stored with it, so bytes that differ from that digest, or a
+/// digest without bytes, are refused. A tail stored without a checkpoint restores none, and the
+/// campaign goes on without them.
+fn restore_history(
+    foundation: &MaterialRuntimeFoundation,
+    tick: u64,
+    bytes: Option<Vec<u8>>,
+    stored: Option<&StoredMaterialTick<'_>>,
+) -> Result<Option<OrderHistory>, MaterialRuntimeError> {
+    let Some(stored) = stored else {
+        return Ok(OrderHistory::from_opening(
+            foundation.material_catalog(),
+            foundation.register.state(),
+        )
+        .ok());
+    };
+    match (stored.history_checkpoint, bytes) {
+        (None, None) => Ok(None),
+        (Some(digest), Some(bytes)) if history_checkpoint::digest(&bytes) == digest => {
+            let checkpoint = HistoryCheckpoint::decode(&bytes, tick, foundation.digest())
+                .map_err(|_| MaterialRuntimeError::InvalidCheckpoint)?;
+            if checkpoint.lookup_chain != stored.lookup_chain {
+                return Err(MaterialRuntimeError::InvalidCheckpoint);
+            }
+            Ok(Some(checkpoint.orders))
+        }
+        _ => Err(MaterialRuntimeError::InvalidCheckpoint),
+    }
 }
 
 fn reconstruct_sources(
@@ -161,15 +214,10 @@ fn reconstruct_sources(
     lookup: &OpeningRegister,
     stored: &StoredMaterialTick<'_>,
 ) -> Result<Vec<AdmittedPublicVenueSource>, MaterialRuntimeError> {
-    let scope = foundation
-        .graph
-        .stable_graph_state()
-        .map_err(MaterialReplayError::Graph)?
-        .scenario_scope()
-        .to_owned();
+    let scope = foundation.graph.stable_resolver().scenario_scope();
     let components = MaterialComponentIdentity::from_foundation(&foundation.graph_foundation);
     let authority = MaterialReadAuthority::cold(
-        &scope,
+        scope,
         foundation.digest(),
         &components,
         lookup,
@@ -206,7 +254,10 @@ fn restore_checkpoint(
         return Ok((None, initial_lookup_chain));
     };
     session.restore_full_checkpoint_with_sources(
-        &stored.graph,
+        stored
+            .graph
+            .whole()
+            .ok_or(MaterialRuntimeError::InvalidCheckpoint)?,
         &stored.material,
         &stored.sections.world_register,
         stored.register.into_owned(),

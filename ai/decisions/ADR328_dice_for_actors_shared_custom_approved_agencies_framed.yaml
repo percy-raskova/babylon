@@ -1,0 +1,185 @@
+ADR328_dice_for_actors_shared_custom_approved_agencies_framed:
+  title: A decision model sets the odds for single actors and the seed rolls; Amendment AM stands; a need's purse is shared among its sellers; the shared custom design approved; public bodies pursue what their funding rules pay, at three levels
+  date: '2026-11-27'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-27, night, with the page of a published decision
+        model (a state and named questions in, typed answers with
+        probabilities out, one pass, no generated text): "I am thinking we
+        could use this combined with our Lawverian probability to have in
+        game agents".
+    - >-
+        Director, 2026-11-27, night, after the lead's objections: "this is a
+        game so its fine to have random and the ai model can generate the
+        dice roll probabilities, its brilliant i believe. this is how we
+        model agents in the aggregate at scale: by sending them game state to
+        this and then like having a bunch of models roll based on the
+        outcomes and what not every turn. and if we can trace the random
+        numbers to a seed generated every turn it has randomness so
+        entertainment, but also mathematical rigor. we already have a
+        probability system, i think we have the principled maths to do this,
+        we can tie it into contradictions".
+    - >-
+        Director, 2026-11-27, in the question dialog, asked where the model's
+        dice sit given Amendment AM: "Dice for actors (Recommended)".
+    - >-
+        Director, 2026-11-27, same dialog, asked whether the model may be
+        downloaded and run on the development machine for a test: "Yes, run
+        it (Recommended)".
+    - >-
+        Director, 2026-11-27, same dialog, asked how a need bids when a
+        household has several sellers: "Each seller sees its share
+        (Recommended)".
+    - >-
+        Director, 2026-11-27, same dialog, asked to approve the short design
+        "Shared custom and each place's own pace": "Approve as written
+        (Recommended)".
+    - >-
+        Director, 2026-11-27, second dialog, asked what a public service body
+        is after: "What its funding rule pays (Recommended)".
+    - >-
+        Director, 2026-11-27, second dialog, asked whether the levels of
+        government are separate bodies: "Three levels (Recommended)".
+    - >-
+        Director, 2026-11-27, second dialog, asked how public schools,
+        colleges and hospitals are paid as agencies: "Taxes, free at use
+        (Recommended)".
+  context: |
+    THE MODEL. Its card describes "a decision model for text, pictures, and
+    video" that "returns calibrated answers in one forward pass, without
+    generating tokens": a state and named questions in, typed answers with
+    their probabilities out, with "no sampling parameters to set". About 1.9
+    thousand million parameters in one file of 3.84 GB. Its licence allows
+    commercial use only to a legal entity under 10 million dollars of annual
+    revenue; it is not free software.
+
+    THE FORM FITS. Lawvere's paper of 1962 sets a decision problem as an
+    observation followed by a decision rule, both probabilistic mappings.
+    Amendment AJ's finite material transition kernel is a mapping of that
+    kind into a finite list of typed effects, drawn by a replay-keyed
+    realization and receipted. The model returns a distribution over a
+    finite list and draws nothing itself.
+
+    WHAT IT MEETS. The Game Design Standard, section 5: "the narrator is a
+    voice over it, never a hand in it. Narration never enters the tick hash;
+    the LLM never touches the input path". The Constitution: "AI can
+    observe, retrieve knowledge allowed by fog, and narrate with citations.
+    AI must not adjudicate mechanics". Amendment AJ: "AJ grants no stochastic
+    authority to Recognizer, ExternalEvent, or Intent". Amendment AM, which
+    the Director ruled on 19 November "survives as written": the response of
+    a population emerges from each member comparing material amounts. The
+    lead brought each of these to the Director before the dialog, and
+    Amendment AM in the question itself.
+
+    THE SHORT DESIGN. An independent reader checked the draft of "Shared
+    custom and each place's own pace". It found one conflict with an
+    approved text, the opening design's call 20: "A need still bids with the
+    whole purse, as today."
+
+    PUBLIC JOBS, COUNTED (reference data, 2024, covered employment): 22.5
+    million of 150.4 million; 2.9 million federal, 4.8 million state, 14.8
+    million local. Public schools 7.2 million, public colleges 2.1 million,
+    public hospitals 1.3 million; public administration proper 8.1 million.
+    The opening pays the last group by grants and has households pay the
+    whole price of the first three.
+  decision: |
+    D1. DICE FOR ACTORS. A pinned decision model sets the odds of what each
+        single actor does among the acts open to it and that it can afford:
+        a landlord company, a sheriff, a school district, a union local, a
+        firm. The actor's stated aim is what the model is told it pursues.
+        The acts and their costs are the game's. Each roll is traced to the
+        turn's seed. Rules already ruled for an actor stand.
+
+    D2. AMENDMENT AM STANDS. How many households join, pay, move or rise in
+        answer follows from their own conditions. The model sets no odds for
+        what groups of households do. "Dice for the masses too" was not
+        picked.
+
+    D3. NOTHING OF D1 IS BUILT UNTIL THE DIRECTOR HAS SIGNED THE CHANGES TO
+        THE LAW. They come as one document with the storm change of the same
+        day: the Game Design Standard's section 5, the Constitution's
+        sentence on what a model may do, Amendment AJ, and ADR248.
+
+    D4. THE TEST. The model may be downloaded and run on the development
+        machine for a test: the publisher's code read first, the network off
+        when it runs, the files on the dev SSD, about an hour of the
+        graphics card. The grant is for the test.
+
+    D5. THE PURSE. A need still bids everything the household has, split
+        among its sellers by what it asks of each. A short seller can take
+        only its share, and what it cannot serve goes on to the buyer's
+        other sellers in the same period, with the rest of the money.
+
+    D6. THE SHORT DESIGN IS APPROVED as committed at 81d569253. Its plan is
+        written next and it is built before the country's long run.
+
+    D7. WHAT A PUBLIC SERVICE BODY IS AFTER. Each pursues the money its own
+        funding rule would bring it next year: a school district by pupils
+        on the roll, a public hospital by treatments somebody pays for, a
+        relief office by federal rules that reward cutting the rolls, a
+        treasurer by what it collects, fines and tax foreclosures included.
+        Nobody's aim is the service itself. A law that changes a funding
+        rule changes what every body of that kind does the next year.
+
+    D8. THREE LEVELS. Local, state and federal bodies each have their own
+        taxes and budget. Grants from above are rows the higher body can
+        cut. A public body may pay another.
+
+    D9. PUBLIC SCHOOLS, COLLEGES AND HOSPITALS are paid from taxes and are
+        free at use. They leave the trade households pay for; private
+        schools and clinics stay a trade. The tax rate rises to carry them
+        and the opening's accounts are run again.
+
+    D10. D7, D8 AND D9 ARE BUILT WITH THE AGENCIES, after the pay fight's
+         first part (ADR327, S3). Until then ADR327's S4 and the opening
+         design's call 7 stand.
+  amends:
+    - >-
+        The opening design, call 20 ("A need still bids with the whole
+        purse, as today"): with several sellers the purse is split among
+        them (D5).
+    - >-
+        The opening design, call 7 ("Public schools and hospitals stay with
+        household services and are paid for by households"): replaced by D9
+        when the agencies are built.
+    - >-
+        ADR326, S4, the way a short place's public providers are paid (the
+        national fund pays them directly, since "One public body cannot pay
+        another in the engine"): replaced by D8 when the agencies are built.
+        The ruling "Every place opens even" stands.
+    - >-
+        ADR327, S3 ("What each kind of agency is after is the Director's to
+        rule and is brought as questions"): ruled for the service side by
+        D7. The police side is in the porch session of 25 October.
+    - >-
+        The Game Design Standard's section 5, the Constitution's sentence on
+        what a model may do, Amendment AJ and ADR248: to be amended for D1
+        by the Director's signature (D3). Their texts are unchanged by this
+        record.
+  lead_readings_for_the_director_to_check:
+    - >-
+        Every roll keeps a designed fallback, so the game is whole without
+        the model: a player without the weights, the tests and the bench
+        run on the fallback or on recorded odds. This follows the Standard's
+        own "Template-first is the fallback and the discipline", and the
+        licence leaves no other way under the AGPL and CC0 ruling.
+    - >-
+        The model's answers are recorded with the period and never
+        recomputed in a replay, as the Standard already demands of
+        narration. The model is asked between periods; the engine's period
+        stays a pure transformation of state, recorded inputs and seed.
+    - >-
+        The model's odds become exact mass by the one conversion Amendment
+        AJ allows, and the draw is the kernel's own. No second source of
+        randomness is added.
+    - >-
+        Each funding rule of D7 is a row of law with a public record, in the
+        form ADR315's H2 gives an institution's rule. The agencies' design
+        names each rule and its source.
+    - >-
+        The Director's "agents in the aggregate at scale" is read as the
+        thousands of single actors of D1, not as groups of households, since
+        the Director picked "Dice for actors" with Amendment AM standing.

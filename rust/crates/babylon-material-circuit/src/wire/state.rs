@@ -3,6 +3,7 @@
 use super::accounting;
 use super::capacity;
 use super::services;
+use crate::CircuitAccounting;
 use crate::MaterialCatalogDefinition;
 
 use crate::{
@@ -16,9 +17,10 @@ use crate::transition;
 use crate::MaintenanceService;
 use crate::MaterialCatalog;
 use crate::{
-    CapacityRow, CorridorCapacity, CorridorId, FreightLotId, GoodId, InputOutputCoefficient,
-    InventoryRow, LaborCapacityRow, LaborCoefficient, MaterialCircuitError, MaterialCircuitState,
-    OrderAccessMode, OrderId, OrderRow, ProcessId, ProcessOutput, ProductionCommitment, RouteId,
+    CapacityRow, CorridorCapacity, CorridorId, EquipmentDefinitionId, EquipmentPosition,
+    FreightLotId, GoodId, IndustryFrontier, InputOutputCoefficient, InventoryRow, LaborCapacityRow,
+    LaborCoefficient, MaterialCircuitError, MaterialCircuitState, OrderAccessMode, OrderId,
+    OrderRow, ProcessId, ProcessOutput, ProcessTechnique, ProductionCommitment, RouteId,
     RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId, SiteLogisticsNode, SupplierRoute,
     UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
 };
@@ -29,12 +31,139 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    69, 46, 32, 180, 200, 146, 10, 121, 77, 45, 41, 185, 171, 36, 114, 87, 4, 229, 126, 84, 148,
-    96, 130, 54, 178, 68, 1, 7, 164, 96, 29, 143,
+    142, 55, 14, 28, 36, 31, 142, 112, 169, 72, 250, 53, 19, 110, 170, 135, 163, 121, 67, 55, 139,
+    128, 43, 209, 175, 44, 17, 179, 137, 10, 197, 215,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
-pub const MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION: u16 = 21;
+pub const MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION: u16 = 22;
+/// The enabled lifecycle adds an authenticated resident-time extension.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION: u16 = 24;
+/// Without a lifecycle book; with the tail of the financial rows (a budget in proportion).
+pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 25;
+/// With a lifecycle book and with the tail of the financial rows.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 26;
+/// Without a lifecycle book; with the tail of the financial rows and the bills between businesses after it.
+pub const MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION: u16 = 27;
+/// With a lifecycle book, the tail of the financial rows and the bills between businesses after it.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION: u16 = 28;
+/// Each version from 22 to 26 with the rows of the processes' techniques and the industries' frontiers (PER-388)
+/// as the frame's last tail: 22 becomes 29.
+pub const MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 29;
+/// 24 with the techniques' rows.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 30;
+/// 25 with the techniques' rows.
+pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 31;
+/// 26 with the techniques' rows.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 32;
+/// 27 with the techniques' rows after the bills.
+pub const MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 33;
+/// 28 with the techniques' rows after the bills.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 34;
+/// Each version from 22 to 34 with the public debt books (ADR362) as the frame's last tail, after the
+/// techniques' rows: the versions without the books in rising order become 35 to 46.
+pub const MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION: u16 = 35;
+/// The versions without debt books, in the order their versions with the books follow 34.
+const VERSIONS_WITHOUT_DEBT: [u16; 12] = [22, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34];
+fn state_version(state: &MaterialCircuitState) -> u16 {
+    let bills = state.has_bills();
+    let debt = state.has_debt();
+    let version = version_of(Extensions {
+        lifecycle: state.household_lifecycle().is_some(),
+        programs: bills || state.has_public_program_extension(),
+        bills,
+        techniques: {
+            let position = &state.capacity_reservations.equipment;
+            !position.techniques.is_empty() || !position.frontiers.is_empty()
+        },
+    });
+    if debt {
+        with_debt(version)
+    } else {
+        version
+    }
+}
+
+/// The version of a frame with debt books whose other extensions write `version`.
+fn with_debt(version: u16) -> u16 {
+    let at = VERSIONS_WITHOUT_DEBT
+        .iter()
+        .position(|&v| v == version)
+        .and_then(|at| u16::try_from(at).ok())
+        .unwrap_or(0);
+    MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION + at
+}
+
+/// The version without debt books of a version, and whether it has them.
+fn split_debt(version: u16) -> (u16, bool) {
+    version
+        .checked_sub(MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION)
+        .and_then(|at| VERSIONS_WITHOUT_DEBT.get(usize::from(at)))
+        .map_or((version, false), |&base| (base, true))
+}
+
+/// The extensions a frame carries past its base fields. Bills always carry the programs' tail, so a frame with
+/// bills names its programs as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one optional section of the frame, and together they name its version"
+)]
+struct Extensions {
+    /// The lifecycle book.
+    lifecycle: bool,
+    /// The public programs' tail of the financial rows.
+    programs: bool,
+    /// The bills between businesses after the programs' tail.
+    bills: bool,
+    /// The rows of the processes' techniques, the frame's last tail.
+    techniques: bool,
+}
+
+/// The version a frame writes for its extensions.
+const fn version_of(extensions: Extensions) -> u16 {
+    let Extensions {
+        lifecycle,
+        programs,
+        bills,
+        techniques,
+    } = extensions;
+    match (lifecycle, programs || bills, bills, techniques) {
+        (false, false, _, false) => SCHEMA_VERSION,
+        (true, false, _, false) => MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
+        (false, true, false, false) => MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
+        (true, true, false, false) => {
+            MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
+        }
+        (false, true, true, false) => MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
+        (true, true, true, false) => MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION,
+        (false, false, _, true) => MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (true, false, _, true) => MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (false, true, false, true) => {
+            MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION
+        }
+        (true, true, false, true) => {
+            MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION
+        }
+        (false, true, true, true) => MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (true, true, true, true) => {
+            MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION
+        }
+    }
+}
+
+/// The extensions a version names, as `version_of` writes them, with the programs named wherever the bills are.
+fn extensions_of(version: u16) -> Option<Extensions> {
+    (0_u8..16)
+        .map(|bits| Extensions {
+            lifecycle: bits & 1 != 0,
+            programs: bits & 2 != 0,
+            bills: bits & 4 != 0,
+            techniques: bits & 8 != 0,
+        })
+        .filter(|extensions| extensions.programs || !extensions.bills)
+        .find(|&extensions| version_of(extensions) == version)
+}
 
 pub(crate) const SCHEMA_VERSION: u16 = MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION;
 
@@ -72,13 +201,27 @@ pub(crate) fn append_bounded_rows<T>(
     limit: usize,
     mut append: impl FnMut(&mut Vec<u8>, &T),
 ) -> Result<(), MaterialCircuitError> {
+    try_append_bounded_rows(output, rows, limit, |b, r| {
+        append(b, r);
+        Ok(())
+    })
+}
+
+/// `append_bounded_rows` for a row whose own fields can exceed their wire width: the row's error
+/// stops the encoding.
+pub(crate) fn try_append_bounded_rows<T>(
+    output: &mut Vec<u8>,
+    rows: &[T],
+    limit: usize,
+    mut append: impl FnMut(&mut Vec<u8>, &T) -> Result<(), MaterialCircuitError>,
+) -> Result<(), MaterialCircuitError> {
     if rows.len() > limit {
         return Err(MaterialCircuitError::WireLimit);
     }
     let count = u32::try_from(rows.len()).map_err(|_| MaterialCircuitError::WireLimit)?;
     output.extend_from_slice(&count.to_be_bytes());
     for row in rows {
-        append(output, row);
+        append(output, row)?;
     }
     Ok(())
 }
@@ -228,7 +371,7 @@ pub(crate) fn append_freight(
     output: &mut Vec<u8>,
     rows: &[RoutedFreightLot],
 ) -> Result<(), MaterialCircuitError> {
-    append_rows(output, rows, |bytes, row| {
+    append_bounded_rows(output, rows, crate::MAX_FREIGHT_LOTS, |bytes, row| {
         bytes.extend_from_slice(&row.lot_id.as_bytes());
         bytes.extend_from_slice(&row.order_id.as_bytes());
         bytes.extend_from_slice(&row.route_id.as_bytes());
@@ -343,7 +486,7 @@ pub(crate) fn decode_orders(
 pub(crate) fn decode_freight(
     cursor: &mut Cursor<'_>,
 ) -> Result<Vec<RoutedFreightLot>, MaterialCircuitError> {
-    decode_rows(cursor, |bytes| {
+    decode_bounded_rows(cursor, crate::MAX_FREIGHT_LOTS, |bytes| {
         Ok(RoutedFreightLot {
             lot_id: FreightLotId::from_bytes(bytes.array()?),
             order_id: OrderId::from_bytes(bytes.array()?),
@@ -513,11 +656,18 @@ pub fn encode_material_circuit_state(
     state: &MaterialCircuitState,
 ) -> Result<Vec<u8>, MaterialCircuitError> {
     let canonical = transition::canonical_state(catalog, state)?;
+    encode_canonical_state(catalog.catalog_digest(), &canonical)
+}
+
+fn encode_canonical_state(
+    catalog_digest: [u8; 32],
+    canonical: &MaterialCircuitState,
+) -> Result<Vec<u8>, MaterialCircuitError> {
     let mut output = Vec::new();
     output.extend_from_slice(MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES);
     output.push(0);
-    output.extend_from_slice(&SCHEMA_VERSION.to_be_bytes());
-    output.extend_from_slice(&catalog.catalog_digest());
+    output.extend_from_slice(&state_version(canonical).to_be_bytes());
+    output.extend_from_slice(&catalog_digest);
     output.extend_from_slice(&canonical.period.to_be_bytes());
     services::append_connections(&mut output, &canonical.service_connections)?;
     services::append_orders(&mut output, &canonical.service_orders)?;
@@ -534,8 +684,68 @@ pub fn encode_material_circuit_state(
     append_maintenance_service(&mut output, canonical.maintenance_service);
     capacity::append(&mut output, &canonical.capacity_reservations)?;
     accounting::append(&mut output, &canonical.accounting)?;
-
+    append_techniques(&mut output, &canonical.capacity_reservations.equipment)?;
+    if let crate::CircuitAccounting::Monetary(economy) = &canonical.accounting {
+        if economy.financial.has_debt() {
+            super::debt::append(&mut output, &economy.financial.debt_books)?;
+        }
+    }
     Ok(output)
+}
+
+/// The rows of the processes' techniques and the industries' frontiers as the frame's last tail, only where there
+/// are any (PER-388): the count of techniques as u32, then each row's process, step as u16, pending as u8, machine
+/// factor as u64 and pending machine factor as u64; then the count of frontiers as u32 and each row's definition,
+/// open steps as u16 and machines built since the last opening as u64.
+fn append_techniques(
+    output: &mut Vec<u8>,
+    position: &EquipmentPosition,
+) -> Result<(), MaterialCircuitError> {
+    if position.techniques.is_empty() && position.frontiers.is_empty() {
+        return Ok(());
+    }
+    append_rows(output, &position.techniques, |b, row| {
+        b.extend_from_slice(&row.process_id.as_bytes());
+        b.extend_from_slice(&row.step.to_be_bytes());
+        b.push(u8::from(row.pending));
+        b.extend_from_slice(&row.machine_factor_ppb.to_be_bytes());
+        b.extend_from_slice(&row.pending_machine_factor_ppb.to_be_bytes());
+    })?;
+    append_rows(output, &position.frontiers, |b, row| {
+        b.extend_from_slice(&row.definition_id.as_bytes());
+        b.extend_from_slice(&row.open_steps.to_be_bytes());
+        b.extend_from_slice(&row.built_since_open.to_be_bytes());
+    })
+}
+
+fn decode_techniques(
+    cursor: &mut Cursor<'_>,
+) -> Result<Vec<ProcessTechnique>, MaterialCircuitError> {
+    decode_rows(cursor, |bytes| {
+        Ok(ProcessTechnique {
+            process_id: ProcessId::from_bytes(bytes.array()?),
+            step: bytes.u16()?,
+            pending: match bytes.u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(MaterialCircuitError::WireEnum),
+            },
+            machine_factor_ppb: bytes.u64()?,
+            pending_machine_factor_ppb: bytes.u64()?,
+        })
+    })
+}
+
+fn decode_frontiers(
+    cursor: &mut Cursor<'_>,
+) -> Result<Vec<IndustryFrontier>, MaterialCircuitError> {
+    decode_rows(cursor, |bytes| {
+        Ok(IndustryFrontier {
+            definition_id: EquipmentDefinitionId::from_bytes(bytes.array()?),
+            open_steps: bytes.u16()?,
+            built_since_open: bytes.u64()?,
+        })
+    })
 }
 
 fn append_maintenance_service(output: &mut Vec<u8>, service: Option<MaintenanceService>) {
@@ -543,6 +753,35 @@ fn append_maintenance_service(output: &mut Vec<u8>, service: Option<MaintenanceS
     if let Some(service) = service {
         output.extend_from_slice(&service.period.to_be_bytes());
         output.extend_from_slice(&service.available_batches.to_be_bytes());
+    }
+}
+
+/// A decoded canonical state sealed to the catalog that admitted its bytes.
+///
+/// Only full wire admission constructs this owner. Shared access preserves its
+/// admission until it is consumed to serialize the same state and catalog digest.
+#[derive(Debug)]
+pub struct DecodedMaterialCircuitState {
+    state: MaterialCircuitState,
+    catalog_digest: [u8; 32],
+}
+
+impl DecodedMaterialCircuitState {
+    /// Borrow the complete admitted state without allowing its mutation.
+    #[must_use]
+    pub fn state(&self) -> &MaterialCircuitState {
+        &self.state
+    }
+
+    /// Consume the admitted state together with its exact canonical encoding.
+    ///
+    /// # Errors
+    /// Returns the first row-bound or wire-bound serialization refusal.
+    pub fn into_state_and_canonical_bytes(
+        self,
+    ) -> Result<(MaterialCircuitState, Vec<u8>), MaterialCircuitError> {
+        let bytes = encode_canonical_state(self.catalog_digest, &self.state)?;
+        Ok((self.state, bytes))
     }
 }
 
@@ -554,6 +793,22 @@ pub fn decode_material_circuit_state(
     catalog: &MaterialCatalog,
     payload: &[u8],
 ) -> Result<MaterialCircuitState, MaterialCircuitError> {
+    Ok(decode_material_circuit_state_for_encoding(catalog, payload)?.state)
+}
+
+/// Admit canonical bytes for later encoding without repeating state validation.
+///
+/// The returned owner captures the catalog digest and exposes no mutable state.
+/// Its consuming encoder retains the complete canonical byte comparison at the
+/// caller's original boundary without admitting or cloning the state again.
+///
+/// # Errors
+/// Returns the same domain, version, digest, enum, wire, order, or state refusal
+/// as the ordinary state decoder.
+pub fn decode_material_circuit_state_for_encoding(
+    catalog: &MaterialCatalog,
+    payload: &[u8],
+) -> Result<DecodedMaterialCircuitState, MaterialCircuitError> {
     let mut cursor = Cursor::new(payload);
     if cursor.take(MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len())?
         != MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES
@@ -561,13 +816,18 @@ pub fn decode_material_circuit_state(
     {
         return Err(MaterialCircuitError::WireDomain);
     }
-    if cursor.u16()? != SCHEMA_VERSION {
-        return Err(MaterialCircuitError::WireVersion);
-    }
+    let version = cursor.u16()?;
+    let (without_debt, debt) = split_debt(version);
+    let Extensions {
+        programs,
+        bills,
+        techniques,
+        ..
+    } = extensions_of(without_debt).ok_or(MaterialCircuitError::WireVersion)?;
     if cursor.array::<32>()? != catalog.catalog_digest() {
         return Err(MaterialCircuitError::WireDomain);
     }
-    let state = MaterialCircuitState {
+    let mut state = MaterialCircuitState {
         period: cursor.u64()?,
         service_connections: services::decode_connections(&mut cursor)?,
         service_orders: services::decode_orders(&mut cursor)?,
@@ -583,14 +843,33 @@ pub fn decode_material_circuit_state(
         final_demand_orders: decode_final_demand_orders(&mut cursor)?,
         maintenance_service: decode_maintenance_service(&mut cursor)?,
         capacity_reservations: capacity::decode(&mut cursor)?,
-        accounting: accounting::decode(&mut cursor)?,
+        accounting: accounting::decode(&mut cursor, programs, bills)?,
     };
+    if techniques {
+        state.capacity_reservations.equipment.techniques = decode_techniques(&mut cursor)?;
+        state.capacity_reservations.equipment.frontiers = decode_frontiers(&mut cursor)?;
+    }
+    if debt {
+        let books = super::debt::decode(&mut cursor)?;
+        match &mut state.accounting {
+            CircuitAccounting::Monetary(economy) => economy.financial.debt_books = books,
+            CircuitAccounting::PhysicalControl => {
+                return Err(MaterialCircuitError::WireNoncanonical)
+            }
+        }
+    }
     cursor.finish()?;
+    if state_version(&state) != version {
+        return Err(MaterialCircuitError::WireVersion);
+    }
     let canonical = transition::canonical_state(catalog, &state)?;
     if canonical != state {
         return Err(MaterialCircuitError::WireNoncanonical);
     }
-    Ok(state)
+    Ok(DecodedMaterialCircuitState {
+        state,
+        catalog_digest: catalog.catalog_digest(),
+    })
 }
 
 /// Hash one compact validated canonical state.
@@ -706,5 +985,49 @@ impl<'a> Cursor<'a> {
         } else {
             Err(CursorError::Trailing)
         }
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::{extensions_of, version_of, Extensions};
+
+    /// The extensions of `[lifecycle, programs, bills, techniques]`.
+    const fn extensions([lifecycle, programs, bills, techniques]: [bool; 4]) -> Extensions {
+        Extensions {
+            lifecycle,
+            programs,
+            bills,
+            techniques,
+        }
+    }
+
+    #[test]
+    fn each_extension_names_its_own_version_and_back() {
+        let mut seen = Vec::new();
+        for (lifecycle, programs, bills, versions) in [
+            (false, false, false, [22, 29]),
+            (true, false, false, [24, 30]),
+            (false, true, false, [25, 31]),
+            (true, true, false, [26, 32]),
+            (false, true, true, [27, 33]),
+            (true, true, true, [28, 34]),
+        ] {
+            for (techniques, version) in [false, true].into_iter().zip(versions) {
+                let named = extensions([lifecycle, programs, bills, techniques]);
+                assert_eq!(version_of(named), version);
+                assert_eq!(extensions_of(version), Some(named));
+                seen.push(version);
+            }
+        }
+        // Bills carry the programs' tail, so bills without programs name the same version as with them.
+        assert_eq!(version_of(extensions([false, false, true, true])), 33);
+        assert_eq!(version_of(extensions([true, false, true, false])), 28);
+        for unnamed in [0, 21, 23, 35, u16::MAX] {
+            assert_eq!(extensions_of(unnamed), None);
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), 12);
     }
 }

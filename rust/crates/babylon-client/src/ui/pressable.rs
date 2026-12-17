@@ -12,3 +12,31 @@ use bevy::ui_widgets::Button;
 pub(crate) fn pressable() -> impl Bundle {
     (Button, Interaction::default(), FocusPolicy::Block)
 }
+
+/// A primary pointer click on `entity`, as picking would deliver it.
+#[cfg(test)]
+pub(crate) fn primary_click(entity: bevy::prelude::Entity) -> bevy::prelude::PointerClick {
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::picking::backend::HitData;
+    use bevy::picking::pointer::{Location, PointerButton, PointerId};
+    use bevy::prelude::{Entity, Pointer, PointerClick, Vec2};
+    use std::time::Duration;
+
+    PointerClick {
+        entity,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::None {
+                    width: 0,
+                    height: 0,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        duration: Duration::ZERO,
+        count: 1,
+    }
+}

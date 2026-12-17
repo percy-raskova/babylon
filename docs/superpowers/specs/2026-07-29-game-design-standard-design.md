@@ -100,6 +100,20 @@ slice pulls each disposition; completing all 34 systems is not a prerequisite
 for gameplay. Kimi-derived data stays in Research until a named mechanic names
 a field consumer.
 
+### Decision models
+
+Section 5's narrator stays as written: a voice over the history, never a hand
+in it. Narration never enters the tick hash, the narrator's model never touches
+the input path, and replays never re-roll the story. One seam admits another
+model to the input path, and only this one. A pinned decision model, which
+generates no text, may supply the odds of a single non-player actor's choice
+among the acts the rules open to it, as Amendment AJ states. It is asked
+between periods about what that actor may know. Its answer, or the recorded
+absence of one, is stored with the period, enters the tick hash as an input,
+and is never asked again in a replay. Template-first holds here too: without
+the model the actor takes the act its own ranking puts first, so the game is
+whole with the model off, as it is with the narrator muted.
+
 <!-- V4-GAME-DESIGN-ADDENDUM:END -->
 
 **Purpose.** The Director's end state, verbatim: *"Babylon becomes a playable game, a good game, a game with a sharp interface, you can play through the entire thing"* — built agentically, ideologically aligned, with playable output that agents can verify. This standard concentrates every scattered idea into one binding design, and re-cuts Program 27 so the engine port serves the game rather than the other way around.
@@ -297,7 +311,7 @@ Consolidated from all research lanes, ordered by leverage; each became a `direct
 10. **Q10 — The verb algebra**: STRIKE as mobilize sub-mode vs tenth verb; register BUILD_INFRASTRUCTURE (Attack's constructive dual — the dual-power verb)?; EXPROPRIATE's home; a clandestinity/security motion; draft the unwritten Article V 3×3 for ratification ("Manage resources" may be unfillable — no verb replenishes budget or mints PRESENCE).
 11. **Q11 — The amendment surface**: recording vehicle for the hashed grain register (rider vs A0 G-family ruling vs amendment); the per-identity RNG rider (must precede Phase-1 Task 5); does the DoctrineTag namespace open (MILITANCY inert; Autonomist wants RESILIENCE/SECRECY/LEGALITY); is `aggregate_constraint` (fibrewise MIN for binding ceilings) existing G-family or new math? (Averaging a binding constraint makes overshoot look survivable.)
 12. **Q12 — The narrator's register and honesty**: one voice vs the earned epistemic position (the wire by default; the underground register achieved materially; the Bondi Algorithm voice for carceral surfaces); does the wire *flatter* a failing reformist line (dramatic irony) or stay neutral; may the narrator speak in theory's own voice, and how bluntly on the labor-aristocracy and settler questions; retire the adjudication instruction in `default_system.txt`; are grounding-filter rejections visible `{absence}` pages?
-13. **W-A — Does capital concede to domestic struggle?** The load-bearing strike fork: (i) *the bribe, not the fight, sets the core wage* — verified matrix stands; a core wage strike yields organization gain, tension, material cost, and **zero wage gain while Φ holds**; economism isn't punished by a debuff, it simply *doesn't work* (teaches Emmanuel/Amin; zero new math; needs the narrator to keep it from reading as a bug); (ii) add a concession arm — the player *wins* the strike and, through shipped code alone, chauvinist pressure rises and the strike's own agitation routes to the fascist pole (victory as defeat, emergent — but a theory change requiring an explicit ruling+ADR); (iii) untouched-Φ strikes actively feed national chauvinism. Bundled: symmetric or asymmetric with capital's reform-ceiling levers (ADR135)?
+13. **W-A — Does capital concede to domestic struggle?** The load-bearing strike fork: (i) *the bribe, not the fight, sets the core wage* — verified matrix stands; a core wage strike yields organization gain, tension, material cost, and **zero wage gain while Φ holds**; economism isn't punished by a debuff, it simply *doesn't work* (teaches Emmanuel/Amin; zero new math; needs the narrator to keep it from reading as a bug); (ii) add a concession arm — the player *wins* the strike and, through shipped code alone, chauvinist pressure rises and the strike's own agitation routes to the fascist pole (victory as defeat, emergent — but a theory change requiring an explicit ruling+ADR); (iii) untouched-Φ strikes actively feed national chauvinism. Bundled: symmetric or asymmetric with capital's reform-ceiling levers (ADR135)? **Ruled in July (ADR176, ruling 11); replaced as worded on 24 November 2026 by `ai/decisions/ADR323_the_pay_fight.yaml` (F4 and F9).**
 14. **W-B — Strike surface framing**: `mobilize:strike` sub-mode vs edge-type-target authorization vs RULED-ABSENT (labour withdrawal as a class act the engine adjudicates, never a player button). Each is a different theory of who acts.
 15. **W-C — The strike as school of war** (companion, recommended): a struck tick's sole reliable gain is `social_class.organization` — the P(S|R) numerator the engine currently only destroys; a decade of "failed" strikes becomes materially the precondition for rupture. Channel choice: solidarity-producer exemption vs organization-channel-only (recommended).
 16. **W-D — Class-fraction positionality** (~90% built): the labour aristocracy strikes *longer* because it is bribed but can never reach UPRISING (a prohibition realized as an absence); the periphery strikes shorter, explodes, and severs EXPLOITATION edges at source. Needs legibility (narrator + verb plate) or unreachability reads as a bug.

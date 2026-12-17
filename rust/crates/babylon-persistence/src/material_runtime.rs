@@ -20,6 +20,8 @@ mod observer_actions;
 
 mod observer_endpoints;
 
+mod journal_snapshot;
+
 pub(crate) use component_identity::MaterialComponentIdentity;
 
 pub use envelope::MAX_MATERIAL_FOUNDATION_BYTES;
@@ -36,10 +38,34 @@ pub(crate) use reconstruction_tests::persisted_graph_copy;
 mod diagnostics_tests;
 
 #[cfg(test)]
+mod city_pd_bail_tests;
+
+#[cfg(test)]
+mod public_debt_tests;
+
+#[cfg(test)]
+mod doctrine_purchase_tests;
+
+#[cfg(test)]
+mod city_pd_detention_tests;
+
+#[cfg(test)]
+mod city_pd_stoppage_tests;
+
+#[cfg(test)]
+mod city_pd_threat_tests;
+
+#[cfg(test)]
 mod city_pd_witness_tests;
 
 #[cfg(test)]
+mod company_cash_floor_tests;
+
+#[cfg(test)]
 mod maintenance_tests;
+
+#[cfg(test)]
+mod withdraw_live_tests;
 
 #[path = "material_runtime/runtime.rs"]
 mod runtime;
@@ -71,9 +97,7 @@ use crate::runtime::verify_runtime_schema_client;
 use crate::stored_tick::StoredTickReadSource;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_practice_contract::OrderedPracticeActionBatch;
-use babylon_tick::material_replay::{
-    IdentifiedMaterialTick, MaterialReplayError, MaterialReplaySession,
-};
+use babylon_tick::material_replay::{IdentifiedMaterialTick, MaterialReplaySession};
 use babylon_tick::material_world::MaterialWorldRegister;
 use postgres::{Config, GenericClient, NoTls};
 

@@ -1,5 +1,6 @@
 //! Rust-owned `PostgreSQL` persistence contracts and adapters.
 
+mod advance_timing;
 mod allocator;
 
 // Share the integration fixture with private reconstruction tests in this crate.
@@ -17,6 +18,11 @@ mod archive_wakeup;
 mod archive_worker;
 mod babylon_markdown;
 mod bootstrap;
+mod causal_events;
+pub use causal_events::{
+    decode_event_rows, encode_event_rows, insert_period_events, CausalEventError,
+    CommittedEventDecision, CommittedPeriodEvents, StoredEventRow,
+};
 mod checkpoint;
 mod checkpoint_reference;
 pub mod committed_tick_envelope;
@@ -25,15 +31,21 @@ mod current_schema;
 pub mod economic_catalog;
 pub mod economic_content;
 mod foundation;
+pub mod freight_access;
 mod glossary_concepts;
+mod graph_keyframe;
 pub mod h3_reference_cohort;
 mod h3_reference_installer;
+mod history_checkpoint;
+mod household_sellers;
 pub mod identity;
+pub mod inspection_copy;
 pub mod material_envelope;
 pub mod material_runtime;
 mod metadata;
 mod michigan_dynamic_hex_foundation;
 pub mod michigan_economy;
+pub mod national_ages;
 pub mod national_cohorts;
 pub mod national_counties;
 pub mod national_household_allocation;
@@ -42,17 +54,25 @@ pub mod national_household_time_allocation;
 pub mod national_households;
 pub mod national_resident_allocation;
 pub mod national_resident_workforce;
+pub mod national_trade_pay;
 pub mod national_transport;
 pub(crate) mod observer_material;
 pub mod observer_reader;
 mod observer_tick_components;
 mod organizer_archive;
+pub mod recorded_labor;
+pub mod recorded_labor_report;
 mod reference_csv;
+pub mod site_financial_statements;
 pub mod world_reference;
 pub use organizer_archive::OrganizerDossierProducer;
 pub mod event_storage;
 pub mod graph_storage;
 pub mod material_storage;
+
+pub mod company_statements;
+pub mod economic_flows;
+pub mod money_journal;
 mod organizer_content;
 pub mod organizer_runtime;
 mod place_producer;
@@ -169,7 +189,7 @@ pub use runtime::{
     PreparedCommittedTick, RustPersistenceRuntimeError,
 };
 
-pub use semantic_batches::{StableGraphRowsEmptyProof, SuccessfulEventBatchEmptyProof};
+pub use semantic_batches::SuccessfulEventBatchEmptyProof;
 pub use spatial_reference_installer::{
     install_michigan_spatial_reference_products, SpatialReferenceInstallDisposition,
     SpatialReferenceInstallError, SpatialReferenceInstallOperation, SpatialReferenceInstallReport,
@@ -205,6 +225,12 @@ pub mod national_economy;
 pub use production_projection::households::{
     CompletedHouseholdBalance, CompletedHouseholdService, ProductionHouseholdAccount,
     ProductionHouseholdKind, ProductionHouseholdServiceAccount,
+};
+
+pub use production_projection::causes::{
+    ProductionHiringCut, ProductionHiringLimit, ProductionInputShort, ProductionPlanFall,
+    ProductionRestartCause, ProductionRestartOutcome, ProductionServiceFall, ProductionStopCause,
+    ProductionWorkplaceCause,
 };
 
 pub use production_projection::prices::{

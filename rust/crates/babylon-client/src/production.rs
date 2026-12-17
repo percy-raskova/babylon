@@ -2,20 +2,27 @@
 //! County aggregates have no invented geographic placement.
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+
+mod accounting;
+mod customers;
+mod orders;
+mod source_codes;
 
 pub(crate) mod maintenance;
 
 pub(crate) mod navigation;
+pub(crate) mod shared_navigation;
 
 mod readings;
+pub(crate) use readings::{retailer_name, site_subject};
 
 #[path = "production/view.rs"]
 mod view;
 
 pub(crate) use view::{button, ProductionCountyCohorts};
 pub use view::{
-    PrimaryView, ProductionCamera, ProductionCommand, ProductionNavigation, ProductionPage,
-    ProductionPlugin, ProductionReadingSection,
+    ProductionCamera, ProductionCommand, ProductionNavigation, ProductionPage, ProductionPlugin,
+    ProductionReadingSection,
 };
 use view::{ProductionObservation, ProductionUi};

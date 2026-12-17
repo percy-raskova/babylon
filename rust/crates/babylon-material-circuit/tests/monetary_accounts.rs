@@ -659,3 +659,54 @@ fn purchase_view_preserves_partial_settlement_and_retirement() {
         money(140)
     );
 }
+
+#[test]
+fn units_added_to_a_principal_are_paid_from_the_buyers_cash_at_its_price() {
+    let mut ledger = book();
+    let total = ledger.total_cash_and_reserves().expect("the total");
+    ledger
+        .reserve_purchase(purchase(2, 10))
+        .expect("the first units are reserved");
+    let receipt = ledger
+        .add_purchase_units(order(), 3)
+        .expect("three units more");
+    assert_eq!(receipt.debit.delta, money(-30));
+    assert_eq!(receipt.credit.delta, money(30));
+    assert_eq!(ledger.cash(buyer()).expect("the buyer"), money(50));
+    let principal = ledger.purchase(order()).expect("the principal");
+    assert_eq!(principal.quantity, 5);
+    assert_eq!(principal.reserved_amount().expect("the reserve"), money(50));
+    assert_eq!(ledger.total_cash_and_reserves().expect("the total"), total);
+    // The units that were not sent are taken back, and the units that were are paid to the seller.
+    ledger
+        .cancel_purchase_units(order(), 4)
+        .expect("four units are taken back");
+    ledger
+        .settle_purchase(order(), 1)
+        .expect("one is delivered");
+    assert_eq!(ledger.cash(buyer()).expect("the buyer"), money(90));
+    assert_eq!(ledger.cash(supplier()).expect("the seller"), money(50));
+    assert_eq!(ledger.total_cash_and_reserves().expect("the total"), total);
+}
+
+#[test]
+fn units_are_not_added_without_a_principal_without_units_or_without_cash() {
+    let mut ledger = book();
+    assert_eq!(
+        ledger.add_purchase_units(order(), 1),
+        Err(MonetaryError::UnknownPurchase)
+    );
+    ledger
+        .reserve_purchase(purchase(2, 10))
+        .expect("the first units are reserved");
+    let before = ledger.clone();
+    assert_eq!(
+        ledger.add_purchase_units(order(), 0),
+        Err(MonetaryError::ZeroQuantity)
+    );
+    assert_eq!(
+        ledger.add_purchase_units(order(), 9),
+        Err(MonetaryError::InsufficientCash)
+    );
+    assert_eq!(ledger, before);
+}

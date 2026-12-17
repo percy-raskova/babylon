@@ -3,12 +3,16 @@
 use std::collections::BTreeSet;
 
 use babylon_kernel::currency::Currency;
+use babylon_material_circuit::HouseholdLifecycleReceipt;
+use babylon_material_circuit::HouseholdServiceReceipt;
+use babylon_material_circuit::ResidentAges;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, GoodId, GoodsPriceCostBasis, GoodsPriceCostEvidence,
     HouseholdConsumptionReceipt, HouseholdDemandReceipt, OrderId, PriceDecision, PriceReceipt,
     ProcessId, ProcurementReceipt, ProductionPlanReceipt, SiteId, UnitId,
 };
 
+use super::adjustment_receipt::Rests;
 use super::MaterialWorldError;
 use super::ReceiptCursor;
 
@@ -23,27 +27,49 @@ fn ordered<T, K: Ord>(rows: &[T], key: impl Fn(&T) -> K) -> bool {
 }
 
 pub(super) fn validate_order(
+    lifecycle: &[HouseholdLifecycleReceipt],
     demand: &[HouseholdDemandReceipt],
     consumption: &[HouseholdConsumptionReceipt],
+    services: &[HouseholdServiceReceipt],
     procurement: &[ProcurementReceipt],
     plans: &[ProductionPlanReceipt],
     prices: &[PriceReceipt],
 ) -> Result<(), MaterialWorldError> {
+    let vacant = |id| {
+        lifecycle
+            .binary_search_by_key(&id, |r| r.principal_id)
+            .is_ok_and(|i| {
+                lifecycle[i].opening == ResidentAges::default()
+                    && lifecycle[i].opening_households == 0
+            })
+    };
+    if demand
+        .iter()
+        .any(|r| r.required_quantity == 0 && (!vacant(r.principal_id) || r.desired_quantity != 0))
+        || consumption
+            .iter()
+            .any(|r| r.required_quantity == 0 && !vacant(r.principal_id))
+    {
+        return Err(MaterialWorldError::Wire);
+    }
+    if services
+        .iter()
+        .any(|r| r.required_quantity == 0 && !vacant(r.principal_id))
+    {
+        return Err(MaterialWorldError::Wire);
+    }
     let demand_ids: BTreeSet<_> = demand.iter().map(|row| row.order_id).collect();
     let procurement_ids: BTreeSet<_> = procurement.iter().map(|row| row.order_id).collect();
-    if !ordered(demand, |row| (row.principal_id, row.good_id, row.unit_id))
-        || !ordered(consumption, |row| {
-            (row.principal_id, row.good_id, row.unit_id)
-        })
-        || !ordered(procurement, |row| {
-            (
-                row.buyer_site_id,
-                row.supplier_site_id,
-                row.good_id,
-                row.unit_id,
-            )
-        })
-        || !ordered(plans, |row| row.process_id)
+    if !ordered(consumption, |row| {
+        (row.principal_id, row.good_id, row.unit_id)
+    }) || !ordered(procurement, |row| {
+        (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+        )
+    }) || !ordered(plans, |row| row.process_id)
         || !ordered(prices, |row| (row.site_id, row.good_id, row.unit_id))
         || demand_ids.len() != demand.len()
         || procurement_ids.len() != procurement.len()
@@ -51,6 +77,34 @@ pub(super) fn validate_order(
         return Err(MaterialWorldError::Wire);
     }
     Ok(())
+}
+
+/// The demand rows in key order: one row a product of an account, or one row a seller of it where an
+/// account's product has several sellers (the opening's shares).
+///
+/// # Errors
+/// `Wire` for rows out of order or a repeated key.
+pub(super) fn validate_demand_order(
+    demand: &[HouseholdDemandReceipt],
+    several_sellers: bool,
+) -> Result<(), MaterialWorldError> {
+    let in_order = if several_sellers {
+        ordered(demand, |row| {
+            (
+                row.principal_id,
+                row.good_id,
+                row.unit_id,
+                row.retailer_site_id,
+            )
+        })
+    } else {
+        ordered(demand, |row| (row.principal_id, row.good_id, row.unit_id))
+    };
+    if in_order {
+        Ok(())
+    } else {
+        Err(MaterialWorldError::Wire)
+    }
 }
 
 fn funded_price(price: Currency, quantity: u64) -> bool {
@@ -63,7 +117,6 @@ fn funded_price(price: Currency, quantity: u64) -> bool {
 
 fn validate_demand(row: &HouseholdDemandReceipt, period: u64) -> Result<(), MaterialWorldError> {
     if row.period != period
-        || row.required_quantity == 0
         || row.desired_quantity < row.required_quantity.saturating_sub(row.opening_stock)
         || row.requested_quantity > row.desired_quantity
         || row.admitted_quantity > row.requested_quantity
@@ -80,7 +133,6 @@ fn validate_consumption(
     period: u64,
 ) -> Result<(), MaterialWorldError> {
     if row.period != period
-        || row.required_quantity == 0
         || row.consumed_quantity != row.available_quantity.min(row.required_quantity)
         || row.consumed_quantity.checked_add(row.unmet_quantity) != Some(row.required_quantity)
         || row.consumed_quantity.checked_add(row.closing_quantity) != Some(row.available_quantity)
@@ -132,7 +184,9 @@ fn validate_price(row: &PriceReceipt, period: u64) -> Result<(), MaterialWorldEr
     let cost_pressure = unit_cost.is_some_and(|cost| cost > row.old_price);
     let justified = match row.reason {
         PriceDecision::Fixed => next == old,
-        PriceDecision::Hold => next == old && !cost_pressure,
+        // A held price that moved, or held under cost, is a resting seller's: `validate_held` asks the
+        // period's adjustment rows for it.
+        PriceDecision::Hold => next >= old,
         PriceDecision::CostPressure => cost_pressure && next >= old,
         PriceDecision::UnservedDemand => row.unserved_quantity > 0 && next >= old,
         PriceDecision::ExcessStock => {
@@ -141,6 +195,36 @@ fn validate_price(row: &PriceReceipt, period: u64) -> Result<(), MaterialWorldEr
     };
     if row.period != period || old <= 0 || next <= 0 || !justified {
         return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+
+/// Whether a held price needs the adjustment rules to explain it: it moved, or it held under its cost.
+fn held_by_rule(row: &PriceReceipt) -> Result<bool, MaterialWorldError> {
+    let unit_cost = row.cost.unit_cost().map_err(|_| MaterialWorldError::Wire)?;
+    Ok(row.reason == PriceDecision::Hold
+        && (row.next_price != row.old_price || unit_cost.is_some_and(|cost| cost > row.old_price)))
+}
+
+/// Every held price that moved or held under its cost is a resting seller's, at the price its rest or its
+/// raise to cost names. Without adjustment rows this is the rule of a held price as it always was.
+///
+/// # Errors
+/// `Wire` for a held price the period's adjustment rows do not explain.
+pub(super) fn validate_held(
+    prices: &[PriceReceipt],
+    rests: &Rests,
+) -> Result<(), MaterialWorldError> {
+    for row in prices {
+        if held_by_rule(row)?
+            && !rests.explains(
+                (row.site_id, row.good_id, row.unit_id),
+                row.old_price,
+                row.next_price,
+            )
+        {
+            return Err(MaterialWorldError::Wire);
+        }
     }
     Ok(())
 }

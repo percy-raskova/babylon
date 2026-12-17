@@ -1,7 +1,9 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use crate::advance_timing::{PreparationTiming, PublicationTiming, SchemaTiming};
 use crate::michigan_dynamic_hex_foundation;
 use babylon_bsl::identity_codec::StableBslValue;
+use std::time::Instant;
 
 use babylon_graph::hypergraph_store::HypergraphStore;
 
@@ -34,6 +36,7 @@ use crate::identity::CampaignId;
 
 use crate::postgres_diagnostic::PostgresDiagnostic;
 
+use crate::graph_keyframe::{GraphComponentDigests, GraphKeyframe};
 use crate::semantic_batches::{GraphEventChoiceSemanticBatches, SemanticBatchError};
 
 use crate::archive_foundation_grants::FoundationGrantsError;
@@ -50,6 +53,7 @@ use crate::CurrentSchemaIdentity;
 use crate::FoundationContentError;
 use crate::SemanticArchiveError;
 use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::stable_state::StableGraphState;
 use babylon_kernel::content_digest;
 use babylon_tick::material_replay::PreparedMaterialTick;
 use postgres::CopyInWriter;
@@ -653,7 +657,14 @@ pub(crate) fn verify_runtime_schema(
 pub(crate) fn verify_runtime_schema_client(
     client: &mut impl GenericClient,
 ) -> Result<CurrentSchemaIdentity, RustPersistenceRuntimeError> {
-    crate::current_schema::require_current_schema(client)
+    verify_runtime_schema_client_timed(client, &mut SchemaTiming::default())
+}
+
+pub(crate) fn verify_runtime_schema_client_timed(
+    client: &mut impl GenericClient,
+    timing: &mut SchemaTiming,
+) -> Result<CurrentSchemaIdentity, RustPersistenceRuntimeError> {
+    crate::current_schema::require_current_schema_timed(client, timing)
         .map_err(RustPersistenceRuntimeError::CurrentSchema)
 }
 
@@ -744,13 +755,19 @@ pub(crate) fn insert_campaign_foundation_rows(
     Ok(())
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "`insert_typed_tick_pre_marker_rows` takes each prepared part of the period explicitly"
+)]
 pub(crate) fn insert_typed_tick_pre_marker_rows(
     client: &mut impl GenericClient,
     campaign_id: CampaignId,
     resolve_tick: i64,
     report: &IdentifiedTickReport,
     checkpoint: &CommittedFullCheckpoint,
+    graph: &PeriodGraphStorage<'_>,
     tick_content_hash: TickContentHash,
+    timing: &mut PublicationTiming,
 ) -> Result<(), RustPersistenceRuntimeError> {
     let action_layout = i16::try_from(report.action_batch_layout_version())
         .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?;
@@ -769,11 +786,19 @@ pub(crate) fn insert_typed_tick_pre_marker_rows(
         ),
         "insert action batch",
     )?;
-    insert_typed_graph_rows(client, campaign_id, resolve_tick, report)?;
+    insert_typed_graph_rows(
+        client,
+        campaign_id,
+        resolve_tick,
+        report.result_stable_graph(),
+        graph,
+    )?;
     insert_typed_material_rows(client, campaign_id, resolve_tick, report)?;
     insert_choice_receipt_rows(client, campaign_id, resolve_tick, report)?;
     insert_typed_event_rows(client, campaign_id, resolve_tick, report)?;
+    let checkpoint_started = Instant::now();
     insert_full_checkpoint(client, campaign_id, resolve_tick, checkpoint)?;
+    timing.full_checkpoint = checkpoint_started.elapsed();
     require_single_insert(
         client.execute(
             "INSERT INTO babylon_state.archive_dirty_receipt_v1 \
@@ -788,13 +813,17 @@ pub(crate) fn insert_typed_tick_pre_marker_rows(
     )
 }
 
+/// The stored form of one period's graph: its node rows, its nine component digests and its
+/// keyframe. The keyframes of periods older than the one before this period are deleted in the
+/// same transaction, so a campaign keeps the whole graph for its last two periods alone.
 pub(crate) fn insert_typed_graph_rows(
     client: &mut impl GenericClient,
     campaign_id: CampaignId,
     resolve_tick: i64,
-    report: &IdentifiedTickReport,
+    graph: &StableGraphState,
+    stored: &PeriodGraphStorage<'_>,
 ) -> Result<(), RustPersistenceRuntimeError> {
-    let rows = report.result_stable_graph().rows();
+    let rows = graph.rows();
     crate::graph_storage::insert(
         client,
         campaign_id,
@@ -802,137 +831,63 @@ pub(crate) fn insert_typed_graph_rows(
         rows.nodes(),
         rows.node_f64(),
     )?;
-    for (edge_type, source, target, strength_bits) in rows.edges() {
-        let strength_bits = bit_pattern_i64(*strength_bits);
+    let campaign = campaign_id.as_uuid();
+    for (tag, component) in (1_i16..).zip(stored.digests.components()) {
+        let row_count = i64::try_from(component.row_count)
+            .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?;
+        let body_bytes = i64::try_from(component.body_bytes)
+            .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?;
         require_single_insert(
             client.execute(
-                "INSERT INTO babylon_state.graph_edge_v1 \
-                 (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name, strength_bits) \
+                "INSERT INTO babylon_state.graph_component_digest_v1 \
+                 (campaign_id, resolve_tick, component_tag, row_count, body_bytes, component_sha256) \
                  VALUES ($1::uuid, $2, $3, $4, $5, $6)",
                 &[
-                    campaign_id.as_uuid(),
+                    campaign,
                     &resolve_tick,
-                    edge_type,
-                    source,
-                    target,
-                    &strength_bits,
+                    &tag,
+                    &row_count,
+                    &body_bytes,
+                    &&component.sha256[..],
                 ],
             ),
-            "insert graph edge",
+            "insert graph component digest",
         )?;
     }
-    for (local_name, hyperedge_type, _) in rows.hyperedges() {
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_hyperedge_v1 \
-                 (campaign_id, resolve_tick, local_name, hyperedge_type) VALUES ($1::uuid, $2, $3, $4)",
-                &[campaign_id.as_uuid(), &resolve_tick, local_name, hyperedge_type],
-            ),
-            "insert graph hyperedge",
-        )?;
+    let keyframe = stored.keyframe;
+    if keyframe.decoded_sha256 != graph.digest().into_bytes() {
+        return Err(RustPersistenceRuntimeError::CampaignConflict);
     }
-    let sink = client
-        .copy_in(
-            "COPY babylon_state.graph_hyperedge_member_v1 \
-         (campaign_id, resolve_tick, local_name, position, member) FROM STDIN BINARY",
-        )
-        .map_err(|error| {
-            RustPersistenceRuntimeError::postgres("begin graph hyperedge member copy", &error)
-        })?;
-    let mut writer = BinaryCopyInWriter::new(
-        sink,
-        &[Type::UUID, Type::INT8, Type::TEXT, Type::INT4, Type::TEXT],
-    );
-    let mut expected = 0_usize;
-    for (local_name, _, members) in rows.hyperedges() {
-        for (position, member) in members.iter().enumerate() {
-            writer
-                .write(&[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    local_name,
-                    &checked_position(position)?,
-                    member,
-                ])
-                .map_err(|error| {
-                    RustPersistenceRuntimeError::postgres(
-                        "write graph hyperedge member copy",
-                        &error,
-                    )
-                })?;
-            expected = expected
-                .checked_add(1)
-                .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
-        }
-    }
-    finish_binary_copy(writer, expected, "finish graph hyperedge member copy")?;
-    insert_graph_value_rows(client, campaign_id, resolve_tick, report)
+    require_single_insert(
+        client.execute(
+            "INSERT INTO babylon_state.graph_keyframe_v1 \
+             (campaign_id, resolve_tick, codec, decoded_length, decoded_sha256, frame) \
+             VALUES ($1::uuid, $2, $3, $4, $5, $6)",
+            &[
+                campaign,
+                &resolve_tick,
+                &crate::graph_keyframe::KEYFRAME_CODEC_ZSTD,
+                &keyframe.decoded_length,
+                &&keyframe.decoded_sha256[..],
+                &keyframe.frame,
+            ],
+        ),
+        "insert graph keyframe",
+    )?;
+    client
+        .execute(PRUNE_GRAPH_KEYFRAMES, &[campaign, &resolve_tick])
+        .map_err(|error| RustPersistenceRuntimeError::postgres("prune graph keyframes", &error))?;
+    Ok(())
 }
 
-pub(crate) fn insert_graph_value_rows(
-    client: &mut impl GenericClient,
-    campaign_id: CampaignId,
-    resolve_tick: i64,
-    report: &IdentifiedTickReport,
-) -> Result<(), RustPersistenceRuntimeError> {
-    let rows = report.result_stable_graph().rows();
-    for (edge_type, source, target, qname, bits) in rows.edge_f64() {
-        let value_bits = bit_pattern_i64(*bits);
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_edge_f64_v1 \
-                 (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name, qname, value_bits) \
-                 VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    edge_type,
-                    source,
-                    target,
-                    qname,
-                    &value_bits,
-                ],
-            ),
-            "insert graph edge f64",
-        )?;
-    }
-    for (local_name, qname, micro_units) in rows.node_currency() {
-        let decimal = micro_units.to_string();
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_node_currency_v1 \
-                 (campaign_id, resolve_tick, local_name, qname, micro_units) \
-                 VALUES ($1::uuid, $2, $3, $4, $5::text::numeric)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    local_name,
-                    qname,
-                    &decimal,
-                ],
-            ),
-            "insert graph node currency",
-        )?;
-    }
-    for (local_name, qname, bits) in rows.hyperedge_f64() {
-        let value_bits = bit_pattern_i64(*bits);
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_hyperedge_f64_v1 \
-                 (campaign_id, resolve_tick, local_name, qname, value_bits) \
-                 VALUES ($1::uuid, $2, $3, $4, $5)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    local_name,
-                    qname,
-                    &value_bits,
-                ],
-            ),
-            "insert graph hyperedge f64",
-        )?;
-    }
-    Ok(())
+/// Committing period T keeps the keyframes of T and T-1 and deletes every older one.
+pub(crate) const PRUNE_GRAPH_KEYFRAMES: &str = "DELETE FROM babylon_state.graph_keyframe_v1 \
+     WHERE campaign_id = $1::uuid AND resolve_tick < $2::bigint - 1";
+
+/// One period's graph digests and keyframe, composed before the period's transaction opens.
+pub(crate) struct PeriodGraphStorage<'a> {
+    pub(crate) digests: &'a GraphComponentDigests,
+    pub(crate) keyframe: &'a GraphKeyframe,
 }
 
 pub(crate) fn insert_typed_material_rows(
@@ -1109,17 +1064,6 @@ pub(crate) fn insert_organization_state_rows(
         }
     }
     finish_csv_copy(writer, expected, "finish organization field copy")
-}
-
-pub(crate) fn finish_binary_copy(
-    writer: BinaryCopyInWriter<'_>,
-    expected: usize,
-    operation: &'static str,
-) -> Result<(), RustPersistenceRuntimeError> {
-    let inserted = writer
-        .finish()
-        .map_err(|error| RustPersistenceRuntimeError::postgres(operation, &error))?;
-    require_copy_count(inserted, expected, operation)
 }
 
 pub(crate) fn finish_csv_copy(
@@ -1581,6 +1525,11 @@ impl PreparedCommittedTick {
         &self.archive_dirty_receipt
     }
 
+    /// The nine component digests of the period's graph.
+    pub(crate) const fn graph_digests(&self) -> &GraphComponentDigests {
+        self.graph_event_batches.graph_digests()
+    }
+
     pub(crate) fn into_material_families(
         self,
         hash: TickContentHash,
@@ -1608,6 +1557,13 @@ impl PreparedCommittedTick {
 pub fn prepare_committed_tick(
     report: &IdentifiedTickReport,
 ) -> Result<PreparedCommittedTick, RustPersistenceRuntimeError> {
+    prepare_committed_tick_timed(report, &mut PreparationTiming::default())
+}
+
+pub(crate) fn prepare_committed_tick_timed(
+    report: &IdentifiedTickReport,
+    timing: &mut PreparationTiming,
+) -> Result<PreparedCommittedTick, RustPersistenceRuntimeError> {
     let completed_tick = report.result_registers().completed_tick();
     let raw_resolve_tick = u64::try_from(completed_tick).map_err(|_| {
         RustPersistenceRuntimeError::ResolveTickOutOfRange {
@@ -1619,12 +1575,20 @@ pub fn prepare_committed_tick(
             actual: completed_tick,
         },
     )?;
+    let started = Instant::now();
     let graph_event_batches =
         semantic_batches::compose_graph_event_choice_semantic_batches(report)?;
+    timing.graph_event_choice = started.elapsed();
+    let started = Instant::now();
     let material_state_rows =
         semantic_batches::compose_material_state_rows(report.material_state_rows())?;
-    let checkpoint_rows = checkpoint::compose_checkpoint_rows(report, resolve_tick)?;
+    timing.material_state = started.elapsed();
+    let started = Instant::now();
+    let checkpoint_rows = checkpoint::compose_checkpoint_rows(report, resolve_tick, timing)?;
+    timing.second_checkpoint = started.elapsed();
+    let started = Instant::now();
     let archive_dirty_receipt = checkpoint::compose_archive_dirty_receipt(report)?;
+    timing.archive_receipt = started.elapsed();
     Ok(PreparedCommittedTick {
         resolve_tick,
         tick_content_hash: report.tick_content_hash(),

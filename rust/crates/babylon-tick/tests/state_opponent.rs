@@ -7,9 +7,19 @@ use babylon_practice_contract::{
     CityPdDecisionReceipt, CityPdError, CITY_PD_MAX_COST, CITY_PD_MAX_ROWS,
 };
 use babylon_tick::state_opponent::{self, CityPdState};
+use std::collections::BTreeMap;
 fn run_decision(
     config: &CityPdConfig,
     state: &CityPdState,
+    available: Currency,
+    period: u64,
+) -> Result<CityPdDecisionReceipt, CityPdError> {
+    run_decision_after_visits(config, state, &BTreeMap::new(), available, period)
+}
+fn run_decision_after_visits(
+    config: &CityPdConfig,
+    state: &CityPdState,
+    last_visits: &BTreeMap<[u8; 32], u64>,
     available: Currency,
     period: u64,
 ) -> Result<CityPdDecisionReceipt, CityPdError> {
@@ -43,11 +53,19 @@ fn run_decision(
             )
         })
         .collect::<Vec<_>>();
-    state_opponent::decide_city_pd(config, state, &resolver, &bindings, available, period)
+    state_opponent::decide_city_pd(
+        config,
+        state,
+        &resolver,
+        &bindings,
+        last_visits,
+        available,
+        period,
+    )
 }
 fn config() -> CityPdConfig {
     CityPdConfig {
-        schema_version: 1,
+        schema_version: 2,
         campaign_id: [1; 16],
         actor_id: 9,
         authority_id: [2; 16],
@@ -60,11 +78,24 @@ fn config() -> CityPdConfig {
         visit_hours: 2,
         hourly_wage_micros: 3,
         visit_cost_micros: 6,
-        appropriation_micros: 10,
+        appropriation_micros: 6,
         appropriation_priority: 0,
+        payroll_site_account_id: [10; 32],
+        payroll_positions: 2,
+        payroll_hours_per_position: 4,
+        payroll_micros: 24,
+        visits_per_period: 1,
         content_digest: [8; 32],
         policy_source_digest: [9; 32],
     }
+}
+/// One visit hour at `wage`: the visit, the appropriation and the payroll follow the wage.
+fn reprice(c: &mut CityPdConfig, wage: i128) {
+    c.hourly_wage_micros = wage;
+    c.visit_cost_micros = wage;
+    c.appropriation_micros = wage;
+    c.payroll_micros =
+        i128::from(c.payroll_positions) * i128::from(c.payroll_hours_per_position) * wage;
 }
 fn case(subject_id: u64, source: u8) -> CityPdCase {
     let mut c = CityPdCase {
@@ -127,6 +158,7 @@ fn choices_are_order_independent_and_choose_one() {
     let first = case(20, 2);
     let second = case(20, 3);
     let other = case(30, 4);
+    let other_id = other.case_id;
     let left = CityPdState {
         dossier: a,
         cases: vec![other.clone(), first.clone(), second.clone()],
@@ -161,8 +193,10 @@ fn choices_are_order_independent_and_choose_one() {
     let CityPdDecision::Selected(intent) = &d.decision else {
         panic!("selected")
     };
-    assert_eq!(intent.subject_id, 20);
-    assert_eq!(intent.case_id, first.case_id.min(second.case_id));
+    // No case has been visited, so the lowest case identity is chosen.
+    let lowest = first.case_id.min(second.case_id).min(other_id);
+    assert_eq!(intent.case_id, lowest);
+    assert_eq!(intent.subject_id, if lowest == other_id { 30 } else { 20 });
     assert_ne!(
         d.decision_basis_digest,
         run_decision(&config(), &left, Currency::from_micro_units(99), 0)
@@ -181,6 +215,150 @@ fn choices_are_order_independent_and_choose_one() {
     };
     assert_eq!(intent.subject_id, 30);
 }
+#[test]
+fn city_pd_visits_the_open_case_it_visited_least_recently() {
+    let mut dossier = Dossier::new(NodeId(9));
+    dossier.resolve_node(NodeId(20));
+    let mut held = case(20, 2);
+    let mut later = case(20, 3);
+    let mut newest = case(20, 4);
+    for (row, acquired) in [(&mut held, 1), (&mut later, 2), (&mut newest, 5)] {
+        row.acquired_period = acquired;
+        row.case_id = practice_contract::city_pd_case_id(row).expect("valid City PD test fixture");
+    }
+    let state = CityPdState {
+        dossier,
+        cases: vec![held.clone(), later.clone(), newest.clone()],
+        last_decision: None,
+    };
+    let chosen = |visits: &[([u8; 32], u64)]| {
+        let visits: BTreeMap<_, _> = visits.iter().copied().collect();
+        let CityPdDecision::Selected(intent) =
+            run_decision_after_visits(&config(), &state, &visits, Currency::from_micro_units(6), 6)
+                .expect("valid City PD test fixture")
+                .decision
+        else {
+            panic!("selected")
+        };
+        intent.case_id
+    };
+    // No visit yet: the case acquired earliest.
+    let lowest = held.case_id.min(later.case_id).min(newest.case_id);
+    assert_eq!(chosen(&[]), held.case_id);
+    // A case that a visit cannot close stays open, but it waits behind every case not yet
+    // visited, so it cannot hold City PD for good.
+    assert_eq!(
+        chosen(&[(held.case_id, 2), (later.case_id, 3)]),
+        newest.case_id,
+        "a case never visited comes before every visited case"
+    );
+    assert_eq!(
+        chosen(&[(held.case_id, 6), (later.case_id, 3), (newest.case_id, 6)]),
+        later.case_id,
+        "then the case whose last visit is oldest"
+    );
+    assert_eq!(
+        chosen(&[(held.case_id, 6), (later.case_id, 6), (newest.case_id, 6)]),
+        lowest,
+        "visits in one period tie, and the lowest case identity wins"
+    );
+}
+
+#[test]
+fn a_case_never_visited_waits_only_behind_cases_acquired_before_it() {
+    // Under steady activity a new case arrives every period. A case never visited must not wait
+    // behind each newer case whose identity happens to sort below its own.
+    let mut dossier = Dossier::new(NodeId(9));
+    dossier.resolve_node(NodeId(20));
+    let acquired = |source: u8, period: u64| {
+        let mut row = case(20, source);
+        row.acquired_period = period;
+        row.case_id = practice_contract::city_pd_case_id(&row).expect("valid City PD test fixture");
+        row
+    };
+    let newer: Vec<CityPdCase> = (12..=18_u8)
+        .map(|period| acquired(period, u64::from(period)))
+        .collect();
+    let highest_newer = newer
+        .iter()
+        .map(|row| row.case_id)
+        .max()
+        .expect("seven newer cases");
+    // A case acquired in period 11 whose identity sorts above every newer case's.
+    let early = (100..=u8::MAX)
+        .map(|source| acquired(source, 11))
+        .find(|row| row.case_id > highest_newer)
+        .expect("a source whose case identity sorts above the newer cases'");
+    let mut visits = BTreeMap::new();
+    let mut order = Vec::new();
+    for period in 12..=18 {
+        let mut cases = vec![early.clone()];
+        cases.extend(
+            newer
+                .iter()
+                .filter(|row| row.acquired_period <= period)
+                .cloned(),
+        );
+        let state = CityPdState {
+            dossier: dossier.clone(),
+            cases,
+            last_decision: None,
+        };
+        let CityPdDecision::Selected(intent) = run_decision_after_visits(
+            &config(),
+            &state,
+            &visits,
+            Currency::from_micro_units(6),
+            period,
+        )
+        .expect("valid City PD test fixture")
+        .decision
+        else {
+            panic!("selected")
+        };
+        order.push(intent.case_id);
+        // The visit completes at the next close and documents nothing new, so the case stays
+        // open.
+        visits.insert(intent.case_id, period + 1);
+    }
+    let mut expected = vec![early.case_id];
+    expected.extend(newer.iter().take(6).map(|row| row.case_id));
+    assert_eq!(
+        order, expected,
+        "each case never visited is reached in the order City PD acquired it"
+    );
+}
+
+#[test]
+fn a_visit_record_must_name_a_held_case_in_a_period_it_could_resolve_in() {
+    let mut dossier = Dossier::new(NodeId(9));
+    dossier.resolve_node(NodeId(20));
+    let mut row = case(20, 2);
+    row.acquired_period = 2;
+    row.case_id = practice_contract::city_pd_case_id(&row).expect("valid City PD test fixture");
+    let state = CityPdState {
+        dossier,
+        cases: vec![row.clone()],
+        last_decision: None,
+    };
+    let run = |visits: &[([u8; 32], u64)]| {
+        let visits: BTreeMap<_, _> = visits.iter().copied().collect();
+        run_decision_after_visits(&config(), &state, &visits, Currency::from_micro_units(6), 4)
+            .map(|receipt| receipt.decision_basis_digest)
+    };
+    assert_eq!(run(&[([7; 32], 3)]), Err(CityPdError::InvalidReceipt));
+    assert_eq!(run(&[(row.case_id, 2)]), Err(CityPdError::InvalidTiming));
+    assert_eq!(run(&[(row.case_id, 5)]), Err(CityPdError::InvalidTiming));
+    let never = run(&[]).expect("a case never visited");
+    let at_three = run(&[(row.case_id, 3)]).expect("a visit in period 3");
+    let at_four = run(&[(row.case_id, 4)]).expect("a visit in period 4");
+    assert_ne!(
+        never, at_three,
+        "the basis binds whether a case was visited"
+    );
+    assert_ne!(at_three, at_four, "and the period of its last visit");
+}
+
 #[test]
 fn rejects_foreign_unknown_duplicate_and_bad_time() {
     let mut dossier = Dossier::new(NodeId(9));
@@ -235,14 +413,15 @@ fn basis_is_independently_pinned_and_price_bound_is_inclusive() {
     };
     let d = run_decision(&config(), &state, Currency::from_micro_units(6), 1)
         .expect("valid City PD test fixture");
-    // Independently framed v2 preimage: known config and case digests, actor 9,
-    // period 1, balance 6, and the stable node key demo/world/a20.
+    // Independently framed v4 preimage: known config and case digests, actor 9,
+    // period 1, balance 6, the stable node key demo/world/a20, and the one open case,
+    // acquired in period 0, with no completed visit (presence byte 0, period 0).
     assert_eq!(
         d.decision_basis_digest,
         [
-            0x97, 0x0e, 0xcc, 0xfb, 0xeb, 0x9c, 0x5a, 0x7c, 0x87, 0xe8, 0x55, 0x9b, 0x13, 0x23,
-            0x90, 0x55, 0xcd, 0xd6, 0xd1, 0xb4, 0xf9, 0x80, 0xa9, 0x77, 0x5a, 0x6d, 0xf4, 0xdf,
-            0x42, 0x4f, 0xae, 0xdc,
+            0x2f, 0x05, 0x2a, 0x60, 0x29, 0xd2, 0x58, 0x3c, 0x72, 0xb5, 0x16, 0x0b, 0x7a, 0x67,
+            0x52, 0x80, 0xc8, 0x7c, 0x58, 0x18, 0xec, 0xfe, 0x40, 0x61, 0xd2, 0xc0, 0x32, 0xb5,
+            0x97, 0xcf, 0xe5, 0xe3,
         ]
     );
     assert_eq!(
@@ -256,16 +435,14 @@ fn basis_is_independently_pinned_and_price_bound_is_inclusive() {
     );
     let mut c = config();
     c.visit_hours = 1;
-    c.hourly_wage_micros = CITY_PD_MAX_COST;
-    c.visit_cost_micros = CITY_PD_MAX_COST;
+    reprice(&mut c, CITY_PD_MAX_COST);
     assert!(matches!(
         run_decision(&c, &state, Currency::from_micro_units(CITY_PD_MAX_COST), 1)
             .expect("valid City PD test fixture")
             .decision,
         CityPdDecision::Selected(_)
     ));
-    c.hourly_wage_micros += 1;
-    c.visit_cost_micros += 1;
+    reprice(&mut c, CITY_PD_MAX_COST + 1);
     assert_eq!(
         run_decision(
             &c,
@@ -442,6 +619,7 @@ fn semantic_cases_and_decisions_survive_graph_reconstruction() {
         &state_a,
         &resolver_a,
         &bindings(&resolver_a),
+        &BTreeMap::new(),
         Currency::from_micro_units(6),
         1,
     )
@@ -451,6 +629,7 @@ fn semantic_cases_and_decisions_survive_graph_reconstruction() {
         &state_b,
         &resolver_b,
         &bindings(&resolver_b),
+        &BTreeMap::new(),
         Currency::from_micro_units(6),
         1,
     )
@@ -474,6 +653,7 @@ fn semantic_cases_and_decisions_survive_graph_reconstruction() {
                 state,
                 resolver,
                 &bindings(resolver),
+                &BTreeMap::new(),
                 Currency::from_micro_units(0),
                 1,
             )
@@ -501,7 +681,15 @@ fn semantic_cases_and_decisions_survive_graph_reconstruction() {
         practice_contract::encode_city_pd_intent(&intent).expect("first intent bytes"),
         practice_contract::encode_city_pd_intent(&intent_b).expect("reconstructed intent bytes")
     );
-    assert_eq!(intent.subject_id, 20);
+    // Neither case has been visited, so the lowest case identity is chosen, whatever the
+    // graph's handles.
+    let lowest = state_a
+        .cases
+        .iter()
+        .map(|case| case.case_id)
+        .min()
+        .expect("two cases");
+    assert_eq!(intent.case_id, lowest);
 }
 
 #[test]
@@ -522,6 +710,7 @@ fn rejects_case_targeting_its_own_semantic_actor() {
             &state,
             &resolver,
             &bindings,
+            &BTreeMap::new(),
             Currency::from_micro_units(6),
             0,
         ),
@@ -577,6 +766,7 @@ fn rejects_missing_conflicting_aliased_and_foreign_relevant_bindings() {
             &state,
             &resolver,
             bindings,
+            &BTreeMap::new(),
             Currency::from_micro_units(6),
             0,
         )

@@ -1,5 +1,8 @@
 //! Atomic installation and exact admission of the one supported database schema.
 
+use std::time::Instant;
+
+use crate::advance_timing::SchemaTiming;
 use postgres::{Client, Config, GenericClient, IsolationLevel, NoTls, Transaction};
 
 use crate::postgres_catalog;
@@ -27,6 +30,11 @@ const CURRENT_CENSUSES: &[&str] = &[
     include_str!("fixtures/current_schema_observer_census.txt"),
     include_str!("fixtures/current_schema_reader_observer_census.txt"),
 ];
+/// The four embedded census fixtures: owner, reader, observer, reader and observer.
+#[cfg(test)]
+pub(crate) fn current_census_fixtures() -> &'static [&'static str] {
+    CURRENT_CENSUSES
+}
 const OWNER_SQL: &str = "SELECT database_row.datdba = role_row.oid \
     FROM pg_catalog.pg_database AS database_row \
     JOIN pg_catalog.pg_roles AS role_row ON role_row.rolname = CURRENT_USER \
@@ -391,6 +399,14 @@ fn inspect(client: &mut impl GenericClient) -> Result<Presence, CurrentSchemaErr
 pub(crate) fn require_current_schema(
     client: &mut impl GenericClient,
 ) -> Result<CurrentSchemaIdentity, CurrentSchemaError> {
+    require_current_schema_timed(client, &mut SchemaTiming::default())
+}
+
+pub(crate) fn require_current_schema_timed(
+    client: &mut impl GenericClient,
+    timing: &mut SchemaTiming,
+) -> Result<CurrentSchemaIdentity, CurrentSchemaError> {
+    let started = Instant::now();
     let settings = client.query_one("SELECT pg_catalog.current_setting('search_path'), pg_catalog.current_setting('quote_all_identifiers')", &[])
         .map_err(|error| database(CurrentSchemaOperation::VerifySettings, &error))?;
     if settings
@@ -406,7 +422,9 @@ pub(crate) fn require_current_schema(
     }
     verify_owner_and_server(client)?;
     verify_sentinels(client)?;
-    verify_current_census(client)?;
+    timing.settings_owner_sentinels = started.elapsed();
+    verify_current_census_timed(client, timing)?;
+    let started = Instant::now();
     let rows = client
         .query(
             "SELECT singleton, schema_sha256 FROM babylon_meta.current_schema LIMIT 2",
@@ -426,10 +444,13 @@ pub(crate) fn require_current_schema(
     if !singleton || digest != expected {
         return Err(CurrentSchemaError::IdentityMismatch);
     }
+    timing.source_identity = started.elapsed();
     Ok(CurrentSchemaIdentity(expected))
 }
 
-fn verify_owner_and_server(client: &mut impl GenericClient) -> Result<(), CurrentSchemaError> {
+pub(crate) fn verify_owner_and_server(
+    client: &mut impl GenericClient,
+) -> Result<(), CurrentSchemaError> {
     let row = client
         .query_one(OWNER_SQL, &[])
         .map_err(|error| database(CurrentSchemaOperation::VerifyOwner, &error))?;
@@ -457,7 +478,7 @@ fn verify_owner_and_server(client: &mut impl GenericClient) -> Result<(), Curren
     }
     Ok(())
 }
-fn verify_sentinels(client: &mut impl GenericClient) -> Result<(), CurrentSchemaError> {
+pub(crate) fn verify_sentinels(client: &mut impl GenericClient) -> Result<(), CurrentSchemaError> {
     let row = client
         .query_one(SENTINELS_SQL, &[])
         .map_err(|error| database(CurrentSchemaOperation::VerifySentinels, &error))?;
@@ -487,8 +508,16 @@ fn compare_fresh_census(actual: &[CatalogCensusEntry]) -> Result<(), CurrentSche
     })
 }
 fn verify_current_census(client: &mut impl GenericClient) -> Result<(), CurrentSchemaError> {
-    let mut actual =
-        postgres_catalog::read_census_rows(client).map_err(CurrentSchemaError::Census)?;
+    verify_current_census_timed(client, &mut SchemaTiming::default())
+}
+
+fn verify_current_census_timed(
+    client: &mut impl GenericClient,
+    timing: &mut SchemaTiming,
+) -> Result<(), CurrentSchemaError> {
+    let mut actual = postgres_catalog::read_census_rows_timed(client, &mut timing.census)
+        .map_err(CurrentSchemaError::Census)?;
+    let started = Instant::now();
     // The sole admitted optional cluster object has an independently pinned complete signature.
     // Reader and observer role provisioning is pinned by the four complete ACL configurations.
     let with_intel = postgres_catalog::parse_catalog_census(FRESH_CENSUS_WITH_INTEL)
@@ -503,6 +532,7 @@ fn verify_current_census(client: &mut impl GenericClient) -> Result<(), CurrentS
         let expected = postgres_catalog::parse_catalog_census(fixture)
             .map_err(CurrentSchemaError::CensusFixture)?;
         if postgres_catalog::compare_catalog_census(&expected, &actual).is_ok() {
+            timing.fixture_match = started.elapsed();
             return Ok(());
         }
     }
@@ -629,6 +659,15 @@ mod live_tests {
         let installed =
             install_current_schema(&config).expect("the test database installs the current schema");
         assert_eq!(installed.disposition, CurrentSchemaDisposition::Installed);
+        // A heap rewrite materializes missing defaults just as a logical restore does.
+        config
+            .connect(NoTls)
+            .expect("the test database accepts the owner")
+            .batch_execute(
+                "VACUUM (FULL) babylon_state.economic_flow_account_v1, \
+                 babylon_state.economic_flow_location_v1",
+            )
+            .expect("the test database rewrites both economic directories");
         assert_eq!(
             install_current_schema(&config)
                 .expect("the test database installs the current schema")
@@ -743,7 +782,7 @@ mod live_tests {
             "UPDATE babylon_meta.current_schema SET schema_sha256 = decode(repeat('00',32),'hex')",
             "DELETE FROM babylon_meta.current_schema",
             "ALTER TABLE babylon_meta.current_schema ADD COLUMN extra text",
-            "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v3",
+            "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v4",
             "GRANT SELECT ON babylon_state.tick_commit TO PUBLIC",
             "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC",
             "REVOKE EXECUTE ON FUNCTION public.uuid_generate_v4() FROM PUBLIC",
@@ -752,7 +791,7 @@ mod live_tests {
             "CREATE OR REPLACE FUNCTION babylon_state.event_storage_immutable_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$ BEGIN RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='changed_event_storage_append_only'; END $$",
             "ALTER VIEW public.v_known_county_economy_v1 SET (security_barrier = false)",
             "CREATE OR REPLACE VIEW public.v_committed_tick_status_v1 AS SELECT campaign_id, resolve_tick, envelope_layout_version, tick_content_hash, envelope_digest FROM babylon_state.tick_commit WHERE resolve_tick > 1",
-            "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v3; ALTER TABLE babylon_state.tick_commit ADD CONSTRAINT tick_commit_envelope_layout_v3 CHECK (envelope_layout_version = 4)",
+            "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v4; ALTER TABLE babylon_state.tick_commit ADD CONSTRAINT tick_commit_envelope_layout_v4 CHECK (envelope_layout_version = 3)",
         ] {
             let mut tx = client.transaction().expect("the test database opens a transaction");
             tx.batch_execute(mutation).expect("the test database applies the schema statements");

@@ -105,8 +105,12 @@ impl Custody {
         register: &MaterialWorldRegister,
         duration: CampaignDuration,
     ) -> Result<(), String> {
-        let actual = aid::material_disclosure(admission.material_catalog(), register, duration)
+        let mut actual = aid::material_disclosure(admission.material_catalog(), register, duration)
             .map_err(|e| e.to_string())?;
+        // The restored register holds no receipt of the period that closed.
+        if let Some(original) = &self.material {
+            aid::carry_closed_fund(&mut actual, original);
+        }
         if self.material.as_ref() != Some(&actual) {
             return Err("native restored aid material differs from its original disclosure".into());
         }
@@ -317,8 +321,9 @@ impl Custody {
         register: &MaterialWorldRegister,
         duration: CampaignDuration,
     ) -> Result<Boundary, String> {
-        let after = aid::material_disclosure(admission.material_catalog(), register, duration)
+        let mut after = aid::material_disclosure(admission.material_catalog(), register, duration)
             .map_err(|e| e.to_string())?;
+        aid::disclose_closed_fund(&mut after, register, admitted);
         let fact = self
             .audit
             .read(admission.material_catalog(), admitted, register, &after)
@@ -358,7 +363,10 @@ fn matches_source(source: &OrganizerSnapshot, snapshot: &OrganizerSnapshot) -> R
         .body_scope
         .source
         .clone_from(&source.body_scope.source);
-    if committed != *source {
+    // A source disclosed from a register alone holds no receipt of the period that closed.
+    let mut source = source.clone();
+    aid::carry_closed_fund(&mut source, snapshot);
+    if committed != source {
         return Err("native aid status differs from authenticated material disclosure".into());
     }
     Ok(())
@@ -368,7 +376,10 @@ fn matches_source(source: &OrganizerSnapshot, snapshot: &OrganizerSnapshot) -> R
 mod tests {
     use super::*;
     use babylon_persistence::identity::CampaignId;
+    use babylon_persistence::runtime_session::OrganizerAidFunding;
     use babylon_persistence::runtime_session::OrganizerAidKind;
+    use babylon_persistence::runtime_session::OrganizerAllocation;
+    use babylon_persistence::runtime_session::OrganizerMeetingOrder;
     use uuid::Uuid;
 
     fn fixture() -> (
@@ -379,7 +390,7 @@ mod tests {
         OrganizerPreview,
     ) {
         let snapshot: OrganizerSnapshot = serde_json::from_str(include_str!(
-            "../../../../babylon-persistence/tests/fixtures/national_organizer_opening_v13.json"
+            "../../../../babylon-persistence/tests/fixtures/national_organizer_opening_v20.json"
         ))
         .expect("the authored JSON matches the declared schema");
         let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(1)));
@@ -387,6 +398,11 @@ mod tests {
         session.ready(0, None);
         session.duration = Some(snapshot.duration);
         let command = OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
+            allocation: OrganizerAllocation::Aid {
+                food_quantity: 1,
+                cash_micros: 0,
+            },
             campaign_id: *session.campaign.canonical_bytes(),
             actor_id: snapshot.view.actor_id,
             authority_id: snapshot.view.authority_id,
@@ -397,6 +413,11 @@ mod tests {
             choice: OrganizerChoice::LocalAid,
         };
         let preview = OrganizerPreview {
+            review: None,
+            allocation: OrganizerAllocation::Aid {
+                food_quantity: 1,
+                cash_micros: 0,
+            },
             choice: OrganizerChoice::LocalAid,
             current_period: 0,
             resolves_period: 1,
@@ -422,6 +443,62 @@ mod tests {
             command,
         };
         (Custody::default(), session, snapshot, request, preview)
+    }
+
+    /// The register keeps no receipt of a closed period (PER-403): a status may carry what the
+    /// strike fund took and paid beside a source disclosed from the register alone, and a
+    /// source that read the period's receipts answers for the figures.
+    #[test]
+    fn the_strike_funds_closed_period_is_outside_a_register_only_source() {
+        use babylon_persistence::runtime_session::{
+            OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeNotice,
+        };
+        let (_, _, mut source, _, _) = fixture();
+        source.view.strike = Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+            fund: None,
+        });
+        let figures = OrganizerStrikeFundClosed {
+            period: 0,
+            dues_households: 3,
+            dues_micros: 12_500_000,
+            strike_pay_households: 0,
+            strike_pay_micros: 0,
+        };
+        let carrying = |closed| {
+            let mut shown = source.clone();
+            shown.view.strike = Some(OrganizerStrikeNotice {
+                call: None,
+                pay: None,
+                fund: Some(OrganizerStrikeFund {
+                    dues_share_bps: None,
+                    flows: None,
+                    closed: Some(closed),
+                }),
+            });
+            shown
+        };
+        let status = carrying(figures);
+        assert!(
+            matches_source(&source, &status).is_ok(),
+            "the register alone cannot refuse the receipts' figures"
+        );
+        assert!(matches_source(&status, &status).is_ok());
+        let read = carrying(OrganizerStrikeFundClosed {
+            dues_micros: 12_500_001,
+            ..figures
+        });
+        assert!(
+            matches_source(&read, &status).is_err(),
+            "a source that read the receipts refuses other figures"
+        );
+        let mut changed = status.clone();
+        changed.view.available_hours += 1;
+        assert!(
+            matches_source(&source, &changed).is_err(),
+            "the rest of the view remains the register's"
+        );
     }
 
     #[test]
@@ -451,7 +528,10 @@ mod tests {
             matches_source(&source, &foreign).is_err(),
             "material scope remains checked"
         );
-        status.aid[0].payer_cash += 1;
+        let OrganizerAidFunding::Organization { cash_micros } = &mut status.aid[0].funding else {
+            panic!("controlled treasury")
+        };
+        *cash_micros += 1;
         assert!(
             matches_source(&source, &status).is_err(),
             "changed material remains refused"
@@ -521,7 +601,10 @@ mod tests {
             .status(&session, snapshot.clone())
             .expect("the fixture command reports its status");
         let mut changed = snapshot;
-        changed.aid[0].payer_cash += 1;
+        let OrganizerAidFunding::Organization { cash_micros } = &mut changed.aid[0].funding else {
+            panic!("controlled treasury")
+        };
+        *cash_micros += 1;
         assert!(custody.status(&session, changed).is_err());
         session.generation += 1;
         assert!(custody.stage(&session, &request, Some(&preview)).is_err());

@@ -3,9 +3,15 @@
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod payment_tests;
+
 mod join;
 
-pub(super) use join::{validate_installation, validate_investment, validate_wear};
+pub(super) use join::{
+    advances, validate_installation, validate_investment, validate_wear, with_returns,
+    EquipmentPayment,
+};
 
 #[path = "equipment_receipt/codec.rs"]
 mod codec;

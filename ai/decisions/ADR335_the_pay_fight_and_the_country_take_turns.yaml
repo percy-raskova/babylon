@@ -1,0 +1,163 @@
+ADR335_the_pay_fight_and_the_country_take_turns:
+  title: The pay fight's first part and the country take turns; the rebuilt country's first eight periods counted, and what the count mended
+  date: '2026-11-29'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-29, asked what should be built next: "Take turns
+        (Recommended)", whose text was: "One step of the pay fight on the
+        small world's screen, then one step of the country, in turn, as you
+        ruled for sharing the machine on 21 November. The game's first
+        decision is on screen in about ten days. The country holds about a
+        week later than it otherwise would. The fight is counted on the
+        country once the country holds, as you ruled." Not picked: "Keep the
+        order" (the country until it holds, then the pay fight, the first
+        decision on screen in about four weeks) and "Pay fight first" (the
+        pay fight's first part whole, then back to the country).
+    - >-
+        The question as put, word for word: "You ruled on 24 November that
+        the pay fight waits until the country holds. The count of the rebuilt
+        country's first periods is now in. Four faults were found and mended
+        today. The country still does not hold after them: in the count, 5%
+        of its people are let go at the second close and 55% by the eighth
+        period. What is left has mends, some already planned, and needs no
+        new design from you. But together with the world outside's border it
+        is about three weeks of work, by my estimate, and most of it shows
+        nothing on screen. The pay fight's first part is planned on the small
+        world's screen and needs none of it. What should be built next?"
+    - >-
+        Director, 2026-11-28, typed: "Remember: the goal is an entertaining
+        game based on Marxist economic theory that's a political grand
+        strategy game with an economics component".
+    - >-
+        Director, 2026-11-21, asked how four lines of work share the one
+        build slot: "Take turns (Recommended)", one step of each line in
+        turn (the lead's record; no decision record was written then).
+  partially_supersedes:
+    - ADR324 only for the sentence "The pay fight's plan waits as written until the country holds"; that a result of the small world is never a fact about the country, and that the fight is counted on both, remain binding.
+    - ADR325 only for the order "Then stage 5 ... Then the pay fight's first part", since the two now take turns; N1 to N3 remain binding.
+  context: |
+    The recorder of day-one demand did not rest on 28 November. The lead
+    counted why in six runs of the rebuilt country and found four faults,
+    none of them in the recorder: households opened with more money than a
+    going period leaves them and spent it on day one; a company paid its
+    owners a period late; the engine's general row bound refused a calm
+    country's freight lots; and the bound on hiring charged a wage on
+    owners' unpaid hours. Each was mended the same day (the shared custom
+    plan's Tasks 17 to 20), with room for a household table in the
+    scenario's text (Task 24), the recorder written again (Task 21) and a
+    public body keeping its staff, which ADR327 and ADR325 already ruled
+    and the engine did not yet do (Task 23).
+
+    The country still does not hold after them. Counted on the built
+    country (the shared custom plan's Task 22, eight periods under the
+    country's own rule set), people at work, in millions, after each
+    period: 161.7, 154.6, 141.5, 126.5, 112.3, 97.2, 80.1, 68.1. The gap
+    between the hours people offer and the hours workplaces may ask for,
+    by cause, in millions of hours at closes 1, 2, 3 and 6: the
+    workplace's own plan 931, 2,644, 3,062, 3,508; the limit from its
+    suppliers of services 216, 599, 2,007, 4,814; its money 135, 144, 32,
+    147.
+
+    The estimate of what is left made the cost of the order ruled on 24
+    November larger than the Director was told then, so the lead asked
+    once.
+  decision: |
+    T1. TAKE TURNS. One step of the pay fight's first part on the small
+        world's screen, then one step of the country, in turn. The Director's
+        pick, in the words under `authority`.
+
+    T2. WHAT STAYS. The fight is counted on the country once the country
+        holds. A result of the small world is never a fact about the
+        country.
+
+    T2a. THE COUNTRY'S LINE, by the lead's call, for the Director to
+        check. After the shared custom plan: the numbers worked out again
+        now (the stage 5 plan's Tasks 14e and 14f, built as one piece of
+        work), then the world outside's first step. This is EARLIER than
+        the world-outside plan placed the numbers: its Task 12 was to
+        write them once, with the cards. They are now written twice, and
+        about a day of work is done again. What that buys:
+        every count from now on is free of three known errors (makers of
+        machines sized for sales abroad that the game cannot make, home
+        makers asked 3 to 6% more than the builder counts, public bodies
+        opening 5.2% short of their payments), and a proposal on the limit
+        from suppliers needs such a count. The three country services are
+        not closed now (ADR330: pace now, close it later); the world
+        outside's own proof of day one closes them.
+
+    T3. THE LEAD'S READING OF A TURN, for the Director to check. A step is
+        one task of a plan, built and reviewed. A line with nothing ready
+        skips its turn. The lead's looks at the window that the pay fight's
+        plan asks for are not steps.
+
+    T4. THE LEAD'S RULINGS OF THE DAY are in the shared custom plan,
+        `docs/superpowers/plans/2026-11-27-shared-custom-and-own-pace.md`,
+        sections "Ruled by the lead on 29 November" (R23 to R38), made
+        under the delegation and listed below for the Director to check.
+  lead_readings_for_the_director_to_check:
+    - >-
+        The opening is a going period (R23): each household opens with what
+        the last close paid it as an owner, which for most is nothing; wages
+        and public transfers are paid and spent inside a period. This
+        replaces, for a world whose side file holds money rows, the homes
+        design's call 5 ("two periods of its needs"), the lead's own call
+        there.
+    - >-
+        A seventh switch beside the six rules (R25): a company pays on at
+        the same close what its workplaces paid it. It is not a rule of
+        ADR314 and no existing world asks for it.
+    - >-
+        A public body keeps its whole plan, not only its people (R31): it
+        goes on asking for the rooms, the light and the offices' work of
+        its whole staff, as its grant is sized. The 863 public-owned sellers
+        of household services live on sales and are not covered.
+    - >-
+        The proof of day one is looser than the approved design's first
+        proof (R30, R37). The design asked every large seller to be within
+        1% and short markets to pay at most 1% above posted prices. The
+        built country: every trade's private workplaces use at least 95% of
+        the hours offered; short markets pay 5.4% above posted prices. The
+        lead's bands are floors under what was counted, not a claim of rest.
+    - >-
+        Two causes of the slide, counted by trade and not yet workplace by
+        workplace (R38). Leisure is bought last, so a loss of one twentieth
+        of pay takes three tenths of its custom in the next period. And the
+        bound on hiring gives a buyer of a service its share of what each
+        supplier plans, by what it took the period before; from the third
+        close on this is between a third and more than a half of all the
+        hours cut, and it falls on workplaces that ask for more people than
+        they have.
+  open_questions:
+    - >-
+        How fast a slump may spread is the Director's. By ADR319 a slump is
+        play and lasts until workers win pay; on the country it takes half
+        the jobs in seven periods. Nothing is asked until the numbers are
+        worked out again and one calm year is measured.
+    - >-
+        The makers of machines ship nothing in period 1 (an order placed at
+        a close ships in the next period) and the country's workplaces ask
+        for half the machines the design's wear gives. ADR327 lists it as
+        open; it is mended from the count's print, with no new buyer.
+    - >-
+        Working households hold no savings in the rebuilt country, and three
+        approved texts lean on savings (a striker's own money, ADR318's "its
+        savings are gone", the events design's three periods). It belongs
+        with the slice that gives each band its wealth.
+  verification: |
+    `mise run check:adr-catalog` passes with this record in the index. No
+    rule is built by this record. The count it quotes is the print of the
+    ignored test `the_rebuilt_opening_closes_its_first_periods` on the
+    committed side file.
+  related:
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR314_how_the_economy_adjusts
+    - ADR318_who_carries_a_losing_workplace
+    - ADR319_a_shock_is_not_a_failure
+    - ADR323_the_pay_fight
+    - ADR324_the_country_before_more_of_the_small_world
+    - ADR325_the_countrys_numbers_before_the_pay_fight
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR330_three_trades_paced_public_bodies_know_bid_reopen_show

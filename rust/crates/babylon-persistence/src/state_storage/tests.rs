@@ -1,16 +1,16 @@
 use super::layout;
 use super::lookup::{IdentityEntry, IdentityKind, TypedLookup};
 use super::register::{
-    decode_admitted, expand, restore_section, Block, OpeningRegister, StorageError, StoredSection,
-    DOMAIN, MAX_BYTES,
+    expand, restore_section, Block, OpeningRegister, StorageError, StoredSection, DOMAIN, MAX_BYTES,
 };
 use super::schema::{Cursor, Section};
-use super::{offers, register, schema};
+use super::{debt, offers, register, schema};
+use crate::economic_catalog::NationalOpponent;
 use crate::material_storage::MaterialProvenance;
 use crate::michigan_content::MichiganContentPreset;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerPeriodJournal;
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 
 use crate::production_projection::recurring_fixture as recurring_control;
 
@@ -48,7 +48,7 @@ fn current_tick_reconstructs_exact_canonical_register_without_current_input() {
         .expect("the register encodes with its opening");
     let updated = admit_delta(&lookup, &encoded.lookup_delta);
     assert_eq!(
-        decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
+        register::decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
             .expect("the admitted canonical bytes decode")
             .canonical_bytes(),
         current
@@ -65,7 +65,7 @@ fn current_tick_reconstructs_exact_canonical_register_without_current_input() {
         .intern(IdentityKind::Contribution, [231; 32])
         .expect("the fixture interner admits the symbol");
     assert_eq!(
-        decode_admitted(&catalog, &authority, &encoded.package, &later, [0; 32])
+        register::decode_admitted(&catalog, &authority, &encoded.package, &later, [0; 32])
             .expect("the admitted canonical bytes decode")
             .canonical_bytes(),
         current
@@ -108,7 +108,7 @@ fn current_organizer_bytes_are_retained_instead_of_assuming_empty_trailer() {
     let encoded = register::encode_register_with_opening(&authority, &admitted_current, &lookup)
         .expect("the register encodes with its opening");
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &encoded.package,
@@ -140,7 +140,7 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
     let mut damaged = encoded.package.clone();
     damaged[DOMAIN.len()] ^= 1;
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &damaged,
@@ -152,7 +152,7 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
     let mut trailing = encoded.package.clone();
     trailing.push(0);
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &trailing,
@@ -164,7 +164,7 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
     let mut future = encoded.package;
     future[0] ^= 1;
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &future,
@@ -372,7 +372,7 @@ fn xor_restores_exact_numeric_bytes_but_refuses_changed_identity_rows() {
 }
 #[test]
 fn compiled_layouts_include_all_empty_family_identity_fields() {
-    for (id, width) in [(41, 81), (71, 282), (72, 169)] {
+    for (id, width) in [(41, 81), (71, 282)] {
         assert_eq!(
             super::layout(id).expect("the fixture layout builds").width,
             width
@@ -408,7 +408,11 @@ fn compiled_layouts_include_all_empty_family_identity_fields() {
     assert_eq!(&encoded[5..37], [17; 32]);
     assert_eq!(encoded[37], IdentityKind::Order as u8);
     assert_eq!(&encoded[38..70], [17; 32]);
-    for id in [21, 26, 41, 50, 54, 61, 65, 67, 71, 72] {
+    assert!(
+        super::layout(72).is_none(),
+        "retired Aid reserve has no current layout"
+    );
+    for id in [21, 26, 41, 50, 54, 61, 65, 67, 71] {
         let shape = super::layout(id).expect("the fixture layout builds");
         assert!(!shape.fields.is_empty());
         assert!(shape
@@ -612,7 +616,6 @@ fn local_grant_canonical_state_and_complete_receipt_package_inverse() {
         2,
         4,
         6,
-        6,
         0,
     );
     let receipts = babylon_tick::material_world::decode_material_receipts(
@@ -655,7 +658,8 @@ fn assert_aid_dispatch(candidate: &Candidate, accepted: &OrganizerCommitment) ->
     let first_state = candidate.material().register();
     let first_sections = schema::sections(first_state.canonical_bytes())
         .expect("the fixture call `sections` succeeds for the authored inputs");
-    for id in [71, 72] {
+    {
+        let id = 71;
         assert_eq!(
             first_sections
                 .iter()
@@ -677,7 +681,6 @@ fn assert_aid_dispatch(candidate: &Candidate, accepted: &OrganizerCommitment) ->
         2,
         4,
         6,
-        0,
         0,
     );
     let pending = &first_state
@@ -711,11 +714,9 @@ fn assert_aid_arrival(
     accepted: &OrganizerCommitment,
     commitment_id: OrderId,
     arrived: u64,
-    refunded: i128,
 ) -> usize {
     use babylon_material_circuit::{
-        AccountId, AidOutcome, CircuitAccounting, MoneyLocation, MoneyTransferPurpose,
-        OrganizationAccountId,
+        AccountId, AidOutcome, CircuitAccounting, MoneyTransferPurpose, OrganizationAccountId,
     };
     let receipts = babylon_tick::material_world::decode_material_receipts(
         candidate.material().receipt_bytes(),
@@ -740,16 +741,8 @@ fn assert_aid_arrival(
         .iter()
         .all(|r| r.commitment_id == commitment_id && r.dispatch_period == 1));
     let payer = AccountId::Organization(OrganizationAccountId::from_bytes([96; 32]));
-    let refund = receipts
-        .money_transfers
-        .iter()
-        .filter(|r| {
-            matches!(r.purpose, MoneyTransferPurpose::AidRefund(_))
-                && r.credit.location == MoneyLocation::Cash(payer)
-        })
-        .map(|r| r.credit.delta.micro_units())
-        .sum::<i128>();
-    assert_eq!(refund, refunded);
+    assert!(receipts.money_transfers.iter().all(|r| r.purpose
+        != MoneyTransferPurpose::Cash(babylon_material_circuit::CashTransferPurpose::MutualAid)));
     let CircuitAccounting::Monetary(economy) = &candidate.material().register().state().accounting
     else {
         panic!("actual monetary gift")
@@ -760,13 +753,21 @@ fn assert_aid_arrival(
             .cash(payer)
             .expect("the fixture book holds the payer account")
             .micro_units(),
-        refunded
+        0
     );
     assert_eq!(economy.aid.freight.len(), 0);
-    assert_eq!(economy.book.snapshot().aid.len(), 0);
+    assert_eq!(
+        economy
+            .book
+            .cash(AccountId::Household(organizer_aid_fixture::recipient()))
+            .expect("recipient account")
+            .micro_units(),
+        6
+    );
     let closed_sections = schema::sections(candidate.material().register().canonical_bytes())
         .expect("the fixture call `sections` succeeds for the authored inputs");
-    for id in [71, 72] {
+    {
+        let id = 71;
         assert_eq!(
             closed_sections
                 .iter()
@@ -825,8 +826,7 @@ fn assert_aid_arrival(
         0,
         0,
         0,
-        i128::from(arrived) * 3,
-        refunded,
+        2 - arrived,
     );
     candidate
         .material()
@@ -839,7 +839,7 @@ fn assert_aid_arrival(
         .sum::<usize>()
 }
 
-fn routed_aid_package_sequence(loss_ppm: u32, arrived: u64, refunded: i128) {
+fn routed_aid_package_sequence(loss_ppm: u32, arrived: u64) {
     use babylon_practice_contract::{OrganizerAidKind, OrganizerChoice};
     use organizer_aid_fixture as f;
     let mut cfg = f::config();
@@ -870,7 +870,7 @@ fn routed_aid_package_sequence(loss_ppm: u32, arrived: u64, refunded: i128) {
     f::commit(&mut session, &mut sink, first);
     let second = f::prepare(&session, None);
     let chain = assert_aid_period_package(session.catalog(), &opening, &second, chain);
-    let terminal_count = assert_aid_arrival(&second, &accepted, commitment_id, arrived, refunded);
+    let terminal_count = assert_aid_arrival(&second, &accepted, commitment_id, arrived);
     f::commit(&mut session, &mut sink, second);
     let third = f::prepare(&session, None);
     assert_aid_period_package(session.catalog(), &opening, &third, chain);
@@ -904,32 +904,30 @@ fn routed_aid_package_sequence(loss_ppm: u32, arrived: u64, refunded: i128) {
 }
 #[test]
 fn routed_dispatch_and_arrival_package_preserve_original_authorization_once() {
-    routed_aid_package_sequence(0, 2, 0);
+    routed_aid_package_sequence(0, 2);
 }
 #[test]
-fn partial_freight_loss_package_preserves_exact_gift_and_cash_refund() {
-    routed_aid_package_sequence(500_000, 1, 3);
+fn partial_freight_loss_package_preserves_exact_food_loss_and_settled_cash() {
+    routed_aid_package_sequence(500_000, 1);
 }
 #[test]
-fn total_freight_loss_package_refunds_payer_without_repeating_authorization() {
-    routed_aid_package_sequence(1_000_000, 0, 6);
+fn total_freight_loss_package_keeps_cash_without_repeating_authorization() {
+    routed_aid_package_sequence(1_000_000, 0);
 }
 
 fn assert_retained_aid_postings(
     support: &OrganizerAidSupport,
     dispatched: u64,
     hours: u64,
-    reserved: i128,
     granted: i128,
-    refunded: i128,
+    lost: u64,
 ) {
     assert_eq!(
         serde_json::to_value(support).expect("the value serializes to JSON")["material_postings"],
         serde_json::json!({
             "dispatched_quantity": dispatched, "fulfillment_hours": hours,
-            "payer_cash_reserved_micros": reserved.to_string(),
             "payer_cash_granted_micros": granted.to_string(),
-            "payer_cash_refunded_micros": refunded.to_string()
+            "lost_quantity": lost
         })
     );
 }
@@ -1362,7 +1360,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
     let section_id = section.id;
     let (package, lookup) = prefix_package(&authority, canonical, section_id);
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &package,
@@ -1399,7 +1397,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
         .is_err());
         let (rehashed, lookup) = prefix_package(&authority, &invalid, section_id);
         assert_eq!(
-            decode_admitted(
+            register::decode_admitted(
                 foundation.material_catalog(),
                 &authority,
                 &rehashed,
@@ -1422,7 +1420,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
     let mut wrong_opening = package.clone();
     wrong_opening[DOMAIN.len()] ^= 1;
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &wrong_opening,
@@ -1432,7 +1430,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
         Err(StorageError::ParentMismatch)
     );
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &package,
@@ -1444,7 +1442,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
     let mut trailing = package;
     trailing.push(0);
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &trailing,
@@ -1468,7 +1466,7 @@ fn previous_state_storage_domain_is_explicitly_unsupported() {
     let mut old = encoded.package;
     old[..DOMAIN.len()].copy_from_slice(b"babylon.state-storage.v3\0");
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &old,
@@ -1811,14 +1809,14 @@ fn offer_mode_preserves_complete_canonical_admission_and_parent_binding() {
             .expect("the fixture call `append_block` succeeds for the authored inputs");
     }
     assert_eq!(
-        decode_admitted(&catalog, &authority, &package, &lookup, [0; 32])
+        register::decode_admitted(&catalog, &authority, &package, &lookup, [0; 32])
             .expect("the admitted canonical bytes decode")
             .canonical_bytes(),
         canonical
     );
     package[DOMAIN.len()] ^= 1;
     assert_eq!(
-        decode_admitted(&catalog, &authority, &package, &lookup, [0; 32]),
+        register::decode_admitted(&catalog, &authority, &package, &lookup, [0; 32]),
         Err(StorageError::ParentMismatch)
     );
 }
@@ -1871,4 +1869,800 @@ fn previous_schema18_register_is_refused_by_current_storage_framing() {
         schema::sections(&previous),
         Err(StorageError::Version)
     ));
+}
+
+/// The position of the last place `needle` stands in `haystack`.
+fn last_at(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).rposition(|w| w == needle)
+}
+
+/// A real version 9 register, whole: the county's frame ends it, the company frame may stand in
+/// front of it, and the section the trailing frames belong to covers all of them.
+#[test]
+fn a_version_nine_register_is_walked_with_and_without_the_company_frame() {
+    const COUNTY_DOMAIN: &[u8] = b"babylon.material-world-register.county-review.v1\0";
+    const V9: &[u8] = b"babylon.material-world-register.v9\0";
+    let session = crate::organizer_runtime::county_review_tests::session(
+        "county-register-sections",
+        NationalOpponent::CityPd,
+    );
+    let bytes = session.material().canonical_bytes().to_vec();
+    assert!(
+        bytes.starts_with(V9),
+        "a campaign with a county is version 9"
+    );
+    let county_start = last_at(&bytes, COUNTY_DOMAIN).expect("the county frame") - 8;
+    let company = babylon_material_circuit::COMPANY_PORTFOLIO_DOMAIN;
+    let company_frame = last_at(&bytes[..county_start], company)
+        .map(|at| at - 8)
+        .filter(|start| {
+            let size = u64::from_be_bytes(bytes[*start..*start + 8].try_into().expect("8 bytes"));
+            usize::try_from(size).is_ok_and(|size| start + 8 + size == county_start)
+        });
+    let frame = |body: &[u8]| {
+        [
+            u64::try_from(body.len())
+                .expect("a short frame")
+                .to_be_bytes()
+                .as_slice(),
+            body,
+        ]
+        .concat()
+    };
+    let (with, without) = match company_frame {
+        Some(start) => (
+            bytes.clone(),
+            [&bytes[..start], &bytes[county_start..]].concat(),
+        ),
+        None => (
+            [
+                &bytes[..county_start],
+                &frame(&[company, b"decisions".as_slice()].concat()),
+                &bytes[county_start..],
+            ]
+            .concat(),
+            bytes.clone(),
+        ),
+    };
+    for register in [&with, &without] {
+        let parsed = schema::sections(register).expect("a version 9 register is accepted");
+        let trailing = parsed.last().expect("the trailing section");
+        assert_eq!(trailing.id, 73);
+        assert_eq!(
+            trailing.end,
+            register.len(),
+            "it runs to the register's end"
+        );
+        let county = last_at(register, COUNTY_DOMAIN).expect("the county frame") - 8;
+        assert!(
+            trailing.start < county,
+            "the county frame lies inside the section"
+        );
+        assert_eq!(
+            &trailing.raw(register)[county - trailing.start + 8..][..COUNTY_DOMAIN.len()],
+            COUNTY_DOMAIN,
+            "the section's last frame is the county's"
+        );
+    }
+    // Neither the domain nor the version number alone makes a register version 9.
+    let version = schema::REGISTER_DOMAIN.len();
+    let mut old_number = with.clone();
+    old_number[version..version + 4].copy_from_slice(&7_u32.to_be_bytes());
+    assert!(matches!(
+        schema::sections(&old_number),
+        Err(StorageError::Version)
+    ));
+    let mut old_domain = with.clone();
+    old_domain[..schema::REGISTER_DOMAIN.len()].copy_from_slice(schema::REGISTER_DOMAIN);
+    assert!(matches!(
+        schema::sections(&old_domain),
+        Err(StorageError::Version)
+    ));
+    // A county register that lost its county frame is not accepted.
+    let cut = &without[..last_at(&without, COUNTY_DOMAIN).expect("the county frame") - 8];
+    assert!(schema::sections(cut).is_err());
+}
+
+/// The same register under the version that carries the public programs' tail, with `tail` put after
+/// the financial contributions and the state's length restated.
+fn with_tail(bytes: &[u8], tail: &[u8]) -> (Vec<u8>, u16, usize) {
+    let parsed = schema::sections(bytes).expect("the opening register is walked");
+    let state = parsed
+        .iter()
+        .find(|section| section.id == 1)
+        .expect("the state's header")
+        .start;
+    let contributions = parsed
+        .iter()
+        .find(|section| section.id == 50)
+        .expect("the financial contributions")
+        .end;
+    let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
+    let old = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes"));
+    let new: u16 = match old {
+        22 => 25,
+        24 => 26,
+        other => panic!("the opening state is of version {other}"),
+    };
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
+        + u64::try_from(tail.len()).expect("a short tail");
+    let mut out = [&bytes[..contributions], tail, &bytes[contributions..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out[version..version + 2].copy_from_slice(&new.to_be_bytes());
+    (out, new, version)
+}
+
+fn budget_count(bytes: &[u8]) -> u32 {
+    let parsed = schema::sections(bytes).expect("the opening register is walked");
+    let budgets = parsed
+        .iter()
+        .find(|section| section.id == 48)
+        .and_then(|section| section.count)
+        .expect("the public budgets");
+    u32::try_from(budgets).expect("a short table")
+}
+
+#[test]
+fn a_state_with_the_public_tail_is_walked_and_its_tail_stored_whole() {
+    {
+        let base = crate::organizer_runtime::county_review_tests::session(
+            "state-tail-sections",
+            NationalOpponent::CityPd,
+        )
+        .material()
+        .canonical_bytes()
+        .to_vec();
+        let tail = super::tail::tests::tail(budget_count(&base));
+        let (bytes, version, at) = with_tail(&base, &tail);
+        assert!(matches!(version, 25 | 26));
+        let parsed = schema::sections(&bytes).expect("a state with a tail is walked");
+        let whole = parsed
+            .iter()
+            .flat_map(|section| section.raw(&bytes).iter().copied())
+            .collect::<Vec<_>>();
+        assert_eq!(whole, bytes, "the sections cover the register");
+        let index = parsed
+            .iter()
+            .position(|section| section.id == 75)
+            .expect("the tail's section");
+        assert_eq!(
+            parsed[index - 1].id,
+            50,
+            "the tail follows the contributions"
+        );
+        assert_eq!(parsed[index].raw(&bytes), tail);
+        // Kept whole: no layout, so stored as it is and restored to the same bytes.
+        assert!(layout::layout(75).is_none());
+        let mut lookup = TypedLookup::default();
+        let selected =
+            register::block(&bytes, &parsed[index], None, &mut lookup).expect("the tail is stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], &selected)
+            .expect("the stored tail is framed");
+        let stored =
+            register::stored_section(&mut Cursor::new(&wire)).expect("section 75 is read back");
+        assert_eq!(stored.id, 75);
+        assert!(
+            lookup.entries().is_empty(),
+            "nothing in the tail is interned"
+        );
+        assert_eq!(
+            restore_section(&stored, None, &lookup, 0).expect("the tail is restored"),
+            tail
+        );
+        // The version says whether a tail is there: neither a missing nor an extra one is walked.
+        let mut missing = base.clone();
+        missing[at..at + 2].copy_from_slice(&version.to_be_bytes());
+        assert!(
+            schema::sections(&missing).is_err(),
+            "version {version} has a tail"
+        );
+        let mut extra = bytes.clone();
+        extra[at..at + 2].copy_from_slice(&(version - 3).to_be_bytes());
+        assert!(
+            schema::sections(&extra).is_err(),
+            "version {} has none",
+            version - 3
+        );
+    }
+}
+
+#[test]
+fn a_stored_section_past_the_tail_is_refused() {
+    let mut wire = (layout::LAST_SECTION + 1).to_be_bytes().to_vec();
+    wire.extend_from_slice(&[0; 128]);
+    assert!(matches!(
+        register::stored_section(&mut Cursor::new(&wire)),
+        Err(StorageError::Layout)
+    ));
+}
+
+/// The same register under the version that carries the processes' techniques, with `rows` put at the end of the
+/// state and the state's length restated.
+fn with_techniques(bytes: &[u8], rows: &[u8]) -> (Vec<u8>, u16, usize) {
+    let parsed = schema::sections(bytes).expect("the opening register is walked");
+    let state = parsed
+        .iter()
+        .find(|section| section.id == 1)
+        .expect("the state's header")
+        .start;
+    let end = parsed
+        .iter()
+        .find(|section| section.id == 69)
+        .expect("the frame after the state")
+        .start;
+    let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
+    let old = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes"));
+    let new: u16 = match old {
+        22 => 29,
+        24 => 30,
+        25 => 31,
+        26 => 32,
+        27 => 33,
+        28 => 34,
+        other => panic!("the opening state is of version {other}"),
+    };
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
+        + u64::try_from(rows.len()).expect("a short tail");
+    let mut out = [&bytes[..end], rows, &bytes[end..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out[version..version + 2].copy_from_slice(&new.to_be_bytes());
+    (out, new, version)
+}
+
+/// The techniques' rows of `rows` (process byte, step, pending, factor, pending factor), as the state writes them.
+fn technique_rows(rows: &[(u8, u16, u8, u64, u64)]) -> Vec<u8> {
+    let mut out = u32::try_from(rows.len())
+        .expect("few rows")
+        .to_be_bytes()
+        .to_vec();
+    for &(process, step, pending, factor, pending_factor) in rows {
+        out.extend_from_slice(&[process; 32]);
+        out.extend_from_slice(&step.to_be_bytes());
+        out.push(pending);
+        out.extend_from_slice(&factor.to_be_bytes());
+        out.extend_from_slice(&pending_factor.to_be_bytes());
+    }
+    out
+}
+
+/// The frontiers' rows of `rows` (definition byte, open steps, built since open), as the state writes them.
+fn frontier_rows(rows: &[(u8, u16, u64)]) -> Vec<u8> {
+    let mut out = u32::try_from(rows.len())
+        .expect("few rows")
+        .to_be_bytes()
+        .to_vec();
+    for &(definition, open, built) in rows {
+        out.extend_from_slice(&[definition; 32]);
+        out.extend_from_slice(&open.to_be_bytes());
+        out.extend_from_slice(&built.to_be_bytes());
+    }
+    out
+}
+
+#[test]
+fn a_state_with_techniques_is_stored_and_restored() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    // Two processes: one a step along its range at its own factor, one with a step pending; and their industry,
+    // three steps open and five machines built toward the next.
+    let rows = technique_rows(&[
+        (41, 3, 0, 700_000_000, 0),
+        (42, 0, 1, 1_000_000_000, 943_396_226),
+    ]);
+    let frontiers = frontier_rows(&[(43, 3, 5)]);
+    let (bytes, version, at) = with_techniques(&base, &[rows.as_slice(), &frontiers].concat());
+    assert!(matches!(version, 29..=32));
+    let parsed = schema::sections(&bytes).expect("a state with techniques is walked");
+    let whole = parsed
+        .iter()
+        .flat_map(|section| section.raw(&bytes).iter().copied())
+        .collect::<Vec<_>>();
+    assert_eq!(whole, bytes, "the sections cover the register");
+    let index = parsed
+        .iter()
+        .position(|section| section.id == layout::TECHNIQUES)
+        .expect("the techniques' section");
+    assert_eq!(parsed[index + 1].id, layout::FRONTIERS);
+    assert_eq!(parsed[index + 2].id, 69, "the rows end the state");
+    assert_eq!(parsed[index].raw(&bytes), rows);
+    assert_eq!(parsed[index].count, Some(2));
+    assert_eq!(parsed[index + 1].raw(&bytes), frontiers);
+    assert_eq!(parsed[index + 1].count, Some(1));
+    let width = |id| layout::layout(id).expect("the layout").width;
+    assert_eq!(
+        (width(layout::TECHNIQUES), width(layout::FRONTIERS)),
+        (51, 42)
+    );
+    let mut lookup = TypedLookup::default();
+    for (at_section, raw, id) in [
+        (index, &rows, layout::TECHNIQUES),
+        (index + 1, &frontiers, layout::FRONTIERS),
+    ] {
+        let selected = register::block(&bytes, &parsed[at_section], None, &mut lookup)
+            .expect("the rows are stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[at_section], &selected)
+            .expect("the stored rows are framed");
+        let stored =
+            register::stored_section(&mut Cursor::new(&wire)).expect("the section is read back");
+        assert_eq!(stored.id, id);
+        assert_eq!(
+            &restore_section(&stored, None, &lookup, lookup.entries().len())
+                .expect("the rows are restored"),
+            raw
+        );
+    }
+    let interned = |kind| {
+        lookup
+            .entries()
+            .iter()
+            .filter(|entry| entry.kind == kind)
+            .count()
+    };
+    assert_eq!(
+        interned(IdentityKind::Process),
+        2,
+        "each row's process is interned"
+    );
+    assert_eq!(interned(IdentityKind::EquipmentDefinition), 1);
+    // The version says whether rows are there: neither missing nor unnamed rows are walked.
+    let mut missing = base.clone();
+    missing[at..at + 2].copy_from_slice(&version.to_be_bytes());
+    assert!(
+        schema::sections(&missing).is_err(),
+        "version {version} has rows"
+    );
+    let mut unnamed = bytes.clone();
+    unnamed[at..at + 2].copy_from_slice(&base[at..at + 2]);
+    assert!(
+        schema::sections(&unnamed).is_err(),
+        "today's version has none"
+    );
+    // The techniques' rows without the frontiers' are not a state.
+    let (short, _, _) = with_techniques(&base, &rows);
+    assert!(schema::sections(&short).is_err());
+}
+
+#[test]
+fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
+    let base = crate::organizer_runtime::county_review_tests::session(
+        "state-bills-techniques-sections",
+        NationalOpponent::CityPd,
+    )
+    .material()
+    .canonical_bytes()
+    .to_vec();
+    // One bill of a maker on its buyer, after the public programs' tail: creditor, debtor, due, overdue.
+    let mut bills = 1_u32.to_be_bytes().to_vec();
+    bills.extend_from_slice(&[51; 32]);
+    bills.extend_from_slice(&[52; 32]);
+    bills.extend_from_slice(&50_000_000_i128.to_be_bytes());
+    bills.extend_from_slice(&0_i128.to_be_bytes());
+    let tail = super::tail::tests::tail(budget_count(&base));
+    let (billed, programs, at) = with_tail(&base, &[tail.as_slice(), &bills].concat());
+    let billed_version: u16 = match programs {
+        25 => 27,
+        26 => 28,
+        other => panic!("the tail's version is {other}"),
+    };
+    let mut billed = billed;
+    billed[at..at + 2].copy_from_slice(&billed_version.to_be_bytes());
+    let parsed = schema::sections(&billed).expect("a state with bills is walked");
+    assert!(parsed
+        .iter()
+        .any(|section| section.id == layout::BILLS_SECTION));
+    let rows = technique_rows(&[(41, 2, 1, 800_000_000, 750_000_000)]);
+    let frontiers = frontier_rows(&[(43, 3, 0)]);
+    let (bytes, version, at) = with_techniques(&billed, &[rows.as_slice(), &frontiers].concat());
+    assert!(matches!(version, 33 | 34));
+    let parsed = schema::sections(&bytes).expect("a state with bills and techniques is walked");
+    let whole = parsed
+        .iter()
+        .flat_map(|section| section.raw(&bytes).iter().copied())
+        .collect::<Vec<_>>();
+    assert_eq!(whole, bytes, "the sections cover the register");
+    let position = |id: u16| {
+        parsed
+            .iter()
+            .position(|section| section.id == id)
+            .expect("the section is walked")
+    };
+    let (billed_at, techniques_at) = (
+        position(layout::BILLS_SECTION),
+        position(layout::TECHNIQUES),
+    );
+    assert_eq!(parsed[billed_at - 1].id, 75, "the bills follow the tail");
+    assert!(billed_at < techniques_at, "the bills come before the rows");
+    assert_eq!(parsed[techniques_at + 1].id, layout::FRONTIERS);
+    assert_eq!(parsed[techniques_at + 2].id, 69, "the rows end the state");
+    assert_eq!(parsed[billed_at].raw(&bytes), bills);
+    assert_eq!(parsed[techniques_at].raw(&bytes), rows);
+    assert_eq!(parsed[techniques_at + 1].raw(&bytes), frontiers);
+    // Each section is stored and restored to its own bytes.
+    let mut lookup = TypedLookup::default();
+    for (index, raw) in [
+        (billed_at, &bills),
+        (techniques_at, &rows),
+        (techniques_at + 1, &frontiers),
+    ] {
+        let selected = register::block(&bytes, &parsed[index], None, &mut lookup)
+            .expect("the rows are stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], &selected)
+            .expect("the stored rows are framed");
+        let stored = register::stored_section(&mut Cursor::new(&wire)).expect("read back");
+        assert_eq!(stored.id, parsed[index].id);
+        assert_eq!(
+            &restore_section(&stored, None, &lookup, lookup.entries().len())
+                .expect("the rows are restored"),
+            raw
+        );
+    }
+    // The version names both: the billed version without rows, or the rows' version without bills, is refused.
+    let mut unrowed = bytes.clone();
+    unrowed[at..at + 2].copy_from_slice(&billed_version.to_be_bytes());
+    assert!(schema::sections(&unrowed).is_err());
+    let mut unbilled = bytes;
+    unbilled[at..at + 2].copy_from_slice(&(version - 2).to_be_bytes());
+    assert!(schema::sections(&unbilled).is_err());
+}
+
+/// A world that weighs the pay fight (ADR323) is stored whole: its opening and its close carry the pay fight's
+/// frame last, the store walks both as version 10, and the close reads back to its own canonical bytes.
+#[test]
+fn a_register_with_the_pay_fight_section_is_stored_and_read_back() {
+    let foundation = opening(MichiganContentPreset::FourWeekStandard);
+    let catalog = foundation.material_catalog().clone();
+    let base = foundation
+        .initial_register()
+        .clone()
+        .with_pay_fight(&catalog, PayFightRegister::opening(), None)
+        .expect("the opening section fits");
+    assert!(base
+        .canonical_bytes()
+        .starts_with(b"babylon.material-world-register.pf\0"));
+    let parsed = schema::sections(base.canonical_bytes()).expect("version 10 is walked");
+    assert_eq!(parsed.last().map(|section| section.id), Some(73));
+    let authority = OpeningRegister::from_canonical(&catalog, base.canonical_bytes(), None)
+        .expect("the opening is admitted");
+    let lookup = authority.lookup().clone();
+    let current = base
+        .prepare_next(&catalog)
+        .expect("the world closes")
+        .register()
+        .clone();
+    assert!(current.pay_fight().is_some(), "the close keeps the section");
+    let encoded = register::encode_register_with_opening(&authority, &current, &lookup)
+        .expect("the close encodes with its opening");
+    let updated = admit_delta(&lookup, &encoded.lookup_delta);
+    let read = register::decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
+        .expect("the close reads back");
+    assert_eq!(read.canonical_bytes(), current.canonical_bytes());
+    assert_eq!(read.pay_fight(), current.pay_fight());
+}
+
+/// The register `bytes` with fixed-width section `id` replaced by `count` authored rows. The first
+/// identity field of each row is the row's own; every other identity repeats, as a process or a site
+/// repeats across rows. An account or equipment asset field names a site or an installed cohort.
+fn with_rows(bytes: &[u8], id: u16, count: usize) -> Vec<u8> {
+    let parsed = schema::sections(bytes).expect("the opening register is walked");
+    let state = parsed
+        .iter()
+        .find(|section| section.id == 1)
+        .expect("the state's header")
+        .start;
+    let section = parsed
+        .iter()
+        .find(|section| section.id == id)
+        .expect("the opening state holds the section");
+    let shape = layout::layout(id).expect("a fixed-width section");
+    let mut rows = u32::try_from(count)
+        .expect("a row count fits its u32 header")
+        .to_be_bytes()
+        .to_vec();
+    rows.reserve(count * shape.width);
+    for row in 0..count {
+        let start = rows.len();
+        rows.resize(start + shape.width, 0x5a);
+        let written = &mut rows[start..];
+        for (index, field) in shape.fields.iter().enumerate() {
+            let identity = &mut written[field.offset..field.offset + 32];
+            identity.fill(u8::try_from(index + 1).expect("few fields"));
+            if index == 0 {
+                identity[24..].copy_from_slice(
+                    &u64::try_from(row)
+                        .expect("a row index fits u64")
+                        .to_be_bytes(),
+                );
+            }
+            if !matches!(field.kind, layout::FieldKind::Identity(_)) {
+                written[field.offset - 1] = 1;
+            }
+        }
+    }
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"));
+    let length = (length + u64::try_from(rows.len()).expect("the rows fit u64"))
+        .checked_sub(u64::try_from(section.end - section.start).expect("the section fits u64"))
+        .expect("the state holds the section");
+    let mut out = [&bytes[..section.start], &rows, &bytes[section.end..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out
+}
+
+/// Store `current` against the opening, every section as the writer selects its frame, and read it back.
+fn stored_and_restored(opening: &OpeningRegister, current: &[u8]) -> Vec<u8> {
+    let (package, lookup) = prefix_package(opening, current, u16::MAX);
+    register::restore_register(opening, &package, &lookup, [0; 32])
+        .expect("the stored package restores")
+}
+
+#[test]
+fn a_state_past_65536_installed_cohorts_is_stored_and_restored_up_to_the_circuits_bound() {
+    let foundation = opening(MichiganContentPreset::FourWeekStandard);
+    let authority = OpeningRegister::from_opening(foundation.initial_register())
+        .expect("the opening register admits its sections");
+    let base = authority.canonical_bytes();
+    let bound = babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS;
+    // The national game held 65,680 cohorts entering period 16; a 260-period game holds about 420,000.
+    for count in [65_537, 65_680, bound] {
+        let current = with_rows(base, 60, count);
+        let walked = schema::sections(&current).expect("the state is walked");
+        let cohorts = walked
+            .iter()
+            .find(|section| section.id == 60)
+            .expect("the cohorts' section");
+        assert_eq!(cohorts.count, Some(count));
+        assert_eq!(
+            stored_and_restored(&authority, &current),
+            current,
+            "{count} cohorts restore byte for byte"
+        );
+    }
+    assert_eq!(
+        schema::sections(&with_rows(base, 60, bound + 1)).map(|_| ()),
+        Err(StorageError::Count),
+        "one cohort past the circuit's bound is refused"
+    );
+    assert_eq!(
+        layout::layout(60).expect("the cohorts' layout").maximum,
+        bound
+    );
+}
+
+#[test]
+fn every_section_raised_to_the_circuits_bound_is_stored_and_restored_at_that_bound() {
+    use babylon_material_circuit::{
+        MAX_EQUIPMENT_CARRYING_ROWS, MAX_FREIGHT_LOTS, MAX_MATERIAL_ORDER_PRINCIPALS,
+        MAX_SERVICE_ORDERS,
+    };
+    // A monetary world, so the state holds the accounting sections.
+    let (catalog, state) = recurring_control::materials();
+    let register = MaterialWorldRegister::try_new(&catalog, 0, state)
+        .expect("the authored fixture satisfies the constructor invariants");
+    let authority =
+        OpeningRegister::from_opening(&register).expect("the opening register admits its sections");
+    let base = authority.canonical_bytes();
+    // Freight, the purchase reserves, the freight and equipment carrying values and the service orders
+    // were each stored under a smaller copied number than the circuit encodes.
+    for (id, bound) in [
+        (13, MAX_FREIGHT_LOTS),
+        (25, MAX_MATERIAL_ORDER_PRINCIPALS),
+        (41, MAX_FREIGHT_LOTS),
+        (43, MAX_EQUIPMENT_CARRYING_ROWS),
+        (67, MAX_SERVICE_ORDERS),
+    ] {
+        let current = with_rows(base, id, bound);
+        assert_eq!(
+            stored_and_restored(&authority, &current),
+            current,
+            "section {id} restores {bound} rows byte for byte"
+        );
+        assert_eq!(
+            schema::sections(&with_rows(base, id, bound + 1)).map(|_| ()),
+            Err(StorageError::Count),
+            "section {id} refuses one row past the circuit's bound"
+        );
+        assert_eq!(
+            layout::layout(id).expect("a fixed-width section").maximum,
+            bound,
+            "section {id}"
+        );
+    }
+}
+
+/// The circuit writes a state under one of its versions, and the store must walk every one of them: a version the
+/// store does not know refuses the game at its creation, as versions 35 to 46 did (the public debt books of
+/// ADR362). The circuit's own decoder says which versions it knows: it refuses an unknown one as `WireVersion`
+/// before it reads anything else of the frame, and a known one of a frame cut there as `WireTruncated`.
+#[test]
+fn every_state_version_the_circuit_decodes_is_a_version_the_store_walks() {
+    use babylon_material_circuit::{
+        MaterialCircuitError, MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
+        MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
+    };
+    let foundation = opening(MichiganContentPreset::FourWeekStandard);
+    let catalog = foundation.material_catalog();
+    let mut decoded = Vec::new();
+    let mut unwalked = Vec::new();
+    for version in 0..=u16::MAX {
+        let frame = [
+            MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
+            &[0],
+            &version.to_be_bytes(),
+        ]
+        .concat();
+        let known = match babylon_material_circuit::decode_material_circuit_state(catalog, &frame) {
+            Err(MaterialCircuitError::WireVersion) => false,
+            Err(MaterialCircuitError::WireTruncated) => true,
+            other => {
+                panic!("a frame cut after version {version} is refused another way: {other:?}")
+            }
+        };
+        let walked = schema::versions(usize::from(version)).is_ok();
+        assert!(
+            known || !walked,
+            "the store walks version {version}, which the circuit does not decode"
+        );
+        if known {
+            decoded.push(version);
+            if !walked {
+                unwalked.push(version);
+            }
+        }
+    }
+    // The probe reads the decoder's versions: the first without debt books and the first with them are there.
+    for published in [
+        MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
+        MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
+    ] {
+        assert!(decoded.contains(&published), "version {published}");
+    }
+    assert_eq!(
+        unwalked,
+        Vec::<u16>::new(),
+        "state versions the circuit decodes and the store refuses"
+    );
+}
+
+/// The same register under its version with public debt books, with `books` put at the end of the state and the
+/// state's length restated. The circuit numbers the versions with books in the order of the versions without.
+fn with_books(bytes: &[u8], books: &[u8]) -> (Vec<u8>, u16, usize) {
+    let parsed = schema::sections(bytes).expect("the register is walked");
+    let state = parsed
+        .iter()
+        .find(|section| section.id == 1)
+        .expect("the state's header")
+        .start;
+    let end = parsed
+        .iter()
+        .find(|section| section.id == 69)
+        .expect("the frame after the state")
+        .start;
+    let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
+    let old = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes"));
+    let new: u16 = match old {
+        22 => 35,
+        24 => 36,
+        25 => 37,
+        26 => 38,
+        27 => 39,
+        28 => 40,
+        29 => 41,
+        30 => 42,
+        31 => 43,
+        32 => 44,
+        33 => 45,
+        34 => 46,
+        other => panic!("the state is of version {other}"),
+    };
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
+        + u64::try_from(books.len()).expect("short books");
+    let mut out = [&bytes[..end], books, &bytes[end..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out[version..version + 2].copy_from_slice(&new.to_be_bytes());
+    (out, new, version)
+}
+
+/// A state with public debt books (ADR362) is walked under each of its versions, with the books as its last
+/// section, kept whole. The national game's state is one: before the store knew these versions it refused the
+/// game at its creation.
+#[test]
+fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    let books = debt::tests::books();
+    let (bytes, version, at) = with_books(&base, &books);
+    assert!(matches!(version, 35..=40));
+    let parsed = schema::sections(&bytes).expect("a state with debt books is walked");
+    let whole = parsed
+        .iter()
+        .flat_map(|section| section.raw(&bytes).iter().copied())
+        .collect::<Vec<_>>();
+    assert_eq!(whole, bytes, "the sections cover the register");
+    let index = parsed
+        .iter()
+        .position(|section| section.id == debt::SECTION)
+        .expect("the books' section");
+    assert_eq!(parsed[index + 1].id, 69, "the books end the state");
+    assert_eq!(parsed[index].raw(&bytes), books);
+    assert_eq!(parsed[index].count, None);
+    // Kept whole: no layout, so stored as it is and restored to the same bytes, and the last section a state names.
+    assert!(layout::layout(debt::SECTION).is_none());
+    assert_eq!((debt::SECTION, layout::LAST_SECTION), (79, 79));
+    let mut lookup = TypedLookup::default();
+    let framed = |selected: &Block| {
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], selected)
+            .expect("the stored books are framed");
+        register::stored_section(&mut Cursor::new(&wire)).expect("section 79 is read back")
+    };
+    let selected =
+        register::block(&bytes, &parsed[index], None, &mut lookup).expect("the books are stored");
+    assert_eq!(selected.mode, 1, "books the opening lacks are stored whole");
+    let stored = framed(&selected);
+    assert_eq!(stored.id, debt::SECTION);
+    assert!(
+        lookup.entries().is_empty(),
+        "nothing in the books is interned"
+    );
+    assert_eq!(
+        restore_section(&stored, None, &lookup, 0).expect("the books are restored"),
+        books
+    );
+    // Books that are the opening's are not stored again, and books that changed since are stored whole.
+    let opening_books = Some((&parsed[index], books.as_slice()));
+    let unchanged = register::block(&bytes, &parsed[index], opening_books, &mut lookup)
+        .expect("the opening's books are stored");
+    assert_eq!(unchanged.mode, 0);
+    assert_eq!(
+        restore_section(&framed(&unchanged), opening_books, &lookup, 0)
+            .expect("the opening's books are restored"),
+        books
+    );
+    let mut earlier = books.clone();
+    *earlier.last_mut().expect("the books have bytes") ^= 1;
+    let since = Some((&parsed[index], earlier.as_slice()));
+    let changed = register::block(&bytes, &parsed[index], since, &mut lookup)
+        .expect("the changed books are stored");
+    assert_eq!(changed.mode, 1);
+    assert_eq!(
+        restore_section(&framed(&changed), since, &lookup, 0)
+            .expect("the changed books are restored"),
+        books
+    );
+    // The version says whether books are there: neither missing nor unnamed books are walked.
+    let mut missing = base.clone();
+    missing[at..at + 2].copy_from_slice(&version.to_be_bytes());
+    assert!(
+        schema::sections(&missing).is_err(),
+        "version {version} has books"
+    );
+    let mut unnamed = bytes.clone();
+    unnamed[at..at + 2].copy_from_slice(&base[at..at + 2]);
+    assert!(
+        matches!(schema::sections(&unnamed), Err(StorageError::Trailing)),
+        "the version without books has none"
+    );
+    // The books follow the rows of the techniques and the frontiers where the version names those too.
+    let rows = technique_rows(&[(41, 3, 0, 700_000_000, 0)]);
+    let frontiers = frontier_rows(&[(43, 3, 5)]);
+    let (stepped, _, _) = with_techniques(&base, &[rows.as_slice(), &frontiers].concat());
+    let (bytes, version, _) = with_books(&stepped, &books);
+    assert!(matches!(version, 41..=46));
+    let parsed = schema::sections(&bytes).expect("a state with techniques and books is walked");
+    let ids = parsed.iter().map(|section| section.id).collect::<Vec<_>>();
+    let index = ids
+        .iter()
+        .position(|id| *id == layout::TECHNIQUES)
+        .expect("the techniques' section");
+    assert_eq!(
+        ids[index..index + 4],
+        [layout::TECHNIQUES, layout::FRONTIERS, debt::SECTION, 69]
+    );
+    assert_eq!(parsed[index + 2].raw(&bytes), books);
 }

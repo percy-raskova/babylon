@@ -1,9 +1,12 @@
 //! Current Archive dossier proofs with immutable observer frames and real Bevy
 //! resources, messages, and pointer events. No in-process simulation is installed.
 
+mod support;
+
 use babylon_client::atlas::CountyAtlas;
 use babylon_client::decision_surface::{DeclaredSurface, SurfaceId};
 use babylon_client::map::SelectedCounty;
+use babylon_client::navigation::{MapRail, Navigate, Place};
 use babylon_client::palette;
 use babylon_client::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierCardPlugin, DossierCardRoot, DossierFetchError,
@@ -23,7 +26,6 @@ use babylon_persistence::{
 };
 
 use babylon_client::observer_audio::ObserverAudioSettings;
-use babylon_client::production::PrimaryView;
 use babylon_client::production::ProductionCommand;
 use babylon_client::production::ProductionNavigation;
 use bevy::asset::AssetPlugin;
@@ -87,6 +89,8 @@ fn new_app() -> (ReaderDsnGuard, App) {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()));
     app.add_plugins(babylon_client::map::MapPlugin);
+    // The card reads where the player is: the live world.
+    app.add_plugins(babylon_client::navigation::NavigationPlugin);
     app.add_plugins(DossierCardPlugin);
     let campaign = CampaignId::from_uuid(Uuid::nil());
     let mut session = babylon_client::observer::ObserverSession::new(campaign);
@@ -96,12 +100,18 @@ fn new_app() -> (ReaderDsnGuard, App) {
     install_observer_frame(&mut app);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update(); // Startup
+    support::open_the_live_world(&mut app);
+    // The card is the map's Archive dossier.
+    app.world_mut()
+        .write_message(Navigate::Show(Place::Map(MapRail::Dossier)));
+    app.update();
     (dsn_guard, app)
 }
 
 /// The observer uses the shared shell's real layout and an immutable frame.
 /// A headless window supplies its size.
 fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
+    use babylon_client::navigation::NavigationPlugin;
     use babylon_client::observer::ObserverSession;
     use babylon_client::observer_io::ObserverSet;
     use babylon_client::observer_ui::{ObserverShellPlugin, ObserverUiState};
@@ -122,17 +132,14 @@ fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
     ))
     .insert_resource(session)
     .insert_resource(DossierCampaignId(campaign))
-    .insert_resource(ObserverUiState {
-        menu_open: false,
-        splash_visible: false,
-        ..default()
-    })
+    .init_resource::<ObserverUiState>()
     .init_resource::<UiScale>()
     .init_resource::<HoverMap>()
     .init_resource::<ObserverAudioSettings>()
-    .init_resource::<PrimaryView>()
     .init_resource::<ProductionNavigation>()
     .add_message::<ProductionCommand>()
+    // The shell sends intents and the cards read where the player is: the tree applies them.
+    .add_plugins(NavigationPlugin)
     .add_plugins((
         babylon_client::map::MapPlugin,
         ObserverShellPlugin,
@@ -161,6 +168,7 @@ fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
     app.finish();
     app.cleanup();
     app.update();
+    support::open_the_live_world(&mut app);
     (dsn_guard, app)
 }
 
@@ -591,7 +599,7 @@ fn reader_absent_is_the_terminal_honest_line_never_a_panic() {
     );
 }
 
-/// The typed retained response drives the complete card. Evidence starts collapsed, then the real control exposes exact citations and publication changes.
+/// The retained response drives the complete card. Readable evidence precedes exact technical citations and publication changes.
 #[test]
 fn seeded_projection_renders_the_whole_card_after_one_update() {
     let (_dsn_guard, mut app) = new_app();
@@ -632,6 +640,9 @@ fn seeded_projection_renders_the_whole_card_after_one_update() {
     let actions = zone_entity(&mut app, DossierZone::Actions);
     let evidence = chip_node_with_text(&mut app, actions, "Evidence and changes");
     click_entity(&mut app, evidence);
+    assert_readable_employment_evidence(&mut app);
+    let technical = chip_node_with_text(&mut app, actions, "Technical evidence");
+    click_entity(&mut app, technical);
     let signals = zone_text(&mut app, DossierZone::Signals);
     for exact in ["Source: src", "Locator: loc", "Field: employment"] {
         assert!(signals.contains(exact), "{signals}");
@@ -668,6 +679,18 @@ fn seeded_projection_renders_the_whole_card_after_one_update() {
         "publication changes never imply verification"
     );
     assert!(zone_text(&mut app, DossierZone::Actions).ends_with(INVESTIGATE_SEALED_CHIP));
+}
+
+fn assert_readable_employment_evidence(app: &mut App) {
+    let signals = zone_text(app, DossierZone::Signals);
+    assert!(signals.contains("Employment: ") && signals.contains("728576 jobs"));
+    assert!(
+        signals.contains("Source: retained Archive citation."),
+        "{signals}"
+    );
+    for exact in ["Source: src", "Locator:", "Field:"] {
+        assert!(!signals.contains(exact), "readable evidence: {signals}");
+    }
 }
 
 fn pending_and_verified_fixture() -> (ArchiveDossierRead, ArchiveDossierRead) {
@@ -991,6 +1014,13 @@ fn laid_out_rect(app: &App, entity: Entity) -> Rect {
     Rect::new(left, top, left + width, top + height)
 }
 
+/// The rail of the map; `None` off the map.
+fn map_rail(app: &App) -> Option<MapRail> {
+    app.world()
+        .get_resource::<State<MapRail>>()
+        .map(|rail| *rail.get())
+}
+
 fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
     use babylon_client::observer_ui::ObserverViewport;
 
@@ -1007,7 +1037,15 @@ fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
         .expect("the real shell must calculate a world viewport");
     let world = Rect::from_corners(world.min / scale, world.max / scale);
     let context_entity = root_containing_text(app, "Read the cited Archive [I]");
-    let footer = root_containing_text(app, "Return Live");
+    // The unique Trends [H] control paints its current History caption.
+    let rail = map_rail(app);
+    let history_caption = if rail == Some(MapRail::History) {
+        "History - [H]"
+    } else {
+        "History + [H]"
+    };
+    let footer = root_containing_text(app, history_caption);
+    assert!(find_entity_with_text(app, footer, "Return Live").is_some());
     let archive = laid_out_rect(app, root);
     let context = laid_out_rect(app, context_entity);
     let footer = laid_out_rect(app, footer);
@@ -1015,17 +1053,14 @@ fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
         archive, context,
         "Archive replaces the selected-subject rail"
     );
-    let ui = app
-        .world()
-        .resource::<babylon_client::observer_ui::ObserverUiState>();
     assert_eq!(
         *app.world()
             .get::<Visibility>(context_entity)
             .expect("context visibility"),
-        if ui.archive_open || ui.history_open {
-            Visibility::Hidden
-        } else {
+        if rail == Some(MapRail::Inspector) {
             Visibility::Visible
+        } else {
+            Visibility::Hidden
         },
         "the shared rail must expose only its admitted panel",
     );
@@ -1051,8 +1086,8 @@ fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
 }
 
 fn assert_historical_observer_archive(app: &mut App, root: Entity) {
+    use babylon_client::navigation::{Navigate, TitlePage};
     use babylon_client::observer::ObserverSession;
-    use babylon_client::observer_ui::ObserverUiState;
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .inspect_tick(10);
@@ -1131,11 +1166,18 @@ fn assert_historical_observer_archive(app: &mut App, root: Entity) {
     );
     assert!(zone_text(app, DossierZone::Signals).contains("710000 jobs"));
     assert!(!zone_text(app, DossierZone::Signals).contains("728576 jobs"));
-    for modal in [0, 1, 2] {
-        let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-        ui.menu_open = modal == 0;
-        ui.splash_visible = modal == 1;
-        ui.comparison_open = modal == 2;
+    // The pause menu, then the title, then the comparison cover the card in turn.
+    for intents in [
+        vec![Navigate::TogglePause],
+        vec![Navigate::MainMenu],
+        vec![
+            Navigate::OpenTitlePage(TitlePage::SavedGames),
+            Navigate::Compare,
+        ],
+    ] {
+        for intent in intents {
+            app.world_mut().write_message(intent);
+        }
         app.update();
         assert_eq!(
             *app.world()
@@ -1148,8 +1190,6 @@ fn assert_historical_observer_archive(app: &mut App, root: Entity) {
 
 #[test]
 fn observer_archive_layout_and_exact_historical_unavailability_are_explicit() {
-    use babylon_client::observer_ui::ObserverUiState;
-
     for size in [(1366, 768), (1920, 1080)] {
         let (_dsn_guard, mut app) = new_observer_app(size);
         seize_card(&mut app, fixture_projection());
@@ -1169,8 +1209,7 @@ fn observer_archive_layout_and_exact_historical_unavailability_are_explicit() {
         );
         assert_observer_archive_geometry(&mut app, root);
         app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = true;
+            .write_message(Navigate::Show(Place::Map(MapRail::History)));
         app.update();
         let log = root_containing_text(&mut app, "COMMITTED DEVELOPMENTS");
         assert_eq!(laid_out_rect(&app, log), laid_out_rect(&app, root));
@@ -1181,9 +1220,7 @@ fn observer_archive_layout_and_exact_historical_unavailability_are_explicit() {
             Visibility::Visible
         );
         assert_observer_archive_geometry(&mut app, root);
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = false;
+        app.world_mut().write_message(Navigate::Show(Place::MAP));
         app.update();
         assert_eq!(
             *app.world()
@@ -1192,8 +1229,7 @@ fn observer_archive_layout_and_exact_historical_unavailability_are_explicit() {
             Visibility::Hidden
         );
         app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .archive_open = true;
+            .write_message(Navigate::Show(Place::Map(MapRail::Dossier)));
         app.update();
         assert_eq!(
             *app.world()

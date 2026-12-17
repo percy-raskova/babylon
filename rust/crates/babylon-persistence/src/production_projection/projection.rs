@@ -21,7 +21,7 @@ use crate::michigan_economy;
 use crate::michigan_material::MichiganDeliveryPreset;
 #[cfg(test)]
 use crate::michigan_material::MichiganMaterialCatalog;
-use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState};
+use babylon_material_circuit::{MaterialCatalog, MaterialCircuitError, MaterialCircuitState};
 use diagnostics::Stage;
 use history::OrderHistory;
 use metadata::Metadata;
@@ -36,6 +36,17 @@ pub(crate) enum ProductionProjectionError {
 }
 
 pub(crate) type Result<T> = StdResult<T, ProductionProjectionError>;
+
+impl ProductionProjectionError {
+    /// A refusal of the mechanization arithmetic (PER-388): an overflow is the projection's own, any other a step
+    /// the states do not stand on.
+    pub(crate) fn of_technique(error: MaterialCircuitError) -> Self {
+        match error {
+            MaterialCircuitError::Arithmetic => Self::Arithmetic,
+            _ => Self::State,
+        }
+    }
+}
 
 /// Quantities and completed witnesses come only from the authenticated register pair.
 pub(crate) fn project_economic_current(
@@ -59,6 +70,18 @@ pub(crate) fn project_economic_current(
     let prior = opening.map(MaterialWorldRegister::state);
     let done = receipt.map(|(r, _)| r);
     let mut events = Vec::new();
+    let workplace_causes = match receipt {
+        Some((receipt, _)) => {
+            // What its people at the open could make: a batch's hours at the step of the open (PER-388).
+            let batches = super::causes::batches(catalog, prior.unwrap_or(state))?;
+            super::causes::project(
+                receipt,
+                |g, u| metadata.labels(g, u),
+                |process| batches.get(&process).copied(),
+            )
+        }
+        None => Vec::new(),
+    };
     if let Some((receipt, digest)) = receipt {
         diagnostics::timed_projection(Stage::Events, tick, || {
             events::project_events(&metadata, order_history, receipt, digest, &mut events)
@@ -117,6 +140,7 @@ pub(crate) fn project_economic_current(
         merchant_handling_accounts,final_demand_accounts,household_accounts,household_service_accounts,
         goods_price_accounts,maintenance_account,labor_accounts,material_balance,
         staffing_accounts:vec![],observed_contexts:vec![],national_observed_contexts:vec![],process_attributions:vec![],
+        workplace_causes,
         provenance:vec![
             format!("Designed {} economic circuit.",view.duration),
             "Recipes, opening stock, purchase policies, workforce schedules and capacity quantities are Designed.".into(),

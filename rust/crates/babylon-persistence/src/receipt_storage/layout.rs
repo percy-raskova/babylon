@@ -8,6 +8,10 @@ pub(super) enum Kind {
     Purpose,
     Location(usize),
     AidTransport(K),
+    Present(usize, K),
+    BasisAsset(usize),
+    StockUnit(usize),
+    OptionalAccount(usize),
 }
 #[derive(Clone, Copy)]
 pub(super) struct Field {
@@ -161,6 +165,45 @@ const FIELDS_36: &[Field] = &[
     f(208, K::Unit),
 ];
 
+// Both encoded asset descriptors precede sale order and actual buyer. Missing fields have canonical zero padding.
+const FIELDS_39: &[Field] = &[
+    f(1, K::Site),
+    Field {
+        offset: 33,
+        kind: Kind::BasisAsset(0),
+    },
+    Field {
+        offset: 65,
+        kind: Kind::StockUnit(0),
+    },
+    Field {
+        offset: 98,
+        kind: Kind::Present(97, K::Site),
+    },
+    Field {
+        offset: 130,
+        kind: Kind::BasisAsset(97),
+    },
+    Field {
+        offset: 162,
+        kind: Kind::StockUnit(97),
+    },
+    Field {
+        offset: 195,
+        kind: Kind::Present(194, K::Order),
+    },
+    Field {
+        offset: 228,
+        kind: Kind::OptionalAccount(227),
+    },
+];
+const FIELDS_40: &[Field] = &[f(0, K::FinalDemandPrincipal)];
+const FIELDS_41: &[Field] = &[
+    f(0, K::FinalDemandPrincipal),
+    f(32, K::StaffingPool),
+    f(64, K::StaffingMember),
+];
+const FIELDS_38: &[Field] = &[f(8, K::CompanyAccount), a(41, 40)];
 const FIELDS_37: &[Field] = &[
     f(32, K::Shift),
     f(64, K::OrganizationAccount),
@@ -168,6 +211,37 @@ const FIELDS_37: &[Field] = &[
     f(128, K::Unit),
 ];
 
+// Format 23. A market clearing: the seller and its product, after the period and the moment.
+const FIELDS_42: &[Field] = &[f(9, K::Site), f(41, K::Good), f(73, K::Unit)];
+// A household want: the household, then after the tier the seller, the product and the order.
+const FIELDS_43: &[Field] = &[
+    f(8, K::FinalDemandPrincipal),
+    f(41, K::Site),
+    f(73, K::Good),
+    f(105, K::Unit),
+    f(137, K::Order),
+];
+// A household tier: the household.
+const FIELDS_44: &[Field] = &[f(8, K::FinalDemandPrincipal)];
+// A public program: the paying account, and after the key the household paid. The key is kept raw.
+const FIELDS_45: &[Field] = &[f(8, K::PublicAccount), f(73, K::FinalDemandPrincipal)];
+/// Hours withheld (format 24): the member, its workplace and its payee.
+const FIELDS_47: &[Field] = &[
+    f(0, K::StaffingMember),
+    f(32, K::Site),
+    f(64, K::FinalDemandPrincipal),
+];
+/// A rate set by order (format 24): the workplace and its unit; the rates and the rows are kept raw.
+const FIELDS_48: &[Field] = &[f(0, K::Site), f(32, K::Unit)];
+/// A payment from a fund (format 24): the organization and the household; the amount and the index of its
+/// transfer are kept raw.
+const FIELDS_49: &[Field] = &[f(0, K::OrganizationAccount), f(32, K::FinalDemandPrincipal)];
+/// A share of wages (format 24): the household and the organization; the share, the pay, the amount and the
+/// index of its transfer are kept raw.
+const FIELDS_50: &[Field] = &[f(0, K::FinalDemandPrincipal), f(32, K::OrganizationAccount)];
+/// An organization payment (format 24, PER-385): the organization and the payee's account; the amount and the
+/// index of its transfer are kept raw.
+const FIELDS_51: &[Field] = &[f(0, K::OrganizationAccount), a(33, 32)];
 pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
     Ok(match tag {
         1 | 17 => FIELDS_1,
@@ -202,6 +276,21 @@ pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
         35 => FIELDS_35,
         36 => FIELDS_36,
         37 => FIELDS_37,
+        38 => FIELDS_38,
+        39 => FIELDS_39,
+        40 => FIELDS_40,
+        41 => FIELDS_41,
+        42 => FIELDS_42,
+        43 => FIELDS_43,
+        44 => FIELDS_44,
+        45 => FIELDS_45,
+        // An adjustment's identities depend on its kind: the row is kept whole.
+        46 => &[],
+        47 => FIELDS_47,
+        48 => FIELDS_48,
+        49 => FIELDS_49,
+        50 => FIELDS_50,
+        51 => FIELDS_51,
         _ => return Err(Error::Family),
     })
 }
@@ -212,12 +301,40 @@ fn account(tag: u8) -> Result<K> {
         2 => K::FinalDemandPrincipal,
         3 => K::OrganizationAccount,
         4 => K::PublicAccount,
+        5 => K::CompanyAccount,
         _ => return Err(Error::IdentityTag),
     })
 }
 pub(super) fn resolve_kind(kind: Kind, row: &[u8]) -> Result<Option<K>> {
     Ok(Some(match kind {
         Kind::Fixed(k) => k,
+        Kind::Present(offset, k) => {
+            if *row.get(offset).ok_or(Error::Truncated)? == 0 {
+                return Ok(None);
+            }
+            k
+        }
+        Kind::BasisAsset(offset) => match row.get(offset).copied().ok_or(Error::Truncated)? {
+            0 => return Ok(None),
+            1 => K::Good,
+            2 => K::FreightLot,
+            3 => K::Process,
+            4 => K::Installation,
+            5 => K::EquipmentCohort,
+            6..=8 => K::Order,
+            _ => return Err(Error::IdentityTag),
+        },
+        Kind::StockUnit(offset) => {
+            if *row.get(offset).ok_or(Error::Truncated)? == 1 {
+                K::Unit
+            } else {
+                return Ok(None);
+            }
+        }
+        Kind::OptionalAccount(offset) => match *row.get(offset).ok_or(Error::Truncated)? {
+            0 => return Ok(None),
+            tag => account(tag)?,
+        },
         Kind::AidTransport(k) => match *row.get(80).ok_or(Error::Truncated)? {
             1 => return Ok(None),
             2 => k,
@@ -225,14 +342,14 @@ pub(super) fn resolve_kind(kind: Kind, row: &[u8]) -> Result<Option<K>> {
         },
         Kind::Account(offset) => account(*row.get(offset).ok_or(Error::Truncated)?)?,
         Kind::Purpose => match row.first().copied().ok_or(Error::Truncated)? {
-            1..=3 | 8..=10 => K::Order,
+            1..=3 => K::Order,
             4..=6 => K::Shift,
             7 => return Ok(None),
             _ => return Err(Error::IdentityTag),
         },
         Kind::Location(offset) => match *row.get(offset).ok_or(Error::Truncated)? {
             1 => account(*row.get(offset + 1).ok_or(Error::Truncated)?)?,
-            2 | 4 => K::Order,
+            2 => K::Order,
             3 => K::Shift,
             _ => return Err(Error::IdentityTag),
         },

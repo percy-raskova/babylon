@@ -63,7 +63,20 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
         }
     }
     super::equipment::validate_assets(catalog, state, costs)?;
-    for (account, assets) in costs.net_assets(&economy.book)? {
+    let mut net_assets = costs.net_assets(&economy.book)?;
+    // An advance, a bill and a public debt claim are their creditor's asset and their debtor's debt.
+    for claim in state.account_claims()? {
+        for (account, value) in [
+            (claim.creditor, claim.amount),
+            (claim.debtor, super::sub(super::zero(), claim.amount)?),
+        ] {
+            let total = net_assets
+                .get_mut(&account)
+                .ok_or(MaterialCircuitError::ValuationInvariant)?;
+            *total = super::add(*total, value)?;
+        }
+    }
+    for (account, assets) in net_assets {
         let row = &costs.accounts[&account];
         if assets
             != super::add(

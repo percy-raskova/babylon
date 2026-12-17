@@ -63,6 +63,17 @@ categories:
         granularity: National-Industry (BEA Summary ~70 industries)
         cadence: Annual
         class: Runtime
+        local_path: /media/user/data/babylon-data/input-output/supply-use/ (raw;
+          drive-only, read ONLY by tools/make_national_trade_accounts.py at
+          generation time — CI-no-drive)
+        added_by: >-
+          PER-371 (the opening of the national economy, stage 1): the four pinned
+          workbooks Use_Summary.xlsx and Supply_Summary.xlsx (sheet 2024) and
+          Use_SUT_Detail.xlsx and Supply_Detail.xlsx (sheet 2017), listed in
+          tools/national_trade_accounts_2024_sources.json, are folded into the twelve
+          trades by tools/make_national_trade_accounts.py; the committed table
+          src/babylon/data/reference/economy/national_trade_accounts_2024.csv.gz is
+          registered in data-artifacts.yaml (hand-maintained, no backing sqlite table).
       - id: BEA_IO_TOTAL_REQ
         agency: BEA
         dataset: Total Domestic Requirements (Leontief inverse, IxI_TR_Summary)
@@ -587,11 +598,9 @@ tables:
     consumers:
       - src/babylon/data/reference_scope.py
       - src/babylon/engine/hydration/reference.py
-      - src/babylon/persistence/tiger_ingestion.py
       - src/babylon/domain/economics/county_exposure.py
       - src/babylon/domain/economics/adapters.py
       - src/babylon/domain/economics/tensor_registry.py
-      - src/babylon/persistence/county_aggregation.py
       - src/babylon/reference/bea/ingest/stale_share_summary.py
       - tools/ingest_tiger_geometry.py
       - tools/validate_detroit.py
@@ -614,7 +623,6 @@ tables:
     source: TIGER
     extractor: tools/ingest_tiger_geometry.py
     consumers:
-      - src/babylon/persistence/tiger_ingestion.py
       - tools/build_county_atlas.py
       - tools/ingest_tiger_geometry.py
     tests:
@@ -848,8 +856,7 @@ tables:
     kind: table
     source: Census_ACS
     extractor: babylon_data/src/babylon_data/census/loader_3nf.py
-    consumers:
-      - src/babylon/persistence/tiger_ingestion.py
+    consumers: []
     tests:
       - tests/integration/test_db_initialization_queries.py
       - tests/integration/test_michigan_reference_data.py
@@ -1122,7 +1129,6 @@ tables:
     extractor: deleted @ 4ce7c96a^ (src/babylon/data/census/loader_3nf.py, table B19001)
     consumers:
       - src/babylon/domain/economics/throughput/adapters.py
-      - src/babylon/persistence/county_aggregation.py
       - src/babylon/data/reference_data_cache.py
       - src/babylon/domain/economics/tick/system/__init__.py
       - src/babylon/domain/economics/tick/types.py
@@ -1438,7 +1444,6 @@ tables:
     source: QCEW
     extractor: babylon_data/src/babylon_data/qcew/writer.py
     consumers:
-      - src/babylon/persistence/county_aggregation.py
       - src/babylon/domain/economics/adapters.py
       - tools/normalize_qcew_rollups.py
       - tools/inspect_qcew_audit.py

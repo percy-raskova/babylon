@@ -7,10 +7,10 @@ This creates a national campaign and opens the Wayne organizer workspace.
 
 Wayne's households and workplaces share production, trade and freight with
 other counties and foreign counterparts. A sourcing policy does not guarantee
-that goods arrive or that a payment settles. The separately labeled Michigan
-organizer control does not offer household aid or collection.
-Choose **Load Game** to return to a saved campaign later. **Continue** enters the campaign already
-prepared or reopened by the launcher.
+that commodities arrive or that a payment settles. The separately labeled
+Michigan organizer control does not offer household aid or collection.
+Choose **Load Game** to return to a saved campaign later. **Continue** enters
+the campaign already prepared or reopened by the launcher.
 
 During play, choose **Menu** or press Escape to open the campaign menu.
 Choose **Resume campaign** or press Escape to return to the same view.
@@ -28,6 +28,12 @@ Resize the game window without changing your desktop resolution.
 Settings also controls audio and reduced motion. The start menu loops
 **The Purge**. **Next in-game track** selects the music for the campaign.
 
+The interface tour opens when your first supported organizer workspace is ready.
+Use **Next** and **Previous** to read the callouts, or **Skip** to close them.
+Escape also skips the tour. To see it again, choose **Replay interface tour**
+in **Settings**. The tour explains the interface and submits no ruling.
+It pauses Play; closing it leaves Play paused.
+
 You direct the fictional **Wayne Organizing Collective**. Its workplace
 committee and neighborhood contact group are independent partners. The scenario
 classifies all three groups and their time commitments as Designed. They do
@@ -36,18 +42,29 @@ not represent observed organizations or the whole industrial workforce.
 Read the situation
 ------------------
 
-The header names your collective and shows the current period and available
-time. **Our situation** gives the organization's concern and neighborhood
-routine. A concern expresses the organization's direction. It does not count
-as an acquired workplace report. **Workplace report** shows the latest evidence
-available at the inspected period, with its source and age. **Last period**
-describes the most recent completed practice.
+The header names your collective and shows three resource readings:
+
+* **Cash** shows the collective's disclosed cash balance.
+* **Organizer-hours** shows the organization's available hours for the current
+  period. Each choice shows its captured cost separately.
+* **Household time** shows remaining hours in a named closed period. Its caption
+  says that next-period capacity is unknown.
+
+An unavailable reading means that the current observation does not disclose it.
+It does not mean zero. Selecting a draft or asking for a review reserves no cash
+or time. Household time is a dated reading, not a balance you can allocate to a
+future practice.
+
+Read the situation beside the map, then compare the choices. The selected
+subject's field dossier gives its disclosed situation. The latest workplace
+report identifies the inspected period, source and age. The organization's
+concern expresses its direction; it does not count as an acquired report.
+**Last period** describes the most recent completed practice.
 
 Each campaign period covers 28 days. The campaign has no designed final period.
-The header shows the collective's available organizer-hours, bounded by its
-participants' actual household time and authorized commitments. Each choice
-card shows its captured cost. A participating partner uses its own authorized
-time. Unused time expires.
+The collective's organizer-hours are bounded by its participants' actual
+household time and authorized commitments. A participating partner uses its
+own authorized time. Unused time expires.
 
 The campaign opens at period 0 without a completed-period workplace report.
 If you confirm an inquiry and advance from period 0, it asks about a period
@@ -60,11 +77,19 @@ receives a report.
 Choose and review a practice
 ----------------------------
 
-Compare the available cards. Each gives its cost, partner, effect on the routine
-and resolving period. For example, select **Keep current routine**, then
-**Review choice**. Check the terms before choosing **Confirm ruling**. The
-interface calls the ruling accepted only after the runtime acknowledges its
-durable commitment. Select **Advance one period** to resolve it.
+Compare the available cards. Each gives its cost, partner, timing, effect on the
+routine and possible outcome. Open **Details** for the longer explanation and
+all practices. The selected draft expands; the other practices keep their short
+summaries. Selecting a practice returns you to the decision and any amount
+controls that apply to it. Read the displayed reason when a control is unavailable.
+
+For a first decision, read the three resource chips and the selected subject's
+situation. Select **Keep current routine**, then **Review choice**. Check the
+actual cost, resolving period, routine replacement and warnings before choosing
+**Confirm ruling**. The interface calls the ruling accepted only after the
+runtime acknowledges its durable commitment. Choose **Advance one period** at
+the far right of the header to resolve it, then read **Last period** and
+**Practice history**. Review, Confirm and Advance are separate actions.
 
 The authorized routine also runs when you advance without a specific ruling.
 A specific inquiry or workplace contact replaces it for one period. Afterward,
@@ -122,10 +147,10 @@ The cap is an upper bound. Actual household consumption, essential services,
 closing pantry, due payments and the protected cash floor come first. A smaller
 available amount can produce a partial contribution.
 
-A positive contribution uses the full captured collection hours once. Collecting less cash does not
-create spare hours. A refused collection transfers no cash and performs no
-collection work. It still resolves the original accepted ruling, which replaces
-the routine for that period.
+A positive contribution uses the full captured collection hours once.
+Collecting less cash does not create spare hours. A refused collection
+transfers no cash and performs no collection work. It still resolves the
+original accepted ruling, which replaces the routine for that period.
 
 Review reserves no funds or time. Advance closes the material period and reports
 the amount actually received. That money can fund a later aid ruling. It does
@@ -175,6 +200,76 @@ A reference opens a report only if you can access it in the inspected period.
 Use **Return Live** to read a report acquired after that period. A retained
 reference grants no access to an unavailable report.
 
+Take a household to the county review
+--------------------------------------
+
+The county holds a review session every period from period 4, after that period's accounts close.
+It ranks households by the wage tax each paid in the period just closed and pays relief down that
+list. A household that pays more than a household holding a unit of relief can take the unit. Your
+organizer can reach one household in a named position, from period 3 on. That household asks the
+county for a unit. This slice has no nation, no solidarity and no consciousness. Households act on
+their own money only.
+
+Read the county before you choose:
+
+#. Open **County ledger**. It shows the county's cash, its spending limit, the lines it pays before
+   relief and the money for relief. No claim can touch the lines paid before relief.
+#. Open **Household roster**. **Who works** counts, for each band of households, those with someone
+   at work, those only looking for work and those with nobody in the labor force. The bands are set
+   at the opening and are Designed. Below them, the positions follow the county's list.
+#. Read a position's line. It gives its band, budget group, workplace and how that workplace pays,
+   the people at work and looking for work, the units it holds and its rank. A position you have not
+   contacted shows no dollar figures: **Amounts are earned by contact**. A position with no
+   workplace has nobody in the labor force and no wage, so it can take nothing from anyone.
+
+Reach a household:
+
+#. Use **Previous** and **Next** to find a position. Eight positions show on a page.
+#. Press **Reach a household here (N)** for the position you choose. The roster closes and the
+   choice is drafted. On a past period the buttons are off and the roster says why. Choose
+   **Return Live** first.
+#. Choose **Review choice**. The review costs two organizer hours, names the period the contact
+   lands in and the period the preview is worked from, and says one of these: a place is open and
+   whose unit it would take; no place is open; nobody is left to reach; the position is no longer on
+   the roster; or a reached household here would not ask.
+#. Choose **Confirm ruling**, then **Advance one period**.
+
+The contact is carried out when the next period closes, like every practice. Open **County session**
+after the close. It gives the money for relief, the units payable and kept back, and **What this
+session changed**: which positions asked and were paid, which units went unpaid and why a reached
+household stayed home. The unit a household wins is paid when the period after the session closes.
+It holds for that period only, so the household has to come again.
+
+Each household that comes brings one more household of its own position, who is reached from the
+next session. A claim therefore doubles each session, until the position has no household left to
+reach or no unit is left below it. It then stops at the edge of its position. To go further, reach a
+household in another position. You cannot call back a household you have reached.
+
+A period spent at the county is a period not spent on food. **Food run** shows the parcels the
+organization's households can spare and the last local aid run. When the county's cash falls below
+the lines it pays first, it announces no relief, and nobody is paid whatever their place.
+
+Every session adds its public record to the organization's page in the Archive: the money for
+relief, the units paid and unpaid and the first positions on the list. The organization's page for
+a period carries that period's session and no other. **County session** shows the live period's
+session. To read an earlier session, choose **Previous period** until you reach its period.
+**County session** then says that the session of that period is in the Archive. Open **Our
+practice Archive** for that period to read it. Choose **Return Live** before you choose again.
+
+**Play** stops for a session only when it is worth reading, and says why in the notice. It stops
+at the county's first session, "The county's session record arrived." It stops at a session that
+carries your contact, "The county's session record arrived: your contact was heard." It stops at
+a session that changes how the county's money stands against the roll: "the county could not pay
+every unit" when it paid every unit and now pays some, "the county paid no household unit" when it
+now pays none, whether it paid every unit or some before, and "the county can pay every unit
+again" when it pays every unit after a session that did not. Each of these follows "The county's
+session record arrived:". Any other session installs without a pause: read it in **County
+session** when you want to.
+
+New to the county review? :doc:`/tutorials/first-county-review` walks through the first session,
+one step at a time. The recorded playthroughs of this slice are in
+``reports/county-review-2026-11-19/``.
+
 Read consequences and continue
 ------------------------------
 
@@ -187,8 +282,12 @@ a report. Open **Practice history** for earlier receipts.
 Distinguish organizational results from factory conditions. Political choices
 do not repair the factory. Its recovery follows the maintenance economy.
 
-During the tick, the ruling panel shows **Resolving**. It credits no outcome
-before the period commits. Read the completed receipt after resolution.
+While processing, the header names the current operation or reported stage and
+shows elapsed time. The indicator remains active while the committed organizer
+view refreshes. Reduced motion keeps its activity bars still. Read-only
+navigation remains available while processing. A visible failure explains why
+the operation has not finished; read the completed receipt after resolution.
+The indicator gives no percentage and credits no outcome before commitment.
 
 **Relationships** shows the period through which workplace report sharing
 remains active. An automatic workplace report appears only when performed
@@ -206,7 +305,7 @@ inspect **Relationships**. Expiry stops automatic workplace reports. Contact
 through the existing workplace relationship can restore the agreement even
 after it expires.
 
-In the organizer workspace, **Evidence [P]** opens workplace evidence. Held
+In the organizer workspace, **Evidence** opens workplace evidence. Held
 history and Archive keep the knowledge available at the inspected period.
 An inquiry can reveal one period's report, not future accounts. Older reports
 keep their observed and acquisition periods. Follow **Cited workplace
@@ -214,8 +313,27 @@ Archive** or **Our practice Archive** for the cited records, then use
 **Back to this decision** to return to the organizer workspace.
 
 Held history filters reports and practice receipts. Relationships and
-Direction explicitly describe the current organization. Return to the current
-period and refresh the preview before submitting.
+Direction explicitly describe the current organization. Returning from another
+period or context requires a fresh review before confirmation.
+
+Move between views
+------------------
+
+Use **World**, **Evidence** and **Archive** to inspect the context for your
+decision. **Back** closes the topmost detail first, then returns to the previous
+view with its selection and reading position. Alt+Left also goes Back outside
+text editing. **Organizing Home** closes the detail and returns to the current
+live organizer decision. Back can return to the view you left when choosing Home.
+
+Your personal draft and accepted ruling remain in place while you read. Back
+and Home do not undo gameplay. The interface reads restored views against the
+current disclosure; a report or subject that is unavailable at that period
+remains unavailable.
+
+Blue, sage, ochre and mauve distinguish counties on the geographic base map.
+County labels and selection outlines remain visible. Economic lenses use their
+own palettes and legends. The commodity controls select the commodity whose
+accounts the lens displays; check the named unit and inspected period.
 
 Close and reopen the saved campaign to check a pending ruling or its
 completed receipt. The runtime reconciles saved commitments without a new
@@ -232,9 +350,9 @@ overwrite. The workspace explains when saving the personal draft is unavailable.
 This does not replace or discard the campaign's authoritative commitments.
 
 Use Tab and Shift+Tab to move focus, Enter to activate a focused control, and
-the notes field's displayed editing keys for text. **Return to decision** or
+the notes field's displayed editing keys for text. **Back** or
 **Escape** closes a detail view. Scroll the situation or detail view when its
 contents do not fit. A hint below each panel shows when more content lies above
-or below. The decision controls remain below the situation and choice cards.
-Resize the game window to change its size without changing the
-desktop resolution.
+or below. The decision controls stay with the choice cards.
+During the interface tour, Escape skips its callouts. Resize the game window to
+change its size without changing the desktop resolution.

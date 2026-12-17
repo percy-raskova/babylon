@@ -7,8 +7,9 @@ use super::{flows, model};
 use super::super::{lifecycle, ProductionProjectionError};
 
 use babylon_material_circuit::{
-    CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, PriceDecision, PricePolicy,
-    PriceReceipt, SellerOffer, SiteId, UnitId,
+    AdjustmentReceipt, CommodityKind, GoodId, GoodsOfferReceipt, MaterialCatalog,
+    MaterialCircuitState, PriceDecision, PricePolicy, PriceReceipt, RestingPriceReceipt,
+    RestingPriceToCostReceipt, SellerOffer, SiteId, UnitId,
 };
 
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -71,6 +72,7 @@ pub(in crate::production_projection) fn validate(
         .iter()
         .map(|r| ((r.site_id, r.good_id, r.unit_id), r.quantity))
         .collect();
+    let adjusted = Adjusted::read(receipt, prior.period)?;
     let mut expected = before;
     for row in &receipt.prices {
         let key = (row.site_id, row.good_id, row.unit_id);
@@ -88,7 +90,11 @@ pub(in crate::production_projection) fn validate(
             return Err(ProductionProjectionError::State);
         }
         flows.validate_cost(row)?;
-        validate_reason(row, &offer.pricing)?;
+        if adjusted.resting.contains_key(&key) {
+            adjusted.rested(row)?;
+        } else {
+            validate_reason(row, &offer.pricing, adjusted.unsold(key))?;
+        }
     }
     if !expected.is_empty() {
         return Err(ProductionProjectionError::State);
@@ -96,10 +102,94 @@ pub(in crate::production_projection) fn validate(
     flows.validate_handling_wages(receipt)
 }
 
-// Check the declared reason and bounded policy, not a second quote planner.
+/// What the adjustment rules (ADR314) wrote of the period's goods prices, read from their stored receipts: the
+/// sellers that rested at the close (A17, A19), whose price stays unless a raise to one unit's cost lifted it,
+/// and the goods markets' offers and sales (A1), where goods beyond the buffer went unsold.
+#[derive(Default)]
+struct Adjusted<'a> {
+    resting: BTreeMap<Key, &'a RestingPriceReceipt>,
+    raised: BTreeMap<Key, &'a RestingPriceToCostReceipt>,
+    offers: BTreeMap<Key, &'a GoodsOfferReceipt>,
+}
+
+impl<'a> Adjusted<'a> {
+    fn read(receipt: &'a MaterialTickReceipts, period: u64) -> Result<Self> {
+        let mut adjusted = Self::default();
+        for row in &receipt.adjustments {
+            let (at, duplicate) = match row {
+                AdjustmentReceipt::RestingPrice(row) => (
+                    row.period,
+                    adjusted
+                        .resting
+                        .insert((row.site_id, row.good_id, row.unit_id), row)
+                        .is_some(),
+                ),
+                AdjustmentReceipt::RestingPriceToCost(row) => (
+                    row.period,
+                    adjusted
+                        .raised
+                        .insert((row.site_id, row.good_id, row.unit_id), row)
+                        .is_some(),
+                ),
+                AdjustmentReceipt::GoodsOffer(row) => (
+                    row.period,
+                    adjusted
+                        .offers
+                        .insert((row.site_id, row.good_id, row.unit_id), row)
+                        .is_some(),
+                ),
+                _ => continue,
+            };
+            if at != period || duplicate {
+                return Err(ProductionProjectionError::State);
+            }
+        }
+        // Only a resting price is raised to one unit's cost.
+        if adjusted
+            .raised
+            .keys()
+            .any(|key| !adjusted.resting.contains_key(key))
+        {
+            return Err(ProductionProjectionError::State);
+        }
+        Ok(adjusted)
+    }
+
+    /// Whether the seller's goods markets sold less than they offered beyond what its production keeps as a
+    /// buffer: `sold + kept < offered`. A seller with no offer receipt left nothing unsold.
+    fn unsold(&self, key: Key) -> bool {
+        self.offers.get(&key).is_some_and(|row| {
+            u128::from(row.sold) + u128::from(row.kept) < u128::from(row.offered)
+        })
+    }
+
+    /// A resting seller holds the price it posted, whatever its stock and its unserved demand; where the
+    /// restart raised a resting price under one unit's cost, the price next posted is the raise's.
+    fn rested(&self, row: &PriceReceipt) -> Result<()> {
+        let key = (row.site_id, row.good_id, row.unit_id);
+        let held = self
+            .resting
+            .get(&key)
+            .is_some_and(|rest| rest.price == row.old_price);
+        let next = match self.raised.get(&key) {
+            Some(raise) if raise.old == row.old_price && raise.raised > raise.old => raise.raised,
+            Some(_) => return Err(ProductionProjectionError::State),
+            None => row.old_price,
+        };
+        if !held || row.reason != PriceDecision::Hold || row.next_price != next {
+            return Err(ProductionProjectionError::State);
+        }
+        Ok(())
+    }
+}
+
+// Check the declared reason and bounded policy, not a second quote planner. Where goods markets step a price
+// down (A1), a seller with no unserved demand steps down when its goods went unsold, as when its stock is above
+// its target.
 pub(in crate::production_projection) fn validate_reason(
     row: &PriceReceipt,
     policy: &PricePolicy,
+    unsold: bool,
 ) -> Result<()> {
     let unit_cost = row
         .cost
@@ -115,6 +205,8 @@ pub(in crate::production_projection) fn validate_reason(
             target_stock,
         } => {
             let shortage = row.unserved_quantity > 0 && row.closing_stock <= *target_stock;
+            let excess =
+                row.unserved_quantity == 0 && (row.closing_stock > *target_stock || unsold);
             let delta = row
                 .next_price
                 .micro_units()
@@ -128,18 +220,9 @@ pub(in crate::production_projection) fn validate_reason(
                     PriceDecision::UnservedDemand => shortage && delta >= 0,
                     PriceDecision::CostPressure => !shortage && cost_pressure && delta >= 0,
                     PriceDecision::ExcessStock => {
-                        !shortage
-                            && !cost_pressure
-                            && row.unserved_quantity == 0
-                            && row.closing_stock > *target_stock
-                            && delta <= 0
+                        !shortage && !cost_pressure && excess && delta <= 0
                     }
-                    PriceDecision::Hold => {
-                        !(shortage
-                            || cost_pressure
-                            || (row.unserved_quantity == 0 && row.closing_stock > *target_stock))
-                            && delta == 0
-                    }
+                    PriceDecision::Hold => !(shortage || cost_pressure || excess) && delta == 0,
                     PriceDecision::Fixed => false,
                 }
         }

@@ -1941,7 +1941,7 @@ mod current_authority {
         // Join both initial attempts before a refused contender can retry. One
         // attempt must have succeeded; an unrelated failure never becomes a retry.
         let attempts = std::thread::scope(|scope| {
-            let handles = [first, second]
+            let handles = vec![first, second]
                 .into_iter()
                 .map(|mut runtime| {
                     let barrier = &barrier;
@@ -2167,6 +2167,8 @@ pub(crate) fn cold_restart_and_history_refuse_corrupt_or_missing_earlier_period_
     let foundation_digest = foundation.digest();
     let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
         .expect("the test database creates the fixture campaign");
+    // A save without history checkpoints, whose cold reads replay from the founding.
+    runtime.stop_storing_history_checkpoints();
     for _ in 0..3 {
         advance_material_period(&mut runtime);
     }

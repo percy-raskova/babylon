@@ -98,6 +98,8 @@ pub struct MaterialGoodChoice {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MapLens {
+    /// Settled monetary connections of the selected county.
+    Money,
     /// Schematic relationships, without a numeric county encoding.
     Relationships,
     Workforce(WorkforceMetric),
@@ -106,6 +108,8 @@ pub enum MapLens {
         kind: MaterialLensKind,
         good: Option<MaterialGoodKey>,
     },
+    /// Our organization's agitation readiness by H3 cell, without a county encoding.
+    Readiness,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,7 +156,9 @@ impl MapLens {
     #[must_use]
     pub fn label_for_log(&self, snapshot: Option<&ObserverEconomySnapshot>) -> String {
         match self {
+            Self::Money => "Settled payments".to_owned(),
             Self::Relationships => "Supply relationships".to_owned(),
+            Self::Readiness => "Agitation readiness".to_owned(),
             Self::Workforce(metric) => metric.label().to_owned(),
             Self::Qcew(metric) => metric.label().to_owned(),
             Self::Material { kind, good } => snapshot
@@ -240,8 +246,8 @@ impl LensUnavailable {
             Self::Loading => "Loading committed observation",
             Self::NotKnown => "Not known in this observation",
             Self::CapabilityUnavailable => "Material evidence unavailable in this perspective",
-            Self::NoGoodSelected => "Choose an available good",
-            Self::NotModeled => "Not modeled for this good and lens",
+            Self::NoGoodSelected => "Choose an available commodity",
+            Self::NotModeled => "Not modeled for this commodity and lens",
             Self::NoProductionPeriod => "Foundation: no committed production period",
             Self::InvalidObservation => "Observation refused: inconsistent material identity",
             Self::Arithmetic => "Observation refused: quantity overflow",
@@ -394,7 +400,7 @@ pub fn project_map_lens(
         label: lens.label_for_log(snapshot),
         good_label: None,
         unit: String::new(),
-        evidence: "DESIGNED | modeled economic locations and material accounts",
+        evidence: "DESIGNED | modeled economic locations and material accounts\nRegional accounts can cover more than one county in a regional catchment, shown at its hub county. Detailed accounts keep their county scope. Game totals are separate from observed county data.",
         counties: BTreeMap::new(),
         unavailable: LensUnavailable::Loading,
     };
@@ -402,7 +408,13 @@ pub fn project_map_lens(
         metric.unit().clone_into(&mut result.unit);
         result.evidence = "OBSERVED | BLS QCEW | 2024 annual baseline";
     }
-    if matches!(lens, MapLens::Relationships) {
+    if matches!(lens, MapLens::Readiness) {
+        // The lens reads H3 cells of the organizer's view, so no county has a reading.
+        result.evidence = "OUR ORGANIZATION'S VIEW | agitation readiness by H3 cell";
+        result.unavailable = LensUnavailable::NotModeled;
+        return result;
+    }
+    if matches!(lens, MapLens::Money | MapLens::Relationships) {
         result.evidence = "SCHEMATIC | county aggregates; no physical route geometry";
         result.unavailable = if snapshot.is_some() {
             LensUnavailable::NotModeled
@@ -479,9 +491,9 @@ fn project_workforce(
     result.label = metric.label().into();
     result.unit = "people".into();
     result.evidence = if snapshot.resolve_tick == 0 {
-        "DESIGNED | modeled workforce at foundation"
+        "DESIGNED | modeled workforce at foundation\nRegional accounts can cover more than one county in a regional catchment, shown at its hub county. Detailed accounts keep their county scope. Game totals are separate from observed county data."
     } else {
-        "DERIVED | committed modeled workforce"
+        "DERIVED | committed modeled workforce\nRegional accounts can cover more than one county in a regional catchment, shown at its hub county. Detailed accounts keep their county scope. Game totals are separate from observed county data."
     };
     let Some(production) = snapshot.production.as_ref().filter(|_| {
         snapshot.visibility
@@ -829,6 +841,7 @@ freight_order_definitions: Vec::new(),
                 observed_contexts: Vec::new(),
                 national_observed_contexts: Vec::new(),
                 process_attributions: Vec::new(),
+                workplace_causes: Vec::new(),
                 provenance: vec![],
             }),
         }
@@ -839,6 +852,36 @@ freight_order_definitions: Vec::new(),
             kind,
             good: Some(key('a')),
         }
+    }
+
+    #[test]
+    fn modeled_map_readings_explain_hub_scope_without_relabeling_county_observations() {
+        let mut observation = snapshot();
+        for period in [0, 1] {
+            observation.resolve_tick = period;
+            for lens in [
+                lens(MaterialLensKind::OnHand),
+                MapLens::Workforce(WorkforceMetric::Employed),
+            ] {
+                let reading = project_map_lens(Some(&observation), &lens);
+                assert!(
+                    reading.evidence.contains("regional catchment"),
+                    "{}",
+                    reading.evidence
+                );
+                assert!(reading.evidence.contains("hub county"));
+                assert!(reading.evidence.contains("observed county data"));
+            }
+        }
+        let observed = project_map_lens(
+            Some(&observation),
+            &MapLens::Qcew(EconomyMetric::Employment),
+        );
+        assert_eq!(
+            observed.evidence,
+            "OBSERVED | BLS QCEW | 2024 annual baseline"
+        );
+        assert!(!observed.evidence.contains("regional catchment"));
     }
 
     #[test]

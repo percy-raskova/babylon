@@ -420,6 +420,7 @@ pub fn opening_with_cash(
         ..FinancialInstitutions::empty()
     };
     let catalog = babylon_material_circuit::MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         commodities: (1..=7)
             .map(|g| CommodityDefinition {
@@ -478,8 +479,11 @@ pub fn opening_with_cash(
                 good_id: good(g),
                 unit_id: unit(g),
                 hours_per_unit: 1,
+                units: 1,
             })
             .to_vec(),
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         aid_mandates: vec![],
         household_time_policy: vec![],
@@ -567,7 +571,11 @@ pub fn opening_with_cash(
         labor_unit_id: hours(),
         hours_per_unit: 2,
         maximum_quantity: 4,
-        cash_per_unit: money(100_000),
+        maximum_cash: money(1_450_000_000),
+        initial_quantity: 1,
+        initial_cash: money(0),
+        food_receiving: babylon_material_circuit::AidReceiving::Accept,
+        cash_receiving: babylon_material_circuit::AidReceiving::Accept,
         transport: AidTransport::Local,
     }];
     if economy.recurring.is_some() {
@@ -644,6 +652,7 @@ pub fn aid(period: u64) -> AidResolveInput {
         donor_actor: 101,
         recipient_actor: 120,
         quantity: 4,
+        cash: money(400_000),
     }
 }
 pub fn close(

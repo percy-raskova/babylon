@@ -3,21 +3,22 @@ use super::{
     ProductionProjectionError, ProductiveEquipment, Result,
 };
 use babylon_material_circuit::{
-    AccountId, EquipmentAssetId, EquipmentCohortId, EquipmentPosition, InstallationId,
-    InstallationReceipt, InstalledEquipmentCohort, PendingInstallation,
+    technique, AccountId, EquipmentAssetId, EquipmentCohortId, InstallationId, InstallationReceipt,
+    InstalledEquipmentCohort, MaterialCatalog, PendingInstallation,
 };
 use std::collections::{BTreeMap, BTreeSet};
 type Pending = BTreeMap<InstallationId, PendingInstallation>;
 type Cohorts = BTreeMap<EquipmentCohortId, InstalledEquipmentCohort>;
 pub(super) fn reconcile(
+    catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
-    position: &EquipmentPosition,
     equipment: &ProductiveEquipment,
     receipt: &MaterialTickReceipts,
     definitions: &Definitions<'_>,
     assets: &mut AssetBook,
     cohorts: &mut Cohorts,
 ) -> Result<(Pending, EquipmentFacts)> {
+    let position = &prior.capacity_reservations.equipment;
     let mut old: Pending = position.pending.iter().map(|r| (r.id, r.clone())).collect();
     let mut pending = Pending::new();
     let mut facts = EquipmentFacts::default();
@@ -41,7 +42,13 @@ pub(super) fn reconcile(
             return Err(ProductionProjectionError::State);
         }
         let start = validate_start(prior.period, r, previous.as_ref(), definitions, &mut facts)?;
-        transition(r, start, assets, cohorts, &mut pending, definitions)?;
+        // A finished project's machines get a new machine's service at the step their process stood at
+        // through the period (PER-388).
+        let (_, definition) = definitions.get(r.process_id)?;
+        let service = technique::rate(catalog, position, r.process_id, definition)
+            .and_then(|rate| rate.service_per_unit())
+            .map_err(ProductionProjectionError::of_technique)?;
+        transition(r, start, service, assets, cohorts, &mut pending)?;
         super::add(&mut used, r.process_id, r.used_hours)?;
     }
     if !old.is_empty()
@@ -108,10 +115,10 @@ fn validate_start(
 fn transition(
     r: &InstallationReceipt,
     started_period: u64,
+    service_per_unit: u64,
     assets: &mut AssetBook,
     cohorts: &mut Cohorts,
     pending: &mut Pending,
-    definitions: &Definitions<'_>,
 ) -> Result<()> {
     let key = EquipmentAssetId::Installation(r.id);
     let previous = assets.remove(&key);
@@ -121,7 +128,6 @@ fn transition(
         return Err(ProductionProjectionError::State);
     }
     let asset = if r.remaining_hours == 0 {
-        let (_, d) = definitions.get(r.process_id)?;
         let id = EquipmentCohortId::from_bytes(r.id.as_bytes());
         if cohorts
             .insert(
@@ -132,7 +138,7 @@ fn transition(
                     units: r.units,
                     remaining_service_batches: r
                         .units
-                        .checked_mul(d.service_batches_per_unit)
+                        .checked_mul(service_per_unit)
                         .ok_or(ProductionProjectionError::Arithmetic)?,
                     usable_from_period: r.usable_from_period,
                 },

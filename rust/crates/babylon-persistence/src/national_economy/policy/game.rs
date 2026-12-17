@@ -1,15 +1,27 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
+use crate::national_economy::companies::CompanyPolicy;
+use crate::national_economy::grain::NationalGrainError;
+use crate::national_economy::grain::NationalGrainPolicy;
 
 use super::admission;
+use babylon_practice_contract::OrganizerSharingBasis;
 
 use babylon_kernel::currency::Currency;
-use babylon_kernel::economic_identity::EconomicFunction;
-use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::geography::CountyGeoid;
+use babylon_kernel::H3CellId;
 
-use babylon_material_circuit::{CommodityKind, GoodId, HouseholdNeedBasis, UnitId};
+use crate::national_household_allocation::HouseholdBudgetKey;
+use babylon_material_circuit::{
+    CommodityKind, GoodId, HouseholdLifecycleRates, HouseholdNeedBasis, PayFightWeighings, UnitId,
+    WantTier,
+};
 
 use crate::national_transport::CargoClass;
 use babylon_practice_contract::OrganizerGiftConsent;
+use babylon_practice_contract::OrganizerHearingDelegation;
+use babylon_practice_contract::OrganizerHearingMandate;
 use babylon_practice_contract::OrganizerPartnerPolicy;
 use std::collections::BTreeMap;
 use std::fmt::Formatter;
@@ -18,29 +30,162 @@ use std::fmt::Result as FmtResult;
 /// One current policy decoded from captured bytes, independent of source paths.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NationalGamePolicy {
+    pub grain: NationalGrainPolicy,
+    pub companies: Option<CompanyPolicy>,
+    pub source_digest: [u8; 32],
+    /// Retained geographic identity basis, independent of new company policy parameters.
+    pub grain_identity_policy_digest: [u8; 32],
     pub period_days: u64,
     pub work_hours_per_person: u64,
-    pub default_wage: Currency,
+    /// Ten trades for schema 2 to 7, twelve for schema 8.
+    pub trades: TradeSet,
+    /// One wage for every workplace (schema 7 and earlier), or the observed wage of its trade and place.
+    pub wages: GameWages,
     pub opening_pantry_periods: u64,
     pub opening_input_periods: u64,
     pub working_capital_periods: u64,
     pub retailer_buffer_periods: u64,
     pub resource_reserve_output_periods: u64,
-    pub handling_hours_per_unit: u64,
+    /// One handling figure for every good: `Some` under schema 7 and earlier; schema 8 writes it by good.
+    pub handling_hours_per_unit: Option<u64>,
     pub missing_peer_weight_per_establishment: u64,
     pub household_enterprise_function: EconomicFunction,
     pub aid: GameAidPolicy,
+    pub household_support_claimant: Option<GameHouseholdSupportClaimant>,
+    /// Required from policy schema 7; names the City PD's books, not its engine lines.
+    pub city_pd: Option<GameCityPdPolicy>,
+    /// The forces above City PD (ADR347 B.1), each where the content authors it.
+    pub forces: GameForces,
+    /// Required from policy schema 7; the county review's session terms and its three names.
+    pub county_review: Option<GameCountyReviewPolicy>,
     pub organizer: GameOrganizerPolicy,
     pub financial: GameFinancialPolicy,
     pub households: GameHouseholdPolicy,
     pub household_time: GameHouseholdTimePolicy,
+    pub household_lifecycle: Option<GameHouseholdLifecyclePolicy>,
     pub markets: GameMarketPolicy,
     pub equipment: GameEquipmentPolicy,
     pub commodities: BTreeMap<String, GameCommodity>,
     pub recipes: BTreeMap<EconomicFunction, GameRecipe>,
     pub household_needs: Vec<GameNeed>,
+    /// What a household buys after its needs, sorted `(tier, key)`; empty under schema 7 and earlier.
+    pub household_wants: Vec<GameWant>,
+    /// The national fund's terms: `Some` exactly under schema 8.
+    pub fund: Option<GameFundPolicy>,
+    /// The public programs, in key order: three rows exactly under schema 8, none before.
+    pub programs: Vec<GameProgram>,
+    /// Accounts whose money passes their three tiers buy luxuries times a scale, sorted `(place, key)`.
+    pub luxury_scales: Vec<GameLuxuryScale>,
+    /// Period services a buyer takes only in its own place, sorted; empty before schema 8.
+    pub place_services: Vec<String>,
+    /// K1: period services bought and sold across the border by shares, sorted; empty before schema 8.
+    pub crossing_services: Vec<String>,
+    /// K2: period services sold across state lines, sorted; empty before schema 8.
+    pub country_services: Vec<String>,
+    /// K5: what the fund pays a part's funded public providers a period, sorted by part; empty before schema 8.
+    pub place_grants: Vec<GamePlaceGrant>,
+    /// The food figures that fold the counties into places: `Some` exactly under schema 8.
+    pub map_basis: Option<GameMapBasis>,
+    /// The side file's table of shared custom (`opening-custom.toml`): `Some` only under schema 8 and only when
+    /// the side file is joined to the defines.
+    pub opening_custom: Option<OpeningCustom>,
+    /// The makers of machines a home process that buys at home gets a supply way to (`[equipment_ways]`,
+    /// PER-379): `Some` only under schema 8 and only where the scenario sets it; else the dealt maker alone.
+    pub equipment_ways: Option<u8>,
+    /// Whether the opening seeds the class hypergraph of ADR342 (`[class_hypergraph]`); off when absent.
+    pub class_hypergraph: bool,
+    /// An owning class abroad (`[abroad] owning_class`, PER-378, an experiment switch; off when absent): each
+    /// place abroad opens a household of owners, `private_owner_households_bps` of its households and their share
+    /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
+    /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
+    pub abroad_owning_class: bool,
+    /// A periphery technique abroad (`[abroad.periphery_technique]`, PER-378, an experiment switch; `None` when
+    /// absent): the places abroad whose output per worker is under the threshold make every product by a second
+    /// recipe of their trade, the core recipe with more hours of labour a batch.
+    pub periphery_technique: Option<GamePeripheryTechnique>,
+    /// The ownership table abroad (`[[abroad.ownership]]`, PER-378, an experiment switch; `None` when absent): who
+    /// owns what share of which workplaces across a border. Present, it replaces the designed pair of claims
+    /// between Wayne and Japan and Canada and Wayne (`cross_border_ownership_bps`).
+    pub abroad_ownership: Option<Vec<GameOwnershipClaim>>,
+    /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
+    pub credit: GameCreditPolicy,
+    /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
+    /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
+    /// Off when absent; admitted under schema 8 only.
+    pub economy_adjustment: bool,
+    /// Mechanization on reinvestment (PER-388), an experiment switch: `Some` exactly where `[economy_adjustment]
+    /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
+    /// shipped game. The opening derives each trade's range from it.
+    pub mechanization: Option<GameMechanization>,
+    /// The pay fight's weighings (ADR323, PF5 and PF7; PER-371), an experiment switch: `On` exactly where
+    /// `[economy_adjustment] pay_fight_weighings = true` is written, as the shipped game writes it (the Director's
+    /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run
+    /// between periods and write their decisions as the orders of the next; nothing of the opening reads it.
+    pub pay_fight_weighings: PayFightWeighings,
+    /// Members' dues (ADR323 PF3; PER-371), an experiment switch: the Designed share, `MEMBER_DUES_BPS`, exactly
+    /// where `[economy_adjustment]` writes both `pay_fight_weighings = true` and `member_dues = true`, as the
+    /// shipped game does (the Director's ruling of 2026-12-10); none in the shipped ten-trade world. The
+    /// organization's member households pay it that share of their pay each period, in basis points, as shares
+    /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
+    pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
+}
+
+/// Credit between accounts (`[credit]`, PER-393): each instrument is an experiment switch, off when absent, and none
+/// is part of the adjusted economy's setting.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GameCreditPolicy {
+    /// Bills between businesses (`bills`): at restocking a maker sells to a business buyer on terms out of its cash
+    /// above its payroll floor.
+    pub bills: bool,
+    /// Public debt (`public_debt`, ADR362): Wayne's account keeps a debt book, borrows its businesses' idle cash
+    /// when short and chooses whether its creditors or City PD's force are paid first.
+    pub public_debt: Option<GamePublicDebt>,
+}
+
+/// The terms of public debt (`[credit.public_debt]`, ADR362).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GamePublicDebt {
+    /// Observed: the 2024 yield of long-term tax-exempt municipal bonds, in basis points a year.
+    pub base_rate_bps: u32,
+    /// Designed (Amendment AO): what each skip of the last year adds, in basis points a year.
+    pub step_bps: u32,
+    /// Observed: the legal highest rate of a Michigan municipal security, in basis points a year.
+    pub highest_rate_bps: u32,
+    /// Designed (Amendment AO): the bound on what the county owes, in periods of its receipts.
+    pub bound_periods: u32,
+    /// Observed: what Wayne's account opens owing, its governmental general obligation bonds.
+    pub opening_debt: Currency,
+}
+
+/// The `Designed` terms of mechanization on reinvestment (PER-388), from `mechanization.toml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameMechanization {
+    /// What a step cuts from the hours of a batch, over 10,000.
+    pub hours_cut_bps: u16,
+    /// What a step cuts from what a unit costs at a business's prices of the moment, over 10,000; under the hours
+    /// cut.
+    pub cost_cut_bps: u16,
+    /// The share of an industry's opening fleet it must build to open each next step, over 10,000.
+    pub unlock_share_bps: u16,
+    /// The least share of its opening hours a batch may fall to, over 10,000.
+    pub floor_hours_bps: u16,
+}
+
+/// Designed allocation of the initially mixed ages within each published band.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InitialAgeDistribution {
+    UniformRemainingBirthdays,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameHouseholdLifecyclePolicy {
+    pub rates: HouseholdLifecycleRates,
+    pub initial_age_distribution: InitialAgeDistribution,
+    /// Designed within the preexisting 16+ count in foreign and dependency markets.
+    pub external_eligible_age_bps: [u16; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +197,16 @@ pub struct GameCommodity {
     pub kind: CommodityKind,
     pub cargo: Option<CargoClass>,
     pub price: Option<GamePrice>,
+    /// Retail handling of a storable good that households need or want: `Some` exactly under
+    /// schema 8, and only for such a good.
+    pub handling: Option<GameHandling>,
+}
+
+/// Retail handling of one shop good: `hours` of retail work for every `units` units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameHandling {
+    pub hours: u64,
+    pub units: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,12 +217,130 @@ pub struct GamePrice {
     pub step: Currency,
 }
 
+/// Whose workplaces a row of the ownership table abroad claims a share of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnershipIssuer {
+    /// Every private workplace of the trade in the counties.
+    Counties,
+    /// Every private workplace of the trade in one place abroad: a region or a dependency.
+    Abroad(EconomicLocation),
+}
+
+/// A row of the ownership table abroad (PER-378): the owners of `owner` hold `share_bps` of each private workplace
+/// of `trade` (every private trade when `None`) at `issuer`. The issuer's own owners keep what no row takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameOwnershipClaim {
+    pub issuer: OwnershipIssuer,
+    pub trade: Option<EconomicFunction>,
+    pub owner: EconomicLocation,
+    pub share_bps: u16,
+}
+
+/// The periphery technique of PER-378: two techniques a trade, the core's and the periphery's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GamePeripheryTechnique {
+    /// A place abroad is periphery when its output per worker, in basis points of the United States', is under
+    /// this.
+    pub periphery_below: u16,
+    /// The price distortion factor between the periphery's prices and the core's, in basis points (10,000 or
+    /// more): how much the periphery's output a worker at market prices understates it at world prices.
+    pub price_distortion: u32,
+    /// Each region's output per worker in basis points of the United States', as the data gives it.
+    pub output_per_worker: BTreeMap<ForeignCounterpart, u16>,
+    /// How far each household need per head falls with a periphery region's factor, in basis points of the
+    /// factor (`need_weight_bps`, by good): a need at 10,000 (every need the table leaves out) is the core's
+    /// divided by the whole factor, one at 0 is the core's. A designed default, not data.
+    pub need_weight: BTreeMap<String, u16>,
+    /// The most a periphery region's factor may be, in basis points of the core's hours (`factor_cap_bps`, an
+    /// experiment switch; a designed bound, not data): a region whose calibrated factor is above it works at it.
+    /// `None` leaves every factor as calibrated.
+    pub factor_cap: Option<u32>,
+    /// Whether the counties' owners hold a periphery workplace by the ownership table's share times the region's
+    /// hours factor (`tribute_follows_factor`, an experiment switch; designed, not data): BEA's book value counts
+    /// the claim in the periphery's dollars, and the factor turns it into the labour those dollars command, so the
+    /// deeper a region's super-exploitation the more of its workplaces' profit flows back to the core.
+    pub tribute_follows_factor: bool,
+}
+
+impl GamePeripheryTechnique {
+    /// Whether a place makes by the periphery technique: a region under the threshold. The counties and the
+    /// dependencies make by the core technique.
+    #[must_use]
+    pub fn periphery(&self, location: EconomicLocation) -> bool {
+        match location {
+            EconomicLocation::Foreign(counterpart) => self
+                .output_per_worker
+                .get(&counterpart)
+                .is_some_and(|bps| *bps < self.periphery_below),
+            EconomicLocation::County(_) | EconomicLocation::Dependency(_) => false,
+        }
+    }
+
+    /// The periphery regions, in wire order.
+    pub fn periphery_regions(&self) -> impl Iterator<Item = ForeignCounterpart> + '_ {
+        ForeignCounterpart::ALL
+            .into_iter()
+            .filter(|c| self.periphery(EconomicLocation::Foreign(*c)))
+    }
+
+    /// A periphery region's hours of labour a batch, each region by its own output a worker at world prices:
+    /// `ceil(core x 10,000 x 10,000 / (output_per_worker_bps x price_distortion_bps))`. A region with no figure
+    /// (never admitted) keeps the core's hours.
+    #[must_use]
+    pub fn hours(&self, core: u64, region: ForeignCounterpart) -> u64 {
+        let Some(&output) = self.output_per_worker.get(&region) else {
+            return core;
+        };
+        let world = u128::from(output) * u128::from(self.price_distortion);
+        if world == 0 {
+            return core;
+        }
+        u64::try_from((u128::from(core) * 100_000_000).div_ceil(world)).unwrap_or(u64::MAX)
+    }
+
+    /// A periphery region's hours a batch calibrated against the opening's own gap: the table's hours scaled by
+    /// the region's own price at the core's hours over the national price,
+    /// `ceil(core x 10^8 x own / (output_per_worker_bps x price_distortion_bps x national))`, never under the
+    /// core's. A region with no figure, or a price that is not positive, keeps the table's hours.
+    #[must_use]
+    pub fn calibrated_hours(
+        &self,
+        core: u64,
+        region: ForeignCounterpart,
+        own: Currency,
+        national: Currency,
+    ) -> u64 {
+        let (Ok(own), Ok(national)) = (
+            u128::try_from(own.micro_units()),
+            u128::try_from(national.micro_units()),
+        ) else {
+            return self.hours(core, region);
+        };
+        let Some(&output) = self.output_per_worker.get(&region) else {
+            return core;
+        };
+        let world = u128::from(output) * u128::from(self.price_distortion) * national;
+        if world == 0 || own == 0 {
+            return self.hours(core, region);
+        }
+        u128::from(core)
+            .checked_mul(100_000_000)
+            .and_then(|n| n.checked_mul(own))
+            .map_or(u64::MAX, |n| {
+                u64::try_from(n.div_ceil(world)).unwrap_or(u64::MAX)
+            })
+            .max(core)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameRecipe {
     pub output: String,
     pub output_units_per_batch: u64,
     pub labor_hours_per_batch: u64,
     pub inputs: BTreeMap<String, u64>,
+    /// The trade's margin over cost, in basis points: `Some` under schema 8 for every private trade.
+    pub margin_bps: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,16 +350,181 @@ pub struct GameNeed {
     pub units_per_basis: u64,
 }
 
+/// One want of a household account: a tier, a good and a count a person or a household.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameWant {
+    pub key: String,
+    pub tier: WantTier,
+    pub basis: HouseholdNeedBasis,
+    pub units_per_basis: u64,
+}
+
+/// The national fund's terms: one share of each tax, the same in every place unless a part has its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameFundPolicy {
+    pub wage_tax_share_bps: u16,
+    pub operating_income_tax_share_bps: u16,
+    /// Periods of its payments the fund opens with.
+    pub reserve_periods: u64,
+    /// K4: the fund's share of both taxes collected in a part, by the part's label. Empty: the two shares above
+    /// apply everywhere.
+    pub share_by_part: BTreeMap<String, u16>,
+}
+
+/// The side file's `[opening_custom]` table. `shared` deals each account the sellers of its place; the later
+/// settings are read by the pace (`room_ppm`, `country_pace`) and by the table of day-one demand (`demand`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpeningCustom {
+    pub shared: bool,
+    pub room_ppm: Option<u32>,
+    pub country_pace: Option<bool>,
+    pub demand: Vec<DemandRow>,
+    /// What each household opens with, sorted by household name; empty where the side file holds none.
+    pub cash: Vec<CashRow>,
+}
+
+/// One row of the side file's cash table: the money a household opens with, in millionths of a dollar. The
+/// household is named by the local name of its subject key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CashRow {
+    pub household: String,
+    pub micros: u64,
+}
+
+/// The products the table of day-one demand names: those households or workplaces buy, public provision left out.
+pub const DEMAND_PRODUCTS: [&str; 8] = [
+    "food",
+    "materials",
+    "consumer_goods",
+    "utility",
+    "housing",
+    "household_services",
+    "business_services",
+    "leisure",
+];
+
+/// One row of the table of day-one demand: the units a place's households were asked for of a product.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DemandRow {
+    pub place: String,
+    pub product: String,
+    pub units: u64,
+}
+
+/// K5: what the fund pays a part's funded public providers a period (D4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GamePlaceGrant {
+    pub part: String,
+    pub amount_per_period: Currency,
+}
+
+/// The most an own-needs program's share may be: ten times the needs. Equal to the engine's
+/// `MAX_PROGRAM_SHARE_BPS` (Task 4a); Task 4 asserts the two equal at compile time.
+pub const MAX_GAME_PROGRAM_SHARE_BPS: u32 = 100_000;
+/// The most bytes a policy's text may hold under schema 7 and earlier.
+pub const MAX_POLICY_BYTES: usize = 65_536;
+/// The most bytes a policy's text may hold under schema 8 (E4): 1,048,576, what the repository allows a
+/// committed file, so that a scenario's text may hold a household table.
+pub const MAX_POLICY_BYTES_SCHEMA_8: usize = 1_048_576;
+
+/// What a public program pays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameProgramTerms {
+    PerPerson {
+        amount_per_person: Currency,
+    },
+    /// "The needs in full", times `share_bps / 10_000`: each recipient its own needs a person at its own
+    /// sellers' posted opening prices, worked out by the compiler (E8, Task 4).
+    OwnNeeds {
+        share_bps: u32,
+    },
+    AfterLayoff {
+        wage_share_bps: u16,
+        half_periods: u16,
+    },
+}
+
+/// Who a program pays at the opening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameProgramRecipients {
+    NoEarnerAtOpening,
+    EarningOrResidenceAtOpening,
+    CollectiveResidenceAtOpening,
+}
+
+/// One public program of the scenario.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameProgram {
+    pub key: String,
+    pub rank: u32,
+    pub terms: GameProgramTerms,
+    pub recipients: GameProgramRecipients,
+}
+
+/// An account whose money passes its three tiers buys its luxuries times `bps / 10_000`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameLuxuryScale {
+    /// A domestic part's label (`<hub geoid>` or `<hub geoid>/<position>`), or a counterpart's or
+    /// the dependency's key.
+    pub place: String,
+    pub key: HouseholdBudgetKey,
+    pub bps: u32,
+}
+
+/// The food figures that fold the counties into places, written down so recipes can change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameMapBasis {
+    pub food_labor_hours_per_batch: u64,
+    pub food_output_units_per_batch: u64,
+    pub food_units_per_person: u64,
+    pub food_grams_per_unit: u64,
+}
+
+/// How a scenario sets the pay of its workplaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameWages {
+    /// One designed wage for every workplace: schema 7 and earlier.
+    Single(Currency),
+    /// The observed wage of each trade in its place: schema 8.
+    Observed,
+}
+
+impl GameWages {
+    /// The one wage, when the scenario has one.
+    #[must_use]
+    pub const fn single(self) -> Option<Currency> {
+        match self {
+            Self::Single(wage) => Some(wage),
+            Self::Observed => None,
+        }
+    }
+}
+
+/// The pay of a foreign region or the dependency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameProfileWage {
+    /// A designed wage per hour: schema 7 and earlier.
+    PerHour(Currency),
+    /// A designed fraction of the United States wage, in basis points: schema 8.
+    FractionOfUnitedStates {
+        /// Basis points of the United States wage, in `1..=10_000`.
+        bps: u16,
+    },
+}
+
 /// Statistical source population is not itself a labor-force observation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameProfile {
     pub participation_bps: u16,
     pub opening_employment_bps: u16,
     pub persons_per_household: u64,
-    pub wage_per_hour: Currency,
+    pub wage: GameProfileWage,
     pub price_scale_bps: u16,
-    /// `EconomicFunction` source-key order, independent of ownership or class.
-    pub function_weights_bps: [u16; 10],
+    /// A buyer of this region's share bought from the United States, by product key: `Some` exactly
+    /// under schema 8.
+    pub export_bps: Option<BTreeMap<String, u16>>,
+    /// `Ord` order of the scenario's trades (ten or twelve rows), independent of ownership or class.
+    pub function_weights_bps: Vec<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +537,8 @@ pub struct GameDependencyProfile {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameHouseholdPolicy {
     pub private_owner_households_bps: u16,
+    /// The share of earning households in the better-paid account; `Some` only under schema 8.
+    pub next_forty_households_bps: Option<u16>,
 }
 
 /// Designed rates and budget commitments; payments still require actual funds.
@@ -126,13 +566,27 @@ pub struct GameHouseholdTimePolicy {
 /// Finite productive use and installation requirements, independent of the horizon.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameEquipmentPolicy {
-    pub batches_per_unit_per_period: u64,
-    pub service_batches_per_unit: u64,
+    pub machines: GameMachines,
     pub installation_hours_per_unit: u64,
     pub installation_inputs: BTreeMap<String, u64>,
     pub installation_workforce_hours_bps: u16,
     pub expansion_earnings_fraction_bps: u16,
-    pub opening_remaining_service_bps: [u16; 4],
+}
+
+/// Machines of the scenario.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameMachines {
+    /// Schema 7 and earlier.
+    Batches {
+        batches_per_unit_per_period: u64,
+        service_batches_per_unit: u64,
+        opening_remaining_service_bps: [u16; 4],
+    },
+    /// Schema 8: workers per machine by trade, one life for all.
+    Workers {
+        workers_per_machine: BTreeMap<EconomicFunction, u64>,
+        life_periods: u64,
+    },
 }
 
 /// Disjoint fixed person pools; no jobs are converted into additional people.
@@ -147,6 +601,7 @@ pub struct ResidentOpeningCounts {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NationalGamePolicyError {
+    Grain(NationalGrainError),
     Syntax,
     Bounds,
     Evidence,
@@ -172,10 +627,17 @@ impl NationalGamePolicy {
     /// # Errors
     /// Refuses unsupported versions, missing declarations, ambiguous units and overflow.
     pub fn from_captured_bytes(bytes: &[u8]) -> Result<Self, NationalGamePolicyError> {
-        if bytes.len() > 65_536 {
+        if bytes.len() > MAX_POLICY_BYTES_SCHEMA_8 {
             return Err(NationalGamePolicyError::Bounds);
         }
-        Self::parse(std::str::from_utf8(bytes).map_err(|_| NationalGamePolicyError::Syntax)?)
+        let text = std::str::from_utf8(bytes).map_err(|_| {
+            if bytes.len() > MAX_POLICY_BYTES {
+                NationalGamePolicyError::Bounds
+            } else {
+                NationalGamePolicyError::Syntax
+            }
+        })?;
+        Self::parse(text)
     }
 
     /// Decode authoring text using the same strict admission as saved captures.
@@ -267,11 +729,22 @@ impl GamePrice {
 }
 
 /// Captured trade sourcing and coarse journey conventions, not observed flows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameMarketPolicy {
-    pub foreign_procurement_bps: u16,
+    pub procurement: GameProcurement,
+    /// What a household buys first and last; `Some` only under schema 8.
+    pub paying_order: Option<Vec<String>>,
     pub journey_timing: GameJourneyTiming,
     pub service_reach: GameServiceReach,
+}
+
+/// How much of each storable good a buyer may take from abroad.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GameProcurement {
+    /// One cap for every good and both directions: schema 7 and earlier.
+    Single(u16),
+    /// Schema 8: a domestic buyer's share bought abroad, by product key.
+    ByProduct { import_bps: BTreeMap<String, u16> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,6 +755,76 @@ pub enum GameJourneyTiming {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameServiceReach {
     SameStateOrOwnCounterpart,
+}
+
+/// Designed counted subset of Wayne's no-earner nonowner households.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameHouseholdSupportClaimant {
+    pub county: CountyGeoid,
+    pub households: u64,
+    pub reserve_persons: u64,
+}
+
+/// Designed City PD terms: its positions, sourced, and the visits its appropriation pays for.
+/// The wage is the scenario's wage and the payroll is worked out from it, never written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameCityPdPolicy {
+    pub positions: u64,
+    pub positions_source: String,
+    pub visits_per_period: u64,
+    pub visit_hours: u64,
+    /// The detention act's terms, where the content authors them; a campaign without them does
+    /// not play the act.
+    pub detention: Option<GameDetentionPolicy>,
+}
+
+/// The forces above City PD that the content authors (ADR347 B.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameForces {
+    /// `[state_police]`: the Michigan State Police.
+    pub state_police: Option<GameForcePolicy>,
+    /// `[federal_force]`: the federal force.
+    pub federal_force: Option<GameForcePolicy>,
+}
+
+/// A force above City PD (ADR347 B.1): its sourced positions and its detention terms. The wage
+/// and the payroll are worked out from the opening, never written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameForcePolicy {
+    /// The state force's Observed positions, or the national positions of which the federal
+    /// force takes Michigan's share of persons.
+    pub positions: u64,
+    pub positions_source: String,
+    /// The force's paid hours one detention takes, priced at the force's hourly wage.
+    pub detention_hours: u64,
+    /// The periods of a detained member's hours that support pays for; None where the force
+    /// allows no support.
+    pub detention_support_periods: Option<u64>,
+}
+
+/// Designed terms of City PD's detention act (ADR344 R1, PER-385), which the Director approved by
+/// card on 2026-12-10 07:27Z. The money is worked out from the wages and never written here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameDetentionPolicy {
+    /// The force's paid hours one detention takes, priced at the force's hourly wage.
+    pub force_hours: u64,
+    /// The periods of the detained member's lost hours that support pays for, at the going wage
+    /// of the member's county.
+    pub support_periods: u64,
+}
+
+/// Designed county review terms: the first session, what a session and a bringing cost in hours,
+/// and the names of the administration and the two bodies that come to it. The price of a unit is
+/// worked out from the opening and never written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameCountyReviewPolicy {
+    pub county: CountyGeoid,
+    pub first_session_period: u64,
+    pub session_hours: u64,
+    pub bring_hours: u64,
+    pub administration_label: String,
+    pub claimants_body_label: String,
+    pub aid_body_label: String,
 }
 
 /// Captured Designed gift terms; ordinary market prices remain independent.
@@ -296,7 +839,11 @@ pub struct GameAidPolicy {
     pub local_recipient_contributor_id: u64,
     pub remote_recipient_contributor_id: u64,
     pub organization_opening_cash_micros: i128,
-    pub gift_cash_micros_per_unit: i128,
+    pub maximum_cash_micros: i128,
+    pub initial_food_quantity: u64,
+    pub initial_cash_micros: i128,
+    pub local_cash_receiving_consent: OrganizerGiftConsent,
+    pub remote_cash_receiving_consent: OrganizerGiftConsent,
     pub fulfillment_hours_per_unit: u64,
     pub maximum_quantity: u64,
 }
@@ -313,6 +860,15 @@ pub enum VenueLogReader {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GameOrganizerPolicy {
+    pub hearing: Option<GameHearingPolicy>,
+    /// The organization's internal life (PER-401); a text written before it holds none.
+    pub organization: Option<GameOrganizationPolicy>,
+    /// Agitation's two hexes and its hours (PER-56); a text written before it holds none.
+    pub agitation: Option<GameAgitationPolicy>,
+    /// The organization plays the doctrine tree (PER-403); a text written before it holds none.
+    pub doctrine: Option<GameDoctrinePolicy>,
+    pub local_report_sharing: GamePartnerReportSharing,
+    pub remote_report_sharing: GamePartnerReportSharing,
     pub evidence_class: String,
     pub venue_log_reader: VenueLogReader,
     pub organization_label: String,
@@ -330,6 +886,7 @@ pub struct GameOrganizerPolicy {
     pub local_receiving_consent: OrganizerGiftConsent,
     pub remote_receiving_consent: OrganizerGiftConsent,
     pub collection_cash_consent: OrganizerGiftConsent,
+    pub collection_initial_cash_micros: i128,
     pub collection_maximum_cash_micros: i128,
     pub collection_protected_cash_floor_micros: i128,
     pub collection_hours: u64,
@@ -337,4 +894,93 @@ pub struct GameOrganizerPolicy {
     pub neighborhood_policy: OrganizerPartnerPolicy,
     pub local_policy: OrganizerPartnerPolicy,
     pub remote_policy: OrganizerPartnerPolicy,
+}
+
+/// Designed terms of the organization's internal life (PER-401).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameOrganizationPolicy {
+    pub evidence_class: String,
+    /// The hours a period the organization assigns each cadre and supporter.
+    pub member_assignment_hours: u64,
+    /// The organizer hours a meeting spends to struggle over one liberal act.
+    pub struggle_hours_per_item: u64,
+    /// The slides of one member at which the meeting names split pressure.
+    pub split_threshold: u32,
+    /// Designed (Amendment AO, ADR363 R2): the hours a period each member household of a slice gives to contacts
+    /// at its own workplace; nothing where the section writes none.
+    #[serde(default)]
+    pub member_contact_hours: u64,
+    /// Designed (Amendment AO, ADR363 R2): the hours of members' contact that reach one household; written
+    /// exactly where `member_contact_hours` is.
+    #[serde(default)]
+    pub member_contact_cost_hours: u64,
+}
+
+/// The organization plays the doctrine tree (PER-403; the Director's card of 2026-12-11): it declares a
+/// line, pays its upkeep, and takes agitation and the strike only once a held node opens them. The
+/// tree's costs are the authored catalog, so the section writes no number.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameDoctrinePolicy {
+    pub evidence_class: String,
+}
+
+/// Designed terms of agitation (PER-56): where the organization is, and what one act costs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameAgitationPolicy {
+    pub evidence_class: String,
+    /// The H3 resolution-7 cell the workplace stands in, as its 15 lowercase hexadecimal digits.
+    pub workplace_cell: String,
+    /// The H3 resolution-7 cell the members live in, written the same way.
+    pub neighbourhood_cell: String,
+    /// The organizer hours one act of agitation costs.
+    pub agitation_hours: u64,
+}
+
+impl GameAgitationPolicy {
+    /// The H3 resolution of the game's hex.
+    const RESOLUTION: u8 = 7;
+
+    /// The two hexes as H3 cell indices, workplace first. `None` unless both are written as cells of
+    /// the game's resolution and differ.
+    #[must_use]
+    pub fn cells(&self) -> Option<(u64, u64)> {
+        let cell = |text: &str| {
+            text.parse::<H3CellId>()
+                .ok()
+                .filter(|cell| cell.resolution() == Self::RESOLUTION)
+                .map(H3CellId::as_u64)
+        };
+        let pair = (cell(&self.workplace_cell)?, cell(&self.neighbourhood_cell)?);
+        (pair.0 != pair.1).then_some(pair)
+    }
+}
+
+/// Designed membership instructions for one relief hearing. Settlement grants review access.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameHearingPolicy {
+    pub evidence_class: String,
+    pub county_geoid: String,
+    pub period: u64,
+    pub review_period: u64,
+    pub claimant_label: String,
+    pub claimant_claim: String,
+    pub partner_claim: String,
+    pub attendance_hours: u64,
+    pub claimant_mandate: OrganizerHearingMandate,
+    pub partner_mandate: OrganizerHearingMandate,
+    pub claimant_delegation: OrganizerHearingDelegation,
+    pub partner_delegation: OrganizerHearingDelegation,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GamePartnerReportSharing {
+    pub evidence_class: OrganizerSharingBasis,
+    pub food: Vec<String>,
+    pub essential_services: Vec<String>,
+    pub participation_time: bool,
 }

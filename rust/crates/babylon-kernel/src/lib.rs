@@ -14,7 +14,10 @@ mod h3_cell_id;
 pub mod replay;
 pub mod rng;
 pub mod scalars;
+pub mod shares;
 pub mod tick_content_hash;
 pub mod transcendental;
 
-pub use h3_cell_id::{H3CellId, H3CellIdError, H3ImmediateChildren};
+pub use h3_cell_id::{
+    H3BoundaryDegrees, H3CellId, H3CellIdError, H3ImmediateChildren, H3ImmediateNeighbours,
+};

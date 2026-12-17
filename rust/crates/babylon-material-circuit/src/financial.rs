@@ -1,7 +1,18 @@
 //! Designed, cash-funded public/ownership policy in the existing atomic close.
+mod bills;
 mod close;
+mod company;
+mod cut;
+mod debt;
+mod follow;
+pub use company::validate_company_distributions;
+pub(crate) use company::{validate_company_accounts, validate_company_policy};
+
+mod layoffs;
 
 mod model;
+
+mod programs;
 
 mod receipts;
 
@@ -9,7 +20,23 @@ mod validation;
 
 pub(crate) use close::FinancialClose;
 
+pub(crate) use layoffs::{
+    advance_layoffs, advance_records, holds_after_layoff_program, layoff_due, program_window,
+    record_holders,
+};
+
 pub use model::*;
+
+pub(crate) use bills::Drawn as BillsDrawn;
+pub use bills::{Bill, BillEvent, BillReceipt};
+pub use debt::room as debt_room;
+pub use debt::{
+    lending_floor, DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, PublicDebtBorrower,
+    PublicDebtEvent, PublicDebtReceipt, PublicDebtTerms, DEBT_YEAR_PERIODS,
+};
+pub(crate) mod credit {
+    pub(crate) use super::bills::{asked_for, deal, draw, return_unsent, room, settle};
+}
 
 pub use receipts::validate_distribution_receipts;
 
@@ -18,4 +45,5 @@ pub(crate) use validation::{canonicalize, validate};
 #[path = "financial/arithmetic.rs"]
 mod arithmetic;
 
-use arithmetic::{add, available, fraction, sub, zero, Result};
+pub(crate) use arithmetic::fraction;
+use arithmetic::{add, available, sub, zero, Result};

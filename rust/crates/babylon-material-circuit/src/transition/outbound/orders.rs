@@ -1,6 +1,8 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::residual;
+use crate::BillReceipt;
+use crate::{DeliveryPaymentReceipt, RestockSizingReceipt};
 
 use super::super::BTreeMap;
 use super::super::CapacityKey;
@@ -17,6 +19,7 @@ use super::super::SupplyPath;
 use super::super::UnitId;
 
 use crate::valuation::CostClose;
+use crate::CircuitAccounting;
 use crate::MaterialCatalog;
 
 use super::super::merchant_admission;
@@ -30,7 +33,6 @@ use crate::AidReceipt;
 use crate::AidTransport;
 use crate::FinalDemandPrincipalId;
 use crate::GoodId;
-use crate::MoneyTransferReceipt;
 use crate::OrderId;
 use crate::OrderRow;
 use crate::ServiceOrder;
@@ -57,6 +59,9 @@ pub(in crate::transition) struct FreightRequest {
     pub(in crate::transition) order_index: usize,
     pub(in crate::transition) requested: u64,
     pub(in crate::transition) resource_per_unit: u64,
+    /// The units that `resource_per_unit` of the resource serve: a request of `q` units uses
+    /// `ceil(q x resource_per_unit / block_units)`. 1 for every resource but a merchant's handling hours.
+    pub(in crate::transition) block_units: u64,
 }
 
 pub(in crate::transition) fn add_request(
@@ -67,6 +72,24 @@ pub(in crate::transition) fn add_request(
     requested: u64,
     resource_per_unit: u64,
 ) -> Result<(), MaterialCircuitError> {
+    add_block_request(
+        groups,
+        count,
+        key,
+        order_index,
+        requested,
+        (resource_per_unit, 1),
+    )
+}
+
+pub(in crate::transition) fn add_block_request(
+    groups: &mut BTreeMap<FreightResourceKey, Vec<FreightRequest>>,
+    count: &mut usize,
+    key: FreightResourceKey,
+    order_index: usize,
+    requested: u64,
+    (resource_per_unit, block_units): (u64, u64),
+) -> Result<(), MaterialCircuitError> {
     *count = count
         .checked_add(1)
         .ok_or(MaterialCircuitError::Arithmetic)?;
@@ -75,6 +98,7 @@ pub(in crate::transition) fn add_request(
         order_index,
         requested,
         resource_per_unit,
+        block_units,
     });
     Ok(())
 }
@@ -109,10 +133,28 @@ impl OutboundSelection<'_> {
     }
 }
 
+/// The units of an order a maker may be asked for. Where equipment is paid at delivery (`funded_only`) they are
+/// the units the order's principal has funded and that were not sent; else every unit not sent.
+fn askable(state: &MaterialCircuitState, row: &OrderRow, funded_only: bool) -> u64 {
+    let unsent = row.ordered - row.shipped;
+    if !funded_only {
+        return unsent;
+    }
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return unsent;
+    };
+    let funded = economy
+        .book
+        .purchase(OutboundOrderId::Delivery(row.order_id))
+        .map_or(0, |principal| principal.quantity);
+    unsent.min(funded.saturating_sub(row.shipped))
+}
+
 pub(in crate::transition) fn outbound_orders(
     state: &MaterialCircuitState,
     routes: &BTreeMap<SupplierKey, SupplyPath>,
     selection: &OutboundSelection<'_>,
+    funded_only: bool,
 ) -> Vec<OutboundOrder> {
     let shipments = state.orders.iter().map(|row| {
         let route = routes
@@ -126,7 +168,7 @@ pub(in crate::transition) fn outbound_orders(
         OutboundOrder {
             id: OutboundOrderId::Delivery(row.order_id),
             stock: (row.supplier_site_id, row.good_id, row.unit_id),
-            requested: row.ordered - row.shipped,
+            requested: askable(state, row, funded_only),
             eligible: route.is_some(),
             included: selection.includes(OutboundOrderId::Delivery(row.order_id)),
             route,
@@ -202,6 +244,7 @@ pub(in crate::transition) fn resource_groups(
                     order_index: index,
                     requested: order.requested,
                     resource_per_unit: grams,
+                    block_units: 1,
                 },
                 &mut groups,
                 &mut count,
@@ -291,19 +334,18 @@ pub(in crate::transition) fn limit_allocations(
     let groups = residual::aggregate(groups)?;
     for (key, requests) in &groups {
         let total = requests.iter().try_fold(0_u128, |sum, request| {
-            let requested = u128::from(request.requested) * u128::from(request.resource_per_unit);
+            let requested = residual::usage(request)?;
             sum.checked_add(requested)
                 .ok_or(MaterialCircuitError::Arithmetic)
         })?;
         let available = resource_available(catalog, state, inventory, *key, aid)?;
         for request in requests {
-            let resource_request =
-                u128::from(request.requested) * u128::from(request.resource_per_unit);
+            let resource_request = residual::usage(request)?;
             let grant = if u128::from(available) >= total {
                 request.requested
             } else {
-                production::proportional_floor(available, resource_request, total)?
-                    / request.resource_per_unit
+                let share = production::proportional_floor(available, resource_request, total)?;
+                residual::units_within(request, share)?
             };
             allocations[request.order_index] = allocations[request.order_index].min(grant);
         }
@@ -362,7 +404,8 @@ pub(in crate::transition) fn complete_allocations(
 ) -> Result<(Vec<u64>, Vec<u64>), MaterialCircuitError> {
     let base_physical = order_allocations(catalog, state, inventory, groups, count, aid)?;
     let physical = residual::aggregate(groups)?;
-    let ceilings = allocation_matrix(catalog, state, inventory, &physical, count, aid)?.ceilings();
+    let ceilings =
+        allocation_matrix(catalog, state, inventory, &physical, count, aid)?.ceilings()?;
     let request_count = groups.values().try_fold(0_usize, |n, rows| {
         n.checked_add(rows.len())
             .ok_or(MaterialCircuitError::Arithmetic)
@@ -563,19 +606,19 @@ pub(in crate::transition) fn labor_groups(
             continue;
         }
         if let Some(merchant) = merchant_admission::merchant(catalog, order.stock.0) {
-            let hours = merchant_admission::hours_per_unit(
+            let row = merchant_admission::handling_row(
                 catalog,
                 order.stock.0,
                 order.stock.1,
                 order.stock.2,
             )?;
-            add_request(
+            add_block_request(
                 &mut groups,
                 &mut count,
                 FreightResourceKey::Labor(merchant.site_id, merchant.labor_unit_id),
                 index,
                 *quantity,
-                hours,
+                row,
             )?;
         }
     }
@@ -598,18 +641,10 @@ pub(in crate::transition) fn apply_handling(
         let Some(merchant) = merchant_admission::merchant(catalog, order.stock.0).cloned() else {
             continue;
         };
-        let hours = merchant_admission::hours_per_unit(
-            catalog,
-            order.stock.0,
-            order.stock.1,
-            order.stock.2,
-        )?;
-        let needed_hours = feasible_quantity
-            .checked_mul(hours)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        let used_hours = handled_quantity
-            .checked_mul(hours)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let (hours, units) =
+            merchant_admission::handling_row(catalog, order.stock.0, order.stock.1, order.stock.2)?;
+        let needed_hours = merchant_admission::block_hours(hours, units, *feasible_quantity)?;
+        let used_hours = merchant_admission::block_hours(hours, units, *handled_quantity)?;
         costs.handling(
             order.stock,
             merchant.labor_unit_id,
@@ -684,10 +719,64 @@ pub(in crate::transition) fn apply_local_fulfillments(
     Ok(receipts)
 }
 
+/// What handing goods to households at the moment of purchase leaves as evidence.
+pub(crate) struct HandOver {
+    pub fulfillments: Vec<LocalRetailFulfillmentReceipt>,
+    pub handling: Vec<MerchantHandlingReceipt>,
+}
+
+/// Hand each sale over to its household now: the merchant's hours and room are spent and the goods
+/// leave its stock, with the postings the first shipping pass makes. Every sale names an order of
+/// `state.final_demand_orders` that is funded and not yet filled.
+///
+/// # Errors
+/// `FinalDemandInvariant` for a sale whose order is missing; the postings' own refusals when the
+/// seller holds less than it sold.
+pub(crate) fn hand_over_household_goods(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+    inventory: &mut InventoryLedger,
+    sales: &[(OrderId, u64)],
+    costs: &mut CostClose,
+) -> Result<HandOver, MaterialCircuitError> {
+    let mut allocations = vec![0_u64; state.final_demand_orders.len()];
+    let mut orders = Vec::with_capacity(sales.len());
+    let mut quantities = Vec::with_capacity(sales.len());
+    for &(order_id, quantity) in sales {
+        let index = state
+            .final_demand_orders
+            .binary_search_by_key(&order_id, |row| row.order_id)
+            .map_err(|_| MaterialCircuitError::FinalDemandInvariant)?;
+        let row = &state.final_demand_orders[index];
+        allocations[index] = quantity;
+        quantities.push(quantity);
+        orders.push(OutboundOrder {
+            id: OutboundOrderId::LocalFinalDemand(order_id),
+            stock: (row.retailer_site_id, row.good_id, row.unit_id),
+            requested: quantity,
+            route: None,
+            eligible: true,
+            included: true,
+        });
+    }
+    let handling = apply_handling(catalog, state, &orders, &quantities, &quantities, costs)?;
+    let fulfillments = apply_local_fulfillments(state, inventory, &allocations, costs)?;
+    Ok(HandOver {
+        fulfillments,
+        handling,
+    })
+}
+
 pub(in crate::transition) struct OutboundReceipts {
     pub handling: Vec<MerchantHandlingReceipt>,
     pub local_fulfillments: Vec<LocalRetailFulfillmentReceipt>,
     pub local_transfers: Vec<LocalTransferReceipt>,
+    /// What buyers funded of equipment paid at delivery in this close; set after the pass.
+    pub delivery_payments: Vec<DeliveryPaymentReceipt>,
+    /// What the restocking pass decided beyond the rows' stored figures in this close; set after the pass.
+    pub restock_sizings: Vec<RestockSizingReceipt>,
+    /// What happened to bills between businesses at restocking in this close (PER-393); set after the pass.
+    pub bills: Vec<BillReceipt>,
 }
 
 pub(in crate::transition) fn dispatch_orders(
@@ -707,7 +796,6 @@ pub(in crate::transition) fn dispatch_orders(
         costs,
         AidDispatch {
             prepared: &PreparedAid::empty(),
-            money: &mut Vec::new(),
             receipts: &mut Vec::new(),
         },
     )
@@ -715,7 +803,6 @@ pub(in crate::transition) fn dispatch_orders(
 
 pub(in crate::transition) struct AidDispatch<'a> {
     pub prepared: &'a PreparedAid,
-    pub money: &'a mut Vec<MoneyTransferReceipt>,
     pub receipts: &'a mut Vec<AidReceipt>,
 }
 
@@ -730,11 +817,15 @@ pub(in crate::transition) fn dispatch_orders_with_aid(
 ) -> Result<OutboundReceipts, MaterialCircuitError> {
     let AidDispatch {
         prepared: aid,
-        money,
         receipts: aid_receipts,
     } = aid;
     let routes = super::super::supplier_routes(catalog);
-    let orders = outbound_orders(state, &routes, selection);
+    let orders = outbound_orders(
+        state,
+        &routes,
+        selection,
+        crate::equipment::delivery::asked_for(catalog),
+    );
     let mut groups = resource_groups(catalog, state, &orders)?;
     add_aid_requests(catalog, state, aid, orders.len(), &mut groups)?;
     let count = orders
@@ -766,13 +857,15 @@ pub(in crate::transition) fn dispatch_orders_with_aid(
         aid,
         &allocations[orders.len()..],
         costs,
-        money,
         aid_receipts,
     )?;
     Ok(OutboundReceipts {
         handling,
         local_fulfillments: local,
         local_transfers,
+        delivery_payments: Vec::new(),
+        restock_sizings: Vec::new(),
+        bills: Vec::new(),
     })
 }
 
@@ -864,6 +957,7 @@ pub(in crate::transition) fn add_aid_requests(
                         mandate.good_id,
                         mandate.unit_id,
                     )?,
+                    block_units: 1,
                 },
                 groups,
                 &mut count,
@@ -879,7 +973,6 @@ pub(in crate::transition) fn apply_aid_dispatches(
     aid: &PreparedAid,
     allocations: &[u64],
     costs: &mut CostClose,
-    money: &mut Vec<MoneyTransferReceipt>,
     receipts: &mut Vec<AidReceipt>,
 ) -> Result<(), MaterialCircuitError> {
     for ((mandate, id, reserved_quantity), quantity) in aid.orders.iter().zip(allocations) {
@@ -887,10 +980,6 @@ pub(in crate::transition) fn apply_aid_dispatches(
             .checked_sub(*quantity)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         if unshipped > 0 {
-            let crate::CircuitAccounting::Monetary(economy) = &mut state.accounting else {
-                return Err(MaterialCircuitError::AidInvariant);
-            };
-            money.push(economy.book.resolve_aid(*id, unshipped, true)?);
             receipts.push(crate::aid::receipt(
                 mandate,
                 *id,
@@ -899,7 +988,7 @@ pub(in crate::transition) fn apply_aid_dispatches(
                 crate::aid::AidFlow {
                     quantity: unshipped,
                     carrying: Currency::from_micro_units(0),
-                    cash: crate::aid::cash_amount(unshipped, mandate)?,
+                    cash: Currency::from_micro_units(0),
                     hours: 0,
                 },
             ));
@@ -914,21 +1003,8 @@ pub(in crate::transition) fn apply_aid_dispatches(
                 *id,
                 *quantity,
                 costs,
-                money,
                 receipts,
             )?;
-        }
-        let crate::CircuitAccounting::Monetary(economy) = &mut state.accounting else {
-            return Err(MaterialCircuitError::AidInvariant);
-        };
-        if economy
-            .book
-            .aid_reserve(*id)?
-            .reserved_amount()?
-            .micro_units()
-            == 0
-        {
-            economy.book.retire_aid(*id)?;
         }
     }
     Ok(())
@@ -940,24 +1016,19 @@ pub(in crate::transition) fn apply_one_aid_dispatch(
     id: OrderId,
     quantity: u64,
     costs: &mut CostClose,
-    money: &mut Vec<MoneyTransferReceipt>,
     receipts: &mut Vec<AidReceipt>,
 ) -> Result<(), MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
     let available = crate::aid::take_household_stock(state, mandate, quantity)?;
     let lot_id = crate::aid::aid_lot_id(id);
-    let cash = crate::aid::cash_amount(quantity, mandate)?;
+    let cash = Currency::from_micro_units(0);
     let hours = quantity
         .checked_mul(mandate.hours_per_unit)
         .ok_or(MaterialCircuitError::Arithmetic)?;
     match mandate.transport {
         AidTransport::Local => {
-            let carrying = costs.local_aid(mandate, available, quantity, cash)?;
+            let carrying = costs.local_aid(mandate, available, quantity)?;
             crate::aid::grant_household_stock(state, mandate, quantity)?;
-            let crate::CircuitAccounting::Monetary(economy) = &mut state.accounting else {
-                return Err(MaterialCircuitError::AidInvariant);
-            };
-            money.push(economy.book.resolve_aid(id, quantity, false)?);
             receipts.push(crate::aid::receipt(
                 mandate,
                 id,
@@ -1005,16 +1076,15 @@ pub(in crate::transition) fn apply_one_aid_dispatch(
             let crate::CircuitAccounting::Monetary(economy) = &mut state.accounting else {
                 return Err(MaterialCircuitError::AidInvariant);
             };
-            if economy
-                .aid
-                .freight
-                .len()
-                .checked_add(state.freight.len())
-                .ok_or(MaterialCircuitError::Arithmetic)?
-                >= crate::MAX_MATERIAL_CIRCUIT_ROWS
-            {
-                return Err(MaterialCircuitError::RowLimit);
-            }
+            crate::aid::check_freight_lots(
+                economy
+                    .aid
+                    .freight
+                    .len()
+                    .checked_add(1)
+                    .ok_or(MaterialCircuitError::Arithmetic)?,
+                state.freight.len(),
+            )?;
             economy.aid.freight.push(lot);
             receipts.push(crate::aid::receipt(
                 mandate,

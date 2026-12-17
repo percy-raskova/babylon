@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import subprocess
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -396,6 +398,82 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
     for fd in fds:
         with pytest.raises(OSError):
             os.fstat(fd)
+
+
+@pytest.mark.parametrize(
+    "preset",
+    [None, "national-world", "national-world-classes", "national-economy", "delayed"],
+)
+def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, preset: str | None
+) -> None:
+    children = []
+
+    class Child:
+        def __init__(self, args, **kwargs):
+            self.args, self.options = args, kwargs
+            self.returncode = None
+            self.stdin = io.BytesIO() if kwargs["stdin"] == subprocess.PIPE else None
+            children.append(self)
+
+        def wait(self, timeout=None):
+            self.returncode = 0
+            return self.returncode
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", Child)
+    writer, reader = launcher.child_environments(
+        {
+            "BABYLON_RUNTIME_DSN": "owner",
+            "BABYLON_REOPEN_CAMPAIGN": "untrusted ambient campaign",
+            "BABYLON_NEW_CAMPAIGN": "untrusted ambient campaign",
+            "PGPASSWORD": "unwanted",
+        },
+        launcher.ReaderCredentials("observer", "known"),
+    )
+    code = launcher.run_pair(
+        tmp_path / "runtime",
+        tmp_path / "client",
+        tmp_path,
+        writer,
+        reader,
+        defines_path=tmp_path / "defines",
+        initial_target=(
+            launcher.OpenCampaignTarget(CAMPAIGN)
+            if preset is None
+            else launcher.NewCampaignTarget(CAMPAIGN, preset)
+        ),
+        analytics_binary=tmp_path / "babylon-economic-projections",
+    )
+    assert code == 0
+    runtime, client, worker = children
+    assert worker.args == [
+        str(tmp_path / "babylon-economic-projections"),
+        "watch-database",
+        "--session-stdin",
+    ]
+    assert worker.options["env"].get("BABYLON_REOPEN_CAMPAIGN") == (
+        str(CAMPAIGN) if preset is None else None
+    )
+    assert worker.options["env"].get("BABYLON_NEW_CAMPAIGN") == (
+        str(CAMPAIGN) if preset in launcher.HOUSEHOLD_LOCATIONS else None
+    )
+    assert "BABYLON_NEW_CAMPAIGN" not in runtime.options["env"]
+    assert "BABYLON_NEW_CAMPAIGN" not in client.options["env"]
+    assert "BABYLON_REOPEN_CAMPAIGN" not in runtime.options["env"]
+    assert "BABYLON_REOPEN_CAMPAIGN" not in client.options["env"]
+    assert worker.options["env"]["BABYLON_RUNTIME_DSN"] == "owner"
+    assert worker.options["env"]["BABYLON_OBSERVER_DSN"] == "observer"
+    assert (
+        not {"PGPASSWORD", "BABYLON_READER_DSN", "BABYLON_SESSION_STDIO"}
+        & worker.options["env"].keys()
+    )
+    assert worker.options["stdout"] == subprocess.DEVNULL and worker.options["close_fds"] is True
+    assert "BABYLON_OBSERVER_DSN" not in runtime.options["env"]
+    assert "BABYLON_RUNTIME_DSN" not in client.options["env"]
+    assert worker.returncode == 0 and worker.stdin.closed
 
 
 def test_windowed_qualification_binds_owned_children_after_closing_parent_pipes(
@@ -852,6 +930,8 @@ def test_prepare_builds_with_native_rustup_from_the_pinned_workspace(
         "babylon-persistence",
         "--bin",
         "babylon-runtime",
+        "--bin",
+        "babylon-economic-projections",
         "-p",
         "babylon-client",
         "--bin",
@@ -867,12 +947,13 @@ def _smoke_transcript_children(
     *,
     refused: bool = False,
     economic_report: dict[str, object] | None = None,
-    protocol_version: int | float = 13,
+    protocol_version: int | float = 23,
     progress_rows: list[dict[str, Any]] | None = None,
     progress_before_ready: bool = False,
     ready_changes: dict[str, object] | None = None,
     row_changes: tuple[str, dict[str, object]] | None = None,
     durable_tick: object = 1,
+    preset: str = "national-world",
 ) -> list[list[str]]:
     """Keep the real launcher/session code; replace only native process boundaries."""
     calls: list[list[str]] = []
@@ -955,7 +1036,7 @@ def _smoke_transcript_children(
         if args[-2:] == ["economy", "status"]:
             assert args[1:4] == ["--headless", "--campaign", str(CAMPAIGN)]
             return launcher.subprocess.CompletedProcess(
-                args, 0, stdout=json.dumps(economic_report or _national_snapshot_report())
+                args, 0, stdout=json.dumps(economic_report or _national_snapshot_report(preset))
             )
         assert args[1:] == ["--headless", "--campaign", str(CAMPAIGN), "tick", "status"]
         return launcher.subprocess.CompletedProcess(
@@ -1003,6 +1084,8 @@ def _smoke_transcript_children(
         "statewide-maintenance-both",
         "organize-in-wayne",
         "national-world",
+        "national-world-classes",
+        "national-economy",
     ],
 )
 def test_smoke_request_preserves_selected_preset_through_new_restart_and_readback(
@@ -1011,7 +1094,11 @@ def test_smoke_request_preserves_selected_preset_through_new_restart_and_readbac
     capsys: pytest.CaptureFixture[str],
     preset: str | None,
 ) -> None:
-    calls = _smoke_transcript_children(monkeypatch, tmp_path)
+    calls = _smoke_transcript_children(
+        monkeypatch,
+        tmp_path,
+        preset=preset if preset in launcher.HOUSEHOLD_LOCATIONS else "national-world",
+    )
     defines = tmp_path / "captured defines.toml"
     args = ["--smoke", "--no-build", "--defines", str(defines)]
     if preset is not None:
@@ -1095,7 +1182,8 @@ def test_preparation_refuses_database_before_reader_mutations(
     )
 
 
-def _national_snapshot_report() -> dict[str, object]:
+def _national_snapshot_report(preset: str = "national-world") -> dict[str, object]:
+    locations, every_county = launcher.HOUSEHOLD_LOCATIONS[preset]
     return {
         "record": "economy-status",
         "schema_version": 2,
@@ -1109,8 +1197,8 @@ def _national_snapshot_report() -> dict[str, object]:
         "duration": {"kind": "continuous"},
         "county_count": 3144,
         "exact_national_roster": True,
-        "domestic_household_locations": 3144,
-        "households_cover_national_roster": True,
+        "domestic_household_locations": locations,
+        "households_cover_national_roster": every_county,
         "external_household_locations": 18,
         "household_cohorts": 6324,
         "sites": 60634,
@@ -1124,15 +1212,17 @@ def _national_snapshot_report() -> dict[str, object]:
     }
 
 
+@pytest.mark.parametrize("preset", ["national-world", "national-world-classes", "national-economy"])
 def test_national_smoke_requires_the_authenticated_economic_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    preset: str,
 ) -> None:
-    _smoke_transcript_children(monkeypatch, tmp_path)
-    assert launcher.main(["--smoke", "--no-build", "--preset", "national-world"]) == 0
+    _smoke_transcript_children(monkeypatch, tmp_path, preset=preset)
+    assert launcher.main(["--smoke", "--no-build", "--preset", preset]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["economy_snapshot"] == _national_snapshot_report()
+    assert report["economy_snapshot"] == _national_snapshot_report(preset)
     assert set(report["lifecycle_timings_us"]) == {"opening", "advance_commit_ack", "reopen"}
     assert all(
         type(value) is int and value >= 0 for value in report["lifecycle_timings_us"].values()
@@ -1148,8 +1238,9 @@ def test_national_smoke_requires_the_authenticated_economic_snapshot(
         ("schema_version", 3),
         ("county_count", 83),
         ("exact_national_roster", False),
-        ("domestic_household_locations", 3143),
-        ("households_cover_national_roster", False),
+        ("domestic_household_locations", 186),
+        ("domestic_household_locations", 3144),
+        ("households_cover_national_roster", True),
         ("campaign_id", str(UUID(int=9))),
         ("resolve_tick", 0),
         ("foundation_digest", "e" * 64),
@@ -1200,7 +1291,7 @@ def test_national_smoke_refuses_numeric_hash_evidence(
 def test_installation_check_admits_current_protocol_and_exact_progress_stream(
     monkeypatch, tmp_path, capsys
 ):
-    _smoke_transcript_children(monkeypatch, tmp_path, protocol_version=13)
+    _smoke_transcript_children(monkeypatch, tmp_path, protocol_version=23)
     assert launcher.main(["--smoke", "--no-build", "--preset", "standard"]) == 0
     for index in (1, 2):
         requests = [
@@ -1208,7 +1299,7 @@ def test_installation_check_admits_current_protocol_and_exact_progress_stream(
             for line in (tmp_path / f"requests-{index}.jsonl").read_text().splitlines()
         ]
         assert all(
-            type(row["protocol_version"]) is int and row["protocol_version"] == 13
+            type(row["protocol_version"]) is int and row["protocol_version"] == 23
             for row in requests
         )
         assert requests[0]["scope"] == {"epoch": 0, "campaign_id": None}
@@ -1315,13 +1406,47 @@ def test_lifecycle_requires_committed_world_hash(monkeypatch, tmp_path, world_ha
         )
 
 
-@pytest.mark.parametrize("version", [5, 6, 7, 8, 9, 10, 11, 12, 12.0, 13.0, 14])
+@pytest.mark.parametrize(
+    "version",
+    [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        12.0,
+        13,
+        13.0,
+        14,
+        15,
+        15.0,
+        16,
+        16.0,
+        17,
+        17.0,
+        18,
+        18.0,
+        19,
+        19.0,
+        20,
+        20.0,
+        21,
+        21.0,
+        22,
+        22.0,
+        23.0,
+        24,
+    ],
+)
 def test_installation_check_refuses_unsupported_or_untyped_version(
     monkeypatch, tmp_path, capsys, version
 ):
     _smoke_transcript_children(monkeypatch, tmp_path, protocol_version=version)
     assert launcher.main(["--smoke", "--no-build", "--preset", "standard"]) == 1
-    assert "requires runtime session protocol 13" in capsys.readouterr().err
+    assert "requires runtime session protocol 23" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
@@ -1469,3 +1594,113 @@ def test_native_children_do_not_inherit_supervisor_credentials():
     assert client["BABYLON_QUALIFICATION_POLICY"] == "/qualified/policy.json"
     assert client["DISPLAY"] == ":0"
     assert environment["BABYLON_STORAGE_CANARY"] == "supervisor-secret"
+
+
+def test_partial_spawn_is_observed_before_second_spawn_failure_and_reaped(monkeypatch, tmp_path):
+    events = []
+
+    class Runtime:
+        pid = 313
+
+        def wait(self, timeout=None):
+            events.append("reaped")
+            return 0
+
+        def poll(self):
+            return 0
+
+    def spawn(args, **kwargs):
+        if args[0].endswith("runtime"):
+            return Runtime()
+        raise OSError("second child refused")
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", spawn)
+    with pytest.raises(launcher.ObserverLaunchError, match="start"):
+        launcher.run_pair(
+            tmp_path / "runtime",
+            tmp_path / "client",
+            tmp_path,
+            {},
+            {},
+            defines_path=tmp_path / "d",
+            initial_target=launcher.OpenCampaignTarget(CAMPAIGN),
+            on_started=lambda *_: pytest.fail("partial pair admitted"),
+            qualification_control=tmp_path / "control.sock",
+            on_spawned=lambda role, child: events.append((role, child.pid)),
+            on_stopped=lambda: events.append("stopped"),
+        )
+    assert events == [("runtime", 313), "reaped", "stopped"]
+
+
+def test_a_refused_economy_status_carries_the_clients_words(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    reader = {
+        "BABYLON_OBSERVER_DSN": "host=db user=observer password=s3cret",
+        "BABYLON_SESSION_STDIO": "1",
+    }
+
+    def refused(args: list[str], **_kwargs: Any) -> Any:
+        return launcher.subprocess.CompletedProcess(
+            args,
+            2,
+            stdout="",
+            stderr=(
+                "startup refused: host=db user=observer password=s3cret\n"
+                "password = other\nthe archive reader refused row 10\n"
+            ),
+        )
+
+    monkeypatch.setattr(launcher.subprocess, "run", refused)
+    with pytest.raises(launcher.ObserverLaunchError) as refusal:
+        launcher._national_economy_status(
+            tmp_path / "client",
+            tmp_path,
+            reader,
+            CAMPAIGN,
+            ("d" * 64, {"tick_content_hash": "a" * 64}),
+        )
+    said = str(refusal.value)
+    assert said == (
+        "national economy status refused (exit 2): startup refused: <reader setting> | "
+        "password = <redacted> | the archive reader refused row 10"
+    )
+    assert "s3cret" not in said and "other" not in said
+
+
+def test_a_mismatched_economy_status_names_the_field(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    status = {
+        "record": "economy-status",
+        "schema_version": 2,
+        "campaign_id": str(CAMPAIGN),
+        "resolve_tick": 1,
+        "foundation_digest": "d" * 64,
+        "tick_content_hash": "a" * 64,
+        "visibility": "full_observer",
+        "duration": {"kind": "continuous"},
+        "county_count": 3144,
+        "exact_national_roster": True,
+        "domestic_household_locations": 3144,
+        "households_cover_national_roster": True,
+        "completed_material_balance": True,
+    }
+
+    def answered(args: list[str], **_kwargs: Any) -> Any:
+        return launcher.subprocess.CompletedProcess(args, 0, stdout=json.dumps(status), stderr="")
+
+    monkeypatch.setattr(launcher.subprocess, "run", answered)
+    with pytest.raises(launcher.ObserverLaunchError) as refusal:
+        launcher._national_economy_status(
+            tmp_path / "client",
+            tmp_path,
+            {"BABYLON_SESSION_STDIO": "1"},
+            CAMPAIGN,
+            ("d" * 64, {"tick_content_hash": "a" * 64}),
+        )
+    assert str(refusal.value) == (
+        "national economic snapshot has incomplete scope or mismatched identity: "
+        "domestic_household_locations is 3144, expected 187; "
+        "households_cover_national_roster is True, expected False"
+    )

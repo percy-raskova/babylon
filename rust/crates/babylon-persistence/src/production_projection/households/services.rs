@@ -1,12 +1,13 @@
 //! Household service needs remain visible without inventing a pantry stock.
-use super::ProductionHouseholdKind;
 use super::{
     lifecycle, EconomicLocation, GoodId, MaterialCircuitState, MaterialTickReceipts,
     ProductionProjectionError, Result, UnitId,
 };
+use super::{HouseholdNeedChange, ProductionHouseholdKind};
 use babylon_material_circuit::AccountId;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::MaterialCatalog;
+use babylon_material_circuit::SiteId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,6 +30,8 @@ pub struct ProductionHouseholdServiceAccount {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompletedHouseholdService {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub population_basis: Option<HouseholdNeedChange>,
     pub period: u64,
     pub required: u64,
     pub requested: u64,
@@ -67,11 +70,14 @@ pub(crate) fn project_with_labels(
         .iter()
         .map(|r| (r.id, r.location))
         .collect();
-    let policies: BTreeMap<_, _> = r
-        .household_purchases
-        .iter()
-        .map(|r| ((r.principal_id, r.good_id, r.unit_id), r))
-        .collect();
+    // One row a seller: the providers of an account's service are each of its policy rows' sellers.
+    let mut policies = BTreeMap::<PurchaseKey, Vec<SiteId>>::new();
+    for p in &r.household_purchases {
+        policies
+            .entry((p.principal_id, p.good_id, p.unit_id))
+            .or_default()
+            .push(p.retailer_site_id);
+    }
     let completed: BTreeMap<_, _> = receipt
         .into_iter()
         .flat_map(|r| &r.household_services)
@@ -91,13 +97,18 @@ pub(crate) fn project_with_labels(
         let location = *principals
             .get(&key.0)
             .ok_or(ProductionProjectionError::State)?;
-        let policy = policies.get(&key).ok_or(ProductionProjectionError::State)?;
+        let providers = policies.get(&key).ok_or(ProductionProjectionError::State)?;
         let (good, unit) = labels(key.1, key.2).ok_or(ProductionProjectionError::Content)?;
         let mut purchases = purchases.remove(&key).unwrap_or_default();
-        purchases
-            .3
-            .insert(super::digest_hex(&policy.retailer_site_id.as_bytes()));
+        for provider in providers {
+            purchases.3.insert(super::digest_hex(&provider.as_bytes()));
+        }
+        let population_basis = receipt
+            .map(|r| HouseholdNeedChange::for_receipt(r, need))
+            .transpose()?
+            .flatten();
         let done = completed.get(&key).map(|r| CompletedHouseholdService {
+            population_basis,
             period: r.period,
             required: r.required_quantity,
             requested: purchases.0,
@@ -130,9 +141,18 @@ pub(crate) fn project_with_labels(
 
 type PurchaseTotals = (u64, u64, u64, BTreeSet<String>);
 type PurchaseKey = (FinalDemandPrincipalId, GoodId, UnitId);
+/// What each household account's need orders of a service asked, were admitted and expired, and the providers
+/// that performed for it. A want's order is used at its grant and kept apart from the need's pool (the writer's
+/// `services::close` credits a want order's units to the want, not to the need), so the need's receipt performs
+/// only its own orders; a want's orders are the stored want rows'.
 fn purchase_totals(
     receipt: Option<&MaterialTickReceipts>,
 ) -> Result<BTreeMap<PurchaseKey, PurchaseTotals>> {
+    let wants: BTreeSet<_> = receipt
+        .into_iter()
+        .flat_map(|r| &r.household_wants)
+        .map(|want| want.order_id)
+        .collect();
     let mut purchases = BTreeMap::<_, PurchaseTotals>::new();
     for row in receipt.into_iter().flat_map(|r| &r.service_performance) {
         let AccountId::Household(principal) = row.buyer else {
@@ -141,6 +161,12 @@ fn purchase_totals(
         let values = purchases
             .entry((principal, row.good_id, row.unit_id))
             .or_default();
+        values
+            .3
+            .insert(super::digest_hex(&row.provider_site_id.as_bytes()));
+        if wants.contains(&row.order_id) {
+            continue;
+        }
         for (total, value) in [
             (&mut values.0, row.requested_quantity),
             (&mut values.1, row.admitted_quantity),
@@ -150,9 +176,6 @@ fn purchase_totals(
                 .checked_add(value)
                 .ok_or(ProductionProjectionError::Arithmetic)?;
         }
-        values
-            .3
-            .insert(super::digest_hex(&row.provider_site_id.as_bytes()));
     }
     Ok(purchases)
 }
@@ -160,9 +183,69 @@ fn purchase_totals(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use babylon_material_circuit::{CircuitAccounting, HouseholdKind};
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::{
+        CircuitAccounting, HouseholdKind, HouseholdWantReceipt, OrderId, ServicePerformanceReceipt,
+        WantTier,
+    };
     use babylon_tick::material_world;
     use babylon_tick::material_world::MaterialWorldRegister;
+
+    fn performed(
+        order_id: OrderId,
+        provider: u8,
+        admitted: u64,
+        expired: u64,
+    ) -> ServicePerformanceReceipt {
+        ServicePerformanceReceipt {
+            period: 1,
+            order_id,
+            provider_site_id: SiteId::from_bytes([provider; 32]),
+            buyer: AccountId::Household(FinalDemandPrincipalId::from_bytes([1; 32])),
+            good_id: GoodId::from_bytes([7; 32]),
+            unit_id: UnitId::from_bytes([8; 32]),
+            requested_quantity: admitted + 1,
+            admitted_quantity: admitted,
+            performed_quantity: admitted - expired,
+            used_quantity: admitted - expired,
+            unused_quantity: 0,
+            expired_quantity: expired,
+            unit_price: Currency::from_micro_units(7),
+        }
+    }
+
+    #[test]
+    fn a_want_s_order_counts_its_provider_but_not_the_need_s_quantities() {
+        let principal = FinalDemandPrincipalId::from_bytes([1; 32]);
+        let (good, unit) = (GoodId::from_bytes([7; 32]), UnitId::from_bytes([8; 32]));
+        let want_order = OrderId::from_bytes([9; 32]);
+        let mut receipts = crate::test_support::material_receipts(1);
+        receipts.service_performance = vec![
+            performed(OrderId::from_bytes([5; 32]), 2, 10, 3),
+            performed(want_order, 3, 6, 0),
+        ];
+        receipts.household_wants = vec![HouseholdWantReceipt {
+            period: 1,
+            principal_id: principal,
+            tier: WantTier::Comfort,
+            seller_site_id: SiteId::from_bytes([3; 32]),
+            good_id: good,
+            unit_id: unit,
+            order_id: want_order,
+            wanted_quantity: 6,
+            bought_quantity: 6,
+            posted_price: Currency::from_micro_units(7),
+            unit_price: Currency::from_micro_units(7),
+        }];
+        let totals = purchase_totals(Some(&receipts)).expect("the rows sum without overflow");
+        let (requested, admitted, expired, providers) = &totals[&(principal, good, unit)];
+        // The need's order alone: asked 11, admitted 10, of which 3 expired, so 7 performed for the need.
+        assert_eq!((*requested, *admitted, *expired), (11, 10, 3));
+        assert_eq!(providers.len(), 2);
+        receipts.household_wants.clear();
+        let totals = purchase_totals(Some(&receipts)).expect("the rows sum without overflow");
+        assert_eq!(totals[&(principal, good, unit)].1, 16);
+    }
 
     #[test]
     fn collective_resident_services_preserve_actual_receipts_and_zero_households() {

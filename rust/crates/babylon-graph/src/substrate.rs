@@ -314,6 +314,63 @@ pub trait GraphSubstrate {
     /// never a default `0.0`.
     fn hyperedge_attribute(&self, id: HyperedgeId, attribute: &str) -> Result<f64, GraphError>;
 
+    /// Write one `f64` field of the membership of `member` in `id`.
+    ///
+    /// # Errors
+    /// No such hyperedge, no such node, `member` not in `id`'s member list,
+    /// or a non-finite value.
+    fn update_membership_attribute(
+        &mut self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+        value: f64,
+    ) -> Result<(), GraphError>;
+
+    /// Read it back.
+    ///
+    /// # Errors
+    /// The three existence faults above, or the field was never written on
+    /// this membership (never a default).
+    fn membership_attribute(
+        &self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+    ) -> Result<f64, GraphError>;
+
+    /// Write one `currency`-declared field of the membership of `member` in `id`: the exact
+    /// i128 lane, apart from the binary64 fields as a node's is
+    /// ([`Self::update_node_currency`]). A membership's money is exact past 2^53 micro-units.
+    ///
+    /// # Errors
+    /// No such hyperedge, no such node, or `member` not in `id`'s member list.
+    fn update_membership_currency(
+        &mut self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+        value: Currency,
+    ) -> Result<(), GraphError>;
+
+    /// Read it back.
+    ///
+    /// # Errors
+    /// The three existence faults above, or the field was never written on this membership's
+    /// Currency lane (never a default).
+    fn membership_attribute_currency(
+        &self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+    ) -> Result<Currency, GraphError>;
+
+    /// Whether `member` is in `id`'s member list, without listing the members.
+    ///
+    /// # Errors
+    /// No such hyperedge, or no such node.
+    fn is_member(&self, id: HyperedgeId, member: NodeId) -> Result<bool, GraphError>;
+
     /// Members of one hyperedge, in **ascending [`NodeId`] order** — declared
     /// member order is never observable (BSL §2.6 draft ruling D25).
     ///

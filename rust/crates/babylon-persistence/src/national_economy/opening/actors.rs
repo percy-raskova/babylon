@@ -1,12 +1,13 @@
 //! Aggregate resident/workplace opening assignments, not simulated individuals.
-use super::{templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{technique, ActorContext, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::{
     CommodityAmount, EconomicHouseholdSeed, EconomicSiteSeed, EconomicSiteSource,
     HouseholdTemplateId, MerchantSeed, OpeningCommodityStock, ProcessInstallation,
 };
 use crate::national_counties::NationalCountyReference;
-use crate::national_economy::ResidentWorkplaceSource;
-use crate::national_household_allocation::{HouseholdBudgetKey, NationalHouseholdAllocation};
+use crate::national_economy::grain::OpeningHouseholdAllocation;
+use crate::national_economy::{GameWages, ResidentWorkplaceSource};
+use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_resident_allocation::{ResidentAttendanceMode, ResidentWorkplaceAllocation};
 
 use babylon_graph::stable_element::StableElementKey;
@@ -23,7 +24,7 @@ use babylon_kernel::content_digest;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::{
     CommodityKind, CorridorId, EmploymentTerms, HouseholdKind, HouseholdNeedBasis,
-    LaborCompensation, LogisticsNodeId, MerchantRole, ProcessId, StaffingPolicy,
+    LaborCompensation, LogisticsNodeId, MerchantRole, ProcessId, SiteId, StaffingPolicy,
     StaffingWorkSource,
 };
 use std::collections::BTreeMap;
@@ -32,22 +33,9 @@ pub(super) fn domestic(
     builder: &mut Builder<'_>,
     counties: &NationalCountyReference,
     allocation: &ResidentWorkplaceAllocation,
-    household_budgets: &NationalHouseholdAllocation,
+    household_budgets: &[OpeningHouseholdAllocation],
 ) -> Result<()> {
-    for county in household_budgets.counties() {
-        let location = EconomicLocation::domestic_county(county.county())
-            .map_err(|_| NationalOpeningError::SourceScope)?;
-        for budget in county.budgets() {
-            super::aid::households(
-                builder,
-                location,
-                budget.key,
-                budget.persons,
-                budget.households,
-                10_000,
-            )?;
-        }
-    }
+    domestic_households(builder, household_budgets)?;
     for row in &allocation.workplaces {
         let target = &row.target;
         let employed = row.members.iter().try_fold(0_u64, |n, member| {
@@ -68,10 +56,19 @@ pub(super) fn domestic(
             })?;
         let source = match &target.source {
             ResidentWorkplaceSource::Qcew(key) => EconomicSiteSource::Qcew(*key),
+            ResidentWorkplaceSource::Representative(_) => EconomicSiteSource::Designed {
+                source_ownership: Some(target.ownership),
+                key: format!(
+                    "representative-{}",
+                    content_digest::base32(&target.site_id.as_bytes())
+                ),
+            },
             ResidentWorkplaceSource::HouseholdEnterprise => EconomicSiteSource::Designed {
+                source_ownership: None,
                 key: "household-enterprise".into(),
             },
             ResidentWorkplaceSource::ResidentEmployerFallback => EconomicSiteSource::Designed {
+                source_ownership: None,
                 key: format!("resident-employer-{}", target.ownership.source_code()),
             },
         };
@@ -82,27 +79,40 @@ pub(super) fn domestic(
             .county(county.geoid())
             .map_err(|_| NationalOpeningError::SourceScope)?
             .name();
-        let label = format!(
+        let mut label = format!(
             "{county_name}: {} ({})",
             target.function.source_key(),
             target.ownership.source_code()
         );
+        if let ResidentWorkplaceSource::Representative(key) = &target.source {
+            label = format!(
+                "representative {} — {county_name}/{:?}",
+                target.function.source_key(),
+                key.position
+            );
+        }
         let context = ActorContext {
             site_id: target.site_id,
             function: target.function,
-            source_ownership: matches!(source, EconomicSiteSource::Qcew(_))
-                .then_some(target.ownership),
+            source_ownership: if matches!(
+                target.source,
+                ResidentWorkplaceSource::Representative(_) | ResidentWorkplaceSource::Qcew(_)
+            ) {
+                Some(target.ownership)
+            } else {
+                None
+            },
             location: target.location,
             employed,
             employee_persons,
             force,
-            wage: builder.policy.default_wage,
+            wage: site_wage(builder, target.site_id)?,
             price_scale_bps: 10_000,
             planned_batches: 0,
             process_id: None,
         };
         site(builder, context, target.workplace.clone(), source, label)?;
-        employment(builder, row);
+        employment(builder, row)?;
     }
     builder.opening.staffing = allocation
         .staffing_seeds(|target| {
@@ -127,12 +137,28 @@ pub(super) fn domestic(
     Ok(())
 }
 
-fn employment(builder: &mut Builder<'_>, row: &AssignedResidentWorkplace) {
+/// The wage a domestic site pays: the scenario's one wage (schema 7 and earlier), or the observed
+/// wage of its trade and place.
+fn site_wage(builder: &Builder<'_>, site: SiteId) -> Result<Currency> {
+    match builder.policy.wages {
+        GameWages::Single(wage) => Ok(wage),
+        GameWages::Observed => builder
+            .workplace_wages
+            .get(&site)
+            .copied()
+            .ok_or(NationalOpeningError::Policy),
+    }
+}
+
+fn employment(builder: &mut Builder<'_>, row: &AssignedResidentWorkplace) -> Result<()> {
+    let wage = builder
+        .actors
+        .get(&row.target.site_id)
+        .ok_or(NationalOpeningError::Identity)?
+        .wage;
     for member in &row.members {
         let compensation = match member.mode {
-            ResidentAttendanceMode::Employee => {
-                LaborCompensation::Wage(builder.policy.default_wage)
-            }
+            ResidentAttendanceMode::Employee => LaborCompensation::Wage(wage),
             ResidentAttendanceMode::WorkingOwner => LaborCompensation::WorkingOwner,
             ResidentAttendanceMode::UnpaidFamily => LaborCompensation::UnpaidFamily,
         };
@@ -144,6 +170,7 @@ fn employment(builder: &mut Builder<'_>, row: &AssignedResidentWorkplace) {
             compensation,
         });
     }
+    Ok(())
 }
 
 pub(super) fn sources(actor: &ActorContext) -> Vec<StaffingWorkSource> {
@@ -194,18 +221,17 @@ pub(super) fn household_identity(
     let mut stock = vec![];
     let mut period_needs_cost = Currency::from_micro_units(0);
     for need in &builder.policy.household_needs {
-        if kind == HouseholdKind::CollectiveResidence
-            && need.basis == HouseholdNeedBasis::Households
-        {
+        let (basis, per) = super::technique::need_row(builder, location, kind, need)?;
+        if kind == HouseholdKind::CollectiveResidence && basis == HouseholdNeedBasis::Households {
             continue;
         }
         let good = builder.commodity(&need.key)?;
         let units = super::quantity(
-            match need.basis {
+            match basis {
                 HouseholdNeedBasis::Persons => persons,
                 HouseholdNeedBasis::Households => households,
             },
-            need.units_per_basis,
+            per,
         )?;
         let price = good
             .price
@@ -230,6 +256,16 @@ pub(super) fn household_identity(
         }
     }
     let (principal_id, subject) = identity;
+    let template = super::technique::template_at(
+        builder,
+        location,
+        kind,
+        HouseholdTemplateId(if kind == HouseholdKind::CollectiveResidence {
+            2
+        } else {
+            1
+        }),
+    );
     if builder
         .household_keys
         .insert(principal_id, budget)
@@ -244,14 +280,76 @@ pub(super) fn household_identity(
         location,
         persons,
         households,
-        template: HouseholdTemplateId(if kind == HouseholdKind::CollectiveResidence {
-            2
-        } else {
-            1
-        }),
+        template,
         opening_stock: stock,
         opening_cash: super::amount(builder.policy.working_capital_periods, period_needs_cost)?,
     });
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum HouseholdEndowment {
+    Transfer,
+    RetainAtParent,
+}
+
+/// Debit the most recently appended child from its source parent.
+pub(super) fn debit_household_parent(
+    builder: &mut Builder<'_>,
+    parent_principal: FinalDemandPrincipalId,
+    endowment: HouseholdEndowment,
+) -> Result<()> {
+    let (child, preceding) = builder
+        .opening
+        .households
+        .split_last_mut()
+        .ok_or(NationalOpeningError::Identity)?;
+    let parent = preceding
+        .iter_mut()
+        .find(|row| row.principal_id == parent_principal && row.location == child.location)
+        .ok_or(NationalOpeningError::Identity)?;
+    parent.persons = parent
+        .persons
+        .checked_sub(child.persons)
+        .ok_or(NationalOpeningError::SourceScope)?;
+    parent.households = parent
+        .households
+        .checked_sub(child.households)
+        .ok_or(NationalOpeningError::SourceScope)?;
+    if !parent.kind.admits_counts(parent.persons, parent.households) {
+        return Err(NationalOpeningError::SourceScope);
+    }
+    if matches!(endowment, HouseholdEndowment::Transfer) {
+        parent.opening_cash = parent
+            .opening_cash
+            .checked_sub(child.opening_cash)
+            .map_err(|_| NationalOpeningError::Arithmetic)?;
+        for stock in &child.opening_stock {
+            let target = parent
+                .opening_stock
+                .iter_mut()
+                .find(|s| {
+                    s.amount.good_id == stock.amount.good_id
+                        && s.amount.unit_id == stock.amount.unit_id
+                })
+                .ok_or(NationalOpeningError::Identity)?;
+            target.amount.quantity = target
+                .amount
+                .quantity
+                .checked_sub(stock.amount.quantity)
+                .ok_or(NationalOpeningError::Arithmetic)?;
+            target.total_cost = target
+                .total_cost
+                .checked_sub(stock.total_cost)
+                .map_err(|_| NationalOpeningError::Arithmetic)?;
+        }
+    } else {
+        child.opening_cash = Currency::from_micro_units(0);
+        for stock in &mut child.opening_stock {
+            stock.amount.quantity = 0;
+            stock.total_cost = Currency::from_micro_units(0);
+        }
+    }
     Ok(())
 }
 
@@ -295,6 +393,12 @@ pub(super) fn site(
         builder.policy.working_capital_periods,
         super::sum_amount(wages, inputs_cost)?,
     )?;
+    let opening_cash = if let Some(endowment) = builder.endowments.get(&context.site_id) {
+        opening_stock.clone_from(&endowment.opening_stock);
+        Currency::from_micro_units(endowment.opening_cash_micros)
+    } else {
+        opening_cash
+    };
     builder.add_site(
         context.clone(),
         EconomicSiteSeed {
@@ -324,12 +428,12 @@ fn process(
         .recipes
         .get(&context.function)
         .ok_or(NationalOpeningError::Policy)?;
-    if recipe.labor_hours_per_batch == 0 {
-        return Err(NationalOpeningError::Policy);
-    }
-    context.planned_batches =
-        super::quantity(context.employed, builder.policy.work_hours_per_person)?
-            / recipe.labor_hours_per_batch;
+    let hours = technique::hours(builder, context.function, context.location)?;
+    context.planned_batches = if let Some(endowment) = builder.endowments.get(&context.site_id) {
+        endowment.batches
+    } else {
+        super::quantity(context.employed, builder.policy.work_hours_per_person)? / hours
+    };
     let mut identity = b"NationalProcessV1\0".to_vec();
     identity.extend_from_slice(&context.site_id.as_bytes());
     let process_id = ProcessId::from_bytes(content_digest::sha256_of(&identity));
@@ -339,7 +443,7 @@ fn process(
     let stored_output = matches!(output.kind, CommodityKind::Storable { .. });
     let installation = ProcessInstallation {
         process_id,
-        recipe: templates::recipe_id(context.function)?,
+        recipe: technique::recipe_id(builder.policy, context.function, context.location)?,
         planned_batches: context.planned_batches,
         output_buffer: if stored_output { output_units } else { 0 },
     };
@@ -429,21 +533,18 @@ pub(super) fn node_id(source: &str) -> LogisticsNodeId {
     LogisticsNodeId::from_bytes(content_digest::sha256_of(&bytes))
 }
 
+/// One handling row for each shop good: every storable good a need or a want names.
 pub(super) fn handling_requirements(builder: &Builder<'_>) -> Result<Vec<HandlingRequirement>> {
-    builder
-        .policy
-        .household_needs
-        .iter()
-        .filter_map(|need| match builder.commodity(&need.key) {
-            Ok(good) if matches!(good.kind, CommodityKind::Storable { .. }) => {
-                Some(Ok(HandlingRequirement {
-                    good_id: good.good_id,
-                    unit_id: good.unit_id,
-                    hours_per_unit: builder.policy.handling_hours_per_unit,
-                }))
-            }
-            Ok(_) => None,
-            Err(error) => Some(Err(error)),
+    super::templates::shop_goods(builder.policy)?
+        .into_iter()
+        .map(|(key, handling)| {
+            let good = builder.commodity(&key)?;
+            Ok(HandlingRequirement {
+                good_id: good.good_id,
+                unit_id: good.unit_id,
+                hours_per_unit: handling.hours,
+                units: handling.units,
+            })
         })
         .collect()
 }
@@ -474,6 +575,39 @@ pub(super) fn validate_people(opening: &EconomicOpening) -> Result<()> {
             return Err(NationalOpeningError::Workforce(
                 AllocationError::PopulationControl,
             ));
+        }
+    }
+    Ok(())
+}
+
+fn domestic_households(
+    builder: &mut Builder<'_>,
+    household_budgets: &[OpeningHouseholdAllocation],
+) -> Result<()> {
+    for household in household_budgets {
+        let budget = &household.margins;
+        if household.domain.representative.is_some() {
+            builder
+                .eligible_overrides
+                .insert(household.principal, household.time.eligible_16_plus);
+            household_identity(
+                builder,
+                household.domain.location,
+                budget.key,
+                budget.persons,
+                budget.households,
+                10_000,
+                (household.principal, household.subject.clone()),
+            )?;
+        } else {
+            super::aid::households(
+                builder,
+                household.domain.location,
+                budget.key,
+                budget.persons,
+                budget.households,
+                10_000,
+            )?;
         }
     }
     Ok(())

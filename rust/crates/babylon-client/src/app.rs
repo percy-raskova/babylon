@@ -1,6 +1,6 @@
 //! PER-23 Slice 3 app construction (ADR249 R11): [`build_app`] assembles
-//! the Bevy `App` for exactly two modes — the windowed administrative
-//! viewer and the headless dossier CLI. Extracting this from `main` lets
+//! the Bevy `App` for exactly three modes — the windowed administrative
+//! viewer, the headless dossier CLI and the small test economy. Extracting this from `main` lets
 //! both modes share one construction site, keeps `main` a pure dispatch
 //! shim, and gives tests one function to exercise.
 
@@ -9,17 +9,19 @@ use bevy::camera::{NormalizedRenderTarget, RenderTarget};
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowCloseRequested};
+use bevy::window::{MonitorSelection, PrimaryWindow, WindowCloseRequested, WindowPosition};
 
 use crate::cli::CliCommand;
 use crate::dossier::HeadlessInvocation;
+use crate::kit_surface::KitClientPlugin;
+use crate::navigation::GodMode;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusPlugin;
 use crate::observer_io::qualification::NativeAudit;
 use crate::observer_io::ObserverIoPlugin;
 use crate::observer_ui::ObserverShellPlugin;
 use crate::organizer::qualification_input::Transport;
-use crate::production::PrimaryView;
+use crate::settings::{SettingsPlugin, SettingsStore};
 use crate::{logging, map, session_log, ui, visual_assets};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::RuntimeSessionTarget;
@@ -34,6 +36,9 @@ pub enum AppMode {
         initial_target: RuntimeSessionTarget,
         /// An explicitly requested private harness channel; ordinary play uses None.
         qualification_control: Option<PathBuf>,
+        /// The global debug setting from the launch flag or environment; presentation only.
+        /// `None` leaves it to the player's settings file, then to the default.
+        god_mode: Option<GodMode>,
     },
     /// One headless dossier command: JSONL on stdout, logs on stderr,
     /// process exit after the first update.
@@ -42,6 +47,11 @@ pub enum AppMode {
         command: CliCommand,
         /// The canonical campaign identity.
         campaign_id: CampaignId,
+    },
+    /// The small test economy: no campaign, runtime, pipe or database, and nothing saved.
+    SmallWorld {
+        /// A file of commands the scene runs by itself.
+        script: Option<PathBuf>,
     },
 }
 
@@ -58,6 +68,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
         AppMode::Windowed {
             initial_target,
             qualification_control,
+            god_mode,
         } => {
             let session = ObserverSession::with_initial_target(initial_target)?;
             let qualification = qualification_control
@@ -86,6 +97,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                         primary_window: Some(Window {
                             title: "Babylon — The Fall of America".into(),
                             resolution: (1366, 768).into(),
+                            position: WindowPosition::Centered(MonitorSelection::Primary),
                             ..default()
                         }),
                         ..default()
@@ -96,24 +108,36 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
             // subscriber, so the startup line stays after add_plugins. The
             // line stays static: no parse-channel value is logged.
             log::info!("babylon-client starting (durable observer)");
-            app.add_plugins(visual_assets::VisualAssetsPlugin)
+            // After the log plugin, so a settings file that is not used is logged.
+            let (settings, god_mode) = player_settings(qualification.as_ref(), god_mode);
+            app.add_plugins(KitClientPlugin::default())
+                .add_plugins(visual_assets::VisualAssetsPlugin)
                 .add_plugins(map::MapPlugin)
                 .add_plugins(ObserverFocusPlugin)
+                // The state tree comes first: the plugins that send or read it follow.
+                .add_plugins(crate::navigation::NavigationPlugin)
                 .add_plugins(ObserverShellPlugin)
+                .add_plugins(crate::title_home::TitleHomePlugin)
+                .add_plugins(crate::pause_menu::PauseMenuPlugin)
                 .add_plugins(crate::observer_opening::OpeningPlugin)
                 .add_plugins(crate::observer_map3d::ObserverMap3dPlugin)
                 .add_plugins(ObserverIoPlugin)
                 .add_plugins(crate::production::ProductionPlugin)
+                .add_plugins(crate::classes::ClassesPlugin)
                 .add_plugins(crate::observer_audio::ObserverAudioPlugin)
                 .add_plugins(crate::campaign_browser::CampaignBrowserPlugin)
                 .add_plugins(crate::observer_history::ObserverHistoryPlugin)
                 .add_plugins(crate::organizer::OrganizerPlugin)
+                .add_plugins(crate::visit_history::VisitHistoryPlugin)
                 .add_plugins(crate::observer_performance::ObserverPerformancePlugin)
                 // The card and telemetry consume the same scoped Archive resources.
                 .add_plugins(ui::dossier_card::DossierCardPlugin)
+                .add_plugins(crate::wiki::page::WikiPlugin)
                 .add_plugins(session_log::SessionLogPlugin)
-                .insert_resource(PrimaryView::Map)
+                .add_plugins(SettingsPlugin)
                 .insert_resource(session)
+                .insert_resource(god_mode)
+                .insert_resource(settings)
                 .insert_resource(ui::dossier_card::DossierCampaignId(campaign_id))
                 .insert_resource(ClearColor(crate::observer_theme::INK))
                 .add_systems(PreUpdate, forward_native_close);
@@ -124,6 +148,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 app.insert_resource(audit);
             }
         }
+        AppMode::SmallWorld { script } => build_small_world(&mut app, script)?,
         AppMode::Headless {
             command,
             campaign_id,
@@ -143,6 +168,56 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
         }
     }
     Ok(app)
+}
+
+/// The player's settings for a windowed run, and the god mode of the launch: the flag or the
+/// environment, else the settings file, else the default. The qualification harness neither
+/// reads nor writes the player's own settings.
+fn player_settings(
+    qualification: Option<&Transport>,
+    flag: Option<GodMode>,
+) -> (SettingsStore, GodMode) {
+    let mut settings = if qualification.is_some() {
+        SettingsStore::detached()
+    } else {
+        SettingsStore::from_environment()
+    };
+    let god_mode = settings.launch_god_mode(flag);
+    (settings, god_mode)
+}
+
+/// The small world is `DefaultPlugins`, the camera coherence and the scene alone.
+fn build_small_world(app: &mut App, script: Option<PathBuf>) -> Result<(), String> {
+    app.add_plugins(
+        DefaultPlugins
+            .set(LogPlugin {
+                filter: format!(
+                    "{},babylon_client=debug,session=debug",
+                    bevy::log::DEFAULT_FILTER
+                ),
+                custom_layer: logging::file_layer,
+                fmt_layer: logging::stderr_fmt_layer,
+                ..default()
+            })
+            // The window's close is left at its default: nothing here handles a quit.
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Babylon — a test economy".into(),
+                    resolution: (1366, 768).into(),
+                    position: WindowPosition::Centered(MonitorSelection::Primary),
+                    ..default()
+                }),
+                ..default()
+            }),
+    );
+    install_window_camera_coherence(app);
+    log::info!("babylon-client starting (small world)");
+    let scripted = script.is_some();
+    crate::small_world::install_scene(app, script)?;
+    if !scripted {
+        crate::small_world::open_on_first_period(app);
+    }
+    Ok(())
 }
 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
@@ -202,6 +277,11 @@ fn install_window_camera_coherence(app: &mut App) {
             .chain()
             .run_if(window_camera_mismatch),
     );
+    app.add_systems(
+        WindowCameraCoherence,
+        crate::organizer::qualification_input::observe_window_after_last
+            .after(bevy::render::camera::camera_system),
+    );
 }
 
 // Closing the desktop window follows the same draft flush and acknowledged
@@ -225,6 +305,7 @@ mod tests {
     use super::*;
     use crate::cli::CliCommand;
     use crate::test_support::EnvVarGuard;
+    use babylon_interface::theme::Theme;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::runtime_session::RuntimeSessionTarget;
     use uuid::Uuid;
@@ -261,6 +342,7 @@ mod tests {
     fn invalid_initial_target_refuses_before_window_construction() {
         let result = build_app(AppMode::Windowed {
             qualification_control: None,
+            god_mode: None,
             initial_target: RuntimeSessionTarget::Open {
                 campaign_id: "not-a-campaign".into(),
             },
@@ -300,6 +382,17 @@ mod tests {
             "a refused command exits non-zero, got {exit:?}"
         );
     }
+
+    #[test]
+    fn the_headless_client_has_no_kit() {
+        let app = build_app(AppMode::Headless {
+            command: CliCommand::TickStatus,
+            campaign_id: CampaignId::from_uuid(Uuid::nil()),
+        })
+        .expect("headless mode needs no initial lifecycle target");
+        assert!(app.world().get_resource::<Theme>().is_none());
+    }
+
     fn resize_camera_app() -> (App, Entity, [Entity; 2]) {
         use bevy::asset::{AssetEvent, Assets};
         use bevy::camera::Viewport;

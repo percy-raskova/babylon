@@ -64,6 +64,11 @@ pub struct EngagementBook {
     /// The reserves the State spent against it that have not recovered, in force order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reserves_spent: Vec<EngagementReserveSpent>,
+    /// The first period the organization came through an engagement
+    /// ([`EngagementResult::came_through`]): from it on, the provision it brings its members counts
+    /// as proven in the class orientation. None until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proven: Option<u64>,
 }
 
 /// Why an engagement the organizer committed could not be fought as sealed.
@@ -371,7 +376,8 @@ pub fn fight_engagement(
 /// journal. Each readiness card played uses [`ENGAGEMENT_READINESS_UNITS`] of the readiness at the
 /// site; a Word won raises readiness there as an act of agitation does, and a Word lost spends a
 /// card's worth more. Captured materiel joins the deck, and the reserves the State committed stay
-/// spent until they recover. An aborted or refused engagement leaves the books as they were.
+/// spent until they recover. The first engagement the organization comes through proves its
+/// provision from that period on. An aborted or refused engagement leaves the books as they were.
 ///
 /// # Errors
 ///
@@ -418,6 +424,9 @@ pub fn apply_engagement(
         }
     }
     let engagement = state.engagement.get_or_insert_with(EngagementBook::default);
+    if result.came_through() && engagement.proven.is_none() {
+        engagement.proven = Some(record.period);
+    }
     let window = u64::try_from(ENGAGEMENT_ULTRA_LEFT_WINDOW).unwrap_or(u64::MAX);
     engagement.fought.push(record.period);
     engagement

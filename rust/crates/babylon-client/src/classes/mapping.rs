@@ -20,8 +20,8 @@
 //! path is then a set of hyperedge ids that the scene lights. Neither exists yet.
 
 use babylon_persistence::observer_reader::{
-    ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, WorkforceGroupKey,
-    WorkplacePlacement,
+    ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph,
+    WorkforceGroupKey, WorkplacePlacement,
 };
 
 use crate::class_layout::{LayoutEdge, LayoutGraph, LayoutGraphError, LayoutNode, NodeKind};
@@ -302,8 +302,34 @@ fn money_size(income: u64, largest_income: u64, largest_class: u64) -> u64 {
 /// The measured amount under the name of a class that holds households.
 ///
 /// A class of persons shows its persons. A relation of money holds no person, and shows its
-/// income. A class with neither shows the households that stand in it.
+/// income. A class with neither shows the households that stand in it. Once the orientation has
+/// read its households, a second line counts its persons by where they survive (ledger 1.2).
 fn class_measure(class: &ClassNode) -> String {
+    let measure = class_amount(class);
+    match orientation_line(&class.orientation) {
+        Some(line) => format!("{measure}\n{line}"),
+        None => measure,
+    }
+}
+
+/// The persons of a class by where their households survive, the corners with anyone in them;
+/// none while the orientation has read no household of the class.
+fn orientation_line(orientation: &ClassOrientation) -> Option<String> {
+    let parts: Vec<String> = [
+        (orientation.liberal, "liberal"),
+        (orientation.fascist, "fascist"),
+        (orientation.revolutionary, "revolutionary"),
+        (orientation.stranded, "stranded"),
+    ]
+    .into_iter()
+    .filter(|(persons, _)| *persons > 0)
+    .map(|(persons, corner)| format!("{} {corner}", human_numbers::grouped(persons.into())))
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// The class's own amount: persons, else income, else households.
+fn class_amount(class: &ClassNode) -> String {
     if class.persons > 0 {
         format!("{} persons", human_numbers::grouped(class.persons.into()))
     } else if class.income_micros > 0 {
@@ -379,8 +405,8 @@ pub(crate) const fn class_name(relation: ClassRelation) -> &'static str {
 pub(crate) mod fixture {
     use babylon_kernel::economic_identity::EconomicFunction;
     use babylon_persistence::observer_reader::{
-        ClassLink, ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, OtherOwners,
-        OwnerNode, WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
+        ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph,
+        OtherOwners, OwnerNode, WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
     };
 
     use crate::class_graph::read;
@@ -409,6 +435,7 @@ pub(crate) mod fixture {
             hours_unknown_micros: 0,
             units_unmeasured_micros: 0,
             banded: None,
+            orientation: ClassOrientation::default(),
         }
     }
 
@@ -491,7 +518,7 @@ pub(crate) mod fixture {
 
 #[cfg(test)]
 mod tests {
-    use babylon_persistence::observer_reader::ClassRelation;
+    use babylon_persistence::observer_reader::{ClassOrientation, ClassRelation};
 
     use super::fixture::{self, CARE, MAKING, UNPLACED};
     use super::{class_name, workforce_id, ClassScene, EdgeKind, SceneEdge, SceneNode, SceneSpoke};
@@ -534,6 +561,22 @@ mod tests {
             classes,
             ClassRelation::ALL[..5],
             "the classes with a household, in declaration order"
+        );
+    }
+
+    #[test]
+    fn a_class_shows_its_persons_by_where_they_survive_once_they_are_read() {
+        let mut graph = fixture::wayne_graph();
+        graph.classes[0].orientation = ClassOrientation {
+            liberal: 900_000,
+            stranded: 300_000,
+            ..ClassOrientation::default()
+        };
+        let scene = ClassScene::of(&graph);
+        let proletariat = node(&scene, "class:proletariat");
+        assert_eq!(
+            proletariat.measure,
+            "1,200,000 persons\n900,000 liberal · 300,000 stranded"
         );
     }
 

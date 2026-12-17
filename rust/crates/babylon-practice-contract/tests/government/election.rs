@@ -3,6 +3,8 @@
 //!
 //! Every wage, rate, price, hour and count of households below is a fixture of these tests. It is
 //! the figure of no county.
+use std::collections::BTreeMap;
+
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     AwayRow, Band, Body, BodyCount, CountyCrewPay, CountyDebtOrder, CountyReviewConfig,
@@ -1290,27 +1292,146 @@ fn an_electorate_the_count_cannot_read_is_refused() {
     );
 }
 
+/// One person at work at the school, a third crew.
+const SCHOOL: PositionKey = PositionKey {
+    crew: Some(2),
+    at_work: 1,
+    ..NOT_PAID
+};
+/// One person at work at the shop, a fourth crew, which the county does not fund.
+const SHOP: PositionKey = PositionKey {
+    band: N40,
+    crew: Some(3),
+    at_work: 1,
+    ..NOT_PAID
+};
+
+/// `at_work` people of the crew `home` at work with the crew `host`.
+const fn away(home: u32, host: u32, at_work: u64) -> AwayRow {
+    AwayRow {
+        home,
+        host,
+        at_work,
+        seeking: 0,
+    }
+}
+
+/// What the county paid `crew` at `dollars` an hour: `hours` whole hours and `micros` more.
+fn crew_pay(crew: u32, dollars: i128, hours: i128, micros: i128) -> CountyCrewPay {
+    CountyCrewPay {
+        crew,
+        hourly_micros: dollars * DOLLAR,
+        wages_micros: dollars * DOLLAR * hours + micros,
+    }
+}
+
+/// What the runs of `shares` were paid in all, and for how many whole hours.
+fn paid_in_all(shares: &[HouseholdPay]) -> (i128, u64) {
+    (
+        shares
+            .iter()
+            .map(|run| i128::from(run.households) * run.wages_micros)
+            .sum(),
+        shares.iter().map(|run| run.households * run.hours).sum(),
+    )
+}
+
+/// What the rows of each home crew were paid of `shares`: the crew, its whole hours and its wages.
+fn by_home(shares: &[HouseholdPay]) -> Vec<(u32, u64, i128)> {
+    let mut homes: BTreeMap<u32, (u64, i128)> = BTreeMap::new();
+    for run in shares {
+        let home = homes
+            .entry(run.key.crew.expect("a paid row has a crew"))
+            .or_default();
+        home.0 += run.households * run.hours;
+        home.1 += i128::from(run.households) * run.wages_micros;
+    }
+    homes
+        .into_iter()
+        .map(|(crew, (hours, wages))| (crew, hours, wages))
+        .collect()
+}
+
 #[test]
-fn people_who_work_away_at_a_crew_the_county_funds_stop_the_count() {
-    let away = |home: u32, host: u32| {
-        move |county: &mut County| {
-            county.roster.away = vec![AwayRow {
-                home,
-                host,
-                at_work: 1,
-                seeking: 0,
-            }];
-        }
-    };
+fn the_pay_of_people_away_at_a_funded_crew_is_placed_with_their_home_crews_rows() {
+    // The clinic's three households of one person, and two of the plant's people away at the
+    // clinic: the engine counts five at work there. The period paid the clinic 503 whole hours
+    // at 15 dollars and 7 millionths of a dollar more.
+    let mut county = county(
+        &[0, 0],
+        &[(NOT_PAID, 4), (CLINIC, 3), (PLANT, 5)],
+        &[(0, 15)],
+        &[1_000_000],
+    );
+    county.roster.away = vec![away(1, 0, 2)];
+    let pay = crew_pay(0, 15, 503, 7);
+    let shares = practice_contract::county_pay_shares(&county.roster, &pay)
+        .expect("the clinic's pay is placed");
+    // By largest remainder, three parts in five to the clinic's own people and two to the
+    // plant's: 503 hours is 301.8 and 201.2, so 302 and 201, and 7 millionths is 4.2 and 2.8,
+    // so 4 and 3. Each part is shared among the people of its home crew's rows in the roster's
+    // order: the clinic's 302 hours and 4 millionths among its 3, the plant's 201 hours and 3
+    // millionths among its 5.
     assert_eq!(
-        refusal(away(1, 0), filed),
-        Some(GovernmentError::AwayAtCountyCrew),
-        "the roster does not say which households of the plant's rows are paid by the clinic"
+        shares,
+        vec![
+            HouseholdPay {
+                key: CLINIC,
+                households: 1,
+                hours: 101,
+                wages_micros: 15 * DOLLAR * 101 + 2,
+            },
+            HouseholdPay {
+                key: CLINIC,
+                households: 1,
+                hours: 101,
+                wages_micros: 15 * DOLLAR * 101 + 1,
+            },
+            HouseholdPay {
+                key: CLINIC,
+                households: 1,
+                hours: 100,
+                wages_micros: 15 * DOLLAR * 100 + 1,
+            },
+            HouseholdPay {
+                key: PLANT,
+                households: 1,
+                hours: 41,
+                wages_micros: 15 * DOLLAR * 41 + 1,
+            },
+            HouseholdPay {
+                key: PLANT,
+                households: 2,
+                hours: 40,
+                wages_micros: 15 * DOLLAR * 40 + 1,
+            },
+            HouseholdPay {
+                key: PLANT,
+                households: 2,
+                hours: 40,
+                wages_micros: 15 * DOLLAR * 40,
+            },
+        ],
+        "the plant's people away are paid as the clinic's people are, and the pay is their \
+         households', under the plant's rows, as the County Review's session places away wages"
     );
     assert_eq!(
-        refusal(away(0, 1), filed),
-        Some(GovernmentError::AwayAtCountyCrew),
-        "nor which households of the clinic's rows are paid by the plant"
+        paid_in_all(&shares),
+        (pay.wages_micros, 503),
+        "nothing of the clinic's pay is dropped"
+    );
+    let at = |home: u32, host: u32| {
+        move |county: &mut County| county.roster.away = vec![away(home, host, 1)]
+    };
+    assert_eq!(
+        refusal(at(1, 0), filed),
+        None,
+        "the count reads households whose people work away at a crew the county funds"
+    );
+    assert_eq!(
+        refusal(at(0, 1), filed),
+        None,
+        "and households of a crew the county funds whose people work away"
     );
     let private = |county: &mut County| {
         county.config.crews.push(CountyReviewCrew {
@@ -1318,12 +1439,179 @@ fn people_who_work_away_at_a_crew_the_county_funds_stop_the_count() {
             workplace_label: "Workplace 2".to_owned(),
             ..county.config.crews[1].clone()
         });
-        away(1, 2)(county);
+        at(1, 2)(county);
     };
     assert_eq!(
         refusal(private, filed),
         None,
         "people away between two crews the county does not fund are no county income either way"
+    );
+}
+
+#[test]
+fn a_crew_whose_people_are_all_away_is_paid_to_their_home_crews_rows() {
+    // The school, which the county funds at 15 dollars, has no row of its own: its five people
+    // at work are two of the clinic's and three of the plant's.
+    let mut county = county(
+        &[0, 0, 0],
+        &[(NOT_PAID, 15), (CLINIC, 15), (PLANT, 30)],
+        &[(0, 15)],
+        &[1_000_000],
+    );
+    county.roster.away = vec![away(0, 2, 2), away(1, 2, 3)];
+    let school = crew_pay(2, 15, 517, 0);
+    county.pay = vec![crew_pay(0, 15, 1_300, 0), school];
+    let shares = practice_contract::county_pay_shares(&county.roster, &school)
+        .expect("a crew with nobody on the roster under it is paid to its people's homes");
+    // 517 hours in fifths is 206.8 to the clinic's rows and 310.2 to the plant's: the hour left
+    // over goes to the larger remainder.
+    assert_eq!(
+        by_home(&shares),
+        vec![(0, 207, 15 * DOLLAR * 207), (1, 310, 15 * DOLLAR * 310)],
+        "the school has no row, and its whole pay is placed with its people's home crews"
+    );
+    assert_eq!(paid_in_all(&shares), (school.wages_micros, 517));
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            all_seats(),
+            nobody(),
+        )],
+    );
+    assert_eq!(
+        figures(row(&held, 1, PLANT)),
+        (2, 0, 2, 0, 0),
+        "the plant's households are paid by the county at the school, and keep the holder"
+    );
+}
+
+#[test]
+fn every_funded_crews_wages_are_placed_in_full_wherever_its_people_live() {
+    // The clinic (funded at 15 dollars), the plant, the school (funded at 20 dollars) and the
+    // shop, with people away every way: the clinic's at the school and at the shop, the
+    // plant's and the school's at the clinic, the shop's at the school.
+    let mut county = county(
+        &[0, 0, 0, 0],
+        &[
+            (NOT_PAID, 3),
+            (CLINIC, 7),
+            (CLINIC_TWO, 4),
+            (SCHOOL, 6),
+            (PLANT, 9),
+            (SHOP, 5),
+        ],
+        &[(0, 15), (2, 20)],
+        &[1_000_000],
+    );
+    county.roster.away = vec![
+        away(0, 2, 2),
+        away(0, 3, 1),
+        away(1, 0, 3),
+        away(2, 0, 1),
+        away(3, 2, 2),
+    ];
+    county.pay = vec![crew_pay(0, 15, 1_601, 13), crew_pay(2, 20, 901, 19)];
+    let clinic = practice_contract::county_pay_shares(&county.roster, &county.pay[0])
+        .expect("the clinic's pay is placed");
+    let school = practice_contract::county_pay_shares(&county.roster, &county.pay[1])
+        .expect("the school's pay is placed");
+    // The clinic: 12 of its own present, 3 of the plant's and 1 of the school's, so 1,601 hours
+    // in sixteenths is 1,200.75, 300.19 and 100.06, the hour left to the clinic's own; and 13
+    // millionths is 9.75, 2.44 and 0.81, the two left to the school's and the clinic's own.
+    assert_eq!(
+        by_home(&clinic),
+        vec![
+            (0, 1_201, 15 * DOLLAR * 1_201 + 10),
+            (1, 300, 15 * DOLLAR * 300 + 2),
+            (2, 100, 15 * DOLLAR * 100 + 1),
+        ]
+    );
+    // The school: 5 of its own present, 2 of the clinic's and 2 of the shop's, so 901 hours in
+    // ninths is 500.56, 200.22 and 200.22, and 19 millionths is 10.56, 4.22 and 4.22.
+    assert_eq!(
+        by_home(&school),
+        vec![
+            (0, 200, 20 * DOLLAR * 200 + 4),
+            (2, 501, 20 * DOLLAR * 501 + 11),
+            (3, 200, 20 * DOLLAR * 200 + 4),
+        ]
+    );
+    for (pay, shares) in county.pay.iter().zip([&clinic, &school]) {
+        let hours = u64::try_from(pay.wages_micros / pay.hourly_micros).expect("whole hours");
+        assert_eq!(
+            paid_in_all(shares),
+            (pay.wages_micros, hours),
+            "crew {}: the shares add up to its wages and its whole hours exactly",
+            pay.crew
+        );
+    }
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            all_seats(),
+            nobody(),
+        )],
+    );
+    assert_eq!(
+        figures(row(&held, 1, SHOP)),
+        (1, 0, 1, 0, 0),
+        "a household of a crew the county does not fund, paid through its people at the school"
+    );
+}
+
+#[test]
+fn a_household_paid_at_home_and_away_is_read_once_with_both() {
+    // Fifteen households of one person at the clinic, one in each district; two of its people
+    // are away at the school, which has no row of its own. Both are funded at 15 dollars. The
+    // clinic's 1,300 hours among its 15 people are 86 each and the first ten an hour more; the
+    // school's 215 are 14 each and the first five an hour more. So the households of districts
+    // 1 to 5 are paid 102 hours, of 6 to 10, 101, and of 11 to 15, 100.
+    let mut county = county(
+        &[0, 0, 0],
+        &[(NOT_PAID, 15), (CLINIC, 15)],
+        &[(0, 15)],
+        &[1_000_000],
+    );
+    county.roster.away = vec![away(0, 2, 2)];
+    county.pay = vec![crew_pay(0, 15, 1_300, 0), crew_pay(2, 15, 215, 0)];
+    // 2 cents more an hour, for both crews' hours, in each of 13 periods: for 100 hours it is the
+    // hour exactly and moves nobody; for 101 hours it is more than the hour.
+    let floor = || vec![county_floor(15 * DOLLAR + 20_000)];
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            floor(),
+            all_seats(),
+            everybody(&county),
+        )],
+    );
+    for seat in 1..=SEATS {
+        assert_eq!(
+            figures(row(&held, seat, CLINIC)),
+            (1, 1, 0, u64::from(seat <= 10), 0),
+            "district {seat}: the household is counted once, with its pay from both crews"
+        );
+    }
+    assert_eq!(switched(&held), 10);
+    county.pay.pop();
+    let clinic_alone = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            floor(),
+            all_seats(),
+            everybody(&county),
+        )],
+    );
+    assert_eq!(
+        switched(&clinic_alone),
+        0,
+        "86 or 87 hours from the clinic alone are not worth the hour"
     );
 }
 

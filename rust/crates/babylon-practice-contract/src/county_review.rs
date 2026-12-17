@@ -18,6 +18,7 @@ mod session;
 mod split;
 mod types;
 
+pub(crate) use away::place_with_homes;
 pub use codec::*;
 pub use government::{
     county_count_events, county_nominee_events, county_primary_events, county_seating_events,

@@ -126,11 +126,9 @@ pub enum GovernmentError {
     /// The free hours are not one figure for each configured group.
     FreeHoursShape,
     /// The county's pay rows are not in order of crew and unique, or a row names a crew the
-    /// configuration does not hold, a crew that is paid no wage, or no hours.
+    /// configuration does not hold, a crew that is paid no wage, no wages, or a crew the engine
+    /// counts nobody at work in.
     CountyPayNotCanonical,
-    /// People work away from, or at, a crew the county's account funds. The roster holds them by
-    /// crew and not by household, so it cannot give those households' county income.
-    AwayAtCountyCrew,
     /// A programme's bills are not in the register's order and unique.
     ProgrammeNotCanonical,
     /// A bill is a row of another jurisdiction than the body's.

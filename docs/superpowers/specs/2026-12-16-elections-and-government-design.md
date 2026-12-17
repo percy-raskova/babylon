@@ -154,6 +154,12 @@ would hold from the county over the next 13 periods under s, as far as h knows:
   exactly among its people, and the hours left over, then the millionths of a dollar left over,
   given one each to its people in the roster's order (rows in order; in a row, district by district
   in seat order, those nobody reached first), as B.1 gives a row's remainder to the districts.
+  People at work away from their home crew are paid as the host's people are, and that pay is
+  placed with their home crew's rows as the County Review places away wages: the crew's hours, then
+  its millionths left over, go to its own people present and to each home crew's people away there in
+  proportion, by largest remainder, and each part is shared among the home crew's people as above,
+  so a crew whose people are all away has no row of its own and a household paid at home and away
+  holds both (2026-12-17).
 - Under a slate whose programme h knows: the same amount, changed by the programme's rows as each
   row's own arithmetic changes it (D.2).
 - Under a slate whose programme h does not know: nothing. It cannot count on anything from it.

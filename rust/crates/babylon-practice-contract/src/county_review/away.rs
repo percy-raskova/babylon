@@ -337,7 +337,8 @@ pub(super) fn roll_with_moves(
 /// its home crew: a crew's households have their share of its own wages, by its people present among all
 /// the engine counts at work with it, and the share of each host's wages that their people away earned
 /// there. Each share is rounded down. A crew with nobody away and no guest has no entry: its households'
-/// wages are the crew's.
+/// wages are the crew's. The count places the county's pay by the same rule, the remainder handed out
+/// by largest remainder ([`place_with_homes`]).
 ///
 /// # Errors
 ///
@@ -393,4 +394,50 @@ pub(super) fn home_wages(
         entry.1 = rows;
     }
     Ok(homes)
+}
+
+/// The people the engine counts at work with `crew`, by home crew: its own people present first (its
+/// rows' people at work, less those away), then its guests, by home crew in order. Their sum is
+/// `engine_at_work`, and they are the people [`home_wages`] shares the crew's wages among.
+fn at_work_by_home(roster: &Roster, crew: u32) -> Result<Vec<(u32, u64)>, CountyReviewError> {
+    let mut away_from = 0_u64;
+    let mut holders = vec![(crew, 0_u64)];
+    for row in &roster.away {
+        if row.home == crew {
+            away_from = roster::checked_add(away_from, row.at_work)?;
+        } else if row.host == crew && row.at_work > 0 {
+            holders.push((row.home, row.at_work));
+        }
+    }
+    holders[0].1 = roster
+        .crew_at_work(crew)
+        .checked_sub(away_from)
+        .ok_or(CountyReviewError::RosterEngineMismatch)?;
+    Ok(holders)
+}
+
+/// `total` of what `crew` was paid, placed with the rows of its people's home crews by [`home_wages`]'
+/// rule: in proportion to the people the engine counts at work with it, its own people present and each
+/// home crew's people away there. The units left over go by largest remainder, so that the parts add up
+/// to `total` exactly; the crew's own people come first, then its guests by home crew, and an exact tie
+/// goes to the earlier. Returns each home crew and its part, in that order, the crew's own included.
+///
+/// # Errors
+///
+/// `RosterEngineMismatch` where more of the crew's people are away than its rows hold, and `Arithmetic`
+/// where the engine counts nobody at work with the crew and `total` is not zero, or a product leaves its
+/// range.
+pub(crate) fn place_with_homes(
+    roster: &Roster,
+    crew: u32,
+    total: u128,
+) -> Result<Vec<(u32, u128)>, CountyReviewError> {
+    let holders = at_work_by_home(roster, crew)?;
+    let weights: Vec<u64> = holders.iter().map(|holder| holder.1).collect();
+    let parts = split::split_by_largest_remainder(total, &weights)?;
+    Ok(holders
+        .iter()
+        .zip(parts)
+        .map(|(holder, part)| (holder.0, part))
+        .collect())
 }

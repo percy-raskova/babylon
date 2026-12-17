@@ -8,6 +8,14 @@
 //! [`super::district_share`] draws districts by, and it adds no number: every share is the crew's
 //! own pay, and the shares add up to it exactly.
 //!
+//! People at work away from their home crew are paid at the host as the host's people are, and the
+//! pay is their households', under the home crew's rows, as the County Review's session places away
+//! wages: the crew's whole hours, and then its millionths left over, are placed with its people's
+//! home crews in proportion to the people the engine counts at work with it, by largest remainder
+//! (`county_review::place_with_homes`), and each home crew's part is shared among the people its
+//! rows hold at work as above. A crew whose people are all away has no row of its own: its pay is
+//! all its home crews'. A household paid from two crews holds a part from each.
+//!
 //! The roster's order of a crew's people is its rows in order; in a row, the households of each
 //! district in the order of its seat's number ([`super::district_share`]); in a district, the
 //! households nobody reached before those reached; and in a household, its people at work.
@@ -16,7 +24,8 @@ use std::collections::BTreeMap;
 
 use super::election::{district_share, CountyCrewPay};
 use super::law::GovernmentError;
-use crate::{PositionKey, Roster};
+use crate::county_review;
+use crate::{CountyReviewError, PositionKey, Roster};
 
 /// What the county paid the households of one run of a roster row: households in the roster's
 /// order whose people were paid alike.
@@ -33,34 +42,35 @@ pub struct HouseholdPay {
     pub wages_micros: i128,
 }
 
-/// What the county paid every household of a crew, row by row in the roster's order, each row in
-/// runs of households paid alike (design B.3): the crew's pay shared exactly among the people the
-/// roster holds at work in it. Rows with nobody at work are left out.
+/// What the county paid of one crew's wages to every household, row by row in the roster's order,
+/// each row in runs of households paid alike (design B.3): the crew's pay placed with the rows of its
+/// people's home crews, its own among them, and each part shared exactly among the people the roster
+/// holds at work in that home crew. Rows paid nothing of it are left out.
 ///
 /// # Errors
 ///
 /// `InvalidRate` for a rate of zero or less; `CountyPayNotCanonical` for wages of zero or less, or
-/// a crew the roster holds nobody at work in; and `Arithmetic`.
+/// a crew the engine counts nobody at work in; `Electorate` for a roster whose people away its rows
+/// do not hold; and `Arithmetic`.
 pub fn county_pay_shares(
     roster: &Roster,
     pay: &CountyCrewPay,
 ) -> Result<Vec<HouseholdPay>, GovernmentError> {
-    let share = CrewShare::new(pay, people_at_work(roster, pay.crew)?)?;
-    let mut first = 0_u64;
+    let shares = Shares::new(roster, &BTreeMap::from([(pay.crew, *pay)]))?;
     let mut paid = Vec::new();
-    for row in &roster.rows {
-        if row.key.crew != Some(pay.crew) || row.key.at_work == 0 {
-            continue;
-        }
-        for (households, household) in share.runs(first, row.key.at_work, row.households)? {
+    for (index, row) in roster.rows.iter().enumerate() {
+        for (households, household) in shares.runs(index, &row.key, 0, row.households)? {
+            // One crew's pay is one part, or none for a row it does not reach.
+            let Some(part) = household.parts.first() else {
+                continue;
+            };
             paid.push(HouseholdPay {
                 key: row.key,
                 households,
-                hours: household.hours,
-                wages_micros: household.wages_micros()?,
+                hours: part.hours,
+                wages_micros: part.at(None)?,
             });
         }
-        first = add(first, people(row.households, row.key.at_work)?)?;
     }
     Ok(paid)
 }
@@ -130,147 +140,218 @@ impl Shared {
     }
 }
 
-/// A crew's pay, shared among its people (design B.3).
+/// A part of one crew's pay, shared among the people a home crew's rows hold at work (design B.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct CrewShare {
+struct CrewShare {
     /// The rate the period paid the crew.
     rate: i128,
-    /// Its whole hours at that rate.
+    /// The part's whole hours at that rate.
     hours: Shared,
-    /// What it was paid above its whole hours, in millionths of a dollar.
+    /// What the part holds above its whole hours, in millionths of a dollar.
     micros: Shared,
 }
 
-/// What the county paid the people at work of one household at their crew.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) struct Paid {
-    /// The crew's rate; zero where the county pays them nothing.
-    pub(super) rate: i128,
+/// What the county paid the people at work of one household from one crew.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PaidPart {
+    /// The crew's rate.
+    rate: i128,
     /// Their whole hours at the rate, together.
-    pub(super) hours: u64,
+    hours: u64,
     /// What they were paid above those hours, in millionths of a dollar, together.
-    pub(super) micros: u64,
+    micros: u64,
 }
 
-impl Paid {
+impl PaidPart {
     /// What they were paid, at the rate or at `floor` where it is higher: a floor lifts the rate
     /// of the hours, and not what was paid above them.
-    pub(super) fn at(self, floor: Option<i128>) -> Result<i128, GovernmentError> {
+    fn at(self, floor: Option<i128>) -> Result<i128, GovernmentError> {
         let rate = floor.map_or(self.rate, |floor| floor.max(self.rate));
         rate.checked_mul(i128::from(self.hours))
             .and_then(|wages| wages.checked_add(i128::from(self.micros)))
             .ok_or(GovernmentError::Arithmetic)
     }
+}
 
-    fn wages_micros(self) -> Result<i128, GovernmentError> {
-        self.at(None)
+/// What the county paid the people at work of one household: a part from each crew it pays them
+/// from, in order of crew; none where it pays them nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct Paid {
+    parts: Vec<PaidPart>,
+}
+
+impl Paid {
+    /// What they were paid, each part at its rate or at `floor` where it is higher.
+    pub(super) fn at(&self, floor: Option<i128>) -> Result<i128, GovernmentError> {
+        self.parts.iter().try_fold(0_i128, |paid, part| {
+            paid.checked_add(part.at(floor)?)
+                .ok_or(GovernmentError::Arithmetic)
+        })
     }
 }
 
 impl CrewShare {
-    /// `pay` shared among the crew's `people` at work.
-    ///
-    /// # Errors
-    ///
-    /// `InvalidRate` for a rate of zero or less; `CountyPayNotCanonical` for wages of zero or
-    /// less, or no people.
-    pub(super) fn new(pay: &CountyCrewPay, people: u64) -> Result<Self, GovernmentError> {
-        if pay.hourly_micros <= 0 {
-            return Err(GovernmentError::InvalidRate);
+    /// `hours` and `micros` of a crew's pay at `rate`, shared among `people`.
+    fn new(rate: i128, hours: u64, micros: u64, people: u64) -> Result<Self, GovernmentError> {
+        if people == 0 {
+            return Err(GovernmentError::Arithmetic);
         }
-        if pay.wages_micros <= 0 || people == 0 {
-            return Err(GovernmentError::CountyPayNotCanonical);
-        }
-        let hours = u64::try_from(pay.wages_micros / pay.hourly_micros)
-            .map_err(|_| GovernmentError::Arithmetic)?;
-        let micros = u64::try_from(pay.wages_micros % pay.hourly_micros)
-            .map_err(|_| GovernmentError::Arithmetic)?;
         Ok(Self {
-            rate: pay.hourly_micros,
+            rate,
             hours: Shared::new(hours, people),
             micros: Shared::new(micros, people),
         })
     }
 
     /// What one household whose first person at work is `first` in the crew's order was paid.
-    fn household(&self, first: u64, at_work: u64) -> Result<Paid, GovernmentError> {
-        Ok(Paid {
+    fn household(&self, first: u64, at_work: u64) -> Result<PaidPart, GovernmentError> {
+        Ok(PaidPart {
             rate: self.rate,
             hours: self.hours.household(first, at_work)?,
             micros: self.micros.household(first, at_work)?,
         })
     }
-
-    /// `households` households of `at_work` people each, the first of whose people is `first` in
-    /// the crew's order, in runs of households paid alike: each run's households and what each
-    /// was paid.
-    pub(super) fn runs(
-        &self,
-        first: u64,
-        at_work: u16,
-        households: u64,
-    ) -> Result<Vec<(u64, Paid)>, GovernmentError> {
-        let at_work = u64::from(at_work);
-        if households == 0 {
-            return Ok(Vec::new());
-        }
-        if at_work == 0 {
-            return Ok(vec![(households, Paid::default())]);
-        }
-        let mut cuts = vec![0, households];
-        for shared in [self.hours, self.micros] {
-            cuts.extend(
-                shared
-                    .cuts(first, at_work)
-                    .into_iter()
-                    .flatten()
-                    .filter(|cut| *cut < households),
-            );
-        }
-        cuts.sort_unstable();
-        cuts.dedup();
-        cuts.windows(2)
-            .map(|pair| {
-                let start = pair[0]
-                    .checked_mul(at_work)
-                    .and_then(|people| people.checked_add(first))
-                    .ok_or(GovernmentError::Arithmetic)?;
-                Ok((pair[1] - pair[0], self.household(start, at_work)?))
-            })
-            .collect()
-    }
 }
 
-/// Each crew's pay shared among its people, and where each roster row's people start in its
-/// crew's order.
+/// One crew's pay placed with its people's home crews (design B.3): each home crew whose rows hold a
+/// part of it, and the part shared among the people they hold at work.
+fn placed(roster: &Roster, pay: &CountyCrewPay) -> Result<Vec<(u32, CrewShare)>, GovernmentError> {
+    if pay.hourly_micros <= 0 {
+        return Err(GovernmentError::InvalidRate);
+    }
+    if pay.wages_micros <= 0 || roster.engine_at_work(pay.crew) == 0 {
+        return Err(GovernmentError::CountyPayNotCanonical);
+    }
+    let whole = |amount: i128| u128::try_from(amount).map_err(|_| GovernmentError::Arithmetic);
+    let place = |total: u128| {
+        county_review::place_with_homes(roster, pay.crew, total).map_err(|refusal| match refusal {
+            CountyReviewError::Arithmetic => GovernmentError::Arithmetic,
+            other => GovernmentError::Electorate(other),
+        })
+    };
+    let hours = place(whole(pay.wages_micros / pay.hourly_micros)?)?;
+    let micros = place(whole(pay.wages_micros % pay.hourly_micros)?)?;
+    let mut parts = Vec::with_capacity(hours.len());
+    for ((home, hours), (_, micros)) in hours.into_iter().zip(micros) {
+        if hours == 0 && micros == 0 {
+            continue;
+        }
+        let narrow = |part: u128| u64::try_from(part).map_err(|_| GovernmentError::Arithmetic);
+        let share = CrewShare::new(
+            pay.hourly_micros,
+            narrow(hours)?,
+            narrow(micros)?,
+            people_at_work(roster, home)?,
+        )?;
+        parts.push((home, share));
+    }
+    Ok(parts)
+}
+
+/// `households` households of `at_work` people each, the first of whose people is `first` in their
+/// crew's order, in runs of households paid alike by every part of `parts`: each run's households
+/// and what each was paid.
+fn runs(
+    parts: &[CrewShare],
+    first: u64,
+    at_work: u16,
+    households: u64,
+) -> Result<Vec<(u64, Paid)>, GovernmentError> {
+    let at_work = u64::from(at_work);
+    if households == 0 {
+        return Ok(Vec::new());
+    }
+    if at_work == 0 || parts.is_empty() {
+        return Ok(vec![(households, Paid::default())]);
+    }
+    let mut cuts = vec![0, households];
+    for shared in parts.iter().flat_map(|part| [part.hours, part.micros]) {
+        cuts.extend(
+            shared
+                .cuts(first, at_work)
+                .into_iter()
+                .flatten()
+                .filter(|cut| *cut < households),
+        );
+    }
+    cuts.sort_unstable();
+    cuts.dedup();
+    cuts.windows(2)
+        .map(|pair| {
+            let start = pair[0]
+                .checked_mul(at_work)
+                .and_then(|people| people.checked_add(first))
+                .ok_or(GovernmentError::Arithmetic)?;
+            let parts = parts
+                .iter()
+                .map(|part| part.household(start, at_work))
+                .collect::<Result<Vec<PaidPart>, GovernmentError>>()?;
+            Ok((pair[1] - pair[0], Paid { parts }))
+        })
+        .collect()
+}
+
+/// The county's pay placed with the rows of each home crew, and where each roster row's people start
+/// in its crew's order.
 pub(super) struct Shares {
-    crews: BTreeMap<u32, CrewShare>,
+    /// For each home crew, the parts of the county's pay its rows' people share, in order of the
+    /// crew that was paid.
+    homes: BTreeMap<u32, Vec<CrewShare>>,
     /// For each row of the roster, in order, the place of its first person at work in its crew.
     first: Vec<u64>,
 }
 
 impl Shares {
-    /// The shares of every crew of `pay` among the people `roster` holds at work in it.
+    /// The pay of every crew of `pay`, placed with the people `roster` holds at work in its people's
+    /// home crews.
     pub(super) fn new(
         roster: &Roster,
         pay: &BTreeMap<u32, CountyCrewPay>,
     ) -> Result<Self, GovernmentError> {
-        let mut crews = BTreeMap::new();
-        for (crew, row) in pay {
-            crews.insert(*crew, CrewShare::new(row, people_at_work(roster, *crew)?)?);
+        let mut homes: BTreeMap<u32, Vec<CrewShare>> = BTreeMap::new();
+        for row in pay.values() {
+            for (home, share) in placed(roster, row)? {
+                homes.entry(home).or_default().push(share);
+            }
         }
-        let mut placed: BTreeMap<u32, u64> = BTreeMap::new();
+        let mut counted: BTreeMap<u32, u64> = BTreeMap::new();
         let mut first = Vec::with_capacity(roster.rows.len());
         for row in &roster.rows {
             let Some(crew) = row.key.crew else {
                 first.push(0);
                 continue;
             };
-            let place = placed.entry(crew).or_default();
+            let place = counted.entry(crew).or_default();
             first.push(*place);
             *place = add(*place, people(row.households, row.key.at_work)?)?;
         }
-        Ok(Self { crews, first })
+        Ok(Self { homes, first })
+    }
+
+    /// The parts of the county's pay the households at `key` share.
+    fn parts(&self, key: &PositionKey) -> &[CrewShare] {
+        key.crew
+            .and_then(|crew| self.homes.get(&crew))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// What the county paid the households of row `index` of the roster, `key`, from household
+    /// `from` of the row, `households` of them: runs of households paid alike, in the roster's
+    /// order.
+    fn runs(
+        &self,
+        index: usize,
+        key: &PositionKey,
+        from: u64,
+        households: u64,
+    ) -> Result<Vec<(u64, Paid)>, GovernmentError> {
+        let row_first = self
+            .first
+            .get(index)
+            .copied()
+            .ok_or(GovernmentError::Arithmetic)?;
+        let first = add(row_first, people(from, key.at_work)?)?;
+        runs(self.parts(key), first, key.at_work, households)
     }
 
     /// What the county paid the households of row `index` of the roster, `key`, in the district
@@ -284,24 +365,17 @@ impl Shares {
         (seats, seat): (u16, u16),
         (from, households): (u64, u64),
     ) -> Result<Vec<(u64, Paid)>, GovernmentError> {
-        let share = key.crew.and_then(|crew| self.crews.get(&crew));
-        let Some(share) = share else {
+        if self.parts(key).is_empty() {
             return Ok(if households == 0 {
                 Vec::new()
             } else {
                 vec![(households, Paid::default())]
             });
-        };
+        }
         let mut before = from;
         for lower in 1..seat {
             before = add(before, district_share(row_households, seats, lower)?)?;
         }
-        let row_first = self
-            .first
-            .get(index)
-            .copied()
-            .ok_or(GovernmentError::Arithmetic)?;
-        let first = add(row_first, people(before, key.at_work)?)?;
-        share.runs(first, key.at_work, households)
+        self.runs(index, key, before, households)
     }
 }

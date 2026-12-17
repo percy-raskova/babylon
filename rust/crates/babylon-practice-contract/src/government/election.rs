@@ -31,13 +31,15 @@
 //!   order. Where a group's hours run out inside one row of one district, the households nobody
 //!   reached and the households reached are admitted in proportion, an exact tie going to those
 //!   nobody reached, as the roster takes households from a row.
-//! - **People working away.** The roster holds them by crew and not by household. Where any are
-//!   at work away from, or at, a crew the county funds, the roster cannot give those households'
-//!   county income, and the count is refused.
 //! - **A household's county pay** is its people's shares of what the county paid their crew: the
 //!   crew's whole hours shared among its people by exact division, the hours left over, and then
 //!   the millionths of a dollar left over, going one each to its people in the roster's order
 //!   (`pay_share`). A district's part of a row lists the households nobody reached first.
+//! - **People working away.** The roster holds them by crew and not by household. Their county
+//!   pay is placed with their home crew's rows, as the County Review's session places away wages:
+//!   a crew's pay goes to its own people present and to each home crew's people away there, in
+//!   proportion, by largest remainder, and each home crew's part is shared among the people its
+//!   rows hold at work. A household paid from two crews is read once, with both.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -490,7 +492,8 @@ pub(super) struct Books {
     unit_price_micros: i128,
     /// What a vote costs: its hours at the county's going wage.
     vote_cost_micros: i128,
-    /// The pay of each crew the county's account funds, shared among its people.
+    /// The pay of each crew the county's account funds, placed with its people's home crews and
+    /// shared among their people.
     shares: Shares,
 }
 
@@ -509,12 +512,6 @@ impl Books {
             return Err(GovernmentError::FreeHoursShape);
         }
         let pay = county_pay(config, electorate.county_pay)?;
-        let paid_away = electorate.roster.away.iter().any(|row| {
-            row.at_work > 0 && (pay.contains_key(&row.home) || pay.contains_key(&row.host))
-        });
-        if paid_away {
-            return Err(GovernmentError::AwayAtCountyCrew);
-        }
         Ok(Self {
             unit_price_micros: config.unit_price_micros,
             vote_cost_micros: times_micros(i128::from(VOTE_HOURS), config.going_wage_micros)?,
@@ -523,14 +520,15 @@ impl Books {
     }
 
     /// What the books of one household at `key` would hold from the county over the next year:
-    /// `paid`, its people's shares of their crew's pay where the county funds it, and its relief
+    /// `paid`, its people's shares of the pay of each crew the county funds that pays them, at home
+    /// or away, and its relief
     /// units at the unit price. With no floor that is what the county's rows paid it in the
     /// period that closed, times the year. A floor lifts a rate under it, by a pay floor's own
     /// arithmetic (design D.2).
     fn worth(
         &self,
         key: &PositionKey,
-        paid: Paid,
+        paid: &Paid,
         floor: Option<i128>,
     ) -> Result<i128, GovernmentError> {
         let pay = paid.at(floor)?;
@@ -820,7 +818,7 @@ fn reacher(contests: &[Contest<'_>], key: PositionKey) -> Result<Option<Reacher>
 fn choose(
     books: &Books,
     contests: &[Contest<'_>],
-    (key, county): (&PositionKey, Paid),
+    (key, county): (&PositionKey, &Paid),
     reached_by: Option<(usize, usize)>,
 ) -> Result<Option<(usize, usize)>, GovernmentError> {
     let paid = books.worth(key, county, None)?;
@@ -901,7 +899,7 @@ fn count_seat(
         let mut choices = Vec::with_capacity(runs.len());
         let mut wanted = Vec::with_capacity(runs.len());
         for (run, paid, reached_by) in &runs {
-            let choice = choose(books, contests, (&row.key, *paid), *reached_by)?;
+            let choice = choose(books, contests, (&row.key, paid), *reached_by)?;
             wanted.push(if choice.is_some() { *run } else { 0 });
             choices.push(choice);
         }
@@ -1052,8 +1050,8 @@ fn hour_charges(had: &[u64], left: &[u64]) -> Result<Vec<HourCharge>, Government
 ///
 /// The refusals of [`Body::validate`], [`LawRegister::validate`] and [`Slate::validate`];
 /// `Electorate` with the County Review's own refusal of the configuration or the roster;
-/// `ElectorateOutsideBody`, `FreeHoursShape`, `CountyPayNotCanonical`, `InvalidRate` and
-/// `AwayAtCountyCrew` for an electorate the count cannot read; `BillOutsideBody`,
+/// `ElectorateOutsideBody`, `FreeHoursShape`, `CountyPayNotCanonical` and `InvalidRate` for an
+/// electorate the count cannot read; `BillOutsideBody`,
 /// `ReachOutsideRoster`, `ReachExceedsHouseholds`, `NoSuchSeat`, `SlateHoldsSeat`,
 /// `SlateGivenTwice` and `ReachOfTwoSlates` for a ballot it cannot read; and `Arithmetic`.
 pub fn count_body(

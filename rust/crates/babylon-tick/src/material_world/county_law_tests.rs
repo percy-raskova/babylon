@@ -12,9 +12,9 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     Body, CountyDebtOrder, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
-    CountyMotion, CountyReviewState, DecisionKind, EnactingAct, EventCause, EventId, EventKind,
-    FloorStep, LawEffective, LawJurisdiction, LawRow, LawStatus, LawValue, Lever, PerceivedThreat,
-    GOVERNMENT_OPENING,
+    CountyLapsedMotion, CountyMotion, CountyReviewState, DecisionKind, EnactingAct, EventActor,
+    EventCause, EventId, EventKind, FloorStep, LapseReason, LawEffective, LawJurisdiction, LawRow,
+    LawStatus, LawValue, Lever, PerceivedThreat, GOVERNMENT_OPENING,
 };
 
 use super::county_debt_bind_tests as bind;
@@ -230,6 +230,138 @@ fn a_bill_moved_at_n_is_news_at_n_plus_1_and_in_force_at_n_plus_2() {
         0,
         "a law is news once, in its first period"
     );
+}
+
+/// Design D.3: a bill moved at N whose mover lost every seat at the seating of N+1 lapses at
+/// N+1. The body takes no roll call, nothing is enacted, and the county administration says so,
+/// citing the motion.
+#[test]
+fn a_bill_whose_mover_holds_no_seat_at_its_roll_call_lapses() {
+    let terms = terms();
+    let row = floor(Lever::CountyPayFloor, 30_000_000, MOVED);
+    let moved = county_law::hold_law(
+        Some(&terms),
+        Some(governed(1)),
+        Some(motion(row.clone(), MOVED)),
+        MOVED,
+    )
+    .expect("the motion is received")
+    .expect("a government holds the motion");
+    let unseated = CountyGovernment {
+        body: body_with(0),
+        ..moved
+    };
+    let lapsed = county_law::hold_law(Some(&terms), Some(unseated), None, MOVED + 1)
+        .expect("a motion without a seat lapses and the period goes on")
+        .expect("the government stands");
+    let record = CountyLapsedMotion {
+        lapsed_period: MOVED + 1,
+        motion: motion(row, MOVED),
+        reason: LapseReason::MoverHoldsNoSeat,
+    };
+    assert_eq!(lapsed.law.lapsed, vec![record.clone()]);
+    assert_eq!(lapsed.law.motion, None, "nothing waits");
+    assert_eq!(lapsed.law.roll_call, None, "the body took no roll call");
+    assert_eq!(lapsed.law.enacted, Vec::new(), "nothing is enacted");
+
+    let news = county_law::law_events(Some(&lapsed), MOVED + 1, COUNTY_ACTOR, 2, None)
+        .expect("the lapse's events");
+    assert_eq!(
+        writes(&news.events),
+        vec!["county_motion_lapsed/county_pay_floor/mover_holds_no_seat".to_owned()]
+    );
+    let act = &news.events[0];
+    assert_eq!(act.kind, EventKind::Act);
+    assert_eq!(act.actor, Some(EventActor::StateApparatus(COUNTY_ACTOR)));
+    assert_eq!(act.causes, vec![EventCause::Decision(record.digest())]);
+    assert_eq!(news.decisions.len(), 1);
+    assert_eq!(news.decisions[0].kind, DecisionKind::CountyMotionLapsed);
+    assert_eq!(news.decisions[0].digest, record.digest());
+    assert_eq!(
+        county_law::law_events(Some(&lapsed), MOVED + 2, COUNTY_ACTOR, 0, None)
+            .expect("a quiet period")
+            .events
+            .len(),
+        0,
+        "a lapse is news once"
+    );
+}
+
+/// Design D.3: a bill moved in the period whose seating took its mover's last seat lapses in that
+/// period. The motion is news of the act that moved it, and its lapse follows.
+#[test]
+fn a_bill_moved_in_the_period_its_mover_lost_every_seat_lapses_at_once() {
+    let row = bill(
+        Lever::OrderWhenShort,
+        LawValue::DebtOrder(CountyDebtOrder::Force),
+        MOVED,
+    );
+    let lapsed = county_law::hold_law(
+        Some(&terms()),
+        Some(governed(0)),
+        Some(motion(row.clone(), MOVED)),
+        MOVED,
+    )
+    .expect("a motion without a seat lapses and the period goes on")
+    .expect("the government keeps the lapse");
+    let record = CountyLapsedMotion {
+        lapsed_period: MOVED,
+        motion: motion(row, MOVED),
+        reason: LapseReason::MoverHoldsNoSeat,
+    };
+    assert_eq!(lapsed.law.lapsed, vec![record.clone()]);
+    assert_eq!(lapsed.law.motion, None, "nothing waits for the next period");
+    assert_eq!(
+        county_law::hold_law(Some(&terms()), Some(lapsed.clone()), None, MOVED + 1),
+        Ok(Some(lapsed.clone())),
+        "no roll call follows a lapse"
+    );
+
+    let act = EventId([42; 32]);
+    let news = county_law::law_events(Some(&lapsed), MOVED, COUNTY_ACTOR, 3, Some(act))
+        .expect("the motion's and the lapse's events");
+    assert_eq!(
+        writes(&news.events),
+        vec![
+            format!("county_motion/order_when_short/{MOVER}"),
+            "county_motion_lapsed/order_when_short/mover_holds_no_seat".to_owned(),
+        ]
+    );
+    assert_eq!(news.events[0].causes, vec![EventCause::Event(act)]);
+    assert_eq!(
+        news.events[1].causes,
+        vec![EventCause::Decision(record.digest())]
+    );
+    assert_eq!(
+        (news.events[0].ordinal, news.events[1].ordinal),
+        (3, 4),
+        "the motion, then its lapse"
+    );
+}
+
+/// The motions a period's law still refuses: another period's, another body's, or one in force at
+/// the wrong period. A seat is not among them: without one a motion lapses.
+#[test]
+fn a_motion_out_of_shape_is_still_refused() {
+    let row = floor(Lever::CountyPayFloor, 30_000_000, MOVED);
+    let mut elsewhere = row.clone();
+    elsewhere.jurisdiction = LawJurisdiction::Place(*b"26125");
+    let late = floor(Lever::CountyPayFloor, 30_000_000, MOVED + 1);
+    for (bill, moved) in [(row, MOVED - 1), (elsewhere, MOVED), (late, MOVED)] {
+        for won in [0, 1] {
+            assert_eq!(
+                county_law::hold_law(
+                    Some(&terms()),
+                    Some(governed(won)),
+                    Some(motion(bill.clone(), moved)),
+                    MOVED,
+                ),
+                Err(MaterialWorldError::CountyReview(
+                    CountyReviewRegisterError::Government
+                ))
+            );
+        }
+    }
 }
 
 #[test]
@@ -564,6 +696,15 @@ fn the_raise_meets_the_county_debt_bind_and_the_county_is_short_sooner() {
 /// The paid world opening period 1 with the mover in 10 seats and a county pay floor of
 /// `floor` moved at period 0: voted at 1, in force at 2.
 fn governed_opening(floor: i128) -> (MaterialCatalog, MaterialWorldRegister, LawRow) {
+    governed_opening_with(10, floor)
+}
+
+/// The paid world opening period 1 with the mover in `won` seats and a county pay floor of
+/// `floor` moved at period 0.
+fn governed_opening_with(
+    won: usize,
+    floor: i128,
+) -> (MaterialCatalog, MaterialWorldRegister, LawRow) {
     let row = LawRow {
         effective: LawEffective {
             from: 2,
@@ -576,7 +717,7 @@ fn governed_opening(floor: i128) -> (MaterialCatalog, MaterialWorldRegister, Law
         ..floor_row()
     };
     let county = config(1);
-    let mut government = governed(10);
+    let mut government = governed(won);
     government.law.motion = Some(CountyMotion {
         moved_period: 0,
         mover: MOVER,
@@ -702,4 +843,71 @@ fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the
 
 fn floor_row() -> LawRow {
     floor(Lever::CountyPayFloor, 30_000_000, MOVED)
+}
+
+/// Design D.3 on the tick: the county's period whose body holds no seat of the mover of the bill
+/// waiting for its vote closes. The bill lapses, the county keeps nothing of it as law, and the
+/// period's events carry the lapse as the county's act citing it.
+#[test]
+fn the_countys_period_closes_when_the_mover_holds_no_seat_at_the_roll_call() {
+    let county = config(1);
+    let (catalog, opening, row) = governed_opening_with(0, 30_000_000);
+    let opening = opening
+        .with_pay_fight(&catalog, PayFightRegister::opening(), None)
+        .expect("the world weighs the pay fight");
+    let mut prepared = opening.prepare_next(&catalog).expect("the period closes");
+    let (config, organizer, journal) = organizer_for(&county);
+    prepared
+        .set_organizer(&catalog, config, organizer, journal, &resolver())
+        .expect("the organizer binds");
+    let before = grant(prepared.register().state());
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver(), Some(&terms()))
+        .expect("the county's period closes with the bill lapsed");
+    let government = prepared
+        .register()
+        .county_review()
+        .and_then(|county| county.state().government.clone())
+        .expect("the county keeps its government");
+    assert_eq!(government.law.roll_call, None);
+    assert_eq!(government.law.enacted, Vec::new());
+    assert_eq!(
+        government
+            .law
+            .lapsed
+            .iter()
+            .map(|lapse| (lapse.lapsed_period, lapse.motion.bill.clone()))
+            .collect::<Vec<_>>(),
+        vec![(1, row)]
+    );
+    assert_eq!(grant(prepared.register().state()), before, "no floor lifts");
+    let events = crate::causal_events::material_period_events(
+        &opening,
+        prepared.register(),
+        &babylon_practice_contract::StateForces::default(),
+        None,
+        None,
+    )
+    .expect("the period's events are well formed");
+    let lapse = events
+        .events()
+        .iter()
+        .find(|event| {
+            event
+                .writes
+                .iter()
+                .any(|write| write.starts_with("county_motion_lapsed/"))
+        })
+        .expect("the lapse is news in the period of the roll call it did not get");
+    assert_eq!(
+        lapse.writes,
+        vec!["county_motion_lapsed/county_pay_floor/mover_holds_no_seat".to_owned()]
+    );
+    assert!(events.events().iter().all(|event| !event
+        .writes
+        .iter()
+        .any(|write| write.starts_with("county_roll_call"))));
+    assert!(events
+        .decisions()
+        .iter()
+        .any(|decision| decision.kind == DecisionKind::CountyMotionLapsed));
 }

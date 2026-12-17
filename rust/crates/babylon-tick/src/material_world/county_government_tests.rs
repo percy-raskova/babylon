@@ -1013,6 +1013,125 @@ fn the_law_enacted_before_the_filing_period_stands_through_the_filing_and_the_se
     );
 }
 
+/// The government at the seating of 105, after the challenger, seated in seat 1 at 53, moves
+/// `bill` at `moved` (104, the period before, or 105 itself) and does not file again: the
+/// incumbents file at 96 and take the seat back at the seating of 105. Each period runs the
+/// government's step and then the law's, in the order of the county's period.
+fn unseated_at_105_with_a_bill_moved_at(moved: u64, bill: &LawRow) -> CountyGovernment {
+    let terms = terms_on_lines();
+    let (_, mut state) = challenger_seated();
+    let motion = |at: u64| {
+        (at == moved).then(|| babylon_practice_contract::CountyMotion {
+            moved_period: moved,
+            mover: CHALLENGER,
+            receipt_id: [7; 32],
+            bill: bill.clone(),
+        })
+    };
+    for at in [96, 99, 100, 103, 104, 105] {
+        let (config, _, facts) = period(at);
+        let held = hold_under(&terms, &state, &config, &facts, &[], &[]);
+        let government = super::county_law::hold_law(Some(&terms), held.government, motion(at), at)
+            .expect("the county's law holds")
+            .expect("the government stays");
+        if at == 104 {
+            assert_eq!(government.body.seats_held_by(CHALLENGER), 1);
+        }
+        state = with(&state, Some(government));
+        assert_eq!(
+            babylon_practice_contract::validate_county_review_state(&config, &state),
+            Ok(()),
+            "the county holds its government at {at}"
+        );
+    }
+    let government = state.government.expect("the government stays");
+    assert_eq!(
+        government.body.seats_held_by(CHALLENGER),
+        0,
+        "the seat changed hands at 105"
+    );
+    government
+}
+
+/// A bill moved by the challenger at `moved`, in force two periods after.
+fn bill_moved_at(moved: u64) -> LawRow {
+    let from = moved + 2;
+    LawRow {
+        value: LawValue::Floor(vec![FloorStep {
+            from_period: from,
+            hourly_micros: FLOOR_MICROS,
+        }]),
+        effective: LawEffective { from, until: None },
+        ..county_floor()
+    }
+}
+
+/// Design D.3, the first path: a bill moved at 104 by the organization that loses its last seat at
+/// the seating of 105 lapses at 105. The body takes no roll call, nothing is enacted, and the
+/// county files the lapse, citing the motion; the period closes.
+#[test]
+fn a_bill_moved_before_the_seating_that_unseats_its_mover_lapses() {
+    const COUNTY: u64 = 900;
+    let bill = bill_moved_at(104);
+    let government = unseated_at_105_with_a_bill_moved_at(104, &bill);
+    let law = &government.law;
+    assert_eq!(law.motion, None);
+    assert_eq!(law.roll_call, None, "no roll call was taken");
+    assert_eq!(law.enacted, Vec::new());
+    let [lapse] = law.lapsed.as_slice() else {
+        panic!("one motion lapsed: {:?}", law.lapsed);
+    };
+    assert_eq!(
+        (
+            lapse.lapsed_period,
+            lapse.motion.moved_period,
+            &lapse.motion.bill
+        ),
+        (105, 104, &bill)
+    );
+    let filed = super::county_law::law_events(Some(&government), 105, COUNTY, 0, None)
+        .expect("the lapse's events");
+    assert_eq!(
+        filed
+            .events
+            .iter()
+            .map(|event| event.writes.join(","))
+            .collect::<Vec<_>>(),
+        vec!["county_motion_lapsed/county_pay_floor/mover_holds_no_seat".to_owned()]
+    );
+    assert_eq!(filed.decisions[0].kind, DecisionKind::CountyMotionLapsed);
+}
+
+/// Design D.3, the second path: a bill moved at 105, the period whose seating takes the mover's
+/// last seat, lapses in 105. The motion is news, then its lapse.
+#[test]
+fn a_bill_moved_in_the_seating_period_that_unseats_its_mover_lapses() {
+    const COUNTY: u64 = 900;
+    let bill = bill_moved_at(105);
+    let government = unseated_at_105_with_a_bill_moved_at(105, &bill);
+    let law = &government.law;
+    assert_eq!((&law.motion, &law.roll_call), (&None, &None));
+    assert_eq!(law.enacted, Vec::new());
+    let [lapse] = law.lapsed.as_slice() else {
+        panic!("one motion lapsed: {:?}", law.lapsed);
+    };
+    assert_eq!((lapse.lapsed_period, lapse.motion.moved_period), (105, 105));
+    let act = EventId([42; 32]);
+    let filed = super::county_law::law_events(Some(&government), 105, COUNTY, 0, Some(act))
+        .expect("the motion's and the lapse's events");
+    assert_eq!(
+        filed
+            .events
+            .iter()
+            .map(|event| event.writes.join(","))
+            .collect::<Vec<_>>(),
+        vec![
+            format!("county_motion/county_pay_floor/{CHALLENGER}"),
+            "county_motion_lapsed/county_pay_floor/mover_holds_no_seat".to_owned(),
+        ]
+    );
+}
+
 /// B.9.5, E.9: the organization files again in the larger party's primary but reaches nobody. The
 /// households the county pays vote for the body's holder, the incumbents, who stand there.
 #[test]

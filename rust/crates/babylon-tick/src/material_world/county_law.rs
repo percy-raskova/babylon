@@ -24,10 +24,10 @@ use babylon_material_circuit::{
     PublicAccountId, PublicTransferTreatment, RateOrder, SiteId, UnitId,
 };
 use babylon_practice_contract::{
-    CountyDebtOrder, CountyGovernment, CountyGovernmentTerms, CountyMotion, CountyRollCall,
-    DecisionKind, EventDecision, EventError, EventId, LawJurisdiction, LawRegister, LawScope,
-    LawStatus, LawValue, Lever, OrganizerConfig, OrganizerPeriodJournalEntries, PerceivedThreat,
-    PeriodEventsError,
+    CountyDebtOrder, CountyGovernment, CountyGovernmentTerms, CountyLapsedMotion, CountyMotion,
+    CountyRollCall, DecisionKind, EventDecision, EventError, EventId, LapseReason, LawJurisdiction,
+    LawRegister, LawScope, LawStatus, LawValue, Lever, OrganizerConfig,
+    OrganizerPeriodJournalEntries, PerceivedThreat, PeriodEventsError,
 };
 
 use super::county_government::{self, GovernmentEvents};
@@ -62,10 +62,14 @@ pub(super) fn period_motion(
 /// kept; a motion where the county has kept no government is received by the Commission as it
 /// stands.
 ///
+/// A motion whose mover holds no seat on the body as it stands after this period's seating lapses
+/// (design D.3): the waiting one gets no roll call, the period's own does not wait, nothing of
+/// either is enacted, and the county keeps the period's lapses in place of any earlier ones.
+///
 /// # Errors
 ///
 /// `Government` for a motion in a game without the Commission's terms, a motion of another
-/// period, of a row that is not the county's, or by an organization that holds no seat, a motion
+/// period or of a row that is not the county's or not in force two periods after it, a motion
 /// waiting from this period or a later one, or a row the register refuses.
 pub(super) fn hold_law(
     terms: Option<&CountyGovernmentTerms>,
@@ -82,37 +86,50 @@ pub(super) fn hold_law(
             CountyGovernment::standing(county_government::standing_body(terms, period)?)
         }
     };
+    let mut lapsed = Vec::new();
+    let mut seated_or_lapsed = |motion: CountyMotion, body: &babylon_practice_contract::Body| {
+        if body.seats_held_by(motion.mover) > 0 {
+            return Some(motion);
+        }
+        lapsed.push(CountyLapsedMotion {
+            lapsed_period: period,
+            motion,
+            reason: LapseReason::MoverHoldsNoSeat,
+        });
+        None
+    };
     if let Some(waiting) = government.law.motion.take() {
         if waiting.moved_period >= period {
             return Err(refused());
         }
         let terms = terms.ok_or_else(refused)?;
-        let roll_call =
-            government
-                .body
-                .roll_call(&waiting.bill, waiting.mover, terms.incumbents)?;
-        if roll_call.enacted() {
-            let mut rows = government.law.enacted.clone();
-            rows.push(waiting.bill.clone());
-            government.law.enacted = LawRegister::new(rows).map_err(|_| refused())?.rows;
+        if let Some(waiting) = seated_or_lapsed(waiting, &government.body) {
+            let roll_call =
+                government
+                    .body
+                    .roll_call(&waiting.bill, waiting.mover, terms.incumbents)?;
+            if roll_call.enacted() {
+                let mut rows = government.law.enacted.clone();
+                rows.push(waiting.bill.clone());
+                government.law.enacted = LawRegister::new(rows).map_err(|_| refused())?.rows;
+            }
+            government.law.roll_call = Some(CountyRollCall {
+                voted_period: period,
+                motion: waiting,
+                roll_call,
+            });
         }
-        government.law.roll_call = Some(CountyRollCall {
-            voted_period: period,
-            motion: waiting,
-            roll_call,
-        });
     }
     if let Some(motion) = motion {
         let from = period.checked_add(2).ok_or_else(refused)?;
         let of_county = motion.bill.jurisdiction == government.body.jurisdiction;
-        if motion.moved_period != period
-            || !of_county
-            || motion.bill.effective.from != from
-            || government.body.seats_held_by(motion.mover) == 0
-        {
+        if motion.moved_period != period || !of_county || motion.bill.effective.from != from {
             return Err(refused());
         }
-        government.law.motion = Some(motion);
+        government.law.motion = seated_or_lapsed(motion, &government.body);
+    }
+    if !lapsed.is_empty() {
+        government.law.lapsed = lapsed;
     }
     Ok(Some(government))
 }
@@ -394,10 +411,11 @@ pub(super) fn hold_debt_order(
 }
 
 /// The events of the county's law in `period` from `ordinal`, read from its government as the
-/// period closed (`after`): the motion moved in the period, an outcome of the organizer's act
-/// `moved`; the roll call taken in the period, with the enacted bill's status as the vote leaves
-/// it; and each row of the county's law in its first period, in force or void. The county
-/// administration `actor` holds the vote and applies the row. Nothing otherwise.
+/// period closed (`after`): the roll call taken in the period, with the enacted bill's status as
+/// the vote leaves it; each row of the county's law in its first period, in force or void; the
+/// motion moved in the period, an outcome of the organizer's act `moved`, whether it waits or
+/// lapsed at once; and each motion that lapsed in the period. The county administration `actor`
+/// holds the vote, applies the row and records the lapse. Nothing otherwise.
 ///
 /// # Errors
 ///
@@ -471,11 +489,18 @@ pub(crate) fn law_events(
             row,
         )?);
     }
-    if let Some(motion) = law
+    let lapsed: Vec<&CountyLapsedMotion> = law
+        .lapsed
+        .iter()
+        .filter(|lapse| lapse.lapsed_period == period)
+        .collect();
+    // The period's own motion is news whether it waits for its vote or lapsed at once.
+    let moved_now = law
         .motion
-        .as_ref()
-        .filter(|motion| motion.moved_period == period)
-    {
+        .iter()
+        .chain(lapsed.iter().map(|lapse| &lapse.motion))
+        .find(|motion| motion.moved_period == period);
+    if let Some(motion) = moved_now {
         let moved = moved.ok_or(EventError::OutcomeWithoutEventCause)?;
         filed
             .events
@@ -484,6 +509,16 @@ pub(crate) fn law_events(
                 moved,
                 next(&filed)?,
             )?);
+    }
+    for lapse in lapsed {
+        let events =
+            babylon_practice_contract::county_motion_lapsed_events(lapse, actor, next(&filed)?)?;
+        filed.events.extend(events);
+        filed.decisions.push(EventDecision::from_body(
+            lapse.digest(),
+            DecisionKind::CountyMotionLapsed,
+            lapse,
+        )?);
     }
     Ok(filed)
 }

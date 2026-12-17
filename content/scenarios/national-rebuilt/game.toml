@@ -54,7 +54,10 @@ opening_debt_source = "Wayne County, Michigan, Annual Comprehensive Financial Re
 # MCL 46.411), the primary is the Tuesday after the first Monday of August (MCL 168.534), the count is the
 # November election, the Tuesday after the first Monday of November (MCL 168.641(1)(c)), and the members take
 # their seats on 1 January after it (MCL 46.410(2)). Each of the 15 districts counts an equal fifteenth of
-# the roster (Derived: the roster holds no residence). Read 2026-12-16.
+# the roster (Derived: the roster holds no residence). Read 2026-12-16. Step 10 adds the parties: each is a
+# line on the ballot and not an organization (design B.9.1), the line of each seat as the game opens, and the
+# signatures a qualifying petition without party affiliation needs (MCL 168.590c: it closes on the 110th day
+# before the November election). Absent the parties no seat has a line and no primary is held.
 [county_government]
 evidence_class = "Observed"
 county = "26163"
@@ -68,6 +71,12 @@ last_election_year = 2024
 term_source = "MCL 45.514, as 2021 PA 121 amended it, and MCL 46.410(2): a commissioner elected at or after the 2024 general November election serves 4 years from 1 January after the election"
 filing_fee_usd = 100
 filing_fee_source = "MCL 46.411: a candidate for county commissioner files a petition or pays a nonrefundable fee of $100"
+parties = { larger_party = "primary", smaller_party = "primary" }
+parties_source = "MCL 168.532: a party whose principal candidate received 5 per cent or more of the vote for Secretary of State nominates at the August primary; both parties of the Commission do. Named by kind, never by their real names (ADR334 V5)"
+opening_lines = ["larger_party", "larger_party", "larger_party", "larger_party", "larger_party", "larger_party", "larger_party", "larger_party", "smaller_party", "larger_party", "larger_party", "larger_party", "larger_party", "larger_party", "larger_party"]
+opening_lines_source = "Wikipedia, Wayne County Commission (read 16 December 2026): district 9 is held on the smaller party's line and the other 14 districts on the larger party's"
+qualifying_petition_signatures = 900
+qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a district of 100,000 to 199,999 people, the statute's minimum; MCL 168.590 allows no fee in place of a qualifying petition without party affiliation"
 
 [economy_adjustment]
 enabled = true

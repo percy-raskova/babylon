@@ -5,7 +5,7 @@ use crate::national_economy::grain::NationalGrainPolicy;
 
 use super::admission;
 use babylon_practice_contract::OrganizerSharingBasis;
-use babylon_practice_contract::{BodyTerms, CountyElectionCalendar};
+use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
@@ -834,7 +834,7 @@ pub struct GameCountyReviewPolicy {
 /// The county's government (`[county_government]`, ADR364; elections and government design, F.3 step 0): one
 /// body, the county's legislature, and when it is elected. Each number is Observed and names its source in the
 /// table; the calendar's periods are Derived from them and the Designed opening.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameCountyGovernmentPolicy {
     /// The county the body governs: the county review's, whose roster is counted.
     pub county: CountyGeoid,
@@ -844,6 +844,10 @@ pub struct GameCountyGovernmentPolicy {
     pub calendar: CountyElectionCalendar,
     /// What a candidate pays to file, not refunded.
     pub filing_fee: Currency,
+    /// The body's parties, its lines as the game opens and the signatures a qualifying petition needs
+    /// (design B.9.1, B.9.2, F.3 step 10). `None` when the table writes none: then no seat has a line and no
+    /// primary is held.
+    pub parties: Option<PartyTerms>,
 }
 
 /// Captured Designed gift terms; ordinary market prices remain independent.

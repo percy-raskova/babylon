@@ -1028,17 +1028,43 @@ run = "echo \"Current: $SOUNDFONT\" && ls -lh \"$SOUNDFONT\""
 # =============================================================================
 
 [tasks."rust:check-no-docs"]
-description = "Canonical Rust gate: format, all-target Clippy, one reported test pass, doctests and BSL sentinels. Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries. Sequential; no documentation generation."
+description = "Canonical Rust gate: rust:lint (format, BSL sentinels, all-target Clippy), then rust:check-tests (one reported test pass and doctests). Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries. Sequential; no documentation generation."
 usage = 'flag "--dev" help="Select dev integration contracts; full workspace tests are the default"'
 dir = "rust"
 run = """
 set -e
-cargo fmt --all -- --check
+mise run rust:lint
+if [ "${usage_dev:-false}" = true ]; then
+  mise run rust:check-tests -- --dev
+else
+  mise run rust:check-tests
+fi
+"""
+
+[tasks."rust:lint"]
+description = "Rust lint leg of rust:check-no-docs and hosted CI's Rust Lint job: rustfmt check, bsl-lint sentinels, all-target Clippy. Runs every leg and fails if any failed, so one run reports every lint finding."
+dir = "rust"
+run = """
+status=0
+cargo fmt --all -- --check || status=1
+# Explicit non-Clippy/test exception: bsl-lint checks repository relationships
+# (frozen citations, namespaces, authority, and non-authorability) that Cargo's
+# workspace compilation cannot express.
+cargo run -p bsl-lint --locked -- all || status=1
 # cognitive_complexity (threshold owned in rust/clippy.toml, Director ruling
 # 2026-08-15) is the Rust radon-equivalent: denied workspace-wide here. The
 # six formerly scoped pedantic packages inherit workspace lint policy from
 # their manifests, so this single pass preserves that package boundary.
-cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::cognitive_complexity
+cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::cognitive_complexity || status=1
+exit "$status"
+"""
+
+[tasks."rust:check-tests"]
+description = "Rust test leg of rust:check-no-docs: one reported nextest pass and the doctests. Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries."
+usage = 'flag "--dev" help="Select dev integration contracts; full workspace tests are the default"'
+dir = "rust"
+run = """
+set -e
 # nextest owns ordinary test execution and stable JUnit. It cannot execute
 # doctests, so the following Cargo leg is a distinct compile-fail/doc contract,
 # not a duplicate package test pass.
@@ -1048,10 +1074,6 @@ if [ "${usage_dev:-false}" = true ]; then
 fi
 python3 ../tools/rust_test_report.py run --profile ci --workspace "$@"
 cargo test --workspace --doc --locked
-# Explicit non-Clippy/test exception: bsl-lint checks repository relationships
-# (frozen citations, namespaces, authority, and non-authorability) that Cargo's
-# workspace compilation cannot express.
-cargo run -p bsl-lint --locked -- all
 """
 
 [tasks."rust:test"]
@@ -1093,11 +1115,20 @@ description = "Run one separately instrumented nextest workspace pass and emit a
 run = "python3 tools/rust_test_report.py coverage"
 
 [tasks."ci:rust"]
-description = "Exact hosted Rust CI job: reuse rust:check-no-docs, then build workspace documentation with warnings denied. Do not run locally when repository guidance prohibits documentation generation."
+description = "Exact hosted Rust CI for main PRs and the nightly full suite: rust:lint (the Rust Lint job), then ci:rust-tests (the Rust Validation job). Do not run locally when repository guidance prohibits documentation generation."
 dir = "rust"
 run = """
 set -e
-mise run rust:check-no-docs
+mise run rust:lint
+mise run ci:rust-tests
+"""
+
+[tasks."ci:rust-tests"]
+description = "Hosted full Rust Validation leg: rust:check-tests over the whole workspace, then workspace documentation with warnings denied. Together with rust:lint this is rust:check-no-docs plus Rustdoc."
+dir = "rust"
+run = """
+set -e
+mise run rust:check-tests
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
 """
 
@@ -1112,7 +1143,7 @@ dir = "rust"
 run = "cargo build --workspace"
 
 [tasks."check:bsl-sentinels"]
-description = "bsl-lint's five repo-relationship and AST checks: citation-drift, google-rust-style, namespace-unique, rust-contract-authority, and sfs-non-authorability. google-rust-style enforces docs/agents/rust-style.md; its bool-parameter class and the 136-line macro-import grandfather register are report-only/residual by design. The authority check refuses retired Python gameplay-contract paths. The non-authorability check is a bounded dependency-direction and tracked/staged/untracked production-source exact-token check; it does not claim universal disguised-name recognition. Wired into rust:check-no-docs and therefore ci:rust (static gate, no reference DB, no engine run)."
+description = "bsl-lint's five repo-relationship and AST checks: citation-drift, google-rust-style, namespace-unique, rust-contract-authority, and sfs-non-authorability. google-rust-style enforces docs/agents/rust-style.md; its bool-parameter class and the 136-line macro-import grandfather register are report-only/residual by design. The authority check refuses retired Python gameplay-contract paths. The non-authorability check is a bounded dependency-direction and tracked/staged/untracked production-source exact-token check; it does not claim universal disguised-name recognition. Wired into rust:lint, and therefore rust:check-no-docs, ci:rust and the hosted Rust Lint job (static gate, no reference DB, no engine run)."
 dir = "rust"
 run = "cargo run -p bsl-lint --locked -- all"
 

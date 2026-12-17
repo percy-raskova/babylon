@@ -187,6 +187,30 @@ pub struct PayFightBook {
     pub(super) shares: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), ShareLedger>,
 }
 
+impl SiteLedger {
+    /// PF7's count of one struck period: what `period`, making `profit`, cost the employer
+    /// ([`weighings::struck_period_cost`] on the workplace's unstruck periods), kept where it cost anything. The
+    /// struck close counts the profit its receipts state; the forecast counts, by this same code, the profit its
+    /// premise 3 sets (ADR349 R5).
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(super) fn count_struck(
+        &mut self,
+        period: u64,
+        profit: Currency,
+    ) -> Result<(), PayFightError> {
+        let cost = weighings::struck_period_cost(&self.unstruck, profit)?;
+        if cost > Currency::from_micro_units(0) {
+            self.counts.push(Dated {
+                period,
+                amount: cost,
+            });
+        }
+        Ok(())
+    }
+}
+
 impl PayFightBook {
     /// What is asked at each workplace and unit with a call standing.
     #[must_use]
@@ -809,13 +833,7 @@ fn count_sites(
         let ledger = book.sites.entry(site).or_default();
         let profit = profits.get(&site).copied().unwrap_or(nothing);
         if struck.contains(&site) {
-            let cost = weighings::struck_period_cost(&ledger.unstruck, profit)?;
-            if cost > nothing {
-                ledger.counts.push(Dated {
-                    period: closed.period,
-                    amount: cost,
-                });
-            }
+            ledger.count_struck(closed.period, profit)?;
         } else {
             ledger.unstruck.push(profit);
             let extra = ledger.unstruck.len().saturating_sub(year);

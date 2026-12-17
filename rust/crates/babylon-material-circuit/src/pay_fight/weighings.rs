@@ -144,13 +144,21 @@ pub fn struck_period_cost(
     unstruck: &[Currency],
     profit: Currency,
 ) -> Result<Currency, PayFightError> {
-    let year = usize::try_from(YEAR_PERIODS).map_err(|_| PayFightError::Arithmetic)?;
-    let last = &unstruck[unstruck.len().saturating_sub(year)..];
-    let mean = mean(last)?;
-    let cost = mean
+    let cost = usual_profit(unstruck)?
         .checked_sub(profit)
         .map_err(|_| PayFightError::Arithmetic)?;
     Ok(cost.max(Currency::from_micro_units(0)))
+}
+
+/// PF7's usual profit of a workplace: the mean of its own profit over the last thirteen periods in which no hours
+/// were withheld there (`unstruck`, oldest first; the periods there are, when fewer), rounded down; nothing with no
+/// unstruck period. A struck period that makes it costs the employer nothing.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn usual_profit(unstruck: &[Currency]) -> Result<Currency, PayFightError> {
+    let year = usize::try_from(YEAR_PERIODS).map_err(|_| PayFightError::Arithmetic)?;
+    mean(&unstruck[unstruck.len().saturating_sub(year)..])
 }
 
 /// The part of a workplace's usual profit its waged people's hours make (ADR363 R3, the Director's ruling of
@@ -194,12 +202,29 @@ pub fn full_stoppage_cost(
     waged_hours: u64,
     all_hours: u64,
 ) -> Result<Currency, PayFightError> {
-    let usual = struck_period_cost(unstruck, Currency::from_micro_units(0))?;
+    struck_period_cost(
+        unstruck,
+        full_stoppage_profit(unstruck, waged_hours, all_hours)?,
+    )
+}
+
+/// The profit the forecast expects of a period with every waged hour at a workplace withheld, which the struck
+/// close's own count ([`struck_period_cost`]) turns into [`full_stoppage_cost`]: nothing where every hour on the
+/// rolls is waged, or none is; where owners or unpaid family work there too, the usual profit, never less than
+/// nothing, less the part the waged hours make of it by hours on the rolls ([`waged_part_of_cost`], ADR363 R3.3).
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn full_stoppage_profit(
+    unstruck: &[Currency],
+    waged_hours: u64,
+    all_hours: u64,
+) -> Result<Currency, PayFightError> {
+    let usual = usual_profit(unstruck)?.max(Currency::from_micro_units(0));
     let stopped = waged_part_of_cost(usual, waged_hours, all_hours)?;
-    let expected_profit = usual
+    usual
         .checked_sub(stopped)
-        .map_err(|_| PayFightError::Arithmetic)?;
-    struck_period_cost(unstruck, expected_profit)
+        .map_err(|_| PayFightError::Arithmetic)
 }
 
 /// The mean of `amounts`, rounded down; nothing for none.

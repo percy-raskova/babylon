@@ -391,3 +391,39 @@ fn the_forecast_reads_a_full_stoppage_as_no_profit_where_every_hour_is_waged() {
         Err(PayFightError::Arithmetic)
     );
 }
+
+/// The forecast's two readings of a struck period are profits the struck close's own count turns into costs: a full
+/// stoppage's profit costs L, and the usual profit, which premise 3's second way sets for a period with only some
+/// hours withheld, costs nothing (ADR349 R5, R9).
+#[test]
+fn the_forecast_s_profits_cost_what_the_struck_close_counts() {
+    for (unstruck, waged, all) in [
+        (vec![dollars(308_100_000); 4], 34_880, 9_374_880),
+        (vec![dollars(200), dollars(400)], 40, 40),
+        (vec![dollars(200), dollars(400)], 0, 40),
+        (vec![dollars(-200), dollars(-400)], 10, 40),
+        (vec![], 10, 40),
+    ] {
+        let stopped = weighings::full_stoppage_profit(&unstruck, waged, all).expect("a profit");
+        assert_eq!(
+            weighings::struck_period_cost(&unstruck, stopped),
+            weighings::full_stoppage_cost(&unstruck, waged, all),
+            "{unstruck:?}, {waged} of {all} hours waged"
+        );
+        let usual = weighings::usual_profit(&unstruck).expect("a profit");
+        assert_eq!(
+            weighings::struck_period_cost(&unstruck, usual),
+            Ok(dollars(0)),
+            "{unstruck:?}: the usual profit costs nothing"
+        );
+    }
+    assert_eq!(
+        weighings::full_stoppage_profit(&[dollars(300)], 10, 40),
+        Ok(dollars(225)),
+        "the owners' three quarters of the hours keep making their part"
+    );
+    assert_eq!(
+        weighings::usual_profit(&[dollars(1), dollars(100), dollars(200)]),
+        Ok(Currency::from_micro_units(100_333_333))
+    );
+}

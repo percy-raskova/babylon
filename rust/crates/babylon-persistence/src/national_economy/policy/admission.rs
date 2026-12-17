@@ -1166,6 +1166,17 @@ fn county_and_aid(
         raw.schema_version,
         terms.as_ref(),
     )?;
+    // The neighbourhood's district is one of the body's seats (ADR364 R4).
+    let district = raw
+        .organizer
+        .agitation
+        .as_ref()
+        .and_then(|agitation| agitation.neighbourhood_district);
+    if let (Some(district), Some(government)) = (district, &government) {
+        if !(1..=government.terms.seats).contains(&district) {
+            return Err(Error::Profile("agitation terms".into()));
+        }
+    }
     Ok((terms, government))
 }
 
@@ -1216,6 +1227,7 @@ fn validate_organizer(organizer: &GameOrganizerPolicy) -> Result<(), Error> {
         terms.evidence_class != "Designed"
             || terms.cells().is_none()
             || !(1..=organizer.contributor_hours_cap).contains(&terms.agitation_hours)
+            || terms.neighbourhood_district == Some(0)
     }) {
         return Err(Error::Profile("agitation terms".into()));
     }

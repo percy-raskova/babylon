@@ -248,23 +248,10 @@ impl CapturedEconomicCatalog {
         else {
             return Ok(None);
         };
-        let Some(government) = policy.county_government else {
-            return Ok(None);
-        };
-        let county = government.county.as_bytes();
-        if county != opening.config.county {
-            return Err(EconomicCatalogError::Opening(
-                "the county's government governs another county than its review",
-            ));
-        }
-        Ok(Some(CountyGovernmentTerms {
-            county,
-            terms: government.terms,
-            calendar: government.calendar,
-            incumbents: crate::national_economy::county_review::county_incumbents_id()?,
-            filing_fee_micros: government.filing_fee.micro_units(),
-            parties: government.parties,
-        }))
+        crate::national_economy::county_review::county_government_terms(
+            &policy,
+            opening.config.county,
+        )
     }
 
     fn game_policy(&self) -> Option<NationalGamePolicy> {

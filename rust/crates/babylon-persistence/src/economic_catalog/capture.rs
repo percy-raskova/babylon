@@ -228,8 +228,11 @@ impl CapturedEconomicCatalog {
                 &catalog.opening,
                 national,
             )?;
+            let election =
+                crate::national_economy::organizer::election_terms(&catalog.input, &county.config)?;
             if let Some(organizer) = &mut catalog.input.organizer {
                 organizer.review = Some(organizer_review(&county.config)?);
+                organizer.election = election;
             }
             catalog.input.county_review = Some(county.config.clone());
             catalog.county_review = Some(county);
@@ -427,13 +430,20 @@ fn check_organizer(
         input,
     )?;
     // The strike terms stay as the policy derives them: a campaign that weighs the pay fight holds
-    // them, and its stored bytes must reopen.
+    // them, and its stored bytes must reopen. The county review and the election terms are the
+    // county's, derived where the campaign has its review.
     let expected_config = OrganizerConfig {
         review: input
             .county_review
             .as_ref()
             .map(organizer_review)
             .transpose()?,
+        election: input
+            .county_review
+            .as_ref()
+            .map(|county| crate::national_economy::organizer::election_terms(input, county))
+            .transpose()?
+            .flatten(),
         ..expected_config
     };
     if *config == expected_config {

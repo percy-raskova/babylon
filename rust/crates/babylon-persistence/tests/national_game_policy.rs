@@ -2536,3 +2536,42 @@ fn the_state_and_federal_forces_are_sourced_and_optional() {
         assert!(NationalGamePolicy::parse(&changed).is_err());
     }
 }
+
+/// ADR364 R4: the game's organizer writes the Commission district its neighbourhood votes in, where a
+/// canvass and the members' doors land. With the county's government it must be one of the body's
+/// seats; the shipped world writes none.
+#[test]
+fn the_neighbourhoods_district_is_one_of_the_commissions_seats() {
+    let district = |text: &str| {
+        NationalGamePolicy::parse(text).map(|policy| {
+            policy
+                .organizer
+                .agitation
+                .and_then(|terms| terms.neighbourhood_district)
+        })
+    };
+    assert_eq!(district(&game_defines()), Ok(Some(1)));
+    assert_eq!(
+        district(SOURCE),
+        Ok(None),
+        "the shipped world writes no district"
+    );
+    let written = "neighbourhood_district = 1\n";
+    for wrong in [
+        "neighbourhood_district = 0\n",
+        "neighbourhood_district = 16\n",
+    ] {
+        assert_eq!(
+            district(&replace_once(&game_defines(), written, wrong)),
+            Err(NationalGamePolicyError::Profile(
+                "agitation terms".to_owned()
+            )),
+            "{wrong}"
+        );
+    }
+    assert_eq!(
+        district(&replace_once(&game_defines(), written, "")),
+        Ok(None),
+        "a game may write no district: its organizer then does not campaign"
+    );
+}

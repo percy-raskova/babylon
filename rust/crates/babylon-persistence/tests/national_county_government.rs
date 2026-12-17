@@ -1,7 +1,8 @@
 //! The game holds the Wayne County Commission (ADR364; elections and government design, F.3 step
 //! 4): the campaign captures `[county_government]` as terms its session holds beside the register,
-//! never in its bytes, and a stored foundation reopens holding the same terms. The shipped world
-//! has no such table and holds none.
+//! never in its bytes, and a stored foundation reopens holding the same terms. The game's organizer
+//! carries the county's election terms derived from them, so the player can campaign. The shipped
+//! world has no such table and holds none.
 //!
 //! The game's own opening is read in memory; no database takes part.
 //!
@@ -10,7 +11,11 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, EconomicCatalogInput};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::MaterialRuntimeFoundation;
-use babylon_practice_contract::LawJurisdiction;
+use babylon_practice_contract::{
+    LawJurisdiction, OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerConfig,
+    OrganizerElectionBook, OrganizerElectionTerms, OrganizerMeetingOrder, OrganizerProgramme,
+    OrganizerRate, OrganizerRefusal, OrganizerState, PartyLine,
+};
 use uuid::Uuid;
 
 fn foundation(input: EconomicCatalogInput) -> MaterialRuntimeFoundation {
@@ -92,6 +97,110 @@ fn the_game_holds_the_wayne_county_commission_beside_its_register() {
     );
 }
 
+/// The organizer's command of `choice` in the state's period.
+fn command(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+) -> OrganizerCommand {
+    OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
+        allocation: OrganizerAllocation::None,
+        campaign_id: config.campaign_id,
+        actor_id: config.controlled_actor_id,
+        authority_id: config.input_authority_id,
+        expected_period: state.period,
+        content_digest: config.content_digest,
+        resource_digest: babylon_practice_contract::organizer_resource_digest()
+            .expect("the organizer resource set has a digest"),
+        nonce: [1; 16],
+        choice,
+    }
+}
+
+const fn declare() -> OrganizerChoice {
+    OrganizerChoice::DeclareCampaign {
+        programme: OrganizerProgramme {
+            county_pay_floor: Some(OrganizerRate {
+                hourly_micros: 20_000_000,
+            }),
+            order_when_short: None,
+            private_pay_floor: None,
+        },
+    }
+}
+
+/// ADR364 R8, design F.3 rows 3 and 12: the game's organizer carries the county's election terms,
+/// derived when the campaign is captured from the Commission's terms the session holds, the
+/// neighbourhood's district and hex (`[organizer.agitation]`) and the game's last period. It opens
+/// with an empty election book and may declare a campaign at once; the stored foundation reopens
+/// with the same terms.
+#[test]
+fn the_games_organizer_campaigns_for_the_commission_it_captures() {
+    let foundation = foundation(economic_catalog::national_game_catalog_input());
+    let terms = foundation
+        .county_government()
+        .cloned()
+        .expect("the game captures the Commission");
+    let register = foundation.initial_register();
+    let config = register
+        .organizer_config()
+        .expect("the game captures an organizer");
+    let neighbourhood = config
+        .agitation
+        .as_ref()
+        .expect("the game's organizer agitates")
+        .neighbourhood_cell;
+    let election = config
+        .election
+        .as_ref()
+        .expect("the game's organizer carries the county's election terms");
+    assert_eq!(
+        election.home_seat, 1,
+        "the neighbourhood votes in district 1"
+    );
+    assert_eq!(
+        *election,
+        OrganizerElectionTerms::of_county(
+            &terms,
+            election.home_seat,
+            neighbourhood,
+            terms.filing_fee_micros,
+            economic_catalog::NATIONAL_GAME_FINAL_PERIOD,
+        )
+        .expect("the county's election terms")
+    );
+    assert_eq!(
+        election
+            .cycles
+            .iter()
+            .map(|cycle| cycle.count)
+            .collect::<Vec<_>>(),
+        vec![51, 103, 155, 207, 259],
+        "every general count of the game's 260 periods"
+    );
+    assert_eq!(
+        terms.opening_body().expect("the Commission opens").seats
+            [usize::from(election.home_seat - 1)]
+        .line,
+        Some(PartyLine::LargerParty),
+        "the home district opens on the larger party's line (design B.9.1)"
+    );
+    let state = register
+        .organizer_state()
+        .expect("the game captures the organizer's state");
+    assert_eq!(state.election, Some(OrganizerElectionBook::default()));
+    babylon_practice_contract::admit_organizer(config, state, &command(config, state, declare()))
+        .expect("the player may declare a campaign as the game opens");
+
+    let bytes = foundation
+        .export_canonical_bytes()
+        .expect("the foundation exports");
+    let reopened = MaterialRuntimeFoundation::decode(&bytes, foundation.digest())
+        .expect("the stored foundation reopens");
+    assert_eq!(reopened.initial_register().organizer_config(), Some(config));
+}
+
 #[test]
 fn the_shipped_world_holds_no_commission() {
     let foundation = foundation(economic_catalog::national_catalog_input());
@@ -100,6 +209,25 @@ fn the_shipped_world_holds_no_commission() {
         "the shipped world has the county's section"
     );
     assert_eq!(foundation.county_government(), None);
+    let register = foundation.initial_register();
+    let config = register
+        .organizer_config()
+        .expect("the shipped world captures an organizer");
+    assert_eq!(
+        config.election, None,
+        "no organizer campaigns without the Commission"
+    );
+    let state = register.organizer_state().expect("the organizer's state");
+    assert_eq!(
+        babylon_practice_contract::admit_organizer(
+            config,
+            state,
+            &command(config, state, declare())
+        ),
+        Err(babylon_practice_contract::OrganizerError::Refused(
+            OrganizerRefusal::CampaignUnavailable
+        ))
+    );
     let session = foundation.into_session().expect("the session opens");
     assert_eq!(session.county_government(), None);
 }

@@ -2436,6 +2436,10 @@ impl CapturedMaterialTick {
             })?,
         })
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "admission proves each stored package in order and releases each owner as soon as it is proved"
+    )]
     pub(crate) fn admit<'w>(
         self,
         campaign: CampaignId,
@@ -2479,8 +2483,7 @@ impl CapturedMaterialTick {
             lookup_chain,
             authority.storage_witnesses(tick),
         )?;
-        drop(register_storage);
-        drop(receipt_storage);
+        drop((register_storage, receipt_storage));
         let lookup_identity = material_storage::lookup_identity(&decoded.lookup)?;
         drop(decoded);
         let decoded_register = admitted.register;

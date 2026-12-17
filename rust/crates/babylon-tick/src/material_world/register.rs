@@ -1278,6 +1278,10 @@ impl MaterialWorldRegister {
     /// Seal the result of the shared closed-period planner on this exact opening. `orders` are the orders the close
     /// took (ADR323), whose member shares' dues the meeting reads each share's pay by. `class_hours` is the class
     /// layer's ledger after the close, present exactly where this opening carries one.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "every input of the close is named once at the one boundary that seals the next register"
+    )]
     pub(crate) fn prepare_transition(
         &self,
         catalog: &MaterialCatalog,

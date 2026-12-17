@@ -343,6 +343,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
     governed_attribution("decomposition/p05-ip-intake", RuleRole::Mechanic),
     governed_attribution("decomposition/p06-la-deactivate", RuleRole::Mechanic),
     governed_attribution("dispossession/territory-transfer", RuleRole::Mechanic),
+    GovernedRuleAttribution {
+        rule_id: "economics/class-fundamental-theorem",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-17",
+        adr: "ADR364",
+    },
     governed_attribution("economics/fundamental-theorem", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "g4-workforce-staffing",
@@ -1831,13 +1839,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 76);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 77);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            70
+            71
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1860,6 +1868,9 @@ mod tests {
             assert_eq!(row.owner, "Director");
             let (evidence, date, adr) = match row.rule_id {
                 "class/reading" => (EvidenceClass::Derived, "2026-12-04", "ADR342"),
+                "economics/class-fundamental-theorem" => {
+                    (EvidenceClass::Derived, "2026-12-17", "ADR364")
+                }
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),

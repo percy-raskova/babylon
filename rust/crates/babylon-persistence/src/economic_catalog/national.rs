@@ -1,5 +1,5 @@
 //! National admission uses supplied checked source bytes only.
-use super::preset::NationalGraph;
+use super::preset::{ClassTheory, NationalGraph};
 use super::{
     EconomicCatalogError, EconomicCatalogInput, EconomicOpening, EconomicSourceView,
     SourceArtifactKind as Kind,
@@ -50,6 +50,17 @@ pub(super) struct NationalSources {
     ages: Option<NationalAgeReference>,
     world: WorldReference,
     transport: NationalTransportReference,
+}
+
+impl NationalSources {
+    /// Whether the roster holds the theory rules on the class bodies (ADR364).
+    pub(super) const fn class_theory(&self) -> ClassTheory {
+        if self.class_hypergraph {
+            ClassTheory::Included
+        } else {
+            ClassTheory::Left
+        }
+    }
 }
 impl NationalSources {
     pub(super) fn admit(
@@ -219,13 +230,13 @@ fn validate_graph_sources(
     }
     validate_declarations(input)?;
     let expected_rules = if input.county_review.is_some() {
-        super::preset::national_county_review_rules(graph)
+        super::preset::national_county_review_rules(graph, ClassTheory::of_policy(Some(policy)))
     } else if input.city_pd.is_some() {
-        super::preset::national_city_pd_rules(graph)
+        super::preset::national_city_pd_rules(graph, ClassTheory::of_policy(Some(policy)))
     } else if input.organizer.is_some() {
-        super::preset::national_organizer_rules(graph)
+        super::preset::national_organizer_rules(graph, ClassTheory::of_policy(Some(policy)))
     } else {
-        super::preset::national_material_rules(graph)
+        super::preset::national_material_rules(graph, ClassTheory::of_policy(Some(policy)))
     };
     if super::capture::source(input, Kind::Rules)? != expected_rules {
         return Err(EconomicCatalogError::Source(Kind::Rules));

@@ -302,8 +302,20 @@ fn money_size(income: u64, largest_income: u64, largest_class: u64) -> u64 {
 /// The measured amount under the name of a class that holds households.
 ///
 /// A class of persons shows its persons. A relation of money holds no person, and shows its
-/// income. A class with neither shows the households that stand in it.
+/// income. A class with neither shows the households that stand in it. A class whose body
+/// stored an imperial rent above zero (ADR364) adds it, in hours to the nearest hour.
 fn class_measure(class: &ClassNode) -> String {
+    let measure = base_measure(class);
+    match class.imperial_rent_micros {
+        Some(rent) if rent > 0 => format!(
+            "{measure} · {} hours of imperial rent",
+            human_numbers::micro_hours_to_hour(rent.into())
+        ),
+        _ => measure,
+    }
+}
+
+fn base_measure(class: &ClassNode) -> String {
     if class.persons > 0 {
         format!("{} persons", human_numbers::grouped(class.persons.into()))
     } else if class.income_micros > 0 {
@@ -408,6 +420,7 @@ pub(crate) mod fixture {
             hours_commanded_micros: 0,
             hours_unknown_micros: 0,
             units_unmeasured_micros: 0,
+            imperial_rent_micros: None,
             banded: None,
         }
     }
@@ -534,6 +547,23 @@ mod tests {
             classes,
             ClassRelation::ALL[..5],
             "the classes with a household, in declaration order"
+        );
+    }
+
+    #[test]
+    fn a_class_that_commands_more_hours_than_it_gives_shows_its_imperial_rent() {
+        let mut graph = fixture::wayne_graph();
+        graph.classes[0].imperial_rent_micros = Some(0);
+        graph.classes[1].imperial_rent_micros = Some(7_400_000);
+        let scene = ClassScene::of(&graph);
+        assert_eq!(
+            node(&scene, "class:labour-aristocracy").measure,
+            "300,000 persons · 7 hours of imperial rent"
+        );
+        assert_eq!(
+            node(&scene, "class:proletariat").measure,
+            "1,200,000 persons",
+            "a class with no rent shows none"
         );
     }
 

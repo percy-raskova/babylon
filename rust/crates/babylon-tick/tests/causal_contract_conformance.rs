@@ -474,6 +474,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("state-opponent-cycle.bsl"),
         national.join("county-review-cycle.bsl"),
         national.join("company-portfolio.bsl"),
+        national.join("class-theory.bsl"),
     ]));
 
     let mut parsed_rule_count = 0_usize;

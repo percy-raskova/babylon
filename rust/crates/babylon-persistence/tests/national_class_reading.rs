@@ -508,14 +508,71 @@ fn assert_lumpen(live: &MaterialReplaySession<HypergraphStore>, receipts: &Mater
     );
 }
 
+/// Each class's own node carries its class's sums of this period, and the fundamental theorem's imperial
+/// rent on them: the hours back through wages beyond the hours given, zero when no more came back.
+/// Returns the country's imperial rent in micro-hours and how many classes carry any.
+fn assert_bodies(live: &MaterialReplaySession<HypergraphStore>) -> (u128, usize) {
+    let graph = live.graph_session().graph();
+    let mut classes = BTreeMap::new();
+    for hyperedge in graph.hyperedges("CLASS") {
+        let key = |field| {
+            integer(
+                graph
+                    .hyperedge_attribute(hyperedge, field)
+                    .expect("a class names its place and relation"),
+            )
+        };
+        assert!(classes
+            .insert((key("class/county-fips"), key("class/relation")), hyperedge)
+            .is_none());
+    }
+    let bodies = graph.nodes("CLASS_BODY");
+    assert_eq!(bodies.len(), classes.len(), "one body for each class");
+    let (mut rent, mut bribed) = (0_u128, 0_usize);
+    for body in bodies {
+        let read = |field| integer(graph.node_attribute(body, field).expect("a body amount"));
+        let hyperedge = classes[&(read("class-body/county-fips"), read("class-body/relation"))];
+        let sum = |field| {
+            graph
+                .members_of(hyperedge)
+                .expect("the class exists")
+                .into_iter()
+                .map(|member| class_print::membership_amount(graph, hyperedge, member, field))
+                .sum::<u128>()
+        };
+        assert_eq!(read("class-body/persons"), sum("class/persons"));
+        assert_eq!(
+            read("class-body/hours-commanded"),
+            sum("class/hours-commanded")
+        );
+        // The hours given are the hours on the clock and on paid visits; the memberships write the
+        // visits' hours among the hours of unknown kind.
+        let given = read("class-body/hours-given");
+        let at_work = sum("class/hours") * 1_000_000;
+        assert!(given >= at_work && given <= at_work + sum("class/hours-unknown"));
+        let commanded = read("class-body/hours-commanded");
+        let expected = commanded.saturating_sub(given);
+        assert_eq!(
+            read("class-body/imperial-rent"),
+            expected,
+            "the fundamental theorem on the class"
+        );
+        rent += expected;
+        bribed += usize::from(expected > 0);
+    }
+    (rent, bribed)
+}
+
 #[test]
 fn each_period_reads_its_relations_into_the_class_hypergraph_and_replays() {
     let capture = capture(Setting::On);
     let mut live = session(&capture);
     let (first, first_hash) = advance(&mut live);
     assert_conserved(&live, &first);
+    assert_bodies(&live);
     let (second, second_hash) = advance(&mut live);
     assert_conserved(&live, &second);
+    assert_bodies(&live);
     drop(live);
     let mut replay = session(&capture);
     assert_eq!(advance(&mut replay).1, first_hash, "period one replays");
@@ -580,6 +637,10 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
             "period {period}: the game's graph has its class layer"
         );
         assert_conserved(&live, &receipts);
+        let (rent, bribed) = assert_bodies(&live);
+        println!(
+            "class game: period {period} imperial rent {rent} micro-hours on {bribed} classes"
+        );
     }
 }
 

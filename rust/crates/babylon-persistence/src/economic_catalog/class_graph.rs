@@ -9,7 +9,7 @@
 use super::graph;
 use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicOpening};
-use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, SeedAttribute, SeedValue};
+use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue};
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -176,22 +176,9 @@ fn owners(
 }
 
 fn classes(scope: &str, opening: &EconomicOpening) -> Result<Vec<HyperedgeSeed>> {
-    let mut places: BTreeMap<_, Vec<&str>> = BTreeMap::new();
-    for row in &opening.households {
-        // A foreign or dependency account has no place of the country, so no class here.
-        if let EconomicLocation::County(county) = row.location {
-            places
-                .entry(county.geoid())
-                .or_default()
-                .push(graph::local(scope, &row.subject)?);
-        }
-    }
     let mut hyperedges = Vec::new();
-    for (geoid, homes) in places {
-        let fips: u64 = geoid
-            .as_str()
-            .parse()
-            .map_err(|_| EconomicCatalogError::Identity)?;
+    for (geoid, homes) in places(scope, opening)? {
+        let fips: u64 = geoid.parse().map_err(|_| EconomicCatalogError::Identity)?;
         for (relation, tag) in CLASS_RELATIONS {
             let members = homes
                 .iter()
@@ -231,6 +218,60 @@ fn classes(scope: &str, opening: &EconomicOpening) -> Result<Vec<HyperedgeSeed>>
         }
     }
     Ok(hyperedges)
+}
+
+/// The places of the country's households, each with the local names of its households, in geoid order.
+fn places<'a>(scope: &str, opening: &'a EconomicOpening) -> Result<BTreeMap<String, Vec<&'a str>>> {
+    let mut places: BTreeMap<_, Vec<&str>> = BTreeMap::new();
+    for row in &opening.households {
+        // A foreign or dependency account has no place of the country, so no class here.
+        if let EconomicLocation::County(county) = row.location {
+            places
+                .entry(county.geoid().as_str().to_owned())
+                .or_default()
+                .push(graph::local(scope, &row.subject)?);
+        }
+    }
+    Ok(places)
+}
+
+/// One `CLASS_BODY` node for each `CLASS` hyperedge: the class's own node, named
+/// `class-body-<place>-<relation>`, the subject the theory rules read. It names its place and relation
+/// and, written whole, every amount the class reading writes to it, each zero until the first period.
+///
+/// # Errors
+/// `Identity` when a household's key is not of this scope or a place's geoid is not a number.
+pub(super) fn class_bodies(scope: &str, opening: &EconomicOpening) -> Result<Vec<NodeSeed>> {
+    let mut nodes = Vec::new();
+    for geoid in places(scope, opening)?.into_keys() {
+        let fips: u64 = geoid.parse().map_err(|_| EconomicCatalogError::Identity)?;
+        for (relation, tag) in CLASS_RELATIONS {
+            let mut attributes = vec![
+                SeedAttribute {
+                    field: "class-body/relation".to_owned(),
+                    value: SeedValue::Enum {
+                        enum_type: "ClassRelation".to_owned(),
+                        member: relation.to_owned(),
+                    },
+                },
+                integer("class-body/county-fips", fips)?,
+            ];
+            for field in [
+                "class-body/persons",
+                "class-body/hours-given",
+                "class-body/hours-commanded",
+                "class-body/imperial-rent",
+            ] {
+                attributes.push(integer(field, 0)?);
+            }
+            nodes.push(NodeSeed {
+                local_name: format!("class-body-{geoid}-{tag}"),
+                node_type: "CLASS_BODY".to_owned(),
+                attributes,
+            });
+        }
+    }
+    Ok(nodes)
 }
 
 #[cfg(test)]

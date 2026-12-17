@@ -39,7 +39,14 @@ meta:
   # slot above ADR361, which is taken on a lane branch).
   # ADR363 = the organization grows before a call (mainline, next free slot
   # above ADR362).
+  # ADR364 = class bodies and the fundamental theorem in hours (lane
+  # claude/class-consciousness, next free slot above ADR363).
 decisions:
+  ADR364_class_bodies_and_the_fundamental_theorem_in_hours:
+    title: Each class of ADR342 gets its own node that the theory rules read, and the fundamental theorem runs live on it in hours
+    status: proposed
+    date: '2026-12-17'
+    file: ADR364_class_bodies_and_the_fundamental_theorem_in_hours.yaml
   ADR363_the_organization_grows_before_a_call:
     title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
     status: accepted

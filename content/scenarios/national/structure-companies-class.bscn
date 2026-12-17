@@ -1,5 +1,5 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY))
   (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))
   (defvocabulary EdgeType (CONTACT))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
@@ -38,4 +38,16 @@
   ; micro-units of opening stock whose hours were never measured.
   (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
   (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD))
+  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)
+  ; Each CLASS hyperedge's own node, named class-body-<place>-<relation>: the subject the theory rules
+  ; read, since a rule cannot take a hyperedge as its subject. The class reading writes its sums each
+  ; period, fresh: its members' persons, and in micro-hours the hours they gave (on the clock and on
+  ; agencies' paid visits) and the hours their wages brought back (ADR322 H1 and H4).
+  (deffield class-body/relation enum ClassRelation)
+  (deffield class-body/county-fips int extensive)
+  (deffield class-body/persons int extensive)
+  (deffield class-body/hours-given real extensive)
+  (deffield class-body/hours-commanded real extensive)
+  ; The fundamental theorem on the class (economics/class-fundamental-theorem): the micro-hours its
+  ; wages brought back beyond the hours it gave, zero when they brought back no more.
+  (deffield class-body/imperial-rent real extensive))

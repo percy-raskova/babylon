@@ -231,6 +231,7 @@ fn stored() -> StoredClassGraph {
             workforce("idle", vec![worker("h1", [0.0; 4])]),
         ],
         owners: owner_edges,
+        rents: BTreeMap::new(),
     }
 }
 
@@ -266,6 +267,7 @@ fn a_class_node_sums_its_households_exactly() {
             hours_commanded_micros: 3_000_000,
             hours_unknown_micros: 0,
             units_unmeasured_micros: 0,
+            imperial_rent_micros: None,
             banded: None,
         }
     );
@@ -623,5 +625,54 @@ fn a_named_owner_takes_the_label_of_its_company_in_the_roster() {
     assert!(
         graph.owners[1..].iter().all(|owner| owner.label.is_none()),
         "a company the roster does not hold keeps its graph name alone"
+    );
+}
+
+/// The stored imperial rent of each class body of Wayne, in millionths of an hour.
+fn rents(amounts: [f64; 6]) -> BTreeMap<String, u64> {
+    ClassRelation::ALL
+        .into_iter()
+        .zip(amounts)
+        .map(|(relation, rent)| {
+            (
+                format!("class-body-26163-{}", relation.tag()),
+                rent.to_bits(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_class_node_reads_the_imperial_rent_of_its_body() {
+    let mut rows = stored();
+    rows.rents = rents([0.0, 7.0 * MILLION + 1.0, 0.0, 0.0, 0.0, 0.0]);
+    let graph = super::aggregate(wayne(), &rows, &workplaces()).expect("the stored rows are whole");
+    assert_eq!(
+        graph.classes.map(|node| node.imperial_rent_micros),
+        [Some(0), Some(7_000_001), Some(0), Some(0), Some(0), Some(0)]
+    );
+}
+
+#[test]
+fn a_period_before_the_class_bodies_reads_no_rent() {
+    assert!(read()
+        .classes
+        .iter()
+        .all(|node| node.imperial_rent_micros.is_none()));
+}
+
+#[test]
+fn a_missing_or_inexact_body_rent_refuses_the_reading() {
+    let mut rows = stored();
+    rows.rents = rents([0.0; 6]);
+    rows.rents.remove("class-body-26163-lumpen");
+    assert_eq!(
+        super::aggregate(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
+    rows.rents = rents([0.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(
+        super::aggregate(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
     );
 }

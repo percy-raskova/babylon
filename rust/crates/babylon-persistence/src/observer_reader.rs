@@ -14,7 +14,8 @@ mod counties;
 
 pub use class_graph::{
     ClassLink, ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, OtherOwners, OwnerNode,
-    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS,
+    OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget, WorkforceGroup,
+    WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
 };
 
 pub use company_decision::CompanyDecisionReport;

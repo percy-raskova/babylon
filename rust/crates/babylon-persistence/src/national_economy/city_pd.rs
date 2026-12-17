@@ -343,7 +343,7 @@ fn payroll_site(
 }
 
 /// The one wage the payroll site's employees are paid.
-fn site_wage(opening: &EconomicOpening, site: SiteId) -> Result<i128> {
+pub(super) fn site_wage(opening: &EconomicOpening, site: SiteId) -> Result<i128> {
     let mut wages = opening
         .employment
         .iter()
@@ -403,7 +403,7 @@ fn is_local_government(source: &EconomicSiteSource, county: CountyGeoid) -> bool
 }
 
 /// Persons the site employs for a wage: staffing members whose terms there are a wage.
-fn employee_persons(opening: &EconomicOpening, site: SiteId) -> Result<u64> {
+pub(super) fn employee_persons(opening: &EconomicOpening, site: SiteId) -> Result<u64> {
     let mut total = 0_u64;
     for pool in opening
         .staffing
@@ -604,7 +604,7 @@ fn opening_idle_cash(opening: &EconomicOpening, lenders: &[SiteId]) -> Result<Ve
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use babylon_graph::stable_element::StableElementKey;
     use babylon_kernel::currency::Currency;
     use babylon_kernel::economic_identity::{EconomicFunction, QcewOwnership};
@@ -628,7 +628,7 @@ mod tests {
     }
 
     /// An opening that holds nothing: tests add the sites and allocations they need.
-    fn empty_opening() -> EconomicOpening {
+    pub(in crate::national_economy) fn empty_opening() -> EconomicOpening {
         EconomicOpening {
             market_clearing: None,
             commodity_labels: vec![],
@@ -674,7 +674,7 @@ mod tests {
     }
 
     /// A Wayne public-provisioning site of local government, which employs nobody.
-    fn local_government_site(tag: u8) -> EconomicSiteSeed {
+    pub(in crate::national_economy) fn local_government_site(tag: u8) -> EconomicSiteSeed {
         EconomicSiteSeed {
             site_id: SiteId::from_bytes([tag; 32]),
             label: format!("Local government {tag}"),

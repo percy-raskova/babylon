@@ -5279,6 +5279,7 @@ pub(crate) mod tests {
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             investigated_workplaces: Vec::new(),
+            organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
         }
     }

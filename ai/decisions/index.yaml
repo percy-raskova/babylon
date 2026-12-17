@@ -1,6 +1,6 @@
 meta:
-  version: 1.130.0
-  updated: '2026-12-14'
+  version: 1.131.0
+  updated: '2026-12-17'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -33,14 +33,28 @@ meta:
   # codex/households-and-homes. ADR353-359 stay free for this lane.
   # ADR360 = organize at a county workplace (mainline, next free slot above
   # the client interface block; ADR347 is taken on a lane branch).
+  # ADR361 = oppositions read from measured sides (PER-408; minted on a lane
+  # branch 2026-12-14 with ADR339's revision R1).
   # ADR362 = a short county chooses creditors or City PD (mainline, next free
   # slot above ADR361, which is taken on a lane branch).
+  # ADR363 = the organization grows before a call (mainline, next free slot
+  # above ADR362).
 decisions:
+  ADR363_the_organization_grows_before_a_call:
+    title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
+    status: accepted
+    date: '2026-12-15'
+    file: ADR363_the_organization_grows_before_a_call.yaml
   ADR362_a_short_county_chooses_creditors_or_city_pd:
     title: A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays
     status: accepted
     date: '2026-12-14'
     file: ADR362_a_short_county_chooses_creditors_or_city_pd.yaml
+  ADR361_oppositions_read_from_measured_sides:
+    title: The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule
+    status: proposed
+    date: '2026-12-14'
+    file: ADR361_oppositions_read_from_measured_sides.yaml
   ADR360_organize_at_a_county_workplace:
     title: The organizer may organize at any waged workplace of its county; its contact there invites slices of the workplace's household groups, so the organization can grow members where a call could win
     status: proposed
@@ -56,6 +70,11 @@ decisions:
     status: proposed
     date: '2026-12-12'
     file: ADR348_an_invitation_reaches_a_slice_of_a_pool.yaml
+  ADR347_state_and_federal_forces_escalate:
+    title: A state force and a federal force join City PD through State tree nodes 5 and 6, and god mode shows tier pages from county to nation
+    status: accepted
+    date: '2026-12-12'
+    file: ADR347_state_and_federal_forces_escalate.yaml
   ADR346_observer_history_checkpoints:
     title: Each committed period stores the observer's folded order history, bound into its envelope, so a cold read starts from it
     status: accepted

@@ -1,8 +1,10 @@
-//! The nodes of the State's tree City PD has used on the controlled organization (ADR344 R3).
+//! The nodes of the State's tree its forces have used on the controlled organization (ADR344 R3, ADR347 C.8).
 //!
-//! The organizer's view names a node only once City PD has acted with it on the organization where the
-//! organization can see it, and never the State's holding. The practice contract names
-//! detain-known-organizers from the organization's own record of its detained members. This module adds the
+//! The organizer's view names a node only once a force has acted with it on the organization where the
+//! organization can see it, and never the State's holding. The practice contract names a detention's node
+//! from the organization's own record of its detained members: detain-known-organizers for a member City PD
+//! held, the fusion center for one the state force held and federal charges for one the federal force held,
+//! each dated from that force's first detention. This module adds the
 //! root, observe-public-activity, from what the organization saw: a visit City PD completed at the workplace
 //! that the venue published to the organizer, or a detention of a member. A case is City PD's own file, which
 //! the organization cannot read, so a case alone names nothing (percy's ruling under PER-403).
@@ -64,10 +66,18 @@ pub(crate) fn first_stoppage_visit_seen(
         .min()
 }
 
-/// Name the nodes City PD has used on the organization, in the tree's order: the root where the organization
-/// saw City PD act on it, then what the organization's own record names, then watch-the-workplace where the
-/// organization saw a visit on a case opened from a stoppage. A node the State does
-/// not hold is never named, and a campaign that does not play the State's tree names none.
+/// Put `used` in the tree's order: each node after the node it rests on. The State's tree is one line, so a
+/// node's depth is its place. A node the catalog does not hold keeps its place after the rest.
+pub(crate) fn in_tree_order(used: &mut [OrganizerStateNodeUse]) {
+    let catalog = babylon_practice_contract::state_tree_catalog();
+    used.sort_by_key(|row| catalog.depth(&row.node).unwrap_or(usize::MAX));
+}
+
+/// Name the nodes the State's forces have used on the organization, in the tree's order: the root where the
+/// organization saw City PD act on it, the node of each force the organization's own record shows detained a
+/// member, and watch-the-workplace where the organization saw a visit on a case opened from a stoppage. A
+/// node the State does not hold is never named, and a campaign that does not play the State's tree names
+/// none.
 pub(super) fn disclose(
     view: &mut OrganizerView,
     config: &OrganizerConfig,
@@ -88,21 +98,18 @@ pub(super) fn disclose(
     view.state_nodes_used
         .retain(|used| record.holding.contains(&used.node));
     let seen = [
-        (OBSERVE_PUBLIC_ACTIVITY, first_seen(config, pd, detained), 0),
-        (
-            WATCH_THE_WORKPLACE,
-            first_stoppage_visit_seen(config, pd),
-            usize::MAX,
-        ),
+        (OBSERVE_PUBLIC_ACTIVITY, first_seen(config, pd, detained)),
+        (WATCH_THE_WORKPLACE, first_stoppage_visit_seen(config, pd)),
     ];
-    for (slug, first_period, place) in seen {
+    for (slug, first_period) in seen {
         let (Ok(node), Some(first_period)) = (TreeNodeId::new(slug), first_period) else {
             continue;
         };
         if record.holding.contains(&node) {
-            let place = place.min(view.state_nodes_used.len());
             view.state_nodes_used
-                .insert(place, OrganizerStateNodeUse { node, first_period });
+                .push(OrganizerStateNodeUse { node, first_period });
         }
     }
+    // Watch-the-workplace stands between City PD's detention node and the fusion center.
+    in_tree_order(&mut view.state_nodes_used);
 }

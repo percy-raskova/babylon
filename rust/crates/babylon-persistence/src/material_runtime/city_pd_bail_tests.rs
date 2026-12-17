@@ -10,9 +10,11 @@ use babylon_material_circuit::{
     OrganizationAccountId, OrganizationPaymentOrder, PublicAccountId,
 };
 use babylon_practice_contract::{
-    DetentionAnswer, OrganizationMemberId, OrganizerChoice, PeriodEvents, DETENTION_WATCH_PERIODS,
+    DetentionAnswer, EventCost, ForceKind, OrganizationMemberId, OrganizerChoice,
+    OrganizerStateNodeUse, PeriodEvents, StateForces, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
+    DETENTION_WATCH_PERIODS, FUSION_CENTER, WATCH_THE_WORKPLACE,
 };
-use babylon_tick::material_world::{self, MaterialTickReceipts};
+use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -210,4 +212,185 @@ fn a_meeting_that_pays_support_frees_the_member_sooner_and_pays_the_county_bail(
             .all(|fund| row.transfer_ordinal < fund.transfer_ordinal)),
         "bail before strike pay"
     );
+}
+
+/// `pd` with the State's tree holding every node up to the fusion center, so the state force
+/// weighs the best-documented member before City PD does (ADR347 C.4).
+fn holding_the_fusion_center(mut pd: CityPdRegister) -> CityPdRegister {
+    let catalog = babylon_practice_contract::state_tree_catalog();
+    let tree = pd
+        .state_tree
+        .as_mut()
+        .expect("the game plays the State's tree");
+    for slug in [DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE, FUSION_CENTER] {
+        tree.holding = babylon_practice_contract::adopt(
+            &catalog,
+            &tree.holding,
+            &TreeNodeId::new(slug).expect("an authored slug"),
+            EventCost {
+                hours: 1_000,
+                money_micros: 1_000_000_000_000,
+            },
+        )
+        .expect("the node is next in line");
+    }
+    pd
+}
+
+/// The state force's detention of `supporter` as the organizer sees it in the period it began:
+/// the notice names the state force and its price, and the view names the fusion center.
+fn assert_view_of_the_state_detention(
+    session: &Session,
+    supporter: OrganizationMemberId,
+    began: u64,
+    support: i128,
+) {
+    let view = detention::organizer_view(session);
+    let notices = &view.meeting.as_ref().expect("the book").detentions;
+    let [notice] = notices.as_slice() else {
+        panic!("one detention before the meeting: {notices:?}");
+    };
+    assert_eq!(
+        (
+            notice.member,
+            notice.force,
+            notice.node(),
+            notice.no_support,
+            notice.support_micros
+        ),
+        (
+            supporter,
+            Some(ForceKind::StatePolice),
+            FUSION_CENTER,
+            None,
+            support
+        )
+    );
+    let fusion = OrganizerStateNodeUse {
+        node: TreeNodeId::new(FUSION_CENTER).expect("an authored slug"),
+        first_period: began,
+    };
+    assert!(
+        view.state_nodes_used.contains(&fusion),
+        "the fusion center is dated from the detention: {:?}",
+        view.state_nodes_used
+    );
+    assert!(
+        view.state_nodes_used
+            .iter()
+            .all(|used| used.node.as_str() != DETAIN_KNOWN_ORGANIZERS),
+        "City PD has detained no member, so its detention node is not named"
+    );
+}
+
+#[test]
+fn a_meeting_that_pays_support_for_a_state_detention_pays_the_county_the_state_forces_price() {
+    let foundation = game_foundation("national-state-force-bail");
+    let household = detention::other_household(&foundation);
+    let pd = holding_the_fusion_center(
+        foundation
+            .register
+            .city_pd()
+            .expect("the game opens with City PD")
+            .clone(),
+    );
+    let city_pd_hourly = pd
+        .detention
+        .as_ref()
+        .expect("the game plays the act")
+        .terms
+        .support_hourly_micros;
+    let county = AccountId::Public(PublicAccountId::from_bytes(pd.config.public_account_id));
+    // Designed for this test only: the state force's support costs a dollar an hour more than
+    // City PD's, so the price shows whose terms set it. The campaign carries no federal force,
+    // so the State cannot adopt federal charges during the walk and the state force stays the
+    // highest tier that weighs.
+    let state_hourly = city_pd_hourly + 1_000_000;
+    let mut forces = StateForces {
+        federal: None,
+        ..foundation.forces
+    };
+    forces
+        .state_police
+        .as_mut()
+        .and_then(|force| force.detention.as_mut())
+        .expect("the game's state force detains")
+        .support_hourly_micros = Some(state_hourly);
+    let register = foundation
+        .register
+        .clone()
+        .with_city_pd(&foundation.catalog, pd, foundation.graph.stable_resolver())
+        .expect("City PD binds holding the fusion center");
+    let mut session = fixture::controlled_session(foundation, register, None)
+        .with_forces(forces)
+        .expect("the session carries the forces");
+    let (supporter, began) = walk_to_a_detention(&mut session, household);
+    let held_by = session
+        .material()
+        .city_pd()
+        .and_then(|pd| pd.detention.as_ref())
+        .and_then(|record| {
+            record
+                .held
+                .iter()
+                .find(|row| row.detention.participant_id == supporter.to_bytes())
+        })
+        .map(|row| row.detention.force_kind());
+    assert_eq!(
+        held_by,
+        Some(ForceKind::StatePolice),
+        "the state force weighs the best-documented member first"
+    );
+    let support = state_hourly * 8;
+    assert!(organization_cash(&session) >= support);
+    assert_view_of_the_state_detention(&session, supporter, began, support);
+
+    // The meeting of the period after the detention began pays support at the state's price.
+    contact_paying(&mut session, Some(supporter));
+    let register = session.material();
+    let meeting = register
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .and_then(|entries| entries.meeting.as_ref())
+        .expect("the meeting sat");
+    let [row] = meeting.detentions.as_slice() else {
+        panic!("one detention before the meeting: {:?}", meeting.detentions);
+    };
+    assert_eq!(
+        (row.answer, row.item.support_micros),
+        (DetentionAnswer::PaySupport, support)
+    );
+    let bail = OrganizationPaymentOrder {
+        organization: OrganizationAccountId::from_bytes(
+            register
+                .organizer_config()
+                .and_then(|config| config.collection.as_ref())
+                .expect("the campaign collects")
+                .organization_account_id,
+        ),
+        payee: county,
+        amount: Currency::from_micro_units(support),
+    };
+    assert_eq!(
+        register
+            .pay_fight()
+            .and_then(|section| section.orders())
+            .map(|orders| orders.organization_payments.clone()),
+        Some(vec![bail]),
+        "the state detention's bail is the organization's order to the county"
+    );
+
+    // The next opening pays the county from the organization's account.
+    let (_, receipts) = contact_paying(&mut session, None);
+    let [paid] = receipts.organization_payments.as_slice() else {
+        panic!(
+            "one organization payment: {:?}",
+            receipts.organization_payments
+        );
+    };
+    assert_eq!(paid.order, bail);
+    let transfer =
+        &receipts.money_transfers[usize::try_from(paid.transfer_ordinal).expect("small")];
+    assert_eq!(transfer.credit.location, MoneyLocation::Cash(county));
+    assert_eq!(transfer.credit.delta.micro_units(), support);
 }

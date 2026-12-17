@@ -7,8 +7,10 @@
 //! contracts brought its members (ADR348). A campaign without the terms keeps no book, and its
 //! saved bytes are what they were before the book existed.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
+use babylon_kernel::clock::TICKS_PER_YEAR;
 use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
@@ -19,10 +21,10 @@ use super::{
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
-    DetentionAnswer, DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice,
-    MemberRole, MemberSlice, MembershipBenefit, MembershipDecision, OrganizationMemberId,
-    OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId, COLD_CONTACT_PERIODS,
-    DETAIN_KNOWN_ORGANIZERS,
+    DetentionAnswer, DocumentableLead, EventId, ForceKind, LiberalAct, LiberalActKind,
+    MeetingChoice, MemberRole, MemberSlice, MembershipBenefit, MembershipDecision,
+    OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId,
+    COLD_CONTACT_PERIODS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -40,6 +42,81 @@ pub struct OrganizerOrganizationTerms {
     pub struggle_hours_per_item: u64,
     /// The slide count of one member at which the meeting names split pressure.
     pub split_threshold: u32,
+    /// Designed (Amendment AO, ADR363 R2): the hours a period each member household of a slice
+    /// gives to contacts with its fellow workers at its own workplace. Nothing in a campaign whose
+    /// members organize no one; nothing is not written, so such a campaign keeps its bytes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub member_contact_hours: u64,
+    /// Designed (Amendment AO, ADR363 R2): the hours of members' contact that reach one household
+    /// at their workplace. Nothing exactly where `member_contact_hours` is nothing.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub member_contact_cost_hours: u64,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_zero(hours: &u64) -> bool {
+    *hours == 0
+}
+
+/// Designed by the Director's ruling of 2026-12-15 (ADR363 R1): the steps of pay an organizing
+/// demand asks, the smallest ask a call may make.
+pub const ORGANIZING_DEMAND_STEPS: u16 = 1;
+
+/// An organizing demand (ADR363 R1): the organization is organizing at `workplace`, which it has
+/// investigated, for a rise of [`ORGANIZING_DEMAND_STEPS`] steps of pay. `period` is the period of
+/// its last contact there. It counts in each slice's weighing there (PF8) until a call is put
+/// there or a year has passed since that contact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerOrganizingDemand {
+    pub workplace: OrganizerStrikeTerms,
+    /// The period of the organization's last contact at the workplace.
+    pub period: u64,
+}
+
+impl OrganizerOrganizingDemand {
+    /// Whether the demand still stands after `period`: its contact was made within the last year.
+    #[must_use]
+    pub const fn stands_after(&self, period: u64) -> bool {
+        self.period <= period && period - self.period < TICKS_PER_YEAR
+    }
+}
+
+/// The hours one member slice gave to contacts at its workplace in a period (ADR363 R2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerMemberContactHours {
+    pub member: OrganizationMemberId,
+    /// The principal of the household group the slice is of, whose time the hours leave.
+    pub household: [u8; 32],
+    /// The whole hours the slice's households gave; never nothing.
+    pub hours: u64,
+}
+
+/// The contacts the member slices at one workplace made in a period (ADR363 R2): the hours each
+/// gave, in member order, and the households of their fellow workers those hours reached.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerMemberContacts {
+    pub workplace: OrganizerStrikeTerms,
+    /// The receipt of these contacts: an invitation they reach names it.
+    pub receipt_id: [u8; 32],
+    pub hours: Vec<OrganizerMemberContactHours>,
+    /// The households reached: the hours given over the hours one household takes, exactly.
+    pub households_reached: u64,
+}
+
+impl OrganizerMemberContacts {
+    /// The hours the members gave in all; none on overflow.
+    #[must_use]
+    pub fn hours_given(&self) -> Option<u64> {
+        self.hours
+            .iter()
+            .try_fold(0_u64, |sum, row| sum.checked_add(row.hours))
+    }
 }
 
 /// What orders a book's invitations: the household's principal, then for a slice its
@@ -146,6 +223,10 @@ pub struct OrganizationBook {
     /// list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub investigated_workplaces: Vec<OrganizerInvestigatedWorkplace>,
+    /// The organizing demands that stand, in site and unit order (ADR363 R1). The meeting writes
+    /// them from its period's receipts; an empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub organizing_demands: Vec<OrganizerOrganizingDemand>,
 }
 
 /// The contacts and agreements one detained member carried, quiet since the detention began.
@@ -236,6 +317,55 @@ pub struct OrganizerDetentionNotice {
     /// The meeting's answer; absent until the meeting sits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<DetentionAnswer>,
+    /// The force that holds the member; absent for City PD, so a notice of a City PD detention
+    /// keeps the bytes it had before the other forces (ADR347 E.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<ForceKind>,
+    /// The federal notice (ADR347 C.7): why no support can be paid for this detention. The
+    /// meeting can only absorb it, and an order that names the member buys nothing. Absent
+    /// where the force that holds the member allows support.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_support: Option<DetentionSupportBar>,
+}
+
+impl OrganizerDetentionNotice {
+    /// The force that holds the member.
+    #[must_use]
+    pub const fn force_kind(&self) -> ForceKind {
+        match self.force {
+            Some(kind) => kind,
+            None => ForceKind::CityPd,
+        }
+    }
+
+    /// The slug of the State tree node that opened the act: detain-known-organizers for City
+    /// PD, the fusion center for the state force and federal charges for the federal force.
+    #[must_use]
+    pub const fn node(&self) -> &'static str {
+        self.force_kind().detention_node()
+    }
+}
+
+/// Why the organization can pay no support for a detention (ADR347 C.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetentionSupportBar {
+    /// A federal detention. Federal law orders one only where no condition, bail included,
+    /// would assure the person's appearance (18 U.S.C. 3142(e)(1)), and bars a financial
+    /// condition that results in detention (3142(c)(2)).
+    FederalDetention,
+}
+
+impl DetentionSupportBar {
+    /// What bars support for a detention by `force`, or None where the force allows it.
+    #[must_use]
+    pub const fn of(force: ForceKind) -> Option<Self> {
+        if force.allows_support() {
+            None
+        } else {
+            Some(Self::FederalDetention)
+        }
+    }
 }
 
 /// One detained member's quiet ties as the organizer sees them.
@@ -362,6 +492,9 @@ pub enum OrganizerDetentionAnswerBasis {
     FundsShort,
     /// The order named the member, but the member was already free at the meeting.
     NotHeld,
+    /// The order named the member, but the force that holds them allows no support (ADR347
+    /// C.7).
+    NoSupport,
 }
 
 /// The meeting's answer to one detention of a member (ADR344 R1).
@@ -416,6 +549,11 @@ pub struct OrganizerMeetingReceipt {
     /// list is not written, so a receipt of a meeting with no detention keeps its bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub detentions: Vec<OrganizerDetentionAnswerRow>,
+    /// The contacts the member slices made at their own workplaces, in site and unit order
+    /// (ADR363 R2). An empty list is not written, so a receipt of a meeting whose members made
+    /// none keeps its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub member_contacts: Vec<OrganizerMemberContacts>,
 }
 
 /// The opening book of a config with organization terms: the organizer alone, nothing open.
@@ -438,6 +576,7 @@ pub(super) fn opening_book(
         contracts: vec![],
         whole_member_workplaces: vec![],
         investigated_workplaces: vec![],
+        organizing_demands: vec![],
     }))
 }
 
@@ -451,6 +590,8 @@ pub(super) fn validate_terms(config: &OrganizerConfig) -> Result<(), OrganizerEr
         || terms.member_assignment_hours > terms.member_hours_cap
         || terms.struggle_hours_per_item == 0
         || terms.split_threshold == 0
+        // Members' contact hours and the hours one household takes are written together.
+        || (terms.member_contact_hours == 0) != (terms.member_contact_cost_hours == 0)
     {
         return Err(OrganizerError::InvalidConfig);
     }
@@ -483,6 +624,7 @@ pub(super) fn validate_book_shape(state: &OrganizerState) -> Result<(), Organize
         || book.contracts.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.whole_member_workplaces.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.investigated_workplaces.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.organizing_demands.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.roster.len() > super::contract::MAX_ORGANIZER_ROWS
     {
         return Err(OrganizerError::SizeLimit);
@@ -560,6 +702,7 @@ fn book_stage(
             || held.supported_at.is_some()
             || held.periods == 0
             || item.support_micros < 0
+            || (!held.force_kind().allows_support() && item.support_micros != 0)
             || last_member.is_some_and(|last| last >= held.participant_id)
         {
             return Err(OrganizerError::InvalidState);
@@ -677,6 +820,57 @@ fn investigated_workplaces_valid(
     })
 }
 
+/// The book's organizing demands each stand at a workplace it has investigated, in strictly
+/// increasing site and unit order, each from a contact no later than the state's period
+/// (ADR363 R1).
+fn organizing_demands_valid(state: &OrganizerState, book: &OrganizationBook) -> bool {
+    let mut last = None;
+    book.organizing_demands.iter().all(|row| {
+        let key = (row.workplace.site_id, row.workplace.unit_id);
+        let valid = book
+            .investigated_workplaces
+            .iter()
+            .any(|known| known.workplace == row.workplace)
+            && row.period <= state.period
+            && last.is_none_or(|last| last < key);
+        last = Some(key);
+        valid
+    })
+}
+
+/// The meeting's record of its members' contacts (ADR363 R2): one row a workplace, in site and
+/// unit order, in a campaign whose members give contact hours; each row's givers in member
+/// order, each giving hours; and the households reached exactly the hours given over the hours
+/// one household takes.
+fn member_contacts_valid(
+    terms: &OrganizerOrganizationTerms,
+    contacts: &[OrganizerMemberContacts],
+) -> bool {
+    let mut last = None;
+    contacts.iter().all(|row| {
+        let key = (row.workplace.site_id, row.workplace.unit_id);
+        let mut last_member = None;
+        let ordered = row.hours.iter().all(|given| {
+            let valid = given.hours > 0
+                && given.household != [0; 32]
+                && last_member.is_none_or(|last| last < given.member);
+            last_member = Some(given.member);
+            valid
+        });
+        let valid = terms.member_contact_cost_hours > 0
+            && row.receipt_id != [0; 32]
+            && row.households_reached > 0
+            && ordered
+            && row.hours_given()
+                == row
+                    .households_reached
+                    .checked_mul(terms.member_contact_cost_hours)
+            && last.is_none_or(|last| last < key);
+        last = Some(key);
+        valid
+    })
+}
+
 /// Check that the state keeps a book exactly when the config has terms, and that the book is
 /// this organization's under these terms.
 pub(super) fn validate_book_pair(
@@ -691,6 +885,7 @@ pub(super) fn validate_book_pair(
                 || (state.period == 0 && opening_book(config)?.as_ref() != Some(book))
                 || !whole_member_workplaces_valid(config, book)
                 || !investigated_workplaces_valid(config, state, book)
+                || !organizing_demands_valid(state, book)
             {
                 return Err(OrganizerError::InvalidState);
             }
@@ -842,6 +1037,8 @@ fn detention_notice(
         meeting_period: item.meeting_period,
         support_micros: item.support_micros,
         answer,
+        force: standing.force,
+        no_support: DetentionSupportBar::of(standing.force_kind()),
     })
 }
 
@@ -867,32 +1064,57 @@ fn detention_notices(
     Ok(notices)
 }
 
-/// The nodes of the State's tree the organization's own record shows City PD has used on it:
-/// a detention of a member is the act detain-known-organizers opens (ADR344 R1). The record is
-/// the book's detentions and cold ties and every meeting's answers.
+/// The nodes of the State's tree the organization's own record shows the forces have used on
+/// it, in the tree's order: a detention of a member is the act its force's node opens,
+/// detain-known-organizers for City PD (ADR344 R1), the fusion center for the state force and
+/// federal charges for the federal force (ADR347 C.8). Each node is dated from the first
+/// detention its force made.
+///
+/// The record is the book's detentions and cold ties and every meeting's answers. A cold tie
+/// does not say which force left it: it is read with the detention of the same member and
+/// start that the book or a meeting's answer holds, and a tie that stands alone is City PD's.
 pub(super) fn state_nodes_used(
     state: &OrganizerState,
     journal: &OrganizerPeriodJournal,
 ) -> Result<Vec<OrganizerStateNodeUse>, OrganizerError> {
     let book = state.organization.as_ref();
-    let first = book
+    let detentions: Vec<Detention> = book
         .into_iter()
         .flat_map(|book| &book.detentions)
-        .map(|item| item.detention.from_period)
-        .chain(
-            book.into_iter()
-                .flat_map(|book| &book.cold)
-                .map(|row| row.from_period),
-        )
-        .chain(answered_detentions(journal).map(|(row, _)| row.item.detention.from_period))
-        .min();
-    let Some(first_period) = first else {
-        return Ok(vec![]);
-    };
-    Ok(vec![OrganizerStateNodeUse {
-        node: TreeNodeId::new(DETAIN_KNOWN_ORGANIZERS).map_err(|_| OrganizerError::InvalidState)?,
-        first_period,
-    }])
+        .map(|item| item.detention)
+        .chain(answered_detentions(journal).map(|(row, _)| row.item.detention))
+        .collect();
+    let cold = book.into_iter().flat_map(|book| &book.cold).map(|row| {
+        let force = detentions
+            .iter()
+            .find(|held| {
+                held.participant_id == row.member.to_bytes() && held.from_period == row.from_period
+            })
+            .map_or(ForceKind::CityPd, Detention::force_kind);
+        (force, row.from_period)
+    });
+    // Force order is the order of the nodes in the tree: nodes 2, 5 and 6.
+    let mut first = BTreeMap::<ForceKind, u64>::new();
+    for (force, from_period) in detentions
+        .iter()
+        .map(|held| (held.force_kind(), held.from_period))
+        .chain(cold)
+    {
+        first
+            .entry(force)
+            .and_modify(|period| *period = (*period).min(from_period))
+            .or_insert(from_period);
+    }
+    first
+        .into_iter()
+        .map(|(force, first_period)| {
+            Ok(OrganizerStateNodeUse {
+                node: TreeNodeId::new(force.detention_node())
+                    .map_err(|_| OrganizerError::InvalidState)?,
+                first_period,
+            })
+        })
+        .collect()
 }
 
 /// Check a meeting receipt's detention answers: one per held member in member order, each
@@ -915,6 +1137,7 @@ fn validate_detention_answers(
         let absorbed = row.answer == DetentionAnswer::Absorb
             && row.basis != OrganizerDetentionAnswerBasis::Ordered;
         if !(paid || absorbed)
+            || (!held.force_kind().allows_support() && (paid || row.item.support_micros != 0))
             || row.item.meeting_period != period
             || held.organization_id != config.controlled_actor_id
             || held.supported_at.is_some()
@@ -946,8 +1169,16 @@ pub(super) fn validate_meeting_receipt(
         || receipt.assigned_work.len() > super::contract::MAX_ORGANIZER_ROWS
         || receipt.acts.len() > super::contract::MAX_ORGANIZER_ROWS
         || receipt.detentions.len() > super::contract::MAX_ORGANIZER_ROWS
+        || receipt.member_contacts.len() > super::contract::MAX_ORGANIZER_ROWS
+        || receipt
+            .member_contacts
+            .iter()
+            .any(|row| row.hours.len() > super::contract::MAX_ORGANIZER_ROWS)
     {
         return Err(OrganizerError::SizeLimit);
+    }
+    if !member_contacts_valid(terms, &receipt.member_contacts) {
+        return Err(OrganizerError::InvalidState);
     }
     validate_detention_answers(config, entries.period, &receipt.detentions)?;
     let struggles = receipt

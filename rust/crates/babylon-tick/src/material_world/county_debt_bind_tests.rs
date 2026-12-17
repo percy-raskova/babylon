@@ -16,7 +16,7 @@ use babylon_material_circuit::{
     PublicBudget, PublicDebtBorrower, PublicDebtTerms, PublicSpendingRule, PublicTransferTreatment,
     SiteId, SiteLogisticsNode, UnitId,
 };
-use babylon_practice_contract::PerceivedThreat;
+use babylon_practice_contract::{PerceivedThreat, StateForces};
 
 use super::county_review;
 use super::state_tree_turn;
@@ -363,6 +363,7 @@ fn play(acts: &[u64]) -> (Vec<Row>, MaterialCircuitState) {
         let turn = state_tree_turn::state_tree_turn_paid(
             &force,
             Some((paid * force.payroll_micros / asked, force.payroll_micros)),
+            &StateForces::default(),
             &file,
             &tree,
             0,

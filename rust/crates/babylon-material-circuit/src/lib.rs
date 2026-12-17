@@ -45,13 +45,13 @@ mod orders;
 mod pay_fight;
 pub use pay_fight::{
     employer_gives_way, forecast as forecast_strike, household_stops, national_pay_step,
-    organizable_workplace, organizable_workplaces, struck_period_cost, waged_workplaces,
-    weigh as weigh_pay_fight, year_of_ask, Ask, AskForecast, DeciderForecast, Employer,
-    ForecastReading, GaveWay, GoesWithout, HouseholdDecision, HouseholdWeighing, MemberDues,
-    MemberShare, PayFightAsked, PayFightBook, PayFightError, PayFightReading, PayFightWeighings,
-    PeriodForecast, SiteForecast, Stoppage, StrikeCall, StrikeFund, Weighed, WorkplaceRow,
-    MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS, PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS,
-    YEAR_PERIODS,
+    organizable_workplace, organizable_workplaces, struck_period_cost, wage_paying_workplaces,
+    waged_part_of_cost, waged_workplaces, weigh as weigh_pay_fight, year_of_ask, Ask, AskForecast,
+    DeciderForecast, Employer, ForecastReading, GaveWay, GoesWithout, HouseholdDecision,
+    HouseholdWeighing, MemberDues, MemberShare, PayFightAsked, PayFightBook, PayFightError,
+    PayFightReading, PayFightWeighings, PeriodForecast, SiteForecast, Stoppage, StrikeCall,
+    StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS,
+    PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS, YEAR_PERIODS,
 };
 mod payments;
 mod production;
@@ -140,9 +140,10 @@ pub use technique::{
     IndustryFrontier, MechanizationIndustry, MechanizationRange, ProcessTechnique,
 };
 pub use valuation::{
-    CapitalAccount, CompanyBasisAsset, CompanyBasisMovement, CompanySale, EquityCarryingValue,
-    FreightCarryingValue, HistoricalCostBook, HistoricalCostSnapshot, IncomeReceipt,
-    IncomeStatement, StockCarryingValue, MAX_CARRYING_STOCKS, MAX_COMPANY_BASIS_MOVEMENTS,
+    AccountClaim, AccountClaimKind, CapitalAccount, CompanyBasisAsset, CompanyBasisMovement,
+    CompanySale, EquityCarryingValue, FreightCarryingValue, HistoricalCostBook,
+    HistoricalCostSnapshot, IncomeReceipt, IncomeStatement, StockCarryingValue,
+    MAX_CARRYING_STOCKS, MAX_COMPANY_BASIS_MOVEMENTS,
 };
 
 pub use tiers::{

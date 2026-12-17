@@ -319,6 +319,17 @@ CI/CD Workflow
 GitHub Actions workflows, branch protection rules, and the Benevolent
 Dictator governance model.
 
+Virtual Display
+---------------
+
+.. toctree::
+   :maxdepth: 1
+
+   virtual-display
+
+Tasks, packages, environment, and limits for running the Bevy client on a
+private Xvfb display.
+
 Git Trailer Schema (Git Doctrine Item 1)
 ------------------------------------------
 

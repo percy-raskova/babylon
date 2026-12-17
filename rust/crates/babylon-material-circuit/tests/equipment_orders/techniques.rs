@@ -4,10 +4,11 @@
 
 use super::support::{self, Rules, World};
 use babylon_material_circuit::{
-    AccountId, Bill, CircuitAccounting, HistoricalCostBook, IndustryFrontier, InstallationTarget,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, ProcessId, ProcessTechnique,
-    ProductionCommitment, StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingPoolState,
-    StaffingState, StaffingWorkSource, MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
+    AccountClaim, AccountClaimKind, AccountId, Bill, CircuitAccounting, HistoricalCostBook,
+    IndustryFrontier, InstallationTarget, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState, ProcessId, ProcessTechnique, ProductionCommitment, StaffingPolicy,
+    StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState, StaffingWorkSource,
+    MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
     MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
 };
@@ -195,6 +196,23 @@ fn with_a_bill(state: &MaterialCircuitState) -> MaterialCircuitState {
         overdue: support::money(0),
     }];
     state
+}
+
+#[test]
+fn a_bill_is_listed_as_its_maker_s_claim_on_its_buyer() {
+    let world = mechanizing();
+    assert_eq!(world.state().account_claims().expect("the claims"), vec![]);
+    assert_eq!(
+        with_a_bill(&world.state())
+            .account_claims()
+            .expect("the claims"),
+        vec![AccountClaim {
+            kind: AccountClaimKind::Bill,
+            creditor: AccountId::Site(support::maker(0)),
+            debtor: AccountId::Site(support::buyer()),
+            amount: support::money(50_000_000),
+        }]
+    );
 }
 
 #[test]

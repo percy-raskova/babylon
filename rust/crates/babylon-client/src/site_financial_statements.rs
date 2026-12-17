@@ -54,7 +54,8 @@ macro_rules! amounts {
 
 fn balance(row: &SiteBalanceSheet) -> Value {
     amounts!(row; cash, purchase_reserves, payroll_reserves, wage_receivables, inventory,
-        freight, equity_investments, equipment, total_assets, wage_payables,
+        freight, equity_investments, equipment, equipment_advances_paid, bills_receivable,
+        public_debt_held, total_assets, wage_payables, equipment_advances_received, bills_payable,
         total_liabilities, opening_capital, contributed_capital, retained_earnings, total_equity)
 }
 fn income(row: &IncomeReceipt) -> Value {
@@ -151,8 +152,13 @@ mod tests {
             freight: zero,
             equity_investments: zero,
             equipment: zero,
+            equipment_advances_paid: zero,
+            bills_receivable: zero,
+            public_debt_held: zero,
             total_assets: maximum,
             wage_payables: zero,
+            equipment_advances_received: zero,
+            bills_payable: zero,
             total_liabilities: zero,
             opening_capital: maximum,
             contributed_capital: zero,
@@ -162,6 +168,15 @@ mod tests {
         let rendered = balance(&row);
         assert_eq!(rendered["cash"], i128::MAX.to_string());
         assert_eq!(rendered["purchase_reserves"], "0");
+        for claim in [
+            "equipment_advances_paid",
+            "bills_receivable",
+            "public_debt_held",
+            "equipment_advances_received",
+            "bills_payable",
+        ] {
+            assert_eq!(rendered[claim], "0", "{claim} is a line of the sheet");
+        }
         assert_eq!(rendered["total_equity"], rendered["total_assets"]);
         serde_json::to_string(&rendered)
             .expect("exact decimal money JSON serializes at i128 limits");

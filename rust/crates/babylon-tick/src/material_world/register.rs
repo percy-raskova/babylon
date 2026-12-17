@@ -56,6 +56,7 @@ use babylon_practice_contract::PerceivedThreat;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
 use babylon_practice_contract::ResolvedOrganizerPeriod;
+use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{CityPdCase, ObservedStoppage};
 use babylon_practice_contract::{CountyReviewState, SessionOutcome};
 use std::collections::BTreeSet;
@@ -980,7 +981,14 @@ impl MaterialWorldRegister {
         catalog: &MaterialCatalog,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         let transition = babylon_material_circuit::advance_material_circuit(catalog, &self.state)?;
-        self.prepare_transition(catalog, transition, None, &[], None)
+        self.prepare_transition(
+            catalog,
+            transition,
+            None,
+            &[],
+            &StateForces::default(),
+            None,
+        )
     }
 
     /// Seal the result of the shared closed-period planner on this exact opening. `orders` are the orders the close
@@ -991,6 +999,7 @@ impl MaterialWorldRegister {
         transition: MaterialCircuitTransition,
         commitment: Option<&OrganizerCommitment>,
         venue_sources: &[AdmittedPublicVenueSource],
+        forces: &StateForces,
         orders: Option<&PeriodOrders>,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         if self.state.period.checked_add(1) != Some(transition.state.period) {
@@ -1091,6 +1100,7 @@ impl MaterialWorldRegister {
             agency_attendance,
             venue_sources: venue_sources.to_vec(),
             organization_household_pay,
+            forces: *forces,
         })
     }
 }
@@ -1253,9 +1263,17 @@ pub struct PreparedMaterialWorld {
     /// The wages each household's members accrued in the period, where the organizer keeps an organization
     /// book; a membership decision weighs them against dues (PER-401).
     organization_household_pay: Vec<(FinalDemandPrincipalId, i128)>,
+    /// The state and federal forces the campaign carries, recomputed at admission and never
+    /// stored (ADR347 E.2).
+    forces: StateForces,
 }
 
 impl PreparedMaterialWorld {
+    /// The state and federal forces the State's tree reads this close (ADR347 C.2).
+    #[must_use]
+    pub const fn forces(&self) -> &StateForces {
+        &self.forces
+    }
     /// Every optional section of the candidate register. A writer changes the one it owns and
     /// keeps the rest, so no writer can drop another's section.
     fn sections(&self) -> RegisterSections {
@@ -1288,7 +1306,8 @@ impl PreparedMaterialWorld {
     }
 
     /// The detentions City PD's opening register puts before the organization this period
-    /// (ADR344 R1 and R2), the one that begins in it included.
+    /// (ADR344 R1 and R2), by any force and those that begin in it included, each priced from
+    /// its own force's terms (ADR347 C.7).
     ///
     /// # Errors
     /// `CityPd` when the opening register's detention decision cannot be drawn.
@@ -1300,6 +1319,7 @@ impl PreparedMaterialWorld {
     ) -> Result<PeriodDetentions, MaterialWorldError> {
         organization_meeting::period_detentions(
             self.city_pd_opening.as_ref(),
+            &self.forces,
             rng,
             self.register.completed_tick,
             config,

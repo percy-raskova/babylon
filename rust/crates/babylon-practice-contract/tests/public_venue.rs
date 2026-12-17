@@ -220,3 +220,46 @@ fn a_strike_call_record_names_the_organizer_receipt_alone() {
         None
     );
 }
+
+/// ADR363 R2 (the Director's ruling of 2026-12-15): the contacts the organization's members make at their own
+/// workplaces are public organizing, so the venue keeps one record of them a period that names the meeting's
+/// receipt and nothing else, a record of another kind than the organizer's own contact.
+#[test]
+fn a_member_contacts_record_names_the_meeting_receipt_alone() {
+    use babylon_practice_contract::{PublicVenueRecord, PublicVenueRecordKind};
+    let policy = PublicVenuePolicy::new([1; 16], 2, 3, 4, [5; 16], 6, 3, [7; 32], [8; 32])
+        .expect("public venue fixture supplies valid evidence");
+    let kind = PublicVenueRecordKind::MemberContactsMade {
+        organizer_receipt_id: [9; 32],
+    };
+    let record = PublicVenueRecord::from_policy(&policy, 3, kind.clone())
+        .expect("the members' contacts of period 3 are a record");
+    let bytes = practice_contract::encode_public_venue_record(&policy, &record)
+        .expect("the record encodes");
+    assert!(std::str::from_utf8(&bytes)
+        .expect("JSON after the domain")
+        .contains("\"kind\":\"member_contacts_made\",\"organizer_receipt_id\""));
+    assert_eq!(
+        practice_contract::decode_public_venue_record(&policy, &bytes).expect("it reads back"),
+        record
+    );
+    assert_eq!(kind.organizer_receipt_id(), Some([9; 32]));
+    assert!(PublicVenueRecord::from_policy(&policy, 0, kind).is_err());
+    assert!(PublicVenueRecord::from_policy(
+        &policy,
+        3,
+        PublicVenueRecordKind::MemberContactsMade {
+            organizer_receipt_id: [0; 32],
+        },
+    )
+    .is_err());
+    let contact = PublicVenueRecord::from_policy(
+        &policy,
+        3,
+        PublicVenueRecordKind::WorkplaceContactMade {
+            organizer_receipt_id: [9; 32],
+        },
+    )
+    .expect("a workplace contact record");
+    assert_ne!(contact.source_id, record.source_id);
+}

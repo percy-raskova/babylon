@@ -38,8 +38,10 @@
 //! - **People working away.** The roster holds them by crew and not by household. Their county
 //!   pay is placed with their home crew's rows, as the County Review's session places away wages:
 //!   a crew's pay goes to its own people present and to each home crew's people away there, in
-//!   proportion, by largest remainder, and each home crew's part is shared among the people its
-//!   rows hold at work. A household paid from two crews is read once, with both.
+//!   proportion, by largest remainder. The crew's own part is shared among the people its rows hold
+//!   at work, and each home crew's part among as many of its people as are away there, its first
+//!   in the roster's order, host by host: a person away is one household's earner. A household
+//!   paid from two crews is read once, with both.
 
 use std::collections::{BTreeMap, BTreeSet};
 

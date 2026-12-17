@@ -337,8 +337,9 @@ pub(super) fn roll_with_moves(
 /// its home crew: a crew's households have their share of its own wages, by its people present among all
 /// the engine counts at work with it, and the share of each host's wages that their people away earned
 /// there. Each share is rounded down. A crew with nobody away and no guest has no entry: its households'
-/// wages are the crew's. The count places the county's pay by the same rule, the remainder handed out
-/// by largest remainder ([`place_with_homes`]).
+/// wages are the crew's. The count places the county's pay with the home crews by the same rule, the
+/// remainder handed out by largest remainder ([`place_with_homes`]), and gives a home crew's part
+/// only to as many of its people as are away there.
 ///
 /// # Errors
 ///

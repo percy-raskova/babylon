@@ -157,9 +157,12 @@ would hold from the county over the next 13 periods under s, as far as h knows:
   People at work away from their home crew are paid as the host's people are, and that pay is
   placed with their home crew's rows as the County Review places away wages: the crew's hours, then
   its millionths left over, go to its own people present and to each home crew's people away there in
-  proportion, by largest remainder, and each part is shared among the home crew's people as above,
-  so a crew whose people are all away has no row of its own and a household paid at home and away
-  holds both (2026-12-17).
+  proportion, by largest remainder, so a crew whose people are all away has no row of its own and a
+  household paid at home and away holds both (2026-12-17). The crew's own part is shared among its
+  people as above. A home crew's part is shared the same way among as many of the home crew's
+  people as were away there, and no others, because a person away is one household's earner: a home
+  crew's people away are its first people at work in the roster's order, host by host in order of
+  crew, so each person away adds at most one household to the county's payroll (2026-12-17).
 - Under a slate whose programme h knows: the same amount, changed by the programme's rows as each
   row's own arithmetic changes it (D.2).
 - Under a slate whose programme h does not know: nothing. It cannot count on anything from it.

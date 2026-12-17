@@ -12,9 +12,12 @@
 //! pay is their households', under the home crew's rows, as the County Review's session places away
 //! wages: the crew's whole hours, and then its millionths left over, are placed with its people's
 //! home crews in proportion to the people the engine counts at work with it, by largest remainder
-//! (`county_review::place_with_homes`), and each home crew's part is shared among the people its
-//! rows hold at work as above. A crew whose people are all away has no row of its own: its pay is
-//! all its home crews'. A household paid from two crews holds a part from each.
+//! (`county_review::place_with_homes`). The crew's own part is shared among the people its rows
+//! hold at work as above. A home crew's part is shared the same way among as many of its people at
+//! work as are away there, and no others: a person away is one household's earner. A home crew's
+//! people away are its first people at work in the roster's order, host by host in order of crew.
+//! A crew whose people are all away has no row of its own: its pay is all its home crews'. A
+//! household paid from two crews holds a part from each.
 //!
 //! The roster's order of a crew's people is its rows in order; in a row, the households of each
 //! district in the order of its seat's number ([`super::district_share`]); in a district, the
@@ -44,8 +47,9 @@ pub struct HouseholdPay {
 
 /// What the county paid of one crew's wages to every household, row by row in the roster's order,
 /// each row in runs of households paid alike (design B.3): the crew's pay placed with the rows of its
-/// people's home crews, its own among them, and each part shared exactly among the people the roster
-/// holds at work in that home crew. Rows paid nothing of it are left out.
+/// people's home crews, its own among them; its own part shared exactly among the people the roster
+/// holds at work in its rows, and each home crew's part among as many of that crew's people as are
+/// away at it. Households paid nothing of it are left out.
 ///
 /// # Errors
 ///
@@ -64,6 +68,9 @@ pub fn county_pay_shares(
             let Some(part) = household.parts.first() else {
                 continue;
             };
+            if part.hours == 0 && part.micros == 0 {
+                continue;
+            }
             paid.push(HouseholdPay {
                 key: row.key,
                 households,
@@ -96,47 +103,65 @@ fn add(a: u64, b: u64) -> Result<u64, GovernmentError> {
     a.checked_add(b).ok_or(GovernmentError::Arithmetic)
 }
 
-/// One unit shared among a crew's people: what each was given, and how many, first in the
-/// roster's order, were given one more.
+/// One unit shared among people of a crew who stand together in the roster's order, from its
+/// `start`th person: what each was given, and how many, first in order, were given one more. The
+/// crew's people outside them were given none of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Shared {
+    /// The place of the first of them in the crew's order.
+    start: u64,
+    /// The place after the last given one more.
+    more_end: u64,
+    /// The place after the last of them.
+    end: u64,
+    /// What each was given.
     each: u64,
-    one_more: u64,
 }
 
 impl Shared {
-    /// `total` shared among `people`: the leftover goes one each to the first in order.
-    const fn new(total: u64, people: u64) -> Self {
-        Self {
-            each: total / people,
-            one_more: total % people,
+    /// `total` shared among `people` of a crew from its `start`th person: the leftover goes one
+    /// each to the first in order.
+    fn new(total: u64, start: u64, people: u64) -> Result<Self, GovernmentError> {
+        if people == 0 {
+            return Err(GovernmentError::Arithmetic);
         }
+        Ok(Self {
+            start,
+            more_end: add(start, total % people)?,
+            end: add(start, people)?,
+            each: total / people,
+        })
     }
 
     /// What the `at_work` people of a household were given together, where the first of them is
     /// `first` in the crew's order.
     fn household(self, first: u64, at_work: u64) -> Result<u64, GovernmentError> {
-        let more = self.one_more.saturating_sub(first).min(at_work);
+        let last = add(first, at_work)?;
+        // How many of the household's people stand in the crew's order from `start` to `end`.
+        let among = |end: u64| end.min(last).saturating_sub(self.start.max(first));
         add(
             self.each
-                .checked_mul(at_work)
+                .checked_mul(among(self.end))
                 .ok_or(GovernmentError::Arithmetic)?,
-            more,
+            among(self.more_end),
         )
     }
 
     /// The households, counted from the run's first, at which what a household was given
-    /// changes: the first with fewer than all of its people given one more, and, where some of its
-    /// people were, the one after it.
-    fn cuts(self, first: u64, at_work: u64) -> [Option<u64>; 2] {
-        let Some(ahead) = self.one_more.checked_sub(first).filter(|ahead| *ahead > 0) else {
-            return [None, None];
-        };
-        let whole = ahead / at_work;
-        let partly = (ahead % at_work > 0)
-            .then(|| whole.checked_add(1))
-            .flatten();
-        [Some(whole), partly]
+    /// changes: at each place where the people given it, or given one more, begin or end, the
+    /// household holding that place's person, and, where the household also holds the person
+    /// before it, the one after it.
+    fn cuts(self, first: u64, at_work: u64) -> [[Option<u64>; 2]; 3] {
+        [self.start, self.more_end, self.end].map(|place| {
+            let Some(ahead) = place.checked_sub(first).filter(|ahead| *ahead > 0) else {
+                return [None, None];
+            };
+            let whole = ahead / at_work;
+            let partly = (ahead % at_work > 0)
+                .then(|| whole.checked_add(1))
+                .flatten();
+            [Some(whole), partly]
+        })
     }
 }
 
@@ -191,15 +216,18 @@ impl Paid {
 }
 
 impl CrewShare {
-    /// `hours` and `micros` of a crew's pay at `rate`, shared among `people`.
-    fn new(rate: i128, hours: u64, micros: u64, people: u64) -> Result<Self, GovernmentError> {
-        if people == 0 {
-            return Err(GovernmentError::Arithmetic);
-        }
+    /// `hours` and `micros` of a crew's pay at `rate`, shared among `people` of a home crew from
+    /// its `start`th person in the roster's order.
+    fn new(
+        rate: i128,
+        (hours, micros): (u64, u64),
+        start: u64,
+        people: u64,
+    ) -> Result<Self, GovernmentError> {
         Ok(Self {
             rate,
-            hours: Shared::new(hours, people),
-            micros: Shared::new(micros, people),
+            hours: Shared::new(hours, start, people)?,
+            micros: Shared::new(micros, start, people)?,
         })
     }
 
@@ -213,8 +241,34 @@ impl CrewShare {
     }
 }
 
+/// The people of `home` at work away at `host`: the place of the first of them among the people
+/// `home`'s rows hold at work, in the roster's order, and how many they are. A home crew's people
+/// away are its first people at work, host by host in order of crew.
+///
+/// # Errors
+///
+/// `Electorate` where the rows of `home` hold fewer people at work than are away from it.
+fn away_at(roster: &Roster, home: u32, host: u32) -> Result<(u64, u64), GovernmentError> {
+    let mut start = 0_u64;
+    let mut found = None;
+    for row in roster.away.iter().filter(|row| row.home == home) {
+        if row.host == host {
+            found = Some((start, row.at_work));
+        }
+        start = add(start, row.at_work)?;
+    }
+    let held = people_at_work(roster, home)?;
+    match found {
+        Some(window) if start <= held => Ok(window),
+        _ => Err(GovernmentError::Electorate(
+            CountyReviewError::RosterEngineMismatch,
+        )),
+    }
+}
+
 /// One crew's pay placed with its people's home crews (design B.3): each home crew whose rows hold a
-/// part of it, and the part shared among the people they hold at work.
+/// part of it, and the part shared among the people they hold at work: all of them for the crew's
+/// own part, and for a home crew's part as many as are away at the crew.
 fn placed(roster: &Roster, pay: &CountyCrewPay) -> Result<Vec<(u32, CrewShare)>, GovernmentError> {
     if pay.hourly_micros <= 0 {
         return Err(GovernmentError::InvalidRate);
@@ -237,11 +291,16 @@ fn placed(roster: &Roster, pay: &CountyCrewPay) -> Result<Vec<(u32, CrewShare)>,
             continue;
         }
         let narrow = |part: u128| u64::try_from(part).map_err(|_| GovernmentError::Arithmetic);
+        let (start, people) = if home == pay.crew {
+            (0, people_at_work(roster, home)?)
+        } else {
+            away_at(roster, home, pay.crew)?
+        };
         let share = CrewShare::new(
             pay.hourly_micros,
-            narrow(hours)?,
-            narrow(micros)?,
-            people_at_work(roster, home)?,
+            (narrow(hours)?, narrow(micros)?),
+            start,
+            people,
         )?;
         parts.push((home, share));
     }
@@ -270,6 +329,7 @@ fn runs(
             shared
                 .cuts(first, at_work)
                 .into_iter()
+                .flatten()
                 .flatten()
                 .filter(|cut| *cut < households),
         );

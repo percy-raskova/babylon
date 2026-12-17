@@ -10,14 +10,14 @@ fn principal(byte: u8) -> FinalDemandPrincipalId {
     FinalDemandPrincipalId::from_bytes([byte; 32])
 }
 
-/// A proven movement with one member household, four members of whom `standing` survived, paying
-/// `provision` to that household.
-fn movement(standing: u64, provision: u128) -> Movement {
+/// A proven movement with one member household whose members gave `organization` hours against
+/// four paid hours of repression, paying `provision` to that household.
+fn movement(organization: u64, provision: u128) -> Movement {
     Movement {
         members: BTreeSet::from([principal(1)]),
         proven: true,
-        standing,
-        counted: 4,
+        organization_hours: organization,
+        repression_hours: 4,
         provision: BTreeMap::from([(principal(1), provision)]),
     }
 }
@@ -306,4 +306,18 @@ fn a_share_of_persons_rounds_down_and_the_larger_share_wins_exactly() {
         class_orientation::unmet_share(0, 0),
         Share { part: 0, whole: 1 }
     );
+}
+
+#[test]
+fn the_movement_survives_by_its_hours_over_the_hours_spent_against_it() {
+    let against = |organization, repression| Movement {
+        organization_hours: organization,
+        repression_hours: repression,
+        ..Movement::default()
+    };
+    assert_eq!(against(3, 4).survival(), (3, 4));
+    assert_eq!(against(9, 4).survival(), (4, 4));
+    assert_eq!(against(0, 4).survival(), (0, 4));
+    assert_eq!(against(0, 0).survival(), (1, 1));
+    assert_eq!(against(7, 0).survival(), (1, 1));
 }

@@ -475,7 +475,14 @@ impl MaterialBaseInputs<'_> {
                 &transition,
                 self.opening
                     .organizer_state()
-                    .and_then(|state| Movement::read(state, self.opening.organizer_journal()))
+                    .and_then(|state| {
+                        Movement::read(
+                            state,
+                            self.opening.organizer_journal(),
+                            self.opening.city_pd(),
+                            self.forces,
+                        )
+                    })
                     .as_ref(),
             )?;
             let world = self.opening.prepare_transition(

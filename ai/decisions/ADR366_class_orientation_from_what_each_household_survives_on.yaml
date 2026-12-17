@@ -60,10 +60,17 @@ ADR366_class_orientation_from_what_each_household_survives_on:
     (a member on the organization's roster), only once the movement's
     provision is proven (R5), and only where the provision its members
     were paid from the organization's fund in the opening period, times
-    the share of the movement that City PD left standing, covers what it
-    would lose and what it went without. The share is the roster's members
-    neither detained nor captured over the roster and the members killed,
-    in the last period: q = S / T, measured, never a rate. Kept exact:
+    the share of the movement that survives repression, covers what it
+    would lose and what it went without. The share is the Director's
+    "Keep O/R" (LEDGER 1.2, 2026-12-17): q = min(1, O / R), where O is the
+    hours the organization's members gave in the last resolved period
+    (assigned work delivered plus contacts at their own workplaces) and R
+    is the paid hours City PD and the forces above it spent against it in
+    that period (completed visits at their attendance hours, and each
+    detention begun then at its force's detention hours). Both are hours,
+    so no rate enters; R = 0 gives 1. Captures in a Contact fight are not
+    detentions and do not count in R. Kept exact with S = min(O, R) and
+    T = R (S = T = 1 where R = 0):
     - if going along clears: margin x T + provision x S >= (rent share +
       social wage) x T, where the margin is what it bought beyond its
       needs (comforts and luxuries);
@@ -103,7 +110,8 @@ ADR366_class_orientation_from_what_each_household_survives_on:
 
     R6. RULINGS THIS RECORD MAKES WHERE THE DESIGN LEFT A CHOICE, for the
     Director to check:
-    R6.1 q is measured (S / T above), as the design doc recommended.
+    R6.1 q is O / R, capped at 1, per the Director's "Keep O/R"; the
+    design doc's measured share (members left standing) is not used.
     R6.2 Legitimacy, the order's hold, is a count: the persons at liberal
     and fascist. Never a score; elections and the legislative route read
     the count (ClassOrientation::order_holds). A reform the State delivers
@@ -156,7 +164,7 @@ ADR366_class_orientation_from_what_each_household_survives_on:
     practice-contract tests/engagement.rs: only a Clean or Costly fight
     whose Word was not lost comes through (seen failing first).
     tick class_orientation tests (11): stranded without a proven way out,
-    no edge no revolution, provision discounted by the share standing,
+    no edge no revolution, provision discounted by O / R,
     service and unpriced shortfalls uncovered, ties to the order, the
     fascist corner and its gate, the social wage on the order's side, the
     rent share, the stored codes.

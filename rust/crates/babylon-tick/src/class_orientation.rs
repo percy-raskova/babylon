@@ -9,7 +9,8 @@
 //! to the movement (a member on the organization's roster), only once the organization has come
 //! through a City PD action (its first engagement the State failed and the county did not read the
 //! State's way), and only where the movement's provision, discounted by the share of the movement
-//! that survived City PD last period, covers what the household would lose and what it went
+//! that survives repression (q = min(1, O ÷ R): the hours its members gave last period over the
+//! paid hours the forces spent against it then, the Director's "Keep O÷R"), covers what the household would lose and what it went
 //! without. Every amount is the period's own exact money; there is no rate, no curve and no draw.
 //!
 //! A household is a pool of persons. Its persons who went without are the largest share of any one
@@ -33,6 +34,7 @@ use crate::class_reading::HouseholdStake;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
+use crate::material_world::CityPdRegister;
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -47,7 +49,10 @@ use babylon_material_circuit::{
     FinalDemandPrincipalId, HouseholdConsumptionReceipt, HouseholdDemandReceipt,
     HouseholdServiceReceipt, HouseholdTierReceipt, PublicProgramReceipt,
 };
-use babylon_practice_contract::{OrganizationMemberId, OrganizerPeriodJournal, OrganizerState};
+use babylon_practice_contract::{
+    CityPdOutcome, ForceKind, OrganizationMemberId, OrganizerPeriodJournal, OrganizerState,
+    StateForces,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
@@ -104,45 +109,56 @@ impl Corner {
     }
 }
 
-/// The movement as the period opened: who is on its roster, whether its provision is proven, how
-/// much of it City PD left standing last period, and what its fund brought each household then.
+/// The movement as the period opened: who is on its roster, whether its provision is proven, the
+/// hours its members gave and the paid hours the forces spent against it last period, and what
+/// its fund brought each household then.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Movement {
     /// The households with a member on the roster.
     pub members: BTreeSet<FinalDemandPrincipalId>,
     /// Whether the organization has come through a City PD action.
     pub proven: bool,
-    /// Members on the roster that City PD neither detained nor captured last period.
-    pub standing: u64,
-    /// Members on the roster and members killed last period.
-    pub counted: u64,
+    /// O: the hours the organization's members gave last period, their assigned work delivered
+    /// and their contacts at their own workplaces.
+    pub organization_hours: u64,
+    /// R: the paid hours City PD and the forces above it spent against the organization last
+    /// period, its completed visits and each detention begun then at its force's hours.
+    pub repression_hours: u64,
     /// What the organization's fund paid each household's members last period, in micro-units.
     pub provision: BTreeMap<FinalDemandPrincipalId, u128>,
 }
 
 impl Movement {
-    /// The movement as `state` and its journal open the period; none without an organization book.
+    /// The share of the movement that survives repression, q = min(1, O ÷ R) (the Director's
+    /// "Keep O÷R"), as an exact part over a whole: the whole of it where nothing was spent
+    /// against it.
     #[must_use]
-    pub fn read(state: &OrganizerState, journal: Option<&OrganizerPeriodJournal>) -> Option<Self> {
+    pub fn survival(&self) -> (u64, u64) {
+        if self.repression_hours == 0 {
+            (1, 1)
+        } else {
+            (
+                self.organization_hours.min(self.repression_hours),
+                self.repression_hours,
+            )
+        }
+    }
+
+    /// The movement as `state` and its journal open the period, with the paid hours `city_pd`
+    /// and `forces` spent against it; none without an organization book.
+    #[must_use]
+    pub fn read(
+        state: &OrganizerState,
+        journal: Option<&OrganizerPeriodJournal>,
+        city_pd: Option<&CityPdRegister>,
+        forces: &StateForces,
+    ) -> Option<Self> {
         let book = state.organization.as_ref()?;
         let household = |id: OrganizationMemberId| {
             book.roster
                 .member(id)
                 .map(|member| FinalDemandPrincipalId::from_bytes(member.household))
         };
-        let mut held: BTreeSet<OrganizationMemberId> = book
-            .detentions
-            .iter()
-            .map(|item| OrganizationMemberId::from_bytes(item.detention.participant_id))
-            .collect();
-        let mut killed = 0_u64;
-        if let Some(record) = journal
-            .and_then(OrganizerPeriodJournal::latest)
-            .and_then(|entries| entries.engagement.as_ref())
-        {
-            held.extend(record.captured_members());
-            killed = u64::try_from(record.killed_members().len()).unwrap_or(u64::MAX);
-        }
         let mut movement = Self {
             proven: state
                 .engagement
@@ -154,12 +170,24 @@ impl Movement {
             movement
                 .members
                 .insert(FinalDemandPrincipalId::from_bytes(member.household));
-            movement.counted = movement.counted.saturating_add(1);
-            if !held.contains(&member.id) {
-                movement.standing = movement.standing.saturating_add(1);
+        }
+        if let Some(last) = journal.and_then(OrganizerPeriodJournal::latest) {
+            if let Some(meeting) = &last.meeting {
+                for row in &meeting.assigned_work {
+                    movement.organization_hours = movement
+                        .organization_hours
+                        .saturating_add(row.delivered_hours);
+                }
+                for contacts in &meeting.member_contacts {
+                    movement.organization_hours = movement
+                        .organization_hours
+                        .saturating_add(contacts.hours_given().unwrap_or(u64::MAX));
+                }
+            }
+            if let Some(pd) = city_pd {
+                movement.repression_hours = repression_hours(pd, forces, last.period);
             }
         }
-        movement.counted = movement.counted.saturating_add(killed);
         for row in &book.brought {
             if row.benefit.period != state.period || row.benefit.money_micros <= 0 {
                 continue;
@@ -171,6 +199,42 @@ impl Movement {
         }
         Some(movement)
     }
+}
+
+/// The paid hours the forces spent against the organization in `period`: City PD's completed
+/// visits at their attendance, and each detention begun then at the hours its force's detention
+/// act costs.
+fn repression_hours(pd: &CityPdRegister, forces: &StateForces, period: u64) -> u64 {
+    let mut hours = 0_u64;
+    for attempt in &pd.attempts {
+        if attempt.receipt.resolve_period == period
+            && attempt.receipt.outcome == CityPdOutcome::Completed
+        {
+            hours = hours.saturating_add(attempt.receipt.attendance_hours);
+        }
+    }
+    if let Some(record) = &pd.detention {
+        for row in &record.held {
+            if row.detention.from_period != period {
+                continue;
+            }
+            let price = match row.detention.force.unwrap_or(ForceKind::CityPd) {
+                ForceKind::CityPd => Some(record.terms.price.hours),
+                ForceKind::StatePolice => forces
+                    .state_police
+                    .as_ref()
+                    .and_then(|force| force.detention)
+                    .map(|detention| detention.price.hours),
+                ForceKind::Federal => forces
+                    .federal
+                    .as_ref()
+                    .and_then(|force| force.detention)
+                    .map(|detention| detention.price.hours),
+            };
+            hours = hours.saturating_add(price.unwrap_or_default());
+        }
+    }
+    hours
 }
 
 /// The receipt rows and readings the orientation needs, borrowed from one closed period.
@@ -304,31 +368,30 @@ pub fn orient(
             .ok_or(ClassOrientationError::Arithmetic)
     };
     let add = |a: u128, b: u128| a.checked_add(b).ok_or(ClassOrientationError::Arithmetic);
-    let reach = movement.filter(|movement| {
-        movement.proven && movement.counted > 0 && movement.members.contains(&principal)
-    });
-    // What the movement's provision is worth, scaled by the members it counted: the provision
-    // times the share that survived, kept exact by multiplying the other side by the count.
+    let reach =
+        movement.filter(|movement| movement.proven && movement.members.contains(&principal));
+    // What the movement's provision is worth, scaled by the share of it that survives repression:
+    // the provision times O over R, kept exact by multiplying the other side by R.
     let revolution = match reach {
         None => None,
         Some(movement) => {
+            let (survived, whole) = movement.survival();
             let provision = movement
                 .provision
                 .get(&principal)
                 .copied()
                 .unwrap_or_default();
-            let offered = mul(provision, movement.standing)?;
+            let offered = mul(provision, survived)?;
             let order = add(standing.rent_share, standing.social_wage)?;
             let clears = if standing.clears {
-                add(mul(standing.margin, movement.counted)?, offered)?
-                    >= mul(order, movement.counted)?
+                add(mul(standing.margin, whole)?, offered)? >= mul(order, whole)?
             } else {
                 match standing.shortfall.filter(|_| !standing.short_of_service) {
-                    Some(shortfall) => offered >= mul(add(order, shortfall)?, movement.counted)?,
+                    Some(shortfall) => offered >= mul(add(order, shortfall)?, whole)?,
                     None => false,
                 }
             };
-            Some((clears, offered > mul(order, movement.counted)?))
+            Some((clears, offered > mul(order, whole)?))
         }
     };
     // Its rent share still covers it while going along clears only with its rent: it spends less

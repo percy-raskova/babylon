@@ -1867,6 +1867,9 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
+        OrganizerInspector::Campaign => super::campaign::TITLE,
+        OrganizerInspector::Government => super::government::TITLE,
+        OrganizerInspector::Election => super::election_notice::TITLE,
         OrganizerInspector::Practices => "All practices",
         OrganizerInspector::Review => "Review the ruling",
         OrganizerInspector::Notes => "Personal notes",
@@ -2083,6 +2086,15 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Doctrine {
         inspector_body = super::doctrine::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Campaign {
+        inspector_body = super::campaign::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Government {
+        inspector_body = super::government::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Election {
+        inspector_body = super::election_notice::reading(client, session, view_shown, god_mode);
     }
     if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;

@@ -30,12 +30,18 @@ mod presentation;
 mod scene;
 
 mod board;
+mod campaign;
 mod closing_report;
 mod county_debt_ledger;
 mod county_debt_panel;
+mod county_government_panel;
 mod decision_panel;
 mod detention;
 mod doctrine;
+mod election_notice;
+mod government;
+mod government_read;
+mod government_words;
 mod organize_sites;
 mod organizing_demand;
 pub(crate) mod processing_feedback;

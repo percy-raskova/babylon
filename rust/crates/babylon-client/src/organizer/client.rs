@@ -4,8 +4,10 @@ use super::amount_editor::AmountEdits;
 use super::county::Standing;
 use super::developments::Developments;
 use super::events::EventsRead;
+use super::government_read::GovernmentRead;
 use super::scene::{OrganizerScene, OrganizerSceneMode, OrganizerSubject};
 use super::{county, draft, evidence, presentation, ui};
+use babylon_persistence::national_economy::government::CountyGovernmentPage;
 use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
@@ -292,6 +294,11 @@ pub(crate) struct OrganizerClient {
     pub(super) evidence: EvidenceInspection,
     /// The read of the viewed period's events, for the Events reading.
     pub(super) events: EventsRead,
+    /// The county's government as the organization knows it at the viewed period (ADR364),
+    /// absent for a game that holds none.
+    pub(super) government: Option<CountyGovernmentPage>,
+    /// God mode's full read of the county's government, for the readings of the government.
+    pub(super) government_read: GovernmentRead,
 }
 
 impl OrganizerClient {
@@ -802,6 +809,12 @@ impl OrganizerClient {
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);
         let new_detention = context.observation.tick == context.durable_tick
             && super::detention::is_new(self.view.as_ref(), &snapshot.view, context.durable_tick);
+        let count_news = context.observation.tick == context.durable_tick
+            && super::election_notice::is_new(
+                self.government.as_ref(),
+                snapshot.government.as_ref(),
+                context.durable_tick,
+            );
         let hearing_notice = (context.observation.tick == context.durable_tick)
             .then(|| self.period_notice(&snapshot))
             .flatten();
@@ -815,6 +828,7 @@ impl OrganizerClient {
             None
         };
         self.install_county(snapshot.county_review);
+        self.government = snapshot.government;
         self.collection = snapshot.collection;
         self.city_pd_encounters = snapshot.city_pd_encounters;
         self.collection_resolutions = snapshot.collection_resolutions;
@@ -843,6 +857,10 @@ impl OrganizerClient {
                     session.durable_tick
                 );
             }
+        } else if count_news {
+            // A count that is news is the notice the organizer reads next (design G.3).
+            session.pause_playback();
+            self.message = super::election_notice::pause_message(session.durable_tick);
         } else if let Some(hearing_notice) = hearing_notice {
             session.pause_playback();
             self.message = hearing_notice;

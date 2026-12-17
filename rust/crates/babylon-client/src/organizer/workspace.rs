@@ -624,6 +624,7 @@ fn availability(
         .or_else(|| super::organize_sites::refusal(view, choice))
         .or_else(|| agitation_refusal(view, choice))
         .or_else(|| super::doctrine::refusal(view, choice))
+        .or_else(|| super::campaign::refusal(client, view, choice))
     {
         return ChoiceAvailability::Refused(refusal);
     }

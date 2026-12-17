@@ -402,4 +402,4 @@ fn a_complete_campaign_shows_its_end_in_place_of_choices() {
 /// The strike fund reading's tests. They sit here because the scene fixture is private to the
 /// organizer's interface module, and `ui.rs` is at its size limit and takes no new line.
 #[path = "strike_fund_tests.rs"]
-mod strike_fund_tests;
+pub(crate) mod strike_fund_tests;

@@ -544,6 +544,13 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             super::detention::TITLE,
             OrganizerAction::Inspect(OrganizerInspector::Detention),
         );
+        for (label, reading) in [
+            (super::campaign::TITLE, OrganizerInspector::Campaign),
+            (super::government::TITLE, OrganizerInspector::Government),
+            (super::election_notice::TITLE, OrganizerInspector::Election),
+        ] {
+            ui::button(panel, label, OrganizerAction::Inspect(reading));
+        }
         panel.spawn(ui::row()).with_children(|views| {
             for (label, inspector) in [
                 ("County ledger", OrganizerInspector::CountyLedger),
@@ -941,6 +948,9 @@ pub(super) fn install(app: &mut App) {
     super::processing_feedback::install(app);
     super::strike_sites::install(app);
     super::organize_sites::install(app);
+    super::campaign::install(app);
+    super::government::install(app);
+    super::government_read::install(app);
     app.add_systems(
         Update,
         (

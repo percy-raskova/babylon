@@ -163,6 +163,9 @@ pub(crate) struct OrganizationPeriodFile<'a> {
     pub(crate) meeting: Option<&'a OrganizerMeetingReceipt>,
     /// The organization's roster as the period left it.
     pub(crate) roster: &'a OrganizationRoster,
+    /// The members City PD took in the engagement the organization fought this period and
+    /// lost (Contact), in member order.
+    pub(crate) captured: &'a [OrganizationMemberId],
 }
 
 /// The organizer receipt `case`'s public record publishes, when a paid visit read that record
@@ -272,6 +275,21 @@ pub(crate) fn resolve(
             in_force_after.push(row);
         }
     }
+    let mut captured = Vec::with_capacity(record.captured.len());
+    for row in &record.captured {
+        if holds(&row.detention, period)? || row.detention.from_period > period {
+            captured.push(*row);
+        }
+    }
+    if let Some(organization) = organization {
+        take_captured(
+            &mut captured,
+            &in_force_after,
+            organization,
+            rng,
+            period.checked_add(1).ok_or(CityPdRegisterError::Limit)?,
+        )?;
+    }
     Ok(CityPdDetentionRecord {
         terms: record.terms,
         file,
@@ -280,7 +298,73 @@ pub(crate) fn resolve(
         pending: None,
         held: in_force_after,
         forces: Vec::new(),
+        captured,
     })
+}
+
+/// Hold each member the organization's engagement of the period lost to capture (Contact) from
+/// `from_period`, for a length drawn under City PD's own stream, unless the member has left the
+/// roster, is its organizer, or is already held.
+fn take_captured(
+    captured: &mut Vec<HeldDetention>,
+    held: &[HeldDetention],
+    organization: &OrganizationPeriodFile<'_>,
+    rng: RngSeedContext<'_>,
+    from_period: u64,
+) -> Result<(), CityPdRegisterError> {
+    let organizer = organization.roster.organizer().id;
+    for member in organization.captured {
+        let participant_id = member.to_bytes();
+        if *member == organizer
+            || organization.roster.member(*member).is_none()
+            || held
+                .iter()
+                .chain(captured.iter())
+                .any(|row| row.detention.participant_id == participant_id)
+        {
+            continue;
+        }
+        let draw = babylon_practice_contract::draw_force_detention_length(
+            ForceKind::CityPd,
+            rng.session,
+            rng.seed,
+            from_period,
+            participant_id,
+        )
+        .map_err(|_| CityPdRegisterError::Decision)?;
+        captured.push(HeldDetention {
+            detention: Detention {
+                participant_id,
+                organization_id: organization.organization_id,
+                from_period,
+                periods: draw.periods,
+                supported_at: None,
+                force: None,
+            },
+            drawn: draw.drawn,
+            outcome_event: None,
+        });
+    }
+    captured.sort_by_key(|row| row.detention.participant_id);
+    Ok(())
+}
+
+/// The members City PD holds from an engagement in `period` (Contact), in member order.
+///
+/// # Errors
+///
+/// [`CityPdRegisterError::Limit`] when a release period overflows.
+pub(crate) fn captured_in_force(
+    record: &CityPdDetentionRecord,
+    period: u64,
+) -> Result<Vec<Detention>, CityPdRegisterError> {
+    let mut held = Vec::with_capacity(record.captured.len());
+    for row in &record.captured {
+        if holds(&row.detention, period)? {
+            held.push(row.detention);
+        }
+    }
+    Ok(held)
 }
 
 /// City PD's open cases on the organization, named by the organization.
@@ -406,7 +490,7 @@ fn free_members(
     .map_err(|_| E::Decision)?
     {
         let mut free = true;
-        for held in &record.held {
+        for held in record.held.iter().chain(&record.captured) {
             if held.detention.participant_id == row.participant_id
                 && holds(&held.detention, resolve_period)?
             {
@@ -580,6 +664,20 @@ pub(crate) fn validate(
     }
     for row in &record.held {
         if row.detention.from_period > completed_tick || !holds(&row.detention, completed_tick)? {
+            return Err(E::History);
+        }
+    }
+    // An engagement's captive is held from the period after the engagement, by City PD alone,
+    // and never beside a force's detention of the same member.
+    for row in &record.captured {
+        let waiting = row.detention.from_period == completed_tick.saturating_add(1);
+        if row.detention.force.is_some()
+            || !(waiting || holds(&row.detention, completed_tick)?)
+            || record
+                .held
+                .iter()
+                .any(|held| held.detention.participant_id == row.detention.participant_id)
+        {
             return Err(E::History);
         }
     }
@@ -760,6 +858,7 @@ mod tests {
             organization_id: ORGANIZATION,
             meeting,
             roster: &roster,
+            captured: &[],
         };
         with_seed(|rng| resolve(record, rng, period, &[], Some(&organization)))
     }
@@ -1075,6 +1174,7 @@ mod tests {
             organization_id: ORGANIZATION,
             meeting: None,
             roster: &named,
+            captured: &[],
         };
         let second = with_seed(|rng| resolve(&record, rng, 2, &cases, Some(&organization)))
             .expect("City PD's period resolves");
@@ -1149,6 +1249,7 @@ mod tests {
             organization_id: ORGANIZATION,
             meeting: None,
             roster: &named,
+            captured: &[],
         };
         let second = with_seed(|rng| resolve(&record, rng, 2, &cases, Some(&organization)))
             .expect("City PD's period resolves");
@@ -1522,5 +1623,63 @@ mod tests {
             Some(member(5)),
             "City PD weighs alone"
         );
+    }
+
+    #[test]
+    fn city_pd_holds_the_members_an_engagement_lost_to_capture_but_never_the_organizer() {
+        let record = file();
+        let named = roster(&[]);
+        let organizer = OrganizationMemberId::derive(ORGANIZATION, [1; 32]);
+        let supporter = OrganizationMemberId::derive(ORGANIZATION, [3; 32]);
+        let stranger = OrganizationMemberId::derive(ORGANIZATION, [9; 32]);
+        let organization = OrganizationPeriodFile {
+            organization_id: ORGANIZATION,
+            meeting: None,
+            roster: &named,
+            captured: &[organizer, supporter, stranger],
+        };
+        let after = with_seed(|rng| resolve(&record, rng, 2, &[], Some(&organization)))
+            .expect("City PD's period resolves");
+        let [taken] = after.captured.as_slice() else {
+            panic!("one captive: {:?}", after.captured);
+        };
+        assert_eq!(taken.detention.participant_id, supporter.to_bytes());
+        assert_eq!(taken.detention.from_period, 3, "held from the next period");
+        assert_eq!(taken.detention.force_kind(), ForceKind::CityPd);
+        assert!(after.held.is_empty(), "no force decided the capture");
+
+        // The next period reads the captive as held apart from the decided detentions.
+        assert_eq!(
+            captured_in_force(&after, 3).expect("in force"),
+            vec![taken.detention]
+        );
+        with_seed(|rng| {
+            assert_eq!(in_force(&after, rng, 3).expect("in force"), Vec::new());
+        });
+
+        // Captured again while held, the member is held once.
+        let again = with_seed(|rng| resolve(&after, rng, 3, &[], Some(&organization)))
+            .expect("City PD's period resolves");
+        assert_eq!(again.captured, vec![*taken]);
+    }
+
+    #[test]
+    fn a_captive_is_not_free_for_a_force_to_detain() {
+        let mut holding = file();
+        holding.captured = vec![HeldDetention {
+            detention: Detention {
+                participant_id: member(5),
+                organization_id: ORGANIZATION,
+                from_period: 3,
+                periods: 2,
+                supported_at: None,
+                force: None,
+            },
+            drawn: 0,
+            outcome_event: None,
+        }];
+        let free = free_members(&holding, &SUBJECT, 2).expect("the file reads");
+        assert!(free.iter().all(|row| row.participant_id != member(5)));
+        assert!(free.iter().any(|row| row.participant_id == member(3)));
     }
 }

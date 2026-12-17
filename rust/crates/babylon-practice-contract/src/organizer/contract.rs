@@ -842,6 +842,7 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
             && receipt.choice != OrganizerChoice::WithdrawStrike)
         || (receipt.outcome == OrganizerOutcome::AgitationHeld
             && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
+        || super::engagement::outcome_without_engagement(receipt)
         || super::doctrine::outcome_without_declaration(receipt)
         || receipt.actor_id == 0
         || receipt.period == 0
@@ -983,6 +984,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         organization: super::organization::opening_book(config)?,
         agitation: super::agitation::opening_book(config),
         doctrine: super::doctrine::opening_book(config),
+        engagement: None,
     })
 }
 
@@ -1380,7 +1382,9 @@ pub(super) fn required_hours(
             .hearing
             .as_ref()
             .map_or(0, |hearing| hearing.attendance_hours),
-        OrganizerChoice::Agitate { .. } => config
+        // An engagement costs the organizer what an act of agitation does: both are acts at a hex of
+        // the county's street (Contact).
+        OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => config
             .agitation
             .as_ref()
             .map_or(0, |terms| terms.agitation_hours),
@@ -1412,6 +1416,7 @@ fn choice_refusal(
         .or_else(|| strike_refusal(config, state, command.choice))
         .or_else(|| super::strike_workplace::county_refusal(config, state, command.choice))
         .or_else(|| super::agitation::refusal(config, command.choice))
+        .or_else(|| super::engagement::refusal(config, state, command.choice))
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
@@ -1488,6 +1493,7 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
             | OrganizerChoice::ReviewContact(_)
             | OrganizerChoice::CallStrike { .. }
             | OrganizerChoice::Agitate { .. }
+            | OrganizerChoice::Engage(_)
             | OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Reinforce

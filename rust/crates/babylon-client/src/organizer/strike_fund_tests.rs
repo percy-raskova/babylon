@@ -401,5 +401,8 @@ mod doctrine_tests;
 #[path = "strike_sites_tests.rs"]
 mod strike_sites_tests;
 
+#[path = "contact_tests.rs"]
+mod contact_tests;
+
 #[path = "organize_sites_tests.rs"]
 mod organize_sites_tests;

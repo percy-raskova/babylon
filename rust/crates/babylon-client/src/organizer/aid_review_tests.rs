@@ -647,7 +647,7 @@ fn pending_route_navigation_keeps_the_draft_and_pause_needs_its_own_review() {
         let client = app.world().resource::<OrganizerClient>();
         let session = app.world().resource::<ObserverSession>();
         assert!(
-            !enabled(OrganizerAction::Review, client, session),
+            !ui::enabled(OrganizerAction::Review, client, session),
             "only the pending route remains blocked"
         );
         assert!(!confirmation_enabled(&app));

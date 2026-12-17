@@ -135,6 +135,7 @@ fn record() -> CityPdDetentionRecord {
             outcome_event: Some(EventId([8; 32])),
         }],
         forces: vec![],
+        captured: vec![],
     }
 }
 

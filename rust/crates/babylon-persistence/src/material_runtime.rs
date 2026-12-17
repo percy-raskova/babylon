@@ -50,6 +50,9 @@ mod doctrine_purchase_tests;
 mod city_pd_detention_tests;
 
 #[cfg(test)]
+mod contact_engagement_tests;
+
+#[cfg(test)]
 mod city_pd_stoppage_tests;
 
 #[cfg(test)]

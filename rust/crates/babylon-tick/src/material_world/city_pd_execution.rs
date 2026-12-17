@@ -10,7 +10,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdIntent,
-    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds,
+    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, OrganizerEngagementRecord,
 };
 
 use super::city_pd_detention::{self, DetentionSubject, OrganizationPeriodFile};
@@ -189,10 +189,15 @@ fn resolve_detentions(
     // The organization met earlier in this period; its receipt carries the support it paid and
     // the leads its slid acts left, and its roster the records that name each member.
     let register = candidate.register();
-    let meeting = register
+    let entry = register
         .organizer_journal()
-        .and_then(|journal| journal.periods.iter().find(|entry| entry.period == period))
-        .and_then(|entry| entry.meeting.as_ref());
+        .and_then(|journal| journal.periods.iter().find(|entry| entry.period == period));
+    let meeting = entry.and_then(|entry| entry.meeting.as_ref());
+    // The members the organization's engagement of the period lost to capture (Contact).
+    let captured = entry
+        .and_then(|entry| entry.engagement.as_ref())
+        .map(OrganizerEngagementRecord::captured_members)
+        .unwrap_or_default();
     let roster = register
         .organizer_state()
         .and_then(|state| state.organization.as_ref())
@@ -203,6 +208,7 @@ fn resolve_detentions(
             organization_id: subject.organization_id,
             meeting,
             roster,
+            captured: &captured,
         });
     pd.detention = Some(city_pd_detention::resolve(
         record,

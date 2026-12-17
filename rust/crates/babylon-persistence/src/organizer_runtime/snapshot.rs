@@ -115,6 +115,10 @@ pub struct OrganizerSnapshot {
     /// The county review as the player sees it. Absent for a campaign with no county review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub county_review: Option<CountyReviewProjection>,
+    /// The county's government as the organization knows it (ADR364, design G.3). Absent for a
+    /// campaign whose game holds no county government.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub government: Option<crate::national_economy::government::CountyGovernmentPage>,
 }
 
 fn disclose_partner_counties(
@@ -331,6 +335,7 @@ pub(crate) fn captured_organizer_snapshot(
         collection: collection_preview::projection(register.state(), config, state.period)?,
         collection_resolutions: collection_history(journal, &view),
         county_review: super::county_review::projection(catalog, register, journal)?,
+        government: None,
         view,
         pending,
         duration,
@@ -727,6 +732,12 @@ impl DurableMaterialRuntime {
             register,
             self.closed_fund.as_ref(),
         );
+        super::disclose_government(
+            &mut snapshot,
+            self.session().catalog(),
+            register,
+            self.session().county_government(),
+        )?;
         let source = match self.tail() {
             None if snapshot.view.period == 0 => OrganizerBodySource::Foundation {
                 foundation_digest: self.session().foundation_digest(),

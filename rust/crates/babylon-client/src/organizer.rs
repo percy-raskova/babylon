@@ -512,6 +512,7 @@ pub(crate) mod tests {
         view.organization_label = "Updated collective".into();
         let snapshot = OrganizerSnapshot {
             county_review: None,
+            government: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
             collection: None,
@@ -1032,6 +1033,7 @@ pub(crate) mod tests {
                 request_id,
                 OrganizerSnapshot {
                     county_review: None,
+                    government: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
                     collection: None,
@@ -1162,6 +1164,7 @@ pub(crate) mod tests {
                     request_id,
                     OrganizerSnapshot {
                         county_review: None,
+                        government: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),
                         collection: None,

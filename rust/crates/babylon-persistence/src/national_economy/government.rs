@@ -24,6 +24,7 @@
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
+use babylon_material_circuit::MaterialCatalog;
 use babylon_practice_contract::{
     Body, Candidacy, CountyCount, CountyDebtLedger, CountyGovernment, CountyGovernmentTerms,
     CountyLapsedMotion, CountyMotion, CountyPrimary, CountyReviewCrew, CountyRollCall, Elected,
@@ -31,6 +32,7 @@ use babylon_practice_contract::{
     OrganizerElectionBook, OrganizerStrikeTerms, PartyLine, PositionKey, RowCount, SeatCount,
     SlateVotes, MICHIGAN,
 };
+use babylon_tick::material_world::MaterialWorldRegister;
 use serde::{Deserialize, Serialize};
 
 use crate::organizer_runtime::decimal_i128;
@@ -483,6 +485,79 @@ pub fn county_government_page(
             NotHeld::CountyLedger,
         ),
     })
+}
+
+/// The page of the county's government at `register`'s close for `reader`, under the captured
+/// `terms`: none where the world has no county section.
+///
+/// # Errors
+///
+/// `Ledger` for a county account the register's books cannot give; the refusals of
+/// [`county_government_page`].
+pub(crate) fn read_page(
+    catalog: &MaterialCatalog,
+    register: &MaterialWorldRegister,
+    terms: &CountyGovernmentTerms,
+    reader: &GovernmentReader,
+) -> Result<Option<CountyGovernmentPage>, GovernmentPageError> {
+    let Some(county) = register.county_review() else {
+        return Ok(None);
+    };
+    let input = crate::organizer_runtime::county_review::ledger_input(register, county)
+        .map_err(|_| GovernmentPageError::Ledger)?;
+    let named = babylon_practice_contract::project(county.config(), county.state(), &input, &[])
+        .map_err(|_| GovernmentPageError::Ledger)?;
+    let ledger = CountyLedgerPage {
+        cash_micros: named.cash_micros,
+        spending_limit_micros: named.spending_limit_micros,
+        lines: named.ledger,
+        debt: crate::organizer_runtime::county_debt::ledger(catalog, register, county.config())
+            .map_err(|_| GovernmentPageError::Ledger)?,
+    };
+    county_government_page(
+        &GovernmentSources {
+            terms,
+            government: county.state().government.as_ref(),
+            crews: &county.config().crews,
+            period: register.completed_tick(),
+            ledger,
+            book: register
+                .organizer_state()
+                .and_then(|state| state.election.clone()),
+        },
+        reader,
+    )
+    .map(Some)
+}
+
+/// What the organizer's organization knows at `register`'s close: the positions it contacted,
+/// and the workplaces it investigated or its campaign reached. None without an organizer.
+#[must_use]
+pub(crate) fn organization_reader(register: &MaterialWorldRegister) -> Option<GovernmentReader> {
+    let config = register.organizer_config()?;
+    let state = register.organizer_state()?;
+    let contacted = register
+        .organizer_journal()
+        .map_or_else(Vec::new, crate::organizer_runtime::county_review::contacted);
+    let investigated = state
+        .organization
+        .iter()
+        .flat_map(|book| &book.investigated_workplaces)
+        .map(|row| row.workplace);
+    let reached = state
+        .election
+        .iter()
+        .filter_map(|book| book.campaign.as_ref())
+        .flat_map(|campaign| &campaign.workplaces)
+        .map(|row| row.workplace);
+    let mut workplaces: Vec<OrganizerStrikeTerms> = investigated.chain(reached).collect();
+    workplaces.sort_by_key(|workplace| (workplace.site_id, workplace.unit_id));
+    workplaces.dedup();
+    Some(GovernmentReader::Organization(OrganizationKnowledge {
+        organization: config.controlled_actor_id,
+        contacted,
+        workplaces,
+    }))
 }
 
 /// What the organization's reading knows of a count's rows.

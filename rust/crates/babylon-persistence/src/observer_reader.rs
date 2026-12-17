@@ -2,6 +2,7 @@
 
 mod class_graph;
 mod company_decision;
+mod government;
 mod household;
 mod site_procurement;
 mod tiers;

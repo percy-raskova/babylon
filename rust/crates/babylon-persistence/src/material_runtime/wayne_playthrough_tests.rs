@@ -16,27 +16,34 @@
 //! -p babylon-persistence --lib wayne_playthrough -- --ignored --nocapture`.
 //! `BABYLON_PLAYTHROUGH_PERIODS` sets the periods (52 by default).
 
-use std::collections::BTreeSet;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::time::Instant;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{AccountId, CircuitAccounting, OrganizationAccountId};
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, OrganizationAccountId, SiteId, UnitId,
+};
 use babylon_practice_contract::{
-    doctrine_tree_catalog, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
-    OrganizerCommand, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
-    OrganizerPreview, OrganizerStrikeTerms, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerAidKind, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
+    OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview,
+    OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView,
+    PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
+use babylon_tick::material_world::CityPdRegister;
 use postgres::Config;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::DurableMaterialRuntime;
-use crate::economic_catalog::{self, CapturedEconomicCatalog};
+use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
 use crate::organizer_runtime::OrganizerSnapshot;
 
@@ -82,7 +89,7 @@ fn line_nodes(line: &str) -> [&'static str; 3] {
 }
 
 fn slug_of(identity: [u8; 32]) -> String {
-    doctrine_tree_catalog()
+    babylon_practice_contract::doctrine_tree_catalog()
         .nodes()
         .find(|node| node.id.identity(TreeKind::Doctrine) == identity)
         .map_or_else(|| "unknown".to_owned(), |node| node.id.to_string())
@@ -109,10 +116,7 @@ struct Offer {
     clippy::too_many_lines,
     reason = "one list of every choice the client offers, in the client's order"
 )]
-fn offers(
-    snapshot: &OrganizerSnapshot,
-    review_key: Option<babylon_practice_contract::PositionKey>,
-) -> Vec<Offer> {
+fn offers(snapshot: &OrganizerSnapshot, review_key: Option<PositionKey>) -> Vec<Offer> {
     let view = &snapshot.view;
     let none = OrganizerAllocation::None;
     let mut out = vec![
@@ -244,7 +248,7 @@ fn offers(
             allocation: none,
         });
     }
-    for node in doctrine_tree_catalog().nodes() {
+    for node in babylon_practice_contract::doctrine_tree_catalog().nodes() {
         out.push(Offer {
             label: format!("declare:{}", node.id),
             choice: OrganizerChoice::DeclareDoctrine {
@@ -303,7 +307,7 @@ fn organization_cash(runtime: &DurableMaterialRuntime) -> Option<i128> {
             account,
         )))
         .ok()
-        .map(babylon_kernel::currency::Currency::micro_units)
+        .map(Currency::micro_units)
 }
 
 /// Every account's cash and every reserve of the book, in micros: criterion 1 holds it each turn.
@@ -489,14 +493,14 @@ fn recruit_record(runtime: &DurableMaterialRuntime) -> Value {
 
 /// A Wayne County workplace and unit where people are paid a wage, as the opening captures it.
 struct WayneSite {
-    site_id: babylon_material_circuit::SiteId,
-    unit_id: babylon_material_circuit::UnitId,
+    site_id: SiteId,
+    unit_id: UnitId,
     label: String,
     function: String,
 }
 
 /// Every Wayne County workplace and unit the opening pays a wage at.
-fn wayne_sites(opening: &crate::economic_catalog::EconomicOpening) -> Vec<WayneSite> {
+fn wayne_sites(opening: &EconomicOpening) -> Vec<WayneSite> {
     let wayne = format!("county:{WAYNE}");
     let waged: BTreeSet<_> = opening
         .employment
@@ -622,7 +626,7 @@ fn hex8(bytes: &[u8; 32]) -> String {
 }
 
 /// What City PD decided and did at the last close, the State's threat and tree, and detentions.
-fn city_pd_summary(pd: &babylon_tick::material_world::CityPdRegister) -> Value {
+fn city_pd_summary(pd: &CityPdRegister) -> Value {
     use babylon_practice_contract::{CityPdCaseSource, CityPdCaseStatus, CityPdDecision};
     let decision = pd.state.last_decision.as_ref();
     let period = decision.map_or(0, |receipt| receipt.period);
@@ -651,8 +655,7 @@ fn city_pd_summary(pd: &babylon_tick::material_world::CityPdRegister) -> Value {
         .map(|(case, at)| json!([hex8(case), at]))
         .collect();
     let known = pd.known_members();
-    let threat =
-        babylon_practice_contract::PerceivedThreat::from_city_pd(&pd.state.cases, known, period);
+    let threat = PerceivedThreat::from_city_pd(&pd.state.cases, known, period);
     let tree = pd.state_tree.as_ref().map(|record| json!({
         "held": record.holding.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "remembered": [record.memory.threat_at_last_adoption.open_cases, record.memory.threat_at_last_adoption.known_members, record.memory.threat_at_last_adoption.public_acts_last_13],
@@ -823,16 +826,14 @@ fn best_call(
             });
     }
     // No ask wins anywhere: the site of the highest L over W, compared exactly, then the largest ask there.
-    let ratio_better =
-        |a: &babylon_practice_contract::OrganizerStrikeForecast,
-         b: &babylon_practice_contract::OrganizerStrikeForecast| {
-            a.lost_profit_micros
-                .saturating_mul(b.strikers_pay_micros.max(1))
-                .cmp(
-                    &b.lost_profit_micros
-                        .saturating_mul(a.strikers_pay_micros.max(1)),
-                )
-        };
+    let ratio_better = |a: &OrganizerStrikeForecast, b: &OrganizerStrikeForecast| {
+        a.lost_profit_micros
+            .saturating_mul(b.strikers_pay_micros.max(1))
+            .cmp(
+                &b.lost_profit_micros
+                    .saturating_mul(a.strikers_pay_micros.max(1)),
+            )
+    };
     open.iter()
         .filter_map(|&(steps, workplace)| forecast_of(workplace).map(|row| (row, steps, workplace)))
         .max_by(|a, b| ratio_better(a.0, b.0).then(a.1.cmp(&b.1)))
@@ -847,9 +848,9 @@ fn best_call(
 /// The forecast the view carries at a workplace: as a place to call, or as another workplace of the county. The
 /// view carries every county workplace's; the client's known view shows one only once investigated (R7).
 fn forecast_row(
-    view: &babylon_practice_contract::OrganizerView,
+    view: &OrganizerView,
     workplace: OrganizerStrikeTerms,
-) -> Option<&babylon_practice_contract::OrganizerStrikeForecast> {
+) -> Option<&OrganizerStrikeForecast> {
     view.strike_forecast
         .iter()
         .chain(&view.county_forecast)
@@ -857,11 +858,8 @@ fn forecast_row(
 }
 
 /// How good a forecast is: its largest winning ask and the sooner win, then L over W, compared exactly.
-fn forecast_order(
-    a: &babylon_practice_contract::OrganizerStrikeForecast,
-    b: &babylon_practice_contract::OrganizerStrikeForecast,
-) -> std::cmp::Ordering {
-    let winning = |row: &babylon_practice_contract::OrganizerStrikeForecast| {
+fn forecast_order(a: &OrganizerStrikeForecast, b: &OrganizerStrikeForecast) -> Ordering {
+    let winning = |row: &OrganizerStrikeForecast| {
         row.asks
             .iter()
             .filter_map(|ask| {
@@ -882,9 +880,7 @@ fn forecast_order(
 
 /// The next county workplace to investigate: the one not yet investigated whose forecast god mode rates best (the
 /// run's stand-in for a player's guess), or the first listed where the view carries no forecast.
-fn next_to_investigate(
-    view: &babylon_practice_contract::OrganizerView,
-) -> Option<OrganizerStrikeTerms> {
+fn next_to_investigate(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
     let investigated: BTreeSet<_> = view
         .investigated_workplaces
         .iter()
@@ -904,9 +900,7 @@ fn next_to_investigate(
 }
 
 /// Where the player organizes: the investigated workplace whose known forecast is best (R7).
-fn organize_target(
-    view: &babylon_practice_contract::OrganizerView,
-) -> Option<OrganizerStrikeTerms> {
+fn organize_target(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
     view.investigated_workplaces
         .iter()
         .filter_map(|row| {
@@ -935,8 +929,7 @@ fn county_record(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot)
         })
     });
     let material = runtime.session().material();
-    let mut by_site: std::collections::BTreeMap<String, (u64, u64)> =
-        std::collections::BTreeMap::new();
+    let mut by_site: std::collections::BTreeMap<String, (u64, u64)> = BTreeMap::new();
     if let Some(book) = material
         .organizer_state()
         .and_then(|state| state.organization.as_ref())
@@ -970,7 +963,7 @@ fn own_call_choice(
         OrganizerAllocation,
         Result<OrganizerPreview, String>,
     )],
-    standing: Option<babylon_practice_contract::OrganizerStrikeCall>,
+    standing: Option<OrganizerStrikeCall>,
     after_fade: u32,
 ) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
     if let Some(call) = standing {
@@ -1183,7 +1176,7 @@ fn wayne_playthrough() {
     // Scratch: a run killed mid-way resumes from its database at the last committed period, appending.
     let resume = env("BABYLON_PLAYTHROUGH_RESUME").is_some();
     let policy = env("BABYLON_PLAYTHROUGH_POLICY").unwrap_or_else(|| "organize-at".to_owned());
-    let mut out = std::fs::OpenOptions::new()
+    let mut out = OpenOptions::new()
         .create(true)
         .append(resume)
         .write(true)

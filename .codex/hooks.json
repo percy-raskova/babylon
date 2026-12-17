@@ -1,0 +1,18 @@
+{
+  "description": "Babylon wiring gate (docs/agents/wiring-gate.md): blocks git hook bypasses and runs the wiring gate before git commit and push.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$(git rev-parse --show-toplevel)/tools/agent_git_guard.sh\"",
+            "timeout": 600,
+            "statusMessage": "Wiring gate: vetting git commit/push"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -124,7 +124,12 @@ fn a_campaign_that_filed_is_a_slate_at_its_count_and_its_doors_land_in_its_distr
         counted
             .government
             .and_then(|government| government.waiting)
-            .is_some_and(|waiting| waiting.count.seats[0].challenger == CHALLENGER),
+            .is_some_and(|waiting| {
+                waiting.count.seats[0]
+                    .slates
+                    .iter()
+                    .any(|slate| slate.organization == CHALLENGER)
+            }),
         "the count takes the campaign's slate"
     );
 }

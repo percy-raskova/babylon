@@ -359,20 +359,24 @@ fn a_node_the_account_can_pay_is_declared_and_owes_its_exact_price() {
     );
     babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
         .expect("the period's evidence is valid");
-    let payment = resolved.journal.doctrine_payment.as_ref();
-    let act = |payment| {
-        babylon_practice_contract::organizer_receipt_events(receipt, payment, [7; 32], 0)
+    let act = |entries| {
+        babylon_practice_contract::organizer_receipt_events(receipt, entries, [7; 32], 0)
             .expect("the receipt's events")
             .act
             .cost
     };
+    let paid = act(Some(&resolved.journal));
     assert_eq!(
-        (act(payment).hours, act(payment).money_micros),
+        (paid.hours, paid.money_micros),
         (8, SERVE_THE_PEOPLE_PRICE),
         "the adoption act shows the price the declaration paid"
     );
-    let mut other = payment.cloned().expect("the payment");
-    other.receipt_id = [1; 32];
+    let mut other = resolved.journal.clone();
+    other
+        .doctrine_payment
+        .as_mut()
+        .expect("the payment")
+        .receipt_id = [1; 32];
     assert_eq!(
         act(Some(&other)).money_micros,
         0,

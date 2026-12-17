@@ -173,7 +173,13 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
         DecisionKind::OrganizerStandingWork => "standing work that no order of the period named",
         DecisionKind::CityPdDecision => "City PD's decision on whom to visit, watch or detain",
         DecisionKind::StateTreeDecision => "the State's decision on its next tree node",
+        DecisionKind::ForceDecision => {
+            "the state or federal force's decision on whom to watch or detain"
+        }
         DecisionKind::CountyDebtDecision => "the county's decision on its order when short",
+        DecisionKind::CountyElection => {
+            "the households' votes in the county's election, seat by seat"
+        }
     }
 }
 

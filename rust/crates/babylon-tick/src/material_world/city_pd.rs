@@ -17,7 +17,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateTreeMemory,
+    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateForces, StateTreeMemory,
     StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
@@ -85,6 +85,7 @@ impl CityPdRegister {
         tick: u64,
         resolver: &StableElementResolver,
         subject: Option<&DetentionSubject>,
+        forces: &StateForces,
     ) -> Result<(), CityPdRegisterError> {
         let CircuitAccounting::Monetary(money) = &material.accounting else {
             return Err(CityPdRegisterError::Account);
@@ -111,17 +112,19 @@ impl CityPdRegister {
             let turn = super::state_tree_turn::state_tree_turn_paid(
                 &self.config,
                 super::state_tree_turn::force_share(&self.config, material),
+                forces,
                 &self.state.cases,
                 record,
                 self.known_members(),
                 tick,
             )?;
-            // The detention is decided after the tree's turn, from what the turn left of the
-            // force's paid time, and only once the tree holds the node that opens the act.
+            // The detentions are decided after the tree's turn, from what the turn left of each
+            // force's paid time, and only by a force whose act a node the tree holds opens.
             if let Some(detention) = &mut self.detention {
                 let choice = match subject {
                     Some(subject) => city_pd_detention::decide(
                         &self.config,
+                        forces,
                         &self.state.cases,
                         &turn,
                         detention,
@@ -132,6 +135,7 @@ impl CityPdRegister {
                 };
                 detention.pending = choice.pending;
                 detention.watch = choice.watch;
+                detention.forces = choice.forces;
             }
             self.state_tree = Some(turn.record);
         }

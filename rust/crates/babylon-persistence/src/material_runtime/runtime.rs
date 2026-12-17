@@ -44,6 +44,7 @@ use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerState;
+use babylon_practice_contract::StateForces;
 
 use babylon_tick::choice_receipt::ChoiceReceipt;
 
@@ -169,6 +170,9 @@ pub struct MaterialRuntimeFoundation {
     pub(super) labor: StaffingComposition,
     /// The one immutable definition set shared by every period of this campaign.
     pub(super) catalog: MaterialCatalog,
+    /// The state and federal forces, recomputed from the captured content at every admission and
+    /// never stored (ADR347 E.2).
+    pub(crate) forces: StateForces,
     /// The county's government terms its campaign captured (ADR364), held beside the register and
     /// never in its bytes: read again from the stored catalog whenever the foundation opens.
     county_government: Option<CountyGovernmentTerms>,
@@ -414,6 +418,12 @@ impl MaterialRuntimeFoundation {
             .transpose()
             .map_err(|_| MaterialRuntimeError::FoundationMismatch)?
             .flatten();
+        let forces = match graph_foundation.content_bundle().economic_catalog() {
+            Some(source) => source.state_forces().map_err(|error| {
+                MaterialRuntimeError::Graph(RustPersistenceRuntimeError::EconomicCatalog(error))
+            })?,
+            None => StateForces::default(),
+        };
         let (expected_venue, expected_city_pd, expected_county_review, expected_pay_fight) =
             match graph_foundation.content_bundle().economic_catalog() {
                 Some(source) => (
@@ -458,6 +468,7 @@ impl MaterialRuntimeFoundation {
             digest,
             labor,
             catalog,
+            forces,
             county_government,
         })
     }
@@ -568,6 +579,7 @@ impl MaterialRuntimeFoundation {
             self.spec.duration,
             self.labor,
         )?
+        .with_forces(self.forces)?
         .with_county_government(self.county_government)?)
     }
     /// The county's government terms the campaign captured (ADR364), if its game has them.

@@ -25,6 +25,7 @@ use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
 use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::PublicVenueHistory;
+use babylon_practice_contract::StateForces;
 pub use portfolios::CompanyGraphError;
 use std::collections::BTreeSet;
 
@@ -130,6 +131,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) labor: &'a StaffingComposition,
     pub(crate) commitment: Option<&'a OrganizerCommitment>,
     pub(crate) venue_sources: &'a [AdmittedPublicVenueSource],
+    /// The state and federal forces the campaign carries (ADR347 E.2).
+    pub(crate) forces: &'a StateForces,
     /// The orders of the period (ADR323), when it has any; the register stores what they did.
     pub(crate) orders: Option<&'a PeriodOrders>,
     /// The county's government terms the campaign captured (ADR364), when it has the Commission.
@@ -476,6 +479,7 @@ impl MaterialBaseInputs<'_> {
                 transition,
                 self.commitment,
                 self.venue_sources,
+                self.forces,
                 self.orders,
             )?;
             let company_writes = world
@@ -718,6 +722,10 @@ pub struct MaterialReplaySession<G> {
     duration: CampaignDuration,
     labor: StaffingComposition,
     venue_sources: Vec<AdmittedPublicVenueSource>,
+    /// The state and federal forces, recomputed from the captured content at admission and
+    /// never stored; a restore keeps them (ADR347 E.2). Boxed, so the session stays the size it
+    /// was.
+    forces: Box<StateForces>,
     /// The county's government terms (ADR364): captured definitions, held beside the register as
     /// the catalog is, never in its bytes.
     county_government: Option<CountyGovernmentTerms>,
@@ -801,9 +809,30 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             duration,
             labor,
             venue_sources,
+            forces: Box::default(),
             county_government: None,
         })
     }
+
+    /// The session with the state and federal forces its admission recomputed (ADR347 E.2).
+    /// They are no part of the register's bytes, so the opening's digest does not change.
+    /// # Errors
+    /// Refuses a malformed force, or forces for a campaign without City PD.
+    pub fn with_forces(mut self, forces: StateForces) -> Result<Self, MaterialReplayError> {
+        let carried = forces.state_police.is_some() || forces.federal.is_some();
+        if forces.validate().is_err() || (carried && self.material.city_pd().is_none()) {
+            return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
+        }
+        self.forces = Box::new(forces);
+        Ok(self)
+    }
+
+    /// The state and federal forces the session carries.
+    #[must_use]
+    pub fn forces(&self) -> &StateForces {
+        &self.forces
+    }
+
     /// The session with the county's government `terms` the campaign captured (ADR364): the
     /// county's period then holds the Commission. A campaign without `[county_government]` gives
     /// none, and its periods run as before.
@@ -937,6 +966,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 labor: &self.labor,
                 commitment,
                 venue_sources: &self.venue_sources,
+                forces: &self.forces,
                 orders,
                 county_government: self.county_government.as_ref(),
             },
@@ -979,6 +1009,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         let events = crate::causal_events::material_period_events_with_debt(
             &self.material,
             material.register(),
+            &self.forces,
             commitment,
             pay_fight.as_ref(),
             self.catalog

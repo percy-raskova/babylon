@@ -17,8 +17,9 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     CityPdConfig, Detention, DetentionAnswer, OrganizationBook, OrganizationDetentions,
     OrganizationHouseholdFacts, OrganizationMemberId, OrganizationRoster, OrganizerChoice,
-    OrganizerCommitment, OrganizerConfig, OrganizerOutcome, OrganizerPeriodJournal, OrganizerState,
-    PublicContactRecord, PublicVenuePolicy, ResolvedOrganizerPeriod,
+    OrganizerCommitment, OrganizerConfig, OrganizerDetentionAnswerRow, OrganizerOutcome,
+    OrganizerPeriodJournal, OrganizerState, PublicContactRecord, PublicVenuePolicy,
+    ResolvedOrganizerPeriod, StateForces,
 };
 
 use super::city_pd_detention;
@@ -29,27 +30,45 @@ use super::CityPdRegister;
 use super::MaterialWorldError;
 use super::PayFightRegister;
 
-/// What City PD's detentions put before the organization in one period (ADR344 R1 and R2).
+/// What the forces' detentions put before the organization in one period (ADR344 R1 and R2,
+/// ADR347 C.7).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct PeriodDetentions {
-    /// The detentions of the organization's members in force in the period, in member order.
+    /// The detentions of the organization's members in force in the period, by any force, in
+    /// member order.
     pub(crate) in_force: Vec<Detention>,
-    /// The Designed price of support for each hour a period the detained member can give,
+    /// The Designed price of support for each hour a period a member City PD detains can give,
     /// from City PD's captured terms.
     pub(crate) support_hourly_micros: i128,
+    /// The same price for a member the state force detains, from the state force's own terms;
+    /// None where the campaign carries no state force that detains.
+    pub(crate) state_support_hourly_micros: Option<i128>,
     /// The households whose hours are withheld from the period's practice: those of the
     /// members held as the period opens, and those of the members whose ties are still cold.
     pub(crate) quiet_households: Vec<[u8; 32]>,
 }
 
-/// The detentions City PD's opening register puts before the organization in `period`.
+/// The price the state force's own terms put on support, for each hour a period a member it
+/// detains can give (ADR347 C.7): None where the campaign carries no state force, or one whose
+/// content authors no detention terms. No other force's terms stand in for it.
+fn state_support_hourly(forces: &StateForces) -> Option<i128> {
+    forces
+        .state_police
+        .and_then(|force| force.detention)
+        .and_then(|terms| terms.support_hourly_micros)
+}
+
+/// The detentions City PD's opening register puts before the organization in `period`, those of
+/// the state and federal forces of `forces` among them.
 ///
-/// The organizer's period runs before City PD's, so the detention that begins in `period` is
-/// drawn here as City PD's own resolution draws it. The ties a detained member carried stay
-/// cold for a set time from the detention's start, so the book's cold rows of the period are
-/// read with them. A campaign with no detention record, or with no organization book, has none.
+/// The organizer's period runs before City PD's, so a detention that begins in `period` is
+/// drawn here as its force's own resolution draws it. Each force's detention is priced from that
+/// force's terms. The ties a detained member carried stay cold for a set time from the
+/// detention's start, so the book's cold rows of the period are read with them. A campaign with
+/// no detention record, or with no organization book, has none.
 pub(super) fn period_detentions(
     city_pd: Option<&CityPdRegister>,
+    forces: &StateForces,
     rng: RngSeedContext<'_>,
     period: u64,
     config: &OrganizerConfig,
@@ -63,6 +82,7 @@ pub(super) fn period_detentions(
     };
     let mut detentions = PeriodDetentions {
         support_hourly_micros: record.terms.support_hourly_micros,
+        state_support_hourly_micros: state_support_hourly(forces),
         ..PeriodDetentions::default()
     };
     for row in city_pd_detention::in_force(record, rng, period)? {
@@ -292,6 +312,7 @@ pub(super) fn resolve(
         &OrganizationDetentions {
             in_force: &inputs.detentions.in_force,
             support_hourly_micros: inputs.detentions.support_hourly_micros,
+            state_support_hourly_micros: inputs.detentions.state_support_hourly_micros,
             // Support is bail the organization pays the county's public account, by order at the
             // next opening (PER-385); the meeting can pay what the organization's account holds.
             support_funds_micros,
@@ -327,9 +348,22 @@ pub(super) fn support_funds(
     Ok(cash.micro_units().max(0))
 }
 
+/// The bail a meeting's answers owe: the support of each detention the meeting answered by
+/// paying it, whichever force holds the member. A federal detention is never answered so, and
+/// its support is priced at nothing (ADR347 C.7).
+fn bail_owed(answers: &[OrganizerDetentionAnswerRow]) -> i128 {
+    answers
+        .iter()
+        .filter(|row| row.answer == DetentionAnswer::PaySupport)
+        .map(|row| row.item.support_micros.max(0))
+        .sum()
+}
+
 /// The bail the meeting of this period paid (PER-385): one payment of the organization to the
 /// county's public account, the support of each detention the meeting answered by paying it,
-/// made at the next opening. None where no meeting of the period paid support.
+/// made at the next opening. A detention by the state force is bailed at the county as one by
+/// City PD is (ADR347 C.7), so the two are one payment to one payee. None where no meeting of
+/// the period paid support.
 #[must_use]
 pub(super) fn bail_payments(
     config: Option<&OrganizerConfig>,
@@ -350,12 +384,7 @@ pub(super) fn bail_payments(
     else {
         return Vec::new();
     };
-    let bail: i128 = meeting
-        .detentions
-        .iter()
-        .filter(|row| row.answer == DetentionAnswer::PaySupport)
-        .map(|row| row.item.support_micros.max(0))
-        .sum();
+    let bail = bail_owed(&meeting.detentions);
     if bail <= 0 {
         return Vec::new();
     }
@@ -369,9 +398,11 @@ pub(super) fn bail_payments(
 #[cfg(test)]
 mod tests {
     use babylon_practice_contract::{
-        ColdContacts, MemberRole, OrganizationMember, SlideRecord, COLD_CONTACT_PERIODS,
+        ColdContacts, DetentionAgendaItem, ForceKind, MemberRole, OrganizationMember,
+        OrganizerDetentionAnswerBasis, SlideRecord, COLD_CONTACT_PERIODS,
     };
 
+    use super::super::state_tree_turn::tests as tree_fixture;
     use super::*;
 
     const ORGANIZATION: u64 = 101;
@@ -383,6 +414,7 @@ mod tests {
             from_period: 3,
             periods: 2,
             supported_at: None,
+            force: None,
         }
     }
 
@@ -402,6 +434,117 @@ mod tests {
             vec![[2; 32]],
             "household 5 is not on the roster, so no hours of it are counted or withheld"
         );
+    }
+
+    #[test]
+    fn a_member_held_by_any_force_has_its_household_hours_withheld() {
+        let members = [1, 2, 3, 4]
+            .into_iter()
+            .map(|household| {
+                let role = if household == 1 {
+                    MemberRole::Organizer
+                } else {
+                    MemberRole::Supporter
+                };
+                let member = OrganizationMember::new(ORGANIZATION, [household; 32], 0, role, 8);
+                (member.id, member)
+            })
+            .collect();
+        let roster = OrganizationRoster::new(ORGANIZATION, 16, members).expect("a roster");
+        let held: Vec<Detention> = [
+            (2, None),
+            (3, Some(ForceKind::StatePolice)),
+            (4, Some(ForceKind::Federal)),
+        ]
+        .into_iter()
+        .map(|(household, force)| Detention {
+            force,
+            ..detention(household)
+        })
+        .collect();
+        let mut quiet = held_households(&roster, &held);
+        quiet.sort_unstable();
+        assert_eq!(quiet, vec![[2; 32], [3; 32], [4; 32]]);
+    }
+
+    #[test]
+    fn the_state_forces_support_price_is_read_from_its_own_terms() {
+        let carried = tree_fixture::forces(10, 10);
+        assert_eq!(
+            state_support_hourly(&carried),
+            Some(20_000_000),
+            "the fixture's state force prices support at 20 dollars an hour"
+        );
+        let mut untermed = carried;
+        untermed
+            .state_police
+            .as_mut()
+            .expect("the state force")
+            .detention = None;
+        assert_eq!(state_support_hourly(&untermed), None);
+        assert_eq!(
+            state_support_hourly(&StateForces {
+                state_police: None,
+                ..carried
+            }),
+            None,
+            "the federal force's terms price no support for the state force"
+        );
+        assert_eq!(state_support_hourly(&StateForces::default()), None);
+    }
+
+    /// The meeting's answer to a detention of `household`'s member by `force`.
+    fn answered(
+        household: u8,
+        force: Option<ForceKind>,
+        answer: DetentionAnswer,
+        support_micros: i128,
+    ) -> OrganizerDetentionAnswerRow {
+        OrganizerDetentionAnswerRow {
+            item: DetentionAgendaItem {
+                detention: Detention {
+                    force,
+                    ..detention(household)
+                },
+                meeting_period: 4,
+                support_micros,
+            },
+            answer,
+            basis: match (answer, force) {
+                (DetentionAnswer::PaySupport, _) => OrganizerDetentionAnswerBasis::Ordered,
+                (DetentionAnswer::Absorb, Some(ForceKind::Federal)) => {
+                    OrganizerDetentionAnswerBasis::NoSupport
+                }
+                (DetentionAnswer::Absorb, _) => OrganizerDetentionAnswerBasis::NotOrdered,
+            },
+        }
+    }
+
+    #[test]
+    fn bail_is_the_support_the_meeting_paid_for_city_pds_and_the_state_forces_detentions() {
+        let rows = [
+            answered(2, None, DetentionAnswer::PaySupport, 40_000_000),
+            answered(
+                3,
+                Some(ForceKind::StatePolice),
+                DetentionAnswer::PaySupport,
+                160_000_000,
+            ),
+            answered(4, Some(ForceKind::Federal), DetentionAnswer::Absorb, 0),
+            answered(
+                5,
+                Some(ForceKind::StatePolice),
+                DetentionAnswer::Absorb,
+                160_000_000,
+            ),
+        ];
+        assert_eq!(
+            bail_owed(&rows),
+            200_000_000,
+            "City PD's and the state force's paid support, and nothing for the federal detention"
+        );
+        assert_eq!(bail_owed(&rows[2..]), 0);
+        assert_eq!(bail_owed(&[]), 0);
     }
 
     #[test]

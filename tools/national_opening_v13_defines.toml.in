@@ -336,6 +336,26 @@ visit_hours = 1
 detention_hours = 8
 detention_support_periods = 1
 
+# The forces above City PD (ADR347 B.1, PER-411). Each is paid like City PD: its positions times
+# work_hours_per_person at the wage of its payroll site, the public-administration site of its
+# QCEW owner with the most employees in its jurisdiction. Its payroll is named, not moved, until
+# real state budgets exist. A detention takes detention_hours of the force's paid hours at its
+# hourly wage, as City PD's does (Designed, approved by card on 2026-12-10 07:27Z).
+[state_police]
+evidence_class = "Observed"
+positions = 3856
+positions_source = "Michigan House Fiscal Agency, line-item summary, Department of State Police, fiscal year 2024-25: 3,849.0 classified and 7.0 unclassified FTE"
+detention_hours = 8
+detention_support_periods = 1
+
+# The federal force takes floor(national_positions x Michigan persons / national persons) of the
+# opening's own persons: the FBI publishes no field office's headcount.
+[federal_force]
+evidence_class = "Derived"
+national_positions = 37083
+national_positions_source = "Federal Bureau of Investigation, budget request for fiscal year 2025, testimony: 37,083 positions (13,623 special agents, 3,337 intelligence analysts, 20,123 professional staff)"
+detention_hours = 8
+
 # The county review. The county ranks its households by the wage tax each paid and pays relief
 # units down that list; the organizer can reach one household in a named position per period. The
 # price of a unit is derived from the opening, not written here. The two body labels repeat the

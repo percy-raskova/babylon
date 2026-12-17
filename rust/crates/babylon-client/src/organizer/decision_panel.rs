@@ -16,7 +16,8 @@ use crate::human_numbers;
 use babylon_persistence::runtime_session::OrganizationMemberId;
 use babylon_practice_contract::{
     CityPdDecision, DecisionKind, DetentionDecisionBody, DrawOdds, EventCost, EventDecision,
-    PendingDetention, PerceivedThreat, DETENTION_LENGTH_SLOT, DETENTION_WATCH_PERIODS,
+    ForceDecisionBody, PendingDetention, PerceivedThreat, DETENTION_LENGTH_SLOT,
+    DETENTION_WATCH_PERIODS,
 };
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -35,6 +36,16 @@ pub(super) fn panel(decision: &EventDecision) -> Option<String> {
                     Some(text)
                 })
         }
+        // A state or federal force's detention body is City PD's with the force (ADR347 C.8).
+        DecisionKind::ForceDecision => {
+            serde_json::from_slice::<ForceDecisionBody>(&decision.body_json)
+                .ok()
+                .and_then(|body| {
+                    let mut text = who_was_chosen(&body.pending())?;
+                    text.push_str(&odds(&body.odds));
+                    Some(text)
+                })
+        }
         DecisionKind::StateTreeDecision => {
             serde_json::from_slice::<StateTreeBody>(&decision.body_json)
                 .ok()
@@ -43,7 +54,8 @@ pub(super) fn panel(decision: &EventDecision) -> Option<String> {
         DecisionKind::CountyDebtDecision => super::county_debt_panel::panel(decision),
         DecisionKind::OrganizationMembership
         | DecisionKind::OrganizerCommitment
-        | DecisionKind::OrganizerStandingWork => None,
+        | DecisionKind::OrganizerStandingWork
+        | DecisionKind::CountyElection => None,
     }
 }
 

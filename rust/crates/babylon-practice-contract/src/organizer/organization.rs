@@ -7,6 +7,7 @@
 //! contracts brought its members (ADR348). A campaign without the terms keeps no book, and its
 //! saved bytes are what they were before the book existed.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use babylon_kernel::clock::TICKS_PER_YEAR;
@@ -20,10 +21,10 @@ use super::{
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
-    DetentionAnswer, DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice,
-    MemberRole, MemberSlice, MembershipBenefit, MembershipDecision, OrganizationMemberId,
-    OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId, COLD_CONTACT_PERIODS,
-    DETAIN_KNOWN_ORGANIZERS,
+    DetentionAnswer, DocumentableLead, EventId, ForceKind, LiberalAct, LiberalActKind,
+    MeetingChoice, MemberRole, MemberSlice, MembershipBenefit, MembershipDecision,
+    OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId,
+    COLD_CONTACT_PERIODS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -316,6 +317,55 @@ pub struct OrganizerDetentionNotice {
     /// The meeting's answer; absent until the meeting sits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<DetentionAnswer>,
+    /// The force that holds the member; absent for City PD, so a notice of a City PD detention
+    /// keeps the bytes it had before the other forces (ADR347 E.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<ForceKind>,
+    /// The federal notice (ADR347 C.7): why no support can be paid for this detention. The
+    /// meeting can only absorb it, and an order that names the member buys nothing. Absent
+    /// where the force that holds the member allows support.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_support: Option<DetentionSupportBar>,
+}
+
+impl OrganizerDetentionNotice {
+    /// The force that holds the member.
+    #[must_use]
+    pub const fn force_kind(&self) -> ForceKind {
+        match self.force {
+            Some(kind) => kind,
+            None => ForceKind::CityPd,
+        }
+    }
+
+    /// The slug of the State tree node that opened the act: detain-known-organizers for City
+    /// PD, the fusion center for the state force and federal charges for the federal force.
+    #[must_use]
+    pub const fn node(&self) -> &'static str {
+        self.force_kind().detention_node()
+    }
+}
+
+/// Why the organization can pay no support for a detention (ADR347 C.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetentionSupportBar {
+    /// A federal detention. Federal law orders one only where no condition, bail included,
+    /// would assure the person's appearance (18 U.S.C. 3142(e)(1)), and bars a financial
+    /// condition that results in detention (3142(c)(2)).
+    FederalDetention,
+}
+
+impl DetentionSupportBar {
+    /// What bars support for a detention by `force`, or None where the force allows it.
+    #[must_use]
+    pub const fn of(force: ForceKind) -> Option<Self> {
+        if force.allows_support() {
+            None
+        } else {
+            Some(Self::FederalDetention)
+        }
+    }
 }
 
 /// One detained member's quiet ties as the organizer sees them.
@@ -442,6 +492,9 @@ pub enum OrganizerDetentionAnswerBasis {
     FundsShort,
     /// The order named the member, but the member was already free at the meeting.
     NotHeld,
+    /// The order named the member, but the force that holds them allows no support (ADR347
+    /// C.7).
+    NoSupport,
 }
 
 /// The meeting's answer to one detention of a member (ADR344 R1).
@@ -649,6 +702,7 @@ fn book_stage(
             || held.supported_at.is_some()
             || held.periods == 0
             || item.support_micros < 0
+            || (!held.force_kind().allows_support() && item.support_micros != 0)
             || last_member.is_some_and(|last| last >= held.participant_id)
         {
             return Err(OrganizerError::InvalidState);
@@ -983,6 +1037,8 @@ fn detention_notice(
         meeting_period: item.meeting_period,
         support_micros: item.support_micros,
         answer,
+        force: standing.force,
+        no_support: DetentionSupportBar::of(standing.force_kind()),
     })
 }
 
@@ -1008,32 +1064,57 @@ fn detention_notices(
     Ok(notices)
 }
 
-/// The nodes of the State's tree the organization's own record shows City PD has used on it:
-/// a detention of a member is the act detain-known-organizers opens (ADR344 R1). The record is
-/// the book's detentions and cold ties and every meeting's answers.
+/// The nodes of the State's tree the organization's own record shows the forces have used on
+/// it, in the tree's order: a detention of a member is the act its force's node opens,
+/// detain-known-organizers for City PD (ADR344 R1), the fusion center for the state force and
+/// federal charges for the federal force (ADR347 C.8). Each node is dated from the first
+/// detention its force made.
+///
+/// The record is the book's detentions and cold ties and every meeting's answers. A cold tie
+/// does not say which force left it: it is read with the detention of the same member and
+/// start that the book or a meeting's answer holds, and a tie that stands alone is City PD's.
 pub(super) fn state_nodes_used(
     state: &OrganizerState,
     journal: &OrganizerPeriodJournal,
 ) -> Result<Vec<OrganizerStateNodeUse>, OrganizerError> {
     let book = state.organization.as_ref();
-    let first = book
+    let detentions: Vec<Detention> = book
         .into_iter()
         .flat_map(|book| &book.detentions)
-        .map(|item| item.detention.from_period)
-        .chain(
-            book.into_iter()
-                .flat_map(|book| &book.cold)
-                .map(|row| row.from_period),
-        )
-        .chain(answered_detentions(journal).map(|(row, _)| row.item.detention.from_period))
-        .min();
-    let Some(first_period) = first else {
-        return Ok(vec![]);
-    };
-    Ok(vec![OrganizerStateNodeUse {
-        node: TreeNodeId::new(DETAIN_KNOWN_ORGANIZERS).map_err(|_| OrganizerError::InvalidState)?,
-        first_period,
-    }])
+        .map(|item| item.detention)
+        .chain(answered_detentions(journal).map(|(row, _)| row.item.detention))
+        .collect();
+    let cold = book.into_iter().flat_map(|book| &book.cold).map(|row| {
+        let force = detentions
+            .iter()
+            .find(|held| {
+                held.participant_id == row.member.to_bytes() && held.from_period == row.from_period
+            })
+            .map_or(ForceKind::CityPd, Detention::force_kind);
+        (force, row.from_period)
+    });
+    // Force order is the order of the nodes in the tree: nodes 2, 5 and 6.
+    let mut first = BTreeMap::<ForceKind, u64>::new();
+    for (force, from_period) in detentions
+        .iter()
+        .map(|held| (held.force_kind(), held.from_period))
+        .chain(cold)
+    {
+        first
+            .entry(force)
+            .and_modify(|period| *period = (*period).min(from_period))
+            .or_insert(from_period);
+    }
+    first
+        .into_iter()
+        .map(|(force, first_period)| {
+            Ok(OrganizerStateNodeUse {
+                node: TreeNodeId::new(force.detention_node())
+                    .map_err(|_| OrganizerError::InvalidState)?,
+                first_period,
+            })
+        })
+        .collect()
 }
 
 /// Check a meeting receipt's detention answers: one per held member in member order, each
@@ -1056,6 +1137,7 @@ fn validate_detention_answers(
         let absorbed = row.answer == DetentionAnswer::Absorb
             && row.basis != OrganizerDetentionAnswerBasis::Ordered;
         if !(paid || absorbed)
+            || (!held.force_kind().allows_support() && (paid || row.item.support_micros != 0))
             || row.item.meeting_period != period
             || held.organization_id != config.controlled_actor_id
             || held.supported_at.is_some()

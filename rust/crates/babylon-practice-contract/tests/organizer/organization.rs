@@ -1556,7 +1556,7 @@ fn a_household_readiness_reached_weighs_its_invitation_as_any_invited_household_
 
 /// A state one period in, with each of `contributors`' households a supporter since period 1.
 /// The book's opening is the organizer alone, so a household joins only after it.
-fn with_members(
+pub(super) fn with_members(
     config: &OrganizerConfig,
     contributors: &[u8],
 ) -> (OrganizerState, OrganizerPeriodJournal) {

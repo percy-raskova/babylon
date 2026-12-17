@@ -55,6 +55,8 @@ pub struct NationalGamePolicy {
     pub household_support_claimant: Option<GameHouseholdSupportClaimant>,
     /// Required from policy schema 7; names the City PD's books, not its engine lines.
     pub city_pd: Option<GameCityPdPolicy>,
+    /// The forces above City PD (ADR347 B.1), each where the content authors it.
+    pub forces: GameForces,
     /// Required from policy schema 7; the county review's session terms and its three names.
     pub county_review: Option<GameCountyReviewPolicy>,
     /// The county's government (`[county_government]`, ADR364): the Wayne County Commission's Observed terms and
@@ -778,6 +780,30 @@ pub struct GameCityPdPolicy {
     /// The detention act's terms, where the content authors them; a campaign without them does
     /// not play the act.
     pub detention: Option<GameDetentionPolicy>,
+}
+
+/// The forces above City PD that the content authors (ADR347 B.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameForces {
+    /// `[state_police]`: the Michigan State Police.
+    pub state_police: Option<GameForcePolicy>,
+    /// `[federal_force]`: the federal force.
+    pub federal_force: Option<GameForcePolicy>,
+}
+
+/// A force above City PD (ADR347 B.1): its sourced positions and its detention terms. The wage
+/// and the payroll are worked out from the opening, never written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameForcePolicy {
+    /// The state force's Observed positions, or the national positions of which the federal
+    /// force takes Michigan's share of persons.
+    pub positions: u64,
+    pub positions_source: String,
+    /// The force's paid hours one detention takes, priced at the force's hourly wage.
+    pub detention_hours: u64,
+    /// The periods of a detained member's hours that support pays for; None where the force
+    /// allows no support.
+    pub detention_support_periods: Option<u64>,
 }
 
 /// Designed terms of City PD's detention act (ADR344 R1, PER-385), which the Director approved by

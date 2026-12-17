@@ -1114,11 +1114,10 @@ tracking = "PER-412"
 [[subsystem]]
 id = "feature/elections"
 kind = "feature"
-status = "not-built"
-effect = "Elections and government: the reform route (DSA)."
-reason = "Unmerged PR #1250."
-tracking = "PER-416"
-target = "2027-01-08"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::CountyGovernment"
+consumer = "rust/crates/babylon-client/src/organizer/government_read.rs::CountyGovernmentPage"
+effect = "Elections and government, the reform route: the organizer's Campaign and Government readings declare, file, canvass and move a bill; the Election notice opens on each count."
 
 [[subsystem]]
 id = "feature/live-wiki-tooltips"

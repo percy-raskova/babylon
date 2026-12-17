@@ -20,6 +20,7 @@ use practice_contract::{
 
 use super::campaign::{self, CONTACT_HOURS, HOME_SEAT};
 use super::{agitation, growth};
+use babylon_practice_contract::LawJurisdiction;
 
 /// The holder of every seat as the game opens. A fixture.
 const INCUMBENTS: u64 = 900;
@@ -403,7 +404,7 @@ fn body_with_two_seats_lost() -> (Body, PartyTerms) {
     )
     .expect("Wayne's party terms");
     let mut body = Body::opening_on_lines(
-        practice_contract::LawJurisdiction::Place(WAYNE_COUNTY),
+        LawJurisdiction::Place(WAYNE_COUNTY),
         practice_contract::wayne_county_commission_terms(),
         INCUMBENTS,
         53,
@@ -457,7 +458,7 @@ fn the_incumbents_file_against_every_seat_another_organization_holds() {
 
     // Without parties they file without affiliation.
     let plain = Body::opening(
-        practice_contract::LawJurisdiction::Place(WAYNE_COUNTY),
+        LawJurisdiction::Place(WAYNE_COUNTY),
         practice_contract::wayne_county_commission_terms(),
         INCUMBENTS,
         53,

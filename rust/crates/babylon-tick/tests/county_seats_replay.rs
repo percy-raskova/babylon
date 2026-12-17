@@ -37,9 +37,9 @@ use babylon_material_circuit::{
     AccountId, CircuitAccounting, LaborCompensation, MonetaryCircuit, PublicAccountId,
 };
 use babylon_practice_contract::{
-    CountyGovernment, CountyGovernmentTerms, CountyReviewState, LawRegister, LawStatus,
-    OrganizerBill, OrganizerChoice, OrganizerElectionTerms, OrganizerOutcome, OrganizerRate,
-    PartyTerms,
+    CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms, CountyReviewState,
+    LawRegister, LawStatus, OrganizerBill, OrganizerChoice, OrganizerElectionTerms,
+    OrganizerOutcome, OrganizerRate, PartyTerms,
 };
 use babylon_tick::material_world::{CountyReviewRegister, MaterialWorldRegister, PayFightRegister};
 use serde::Deserialize;
@@ -99,7 +99,7 @@ fn commission() -> CountyGovernmentTerms {
     CountyGovernmentTerms {
         county: *b"26163",
         terms: babylon_practice_contract::wayne_county_commission_terms(),
-        calendar: babylon_practice_contract::CountyElectionCalendar::new(
+        calendar: CountyElectionCalendar::new(
             babylon_practice_contract::GOVERNMENT_OPENING,
             2024,
             4,

@@ -11,20 +11,19 @@ use babylon_material_circuit::{
     MaterialCircuitState, PayFightBook, PeriodOrders, PublicAccountId, RateOrder, SiteId, UnitId,
 };
 use babylon_practice_contract::{
-    Body, CountyDebtOrder, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
-    CountyLapsedMotion, CountyMotion, CountyReviewState, DecisionKind, EnactingAct, EventActor,
-    EventCause, EventId, EventKind, FloorStep, LapseReason, LawEffective, LawJurisdiction, LawRow,
-    LawStatus, LawValue, Lever, PerceivedThreat, GOVERNMENT_OPENING,
+    Body, CausalEvent, CountyDebtOrder, CountyElectionCalendar, CountyGovernment,
+    CountyGovernmentTerms, CountyLapsedMotion, CountyMotion, CountyReviewState, DecisionKind,
+    EnactingAct, EventActor, EventCause, EventId, EventKind, FloorStep, LapseReason, LawEffective,
+    LawJurisdiction, LawRow, LawStatus, LawValue, Lever, PerceivedThreat, StateForces,
+    GOVERNMENT_OPENING,
 };
 
 use super::county_debt_bind_tests as bind;
-use super::county_law;
 use super::county_review_execution;
-use super::county_review_tests::{
-    config, county_with, organizer_for, plain_register, resolver, state_for,
-};
-use super::pay_fight::PayFightRegister;
+use super::county_review_tests;
+use super::pay_fight::{PayFightAsks, PayFightRegister};
 use super::tests::agency_control;
+use super::{county_law, CountyReviewRegister};
 use super::{CountyReviewRegisterError, MaterialWorldError, MaterialWorldRegister};
 
 /// The holder of every seat as the game opens. A fixture.
@@ -129,7 +128,7 @@ fn moved_and_voted(won: usize, bill: LawRow) -> (CountyGovernment, CountyGovernm
     (moved, voted)
 }
 
-fn writes(events: &[babylon_practice_contract::CausalEvent]) -> Vec<String> {
+fn writes(events: &[CausalEvent]) -> Vec<String> {
     events.iter().map(|event| event.writes.join(",")).collect()
 }
 
@@ -139,7 +138,7 @@ fn validate_orders_admits_a_rate_order_written_for_a_county_funded_workplace() {
     // order at the workplace the county's account funds.
     let order = RateOrder {
         site_id: agency_control::site(agency_control::EMPLOYER),
-        unit_id: UnitId::from_bytes(config(1).crews[0].unit_id),
+        unit_id: UnitId::from_bytes(county_review_tests::config(1).crews[0].unit_id),
         rate: Currency::from_micro_units(30_000_000),
     };
     let orders = PeriodOrders {
@@ -474,9 +473,13 @@ fn an_order_in_force_sets_what_the_county_protects_and_its_own_rule_is_not_calle
 
 /// The closed period 1 of the county's paid world, where the county's account funds the employer.
 fn closed_world() -> MaterialCircuitState {
-    let (catalog, opening) = plain_register();
+    let (catalog, opening) = county_review_tests::plain_register();
     let opening = opening
-        .with_county_review(&catalog, county_with(config(1)), None)
+        .with_county_review(
+            &catalog,
+            county_review_tests::county_with(county_review_tests::config(1)),
+            None,
+        )
         .expect("the county fits the paid world");
     opening
         .prepare_next(&catalog)
@@ -487,7 +490,7 @@ fn closed_world() -> MaterialCircuitState {
 }
 
 fn account() -> PublicAccountId {
-    PublicAccountId::from_bytes(config(1).public_account_id)
+    PublicAccountId::from_bytes(county_review_tests::config(1).public_account_id)
 }
 
 fn employer() -> SiteId {
@@ -716,7 +719,7 @@ fn governed_opening_with(
         }]),
         ..floor_row()
     };
-    let county = config(1);
+    let county = county_review_tests::config(1);
     let mut government = governed(won);
     government.law.motion = Some(CountyMotion {
         moved_period: 0,
@@ -726,13 +729,13 @@ fn governed_opening_with(
     });
     let state = CountyReviewState {
         government: Some(government),
-        ..state_for(&county)
+        ..county_review_tests::state_for(&county)
     };
-    let (catalog, opening) = plain_register();
+    let (catalog, opening) = county_review_tests::plain_register();
     let opening = opening
         .with_county_review(
             &catalog,
-            super::CountyReviewRegister::try_new(county, state)
+            CountyReviewRegister::try_new(county, state)
                 .expect("the governed state follows its configuration"),
             None,
         )
@@ -743,23 +746,24 @@ fn governed_opening_with(
 #[test]
 fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the_rate() {
     let floor = 30_000_000;
-    let county = config(1);
+    let county = county_review_tests::config(1);
+    let resolver = county_review_tests::resolver();
     let (catalog, opening, row) = governed_opening(floor);
 
     // A world that does not weigh the pay fight cannot carry the floor's rate.
     let mut unweighed = opening.prepare_next(&catalog).expect("the period closes");
-    let (config, organizer, journal) = organizer_for(&county);
+    let (config, organizer, journal) = county_review_tests::organizer_for(&county);
     unweighed
         .set_organizer(
             &catalog,
             config.clone(),
             organizer.clone(),
             journal.clone(),
-            &resolver(),
+            &resolver,
         )
         .expect("the organizer binds");
     assert_eq!(
-        county_review_execution::resolve(&mut unweighed, &catalog, &resolver(), Some(&terms())),
+        county_review_execution::resolve(&mut unweighed, &catalog, &resolver, Some(&terms())),
         Err(MaterialWorldError::CountyReview(
             CountyReviewRegisterError::PayFloorWithoutOrders
         ))
@@ -770,17 +774,17 @@ fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the
         .expect("the world weighs the pay fight");
     let mut prepared = opening.prepare_next(&catalog).expect("the period closes");
     prepared
-        .set_organizer(&catalog, config, organizer, journal, &resolver())
+        .set_organizer(&catalog, config, organizer, journal, &resolver)
         .expect("the organizer binds");
     let before = grant(prepared.register().state());
     let rows = employer_rows(prepared.register().state());
-    county_review_execution::resolve(&mut prepared, &catalog, &resolver(), Some(&terms()))
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver, Some(&terms()))
         .expect("the county's period resolves");
     // The period's events carry the roll call, citing it as the body's decision.
     let events = crate::causal_events::material_period_events(
         &opening,
         prepared.register(),
-        &babylon_practice_contract::StateForces::default(),
+        &StateForces::default(),
         None,
         None,
     )
@@ -819,11 +823,7 @@ fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the
         .sum();
     assert_eq!(grant(prepared.register().state()) - before, rise);
     prepared
-        .weigh_pay_fight(
-            &catalog,
-            &super::pay_fight::PayFightAsks::default(),
-            &resolver(),
-        )
+        .weigh_pay_fight(&catalog, &PayFightAsks::default(), &resolver)
         .expect("the close is weighed");
     let orders = prepared
         .register()
@@ -850,19 +850,30 @@ fn floor_row() -> LawRow {
 /// period's events carry the lapse as the county's act citing it.
 #[test]
 fn the_countys_period_closes_when_the_mover_holds_no_seat_at_the_roll_call() {
-    let county = config(1);
+    let county = county_review_tests::config(1);
     let (catalog, opening, row) = governed_opening_with(0, 30_000_000);
     let opening = opening
         .with_pay_fight(&catalog, PayFightRegister::opening(), None)
         .expect("the world weighs the pay fight");
     let mut prepared = opening.prepare_next(&catalog).expect("the period closes");
-    let (config, organizer, journal) = organizer_for(&county);
+    let (config, organizer, journal) = county_review_tests::organizer_for(&county);
     prepared
-        .set_organizer(&catalog, config, organizer, journal, &resolver())
+        .set_organizer(
+            &catalog,
+            config,
+            organizer,
+            journal,
+            &county_review_tests::resolver(),
+        )
         .expect("the organizer binds");
     let before = grant(prepared.register().state());
-    county_review_execution::resolve(&mut prepared, &catalog, &resolver(), Some(&terms()))
-        .expect("the county's period closes with the bill lapsed");
+    county_review_execution::resolve(
+        &mut prepared,
+        &catalog,
+        &county_review_tests::resolver(),
+        Some(&terms()),
+    )
+    .expect("the county's period closes with the bill lapsed");
     let government = prepared
         .register()
         .county_review()
@@ -883,7 +894,7 @@ fn the_countys_period_closes_when_the_mover_holds_no_seat_at_the_roll_call() {
     let events = crate::causal_events::material_period_events(
         &opening,
         prepared.register(),
-        &babylon_practice_contract::StateForces::default(),
+        &StateForces::default(),
         None,
         None,
     )

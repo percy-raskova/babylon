@@ -36,6 +36,7 @@ use postgres::Row;
 use std::collections::BTreeSet;
 
 use super::strike_fund::ClosedFundReceipts;
+use crate::national_economy::government::CountyGovernmentPage;
 
 /// The portion of the controlled body's incidence authorized for this view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,7 +119,7 @@ pub struct OrganizerSnapshot {
     /// The county's government as the organization knows it (ADR364, design G.3). Absent for a
     /// campaign whose game holds no county government.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub government: Option<crate::national_economy::government::CountyGovernmentPage>,
+    pub government: Option<CountyGovernmentPage>,
 }
 
 fn disclose_partner_counties(

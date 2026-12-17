@@ -31,6 +31,7 @@ use babylon_practice_contract::{
     MICHIGAN_COUNTY_FILING_FEE_MICROS, MICHIGAN_QUALIFYING_PETITION_MINIMUM,
 };
 use bevy::prelude::*;
+use std::cmp::Ordering;
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -93,9 +94,9 @@ pub(super) fn standing(page: &CountyGovernmentPage, resolves: u64) -> Option<&Or
     let campaign = page.campaign.as_ref()?.campaign.as_ref()?;
     let cycle = page.cycle.as_ref()?;
     match campaign.election_year.cmp(&cycle.election_year) {
-        std::cmp::Ordering::Equal => (resolves <= cycle.count).then_some(campaign),
-        std::cmp::Ordering::Greater => Some(campaign),
-        std::cmp::Ordering::Less => None,
+        Ordering::Equal => (resolves <= cycle.count).then_some(campaign),
+        Ordering::Greater => Some(campaign),
+        Ordering::Less => None,
     }
 }
 

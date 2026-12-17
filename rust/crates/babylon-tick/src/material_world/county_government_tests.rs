@@ -17,13 +17,14 @@ use babylon_practice_contract::{
     CountyLaw, CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, Elected,
     EnactingAct, EventActor, EventCause, EventCost, EventId, EventKind, Filing, FloorStep,
     HourCharge, LawEffective, LawJurisdiction, LawRow, LawScope, LawValue, Lever, Nominee,
-    PartyLine, PartyTerms, Programme, Reach, ReachRow, Road, Slate, GOVERNMENT_OPENING,
-    INCUMBENTS_FILING_HOURS, MICHIGAN_COUNTY_FILING_FEE_MICROS,
+    OrganizerElectionBook, PartyLine, PartyTerms, Programme, Reach, ReachRow, Road, Slate,
+    GOVERNMENT_OPENING, INCUMBENTS_FILING_HOURS, MICHIGAN_COUNTY_FILING_FEE_MICROS,
 };
 
 use super::county_government;
+use super::county_government::HeldGovernment;
 use super::county_review_execution;
-use super::county_review_tests::{config, organized_candidate, resolver, state_for};
+use super::county_review_tests;
 use super::{
     CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError, MaterialWorldError,
     MaterialWorldRegister, PreparedMaterialWorld,
@@ -92,9 +93,9 @@ fn pay() -> Vec<CountyCrewPay> {
 /// The closed period 1 of the county world, its configuration, the state it opened with and its
 /// facts as if the period were `period`.
 pub(super) fn period(period: u64) -> (CountyReviewConfig, CountyReviewState, CountyPeriodFacts) {
-    let (_, prepared) = organized_candidate();
-    let config = config(1);
-    let state = state_for(&config);
+    let (_, prepared) = county_review_tests::organized_candidate();
+    let config = county_review_tests::config(1);
+    let state = county_review_tests::state_for(&config);
     let labor = prepared
         .county_labor_facts()
         .expect("the opening had a county")
@@ -172,7 +173,7 @@ pub(super) fn hold(
     facts: &CountyPeriodFacts,
     filed: &[Candidacy],
     slates: &[Slate],
-) -> county_government::HeldGovernment {
+) -> HeldGovernment {
     hold_under(&terms(), state, config, facts, filed, slates)
 }
 
@@ -183,7 +184,7 @@ fn hold_under(
     facts: &CountyPeriodFacts,
     filed: &[Candidacy],
     slates: &[Slate],
-) -> county_government::HeldGovernment {
+) -> HeldGovernment {
     county_government::hold_government(
         Some(terms),
         config,
@@ -351,12 +352,12 @@ fn with_no_campaign_nothing_is_counted() {
 
 #[test]
 fn with_no_campaign_the_countys_frame_is_byte_identical_to_todays() {
-    let resolver = resolver();
-    let (catalog, mut today) = organized_candidate();
+    let resolver = county_review_tests::resolver();
+    let (catalog, mut today) = county_review_tests::organized_candidate();
     county_review_execution::resolve(&mut today, &catalog, &resolver, None)
         .expect("the county's period resolves without a government");
     for terms in [terms(), terms_on_lines()] {
-        let (catalog, mut governed) = organized_candidate();
+        let (catalog, mut governed) = county_review_tests::organized_candidate();
         county_review_execution::resolve(&mut governed, &catalog, &resolver, Some(&terms))
             .expect("the county's period resolves with the Commission");
         assert_eq!(
@@ -364,7 +365,7 @@ fn with_no_campaign_the_countys_frame_is_byte_identical_to_todays() {
             today.register().canonical_bytes()
         );
     }
-    let (catalog, mut governed) = organized_candidate();
+    let (catalog, mut governed) = county_review_tests::organized_candidate();
     county_review_execution::resolve(&mut governed, &catalog, &resolver, Some(&terms()))
         .expect("the county's period resolves with the Commission");
     assert_eq!(
@@ -475,7 +476,7 @@ fn replay_gives_the_same_bytes() {
         std::slice::from_ref(&filed),
     );
     assert_eq!(first, second);
-    let encode = |held: &county_government::HeldGovernment| {
+    let encode = |held: &HeldGovernment| {
         babylon_practice_contract::encode_county_review_state(&with(
             &state,
             held.government.clone(),
@@ -485,8 +486,8 @@ fn replay_gives_the_same_bytes() {
     assert_eq!(encode(&first), encode(&second));
 
     // The county's section with a count waiting survives the register's own bytes.
-    let (catalog, mut prepared) = organized_candidate();
-    let resolver = resolver();
+    let (catalog, mut prepared) = county_review_tests::organized_candidate();
+    let resolver = county_review_tests::resolver();
     county_review_execution::resolve(&mut prepared, &catalog, &resolver, Some(&terms()))
         .expect("the county's period resolves");
     let section = prepared
@@ -515,9 +516,9 @@ fn replay_gives_the_same_bytes() {
 
 #[test]
 fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
-    let (catalog, mut prepared) = organized_candidate();
-    let resolver = resolver();
-    let config = config(1);
+    let (catalog, mut prepared) = county_review_tests::organized_candidate();
+    let resolver = county_review_tests::resolver();
+    let config = county_review_tests::config(1);
     county_review_execution::resolve(&mut prepared, &catalog, &resolver, Some(&terms()))
         .expect("the county's period resolves");
     let section = prepared
@@ -642,7 +643,7 @@ fn the_events_carry_their_causes() {
 
 #[test]
 fn the_county_pays_a_crew_its_accrued_wages_shared_among_its_people() {
-    let (_, prepared) = organized_candidate();
+    let (_, prepared) = county_review_tests::organized_candidate();
     let closed = prepared.register().state();
     let (config, state, _) = period(1);
     let mut labor = labor(&prepared);
@@ -684,7 +685,7 @@ fn the_county_pays_a_crew_its_accrued_wages_shared_among_its_people() {
 
 #[test]
 fn the_county_pays_a_crew_at_the_rate_the_period_paid_it() {
-    let (_, prepared) = organized_candidate();
+    let (_, prepared) = county_review_tests::organized_candidate();
     let (config, _, _) = period(1);
     let mut labor = labor(&prepared);
     labor.crews[0].accrued_wages_micros = 3 * 160 * CREW_RATE_MICROS;
@@ -724,11 +725,7 @@ fn labor(prepared: &PreparedMaterialWorld) -> CountyLaborFacts {
 
 /// The challenger's slate and filing carried through a cycle under the Commission's party lines,
 /// from `filed_at` to the seating at 53: the government after each period of `periods`.
-fn cycle(
-    road: Road,
-    filed_at: u64,
-    periods: &[u64],
-) -> Vec<(u64, county_government::HeldGovernment)> {
+fn cycle(road: Road, filed_at: u64, periods: &[u64]) -> Vec<(u64, HeldGovernment)> {
     let terms = terms_on_lines();
     let (config, mut state, facts) = period(filed_at);
     let known = challenger(&state);
@@ -759,7 +756,7 @@ fn cycle(
     held
 }
 
-fn government_at(held: &[(u64, county_government::HeldGovernment)], at: u64) -> CountyGovernment {
+fn government_at(held: &[(u64, HeldGovernment)], at: u64) -> CountyGovernment {
     held.iter()
         .find(|(period, _)| *period == at)
         .and_then(|(_, held)| held.government.clone())
@@ -1278,7 +1275,7 @@ fn the_primary_path_replays_to_the_same_bytes() {
     let (_, state, _) = period(53);
     for ((at, a), (_, b)) in first.iter().zip(&second) {
         assert_eq!(a, b, "{at}");
-        let encode = |held: &county_government::HeldGovernment| {
+        let encode = |held: &HeldGovernment| {
             babylon_practice_contract::encode_county_review_state(&with(
                 &state,
                 held.government.clone(),
@@ -1366,7 +1363,7 @@ fn a_campaign_ends_at_the_general_count_and_the_next_cycles_reach_starts_from_me
 fn the_seats_the_organization_holds_are_written_into_its_book() {
     let (organizer, mut state) = super::pay_fight_tests::funded_organizer();
     let organizer = super::campaign_fee_tests::campaigning_with(organizer);
-    state.election = Some(babylon_practice_contract::OrganizerElectionBook::default());
+    state.election = Some(OrganizerElectionBook::default());
     let terms = CountyGovernmentTerms {
         incumbents: INCUMBENTS,
         ..terms()

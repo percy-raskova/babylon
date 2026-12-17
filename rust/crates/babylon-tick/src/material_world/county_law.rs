@@ -20,13 +20,14 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, DebtOrder, LaborCompensation, MaterialCircuitState, PeriodOrders,
-    PublicAccountId, PublicTransferTreatment, RateOrder, SiteId, UnitId,
+    AccountId, CircuitAccounting, DebtOrder, LaborCompensation, MaterialCircuitState,
+    MonetaryCircuit, PeriodOrders, PublicAccountId, PublicAllocation, PublicTransferTreatment,
+    RateOrder, SiteId, UnitId,
 };
 use babylon_practice_contract::{
-    CountyDebtOrder, CountyGovernment, CountyGovernmentTerms, CountyLapsedMotion, CountyMotion,
-    CountyRollCall, DecisionKind, EventDecision, EventError, EventId, LapseReason, LawJurisdiction,
-    LawRegister, LawScope, LawStatus, LawValue, Lever, OrganizerConfig,
+    Body, CountyDebtOrder, CountyGovernment, CountyGovernmentTerms, CountyLapsedMotion,
+    CountyMotion, CountyRollCall, DecisionKind, EventDecision, EventError, EventId, LapseReason,
+    LawJurisdiction, LawRegister, LawScope, LawStatus, LawValue, Lever, OrganizerConfig,
     OrganizerPeriodJournalEntries, PerceivedThreat, PeriodEventsError,
 };
 
@@ -87,7 +88,7 @@ pub(super) fn hold_law(
         }
     };
     let mut lapsed = Vec::new();
-    let mut seated_or_lapsed = |motion: CountyMotion, body: &babylon_practice_contract::Body| {
+    let mut seated_or_lapsed = |motion: CountyMotion, body: &Body| {
         if body.seats_held_by(motion.mover) > 0 {
             return Some(motion);
         }
@@ -215,16 +216,14 @@ pub(super) struct FloorLift {
     pub(super) grant_rise: Currency,
 }
 
-fn economy(
-    state: &MaterialCircuitState,
-) -> Result<&babylon_material_circuit::MonetaryCircuit, MaterialWorldError> {
+fn economy(state: &MaterialCircuitState) -> Result<&MonetaryCircuit, MaterialWorldError> {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Err(CountyReviewRegisterError::Economy.into());
     };
     Ok(economy)
 }
 
-fn is_grant(row: &babylon_material_circuit::PublicAllocation, account: PublicAccountId) -> bool {
+fn is_grant(row: &PublicAllocation, account: PublicAccountId) -> bool {
     row.public_account == account
         && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
 }

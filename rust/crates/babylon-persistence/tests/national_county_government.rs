@@ -8,6 +8,7 @@
 //!
 //! `cargo test -p babylon-persistence --test national_county_government`
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, EconomicCatalogInput};
 use babylon_persistence::identity::CampaignId;
@@ -18,6 +19,7 @@ use babylon_practice_contract::{
     OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState, PartyLine, Road,
     MICHIGAN_COUNTY_FILING_FEE_MICROS,
 };
+use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -206,9 +208,7 @@ fn the_games_organizer_campaigns_for_the_commission_it_captures() {
 
 /// One period of the game's session with `choice` admitted; the outcome of the organizer's act.
 fn play(
-    session: &mut babylon_tick::material_replay::MaterialReplaySession<
-        babylon_graph::hypergraph_store::HypergraphStore,
-    >,
+    session: &mut MaterialReplaySession<HypergraphStore>,
     choice: OrganizerChoice,
 ) -> OrganizerOutcome {
     let config = session.material().organizer_config().expect("organizer");

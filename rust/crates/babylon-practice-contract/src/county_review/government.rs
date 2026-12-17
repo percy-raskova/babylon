@@ -19,6 +19,7 @@ use crate::{
     EventKind, Filing, GovernmentError, GridCell, LawJurisdiction, Nominee, PartyTerms,
     PeriodEventsError, PrimaryCount, Road,
 };
+use std::collections::BTreeSet;
 
 /// What the county's count writes.
 pub const COUNTY_COUNT: &str = "county_count";
@@ -324,7 +325,7 @@ pub(super) fn validate_government(
         };
         key(&pair[0]) < key(&pair[1])
     });
-    let mut standing = std::collections::BTreeSet::new();
+    let mut standing = BTreeSet::new();
     let once = government
         .candidacies
         .iter()

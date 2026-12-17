@@ -4,6 +4,7 @@ use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::H3CellId;
 use babylon_material_circuit::WantTier;
 use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage};
+use babylon_persistence::economic_catalog::SourceArtifactKind;
 use babylon_persistence::national_economy;
 use babylon_persistence::national_economy::{
     GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GameMechanization, GamePlaceGrant,
@@ -2181,10 +2182,7 @@ fn game_defines() -> String {
     let source = input
         .sources
         .iter()
-        .find(|source| {
-            source.kind()
-                == babylon_persistence::economic_catalog::SourceArtifactKind::NationalGamePolicy
-        })
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
         .expect("the game's defines");
     std::str::from_utf8(source.bytes())
         .expect("policy text")

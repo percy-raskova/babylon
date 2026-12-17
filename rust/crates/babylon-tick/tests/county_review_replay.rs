@@ -32,9 +32,10 @@ use babylon_material_circuit::{
     PublicTransferTreatment,
 };
 use babylon_practice_contract::{
-    ContactOutcome, OrganizerChoice, OrganizerOutcome, PositionKey, SessionRecord,
+    ContactOutcome, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
+    OrganizerChoice, OrganizerOutcome, PositionKey, SessionRecord,
 };
-use babylon_tick::material_world::{self, MaterialWorldRegister};
+use babylon_tick::material_world::{self, CountyReviewRegister, MaterialWorldRegister};
 
 use crate::county_fixture::{Options, COUNTY_ACTOR, GRANT_MICROS, UNIT_MICROS};
 use crate::organizer_aid_fixture::{Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
@@ -573,11 +574,11 @@ fn the_county_section_binds_in_either_order() {
 
 /// The Wayne County Commission's terms as `[county_government]` captures them, with the fixture's
 /// county administration standing for the incumbents.
-fn commission(county: [u8; 5]) -> babylon_practice_contract::CountyGovernmentTerms {
-    babylon_practice_contract::CountyGovernmentTerms {
+fn commission(county: [u8; 5]) -> CountyGovernmentTerms {
+    CountyGovernmentTerms {
         county,
         terms: babylon_practice_contract::wayne_county_commission_terms(),
-        calendar: babylon_practice_contract::CountyElectionCalendar::new(
+        calendar: CountyElectionCalendar::new(
             babylon_practice_contract::GOVERNMENT_OPENING,
             2024,
             4,
@@ -657,10 +658,9 @@ fn the_countys_period_reads_the_commissions_terms_after_the_material_cycle() {
     let options = Options::default();
     let terms = commission(*b"26163");
     let county = county_fixture::county_register(options);
-    let government = babylon_practice_contract::CountyGovernment::standing(
-        terms.opening_body().expect("the Commission opens"),
-    );
-    let county = babylon_tick::material_world::CountyReviewRegister::try_new(
+    let government =
+        CountyGovernment::standing(terms.opening_body().expect("the Commission opens"));
+    let county = CountyReviewRegister::try_new(
         county.config().clone(),
         babylon_practice_contract::CountyReviewState {
             government: Some(government.clone()),

@@ -3,7 +3,7 @@
 //! holds the whole count, a seat opens the county's ledger, and a value not held is refused by name.
 
 use babylon_practice_contract::{
-    Band, BodyCount, Candidacy, CountyCount, CountyDebtOrder, CountyElectionCalendar,
+    Band, Body, BodyCount, Candidacy, CountyCount, CountyDebtOrder, CountyElectionCalendar,
     CountyGovernment, CountyGovernmentTerms, CountyLapsedMotion, CountyLaw, CountyMotion,
     CountyPrimary, CountyReviewCrew, CountyRollCall, Elected, EnactingAct, EventId, Filing,
     FloorStep, LapseReason, LawEffective, LawJurisdiction, LawRow, LawStatus, LawValue, LedgerLine,
@@ -13,9 +13,8 @@ use babylon_practice_contract::{
 };
 
 use super::{
-    county_government_page, ClosedRoadKind, CountyGovernmentPage, CountyLedgerPage,
-    GovernmentKnowledge, GovernmentReader, GovernmentSources, Known, NotHeld,
-    OrganizationKnowledge,
+    ClosedRoadKind, CountyGovernmentPage, CountyLedgerPage, GovernmentKnowledge, GovernmentReader,
+    GovernmentSources, Known, NotHeld, OrganizationKnowledge,
 };
 
 /// The holder of every seat as the game opens. A fixture.
@@ -148,7 +147,7 @@ fn private_floor(from: u64) -> LawRow {
 }
 
 /// The Commission with the organization in the first `won` seats.
-fn body_with(won: usize) -> babylon_practice_contract::Body {
+fn body_with(won: usize) -> Body {
     let mut body = terms().opening_body().expect("the Commission opens");
     for seat in body.seats.iter_mut().take(won) {
         seat.organization = ORGANIZATION;
@@ -243,7 +242,7 @@ fn page(
 ) -> CountyGovernmentPage {
     let terms = terms();
     let crews = crews();
-    county_government_page(
+    super::county_government_page(
         &GovernmentSources {
             terms: &terms,
             government,

@@ -2,18 +2,19 @@
 //! play and opens the notice once; the notice opens each seat's count on its rows, names each
 //! line's nominee after a primary, and names a row the organization does not know as not known.
 use super::super::super::OrganizerAction;
-use super::campaign_tests::{at_the_primary, fixture, known, page, LIVE};
+use super::campaign_tests::{self, LIVE};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{election_notice, OrganizerClient, OrganizerInspector};
+use babylon_persistence::national_economy::government::CountyGovernmentPage;
 use babylon_persistence::runtime_session::RuntimeSessionRequest;
 use babylon_practice_contract::OrganizerElectionBook;
 
-fn news_page() -> babylon_persistence::national_economy::government::CountyGovernmentPage {
-    page(
-        Some(&at_the_primary(LIVE)),
+fn news_page() -> CountyGovernmentPage {
+    campaign_tests::page(
+        Some(&campaign_tests::at_the_primary(LIVE)),
         OrganizerElectionBook::default(),
-        &known(),
+        &campaign_tests::known(),
     )
 }
 
@@ -25,10 +26,10 @@ fn a_count_is_new_once_in_the_period_it_is_news() {
         !election_notice::is_new(Some(&news), Some(&news), LIVE),
         "the page already read held the news"
     );
-    let not_yet = page(
-        Some(&at_the_primary(LIVE + 1)),
+    let not_yet = campaign_tests::page(
+        Some(&campaign_tests::at_the_primary(LIVE + 1)),
         OrganizerElectionBook::default(),
-        &known(),
+        &campaign_tests::known(),
     );
     assert!(
         !election_notice::is_new(None, Some(&not_yet), LIVE),
@@ -54,7 +55,7 @@ fn a_status_whose_count_is_news_pauses_play_and_says_so() {
 
 #[test]
 fn the_notice_opens_once_on_each_seat_s_rows_and_the_nominees() {
-    let mut app = fixture(Some(news_page()));
+    let mut app = campaign_tests::fixture(Some(news_page()));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .set_perspective(Perspective::PlayerKnowledge);

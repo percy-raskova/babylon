@@ -8,8 +8,8 @@ use crate::observer::ObserverSession;
 use crate::organizer::government_read::GovernmentRead;
 use crate::organizer::{campaign, workspace, OrganizerClient, OrganizerInspector};
 use babylon_persistence::national_economy::government::{
-    county_government_page, CountyGovernmentPage, CountyLedgerPage, GovernmentReader,
-    GovernmentSources, OrganizationKnowledge,
+    self, CountyGovernmentPage, CountyLedgerPage, GovernmentReader, GovernmentSources,
+    OrganizationKnowledge,
 };
 use babylon_practice_contract::{
     Band, BodyCount, Candidacy, CountyDebtOrder, CountyElectionCalendar, CountyGovernment,
@@ -186,7 +186,7 @@ pub(crate) fn page(
         workplace_label: "Wayne General".to_owned(),
         pay_mode: PayMode::Wage,
     }];
-    county_government_page(
+    government::county_government_page(
         &GovernmentSources {
             terms: &terms,
             government,

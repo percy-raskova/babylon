@@ -14,16 +14,16 @@ use babylon_practice_contract::{
 };
 
 use super::campaign_fee;
-use super::county_review_tests::config as county;
+use super::county_review_tests;
 use super::doctrine_purchase;
-use super::pay_fight_tests::funded_organizer;
+use super::pay_fight_tests;
 use super::MaterialWorldError;
 
 /// The fixture organization's own account.
 const ACCOUNT: [u8; 32] = [96; 32];
 
 fn campaigning() -> OrganizerConfig {
-    let (config, _) = funded_organizer();
+    let (config, _) = pay_fight_tests::funded_organizer();
     campaigning_with(config)
 }
 
@@ -61,13 +61,15 @@ fn filed(period: u64, payer: [u8; 32]) -> OrganizerPeriodJournal {
 }
 
 fn county_account() -> AccountId {
-    AccountId::Public(PublicAccountId::from_bytes(county(1).public_account_id))
+    AccountId::Public(PublicAccountId::from_bytes(
+        county_review_tests::config(1).public_account_id,
+    ))
 }
 
 #[test]
 fn a_filing_fee_is_one_payment_from_the_organizations_account_to_the_countys() {
     let config = campaigning();
-    let county = county(1);
+    let county = county_review_tests::config(1);
     assert_eq!(
         campaign_fee::payee(&config, Some(&county)),
         Some(county_account())
@@ -114,7 +116,7 @@ fn a_filing_fee_is_one_payment_from_the_organizations_account_to_the_countys() {
 #[test]
 fn a_fee_the_world_cannot_carry_is_refused() {
     let config = campaigning();
-    let county = county(1);
+    let county = county_review_tests::config(1);
     assert_eq!(
         campaign_fee::order(Some(&config), Some(&filed(6, [1; 32])), Some(&county), 6),
         Err(MaterialWorldError::Wire),

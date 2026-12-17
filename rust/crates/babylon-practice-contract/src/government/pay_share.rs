@@ -25,7 +25,7 @@
 
 use std::collections::BTreeMap;
 
-use super::election::{district_share, CountyCrewPay};
+use super::election::{self, CountyCrewPay};
 use super::law::GovernmentError;
 use crate::county_review;
 use crate::{CountyReviewError, PositionKey, Roster};
@@ -434,7 +434,10 @@ impl Shares {
         }
         let mut before = from;
         for lower in 1..seat {
-            before = add(before, district_share(row_households, seats, lower)?)?;
+            before = add(
+                before,
+                election::district_share(row_households, seats, lower)?,
+            )?;
         }
         self.runs(index, key, before, households)
     }

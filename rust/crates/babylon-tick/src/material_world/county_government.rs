@@ -33,6 +33,7 @@ use babylon_practice_contract::{
 
 use super::county_review::{CountyLaborFacts, CountyReviewRegisterError};
 use super::MaterialWorldError;
+use std::collections::BTreeSet;
 
 /// What the government step leaves: the government to keep, and the hours the votes took from
 /// each group, to be charged as a session's are.
@@ -539,7 +540,7 @@ fn file_candidacies(
             candidacy.organization,
         )
     });
-    let mut standing = std::collections::BTreeSet::new();
+    let mut standing = BTreeSet::new();
     if government
         .candidacies
         .iter()

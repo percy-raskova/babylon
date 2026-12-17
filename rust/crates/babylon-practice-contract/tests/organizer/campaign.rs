@@ -23,6 +23,9 @@ use practice_contract::{
 };
 
 use super::{agitation, aid, doctrine, growth, organization, slices, support};
+use babylon_practice_contract::{
+    CivilDate, CountyElectionCalendar, OrganizerPartnerResponse, PartyTerms,
+};
 
 /// The district of the neighbourhood hex, where a canvass lands.
 pub(super) const HOME_SEAT: u16 = 3;
@@ -262,12 +265,9 @@ fn election_terms_out_of_shape_are_refused() {
 /// whose count falls in the game.
 #[test]
 fn election_terms_read_the_commissions_calendar() {
-    let calendar = practice_contract::CountyElectionCalendar::new(
-        practice_contract::CivilDate::new(2025, 1, 1).expect("a date"),
-        2024,
-        4,
-    )
-    .expect("the Commission's calendar");
+    let calendar =
+        CountyElectionCalendar::new(CivilDate::new(2025, 1, 1).expect("a date"), 2024, 4)
+            .expect("the Commission's calendar");
     let terms = practice_contract::CountyGovernmentTerms {
         county: *b"26163",
         terms: practice_contract::wayne_county_commission_terms(),
@@ -275,7 +275,7 @@ fn election_terms_read_the_commissions_calendar() {
         incumbents: 900,
         filing_fee_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
         parties: Some(
-            practice_contract::PartyTerms::new(
+            PartyTerms::new(
                 practice_contract::michigan_parties(),
                 practice_contract::wayne_county_commission_opening_lines(),
                 MICHIGAN_QUALIFYING_PETITION_MINIMUM,
@@ -785,7 +785,7 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
             outcome: OrganizerOutcome::CanvassMade,
             hours_spent: 0,
             partner_actor_id: None,
-            partner_response: practice_contract::OrganizerPartnerResponse::NotRequested,
+            partner_response: OrganizerPartnerResponse::NotRequested,
             observation_ids: vec![],
             contact_product_id: None,
             time_use: vec![],

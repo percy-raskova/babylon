@@ -5,8 +5,9 @@
 //! calendar that gives a seat its periods is a later step.
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    Body, BodyTerms, EventId, GovernmentError, LawJurisdiction, Seat, VoteShare, MICHIGAN,
-    WAYNE_COUNTY, WAYNE_COUNTY_COMMISSION_SEATS, WAYNE_COUNTY_VETO_OVERRIDE_SHARE,
+    Body, BodyTerms, EnactingAct, EventId, GovernmentError, LawJurisdiction, LawRow, LawValue,
+    Lever, Seat, VoteShare, MICHIGAN, WAYNE_COUNTY, WAYNE_COUNTY_COMMISSION_SEATS,
+    WAYNE_COUNTY_VETO_OVERRIDE_SHARE,
 };
 
 const BODY_DOMAIN: &[u8] = b"babylon.government-body.v1\0";
@@ -315,11 +316,8 @@ fn a_body_has_one_spelling_in_bytes() {
 
 /// A bill of the Commission's: `lever` set to `value`, in force from period 55 and moved by the
 /// receipt `[7; 32]`.
-fn bill(
-    lever: practice_contract::Lever,
-    value: practice_contract::LawValue,
-) -> practice_contract::LawRow {
-    practice_contract::LawRow {
+fn bill(lever: Lever, value: LawValue) -> LawRow {
+    LawRow {
         jurisdiction: WAYNE,
         lever,
         scope: lever.scope(),
@@ -329,14 +327,14 @@ fn bill(
             from: 55,
             until: None,
         },
-        enacting_act: practice_contract::EnactingAct::Event(EventId([7; 32])),
+        enacting_act: EnactingAct::Event(EventId([7; 32])),
     }
 }
 
-fn county_floor() -> practice_contract::LawRow {
+fn county_floor() -> LawRow {
     bill(
-        practice_contract::Lever::CountyPayFloor,
-        practice_contract::LawValue::Floor(vec![practice_contract::FloorStep {
+        Lever::CountyPayFloor,
+        LawValue::Floor(vec![practice_contract::FloorStep {
             from_period: 55,
             hourly_micros: 30_000_000,
         }]),
@@ -345,16 +343,16 @@ fn county_floor() -> practice_contract::LawRow {
 
 /// The organization's bills of the slice: a pay floor for the county's own workers, an order when
 /// short and a pay floor for the employers in the county (design D.2).
-fn bills() -> Vec<practice_contract::LawRow> {
+fn bills() -> Vec<LawRow> {
     vec![
         county_floor(),
         bill(
-            practice_contract::Lever::OrderWhenShort,
-            practice_contract::LawValue::DebtOrder(practice_contract::CountyDebtOrder::Force),
+            Lever::OrderWhenShort,
+            LawValue::DebtOrder(practice_contract::CountyDebtOrder::Force),
         ),
         bill(
-            practice_contract::Lever::PrivatePayFloor,
-            practice_contract::LawValue::Floor(vec![practice_contract::FloorStep {
+            Lever::PrivatePayFloor,
+            LawValue::Floor(vec![practice_contract::FloorStep {
                 from_period: 55,
                 hourly_micros: 20_000_000,
             }]),
@@ -364,7 +362,7 @@ fn bills() -> Vec<practice_contract::LawRow> {
 
 #[test]
 fn no_lever_of_the_slice_pays_the_owners_class() {
-    for lever in practice_contract::Lever::ALL {
+    for lever in Lever::ALL {
         assert!(
             !lever.pays_ownership_income(),
             "{lever}: no row of the list pays the households that receive ownership income"

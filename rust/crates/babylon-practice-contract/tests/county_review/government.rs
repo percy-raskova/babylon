@@ -3,10 +3,12 @@
 //! fall in, the government kept between periods, and the events of a count and a seating.
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    BodyCount, Candidacy, CountyCount, CountyElectionCalendar, CountyGovernment,
-    CountyGovernmentTerms, CountyLaw, CountyPrimary, CountyReviewError, CountyReviewState,
-    DecisionKind, Elected, EventActor, EventCause, EventKind, Filing, LawJurisdiction, Nominee,
-    PartyLine, PrimaryCount, Road, SeatCount, SlateVotes, GOVERNMENT_OPENING,
+    Body, BodyCount, Candidacy, CountyCount, CountyElectionCalendar, CountyGovernment,
+    CountyGovernmentTerms, CountyLapsedMotion, CountyLaw, CountyMotion, CountyPrimary,
+    CountyReviewError, CountyReviewState, CountyRollCall, DecisionKind, Elected, EnactingAct,
+    EventActor, EventCause, EventKind, Filing, LapseReason, LawJurisdiction, LawRow, LawStatus,
+    LawValue, Lever, Nominee, PartyLine, PartyTerms, PrimaryCount, Road, SeatCount, SlateVotes,
+    GOVERNMENT_OPENING,
 };
 
 use super::support;
@@ -35,7 +37,7 @@ fn terms() -> CountyGovernmentTerms {
 fn terms_on_lines() -> CountyGovernmentTerms {
     CountyGovernmentTerms {
         parties: Some(
-            practice_contract::PartyTerms::new(
+            PartyTerms::new(
                 practice_contract::michigan_parties(),
                 practice_contract::wayne_county_commission_opening_lines(),
                 practice_contract::MICHIGAN_QUALIFYING_PETITION_MINIMUM,
@@ -82,7 +84,7 @@ fn count() -> CountyCount {
 }
 
 /// A government that keeps nothing but its body.
-fn standing(body: practice_contract::Body) -> CountyGovernment {
+fn standing(body: Body) -> CountyGovernment {
     CountyGovernment {
         body,
         waiting: None,
@@ -595,11 +597,8 @@ fn an_unopposed_seat_is_an_outcome_of_the_count_and_of_the_seating() {
 }
 
 /// The challenger's bills, moved by its receipt `[7; 32]` in period 53 and in force from 55.
-fn bill(
-    lever: practice_contract::Lever,
-    value: practice_contract::LawValue,
-) -> practice_contract::LawRow {
-    practice_contract::LawRow {
+fn bill(lever: Lever, value: LawValue) -> LawRow {
+    LawRow {
         jurisdiction: LawJurisdiction::Place(*b"26163"),
         lever,
         scope: lever.scope(),
@@ -609,14 +608,14 @@ fn bill(
             from: 55,
             until: None,
         },
-        enacting_act: practice_contract::EnactingAct::Event(practice_contract::EventId([7; 32])),
+        enacting_act: EnactingAct::Event(practice_contract::EventId([7; 32])),
     }
 }
 
-fn floor(lever: practice_contract::Lever, dollars: i128) -> practice_contract::LawRow {
+fn floor(lever: Lever, dollars: i128) -> LawRow {
     bill(
         lever,
-        practice_contract::LawValue::Floor(vec![practice_contract::FloorStep {
+        LawValue::Floor(vec![practice_contract::FloorStep {
             from_period: 55,
             hourly_micros: dollars * 1_000_000,
         }]),
@@ -624,7 +623,7 @@ fn floor(lever: practice_contract::Lever, dollars: i128) -> practice_contract::L
 }
 
 /// The Commission with the challenger seated in the first `won` seats.
-fn body_with(won: usize) -> practice_contract::Body {
+fn body_with(won: usize) -> Body {
     let mut body = terms().opening_body().expect("the Commission opens");
     for seat in body.seats.iter_mut().take(won) {
         seat.organization = CHALLENGER;
@@ -634,8 +633,8 @@ fn body_with(won: usize) -> practice_contract::Body {
     body
 }
 
-fn motion(bill: practice_contract::LawRow) -> practice_contract::CountyMotion {
-    practice_contract::CountyMotion {
+fn motion(bill: LawRow) -> CountyMotion {
+    CountyMotion {
         moved_period: 53,
         mover: CHALLENGER,
         receipt_id: [7; 32],
@@ -644,9 +643,9 @@ fn motion(bill: practice_contract::LawRow) -> practice_contract::CountyMotion {
 }
 
 /// The roll call of period 54 on `bill`, moved at 53, with the challenger in `won` seats.
-fn voted(won: usize, bill: practice_contract::LawRow) -> practice_contract::CountyRollCall {
+fn voted(won: usize, bill: LawRow) -> CountyRollCall {
     let body = body_with(won);
-    practice_contract::CountyRollCall {
+    CountyRollCall {
         voted_period: 54,
         roll_call: body
             .roll_call(&bill, CHALLENGER, INCUMBENTS)
@@ -658,11 +657,11 @@ fn voted(won: usize, bill: practice_contract::LawRow) -> practice_contract::Coun
 #[test]
 fn a_government_keeps_its_motion_its_roll_call_and_its_law() {
     let (config, _) = support::state_after_contact();
-    let county_floor = floor(practice_contract::Lever::CountyPayFloor, 30);
+    let county_floor = floor(Lever::CountyPayFloor, 30);
     let law = CountyLaw {
-        motion: Some(practice_contract::CountyMotion {
+        motion: Some(CountyMotion {
             moved_period: 54,
-            ..motion(floor(practice_contract::Lever::PrivatePayFloor, 20))
+            ..motion(floor(Lever::PrivatePayFloor, 20))
         }),
         roll_call: Some(voted(10, county_floor.clone())),
         enacted: vec![county_floor],
@@ -696,7 +695,7 @@ fn a_law_the_county_cannot_hold_is_refused() {
             ..standing(body_with(10))
         })
     };
-    let mut michigan = floor(practice_contract::Lever::CountyPayFloor, 30);
+    let mut michigan = floor(Lever::CountyPayFloor, 30);
     michigan.jurisdiction = LawJurisdiction::Place(*b"26125");
     for law in [
         CountyLaw {
@@ -709,8 +708,8 @@ fn a_law_the_county_cannot_hold_is_refused() {
         },
         CountyLaw {
             enacted: vec![
-                floor(practice_contract::Lever::PrivatePayFloor, 20),
-                floor(practice_contract::Lever::CountyPayFloor, 30),
+                floor(Lever::PrivatePayFloor, 20),
+                floor(Lever::CountyPayFloor, 30),
             ],
             ..CountyLaw::default()
         },
@@ -725,12 +724,9 @@ fn a_law_the_county_cannot_hold_is_refused() {
 #[test]
 fn a_motion_is_news_of_the_act_that_moved_it() {
     let act = practice_contract::EventId([42; 32]);
-    let events = practice_contract::county_motion_events(
-        &motion(floor(practice_contract::Lever::CountyPayFloor, 30)),
-        act,
-        6,
-    )
-    .expect("the motion's events");
+    let events =
+        practice_contract::county_motion_events(&motion(floor(Lever::CountyPayFloor, 30)), act, 6)
+            .expect("the motion's events");
     assert_eq!(events.len(), 1);
     let event = &events[0];
     assert_eq!(event.kind, EventKind::Outcome);
@@ -744,7 +740,7 @@ fn a_motion_is_news_of_the_act_that_moved_it() {
 
 #[test]
 fn a_roll_call_is_an_act_of_the_body_and_each_seats_vote_its_outcome() {
-    let record = voted(1, floor(practice_contract::Lever::CountyPayFloor, 30));
+    let record = voted(1, floor(Lever::CountyPayFloor, 30));
     let events = practice_contract::county_roll_call_events(&record, None, COUNTY, 2)
         .expect("the roll call's events");
     let act = &events[0];
@@ -787,8 +783,8 @@ fn a_roll_call_is_an_act_of_the_body_and_each_seats_vote_its_outcome() {
 
 #[test]
 fn a_veto_and_its_override_are_news_with_the_bills_status() {
-    let tail = |won: usize, status: Option<practice_contract::LawStatus>| {
-        let record = voted(won, floor(practice_contract::Lever::CountyPayFloor, 30));
+    let tail = |won: usize, status: Option<LawStatus>| {
+        let record = voted(won, floor(Lever::CountyPayFloor, 30));
         let events = practice_contract::county_roll_call_events(&record, status, COUNTY, 0)
             .expect("the roll call's events");
         events[16..]
@@ -805,7 +801,7 @@ fn a_veto_and_its_override_are_news_with_the_bills_status() {
         "8 seats pass it and the Executive vetoes it"
     );
     assert_eq!(
-        tail(10, Some(practice_contract::LawStatus::Pending)),
+        tail(10, Some(LawStatus::Pending)),
         vec![
             "county_bill_passed/county_pay_floor".to_owned(),
             "county_veto/county_pay_floor".to_owned(),
@@ -816,10 +812,10 @@ fn a_veto_and_its_override_are_news_with_the_bills_status() {
     let by = practice_contract::michigan_local_labour_preemption_row()
         .id()
         .expect("the Michigan row is named");
-    let record = voted(10, floor(practice_contract::Lever::PrivatePayFloor, 20));
+    let record = voted(10, floor(Lever::PrivatePayFloor, 20));
     let events = practice_contract::county_roll_call_events(
         &record,
-        Some(practice_contract::LawStatus::Preempted { by }),
+        Some(LawStatus::Preempted { by }),
         COUNTY,
         0,
     )
@@ -837,15 +833,9 @@ fn a_veto_and_its_override_are_news_with_the_bills_status() {
 
 #[test]
 fn a_law_in_force_is_an_act_of_the_county_citing_the_row() {
-    let row = floor(practice_contract::Lever::CountyPayFloor, 30);
-    let events = practice_contract::county_law_events(
-        &row,
-        practice_contract::LawStatus::InForce,
-        COUNTY,
-        55,
-        3,
-    )
-    .expect("the law's events");
+    let row = floor(Lever::CountyPayFloor, 30);
+    let events = practice_contract::county_law_events(&row, LawStatus::InForce, COUNTY, 55, 3)
+        .expect("the law's events");
     assert_eq!(events.len(), 1);
     let act = &events[0];
     assert_eq!(act.kind, EventKind::Act);
@@ -863,8 +853,8 @@ fn a_law_in_force_is_an_act_of_the_county_citing_the_row() {
         .id()
         .expect("the Michigan row is named");
     let void = practice_contract::county_law_events(
-        &floor(practice_contract::Lever::PrivatePayFloor, 20),
-        practice_contract::LawStatus::Preempted { by },
+        &floor(Lever::PrivatePayFloor, 20),
+        LawStatus::Preempted { by },
         COUNTY,
         55,
         0,
@@ -880,11 +870,11 @@ fn a_law_in_force_is_an_act_of_the_county_citing_the_row() {
 }
 
 /// The motion moved at 53 that lapsed at 54, its mover having lost every seat.
-fn lapsed() -> practice_contract::CountyLapsedMotion {
-    practice_contract::CountyLapsedMotion {
+fn lapsed() -> CountyLapsedMotion {
+    CountyLapsedMotion {
         lapsed_period: 54,
-        motion: motion(floor(practice_contract::Lever::CountyPayFloor, 30)),
-        reason: practice_contract::LapseReason::MoverHoldsNoSeat,
+        motion: motion(floor(Lever::CountyPayFloor, 30)),
+        reason: LapseReason::MoverHoldsNoSeat,
     }
 }
 
@@ -929,11 +919,11 @@ fn a_lapse_the_county_cannot_hold_is_refused() {
     let (config, _) = support::state_after_contact();
     let mut elsewhere = lapsed();
     elsewhere.motion.bill.jurisdiction = LawJurisdiction::Place(*b"26125");
-    let early = practice_contract::CountyLapsedMotion {
+    let early = CountyLapsedMotion {
         lapsed_period: 52,
         ..lapsed()
     };
-    let later = practice_contract::CountyLapsedMotion {
+    let later = CountyLapsedMotion {
         lapsed_period: 55,
         ..lapsed()
     };
@@ -967,7 +957,7 @@ fn a_lapse_is_an_act_of_the_county_citing_the_motion() {
         act.writes,
         vec!["county_motion_lapsed/county_pay_floor/mover_holds_no_seat".to_owned()]
     );
-    let other = practice_contract::CountyLapsedMotion {
+    let other = CountyLapsedMotion {
         lapsed_period: 55,
         ..lapsed()
     };
@@ -984,9 +974,9 @@ fn a_lapse_is_an_act_of_the_county_citing_the_motion() {
 
 #[test]
 fn a_roll_calls_digest_follows_its_content() {
-    let record = voted(10, floor(practice_contract::Lever::CountyPayFloor, 30));
+    let record = voted(10, floor(Lever::CountyPayFloor, 30));
     assert_eq!(record.digest(), record.clone().digest());
-    let other = voted(9, floor(practice_contract::Lever::CountyPayFloor, 30));
+    let other = voted(9, floor(Lever::CountyPayFloor, 30));
     assert_ne!(other.digest(), record.digest());
 }
 

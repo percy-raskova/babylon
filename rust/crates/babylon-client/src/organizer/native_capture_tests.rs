@@ -5,8 +5,8 @@
 //! `--test-threads=1`, a task-owned `DISPLAY`, and `BABYLON_NATIVE_CAPTURE_DIR` pointing
 //! to a new evidence directory. No runtime process or database is involved.
 
-use crate::navigation::Place;
 use crate::navigation::Workspace;
+use crate::navigation::{GodMode, Place};
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
@@ -54,6 +54,8 @@ use crate::visit_history::{NavigationButton, VisitHistoryPlugin};
 use crate::visual_assets::{ObserverFonts, VisualAssets, VisualAssetsPlugin};
 
 use super::{ActionButton, OrganizerAction};
+use crate::visit_history::position::ReadingRegion;
+use bevy::state::app::StatesPlugin;
 
 /// All extra environment changes occur under the existing test environment lock.
 struct IsolatedEnvironment {
@@ -120,7 +122,7 @@ enum Step {
     /// Scrolls the open reading to this many pixels from its top.
     Scroll(f32),
     /// Sets god mode, as the settings row does.
-    GodMode(crate::navigation::GodMode),
+    GodMode(GodMode),
 }
 
 #[derive(Resource)]
@@ -689,12 +691,9 @@ fn execute_step(world: &mut World, step: Step) {
             assert_unchanged(world);
         }
         Step::Scroll(y) => {
-            let mut readings = world.query::<(
-                &crate::visit_history::position::ReadingRegion,
-                &mut ScrollPosition,
-            )>();
+            let mut readings = world.query::<(&ReadingRegion, &mut ScrollPosition)>();
             for (region, mut position) in readings.iter_mut(world) {
-                if *region == crate::visit_history::position::ReadingRegion::OrganizerInspector {
+                if *region == ReadingRegion::OrganizerInspector {
                     position.0.y = y;
                 }
             }
@@ -790,7 +789,7 @@ fn install_native_app(
                 run_on_any_thread: true,
             })
             // The command app's navigation already added the state machinery.
-            .disable::<bevy::state::app::StatesPlugin>(),
+            .disable::<StatesPlugin>(),
     )
     .add_plugins(VisualAssetsPlugin)
     .add_plugins(MapPlugin)
@@ -867,7 +866,7 @@ fn fixture_based_native_election_screens() {
     let mut steps = VecDeque::from([
         Step::Size(UVec2::new(1366, 768), false),
         // The player's view: the known page, not god mode's full read, which needs the database.
-        Step::GodMode(crate::navigation::GodMode::Off),
+        Step::GodMode(GodMode::Off),
         // The count that is news opens its notice before the tour, which follows once it closes.
         Step::Tour(false),
         Step::Inspector(OrganizerInspector::Election),

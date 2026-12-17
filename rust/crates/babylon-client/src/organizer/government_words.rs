@@ -20,7 +20,8 @@ use babylon_persistence::runtime_session::{self, CountyReviewProjection};
 use babylon_practice_contract::{
     Candidacy, CountyLapsedMotion, CountyMotion, CountyRollCall, EnactingAct, Filing,
     LawJurisdiction, LawRow, LawRowId, LawStatus, LawValue, Lever, Nominee, OrganizerBill,
-    OrganizerElectionBook, PartyLine, PositionKey, Road, RowCount, SeatVote, MICHIGAN,
+    OrganizerElectionBook, OrganizerStrikeTerms, PartyLine, PositionKey, Road, RowCount, SeatVote,
+    MICHIGAN,
 };
 
 use crate::human_numbers;
@@ -703,7 +704,7 @@ pub(super) fn ledger(text: &mut String, page: &CountyGovernmentPage) {
 pub(super) fn book(
     text: &mut String,
     book: Option<&OrganizerElectionBook>,
-    workplace: &dyn Fn(babylon_practice_contract::OrganizerStrikeTerms) -> String,
+    workplace: &dyn Fn(OrganizerStrikeTerms) -> String,
 ) {
     text.push_str("\n\nOUR CAMPAIGN");
     let Some(book) = book else {

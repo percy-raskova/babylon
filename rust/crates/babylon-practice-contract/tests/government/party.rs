@@ -6,9 +6,9 @@
 //! The organizations' identities below are fixtures of these tests.
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    Body, Candidacy, CountyElectionCalendar, ElectionCycle, ElectionLawRow, ElectionRule, Filing,
-    GovernmentError, LawJurisdiction, Lever, Nomination, Party, PartyLine, PartyTerms, Road, Seat,
-    MICHIGAN, MICHIGAN_QUALIFYING_PETITION_MINIMUM, WAYNE_COUNTY,
+    Body, Candidacy, CivilDate, CountyElectionCalendar, ElectionCycle, ElectionLawRow,
+    ElectionRule, Filing, GovernmentError, LawJurisdiction, Lever, Nomination, Party, PartyLine,
+    PartyTerms, Road, Seat, MICHIGAN, MICHIGAN_QUALIFYING_PETITION_MINIMUM, WAYNE_COUNTY,
 };
 
 const BODY_DOMAIN: &[u8] = b"babylon.government-body.v1\0";
@@ -274,9 +274,7 @@ fn a_candidacy_names_its_road() {
 /// election. Worked by hand: 20 July 2028, 15 July 2032, 17 July 2036, 19 July 2040, 21 July 2044.
 #[test]
 fn qualifying_petitions_close_on_the_110th_day_before_the_general_election() {
-    let date = |year, month, day| {
-        practice_contract::CivilDate::new(year, month, day).expect("a day of the calendar")
-    };
+    let date = |year, month, day| CivilDate::new(year, month, day).expect("a day of the calendar");
     for (year, closes) in [
         (2028, date(2028, 7, 20)),
         (2032, date(2032, 7, 15)),

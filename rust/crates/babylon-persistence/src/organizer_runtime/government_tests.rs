@@ -6,7 +6,7 @@ use babylon_practice_contract::{
     CountyElectionCalendar, CountyGovernmentTerms, GOVERNMENT_OPENING,
 };
 
-use super::county_review_tests::session;
+use super::{county_review_tests, OrganizerSnapshot};
 use crate::economic_catalog::NationalOpponent;
 use crate::national_economy::government::{
     self, GovernmentKnowledge, GovernmentReader, Known, NotHeld,
@@ -29,7 +29,8 @@ fn terms() -> CountyGovernmentTerms {
 
 #[test]
 fn the_organizers_snapshot_holds_the_government_as_the_organization_knows_it() {
-    let session = session("county-government-snapshot", NationalOpponent::CityPd);
+    let session =
+        county_review_tests::session("county-government-snapshot", NationalOpponent::CityPd);
     let register = session.material();
     let mut snapshot =
         super::captured_organizer_snapshot(session.catalog(), register, None, session.duration())
@@ -65,14 +66,13 @@ fn the_organizers_snapshot_holds_the_government_as_the_organization_knows_it() {
     );
 
     let wire = serde_json::to_vec(&snapshot).expect("the snapshot serializes");
-    let back: super::OrganizerSnapshot =
-        serde_json::from_slice(&wire).expect("the snapshot reads back");
+    let back: OrganizerSnapshot = serde_json::from_slice(&wire).expect("the snapshot reads back");
     assert_eq!(back.government, snapshot.government);
 }
 
 #[test]
 fn the_full_view_opens_the_countys_ledger_as_its_account_stands() {
-    let session = session("county-government-full", NationalOpponent::CityPd);
+    let session = county_review_tests::session("county-government-full", NationalOpponent::CityPd);
     let register = session.material();
     let page = government::read_page(
         session.catalog(),

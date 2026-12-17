@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use super::county_debt_bind_tests as bind;
 use super::county_law;
-use super::county_review_tests::{config, county_with, plain_register};
+use super::county_review_tests;
 use super::state_tree_turn;
 use super::state_tree_turn::tests as tree_fixture;
 use super::tests::agency_control;
@@ -222,9 +222,13 @@ fn the_order_in_force_keeps_the_short_county_on_its_creditors_and_city_pd_short(
 
 /// The county's closed period 1 in the paid world, where its account funds the employer.
 fn closed_world() -> MaterialCircuitState {
-    let (catalog, opening) = plain_register();
+    let (catalog, opening) = county_review_tests::plain_register();
     opening
-        .with_county_review(&catalog, county_with(config(1)), None)
+        .with_county_review(
+            &catalog,
+            county_review_tests::county_with(county_review_tests::config(1)),
+            None,
+        )
         .expect("the county fits the paid world")
         .prepare_next(&catalog)
         .expect("the closed period prepares")
@@ -265,7 +269,7 @@ fn an_employers_cut_under_the_fixtures_floor_is_restored_at_the_next_opening() {
             }
         }
     }
-    let account = PublicAccountId::from_bytes(config(1).public_account_id);
+    let account = PublicAccountId::from_bytes(county_review_tests::config(1).public_account_id);
     let lifts = county_law::floor_lifts(account, FLOOR_MICROS, &cut).expect("the floor reads");
     assert_eq!(lifts.len(), 1, "the cut row is under the floor again");
     assert_eq!(lifts[0].site_id, employer);

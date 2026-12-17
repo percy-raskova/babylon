@@ -8,11 +8,12 @@
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     Ballot, Band, Body, BodyCount, Candidacy, CountyCrewPay, CountyReviewConfig, CountyReviewCrew,
-    CountyReviewGroup, Electorate, EnactingAct, EventId, Filing, FloorStep, GovernmentError,
-    GroupKind, HourCharge, LawEffective, LawJurisdiction, LawRegister, LawRow, LawScope, LawValue,
-    Lever, Nomination, Nominee, Party, PartyLine, PartyTerms, PayMode, PositionKey, Programme,
-    Reach, ReachRow, Road, Roster, RosterGroup, RosterRow, Seat, SeatCount, Slate,
-    COUNTY_REVIEW_SCHEMA_VERSION, MICHIGAN_QUALIFYING_PETITION_MINIMUM, WAYNE_COUNTY,
+    CountyReviewGroup, Electorate, EnactingAct, EventId, Filing, FloorStep, GeneralCount,
+    GovernmentError, GroupKind, HourCharge, LawEffective, LawJurisdiction, LawRegister, LawRow,
+    LawScope, LawValue, Lever, Nomination, Nominee, Party, PartyLine, PartyTerms, PayMode,
+    PositionKey, PrimaryCount, Programme, Reach, ReachRow, Road, Roster, RosterGroup, RosterRow,
+    Seat, SeatCount, Slate, COUNTY_REVIEW_SCHEMA_VERSION, MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+    WAYNE_COUNTY,
 };
 
 const WAYNE: LawJurisdiction = LawJurisdiction::Place(WAYNE_COUNTY);
@@ -246,12 +247,7 @@ fn ballot(body: &Body, filed: Vec<Candidacy>) -> Ballot {
     Ballot::new(body, Some(&parties()), INCUMBENTS, filed).expect("the ballot is read")
 }
 
-fn primaries(
-    county: &County,
-    body: &Body,
-    ballot: &Ballot,
-    slates: &[Slate],
-) -> practice_contract::PrimaryCount {
+fn primaries(county: &County, body: &Body, ballot: &Ballot, slates: &[Slate]) -> PrimaryCount {
     practice_contract::count_primaries(&county.electorate(), body, &michigan(), ballot, slates)
         .expect("the primaries are counted")
 }
@@ -824,7 +820,7 @@ fn filed_on(lines: Option<[PartyLine; 15]>, road: Road) -> (Body, Ballot) {
 
 /// The general election after the primaries, with the Commission on `lines` and the organization
 /// on `road`.
-fn general_on(lines: Option<[PartyLine; 15]>, road: Road) -> practice_contract::GeneralCount {
+fn general_on(lines: Option<[PartyLine; 15]>, road: Road) -> GeneralCount {
     let county = usual();
     let (body, filings) = filed_on(lines, road);
     let counted = primaries(&county, &body, &filings, &canvassed());
@@ -1003,9 +999,8 @@ fn one_state_gives_one_count_of_the_primaries() {
     reversed.reverse();
     let held = primaries(&county, &body, &ballot(&body, filings.clone()), &first);
     let again = primaries(&county, &body, &ballot(&body, reversed), &second);
-    let bytes = |counted: &practice_contract::PrimaryCount| {
-        serde_json::to_vec(counted).expect("a count is plain data")
-    };
+    let bytes =
+        |counted: &PrimaryCount| serde_json::to_vec(counted).expect("a count is plain data");
     assert_eq!(bytes(&again), bytes(&held));
     assert_eq!(
         held.count

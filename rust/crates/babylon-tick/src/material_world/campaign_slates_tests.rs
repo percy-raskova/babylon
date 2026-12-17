@@ -12,7 +12,7 @@ use babylon_practice_contract::{
 };
 
 use super::county_government::{self, CampaignReach};
-use super::county_government_tests::{hold, period, terms};
+use super::county_government_tests;
 
 /// The challenger. A fixture.
 const CHALLENGER: u64 = 7;
@@ -53,7 +53,7 @@ fn slates(
     period: u64,
 ) -> Vec<Slate> {
     county_government::campaign_slate(
-        &terms(),
+        &county_government_tests::terms(),
         config,
         &state.roster,
         &CampaignReach {
@@ -71,7 +71,7 @@ fn slates(
 
 /// The households of the roster's positions in seat `seat`'s district, summed.
 fn district_households(state: &CountyReviewState, seat: u16, crew: Option<u32>) -> u64 {
-    let seats = terms().terms.seats;
+    let seats = county_government_tests::terms().terms.seats;
     state
         .roster
         .rows
@@ -86,7 +86,7 @@ fn district_households(state: &CountyReviewState, seat: u16, crew: Option<u32>) 
 
 #[test]
 fn a_campaign_that_filed_is_a_slate_at_its_count_and_its_doors_land_in_its_district() {
-    let (config, state, facts) = period(51);
+    let (config, state, facts) = county_government_tests::period(51);
     let doors = 5;
     let filed = campaign(doors, vec![]);
     let slates = slates(&config, &state, &filed, 51);
@@ -120,7 +120,7 @@ fn a_campaign_that_filed_is_a_slate_at_its_count_and_its_doors_land_in_its_distr
             "no row reaches more than its district holds"
         );
     }
-    let counted = hold(
+    let counted = county_government_tests::hold(
         &state,
         &config,
         &facts,
@@ -148,7 +148,7 @@ fn a_campaign_that_filed_is_a_slate_at_its_count_and_its_doors_land_in_its_distr
 
 #[test]
 fn every_door_of_the_district_is_the_most_a_canvass_reaches() {
-    let (config, state, _) = period(51);
+    let (config, state, _) = county_government_tests::period(51);
     let slates = slates(&config, &state, &campaign(u64::MAX / 2, vec![]), 51);
     let reached: u64 = slates[0].reach.rows.iter().map(|row| row.households).sum();
     assert_eq!(reached, district_households(&state, 1, None));
@@ -156,7 +156,7 @@ fn every_door_of_the_district_is_the_most_a_canvass_reaches() {
 
 #[test]
 fn a_workplaces_reach_falls_in_every_district_on_its_crews_positions() {
-    let (config, state, _) = period(51);
+    let (config, state, _) = county_government_tests::period(51);
     let crew = &config.crews[0];
     let households: u64 = state
         .roster
@@ -193,7 +193,7 @@ fn a_workplaces_reach_falls_in_every_district_on_its_crews_positions() {
 
 #[test]
 fn a_campaign_that_filed_for_nothing_or_is_not_counted_is_no_slate() {
-    let (config, state, _) = period(51);
+    let (config, state, _) = county_government_tests::period(51);
     let mut unfiled = campaign(5, vec![]);
     unfiled.candidacies.clear();
     assert_eq!(slates(&config, &state, &unfiled, 51), vec![]);
@@ -209,8 +209,14 @@ fn a_campaign_that_filed_for_nothing_or_is_not_counted_is_no_slate() {
         "the count of 2032 is not the 2028 campaign's"
     );
     assert_eq!(
-        county_government::campaign_slates(Some(&terms()), &config, &state.roster, None, 51)
-            .expect("no organizer"),
+        county_government::campaign_slates(
+            Some(&county_government_tests::terms()),
+            &config,
+            &state.roster,
+            None,
+            51
+        )
+        .expect("no organizer"),
         vec![],
         "a game without an organizer files nothing"
     );

@@ -11,10 +11,13 @@ use super::phase_order;
 use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
+use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerOutcome;
+use babylon_practice_contract::OrganizerPeriodJournalEntries;
+use babylon_practice_contract::OrganizerState;
 
 use babylon_bsl::bindings::BindingVocabulary;
 
@@ -61,7 +64,7 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_graph::working_copy::DetachedCopy;
 
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId, RngSeedContext};
-use babylon_material_circuit::MaterialCatalog;
+use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState};
 
 use std::collections::{HashMap, HashSet};
 
@@ -2100,7 +2103,7 @@ fn run_county_review<C>(
     identity: &ExecutionIdentity<'_, C>,
     candidate: Option<&mut PreparedMaterialWorld>,
     catalog: Option<&MaterialCatalog>,
-    government: Option<&babylon_practice_contract::CountyGovernmentTerms>,
+    government: Option<&CountyGovernmentTerms>,
 ) -> Result<(), TickTransactionError> {
     let candidate = candidate.ok_or_else(|| {
         transaction_error(
@@ -2196,9 +2199,9 @@ impl PublicAct {
         self,
         config: &'a OrganizerConfig,
         commitment: &'a OrganizerCommitment,
-        organizer: &'a babylon_practice_contract::OrganizerState,
-        entries: &'a babylon_practice_contract::OrganizerPeriodJournalEntries,
-        closed: &'a babylon_material_circuit::MaterialCircuitState,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
     ) -> crate::public_venue::PublicVenueSourceProof<'a> {
         use crate::public_venue::PublicVenueSourceProof;
         match self {

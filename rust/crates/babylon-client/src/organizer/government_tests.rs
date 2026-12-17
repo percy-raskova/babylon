@@ -3,9 +3,7 @@
 //! the roll call seat by seat, and the county's ledger, which a seat opens. Its controls move a bill
 //! of our programme, refused by name without a seat.
 use super::super::super::{OrganizerAction, TextPart};
-use super::campaign_tests::{
-    act, as_player, assert_lines, fixture, known, our_campaign, page, painted, OURS,
-};
+use super::campaign_tests::{self, OURS};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{government, OrganizerClient, OrganizerInspector};
@@ -14,6 +12,7 @@ use babylon_practice_contract::{
     EventId, FloorStep, LawEffective, LawJurisdiction, LawRow, LawValue, Lever, OrganizerBill,
     OrganizerChoice, OrganizerElectionBook, RollCall, SeatRollCall, SeatVote,
 };
+use bevy::prelude::App;
 
 const GOVERNMENT: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Government);
 
@@ -87,12 +86,12 @@ fn governed(seated: bool) -> CountyGovernment {
 
 fn book(seats: Vec<u16>) -> OrganizerElectionBook {
     OrganizerElectionBook {
-        campaign: Some(our_campaign(&[], 0)),
+        campaign: Some(campaign_tests::our_campaign(&[], 0)),
         seats,
     }
 }
 
-fn reading(app: &bevy::prelude::App) -> String {
+fn reading(app: &App) -> String {
     government::reading(
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
@@ -104,17 +103,17 @@ fn reading(app: &bevy::prelude::App) -> String {
 #[test]
 fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preempts() {
     let government = governed(false);
-    let mut app = as_player(fixture(Some(page(
+    let mut app = campaign_tests::as_player(campaign_tests::fixture(Some(campaign_tests::page(
         Some(&government),
         book(vec![]),
-        &known(),
+        &campaign_tests::known(),
     ))));
-    act(&mut app, GOVERNMENT);
+    campaign_tests::act(&mut app, GOVERNMENT);
     assert_eq!(
         support::inspector_in(app.world()),
         OrganizerInspector::Government
     );
-    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    let body = campaign_tests::painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
     assert_eq!(body, reading(&app));
     assert!(body.starts_with(government::QUESTION), "{body}");
     assert!(
@@ -134,7 +133,7 @@ fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preem
         body.contains("MCL 168.576"),
         "each rule with its source: {body}"
     );
-    assert_lines(
+    campaign_tests::assert_lines(
         &body,
         &[
             "0 ayes · 15 nays · FAILED",
@@ -147,13 +146,13 @@ fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preem
 #[test]
 fn a_seat_opens_the_county_s_ledger_and_our_seat_s_vote() {
     let government = governed(true);
-    let app = as_player(fixture(Some(page(
+    let app = campaign_tests::as_player(campaign_tests::fixture(Some(campaign_tests::page(
         Some(&government),
         book(vec![1]),
-        &known(),
+        &campaign_tests::known(),
     ))));
     let body = reading(&app);
-    assert_lines(
+    campaign_tests::assert_lines(
         &body,
         &[
             "Cash · $5,000.00 · spending limit $9,000.00",
@@ -172,8 +171,12 @@ fn moving_a_bill_is_refused_by_name_without_a_seat_and_admitted_with_one() {
     };
     // The fixture's own perspective: a change of it leaves a status request in flight, and a
     // control drafts nothing while one is.
-    let mut app = fixture(Some(page(Some(&governed(false)), book(vec![]), &known())));
-    act(&mut app, GOVERNMENT);
+    let mut app = campaign_tests::fixture(Some(campaign_tests::page(
+        Some(&governed(false)),
+        book(vec![]),
+        &campaign_tests::known(),
+    )));
+    campaign_tests::act(&mut app, GOVERNMENT);
     assert_eq!(government::shown_acts(app.world_mut()), vec![bill]);
     let controls = government::controls(
         app.world().resource::<OrganizerClient>(),
@@ -183,7 +186,11 @@ fn moving_a_bill_is_refused_by_name_without_a_seat_and_admitted_with_one() {
         controls[0].label,
         "Move a bill · when the county is short, it pays its creditors first · 8 hours\nREFUSED: We hold no seat to move a bill from."
     );
-    let seated = page(Some(&governed(true)), book(vec![1]), &known());
+    let seated = campaign_tests::page(
+        Some(&governed(true)),
+        book(vec![1]),
+        &campaign_tests::known(),
+    );
     app.world_mut().resource_mut::<OrganizerClient>().government = Some(seated);
     let controls = government::controls(
         app.world().resource::<OrganizerClient>(),
@@ -193,7 +200,7 @@ fn moving_a_bill_is_refused_by_name_without_a_seat_and_admitted_with_one() {
         controls[0].label,
         "Move a bill · when the county is short, it pays its creditors first · 8 hours"
     );
-    act(&mut app, OrganizerAction::Choose(bill));
+    campaign_tests::act(&mut app, OrganizerAction::Choose(bill));
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(client.choice(), bill, "{}", client.message);
 }

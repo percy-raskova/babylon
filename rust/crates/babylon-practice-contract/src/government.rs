@@ -10,6 +10,7 @@ mod calendar;
 mod election;
 mod law;
 mod party;
+mod pay_share;
 mod primary;
 
 pub use ballot::*;
@@ -18,4 +19,5 @@ pub use calendar::*;
 pub use election::*;
 pub use law::*;
 pub use party::*;
+pub use pay_share::{county_pay_shares, HouseholdPay};
 pub use primary::*;

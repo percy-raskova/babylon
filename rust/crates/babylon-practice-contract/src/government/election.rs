@@ -34,6 +34,10 @@
 //! - **People working away.** The roster holds them by crew and not by household. Where any are
 //!   at work away from, or at, a crew the county funds, the roster cannot give those households'
 //!   county income, and the count is refused.
+//! - **A household's county pay** is its people's shares of what the county paid their crew: the
+//!   crew's whole hours shared among its people by exact division, the hours left over, and then
+//!   the millionths of a dollar left over, going one each to its people in the roster's order
+//!   (`pay_share`). A district's part of a row lists the households nobody reached first.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,6 +49,7 @@ use super::body::{Body, Seat};
 use super::law;
 use super::law::{GovernmentError, LawJurisdiction, LawRegister, LawRow, LawStatus, Lever};
 use super::party::{Candidacy, Filing, PartyLine, Road};
+use super::pay_share::{Paid, Shares};
 use crate::county_review;
 use crate::{CountyReviewConfig, HourCharge, PayMode, PositionKey, Roster, Ties};
 
@@ -71,16 +76,18 @@ pub const COMPARISON_PERIODS: u64 = TICKS_PER_YEAR;
 /// What one crew at a workplace the county's account funds was paid in the period that closed.
 ///
 /// The County Review's configuration names a crew's workplace. It holds neither the crew's rate,
-/// nor its hours, nor who funds the workplace. The engine holds all three, so the caller reads
-/// them there: this crate cannot.
+/// nor its wages, nor who funds the workplace. The engine holds all three, so the caller reads
+/// them there: this crate cannot. The count shares the wages among the crew's people
+/// ([`county_pay_shares`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CountyCrewPay {
     /// Index of the crew in the configuration.
     pub crew: u32,
-    /// The crew's hourly rate, in millionths of a dollar.
+    /// The hourly rate the period paid the crew at, in millionths of a dollar.
     pub hourly_micros: i128,
-    /// The hours one person at work in the crew was paid for in the period.
-    pub hours_per_person: u64,
+    /// The wages the crew accrued in the period, in millionths of a dollar: its hours at the
+    /// rate.
+    pub wages_micros: i128,
 }
 
 /// The electorate of a county, and what a count reads of the period that closed (design B.1,
@@ -483,8 +490,8 @@ pub(super) struct Books {
     unit_price_micros: i128,
     /// What a vote costs: its hours at the county's going wage.
     vote_cost_micros: i128,
-    /// The pay of each crew the county's account funds, by crew.
-    pay: BTreeMap<u32, CountyCrewPay>,
+    /// The pay of each crew the county's account funds, shared among its people.
+    shares: Shares,
 }
 
 impl Books {
@@ -511,26 +518,22 @@ impl Books {
         Ok(Self {
             unit_price_micros: config.unit_price_micros,
             vote_cost_micros: times_micros(i128::from(VOTE_HOURS), config.going_wage_micros)?,
-            pay,
+            shares: Shares::new(electorate.roster, &pay)?,
         })
     }
 
     /// What the books of one household at `key` would hold from the county over the next year:
-    /// the pay of its people at work at a crew the county funds, and its relief units at the unit
-    /// price. With no floor that is what the county's rows paid it in the period that closed,
-    /// times the year. A floor lifts a rate under it, by a pay floor's own arithmetic (design
-    /// D.2).
-    fn worth(&self, key: &PositionKey, floor: Option<i128>) -> Result<i128, GovernmentError> {
-        let pay = match key.crew.and_then(|crew| self.pay.get(&crew)) {
-            Some(crew) => {
-                let rate = floor.map_or(crew.hourly_micros, |floor| floor.max(crew.hourly_micros));
-                times_micros(
-                    times_micros(i128::from(key.at_work), rate)?,
-                    i128::from(crew.hours_per_person),
-                )?
-            }
-            None => 0,
-        };
+    /// `paid`, its people's shares of their crew's pay where the county funds it, and its relief
+    /// units at the unit price. With no floor that is what the county's rows paid it in the
+    /// period that closed, times the year. A floor lifts a rate under it, by a pay floor's own
+    /// arithmetic (design D.2).
+    fn worth(
+        &self,
+        key: &PositionKey,
+        paid: Paid,
+        floor: Option<i128>,
+    ) -> Result<i128, GovernmentError> {
+        let pay = paid.at(floor)?;
         let relief = times_micros(i128::from(key.units), self.unit_price_micros)?;
         let a_period = pay.checked_add(relief).ok_or(GovernmentError::Arithmetic)?;
         times_micros(a_period, i128::from(COMPARISON_PERIODS))
@@ -538,7 +541,7 @@ impl Books {
 }
 
 /// The county's pay rows by crew: in order of crew and unique, each of a configured crew that is
-/// paid a wage, with a rate and hours.
+/// paid a wage, with a rate and wages.
 fn county_pay(
     config: &CountyReviewConfig,
     rows: &[CountyCrewPay],
@@ -552,7 +555,7 @@ fn county_pay(
             .ok()
             .and_then(|crew| config.crews.get(crew))
             .is_some_and(|crew| crew.pay_mode == PayMode::Wage);
-        if !waged || row.hours_per_person == 0 {
+        if !waged || row.wages_micros <= 0 {
             return Err(GovernmentError::CountyPayNotCanonical);
         }
         if row.hourly_micros <= 0 {
@@ -637,24 +640,25 @@ impl<'ballot> Challenge<'ballot> {
     }
 }
 
-/// Admits the votes of one position in one district while its group has hours. `wanted` is the
-/// households nobody reached that would vote, then the reached that would. Returns the two
-/// admitted, and takes their hours from `hours`.
-fn admit(wanted: [u64; 2], hours: &mut u64) -> Result<[u64; 2], GovernmentError> {
-    let all = sum(wanted[0], wanted[1])?;
+/// Admits the votes of one position in one district while its group has hours. `wanted` is, for
+/// each run of its households in order, those that would vote: the households nobody reached,
+/// then the reached. Returns those admitted of each run, and takes their hours from `hours`.
+/// Where the hours run out, the runs are admitted in proportion, an exact tie going to the
+/// earlier run.
+fn admit(wanted: &[u64], hours: &mut u64) -> Result<Vec<u64>, GovernmentError> {
+    let all = wanted
+        .iter()
+        .try_fold(0_u64, |total, households| sum(total, *households))?;
     // Hours that cost nothing set no limit.
     let room = hours.checked_div(VOTE_HOURS).unwrap_or(u64::MAX);
     if all <= room {
         *hours = difference(*hours, times_hours(all)?)?;
-        return Ok(wanted);
+        return Ok(wanted.to_vec());
     }
-    let split = county_review::apportion(room, &wanted, Ties::InOrder)
+    let split = county_review::apportion(room, wanted, Ties::InOrder)
         .map_err(|_| GovernmentError::Arithmetic)?;
-    let [unreached, reached] = split.shares[..] else {
-        return Err(GovernmentError::Arithmetic);
-    };
     *hours = difference(*hours, times_hours(room)?)?;
-    Ok([unreached, reached])
+    Ok(split.shares)
 }
 
 fn times_hours(votes: u64) -> Result<u64, GovernmentError> {
@@ -781,6 +785,9 @@ pub(super) fn seat_of(body: &Body, number: u16) -> Result<&Seat, GovernmentError
 /// that reached them, by contest and place in it, and how many it reached.
 type Reacher = (usize, usize, u64);
 
+/// A slate of a seat's contests, by contest and place in it.
+type Entry = (usize, usize);
+
 /// The one slate of a seat's contests that reached households of `key` in the seat's district.
 fn reacher(contests: &[Contest<'_>], key: PositionKey) -> Result<Option<Reacher>, GovernmentError> {
     let mut found = None;
@@ -813,17 +820,21 @@ fn reacher(contests: &[Contest<'_>], key: PositionKey) -> Result<Option<Reacher>
 fn choose(
     books: &Books,
     contests: &[Contest<'_>],
-    key: &PositionKey,
+    (key, county): (&PositionKey, Paid),
     reached_by: Option<(usize, usize)>,
 ) -> Result<Option<(usize, usize)>, GovernmentError> {
-    let paid = books.worth(key, None)?;
+    let paid = books.worth(key, county, None)?;
     let mut chosen: Option<(usize, usize, i128)> = None;
     for (contest_index, contest) in contests.iter().enumerate() {
         let mut worths = Vec::with_capacity(contest.entrants.len());
         for (entrant_index, entrant) in contest.entrants.iter().enumerate() {
             let organization = entrant.candidacy.organization;
             worths.push(if reached_by == Some((contest_index, entrant_index)) {
-                books.worth(key, entrant.campaign.and_then(|campaign| campaign.floor))?
+                books.worth(
+                    key,
+                    county,
+                    entrant.campaign.and_then(|campaign| campaign.floor),
+                )?
             } else if contest.standing == Some(organization) {
                 paid
             } else {
@@ -858,34 +869,47 @@ fn count_seat(
         .iter()
         .map(|contest| vec![0; contest.entrants.len()])
         .collect();
-    for row in &electorate.roster.rows {
+    for (index, row) in electorate.roster.rows.iter().enumerate() {
         let households = district_share(row.households, seats, number)?;
         if households == 0 {
             continue;
         }
         let known_by = reacher(contests, row.key)?;
         let known = known_by.map_or(0, |(_, _, households)| households);
-        let classes = [difference(households, known)?, known];
-        let choices = [
-            choose(books, contests, &row.key, None)?,
-            choose(
-                books,
-                contests,
-                &row.key,
+        let unreached = difference(households, known)?;
+        // The district's households in the roster's order, nobody reached first, in runs paid
+        // alike: each run with the slate that reached it, if one did.
+        let mut runs: Vec<(u64, Paid, Option<Entry>)> = Vec::new();
+        for (from, count, reached_by) in [
+            (0, unreached, None),
+            (
+                unreached,
+                known,
                 known_by.map(|(contest, entrant, _)| (contest, entrant)),
-            )?,
-        ];
-        let mut wanted = [0_u64; 2];
-        for ((wanted, choice), households) in wanted.iter_mut().zip(choices).zip(classes) {
-            if choice.is_some() {
-                *wanted = households;
+            ),
+        ] {
+            for (run, paid) in books.shares.district_runs(
+                index,
+                &row.key,
+                row.households,
+                (seats, number),
+                (from, count),
+            )? {
+                runs.push((run, paid, reached_by));
             }
+        }
+        let mut choices = Vec::with_capacity(runs.len());
+        let mut wanted = Vec::with_capacity(runs.len());
+        for (run, paid, reached_by) in &runs {
+            let choice = choose(books, contests, (&row.key, *paid), *reached_by)?;
+            wanted.push(if choice.is_some() { *run } else { 0 });
+            choices.push(choice);
         }
         let group_hours = usize::try_from(row.key.group)
             .ok()
             .and_then(|group| hours.get_mut(group))
             .ok_or(GovernmentError::FreeHoursShape)?;
-        let admitted = admit(wanted, group_hours)?;
+        let admitted = admit(&wanted, group_hours)?;
         for (contest_index, rows) in rows.iter_mut().enumerate() {
             let reached = match known_by {
                 Some((known_in, _, households)) if known_in == contest_index => households,

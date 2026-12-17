@@ -773,16 +773,15 @@ fn count_cycle(
     })
 }
 
-/// What the county paid each crew at a workplace its account funds, in the period `facts` closed:
-/// one row for each wage crew with people at work, at its rate, for the hours one person was paid,
-/// which are the crew's accrued wages at that rate shared among its people. The rate is the one
-/// its wages accrued at, which its labor-use receipt holds, and not the one the close set for the
-/// next period.
+/// What the county paid each crew at a workplace its account funds, in the period `labor` closed:
+/// one row for each wage crew it paid wages to, at the rate they accrued at, which its labor-use
+/// receipt holds, and not the one the close set for the next period. The count shares a crew's
+/// wages among its people (`babylon_practice_contract::county_pay_shares`).
 ///
 /// # Errors
 ///
-/// `CountyPay` where a funded crew is not paid a wage by the hour, or its hours do not divide
-/// among its people, so the roster cannot give each household its pay.
+/// `CountyPay` where a funded crew is not paid a wage by the hour, so the count cannot read each
+/// household's pay from the county.
 pub(super) fn county_pay(
     config: &CountyReviewConfig,
     labor: &CountyLaborFacts,
@@ -803,8 +802,7 @@ pub(super) fn county_pay(
     for (crew, configured) in config.crews.iter().enumerate() {
         let index = u32::try_from(crew).map_err(|_| E::Arithmetic)?;
         let crew_facts = labor.crews.get(crew).ok_or(E::Government)?;
-        let at_work = crew_facts.opening_at_work;
-        if configured.pay_mode != PayMode::Wage || at_work == 0 || !funded(configured.site_id) {
+        if configured.pay_mode != PayMode::Wage || !funded(configured.site_id) {
             continue;
         }
         // The rate its wages accrued at in the period: the close may set another for the next.
@@ -815,17 +813,14 @@ pub(super) fn county_pay(
             return Err(E::CountyPay.into());
         };
         let rate = rate.micro_units();
-        let per_person = i128::from(at_work).checked_mul(rate).ok_or(E::Arithmetic)?;
-        if rate <= 0 || crew_facts.accrued_wages_micros % per_person != 0 {
+        if rate <= 0 {
             return Err(E::CountyPay.into());
         }
-        let hours = u64::try_from(crew_facts.accrued_wages_micros / per_person)
-            .map_err(|_| E::CountyPay)?;
-        if hours > 0 {
+        if crew_facts.accrued_wages_micros > 0 {
             pay.push(CountyCrewPay {
                 crew: index,
                 hourly_micros: rate,
-                hours_per_person: hours,
+                wages_micros: crew_facts.accrued_wages_micros,
             });
         }
     }

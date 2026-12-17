@@ -79,13 +79,13 @@ pub(super) const fn filing(road: Road, period: u64) -> Candidacy {
     }
 }
 
-/// What the county paid its one crew: a fixture, since the paid world's hours do not divide
-/// among its people.
+/// What the county paid its one crew: a fixture of 160 hours for each of its three people, where
+/// the paid world pays them 640 hours together.
 fn pay() -> Vec<CountyCrewPay> {
     vec![CountyCrewPay {
         crew: 0,
         hourly_micros: CREW_RATE_MICROS,
-        hours_per_person: 160,
+        wages_micros: 3 * 160 * CREW_RATE_MICROS,
     }]
 }
 
@@ -644,28 +644,41 @@ fn the_events_carry_their_causes() {
 fn the_county_pays_a_crew_its_accrued_wages_shared_among_its_people() {
     let (_, prepared) = organized_candidate();
     let closed = prepared.register().state();
-    let (config, _, _) = period(1);
+    let (config, state, _) = period(1);
     let mut labor = labor(&prepared);
     // The paid world's employer pays its three people 640 hours at $24: no whole number each.
     assert_eq!(labor.crews[0].opening_at_work, 3);
     assert_eq!(labor.crews[0].accrued_wages_micros, 640 * CREW_RATE_MICROS);
+    let paid = county_government::county_pay(&config, &labor, closed)
+        .expect("the county reads an uneven crew's pay");
     assert_eq!(
-        county_government::county_pay(&config, &labor, closed),
-        Err(MaterialWorldError::CountyReview(
-            CountyReviewRegisterError::CountyPay
-        )),
-        "the roster cannot give each household its pay, so the count is refused by name"
+        paid,
+        vec![CountyCrewPay {
+            crew: 0,
+            hourly_micros: CREW_RATE_MICROS,
+            wages_micros: 640 * CREW_RATE_MICROS,
+        }],
+        "the crew's wages, at the rate they accrued at"
     );
-    labor.crews[0].accrued_wages_micros = 3 * 160 * CREW_RATE_MICROS;
+    let shares = babylon_practice_contract::county_pay_shares(&state.roster, &paid[0])
+        .expect("the roster shares the crew's pay");
+    let hours: Vec<(u64, u64)> = shares
+        .iter()
+        .map(|run| (run.households * u64::from(run.key.at_work), run.hours))
+        .collect();
     assert_eq!(
-        county_government::county_pay(&config, &labor, closed),
-        Ok(pay())
+        shares
+            .iter()
+            .map(|run| i128::from(run.households) * run.wages_micros)
+            .sum::<i128>(),
+        640 * CREW_RATE_MICROS,
+        "the households' shares add up to the crew's wages: {hours:?}"
     );
-    labor.crews[0].opening_at_work = 0;
+    labor.crews[0].accrued_wages_micros = 0;
     assert_eq!(
         county_government::county_pay(&config, &labor, closed),
         Ok(Vec::new()),
-        "a crew with nobody at work was paid nothing"
+        "a crew paid nothing has no row"
     );
 }
 

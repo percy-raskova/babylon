@@ -57,8 +57,8 @@ pub enum CountyReviewRegisterError {
     /// terms, terms of another county, a count that missed its seating or waits beside another, or
     /// a count the rules of the count refuse (ADR364).
     Government,
-    /// A crew at a workplace the county funds is not paid a wage, or its hours do not divide among
-    /// its people, so the count cannot read each household's pay from the county (ADR364).
+    /// A crew at a workplace the county funds is not paid a wage by the hour, so the count cannot
+    /// read each household's pay from the county (ADR364).
     CountyPay,
     /// A county pay floor in force lifts a workplace in a world whose pay fight is not weighed, so
     /// no order can carry the floor's rate to the next opening (ADR364, design D.2).

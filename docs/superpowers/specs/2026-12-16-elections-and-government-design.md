@@ -149,7 +149,11 @@ would hold from the county over the next 13 periods under s, as far as h knows:
 
 - Under the holder's slate: what the county's rows paid h in the period that closed, times 13. That
   is its pay from a crew at a workplace the county's account funds, and its relief units at the unit
-  price. Every household knows this, because it is in its own books.
+  price. Every household knows this, because it is in its own books. Its pay from a crew is its
+  people's shares of the crew's wages at the rate the period paid: the crew's whole hours divided
+  exactly among its people, and the hours left over, then the millionths of a dollar left over,
+  given one each to its people in the roster's order (rows in order; in a row, district by district
+  in seat order, those nobody reached first), as B.1 gives a row's remainder to the districts.
 - Under a slate whose programme h knows: the same amount, changed by the programme's rows as each
   row's own arithmetic changes it (D.2).
 - Under a slate whose programme h does not know: nothing. It cannot count on anything from it.

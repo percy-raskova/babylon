@@ -4,7 +4,7 @@
 //!
 //! The game's own opening is read in memory; no database takes part. The engine's rows give what
 //! the County Review's types do not hold: which workplaces the county's account funds, each
-//! crew's rate, and the hours a person at work is paid for.
+//! crew's rate, and the crew's hours, which the count shares among its people.
 //!
 //! The figures are printed and not pinned: they move with the opening, which has pins of its own.
 //! The test holds what must stay true of any opening: every workplace the county funds is a
@@ -75,8 +75,8 @@ fn funded_sites(config: &CountyReviewConfig, economy: &MonetaryCircuit) -> BTree
 }
 
 /// One pay row for each wage crew with people at work at a workplace the county funds: its rate
-/// from its employment terms, and the hours one person is paid for from the crew's hours of the
-/// first period.
+/// from its employment terms, and its wages, the crew's hours of the first period at that rate,
+/// which the count shares among its people.
 fn county_pay(
     config: &CountyReviewConfig,
     roster: &Roster,
@@ -104,16 +104,10 @@ fn county_pay(
             .find(|row| row.member_id.as_bytes() == crew.crew_id)
             .expect("a crew with people at work has hours")
             .available_hours;
-        assert_eq!(
-            hours % at_work,
-            0,
-            "{}: the crew's hours are a whole number for each person at work",
-            crew.workplace_label
-        );
         pay.push(CountyCrewPay {
             crew: index,
             hourly_micros: rate.micro_units(),
-            hours_per_person: hours / at_work,
+            wages_micros: rate.micro_units() * i128::from(hours),
         });
     }
     pay
@@ -196,7 +190,7 @@ fn print_terms(config: &CountyReviewConfig, pay: &[CountyCrewPay], funded: usize
             crew.workplace_label,
             config.groups[crew.group as usize].label,
             dollars(row.hourly_micros),
-            row.hours_per_person,
+            row.wages_micros / row.hourly_micros,
         );
     }
 }

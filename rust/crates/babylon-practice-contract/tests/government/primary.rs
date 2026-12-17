@@ -140,10 +140,11 @@ fn usual() -> County {
             rows,
             away: Vec::new(),
         },
+        // The clinic's 450 households of one person at work each, paid HOURS hours a person.
         pay: vec![CountyCrewPay {
             crew: 0,
             hourly_micros: 15 * DOLLAR,
-            hours_per_person: HOURS,
+            wages_micros: 15 * DOLLAR * i128::from(HOURS) * 450,
         }],
         free_hours: vec![1_000_000],
     }

@@ -24,7 +24,9 @@ pub(super) struct HeldPeriod {
 }
 
 /// Runs the county's period on the closed, detached world: the session, then the county's
-/// government where the campaign captured the Commission's `government` terms (ADR364).
+/// government where the campaign captured the Commission's `government` terms (ADR364), then its
+/// law on the body as the government's step left it, and last the seats the organization holds,
+/// written into its election book after the county's state.
 ///
 /// It starts from the section as the period opened, so a second call on the same candidate reads
 /// the same facts and writes the same bytes: the hours it charged, a session's and the votes', are
@@ -74,12 +76,28 @@ pub(crate) fn resolve(
         )?,
         || county_government::county_pay(opening.config(), &facts, register.state()),
     )?;
-    // The seats the organization holds after the period are its election book's (F.3 step 13).
-    let seated = county_government::held_seats(government, governed.government.as_ref(), organizer)
+    // The county's law follows its seats: a bill moved last period is voted on the body as it now
+    // stands, after any seating, and the one this period moved waits for the next (ADR364, design
+    // D.3).
+    let kept = super::county_law::hold_law(
+        government,
+        governed.government,
+        super::county_law::period_motion(
+            register.organizer_config(),
+            register
+                .organizer_journal()
+                .and_then(|journal| journal.latest()),
+            period,
+        ),
+        period,
+    )?;
+    // The seats the organization holds after the period are its election book's (F.3 step 13),
+    // read from the government the county keeps.
+    let seated = county_government::held_seats(government, kept.as_ref(), organizer)
         .zip(register.organizer_config().cloned())
         .zip(register.organizer_journal().cloned());
     let next = CountyReviewState {
-        government: governed.government,
+        government: kept,
         ..held.next
     };
     candidate.set_county_review(

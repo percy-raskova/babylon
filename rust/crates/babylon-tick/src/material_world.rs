@@ -18,6 +18,9 @@ mod county_debt_bind_tests;
 pub(crate) mod county_government;
 #[cfg(test)]
 mod county_government_tests;
+pub(crate) mod county_law;
+#[cfg(test)]
+mod county_law_tests;
 mod county_review;
 pub(crate) mod county_review_execution;
 #[cfg(test)]

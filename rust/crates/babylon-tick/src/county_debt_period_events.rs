@@ -78,6 +78,20 @@ pub fn county_debt_period_events(
         )?);
         filed.events.extend(paid_events);
     }
+    // Where a row of the county's law set the order at the session, the county made no choice of its own
+    // (ADR364, design D.6): the row's own event says so.
+    let opens = next
+        .completed_tick()
+        .checked_add(1)
+        .ok_or(EventError::Arithmetic)?;
+    let ordered = crate::material_world::county_law::order_in_force(
+        county.state().government.as_ref(),
+        opens,
+    )
+    .map_err(|_| EventError::InputMismatch)?;
+    if ordered.is_some() {
+        return Ok(filed);
+    }
     let Some(choice) = choice_body(next, pd, before, after)? else {
         return Ok(filed);
     };

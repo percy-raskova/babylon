@@ -376,9 +376,10 @@ fn counted_cycle(
 }
 
 /// The Observed rows of law above the county that a pledge is weighed under: Michigan's minimum
-/// wage, its local labour preemption and its public strike ban, and the federal minimum wage. A
-/// row the Commission enacts joins them at step 5.
-fn law_in_force() -> Result<LawRegister, GovernmentError> {
+/// wage, its local labour preemption and its public strike ban, and the federal minimum wage. The
+/// rows the Commission enacts are weighed with them (`county_law::register_of`); none preempts a
+/// pledge, so the count reads these alone.
+pub(super) fn law_in_force() -> Result<LawRegister, GovernmentError> {
     LawRegister::new(vec![
         babylon_practice_contract::michigan_minimum_wage_row(),
         babylon_practice_contract::michigan_local_labour_preemption_row(),
@@ -409,7 +410,8 @@ fn free_after_session(
 /// The Commission at a seating `period`: every seat whose term ends then starts the next term,
 /// its holder keeping a seat nobody challenged (design B.4), and each seat of the count waiting for
 /// `period` goes to its winner on the line it won on, as does each seat whose ballot had one slate
-/// (design B.9.4). A period that seats nobody leaves the government as it was.
+/// (design B.9.4). A period that seats nobody leaves the government as it was. A seating changes
+/// seats, not rows: the county's law stands through it, as do the cycle's filings.
 fn seat(
     terms: &CountyGovernmentTerms,
     government: CountyGovernment,

@@ -86,15 +86,22 @@ pub enum DecisionKind {
     /// The incumbents' filing against the seats another organization holds (ADR364 R21): the
     /// candidacies they filed in the period, which each of their filing acts cites.
     CountyFiling,
+    /// A roll call of the county's body (ADR364): each seat's vote on a bill and the Executive's
+    /// veto, which the roll call's events cite.
+    CountyRollCall,
+    /// A row of the county's law in its first period, in force or void, which its event cites.
+    CountyLaw,
 }
 
 impl DecisionKind {
     /// Every kind, in stored-word order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::CityPdDecision,
         Self::CountyDebtDecision,
         Self::CountyElection,
         Self::CountyFiling,
+        Self::CountyLaw,
+        Self::CountyRollCall,
         Self::ForceDecision,
         Self::OrganizationMembership,
         Self::OrganizerCommitment,
@@ -115,6 +122,8 @@ impl DecisionKind {
             Self::ForceDecision => "force_decision",
             Self::CountyElection => "county_election",
             Self::CountyFiling => "county_filing",
+            Self::CountyRollCall => "county_roll_call",
+            Self::CountyLaw => "county_law",
         }
     }
 }

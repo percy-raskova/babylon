@@ -9,6 +9,7 @@
 use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
 
+use super::law::CountyLaw;
 use super::types::{CountyReviewConfig, CountyReviewError};
 use babylon_kernel::clock::TICKS_PER_YEAR;
 
@@ -240,8 +241,9 @@ impl CountyPrimary {
 }
 
 /// What the county's state keeps of its government once a candidacy is filed: the Commission's
-/// seats as they stand, the cycle's candidacies, its primary waiting to be news, its nominees, and
-/// the general count waiting to be seated. Each of the cycle's fields is absent when empty.
+/// seats as they stand, the cycle's candidacies, its primary waiting to be news, its nominees, the
+/// general count waiting to be seated, and the county's law. Each of the cycle's fields and the law
+/// are absent when empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CountyGovernment {
@@ -261,10 +263,14 @@ pub struct CountyGovernment {
     /// Cleared at the general count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub nominees: Vec<Nominee>,
+    /// The bills the body moved, voted and enacted (design F.3 step 5): absent while none. A
+    /// filing, a count and a seating change seats, not rows: the law stands through each.
+    #[serde(default, skip_serializing_if = "CountyLaw::is_empty")]
+    pub law: CountyLaw,
 }
 
 impl CountyGovernment {
-    /// The government of `body` with nothing of a cycle kept.
+    /// The government of `body` with nothing of a cycle kept and no law.
     #[must_use]
     pub const fn standing(body: Body) -> Self {
         Self {
@@ -273,12 +279,18 @@ impl CountyGovernment {
             candidacies: Vec::new(),
             primary: None,
             nominees: Vec::new(),
+            law: CountyLaw {
+                motion: None,
+                roll_call: None,
+                enacted: Vec::new(),
+            },
         }
     }
 }
 
 /// Checks a government against the county's configuration: its body is the county's and valid,
-/// and a count waiting is of the same body, of seats the body has, and seated after it was taken.
+/// its law is the county's, and a count waiting is of the same body, of seats the body has, and
+/// seated after it was taken.
 ///
 /// # Errors
 ///
@@ -289,7 +301,10 @@ pub(super) fn validate_government(
 ) -> Result<(), CountyReviewError> {
     let body = &government.body;
     let jurisdiction = LawJurisdiction::Place(config.county);
-    if body.validate().is_err() || body.jurisdiction != jurisdiction {
+    if body.validate().is_err()
+        || body.jurisdiction != jurisdiction
+        || !government.law.is_of(jurisdiction)
+    {
         return Err(CountyReviewError::GovernmentShape);
     }
     let has_seat = |number: u16| body.seats.iter().any(|held| held.number == number);

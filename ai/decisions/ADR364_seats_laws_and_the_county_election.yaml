@@ -265,8 +265,10 @@ ADR364_seats_laws_and_the_county_election:
     The standing vote never passes to a line. The straight-party option
     (Mich. Const. art. II, section 4) is not counted, because the engine
     counts no stake at the top of the ticket; this understates the line's
-    pull in November and favours the roads decided there. The reading is
-    the design's question 5 to the Director.
+    pull in November and favours the roads decided there. Ruled by the
+    owner on 17 December 2026 (the design's question 5, as recommended):
+    the standing vote goes to the body's majority holder wherever it stands
+    on the ballot, in the one function payroll_standing_vote of the count.
 
     R20. A SEAT IN OFFICE. A line binds no vote in office: no law makes a
     caucus bind its members, so a seat votes as its holder decides (R2), and

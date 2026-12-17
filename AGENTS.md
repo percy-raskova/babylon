@@ -109,7 +109,7 @@ The one-way cutover is complete. Rust owns authoritative game-managed Postgres. 
 
 Rust/BSL owns material effects. Author numeric circuit values in the selected scenario's existing `defines.toml`. National terms belong in `content/scenarios/national/defines.toml`. The runtime captures typed parameters in each new campaign. Keep evidence classes explicit (ADR258).
 A new crate, rule file, phase, event producer or feature needs a row in `rust/wiring.toml` with its producer, consumer, effect and status.
-The `bsl-lint wiring` check enforces this. `mise run wiring:report` lists the subsystems the game does not reach.
+The `bsl-lint wiring` check enforces this; the pre-commit wiring gate (`docs/agents/wiring-gate.md`) runs it and refuses a new floating row without a PER issue and `target`. `mise run wiring:report` lists the subsystems the game does not reach.
 
 Use native public hyperedges, strict types, explicit errors, specific type-ignore codes, and production vocabulary. Do not use a `test_` prefix in production source.
 

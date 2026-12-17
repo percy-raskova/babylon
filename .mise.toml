@@ -1155,6 +1155,14 @@ description = "bsl-lint's six repo-relationship and AST checks: citation-drift, 
 dir = "rust"
 run = "cargo run -p bsl-lint --locked -- all"
 
+[tasks."check:wiring-gate"]
+description = "The commit gate (docs/agents/wiring-gate.md, PER-97): refuses a commit that leaves a subsystem unwired or adds a floating rust/wiring.toml row without a PER issue and target. The pre-commit hook runs it through tools/wiring_gate.py with WIRING_GATE_SCOPE=staged; each leg skips itself when nothing it reads changed. Fails closed when a leg cannot run."
+quiet = true
+run = [
+  "python3 tools/wiring_gate.py wiring",
+  # Add further commit-time legs here, one command each, e.g. the decisions-ledger check (check:decisions-ledger) once it exists.
+]
+
 [tasks."wiring:report"]
 description = "Print the wiring registry (rust/wiring.toml) as Markdown grouped by status: what the game binaries reach, what only god mode shows, and what floats (test-only, tooling, not built), with any open wiring-check findings. Report only; `check:bsl-sentinels` runs the gating check."
 dir = "rust"

@@ -5,6 +5,7 @@
 
 mod check;
 mod entries;
+mod ratchet;
 mod report;
 mod source_index;
 mod workspace;

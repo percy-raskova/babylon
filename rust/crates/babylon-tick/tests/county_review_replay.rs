@@ -647,3 +647,52 @@ fn the_commission_of_another_county_is_refused() {
         )
     ));
 }
+
+/// The county's period runs after the material cycle, which takes the period's material inputs;
+/// it still reads the Commission's terms the session holds. A county opening with a government
+/// (here the body as it opens, held by the incumbents) keeps it through a period, where a period
+/// read without the terms would refuse the government it cannot govern.
+#[test]
+fn the_countys_period_reads_the_commissions_terms_after_the_material_cycle() {
+    let options = Options::default();
+    let terms = commission(*b"26163");
+    let county = county_fixture::county_register(options);
+    let government = babylon_practice_contract::CountyGovernment::standing(
+        terms.opening_body().expect("the Commission opens"),
+    );
+    let county = babylon_tick::material_world::CountyReviewRegister::try_new(
+        county.config().clone(),
+        babylon_practice_contract::CountyReviewState {
+            government: Some(government.clone()),
+            ..county.state().clone()
+        },
+    )
+    .expect("the governed county follows its configuration");
+    let config = county_fixture::organizer_config(options);
+    let state =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the organizer opens");
+    let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+        .expect("the Michigan hex foundation builds");
+    let mut session = county_fixture::try_session_opening(
+        foundation,
+        &rules(),
+        options,
+        county_fixture::Opening {
+            organizer: (config, state),
+            county: Some(county),
+            pay_fight: None,
+        },
+    )
+    .expect("the governed county opens a session")
+    .with_county_government(Some(terms))
+    .expect("the Commission is the county's");
+    period(&mut session, None);
+    assert_eq!(
+        session
+            .material()
+            .county_review()
+            .and_then(|county| county.state().government.clone()),
+        Some(government),
+        "the body stands as it opened"
+    );
+}

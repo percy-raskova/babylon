@@ -2426,6 +2426,11 @@ where
     let mut choice_by_sample_subject = HashMap::new();
     let mut material = None;
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
+    // The material cycle takes the inputs; the county's period after it still reads the
+    // Commission's terms (ADR364).
+    let county_government = material_base
+        .as_ref()
+        .and_then(|inputs| inputs.county_government);
     let opening_venue_sources = material_base.as_ref().map(|inputs| inputs.venue_sources);
     let organizer_opening = material_base.as_ref().and_then(|inputs| {
         inputs
@@ -2785,9 +2790,7 @@ where
                 identity,
                 material.as_mut(),
                 organizer_catalog,
-                material_base
-                    .as_ref()
-                    .and_then(|inputs| inputs.county_government),
+                county_government,
             )?;
             audit_receipts.push(AuditReceipt {
                 rule_id: id.clone(),

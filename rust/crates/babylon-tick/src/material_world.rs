@@ -81,6 +81,8 @@ pub(crate) mod tests;
 
 mod receipt_format;
 pub use receipt_format::MaterialReceiptFormat;
+mod engagement;
+pub use engagement::EngagementOffer;
 mod register;
 
 pub use adjustment_receipt::{PlaceMoves, ADJUSTMENT_BYTES, MAX_ADJUSTMENTS_PER_PERIOD};

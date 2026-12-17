@@ -237,6 +237,42 @@ pub fn engagement_reserves(
         .collect()
 }
 
+/// The State's side of the organization's county in `period`, as the State's deck reads it:
+/// City PD's file and visits where the campaign plays City PD (no file and one investigator
+/// otherwise), the forces whose reserve has recovered, and the ultra-left check.
+#[must_use]
+pub fn engagement_state_side(
+    city_pd: Option<(&crate::CityPdConfig, &[crate::CityPdCase])>,
+    state: &OrganizerState,
+    forces: &StateForces,
+    period: u64,
+) -> EngagementStateSide {
+    let (county, investigators, cases) =
+        city_pd.map_or(([0; 5], 1, Vec::new()), |(config, cases)| {
+            (
+                config.county,
+                config.visits_per_period,
+                cases
+                    .iter()
+                    .map(|case| crate::EngagementFileCase {
+                        case_id: case.case_id,
+                        observed_receipt: case.source_kind
+                            == crate::CityPdCaseSource::ObservedOrganizerReceipt,
+                        open: case.status == crate::CityPdCaseStatus::Open,
+                    })
+                    .collect(),
+            )
+        });
+    EngagementStateSide {
+        county,
+        period,
+        investigators,
+        cases,
+        reserves: engagement_reserves(state, forces, period),
+        ultra_left: engagement_ultra_left(state, period),
+    }
+}
+
 /// Whether the ultra-left check opens the county's Word against the organization in `period`.
 #[must_use]
 pub fn engagement_ultra_left(state: &OrganizerState, period: u64) -> bool {

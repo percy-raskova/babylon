@@ -838,6 +838,25 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     pub const fn material(&self) -> &MaterialWorldRegister {
         &self.material
     }
+    /// What an engagement at `site` would be dealt in the next period (Contact), under this
+    /// session's replay identity and forces; None where the campaign keeps no organizer.
+    ///
+    /// # Errors
+    ///
+    /// As [`MaterialWorldRegister::engagement_offer`].
+    pub fn engagement_offer(
+        &self,
+        site: u64,
+    ) -> Result<Option<crate::material_world::EngagementOffer>, MaterialWorldError> {
+        self.material.engagement_offer(
+            &self.forces,
+            babylon_kernel::replay::RngSeedContext {
+                session: self.graph.session_identity(),
+                seed: self.graph.rng_seed(),
+            },
+            site,
+        )
+    }
     /// The immutable definitions this session advances beneath.
     #[must_use]
     pub fn catalog(&self) -> &MaterialCatalog {

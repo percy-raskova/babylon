@@ -811,6 +811,48 @@ impl MaterialWorldRegister {
     pub fn organizer_journal(&self) -> Option<&OrganizerPeriodJournal> {
         self.organizer.as_ref().map(|(_, _, journal)| journal)
     }
+
+    /// What an engagement at `site` would be dealt in the next period (Contact), read from this
+    /// register as that period opens and the campaign's `forces`; None where the campaign keeps
+    /// no organizer.
+    ///
+    /// # Errors
+    ///
+    /// `Arithmetic` past the last period; `CityPd` when the opening detentions cannot be drawn;
+    /// `Organizer` when the replay identity cannot key the engagement's dice.
+    pub fn engagement_offer(
+        &self,
+        forces: &StateForces,
+        rng: RngSeedContext<'_>,
+        site: u64,
+    ) -> Result<Option<super::EngagementOffer>, MaterialWorldError> {
+        let Some((config, state, _)) = self.organizer.as_ref() else {
+            return Ok(None);
+        };
+        let period = self
+            .completed_tick
+            .checked_add(1)
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        let detentions = organization_meeting::period_detentions(
+            self.city_pd.as_ref(),
+            forces,
+            rng,
+            period,
+            config,
+            state,
+        )?;
+        super::engagement::offer(
+            self.city_pd.as_ref(),
+            forces,
+            rng,
+            period,
+            config,
+            state,
+            &detentions.held_members(),
+            site,
+        )
+        .map(Some)
+    }
     #[must_use]
     pub const fn completed_tick(&self) -> u64 {
         self.completed_tick
@@ -1351,6 +1393,40 @@ impl PreparedMaterialWorld {
             config,
             self.register.pay_fight.as_ref(),
         )
+    }
+
+    /// Fight the organization's engagement of this period (Contact): deal the decks from the
+    /// opening book, City PD's opening register and the forces, with the members `detentions`
+    /// holds kept out, and replay the duel the command sealed.
+    ///
+    /// # Errors
+    ///
+    /// `Organizer` when the replay identity cannot key the engagement's dice.
+    pub(crate) fn organizer_engagement(
+        &self,
+        rng: RngSeedContext<'_>,
+        config: &OrganizerConfig,
+        opening: &OrganizerState,
+        detentions: &PeriodDetentions,
+        engagement: &babylon_practice_contract::OrganizerEngagement,
+    ) -> Result<babylon_practice_contract::OrganizerEngagementRecord, MaterialWorldError> {
+        let offer = super::engagement::offer(
+            self.city_pd_opening.as_ref(),
+            &self.forces,
+            rng,
+            self.register.completed_tick,
+            config,
+            opening,
+            &detentions.held_members(),
+            engagement.site,
+        )?;
+        Ok(babylon_practice_contract::fight_engagement(
+            engagement,
+            &offer.deck,
+            &offer.state,
+            offer.key,
+            offer.period,
+        ))
     }
 
     pub(crate) fn resolve_organization_meeting(

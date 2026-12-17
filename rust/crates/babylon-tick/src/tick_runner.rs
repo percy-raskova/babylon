@@ -2127,6 +2127,43 @@ fn run_county_review<C>(
     .map_err(|error| transaction_error(identity, format!("County review refused: {error}")))
 }
 
+/// Fight the engagement the period's organizer act opened, when it opened one (Contact): replay
+/// the sealed duel on the decks `opening` and City PD's opening register deal, post what it left
+/// to `next`, and keep the fight on the period's journal entry, where City PD's period reads the
+/// members it captured.
+fn fight_engagement(
+    candidate: &crate::material_world::PreparedMaterialWorld,
+    rng: babylon_kernel::replay::RngSeedContext<'_>,
+    config: &babylon_practice_contract::OrganizerConfig,
+    opening: &babylon_practice_contract::OrganizerState,
+    detentions: &crate::material_world::organization_meeting::PeriodDetentions,
+    next: &mut babylon_practice_contract::OrganizerState,
+    journal: &mut babylon_practice_contract::OrganizerPeriodJournal,
+) -> Result<(), String> {
+    let Some(entry) = journal.periods.last_mut() else {
+        return Ok(());
+    };
+    let Some(engagement) = entry
+        .receipts
+        .iter()
+        .find_map(|receipt| match receipt.choice {
+            OrganizerChoice::Engage(engagement) if receipt.outcome == OrganizerOutcome::Engaged => {
+                Some(engagement)
+            }
+            _ => None,
+        })
+    else {
+        return Ok(());
+    };
+    let record = candidate
+        .organizer_engagement(rng, config, opening, detentions, &engagement)
+        .map_err(|error| format!("engagement refused: {error}"))?;
+    babylon_practice_contract::apply_engagement(config, next, &record)
+        .map_err(|error| format!("engagement refused: {error}"))?;
+    entry.engagement = Some(record);
+    Ok(())
+}
+
 /// The organizer's acts the public venue publishes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PublicAct {
@@ -2163,7 +2200,10 @@ impl PublicAct {
             | OrganizerChoice::InviteToHearing(_)
             | OrganizerChoice::ReviewContact(_)
             | OrganizerChoice::WithdrawStrike
-            | OrganizerChoice::DeclareDoctrine { .. } => None,
+            | OrganizerChoice::DeclareDoctrine { .. }
+            // An engagement is fought, not published: City PD learns of it from the captives it
+            // takes, not from the venue.
+            | OrganizerChoice::Engage(_) => None,
         }
     }
 
@@ -2610,7 +2650,18 @@ where
                                 format!("organizer journal refused: {error}"),
                             )
                         })?;
-                    let next = next.state;
+                    let mut next = next.state;
+                    // The engagement the period's act opened, fought and posted back (Contact).
+                    fight_engagement(
+                        candidate,
+                        identity.rng_seed(),
+                        config,
+                        opening,
+                        &detentions,
+                        &mut next,
+                        &mut journal,
+                    )
+                    .map_err(|message| transaction_error(identity, message))?;
                     let catalog = organizer_catalog.ok_or_else(|| {
                         transaction_error(
                             identity,

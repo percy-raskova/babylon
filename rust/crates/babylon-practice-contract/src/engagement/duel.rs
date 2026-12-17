@@ -799,7 +799,9 @@ fn losses(dice: &mut Dice, played: Vec<EngagementCard>) -> Vec<EngagementLoss> {
     played
         .into_iter()
         .map(|card| {
-            if card.member.is_none() {
+            // The organizer always slips away: a lost organizer card costs the organization the
+            // card's play, never the organizer (City PD never detains the organizer).
+            if card.member.is_none() || card.kind == EngagementCardKind::Organizer {
                 return EngagementLoss {
                     card,
                     fate: None,

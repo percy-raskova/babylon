@@ -26,7 +26,6 @@ use crate::navigation::{
 };
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
-use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
 use crate::observer_controls::ControlAvailability;
 use crate::observer_focus::{
@@ -279,7 +278,6 @@ enum ObserverText {
     County,
     Measures,
     Hover,
-    Audio,
     Evidence,
     EvidenceDetails,
     Production,
@@ -1089,23 +1087,13 @@ fn preset_grid(panel: &mut ChildSpawnerCommands, presets: &[(&str, ObserverComma
 }
 
 fn menu_settings(panel: &mut ChildSpawnerCommands) {
-    panel.spawn(block_label("Presentation and sound", 17.0, theme::YELLOW));
     panel.spawn(block_label(
-        "Tab / Shift+Tab: select controls. Enter: activate. Page Up / Down: read. Escape: back.",
+        "Tab / Shift+Tab: select a setting. Left / Right: change it. Enter: next value. Page Up / Down: read. Escape: back.",
         12.0,
         theme::GRAY,
     ));
-    for (title, command) in [
-        ("Observer perspective [K]", ObserverCommand::Perspective),
-        ("Interface size [U]", ObserverCommand::UiScale),
-        ("Reduced motion [M]", ObserverCommand::ReducedMotion),
-        ("Music volume / mute [B]", ObserverCommand::MusicVolume),
-        ("Sound effects / mute [F]", ObserverCommand::EffectsVolume),
-        ("Next in-game track [J]", ObserverCommand::MusicTrack),
-    ] {
-        scoped_button(panel, title, command, true);
-    }
-    panel.spawn((block_label("", 13.0, theme::YELLOW), ObserverText::Audio));
+    // The settings module fills this list with its sections and rows (`crate::settings`).
+    panel.spawn(crate::settings::page_slot());
     crate::organizer::interface_tour::settings_button(panel);
     scoped_button(
         panel,
@@ -1262,6 +1250,11 @@ fn menu_column_at(at: NavigationSnapshot) -> Option<MenuColumn> {
         },
         Screen::InGame => (at.overlay() == Some(Overlay::Settings)).then_some(MenuColumn::Settings),
     }
+}
+
+/// Whether the settings page is in front: the title's settings page or the in-game settings.
+pub(crate) fn settings_page_shows(at: NavigationSnapshot) -> bool {
+    menu_in_front(at) && menu_column_at(at) == Some(MenuColumn::Settings)
 }
 
 /// What the menu shows at a position.
@@ -1573,7 +1566,6 @@ struct ButtonPaint<'w, 's> {
 fn caption(
     command: ObserverCommand,
     state: &ObserverSession,
-    view: Perspective,
     at: NavigationSnapshot,
     ui: &ObserverUiState,
 ) -> Option<String> {
@@ -1590,14 +1582,6 @@ fn caption(
         }
         .to_owned(),
         ObserverCommand::Speed => format!("Speed: {}s delay", state.periods_per_second.recip()),
-        ObserverCommand::UiScale => format!(
-            "Interface size: {} [U]",
-            if ui.larger_interface {
-                "Larger"
-            } else {
-                "Automatic"
-            }
-        ),
         ObserverCommand::StopOnDelivery => format!(
             "Stop on delivery: {}",
             if ui.stop_on_delivery { "ON" } else { "OFF" }
@@ -1605,7 +1589,6 @@ fn caption(
         ObserverCommand::History => {
             format!("History {} [H]", if at.shows_history() { "-" } else { "+" })
         }
-        ObserverCommand::Perspective => view.label().to_owned(),
         ObserverCommand::EconomicDetails => format!(
             "Economic readings {}",
             if ui.economic_details_open { "-" } else { "+" }
@@ -1663,7 +1646,6 @@ fn paint_buttons(
             (ObserverCommand::Disclosure(value), _) => at.popover() == Some(Popover::from(value)),
             (ObserverCommand::History, _) => at.shows_history(),
             (ObserverCommand::Archive, _) => at.shows_dossier(),
-            (ObserverCommand::UiScale, _) => ui.larger_interface,
             _ => false,
         };
         let enabled = active_scope && available == ControlAvailability::Enabled;
@@ -1690,7 +1672,7 @@ fn paint_buttons(
     }
     for (marker, mut text, mut color) in &mut paint.captions {
         if state.is_changed() || ui.is_changed() || position.is_changed() || text.is_added() {
-            if let Some(value) = caption(marker.0, &state, position.perspective(), at, &ui) {
+            if let Some(value) = caption(marker.0, &state, at, &ui) {
                 text.set_if_neq(Text::new(value));
             }
         }
@@ -2044,7 +2026,6 @@ struct ShellState<'w> {
     organizer: Option<Res<'w, OrganizerClient>>,
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
-    audio: Res<'w, ObserverAudioSettings>,
     atlas: Res<'w, CountyAtlas>,
     selected: Res<'w, SelectedCounty>,
     hovered: Res<'w, HoveredCounty>,
@@ -2066,7 +2047,6 @@ impl ShellState<'_> {
             || self.selected.is_changed()
             || self.hovered.is_changed()
             || self.position.is_changed()
-            || self.audio.is_changed()
             || self.dossier.as_ref().is_some_and(DetectChanges::is_changed)
             || self
                 .dossier_refresh
@@ -2150,7 +2130,6 @@ fn repaint(
         organizer,
         ui,
         position,
-        audio,
         atlas,
         selected,
         hovered,
@@ -2210,7 +2189,6 @@ fn repaint(
             ObserverText::Hover if position.workspace() != Some(Workspace::Map) => String::new(),
             ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships | MapLens::Readiness) => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| county.name.to_owned()),
             ObserverText::Hover => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| format!("{}\n{}\n{}", county.name, lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
-            ObserverText::Audio => format!("Title theme: The Purge\nIn-game soundtrack: {} ({}/{})\nMusic {:.0}% | effects {:.0}%\nReduced motion: {} | Stop on delivery: {}", audio.track_title(),audio.track+1,ObserverAudioSettings::track_count(),audio.music_volume*100.0,audio.effects_volume*100.0,if ui.reduced_motion {"ON"}else{"OFF"},if ui.stop_on_delivery {"ON"}else{"OFF"}),
             ObserverText::Evidence => format!("Viewing period {} / Archive processed through {}\n{}", state.viewed_tick, state.archive_verified_tick, archive_detail),
             ObserverText::EvidenceDetails => installed.map_or_else(String::new, |snapshot| {
                 let mut evidence = format!("CAMPAIGN\n{}\n\nCOMMITTED EVIDENCE / PERIOD {}\n{}\n\nWORLD IDENTITY\n{}", wrapped_identity(&snapshot.campaign_id), snapshot.resolve_tick, wrapped_identity(snapshot.tick_content_hash.as_deref().unwrap_or(&snapshot.foundation_digest)), snapshot.nominal_world_hash.as_deref().map_or_else(|| "Unavailable in this observation".to_owned(), wrapped_identity));
@@ -2545,7 +2523,6 @@ pub(crate) mod tests {
             .expect("captured county atlas"),
         )
         .init_resource::<ObserverFrame>()
-        .init_resource::<ObserverAudioSettings>()
         .init_resource::<SelectedCounty>()
         .init_resource::<HoveredCounty>()
         .init_resource::<ObserverViewport>()

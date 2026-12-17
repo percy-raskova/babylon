@@ -5,9 +5,9 @@ use crate::recorded_labor::{LaborBasis, LaborNode, RecordedLaborError};
 use crate::test_support;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CommodityKind, FinalDemandPrincipalId, HouseholdServiceReceipt, MaterialCatalog,
-    MaterialCircuitState, OrderId, ProcessOutput, ServiceOutputReceipt, ServicePerformanceReceipt,
-    ServiceStage,
+    AccountId, CommodityKind, FinalDemandPrincipalId, HouseholdServiceReceipt,
+    HouseholdWantReceipt, MaterialCatalog, MaterialCircuitState, OrderId, ProcessOutput,
+    ServiceOutputReceipt, ServicePerformanceReceipt, ServiceStage, WantTier,
 };
 use babylon_recorded_labor::phases as close;
 use babylon_recorded_labor::{Book, Frame, PeriodView};
@@ -133,4 +133,71 @@ fn service_hours_follow_performance_and_exclude_unperformed_claims() {
     assert!(frame.book.is_empty());
     assert_eq!(frame.released_micro_hours, 13);
     assert_eq!(frame.direct_micro_hours, 0);
+}
+
+/// The adjusted economy lets a household buy a service beyond its need (a want of a tier), and the
+/// tick stores that want with the period's receipts. The stored view hands it to the fold, so the
+/// want's row is left out of the need's totals and its hours leave to the household's service use.
+#[test]
+fn the_stored_view_reads_what_a_household_bought_beyond_its_need() {
+    let (catalog, state) = recurring_fixture::materials();
+    let product = catalog.into_definition().process_outputs[0].clone();
+    let household = FinalDemandPrincipalId::from_bytes([9; 32]);
+    let node = LaborNode::household(household, product.good_id, product.unit_id);
+    let bought = |order: u8, quantity: u64| ServicePerformanceReceipt {
+        period: 1,
+        order_id: OrderId::from_bytes([order; 32]),
+        provider_site_id: product.site_id,
+        buyer: AccountId::Household(household),
+        good_id: product.good_id,
+        unit_id: product.unit_id,
+        requested_quantity: quantity,
+        admitted_quantity: quantity,
+        performed_quantity: quantity,
+        used_quantity: quantity,
+        unused_quantity: 0,
+        expired_quantity: 0,
+        unit_price: Currency::from_micro_units(1),
+    };
+    let mut receipts = test_support::material_receipts(1);
+    receipts.service_performance = vec![bought(1, 8), bought(2, 1)];
+    receipts.household_services.push(HouseholdServiceReceipt {
+        period: 1,
+        principal_id: household,
+        good_id: product.good_id,
+        unit_id: product.unit_id,
+        required_quantity: 8,
+        performed_quantity: 8,
+        satisfied_quantity: 8,
+        unmet_quantity: 0,
+        unused_quantity: 0,
+    });
+    receipts.household_wants.push(HouseholdWantReceipt {
+        period: 1,
+        principal_id: household,
+        tier: WantTier::Comfort,
+        seller_site_id: product.site_id,
+        good_id: product.good_id,
+        unit_id: product.unit_id,
+        order_id: OrderId::from_bytes([2; 32]),
+        wanted_quantity: 8,
+        bought_quantity: 1,
+        posted_price: Currency::from_micro_units(1),
+        unit_price: Currency::from_micro_units(1),
+    });
+    let mut frame = Frame::new(Book::new());
+    frame
+        .credit(
+            node,
+            9,
+            LaborBasis {
+                recorded_micro_hours: 9_000_000,
+                unknown_opening: false,
+            },
+        )
+        .expect("the need's eight units and the want's one");
+    close::finish(&mut frame, &period_view(&state, &receipts))
+        .expect("the stored view gives the fold the period's wants");
+    assert!(frame.book.is_empty());
+    assert_eq!(frame.released_micro_hours, 9_000_000);
 }

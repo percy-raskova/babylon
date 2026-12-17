@@ -308,6 +308,9 @@ fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
         None => text
             .push_str("Money for relief · not known. The view carries no session figure for it.\n"),
     }
+    if let Some(debt) = &county.debt {
+        let _ = writeln!(text, "{}", super::county_debt_ledger::lines(debt));
+    }
     match (
         county.household_units_listed,
         county.household_units_payable,

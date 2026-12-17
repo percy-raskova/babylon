@@ -104,8 +104,10 @@ request carries it and cites it. Binds now. The Director ruled on 2026-11-29 tha
 the palette. Inside a game the `Perspective` state sets the kit's `Theme` resource, and no other
 client code writes it. Outside a game the menus keep the play palette (ruling R3 of stage 3).
 Development runs in god mode (ruling of 2026-12-03). The `GodMode` resource in `navigation/` is
-on by default, and `--god-mode off` or `BABYLON_GOD_MODE=off` turns it off at start-up. In god
-mode a play campaign still opens in the known-only view, and the player can switch it to the
+on by default. At start-up `--god-mode` or `BABYLON_GOD_MODE` sets it, else `[debug] god_mode` in
+the player's settings file (PER-414). The God mode row of the settings page changes it at once.
+Out of god mode an organizer campaign in the full view switches back to the known-only view. In
+god mode a play campaign still opens in the known-only view, and the player can switch it to the
 full view. God mode makes more views reachable. It does not put two views on one page, and no
 campaign request, save or hash reads it.
 

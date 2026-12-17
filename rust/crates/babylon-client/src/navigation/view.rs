@@ -47,7 +47,7 @@ impl Navigation<'_> {
         *self.perspective.get()
     }
 
-    /// The global debug setting set at start-up.
+    /// The global debug setting: set at start-up, and changed by the settings page.
     #[must_use]
     pub fn god_mode(&self) -> GodMode {
         *self.god_mode

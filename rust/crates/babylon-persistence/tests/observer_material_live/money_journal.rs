@@ -71,6 +71,42 @@ fn journal_cli(
     result
 }
 
+/// Bills between businesses (purposes 8 and 9), organization payments (10) and public debt (11 to
+/// 13) are cash movements like the first seven: the installed checks must name them.
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime"]
+fn the_installed_journal_admits_a_movement_and_a_total_of_every_cash_purpose() {
+    let target = DisposableTarget::create();
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x7392));
+    let runtime = DurableMaterialRuntime::create(
+        &target.writer,
+        campaign,
+        MichiganContentPreset::FourWeekStandard
+            .create_foundation(&crate::test_support::catalog())
+            .expect("the authored catalog builds the foundation"),
+    )
+    .expect("the disposable database creates the campaign");
+    drop(runtime);
+    let mut owner = target.writer.connect(NoTls).expect("disposable owner");
+    assert_eq!(
+        movement_blocks::refused_cash_purposes(&mut owner, campaign),
+        [
+            "no_such_purpose by money_movement_block_v1",
+            "no_such_purpose by money_movement_total_v1"
+        ],
+        "the installed journal refuses only a purpose the journal does not write"
+    );
+    let stored: i64 = owner
+        .query_one(
+            "SELECT (SELECT count(*) FROM babylon_state.money_movement_block_v1)
+                + (SELECT count(*) FROM babylon_state.money_movement_total_v1)",
+            &[],
+        )
+        .expect("count the journal rows")
+        .get(0);
+    assert_eq!(stored, 0, "the trial rows were rolled back");
+}
+
 #[test]
 #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
 fn money_journal_retains_thirteen_periods_and_rebuilds_authenticated_history() {

@@ -3,6 +3,9 @@
 
 mod book;
 
+mod claims;
+pub use claims::{AccountClaim, AccountClaimKind};
+
 mod close;
 mod company_basis;
 pub use company_basis::{

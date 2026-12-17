@@ -36,6 +36,7 @@ pub mod palette;
 pub(crate) mod pause_menu;
 pub(crate) mod perspective_theme;
 pub mod session_log;
+pub(crate) mod settings;
 mod site_financial_statements;
 pub mod small_world;
 pub mod tessellate;

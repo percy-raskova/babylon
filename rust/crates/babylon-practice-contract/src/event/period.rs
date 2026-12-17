@@ -75,12 +75,19 @@ pub enum DecisionKind {
     CityPdDecision,
     /// What City PD's State decided a tree adoption from: the threat, its memory and its budget.
     StateTreeDecision,
+    /// What the county decided from: its choice of order when short, or its payment in that order (ADR362).
+    CountyDebtDecision,
+    /// A detention decision of the state force or the federal force, with the ranking it decided
+    /// from (ADR347 C.8): City PD's detention body with the force.
+    ForceDecision,
 }
 
 impl DecisionKind {
     /// Every kind, in stored-word order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::CityPdDecision,
+        Self::CountyDebtDecision,
+        Self::ForceDecision,
         Self::OrganizationMembership,
         Self::OrganizerCommitment,
         Self::OrganizerStandingWork,
@@ -96,6 +103,8 @@ impl DecisionKind {
             Self::OrganizerStandingWork => "organizer_standing_work",
             Self::CityPdDecision => "city_pd_decision",
             Self::StateTreeDecision => "state_tree_decision",
+            Self::CountyDebtDecision => "county_debt_decision",
+            Self::ForceDecision => "force_decision",
         }
     }
 }

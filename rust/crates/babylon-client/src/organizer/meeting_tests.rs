@@ -341,6 +341,8 @@ fn held(byte: u8) -> OrganizerDetentionNotice {
         meeting_period: 4,
         support_micros: 40_000_000,
         answer: None,
+        force: None,
+        no_support: None,
     }
 }
 

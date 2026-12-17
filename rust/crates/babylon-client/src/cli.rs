@@ -92,11 +92,12 @@ options:
   --small-world  open a test economy in this window; not Wayne, not saved.
   --campaign    open an existing canonical campaign UUID; falls back to BABYLON_CAMPAIGN_ID.
   --new-campaign create an absent campaign with this canonical UUID.
-  --god-mode    on (default) or off; falls back to BABYLON_GOD_MODE. On, every
-                campaign may switch to the full view, an organizer campaign
-                included. Off, an organizer campaign keeps the organization's
-                earned knowledge. Presentation only: no campaign, save or hash
-                reads it. Windowed mode only.
+  --god-mode    on or off; falls back to BABYLON_GOD_MODE, then to [debug]
+                god_mode in the settings file, then on. On, every campaign
+                may switch to the full view, an organizer campaign included.
+                Off, an organizer campaign keeps the organization's earned
+                knowledge. Presentation only: no campaign, save or hash reads
+                it. Windowed mode only.
   --preset      new campaign scenario: standard (default), delayed,
                 shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne, national-world, national-world-classes or national-economy.
   Open the connected window with `mise run play`.
@@ -265,8 +266,9 @@ pub enum CliRequest {
         initial_target: RuntimeSessionTarget,
         /// Disabled in ordinary play; the owned harness supplies this private socket.
         qualification_control: Option<PathBuf>,
-        /// The global debug setting, from [`GOD_MODE_FLAG`] or [`GOD_MODE_ENV`].
-        god_mode: GodMode,
+        /// The global debug setting, from [`GOD_MODE_FLAG`] or [`GOD_MODE_ENV`]. `None` when
+        /// neither names it: the player's settings file then decides.
+        god_mode: Option<GodMode>,
     },
     /// Run exactly one headless dossier command.
     Headless {
@@ -652,8 +654,11 @@ fn into_words(args: impl IntoIterator<Item = OsString>) -> Result<Vec<String>, C
         .collect()
 }
 
-/// The god mode the flag names, else the one the environment names, else the default.
-fn resolve_god_mode(flag: Option<String>, env: Option<OsString>) -> Result<GodMode, CliError> {
+/// The god mode the flag names, else the one the environment names, else `None`.
+fn resolve_god_mode(
+    flag: Option<String>,
+    env: Option<OsString>,
+) -> Result<Option<GodMode>, CliError> {
     let (word, source) = match (flag, env) {
         (Some(word), _) => (word, GOD_MODE_FLAG),
         (None, Some(value)) => (
@@ -665,9 +670,9 @@ fn resolve_god_mode(flag: Option<String>, env: Option<OsString>) -> Result<GodMo
             })?,
             GOD_MODE_ENV,
         ),
-        (None, None) => return Ok(GodMode::default()),
+        (None, None) => return Ok(None),
     };
-    GodMode::from_word(&word).ok_or_else(|| {
+    GodMode::from_word(&word).map(Some).ok_or_else(|| {
         CliError::at(
             concat!(file!(), ":", line!()),
             format!("{source} must be on or off, got '{word}'"),
@@ -1096,7 +1101,7 @@ mod tests {
         ));
     }
 
-    fn god_mode_of(request: CliRequest) -> GodMode {
+    fn god_mode_of(request: CliRequest) -> Option<GodMode> {
         let CliRequest::Windowed { god_mode, .. } = request else {
             panic!("god mode belongs to the campaign window");
         };
@@ -1104,21 +1109,31 @@ mod tests {
     }
 
     #[test]
-    fn god_mode_is_on_unless_the_flag_or_the_environment_turns_it_off() {
+    fn god_mode_is_left_to_the_settings_file_unless_the_flag_or_the_environment_names_it() {
         let env = |word: &str| Some(OsString::from(word));
-        assert_eq!(resolve_god_mode(None, None), Ok(GodMode::On));
-        assert_eq!(resolve_god_mode(Some("off".into()), None), Ok(GodMode::Off));
-        assert_eq!(resolve_god_mode(Some("on".into()), None), Ok(GodMode::On));
-        assert_eq!(resolve_god_mode(None, env("off")), Ok(GodMode::Off));
-        assert_eq!(resolve_god_mode(None, env("on")), Ok(GodMode::On));
+        assert_eq!(
+            resolve_god_mode(None, None),
+            Ok(None),
+            "neither source names it, so the settings file decides"
+        );
+        assert_eq!(
+            resolve_god_mode(Some("off".into()), None),
+            Ok(Some(GodMode::Off))
+        );
+        assert_eq!(
+            resolve_god_mode(Some("on".into()), None),
+            Ok(Some(GodMode::On))
+        );
+        assert_eq!(resolve_god_mode(None, env("off")), Ok(Some(GodMode::Off)));
+        assert_eq!(resolve_god_mode(None, env("on")), Ok(Some(GodMode::On)));
         assert_eq!(
             resolve_god_mode(Some("on".into()), env("off")),
-            Ok(GodMode::On),
+            Ok(Some(GodMode::On)),
             "the flag outranks the environment"
         );
         assert_eq!(
             resolve_god_mode(Some("off".into()), env("on")),
-            Ok(GodMode::Off),
+            Ok(Some(GodMode::Off)),
             "the flag outranks the environment"
         );
     }
@@ -1158,7 +1173,12 @@ mod tests {
         drop(env);
         assert_eq!(
             (default, flag, from_env, flag_over_env),
-            (GodMode::On, GodMode::Off, GodMode::Off, GodMode::On)
+            (
+                None,
+                Some(GodMode::Off),
+                Some(GodMode::Off),
+                Some(GodMode::On)
+            )
         );
         assert!(TOP_LEVEL_HELP.contains(GOD_MODE_FLAG));
         assert!(TOP_LEVEL_HELP.contains(GOD_MODE_ENV));

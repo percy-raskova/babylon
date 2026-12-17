@@ -153,6 +153,60 @@ pub fn struck_period_cost(
     Ok(cost.max(Currency::from_micro_units(0)))
 }
 
+/// The part of a struck period's cost a stoppage of a workplace's waged people answers for (ADR363 R3, the
+/// Director's ruling of 2026-12-15): an owner who works in the business, and the family who work it unpaid, cannot
+/// be struck, so where they have hours on the rolls beside the waged people's the cost PF7 reads is parted by
+/// hours on the rolls, `waged_hours` of `all_hours`, rounded down to the micro-unit. Derived: both are hours the
+/// state holds; no number is written. Where every hour there is waged, or none is on the rolls, the cost is
+/// unchanged.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn waged_part_of_cost(
+    cost: Currency,
+    waged_hours: u64,
+    all_hours: u64,
+) -> Result<Currency, PayFightError> {
+    if waged_hours >= all_hours {
+        return Ok(cost);
+    }
+    amount(
+        cost.micro_units()
+            .checked_mul(i128::from(waged_hours))
+            .map(|product| product.div_euclid(i128::from(all_hours))),
+    )
+}
+
+/// The forecast's L: what a period with every waged hour withheld at a workplace is expected to cost its employer,
+/// read the way the struck close will count it (ADR349 premise 3 as ADR363 R3.3 and the Director's card of
+/// 2026-12-15 18:27Z, "Count the actual profit drop", leave it). The close counts the waged part of the fall of
+/// the period's actual profit below the mean of `unstruck` ([`struck_period_cost`], [`waged_part_of_cost`]), so
+/// the forecast needs the profit it expects of such a period, and runs that count on it. Where every hour on the
+/// rolls is waged, or none is, it expects no profit while struck, and L is the mean. Where owners or unpaid family
+/// have hours on the rolls too they keep working: it expects the usual profit less the part the waged hours make
+/// of it, by hours on the rolls, and L is the waged part of that fall, never the waged part of the whole profit,
+/// which no count at a close can reach while the owners work. Derived: the profits are the book's and the hours
+/// the state's; no number is written.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn full_stoppage_cost(
+    unstruck: &[Currency],
+    waged_hours: u64,
+    all_hours: u64,
+) -> Result<Currency, PayFightError> {
+    let usual = struck_period_cost(unstruck, Currency::from_micro_units(0))?;
+    let stopped = waged_part_of_cost(usual, waged_hours, all_hours)?;
+    let expected_profit = usual
+        .checked_sub(stopped)
+        .map_err(|_| PayFightError::Arithmetic)?;
+    waged_part_of_cost(
+        struck_period_cost(unstruck, expected_profit)?,
+        waged_hours,
+        all_hours,
+    )
+}
+
 /// The mean of `amounts`, rounded down; nothing for none.
 ///
 /// # Errors
@@ -171,6 +225,30 @@ fn mean(amounts: &[Currency]) -> Result<Currency, PayFightError> {
     Ok(Currency::from_micro_units(
         total.micro_units().div_euclid(count),
     ))
+}
+
+/// The hours a call's ask is priced on (PF7 as ADR349 R11 amends it, the Director's ruling of 2026-12-14): the mean
+/// of `worked`, the waged hours worked in each of a workplace's last unstruck periods, the same periods L is the
+/// mean of, rounded up to the whole hour, so a workplace that worked any hours asks on at least one. None where
+/// there is no period or no hour worked in any: nothing to price an ask on. Exact integer arithmetic.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn mean_hours(worked: &[u64]) -> Result<Option<u64>, PayFightError> {
+    let mut total = 0_u128;
+    for hours in worked {
+        total = total
+            .checked_add(u128::from(*hours))
+            .ok_or(PayFightError::Arithmetic)?;
+    }
+    if total == 0 {
+        return Ok(None);
+    }
+    let periods = u128::try_from(worked.len()).map_err(|_| PayFightError::Arithmetic)?;
+    let mean = total.div_ceil(periods);
+    u64::try_from(mean)
+        .map(Some)
+        .map_err(|_| PayFightError::Arithmetic)
 }
 
 /// A year of what is asked: the rise of an hour on `hours` a period, for `YEAR_PERIODS` periods.

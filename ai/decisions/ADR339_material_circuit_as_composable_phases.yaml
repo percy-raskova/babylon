@@ -10,13 +10,33 @@ ADR339_material_circuit_as_composable_phases:
     the form. It changes no engine rule and no world hash. On 2026-12-03 the
     Director chose the Petri-net form, with this record written now and code
     after the PER-370 repair lands.
+
+    On 2026-12-11 the Director ruled by decision card "Build it after 8 Jan"
+    that the phases are built after the 8 January Wayne first playable. By
+    decision card "Chokepoints for strikes" (21:49Z) the Director ruled
+    that the phases ship together with an exact chokepoint read over the
+    net, which strike and blockade targeting reads for the player, the
+    State and capital, and that the refactor does not ship without it. At
+    21:50Z the Director made a Bevy view of the turn optional and asked of
+    the work: "Does it lead to something that the player will feel and
+    experience through play?" At 21:55Z, under the Director's delegation
+    ("I'll let you decide that. You're the programmer"), the split was set
+    to be judged as a pure refactor under an identical world hash, and the
+    chokepoint read and the targeting that reads it on outcomes.
+
+    On 2026-12-14 at 07:38Z the Director chose "Fix the design now, code
+    after 8 Jan" on the decision card "Choose when the 13-phase economy work
+    starts": this record is corrected on paper now, touching no Wayne code,
+    and code starts on 9 January. R1 records the correction.
   context: |
     BSL sees the whole economy as one rule, `material/period`, whose body is
     the zero-argument builtin `(material-cycle)`
     (`content/scenarios/national/material-cycle.bsl`). The period's
     composition lives only in Rust, in `close_material_period` and its
     helpers (`babylon-material-circuit/src/transition/state.rs`). BSL cannot
-    name, type, order or replace any part of it.
+    name, type, order or replace any part of it. (Revised 2026-12-14: the
+    call also staffs, reads classes and seals the period, in
+    `babylon-tick/src/material_replay.rs`; see R1.1.)
 
     The live Rust holds no adjunction, opposition or Galois-connection
     structure. ADR051's Lawverian layer and THE_FORMALISM Part V described
@@ -29,55 +49,350 @@ ADR339_material_circuit_as_composable_phases:
     workforce are finite whole quantities. Every transition (a batch, a
     payment, a hand-over, a payroll, a freight stage) moves those quantities
     and refuses any posting that creates or destroys them, outside the
-    declared sources and sinks (production, consumption, wear, births and
-    deaths).
+    terms declared by kind: production, maintenance and installation, which
+    turn inputs into outputs; consumption, wear and freight loss; births and
+    deaths; and the hours that arrive at each period's finish and lapse when
+    unused. (Revised 2026-12-14 from "outside the declared sources and sinks
+    (production, consumption, wear, births and deaths)"; see R1.3.)
   decision: |
     Present the material circuit as a Petri net and expose its period as a
     composite of named, typed phases.
 
     1. Places. A place is one conserved quantity at one holder: a product in
-       a unit at a site or household, cash in an account, the hours of a
-       workforce, an equipment cohort. Places are the existing keyed rows of
-       `MaterialCircuitState`; no new state is added.
+       a unit at a site or household, cash in an account, an amount reserved
+       for a purchase or a shift, the hours of a workforce, an equipment
+       cohort. Places are the existing keyed rows of `MaterialCircuitState`;
+       no new state is added. The close's working books, which hold state in
+       transit and receipts in the making, pass from phase to phase in a
+       carrier that lives for one period and enters no hash. (Revised
+       2026-12-14 to add reserved amounts and the carrier; see R1.4.)
 
     2. Transitions. A transition is an existing engine step with its input
        and output places and the integer weights it moves. A recipe batch, a
        payment, a hand-over and a payroll accrual are transitions. Sources
-       and sinks are transitions with an empty side, declared by kind.
+       and sinks are transitions with an empty side, declared by kind. A
+       production batch is neither: it draws inputs, hours and wear and puts
+       out products, and each product's stock law lists it as a term
+       (decision 4). (Revised 2026-12-14; see R1.3.)
 
-    3. Phases. The period is the sequential composite of these phases, in
-       today's order: freight due; payroll funding; household goods sale;
-       production; household reproduction; collections; dispatch and
-       restock; household finance; company payouts; investment; next plans
-       and adjustment rules; accounting; lifecycle. Each phase is a BSL
-       operation with a declared footprint, the set of place kinds it may
-       read and write. `material/period` becomes the composite of the
-       phases and must give byte-identical state, receipts and world hash.
+    3. Phases. The period is the sequential composite of the sixteen phases
+       that R1.1 lists, in the order the code runs them today. Each phase is
+       a BSL operation with a declared footprint (R1.5). The phases are
+       operations in the body of the one rule `material/period`, not
+       separate rules, so the economy keeps its place in the schedule.
+       `material/period` becomes their composite and must give the same
+       world hash and receipt digest, period by period, as
+       `(material-cycle)` (R1.2). (Revised 2026-12-14 from a list of
+       thirteen phases and "byte-identical state, receipts and world hash";
+       see R1.1 and R1.2.)
 
-    4. Laws. A conservation law is a P-invariant: an integer weighting y of
-       the places with y^T C = 0, where C is the incidence matrix of the
-       period's non-source, non-sink transitions. Money conservation is the
-       invariant that weights every cash place 1 and every other place 0;
-       each product's stock conservation is the invariant that weights that
+    4. Laws. A conservation law is an integer weighting y of the places with
+       y^T C_t = 0 for every transition kind t that the law does not list as
+       one of its terms, where C_t is the incidence column of kind t; a term
+       changes the weighted total by the amount its kind declares. Money is
+       the law that weights every cash place and every reserved amount 1 and
+       every other place 0; the close's settlement check already holds its
+       total. A product's stock law weights that product's places 1; its
+       terms are production, maintenance, installation, consumption, wear and
+       freight loss. When the catalog loads, every transition kind's
+       declared incidence is checked against every law. Each closed period
+       is checked against its receipts, which shows that the close fired only
+       declared incidences. A hand-written conservation check that agrees
+       with a law is then a derived test, not a separate rule. (Revised
+       2026-12-14 from: "C is the incidence matrix of the period's
+       non-source, non-sink transitions. Money conservation is the invariant
+       that weights every cash place 1 and every other place 0; each
+       product's stock conservation is the invariant that weights that
        product's places 1. The engine computes the period's incidence from
-       its receipts and checks each declared invariant, in exact integers.
-       A hand-written conservation check that agrees with an invariant is
-       then a derived test, not a separate rule.
+       its receipts and checks each declared invariant, in exact integers";
+       see R1.3.)
 
     Category theory supplies the vocabulary and the composition law, not new
-    mechanics: a Petri net presents a free symmetric monoidal category whose
-    morphisms are its firing sequences, and open nets compose by gluing on
-    shared places. Vol II's circuit M - C ... P ... C' - M' is then a literal
-    composite of phase morphisms.
+    mechanics. A Petri net whose tokens are counted, not told apart,
+    presents a free commutative monoidal category, whose morphisms are runs
+    of the net taken up to reordering of independent firings. Open nets
+    glued on shared places compose nets, such as two regions; the phases of
+    one period compose in sequence inside one net. Vol II's circuit
+    M - C ... P ... C' - M' of one capital is a run of the net whose
+    purchase, production and sale fire in different phases and often in
+    different periods. (Revised 2026-12-14 from "a Petri net presents a free
+    symmetric monoidal category whose morphisms are its firing sequences,
+    and open nets compose by gluing on shared places. Vol II's circuit
+    M - C ... P ... C' - M' is then a literal composite of phase morphisms";
+    see R1.3.)
 
-    BSL's finite kernels (Amendment AJ) are unchanged. A kernel K : C ->
-    D_f(Delta) is a Kleisli arrow of the finite distribution monad, which
-    Lawvere introduced in 1962; the company portfolio rule remains the
-    economy's only stochastic phase.
+    BSL's finite kernels (Amendment AJ) are unchanged. A kernel
+    K : C -> D_f(Delta) is an arrow of the Kleisli category of the finite
+    distribution monad, a stochastic matrix with exact rational entries.
+    The company portfolio rule, a separate BSL rule, remains the economy's
+    only stochastic step; the material cycle itself draws no dice. (Revised
+    2026-12-14 from "a Kleisli arrow of the finite distribution monad, which
+    Lawvere introduced in 1962" and from "the economy's only stochastic
+    phase", since the portfolio rule is not one of the phases; see R1.3.)
+
+    R1. REVISION, 2026-12-14. The Director chose "Fix the design now, code
+    after 8 Jan" (decision card, 07:38Z). The option read, verbatim: "I
+    correct ADR339 and draft the PER-408 ADR here, docs only, touching no
+    Wayne code. Your design calls come batched in late December; code
+    starts 9 January." The corrections below come from a read of the code
+    on `dev` at 318ea426, recorded on PER-377, and an independent review of
+    this revision against the code. Before merging, the steps were checked
+    again against `dev` at 09215e26 (2026-12-17): ADR362's public debt runs
+    inside step 2, and the steps and their order are unchanged. Nothing in
+    this revision changes code, a rule or a hash.
+
+    R1.1 The steps. Decision 3 listed thirteen phases: "freight due; payroll
+    funding; household goods sale; production; household reproduction;
+    collections; dispatch and restock; household finance; company payouts;
+    investment; next plans and adjustment rules; accounting; lifecycle". The
+    list left out the opening finance, put dispatch after household
+    reproduction and collections, put the owner restart (an adjustment
+    rule) before accounting and lifecycle, though the code runs it after
+    them, and stopped at the close, though the call also staffs, reads
+    classes and seals. The code already dispatched before household
+    reproduction and collections at 6cfc98e7, the merge of #1097 that added
+    this record. The call runs these eighteen steps, in this order:
+
+    1. Freight and aid lots that fall due (`begin_close`).
+    2. Opening finance: the company portfolio's funding, as contributions;
+       pay rates (PF1); deliveries settled and resolved purchases retired;
+       bills between businesses that fall due (PER-393); the opening
+       financial close, with ADR362's public debt where the market policy
+       carries it; organization payments and bail, then strike pay.
+    3. Payroll funding: hours withheld (PF2), the hours each struck
+       workplace kept, funded attendance, the members' wage shares to the
+       organization, and agency hours.
+    4. Household goods sale. Under the market policy, households take their
+       goods here.
+    5. Production: services, goods, maintenance and installation
+       (`execute_production_stages`).
+    6. Dispatch and restock (`dispatch_and_replenish`): equipment funded for
+       delivery, standing orders dispatched, restocking that writes bills,
+       aid and the new orders dispatched, and unsent orders cancelled and
+       refunded.
+    7. Household reproduction (`close_household_reproduction`).
+    8. Taxes and collections.
+    9. The equipment fund, company payouts and receipt-following budgets.
+       Steps 7 to 9 run in `close_household_finance`.
+    10. Investment, mechanizing included (`equipment::invest`).
+    11. Next plans: services, then goods, prices and the hiring bound.
+    12. Accounting (`finish_close_accounting`).
+    13. Household lifecycle.
+    14. Owner restart (`adjustment::restart_stopped`).
+    15. Staffing, with the stop rule and the employers' pay steps (PF4).
+    16. The next period's finish (`finish_with_workforce`, or
+        `finish_with_place_staffing` where staffing is in place).
+    17. Class reading (ADR342).
+    18. Sealing the next register and publishing the company portfolio's
+        evidence.
+
+    Steps 1 to 14 run in `close_with_rules`, behind eight
+    `close_material_period*` entries in `state.rs`. Steps 15 to 18 run in
+    `prepare` in `material_replay.rs`. Steps 1 to 16 become the phases.
+    Steps 17 and 18 move no token: they read the closed period and seal it,
+    so they stay the closing steps of the rule, run after the last phase.
+    The organizer, City PD, the county review and the company portfolio
+    draw are rules of their own, and the pay fight's weighings (PF7, then
+    PF5) run after every rule; none of them is a phase.
+
+    R1.2 The identity test, narrowed. "Byte-identical state, receipts and
+    world hash" cannot hold whole. The body of `material/period` changes
+    from one builtin to the phase operations, so the rules digest inside
+    the foundation digest moves by construction, and with it the tick
+    content hash. What can and must stay identical, period by period, is
+    the result world hash (the graph's world-after hash joined with the
+    material register's digest, `nominal_material_world_hash`) and the
+    receipt digest, which the tick content hash carries beside it.
+    Receipts are not in the world hash, so they are compared on their own.
+    Keeping the phases inside the one rule keeps the economy's place in the
+    schedule: `material/period` shares its rank with
+    `organizer/organizer-products` and runs before it by rule identity.
+    Only period 1's world hash is pinned nationally, so the proof is a
+    baseline recorded on `dev` just before the split: each period's world
+    hash, its two parts and the receipt digest, over 52 periods under each
+    of three session names, compared period by period after it. Every other
+    pin of a world hash or a state digest joins the baseline and must not
+    move. Pins of the tick content hash or the rules digest move by
+    construction and are re-pinned in one ceremony. This gate is for the
+    split alone; the chokepoint read and the targeting that reads it are
+    judged on outcomes (R1.7).
+
+    R1.3 Wording corrections. (a) Counted tokens give a free commutative
+    monoidal category (Meseguer and Montanari, 1990), whose morphisms are
+    runs up to reordering, not firing sequences. It is not the free
+    symmetric monoidal category in which tokens have identities and
+    swapping two of them is a morphism of its own (Baez, Genovese, Master
+    and Shulman, 2021). (b) Gluing open nets on shared places (Baez and
+    Master, 2020) composes nets, not the phases of one period, and keeps
+    reachability only laxly: every pair of runs of the parts that agree on
+    the boundary is a run of the glued net, but the glued net can reach
+    markings that no such pair reaches. (c) Production has inputs, so it is
+    not a source; with maintenance, installation, consumption, wear and
+    freight loss it is a term of a product's stock law (decision 4).
+    Money's incidence can be rebuilt from the receipts alone. Goods'
+    incidence also needs the catalog's recipes and the order rows the close
+    retires, so the goods check runs inside the period, before those rows
+    are retired, and adds nothing to the register. (d) Vol II's circuit is
+    a run of the net, not a composite of one period's phases. (e) Lawvere's
+    1962 note defined probabilistic mappings and their composition. The
+    monad framing came later: Kleisli categories (Kleisli, 1965) and the
+    probability monad (Giry, 1982). Two kernels compose by summing over the
+    intermediate alternatives. Every kernel row is a fraction of 2^64
+    tickets, so a composite of two is a fraction of 2^128 and needs
+    integers wider than 128 bits: a sure outcome alone is 2^128.
+
+    R1.4 Working books. The close's working books run through every step
+    and are not state: `CostClose` (its active costs with a copy of the
+    state's cost book, the attendance ledger, wear receipts and the goods
+    cost ledger); the other fields of `SupportClose` (money transfers,
+    dispatches, wage accruals, the funded production with its financial and
+    service closes, outbound and procurement receipts, household and
+    collection receipts, and due freight); and the company portfolio's
+    `CompanyInvestment`. `CostClose` copies the cost book out of the state
+    at step 1 and writes it back at step 12, so the carrier holds state in
+    transit as well as receipts in the making. The phases pass these books
+    in a carrier that the tick holds for the length of the rule. The
+    carrier enters no hash and is dropped when the period seals; footprints
+    cover what it holds (R1.5).
+
+    R1.5 Footprints. A phase's footprint lists what the phase reads,
+    withdraws and deposits, by place kind; the state outside places that it
+    reads or writes (prices, plans, the stop rule's memory and the
+    adjustment rules' memory); the carrier books it reads or writes; and
+    the graph fields it writes, as staffing does. A withdrawal counts as a
+    read, because whether it can fire depends on the count. Two phases may
+    change places only if neither writes what the other reads or writes,
+    and such a swap changes no outcome. An act that changes outcomes by
+    reordering, such as one that decides who is paid first when cash is
+    short, gets no licence from footprints and needs its own ruling.
+
+    R1.6 Credit. Today no balance falls below zero: bills between businesses
+    move money only as an advance and its settlement, and ADR362's public
+    debt only by transfers of existing cash. A claim holds no money, so the
+    money law weights it 0. A place holds a count of zero or more. If bank lending is built under PER-393 and a balance
+    can fall below zero, the account splits into a cash place and a
+    loan-book place, both zero or more, and lending becomes a term of the
+    money law that adds equal units to both; or the net moves to integer
+    tokens (Master, 2020, "Petri nets based on Lawvere theories"). Loan-book
+    places take no part in the chokepoint read.
+
+    R1.7 The chokepoint read. The Director made it a condition of shipping
+    the phases (2026-12-11). It is defined here.
+
+    (a) The net it reads is the catalog's transitions with this period's
+    routes (the makers each buyer draws from, the import share, and
+    businesses' service requests rematched nationally) and the stocks and
+    draws in this period's receipts. It covers goods and hours places. The
+    hours that a workplace's attendance supplies in a period are a place
+    that only that attendance refills. Cash places count as supplied: a
+    stoppage starves goods and hours, and a shortage of money is the
+    settlement's business.
+
+    (b) A stoppage blocks the transitions it stops: a struck workplace's
+    attendance, or a blockaded hand-over. A partial stoppage, such as hours
+    withheld by some members (PF2), blocks nothing and shows in (e). A
+    place is cut off when it has a refill and every refill is blocked. A
+    transition is blocked when it is stopped or draws on a cut-off place.
+    The starve set is the least set of places closed under these two
+    rules. One pass over the net with a counter per place and per
+    transition finds it, in time linear in the size of the net. It is a
+    siphon of the net without the stopped transitions: every refill of a
+    starved place draws on a starved place, so once its places are empty
+    they stay empty. It holds the places that must starve. A ring of places
+    that refill one another, and lost only their outside refills, is not in
+    it: whether such a ring runs dry depends on how much it uses up, which
+    (e) shows.
+
+    (c) The read then finds the largest trap inside the starve set, the
+    greatest fixed point of dropping any place with a withdrawal that does
+    not refill the set. A siphon that contains a marked trap never empties.
+    A marked trap keeps stock as a group, not place by place, so the read
+    reports the group and its total stock and never reports one of its
+    places as safe. Final consumption and wear withdraw without refilling,
+    so in today's net such a trap should be rare.
+
+    (d) Each starved place gets an estimate of when it runs dry: the whole
+    number of periods its stock covers at its last period's draw. The
+    estimate ignores stock still arriving from starved places upstream
+    until they empty, so a place can last longer. A place that nothing
+    draws on is listed without a time.
+
+    (e) Each place outside the starve set that lost a refill is listed with
+    the share of its last period's refills that came through blocked
+    transitions, an exact fraction read from the receipts. Whether a
+    rematch makes up the loss is for the next close to show.
+
+    (f) The difference between the maximal siphons with and without the
+    stopped transitions is not used. The complement of a net's maximal
+    siphon is the set of places that firings rooted in source transitions
+    can fill when every place starts empty. The difference therefore sees
+    only supply chains rooted in sources, such as services made from hours
+    alone where hours arrive by a source, and misses every place supplied
+    through stock. With no source transition the whole place set is a
+    siphon of both nets and the difference is empty.
+
+    (g) The read needs the catalog, this period's routes and receipts, not
+    the phases, so it can be built and judged first. Under PF7 as built,
+    the employer counts only the struck site's own lost profit
+    (`employer_gives_way`), so a read changes no strike outcome. It is felt
+    only through a rule that reads it. The candidates, held for the
+    Director: (A) the employer counts what the stoppage starves at its own
+    other sites (PER-404, item 1); (B) starved buyers' losses count; (C)
+    the State's threat weighs what a call starves (ADR344 R3); (D) capital
+    protects inputs it buys from one maker; (E) blockade as an act. Without
+    one of them the phases do not ship. In today's routing the read should
+    bite rarely: up to three makers per home buyer plus an import share, a
+    national rematch for businesses' service requests, two periods of
+    inputs and of shop stock for businesses, and one period of pantry for
+    households. That is read from the code, not measured.
+
+    R1.8 BSL changes, and the ruling of 2026-12-03 re-checked. The split
+    touches eleven files in `babylon-bsl`: the causal contract's
+    `EffectSignature::MaterialCycle` and its identity-codec byte, the
+    grammar's arity table, the reserved names, the evaluator, the rule
+    pipeline, the bound checker's fixed fuel charge, error identity, the
+    tick dispatch, the native cycle, and the SFS profile, which today
+    refuses to audit a material-cycle body. In `babylon-tick` it changes
+    the loader's check that refuses a second material-cycle invocation
+    (`validate_material_cycle_cardinality`), the replay's check that
+    requires exactly one (`validate_material_cycle`), the check of which
+    rule owns the material fields (`validate_material_field_ownership`)
+    and the runner's dispatch of the native cycle; in the persistence crate,
+    the experiment report's wiring manifest.
+
+    Checked against these, the ruling holds under three conditions. First,
+    the net is a typing of the existing rows and steps: content cannot
+    mint a place or a transition. Second, the laws are checks that refuse,
+    never rules that move a quantity, and the chokepoint read is a
+    deterministic reading of the closed period, as the class reading is.
+    Third, footprints prove only that a swap of phases changes nothing:
+    they declare no independence, so Amendment AJ's single declaration of
+    parallel independence, the choices of different actors in one period,
+    is untouched, and an act that reorders phases with an effect on
+    outcomes comes to the Director. Under these conditions no new
+    mathematical kind enters, which the Constitution keeps closed without
+    amendment. The place-kind names are new governed content vocabulary
+    that uses the current mathematics: they need the content vocabulary
+    ceremony, schema and conformance updates, and a recording ADR, which
+    this record is. The ceremony comes when the vocabulary is built. If a
+    condition has to go, the question returns to the Director as a possible
+    amendment.
+
+    R1.9 Order after 8 January (an estimate, not a ruling): the chosen rule
+    from R1.7(g) with the chokepoint read; the close carved into named
+    phase functions behind one entry, with no outcome change; a check that
+    rebuilds every account's change from the period's receipts; then the
+    BSL phases and their footprints. Size: 4,000 to 5,500 lines and 10 to
+    15 thread-days, with about five hours of cloud runs for each identity
+    round.
   alternatives: |
     Rebuild ADR051's adjunction layer in Rust. Rejected: the value-form map
     was an isomorphism, and the opposition registry measured quantities that
-    the live engine does not produce. It would be decoration.
+    the live engine does not produce. It would be decoration. (Revised
+    2026-12-14: on 2026-12-11 the Director ruled that the opposition
+    registry is ported, and ADR361 proposes how, on sides the tick
+    measures. The rejection stands for the adjunction layer and the
+    value-form map.)
 
     Leave `(material-cycle)` opaque and document the phases in prose.
     Rejected: BSL could still not name, compose or replace a phase, and the
@@ -86,23 +401,68 @@ ADR339_material_circuit_as_composable_phases:
     Move the mechanics themselves into BSL. Rejected: the exact
     allocation, freight and clearing algorithms belong in Rust, and BSL
     cannot add a mathematical primitive.
+
+    Make each phase a rule of its own. Rejected (added 2026-12-14): rules
+    at one rank run in the byte order of their identities, so separate
+    phase rules would share the economy's rank with
+    `organizer/organizer-products` and would have to be named to sort in
+    phase order; operations in one rule keep the order by construction.
+
+    Find chokepoints as the difference of maximal siphons. Rejected (added
+    2026-12-14): it misses every place supplied through stock; see
+    R1.7(f).
   consequences: |
-    A phase footprint over place kinds is a typing of the existing
-    causal-contract footprints, not a new mathematical primitive in BSL.
-    The Director deferred to that reading on 2026-12-03.
+    A phase footprint (R1.5) is a typing of the existing causal-contract
+    footprints, not a new mathematical primitive in BSL. The Director
+    deferred to that reading on 2026-12-03. It was re-checked against the
+    BSL changes on 2026-12-14 and holds under the conditions of R1.8; the
+    place-kind names need the content vocabulary ceremony.
 
     Code waits until the PER-370 repair lands, because the phases are carved
-    out of the transition that repair is changing.
+    out of the transition that repair is changing. (Revised 2026-12-14: the
+    repair has landed and the good-enough bar of ADR343 passes; code waits
+    for the 8 January build, by the Director's rulings of 2026-12-11 and
+    2026-12-14.)
+
+    The phases ship only with the chokepoint read and a rule that reads it
+    (R1.7). Under the rules as built, the read alone changes no outcome.
 
     THE_FORMALISM Part V stays unchanged as a historical record. A later
     edition can restate the value calculus against these phases.
   verification:
     - Replay of the shipped national world under the phase composite gives
-      the same world hash, period by period, as under `(material-cycle)`.
+      the same world hash and receipt digest, period by period, as under
+      `(material-cycle)`, over 52 periods under each of three session names,
+      against a baseline recorded on `dev` just before the split; every other
+      pinned world hash and state digest holds, and the rules digest and tick
+      content hash are re-pinned (R1.2).
     - A property test fires random admissible transition sequences on small
-      catalogs and checks every declared P-invariant exactly.
+      catalogs and checks every declared law exactly.
+    - At catalog load, every transition kind's incidence column is checked
+      against every declared law, with production, maintenance,
+      installation, consumption, wear and freight loss changing a product's
+      stock only by their declared terms.
     - A test computes the incidence matrix of a closed period from its
-      receipts and finds money and every product conserved, outside
-      declared sources and sinks.
-    - Each phase's declared footprint is checked against the places its
-      receipts actually touched; an undeclared write is refused.
+      receipts, the catalog and the order rows before they are retired, and
+      finds money conserved and every product's stock balanced against its
+      declared terms; a second test rebuilds every account's change from the
+      period's receipts.
+    - Each phase's declared footprint is checked against what the phase
+      touched. An undeclared write is refused, and declared reads are tested
+      by withholding the undeclared parts of the state.
+    - The starve set, the trap inside it and the lost shares are checked on
+      small hand-built nets with known answers, including a net with no
+      source transition, where the difference of maximal siphons is empty
+      while the starve set is not, and a marked trap whose places run dry one
+      by one while the group keeps stock.
+    - A mutation test replaces the chokepoint read with an empty set and
+      shows that the targeting rule that reads it chooses differently in a
+      seeded run.
+  related:
+    - ADR051_lawverian_dialectics_refactor
+    - ADR323_the_pay_fight
+    - ADR342_class_as_a_hypergraph
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR344_city_pd_detains_known_organizers
+    - ADR361_oppositions_read_from_measured_sides
+    - ADR362_a_short_county_chooses_creditors_or_city_pd

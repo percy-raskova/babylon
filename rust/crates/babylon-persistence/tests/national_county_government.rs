@@ -1,0 +1,88 @@
+//! The game holds the Wayne County Commission (ADR364; elections and government design, F.3 step
+//! 4): the campaign captures `[county_government]` as terms its session holds beside the register,
+//! never in its bytes, and a stored foundation reopens holding the same terms. The shipped world
+//! has no such table and holds none.
+//!
+//! The game's own opening is read in memory; no database takes part.
+//!
+//! `cargo test -p babylon-persistence --test national_county_government`
+use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, EconomicCatalogInput};
+use babylon_persistence::identity::CampaignId;
+use babylon_persistence::material_runtime::MaterialRuntimeFoundation;
+use babylon_practice_contract::LawJurisdiction;
+use uuid::Uuid;
+
+fn foundation(input: EconomicCatalogInput) -> MaterialRuntimeFoundation {
+    CapturedEconomicCatalog::capture_national_campaign(
+        input,
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1217_c0de)),
+    )
+    .expect("the national campaign")
+    .create_foundation(
+        ReplaySessionId::try_from("national-county-government").expect("session identity"),
+        ReplaySeed::new(319),
+    )
+    .expect("the foundation")
+}
+
+#[test]
+fn the_game_holds_the_wayne_county_commission_beside_its_register() {
+    let foundation = foundation(economic_catalog::national_game_catalog_input());
+    let terms = *foundation
+        .county_government()
+        .expect("the game captures the Commission");
+    assert_eq!(terms.county, *b"26163");
+    assert_eq!(
+        terms.terms,
+        babylon_practice_contract::wayne_county_commission_terms()
+    );
+    let cycle = terms
+        .calendar
+        .cycle(2028)
+        .expect("the election of 2028 is in the game");
+    assert_eq!((cycle.count, cycle.seated), (51, 53));
+    let county = foundation
+        .initial_register()
+        .county_review()
+        .expect("the game opens with the county's section");
+    assert_ne!(terms.incumbents, 0);
+    assert_ne!(
+        terms.incumbents,
+        county.config().actor_id,
+        "the incumbents are an organization, not the county administration"
+    );
+    assert_eq!(
+        county.state().government,
+        None,
+        "the opening keeps no government: the Commission stands as it opened"
+    );
+    let opening = terms.opening_body().expect("the Commission opens");
+    assert_eq!(opening.jurisdiction, LawJurisdiction::Place(*b"26163"));
+    assert_eq!(opening.held_by(), Ok(Some(terms.incumbents)));
+
+    let bytes = foundation
+        .export_canonical_bytes()
+        .expect("the foundation exports");
+    let reopened = MaterialRuntimeFoundation::decode(&bytes, foundation.digest())
+        .expect("the stored foundation reopens");
+    assert_eq!(reopened.county_government(), Some(&terms));
+    let session = reopened.into_session().expect("the session opens");
+    assert_eq!(
+        session.county_government(),
+        Some(&terms),
+        "the session holds the Commission its campaign captured"
+    );
+}
+
+#[test]
+fn the_shipped_world_holds_no_commission() {
+    let foundation = foundation(economic_catalog::national_catalog_input());
+    assert!(
+        foundation.initial_register().county_review().is_some(),
+        "the shipped world has the county's section"
+    );
+    assert_eq!(foundation.county_government(), None);
+    let session = foundation.into_session().expect("the session opens");
+    assert_eq!(session.county_government(), None);
+}

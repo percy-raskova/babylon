@@ -7,15 +7,18 @@
 //! The game's own opening is read in memory; no database takes part.
 //!
 //! `cargo test -p babylon-persistence --test national_county_government`
+use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, EconomicCatalogInput};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::MaterialRuntimeFoundation;
 use babylon_practice_contract::{
     LawJurisdiction, OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerConfig,
-    OrganizerElectionBook, OrganizerElectionTerms, OrganizerMeetingOrder, OrganizerProgramme,
-    OrganizerRate, OrganizerRefusal, OrganizerState, PartyLine,
+    OrganizerElectionBook, OrganizerElectionTerms, OrganizerMeetingOrder, OrganizerOutcome,
+    OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState, PartyLine, Road,
+    MICHIGAN_COUNTY_FILING_FEE_MICROS,
 };
+use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
 fn foundation(input: EconomicCatalogInput) -> MaterialRuntimeFoundation {
@@ -199,6 +202,90 @@ fn the_games_organizer_campaigns_for_the_commission_it_captures() {
     let reopened = MaterialRuntimeFoundation::decode(&bytes, foundation.digest())
         .expect("the stored foundation reopens");
     assert_eq!(reopened.initial_register().organizer_config(), Some(config));
+}
+
+/// One period of the game's session with `choice` admitted; the outcome of the organizer's act.
+fn play(
+    session: &mut babylon_tick::material_replay::MaterialReplaySession<
+        babylon_graph::hypergraph_store::HypergraphStore,
+    >,
+    choice: OrganizerChoice,
+) -> OrganizerOutcome {
+    let config = session.material().organizer_config().expect("organizer");
+    let state = session.material().organizer_state().expect("state");
+    let accepted =
+        babylon_practice_contract::admit_organizer(config, state, &command(config, state, choice))
+            .expect("the order is admitted");
+    let actions = babylon_practice_contract::organizer_action_batch(
+        config,
+        state,
+        Some(&accepted),
+        session.graph_session().session_identity().clone(),
+    )
+    .expect("the organizer's actions");
+    let prepared = session
+        .prepare_advance_with_organizer(&actions, Some(&accepted))
+        .expect("the period prepares");
+    session
+        .commit_prepared_and_publish(&mut CollectingSink::default(), prepared, |_, _| {
+            Ok::<_, ()>(ReplayCommitDisposition::Committed)
+        })
+        .expect("the period commits");
+    session
+        .material()
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .map(|entries| entries.receipts[0].outcome)
+        .expect("the period's receipt")
+}
+
+/// ADR364 R8 and R17, design F.3 step 12, on the game's real tick: once the members' dues have
+/// filled the organization's account past the fee, a filing in the larger party's primary is filed
+/// and owes the Observed fee to the county. The county's period runs after the organizer's, so the
+/// fee's payee is the county the period opened with.
+#[test]
+fn the_games_organizer_files_in_a_partys_primary_and_owes_the_fee() {
+    let mut session = foundation(economic_catalog::national_game_catalog_input())
+        .into_session()
+        .expect("the session opens");
+    assert_eq!(
+        play(&mut session, declare()),
+        OrganizerOutcome::CampaignDeclared
+    );
+    let config = session.material().organizer_config().expect("organizer");
+    let state = session.material().organizer_state().expect("state");
+    let member = state
+        .organization
+        .as_ref()
+        .expect("the organization keeps a roster")
+        .roster
+        .organizer()
+        .id;
+    let seat = config.election.as_ref().expect("election terms").home_seat;
+    assert_eq!(
+        play(
+            &mut session,
+            OrganizerChoice::FileCandidacy {
+                seat,
+                member,
+                road: Road::Primary(PartyLine::LargerParty),
+            },
+        ),
+        OrganizerOutcome::CandidacyFiled,
+        "the account holds the fee"
+    );
+    let entries = session
+        .material()
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .expect("the period's entries");
+    assert_eq!(
+        entries
+            .campaign_payment
+            .as_ref()
+            .map(|payment| (payment.seat, payment.amount_micros)),
+        Some((seat, MICHIGAN_COUNTY_FILING_FEE_MICROS))
+    );
 }
 
 #[test]

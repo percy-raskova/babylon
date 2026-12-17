@@ -1352,12 +1352,13 @@ impl PreparedMaterialWorld {
         choice: Option<OrganizerChoice>,
     ) -> Result<i128, MaterialWorldError> {
         if choice.is_some_and(campaign_fee::pays_fee) {
+            // The county's period runs after the organizer's, so the candidate holds no county
+            // section yet: the county that takes the fee is the one the period opened with.
             return campaign_fee::funds(
                 &self.register.state,
                 config,
                 self.register.pay_fight.as_ref(),
-                self.register
-                    .county_review
+                self.county_review_opening
                     .as_ref()
                     .map(CountyReviewRegister::config),
             );

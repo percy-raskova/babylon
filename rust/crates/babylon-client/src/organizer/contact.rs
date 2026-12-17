@@ -1,0 +1,709 @@
+//! Contact, the card table of an engagement with the State at the street.
+//!
+//! The runtime deals the table in the organizer's snapshot: the movement's deck, the State's side of
+//! the county and the period's dice key. The player loads a hand of at most six cards, seals it, and
+//! plays it round by round against the State's seeded dice, or leaves the whole fight to the engine.
+//! The table replays the duel here with the same rules the tick runs, so what it shows is the fight
+//! the tick will record. Drafting the engagement then goes through review and confirmation like every
+//! other ruling; the tick recomputes the deck and refuses a hand sealed against a deck that changed.
+
+use super::ui::{self, DetailControls, OrganizerAction};
+use super::{OrganizerClient, OrganizerInspector};
+use crate::observer::ObserverSession;
+use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerEngagementOffer};
+use babylon_practice_contract::{
+    engagement_setup, replay_engagement, EngagementAct, EngagementCard, EngagementLane,
+    EngagementProgress, EngagementSide, EngagementStatus, EngagementWord, OrganizerEngagement,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+};
+use bevy::prelude::*;
+use std::fmt::Write as _;
+
+/// The reading's title, as the board's control names it.
+pub(super) const TITLE: &str = "Meet the State";
+
+/// The question the table answers (UI-10).
+pub(super) const QUESTION: &str =
+    "Do we meet the State in the street now, with which cards, and what will it cost us?";
+
+/// Where the table stands: loading the hand, or playing it out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum ContactStage {
+    /// Loading: the cursor walks the deck.
+    #[default]
+    Loading,
+    /// The hand is sealed: the cursor walks the cards open to play.
+    Fighting,
+}
+
+/// One control of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ContactControl {
+    /// Move the cursor to the previous card.
+    Previous,
+    /// Move the cursor to the next card.
+    Next,
+    /// Load the card under the cursor into the hand, or take it out.
+    Load,
+    /// Seal the loaded hand and play it out here.
+    Seal,
+    /// Play the card under the cursor.
+    Play,
+    /// Pass: end our plays for the round. A pass in Approach refuses battle.
+    Pass,
+    /// Leave the fight to the engine with the loaded hand: same deck, same dice.
+    Engine,
+    /// Draft the engagement as played for review.
+    Draft,
+    /// Clear the table and start again.
+    Reset,
+}
+
+/// The table: what the player has loaded and played, for the offer it was set from.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ContactTable {
+    /// The period and deck the table was set for; a new offer clears it.
+    dealt: Option<(u64, [u8; 32])>,
+    stage: ContactStage,
+    cursor: usize,
+    /// Deck positions of the loaded hand, in the order loaded.
+    hand: Vec<u8>,
+    /// Our acts so far, as hand positions or [`ENGAGEMENT_PASS`].
+    plays: Vec<u8>,
+}
+
+impl ContactTable {
+    /// Keeps the table where the new offer is the same deal, and clears it otherwise.
+    pub(super) fn follow(&mut self, offer: Option<&OrganizerEngagementOffer>) {
+        let dealt = offer.map(|offer| (offer.period, offer.deck_digest));
+        if self.dealt != dealt {
+            *self = Self {
+                dealt,
+                ..Self::default()
+            };
+        }
+    }
+
+    fn sealed(&self, offer: &OrganizerEngagementOffer, auto: bool) -> OrganizerEngagement {
+        let mut hand = [ENGAGEMENT_UNUSED; ENGAGEMENT_HAND_MAX];
+        for (slot, position) in hand.iter_mut().zip(&self.hand) {
+            *slot = *position;
+        }
+        let mut plays = [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX];
+        if !auto {
+            for (slot, play) in plays.iter_mut().zip(&self.plays) {
+                *slot = *play;
+            }
+        }
+        OrganizerEngagement {
+            site: offer.site,
+            deck: offer.deck_digest,
+            hand,
+            plays,
+            auto,
+        }
+    }
+
+    fn progress(&self, offer: &OrganizerEngagementOffer, auto: bool) -> Option<EngagementProgress> {
+        if self.hand.is_empty() {
+            return None;
+        }
+        let engagement = self.sealed(offer, auto);
+        let setup = engagement_setup(&engagement, &offer.deck, &offer.state, offer.key).ok()?;
+        let plays: &[u8] = if auto { &[] } else { &self.plays };
+        replay_engagement(&setup, plays, auto).ok()
+    }
+
+    /// The cards the cursor walks now: deck positions while loading, open hand positions while
+    /// fighting.
+    fn stops(&self, offer: &OrganizerEngagementOffer) -> Vec<u8> {
+        match self.stage {
+            ContactStage::Loading => (0..offer.deck.len())
+                .filter_map(|position| u8::try_from(position).ok())
+                .collect(),
+            ContactStage::Fighting => match self.progress(offer, false).map(|p| p.status) {
+                Some(EngagementStatus::AwaitingMovement { open, .. }) => open,
+                _ => Vec::new(),
+            },
+        }
+    }
+
+    fn at_cursor(&self, offer: &OrganizerEngagementOffer) -> Option<u8> {
+        self.stops(offer).get(self.cursor).copied()
+    }
+
+    fn awaiting(&self, offer: &OrganizerEngagementOffer) -> bool {
+        self.stage == ContactStage::Fighting
+            && matches!(
+                self.progress(offer, false).map(|p| p.status),
+                Some(EngagementStatus::AwaitingMovement { .. })
+            )
+    }
+
+    fn finished(&self, offer: &OrganizerEngagementOffer) -> bool {
+        self.stage == ContactStage::Fighting
+            && self
+                .progress(offer, false)
+                .is_some_and(|progress| progress.result().is_some())
+    }
+}
+
+/// The offer the live period deals, if the organizer can fight now.
+fn live_offer<'a>(
+    client: &'a OrganizerClient,
+    session: &ObserverSession,
+) -> Option<&'a OrganizerEngagementOffer> {
+    client
+        .view
+        .as_ref()
+        .filter(|view| {
+            client.campaign == Some(*session.campaign.as_uuid())
+                && view.period == session.durable_tick
+                && session.viewed_tick == session.durable_tick
+        })
+        .and(client.engagement.as_ref())
+}
+
+/// Whether the board offers the table: the live period deals an engagement.
+pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
+    live_offer(client, session).is_some()
+}
+
+/// The name of the hex an engagement is fought at, as the organizer knows it.
+pub(super) fn site_name(
+    view: &babylon_persistence::runtime_session::OrganizerView,
+    site: u64,
+) -> &'static str {
+    match view.agitation {
+        Some(notice) if site == notice.workplace_cell => "At our workplace",
+        Some(notice) if site == notice.neighbourhood_cell => "In our neighbourhood",
+        _ => "At a hex of our county",
+    }
+}
+
+/// The sealed hand in a line: how many cards, and who plays them.
+pub(super) fn hand_line(engagement: &OrganizerEngagement) -> String {
+    let cards = engagement
+        .hand
+        .iter()
+        .filter(|slot| **slot != ENGAGEMENT_UNUSED)
+        .count();
+    let who = if engagement.auto {
+        "left to the engine"
+    } else {
+        "played card by card"
+    };
+    format!("{cards} cards sealed · {who}")
+}
+
+/// A card in the words the table uses: strength as a word, people as a number.
+fn card_words(card: &EngagementCard) -> String {
+    let people = match card.people {
+        0 => String::new(),
+        1 => " · 1 person".into(),
+        count => format!(" · {count} people"),
+    };
+    format!(
+        "{} · {} · {}{people}",
+        card.kind.label(),
+        card.lane().label(),
+        card.strength.label()
+    )
+}
+
+fn state_words(offer: &OrganizerEngagementOffer) -> String {
+    let state = &offer.state;
+    let open_files = state.cases.iter().filter(|case| case.open).count();
+    let closed = state.cases.len() - open_files;
+    let reserves: u64 = state.reserves.iter().map(|(_, people)| *people).sum();
+    let mut text = format!(
+        "The State: 3 patrols, {} investigators, {open_files} open files on us, {closed} closed cases it tells stories with",
+        state.investigators.max(1)
+    );
+    if reserves > 0 {
+        let _ = write!(text, ", a reserve of {reserves} it can call");
+    } else {
+        text.push_str(", no reserve left to call this period");
+    }
+    if state.ultra_left {
+        text.push_str(
+            "\nWe have attacked more than we have organized lately: the county's Word opens against us.",
+        );
+    }
+    text
+}
+
+fn append_deck(text: &mut String, table: &ContactTable, offer: &OrganizerEngagementOffer) {
+    let _ = writeln!(
+        text,
+        "\nOur deck · loaded {} of {ENGAGEMENT_HAND_MAX}",
+        table.hand.len()
+    );
+    for (position, card) in offer.deck.iter().enumerate() {
+        let cursor = if position == table.cursor { ">" } else { " " };
+        let loaded = if u8::try_from(position).is_ok_and(|p| table.hand.contains(&p)) {
+            " · LOADED"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            text,
+            "{cursor} {}. {}{loaded}",
+            position + 1,
+            card_words(card)
+        );
+    }
+    text.push_str(
+        "\nStreet is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here, or leave it to the engine with the same dice.",
+    );
+}
+
+fn lane_line(progress: &EngagementProgress, lane: EngagementLane) -> String {
+    let words = |side| {
+        let cards: Vec<&str> = progress
+            .table(side, lane)
+            .map(|card| card.strength.label())
+            .collect();
+        if cards.is_empty() {
+            "nothing".into()
+        } else {
+            cards.join(", ")
+        }
+    };
+    format!(
+        "{} · us: {} · the State: {}",
+        lane.label(),
+        words(EngagementSide::Movement),
+        words(EngagementSide::State)
+    )
+}
+
+fn append_last_draw(text: &mut String, progress: &EngagementProgress) {
+    let Some(draw) = progress
+        .turns
+        .iter()
+        .rev()
+        .find_map(|turn| turn.draw.as_ref())
+    else {
+        return;
+    };
+    let shares: Vec<String> = draw
+        .odds
+        .iter()
+        .map(|odds| {
+            let act = match odds.act {
+                EngagementAct::Pass => "wait".to_owned(),
+                EngagementAct::Play(position) => progress
+                    .state_hand
+                    .get(usize::from(position))
+                    .map_or_else(|| "a card".into(), |card| card.kind.label().to_lowercase()),
+            };
+            format!("{act} {} in {}", odds.weight, draw.total)
+        })
+        .collect();
+    let _ = writeln!(text, "The State's last draw: {}", shares.join(" · "));
+}
+
+fn append_fight(
+    text: &mut String,
+    table: &ContactTable,
+    offer: &OrganizerEngagementOffer,
+    progress: &EngagementProgress,
+) {
+    for (round, won) in &progress.rounds {
+        let _ = writeln!(
+            text,
+            "{} · {}",
+            round.label(),
+            if *won { "ours" } else { "the State's" }
+        );
+    }
+    for lane in EngagementLane::ALL {
+        let _ = writeln!(text, "{}", lane_line(progress, lane));
+    }
+    append_last_draw(text, progress);
+    if progress.state_hand_visible() {
+        let cards: Vec<String> = progress.state_hand.iter().map(card_words).collect();
+        let _ = writeln!(
+            text,
+            "We hold Eyes, so we see the State's hand: {}",
+            cards.join("; ")
+        );
+    } else {
+        let _ = writeln!(
+            text,
+            "The State's hand is face down: {} cards",
+            progress.state_hand.len()
+        );
+    }
+    match &progress.status {
+        EngagementStatus::AwaitingMovement { round, open } => {
+            let _ = writeln!(text, "\n{} · our move", round.label());
+            for (stop, position) in open.iter().enumerate() {
+                let cursor = if stop == table.cursor { ">" } else { " " };
+                let card = table
+                    .hand
+                    .get(usize::from(*position))
+                    .and_then(|deck| offer.deck.get(usize::from(*deck)));
+                if let Some(card) = card {
+                    let _ = writeln!(text, "{cursor} {}", card_words(card));
+                }
+            }
+            text.push_str("Pass to wait out the round. A pass in Approach refuses battle.");
+        }
+        EngagementStatus::Finished(result) => {
+            let word = match result.word {
+                EngagementWord::Won => "the county reads it our way",
+                EngagementWord::Even => "neither story carries",
+                EngagementWord::Lost => "the county reads it the State's way",
+            };
+            let _ = write!(text, "\nOutcome: {} · {word}", result.outcome.label());
+            if !result.lost.is_empty() {
+                let lost: Vec<String> = result
+                    .lost
+                    .iter()
+                    .map(|loss| card_words(&loss.card))
+                    .collect();
+                let _ = write!(text, "\nWe lose: {}", lost.join("; "));
+            }
+            if !result.captured.is_empty() {
+                let _ = write!(
+                    text,
+                    "\nWe take {} pieces of the State's materiel",
+                    result.captured.len()
+                );
+            }
+            text.push_str(
+                "\nDraft the engagement to review it. Who is killed and who is taken is drawn when the period resolves.",
+            );
+        }
+    }
+}
+
+/// The body of the reading.
+pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
+    let (Some(view), Some(offer)) = (client.view.as_ref(), live_offer(client, session)) else {
+        return "No engagement is dealt at the live period. Return Live, in a campaign that plays agitation.".into();
+    };
+    let table = &client.contact;
+    let mut text = format!(
+        "{QUESTION}\n\n{} · period {} · against City PD\n{}\n",
+        site_name(view, offer.site),
+        offer.period,
+        state_words(offer)
+    );
+    match (table.stage, table.progress(offer, false)) {
+        (ContactStage::Fighting, Some(progress)) => {
+            append_fight(&mut text, table, offer, &progress);
+        }
+        _ => append_deck(&mut text, table, offer),
+    }
+    text
+}
+
+/// The table's controls, spawned once; each shows only where it applies.
+pub(super) fn spawn_controls(body: &mut ChildSpawnerCommands) {
+    body.spawn((ui::column(), DetailControls(OrganizerInspector::Contact)))
+        .with_children(|panel| {
+            panel.spawn(ui::row()).with_children(|row| {
+                for (label, control) in [
+                    ("Previous card", ContactControl::Previous),
+                    ("Next card", ContactControl::Next),
+                    ("Load or unload", ContactControl::Load),
+                    ("Play this card", ContactControl::Play),
+                    ("Pass", ContactControl::Pass),
+                ] {
+                    ui::button(row, label, OrganizerAction::Contact(control));
+                }
+            });
+            panel.spawn(ui::row()).with_children(|row| {
+                for (label, control) in [
+                    ("Seal the hand", ContactControl::Seal),
+                    ("Leave it to the engine", ContactControl::Engine),
+                    ("Draft the engagement", ContactControl::Draft),
+                    ("Start over", ContactControl::Reset),
+                ] {
+                    ui::button(row, label, OrganizerAction::Contact(control));
+                }
+            });
+        });
+}
+
+/// Whether one of the table's controls is shown now, or `None` for any other control.
+pub(super) fn control_visible(
+    action: OrganizerAction,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    open: OrganizerInspector,
+) -> Option<bool> {
+    match action {
+        OrganizerAction::Inspect(OrganizerInspector::Contact) => {
+            Some(!open.is_reading() && has_entry(client, session))
+        }
+        OrganizerAction::Contact(control) => Some(
+            open == OrganizerInspector::Contact
+                && live_offer(client, session).is_some_and(|offer| {
+                    let table = &client.contact;
+                    match control {
+                        ContactControl::Previous | ContactControl::Next => {
+                            table.stops(offer).len() > 1
+                        }
+                        ContactControl::Load | ContactControl::Seal | ContactControl::Engine => {
+                            table.stage == ContactStage::Loading
+                        }
+                        ContactControl::Play | ContactControl::Pass => table.awaiting(offer),
+                        ContactControl::Draft => table.finished(offer),
+                        ContactControl::Reset => true,
+                    }
+                }),
+        ),
+        _ => None,
+    }
+}
+
+/// Whether a table control can be used now.
+pub(super) fn control_enabled(
+    control: ContactControl,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> bool {
+    let Some(offer) = live_offer(client, session) else {
+        return false;
+    };
+    let table = &client.contact;
+    match control {
+        ContactControl::Previous => table.cursor > 0,
+        ContactControl::Next => table.cursor + 1 < table.stops(offer).len(),
+        ContactControl::Load => table.at_cursor(offer).is_some_and(|position| {
+            table.hand.contains(&position) || table.hand.len() < ENGAGEMENT_HAND_MAX
+        }),
+        ContactControl::Seal => table.progress(offer, false).is_some(),
+        ContactControl::Play => table.awaiting(offer) && table.at_cursor(offer).is_some(),
+        ContactControl::Pass => table.awaiting(offer),
+        ContactControl::Engine => {
+            table.progress(offer, true).is_some()
+                && super::workspace::reviewable(
+                    client,
+                    session,
+                    engagement_choice(table, offer, true),
+                )
+        }
+        ContactControl::Draft => {
+            table.finished(offer)
+                && super::workspace::reviewable(
+                    client,
+                    session,
+                    engagement_choice(table, offer, false),
+                )
+        }
+        ContactControl::Reset => !table.hand.is_empty() || !table.plays.is_empty(),
+    }
+}
+
+fn engagement_choice(
+    table: &ContactTable,
+    offer: &OrganizerEngagementOffer,
+    auto: bool,
+) -> OrganizerChoice {
+    OrganizerChoice::Engage(table.sealed(offer, auto))
+}
+
+/// Acts on the table. Drafting goes through `choose`, like every other ruling.
+pub(super) fn perform(
+    control: ContactControl,
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    choose: impl FnOnce(&mut OrganizerClient, OrganizerChoice),
+) -> bool {
+    let Some(offer) = live_offer(client, session).cloned() else {
+        return false;
+    };
+    let table = &mut client.contact;
+    match control {
+        ContactControl::Previous => {
+            table.cursor = table.cursor.saturating_sub(1);
+        }
+        ContactControl::Next => {
+            if table.cursor + 1 < table.stops(&offer).len() {
+                table.cursor += 1;
+            }
+        }
+        ContactControl::Load => {
+            let Some(position) = table.at_cursor(&offer) else {
+                return false;
+            };
+            if let Some(index) = table.hand.iter().position(|loaded| *loaded == position) {
+                table.hand.remove(index);
+            } else if table.hand.len() < ENGAGEMENT_HAND_MAX {
+                table.hand.push(position);
+            } else {
+                return false;
+            }
+        }
+        ContactControl::Seal => {
+            if table.progress(&offer, false).is_none() {
+                return false;
+            }
+            table.stage = ContactStage::Fighting;
+            table.cursor = 0;
+        }
+        ContactControl::Play | ContactControl::Pass => {
+            let play = if control == ContactControl::Pass {
+                ENGAGEMENT_PASS
+            } else {
+                let Some(position) = table.at_cursor(&offer) else {
+                    return false;
+                };
+                position
+            };
+            if !table.awaiting(&offer) || table.plays.len() >= ENGAGEMENT_PLAY_MAX {
+                return false;
+            }
+            table.plays.push(play);
+            table.cursor = 0;
+        }
+        ContactControl::Engine | ContactControl::Draft => {
+            let auto = control == ContactControl::Engine;
+            if table.progress(&offer, auto).is_none() {
+                return false;
+            }
+            let choice = engagement_choice(table, &offer, auto);
+            choose(client, choice);
+        }
+        ContactControl::Reset => {
+            let dealt = table.dealt;
+            *table = ContactTable {
+                dealt,
+                ..ContactTable::default()
+            };
+        }
+    }
+    true
+}
+
+/// A deal of four cards at `site` for `period`, for the tests.
+#[cfg(test)]
+pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
+    use babylon_practice_contract::{EngagementCardKind, EngagementStateSide, EngagementStrength};
+    let deck: Vec<EngagementCard> = [
+        (EngagementCardKind::Organizer, EngagementStrength::Solid, 1),
+        (EngagementCardKind::Supporter, EngagementStrength::Heavy, 6),
+        (
+            EngagementCardKind::Investigation,
+            EngagementStrength::Solid,
+            0,
+        ),
+        (EngagementCardKind::Readiness, EngagementStrength::Thin, 0),
+    ]
+    .into_iter()
+    .zip(0_u8..)
+    .map(|((kind, strength, people), index)| {
+        EngagementCard::derive(kind, &[index], strength, people)
+    })
+    .collect();
+    OrganizerEngagementOffer {
+        period,
+        site,
+        deck_digest: babylon_practice_contract::engagement_deck_digest(&deck),
+        deck,
+        state: EngagementStateSide {
+            county: *b"26163",
+            period,
+            investigators: 1,
+            cases: Vec::new(),
+            reserves: Vec::new(),
+            ultra_left: false,
+        },
+        key: [7; 32],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn offer() -> OrganizerEngagementOffer {
+        dealt(4, 9)
+    }
+
+    fn loaded(offer: &OrganizerEngagementOffer, positions: &[u8]) -> ContactTable {
+        let mut table = ContactTable::default();
+        table.follow(Some(offer));
+        table.hand = positions.to_vec();
+        table
+    }
+
+    #[test]
+    fn a_new_deal_clears_the_table_and_the_same_deal_keeps_it() {
+        let offer = offer();
+        let mut table = loaded(&offer, &[0, 1]);
+        table.follow(Some(&offer));
+        assert_eq!(table.hand, vec![0, 1]);
+        let mut next = offer.clone();
+        next.period = 5;
+        table.follow(Some(&next));
+        assert_eq!(table.hand, Vec::<u8>::new());
+    }
+
+    #[test]
+    fn the_sealed_hand_is_the_fight_the_tick_replays() {
+        let offer = offer();
+        let mut table = loaded(&offer, &[1, 0, 2]);
+        table.stage = ContactStage::Fighting;
+        // Play the first open card at every turn until the duel ends.
+        while let Some(EngagementStatus::AwaitingMovement { open, .. }) = table
+            .progress(&offer, false)
+            .map(|progress| progress.status)
+        {
+            table
+                .plays
+                .push(open.first().copied().unwrap_or(ENGAGEMENT_PASS));
+        }
+        let engagement = table.sealed(&offer, false);
+        assert_eq!(&engagement.hand[..3], &[1, 0, 2]);
+        let setup = engagement_setup(&engagement, &offer.deck, &offer.state, offer.key)
+            .expect("the deck the table was dealt");
+        let replayed = replay_engagement(
+            &setup,
+            &babylon_practice_contract::engagement_plays(&engagement),
+            false,
+        )
+        .expect("a fight the table played");
+        assert_eq!(Some(replayed), table.progress(&offer, false));
+        assert!(table.finished(&offer));
+    }
+
+    #[test]
+    fn the_engine_takes_the_hand_and_no_plays() {
+        let offer = offer();
+        let mut table = loaded(&offer, &[0, 1]);
+        table.plays.push(ENGAGEMENT_PASS);
+        let engagement = table.sealed(&offer, true);
+        assert!(engagement.auto);
+        assert!(engagement
+            .plays
+            .iter()
+            .all(|play| *play == ENGAGEMENT_UNUSED));
+        assert!(table
+            .progress(&offer, true)
+            .is_some_and(|progress| progress.result().is_some()));
+    }
+
+    #[test]
+    fn an_empty_hand_cannot_be_sealed() {
+        let offer = offer();
+        let table = loaded(&offer, &[]);
+        assert!(table.progress(&offer, false).is_none());
+        assert!(table.progress(&offer, true).is_none());
+    }
+
+    #[test]
+    fn the_reading_names_strength_in_words_and_people_in_numbers() {
+        let offer = offer();
+        let table = loaded(&offer, &[1]);
+        let mut text = String::new();
+        append_deck(&mut text, &table, &offer);
+        assert!(text.contains("Supporters · Word · heavy · 6 people · LOADED"));
+        assert!(text.contains("loaded 1 of 6"));
+    }
+}

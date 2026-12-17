@@ -98,6 +98,8 @@ pub(crate) enum OrganizerAction {
     MeetingAnswer(AgendaItemId, MeetingChoice),
     /// Answers one member's detention for the next meeting in the personal draft.
     DetentionAnswer(OrganizationMemberId, DetentionAnswer),
+    /// One control of the Contact card table.
+    Contact(super::contact::ContactControl),
 }
 
 /// Feedback for an accepted local navigation or draft selection.
@@ -1265,6 +1267,10 @@ fn link_enabled(link: DatedLink, client: &OrganizerClient, session: &ObserverSes
         }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one match arm per organizer control keeps every enabled rule in one place"
+)]
 pub(super) fn enabled(
     action: OrganizerAction,
     client: &OrganizerClient,
@@ -1283,6 +1289,9 @@ pub(super) fn enabled(
         OrganizerAction::Choose(choice) => workspace::reviewable(client, session, choice),
         OrganizerAction::RosterPage(_) | OrganizerAction::ChooseRosterSlot(_) => {
             super::county::control_enabled(action, client, session)
+        }
+        OrganizerAction::Contact(control) => {
+            super::contact::control_enabled(control, client, session)
         }
         OrganizerAction::DraftFromReport => {
             client.report_aid_choice(session).is_some_and(|choice| {
@@ -1642,6 +1651,10 @@ fn record_navigation(action: OrganizerAction, navigation: &mut NavigationHistory
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one match arm per organizer control keeps every action route in one place"
+)]
 fn perform_action(
     action: OrganizerAction,
     state: &mut ActionState,
@@ -1700,6 +1713,12 @@ fn perform_action(
         }
         OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
             return super::meeting::perform(action, client, session);
+        }
+        OrganizerAction::Contact(control) => {
+            let now = time.elapsed_secs_f64();
+            return super::contact::perform(control, client, session, |client, choice| {
+                choose_approach(client, reach, focus, now, choice);
+            });
         }
         OrganizerAction::FocusAmount(field) => {
             if let Some((entity, _)) = fields.iter().find(|(_, value)| **value == field) {

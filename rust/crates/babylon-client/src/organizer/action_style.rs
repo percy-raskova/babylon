@@ -12,6 +12,7 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::Engage(_)
         | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)

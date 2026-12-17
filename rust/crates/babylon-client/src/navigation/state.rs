@@ -178,6 +178,9 @@ pub enum OrganizerInspector {
     /// The doctrine tree and the State's tree: which line we declare, and what the police can
     /// do to us now, as far as we know (PER-403).
     Doctrine,
+    /// Contact: the card table of an engagement with the State at the street, where the
+    /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
+    Contact,
     /// The history of committed periods, which the board's Trends button opens. It is not a
     /// reading: it shows in the shell's History region and the board under it takes input.
     History,

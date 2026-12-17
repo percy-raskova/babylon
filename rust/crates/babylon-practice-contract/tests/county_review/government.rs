@@ -666,6 +666,7 @@ fn a_government_keeps_its_motion_its_roll_call_and_its_law() {
         }),
         roll_call: Some(voted(10, county_floor.clone())),
         enacted: vec![county_floor],
+        ..CountyLaw::default()
     };
     assert!(!law.is_empty());
     assert!(CountyLaw::default().is_empty());
@@ -875,6 +876,109 @@ fn a_law_in_force_is_an_act_of_the_county_citing_the_row() {
             "county_law_preempted/private_pay_floor/{}",
             hex(&by.0)
         )]
+    );
+}
+
+/// The motion moved at 53 that lapsed at 54, its mover having lost every seat.
+fn lapsed() -> practice_contract::CountyLapsedMotion {
+    practice_contract::CountyLapsedMotion {
+        lapsed_period: 54,
+        motion: motion(floor(practice_contract::Lever::CountyPayFloor, 30)),
+        reason: practice_contract::LapseReason::MoverHoldsNoSeat,
+    }
+}
+
+/// Design D.3: a bill whose mover holds no seat when its roll call comes lapses. The county keeps
+/// the lapse beside its law, and its bytes hold it only when there is one.
+#[test]
+fn a_government_keeps_the_motion_that_lapsed() {
+    let (config, _) = support::state_after_contact();
+    let law = CountyLaw {
+        lapsed: vec![lapsed()],
+        ..CountyLaw::default()
+    };
+    assert!(!law.is_empty(), "a lapse is part of the county's law");
+    let state = governed(CountyGovernment {
+        law,
+        ..standing(body_with(0))
+    });
+    assert_eq!(
+        practice_contract::validate_county_review_state(&config, &state),
+        Ok(())
+    );
+    let bytes = practice_contract::encode_county_review_state(&state).expect("the state encodes");
+    let text = String::from_utf8(bytes.clone()).expect("canonical JSON is text");
+    assert!(text.contains("\"lapsed\":[{"), "{text}");
+    assert!(
+        text.contains("\"reason\":\"mover_holds_no_seat\""),
+        "{text}"
+    );
+    assert_eq!(
+        practice_contract::decode_county_review_state(&bytes),
+        Ok(state)
+    );
+    let quiet = governed(standing(body_with(1)));
+    let bytes = practice_contract::encode_county_review_state(&quiet).expect("the state encodes");
+    assert!(!String::from_utf8(bytes)
+        .expect("canonical JSON is text")
+        .contains("lapsed"));
+}
+
+#[test]
+fn a_lapse_the_county_cannot_hold_is_refused() {
+    let (config, _) = support::state_after_contact();
+    let mut elsewhere = lapsed();
+    elsewhere.motion.bill.jurisdiction = LawJurisdiction::Place(*b"26125");
+    let early = practice_contract::CountyLapsedMotion {
+        lapsed_period: 52,
+        ..lapsed()
+    };
+    let later = practice_contract::CountyLapsedMotion {
+        lapsed_period: 55,
+        ..lapsed()
+    };
+    for lapses in [vec![elsewhere], vec![early], vec![lapsed(), later]] {
+        let state = governed(CountyGovernment {
+            law: CountyLaw {
+                lapsed: lapses,
+                ..CountyLaw::default()
+            },
+            ..standing(body_with(0))
+        });
+        assert_eq!(
+            practice_contract::validate_county_review_state(&config, &state),
+            Err(CountyReviewError::GovernmentShape)
+        );
+    }
+}
+
+#[test]
+fn a_lapse_is_an_act_of_the_county_citing_the_motion() {
+    let record = lapsed();
+    let events = practice_contract::county_motion_lapsed_events(&record, COUNTY, 4)
+        .expect("the lapse's events");
+    assert_eq!(events.len(), 1);
+    let act = &events[0];
+    assert_eq!(act.kind, EventKind::Act);
+    assert_eq!(act.actor, Some(EventActor::StateApparatus(COUNTY)));
+    assert_eq!(act.causes, vec![EventCause::Decision(record.digest())]);
+    assert_eq!((act.period, act.ordinal), (54, 4));
+    assert_eq!(
+        act.writes,
+        vec!["county_motion_lapsed/county_pay_floor/mover_holds_no_seat".to_owned()]
+    );
+    let other = practice_contract::CountyLapsedMotion {
+        lapsed_period: 55,
+        ..lapsed()
+    };
+    assert_ne!(
+        other.digest(),
+        record.digest(),
+        "the digest follows the lapse"
+    );
+    assert_eq!(
+        "county_motion_lapsed".parse::<DecisionKind>(),
+        Ok(DecisionKind::CountyMotionLapsed)
     );
 }
 

@@ -185,6 +185,9 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
         }
         DecisionKind::CountyRollCall => "the county body's vote on a bill, seat by seat",
         DecisionKind::CountyLaw => "a row of the county's law in its first period",
+        DecisionKind::CountyMotionLapsed => {
+            "a bill that lapsed without a roll call, its mover holding no seat"
+        }
     }
 }
 

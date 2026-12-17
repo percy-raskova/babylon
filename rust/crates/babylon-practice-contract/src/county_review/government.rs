@@ -282,6 +282,7 @@ impl CountyGovernment {
             law: CountyLaw {
                 motion: None,
                 roll_call: None,
+                lapsed: Vec::new(),
                 enacted: Vec::new(),
             },
         }

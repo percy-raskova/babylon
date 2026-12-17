@@ -3,8 +3,10 @@
 //! the rows the body enacted; and the events of a motion, a roll call and a law in force.
 //!
 //! A bill moved in period N is voted at the close of N+1, where its roll call is news for all,
-//! and a bill enacted is in force in N+2 (ADR331 G15). A county keeps no law until a bill is
-//! moved, so a play in which no seat moves one keeps every byte of the county's state.
+//! and a bill enacted is in force in N+2 (ADR331 G15). A bill whose mover holds no seat when its
+//! roll call comes lapses: the body takes no roll call, nothing is enacted, and the county says so
+//! (design D.3). A county keeps no law until a bill is moved, so a play in which no seat moves one
+//! keeps every byte of the county's state.
 
 use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
@@ -34,6 +36,8 @@ pub const COUNTY_LAW_ENACTED: &str = "county_law_enacted";
 pub const COUNTY_LAW_IN_FORCE: &str = "county_law_in_force";
 /// What a row void from its first period writes, naming the row above that voids it.
 pub const COUNTY_LAW_PREEMPTED: &str = "county_law_preempted";
+/// What a motion that lapsed without a roll call writes, with its lever and the reason.
+pub const COUNTY_MOTION_LAPSED: &str = "county_motion_lapsed";
 
 /// A bill moved from a seat and waiting for the body's vote: the period it was moved in, the
 /// organization that moved it, the receipt of the motion and the row.
@@ -79,8 +83,51 @@ fn digest_of<T: Serialize>(domain: &[u8], body: &T) -> [u8; 32] {
     content_digest::sha256_of(&preimage)
 }
 
-/// The county's law: a motion waiting for its vote, the last roll call, and the rows the body
-/// enacted, in the register's order. Each is absent from the bytes while empty.
+/// Why a motion lapsed without a roll call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LapseReason {
+    /// The organization that moved the bill holds no seat on the body when its roll call comes:
+    /// it lost every seat at a seating before the vote, or in the period it moved the bill.
+    MoverHoldsNoSeat,
+}
+
+impl LapseReason {
+    /// The reason as an event writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MoverHoldsNoSeat => "mover_holds_no_seat",
+        }
+    }
+}
+
+/// A motion that lapsed: the period it lapsed in, the motion, and why. The body took no roll call
+/// on it and nothing of it was enacted (design D.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CountyLapsedMotion {
+    /// The period the motion lapsed in: the period of its roll call, or the period it was moved
+    /// in where its mover lost every seat at that period's seating.
+    pub lapsed_period: u64,
+    /// The motion that lapsed.
+    pub motion: CountyMotion,
+    /// Why it lapsed.
+    pub reason: LapseReason,
+}
+
+impl CountyLapsedMotion {
+    /// The digest of the lapse as a decision (the county administration's): its JSON under its
+    /// domain.
+    #[must_use]
+    pub fn digest(&self) -> [u8; 32] {
+        digest_of(b"babylon.county-motion-lapsed.v1\0", self)
+    }
+}
+
+/// The county's law: a motion waiting for its vote, the last roll call, the motions that lapsed
+/// in the last period one did, and the rows the body enacted, in the register's order. Each is
+/// absent from the bytes while empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CountyLaw {
@@ -90,21 +137,28 @@ pub struct CountyLaw {
     /// The body's last roll call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub roll_call: Option<CountyRollCall>,
+    /// The motions that lapsed in the last period one lapsed in, in the order they lapsed: the
+    /// motion waiting from an earlier period, then the period's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lapsed: Vec<CountyLapsedMotion>,
     /// The rows the body enacted, in the register's order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enacted: Vec<LawRow>,
 }
 
 impl CountyLaw {
-    /// Whether the county keeps no law: no motion, no roll call and no row.
+    /// Whether the county keeps no law: no motion, no roll call, no lapse and no row.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.motion.is_none() && self.roll_call.is_none() && self.enacted.is_empty()
+        self.motion.is_none()
+            && self.roll_call.is_none()
+            && self.lapsed.is_empty()
+            && self.enacted.is_empty()
     }
 
     /// Checks the law against the county `jurisdiction`: every row is the county's and valid, the
-    /// enacted rows stand in the register's order, each once, and a roll call is of a motion
-    /// moved before its vote.
+    /// enacted rows stand in the register's order, each once, a roll call is of a motion moved
+    /// before its vote, and the lapses are of one period, each of a motion moved by then.
     pub(super) fn is_of(&self, jurisdiction: LawJurisdiction) -> bool {
         let of_county = |row: &LawRow| row.jurisdiction == jurisdiction && row.validate().is_ok();
         let motion = self
@@ -117,9 +171,14 @@ impl CountyLaw {
                 && record.roll_call.mover == record.motion.mover
                 && record.motion.moved_period < record.voted_period
         });
+        let lapsed = self.lapsed.iter().all(|lapse| {
+            of_county(&lapse.motion.bill)
+                && lapse.motion.moved_period <= lapse.lapsed_period
+                && lapse.lapsed_period == self.lapsed[0].lapsed_period
+        });
         let enacted = self.enacted.iter().all(of_county)
             && crate::government_rows_in_register_order(&self.enacted).unwrap_or(false);
-        motion && roll_call && enacted
+        motion && roll_call && lapsed && enacted
     }
 }
 
@@ -182,6 +241,33 @@ pub fn county_motion_events(
     );
     crate::event::validate_shape(&event)?;
     Ok(vec![event])
+}
+
+/// The event of a motion that lapsed, at `ordinal` in the period it lapsed in: the county
+/// administration `actor` records it, its decision being the lapse, which holds the motion, and
+/// it writes the lever and the reason. No roll call follows.
+///
+/// # Errors
+///
+/// The event schema's refusal.
+pub fn county_motion_lapsed_events(
+    record: &CountyLapsedMotion,
+    actor: u64,
+    ordinal: u32,
+) -> Result<Vec<CausalEvent>, EventError> {
+    let act = county_act(
+        actor,
+        record.lapsed_period,
+        ordinal,
+        record.digest(),
+        format!(
+            "{COUNTY_MOTION_LAPSED}/{}/{}",
+            record.motion.bill.lever,
+            record.reason.as_str()
+        ),
+    );
+    crate::event::validate_shape(&act)?;
+    Ok(vec![act])
 }
 
 /// The events of a roll call from `ordinal`, in the period of the vote: the county's body,

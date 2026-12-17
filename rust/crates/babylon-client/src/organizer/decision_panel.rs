@@ -58,7 +58,8 @@ pub(super) fn panel(decision: &EventDecision) -> Option<String> {
         | DecisionKind::CountyElection
         | DecisionKind::CountyFiling
         | DecisionKind::CountyRollCall
-        | DecisionKind::CountyLaw => None,
+        | DecisionKind::CountyLaw
+        | DecisionKind::CountyMotionLapsed => None,
     }
 }
 

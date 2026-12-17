@@ -914,7 +914,7 @@ fn a_workplace_is_organizable_where_a_row_pays_a_wage_to_people_on_the_rolls() {
 /// hire a little extra help, those helpers can go on strike") as the Director's card of 2026-12-15 18:27Z, "Count
 /// the actual profit drop", leaves it: where an owner works three hours for each waged hour, the helpers can be
 /// called out and the owner keeps working. A full stoppage of the helpers' hours stops the waged quarter of the
-/// workplace's profit, and the struck close counts the waged quarter of that fall: a sixteenth of the profit. The
+/// workplace's profit, and the struck close counts that fall once (ADR363 R3.3, settled 2026-12-17). The
 /// forecast's L is no more than the close counts for the same stoppage, so it promises no win the close's own
 /// count cannot make.
 #[test]
@@ -940,8 +940,8 @@ fn where_an_owner_works_the_forecast_reads_no_more_than_the_struck_close_counts(
     let counted = *played.counts.first().expect("a struck close");
     assert_eq!(
         counted,
-        times(profit, 1, 16),
-        "the struck close counts the waged quarter of the quarter that fell: {played:?}"
+        times(profit, 1, 4),
+        "the struck close counts the quarter that fell, once: {played:?}"
     );
     assert!(
         shown.lost_profit <= counted,
@@ -952,9 +952,10 @@ fn where_an_owner_works_the_forecast_reads_no_more_than_the_struck_close_counts(
         shown.lost_profit, counted,
         "L is what the close counts where the world is held to the forecast's premises"
     );
-    // L is one period of the strikers' pay. A year of eight steps is 2.6 periods of it and the helpers stay out
-    // two: the call loses, at the weighings and in the forecast, where the waged quarter of the whole profit (four
-    // periods of their pay) would have read a win at the first struck close.
+    // L is the waged quarter of the whole profit, four periods of the strikers' pay. A year of eight steps is 2.6
+    // periods of it, so the employer gives way at the first struck close, at the weighings and in the forecast,
+    // before the helpers' two periods of savings run out. Parting the fall again (ADR363 R3.3) read one period
+    // and a call that could not be won.
     let eight = ask(&shown, 8);
     assert_eq!(
         (
@@ -963,10 +964,10 @@ fn where_an_owner_works_the_forecast_reads_no_more_than_the_struck_close_counts(
             eight.wins_after,
             eight.wins_after_full_only
         ),
-        (Some(3), 2, None, None),
+        (Some(1), 2, Some(1), Some(1)),
         "{eight:?}"
     );
-    assert_eq!(played.won, None, "{played:?}");
+    assert_eq!(played.won, Some(1), "{played:?}");
     // Each ask against the weighings, the count at each close and the close the employer gives way at.
     let endless = Held::new(SHOP_A, 0, nothing, savings()).with_a_working_owner(waged * 3);
     assert_eq!(check(&held, &endless, nothing), shown);
@@ -999,8 +1000,9 @@ fn a_part_stoppage_where_an_owner_works_is_counted_both_ways_as_the_weighings_do
     let forecast = check(&held, &endless, support::dollars(100_000));
     assert_eq!(forecast.hours, 40, "the helpers' forty hours");
     assert_eq!(
-        forecast.lost_profit, pay,
-        "L is the waged quarter of the quarter of the profit a full stoppage stops"
+        forecast.lost_profit,
+        times(pay, 4, 1),
+        "L is the waged quarter of the profit, the quarter a full stoppage stops"
     );
     for row in &forecast.asks {
         assert_eq!(
@@ -1011,6 +1013,6 @@ fn a_part_stoppage_where_an_owner_works_is_counted_both_ways_as_the_weighings_do
         );
     }
     // Where a part-struck period costs what a full one does, each adds L: a year of eight steps is 2.6 periods
-    // of the strikers' pay, so the employer gives way at the third struck close.
-    assert_eq!(ask(&forecast, 8).wins_after, Some(3));
+    // of the strikers' pay and L is four, so the employer gives way at the first struck close.
+    assert_eq!(ask(&forecast, 8).wins_after, Some(1));
 }

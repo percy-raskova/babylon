@@ -217,7 +217,7 @@ kind = "rule-file"
 status = "god-mode"
 producer = "content/scenarios/national/class-theory.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/class-theory.bsl"
-effect = "Each class body's imperial rent in hours (commanded past given, ADR364), as the class screen's '· N hours of imperial rent'."
+effect = "Each class body's imperial rent in hours (commanded past given, ADR365), as the class screen's '· N hours of imperial rent'."
 reason = "In the roster only with [class_hypergraph] on, and shown only on the god-mode class screen (G key). No rule or player view reads the rent yet: the consciousness gate that would use it waits on ADR171 OQ9's guard."
 tracking = "PER-405"
 
@@ -297,7 +297,7 @@ kind = "rule-file"
 status = "test-only"
 producer = "rust/crates/babylon-tick/content/rules/fundamental-theorem.bsl"
 effect = "The fundamental theorem (economics namespace)."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare. Its theorem runs live, re-framed in hours on the class bodies, as rule/national/class-theory (ADR364)."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare. Its theorem runs live, re-framed in hours on the class bodies, as rule/national/class-theory (ADR365)."
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]

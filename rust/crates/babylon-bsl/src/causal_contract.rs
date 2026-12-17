@@ -349,7 +349,7 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         evidence: EvidenceClass::Derived,
         owner: "Director",
         date: "2026-12-17",
-        adr: "ADR364",
+        adr: "ADR365",
     },
     governed_attribution("economics/fundamental-theorem", RuleRole::Mechanic),
     GovernedRuleAttribution {
@@ -1869,7 +1869,7 @@ mod tests {
             let (evidence, date, adr) = match row.rule_id {
                 "class/reading" => (EvidenceClass::Derived, "2026-12-04", "ADR342"),
                 "economics/class-fundamental-theorem" => {
-                    (EvidenceClass::Derived, "2026-12-17", "ADR364")
+                    (EvidenceClass::Derived, "2026-12-17", "ADR365")
                 }
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),

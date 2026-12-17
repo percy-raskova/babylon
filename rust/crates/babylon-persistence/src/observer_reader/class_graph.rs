@@ -112,7 +112,7 @@ pub struct ClassNode {
     /// Units never measured, in millionths of a unit.
     pub units_unmeasured_micros: u64,
     /// The hours the class commands through wages past the hours it gives, in millionths of an
-    /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR364).
+    /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR365).
     /// `None` for a period kept before the class bodies were seeded.
     pub imperial_rent_micros: Option<u64>,
     /// Whether the place was banded this period; only `Lumpen` carries it.

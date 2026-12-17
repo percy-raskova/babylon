@@ -1,4 +1,4 @@
-ADR364_class_bodies_and_the_fundamental_theorem_in_hours:
+ADR365_class_bodies_and_the_fundamental_theorem_in_hours:
   status: proposed
   date: '2026-12-17'
   title: Each class of ADR342 gets its own node that the theory rules read, and the fundamental theorem runs live on it in hours
@@ -79,4 +79,4 @@ ADR364_class_bodies_and_the_fundamental_theorem_in_hours:
     - ADR171_national_question_rulings
     - ADR322_whose_hours
     - ADR342_class_as_a_hypergraph
-  file: ADR364_class_bodies_and_the_fundamental_theorem_in_hours.yaml
+  file: ADR365_class_bodies_and_the_fundamental_theorem_in_hours.yaml

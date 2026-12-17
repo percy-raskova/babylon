@@ -53,7 +53,7 @@ pub(super) struct NationalSources {
 }
 
 impl NationalSources {
-    /// Whether the roster holds the theory rules on the class bodies (ADR364).
+    /// Whether the roster holds the theory rules on the class bodies (ADR365).
     pub(super) const fn class_theory(&self) -> ClassTheory {
         if self.class_hypergraph {
             ClassTheory::Included

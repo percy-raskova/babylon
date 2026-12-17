@@ -303,7 +303,7 @@ fn money_size(income: u64, largest_income: u64, largest_class: u64) -> u64 {
 ///
 /// A class of persons shows its persons. A relation of money holds no person, and shows its
 /// income. A class with neither shows the households that stand in it. A class whose body
-/// stored an imperial rent above zero (ADR364) adds it, in hours to the nearest hour.
+/// stored an imperial rent above zero (ADR365) adds it, in hours to the nearest hour.
 fn class_measure(class: &ClassNode) -> String {
     let measure = base_measure(class);
     match class.imperial_rent_micros {

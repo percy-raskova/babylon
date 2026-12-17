@@ -53,6 +53,7 @@ pub(crate) enum RenderMode {
     OrganizerOrganizeSites,
     OrganizerDetention,
     OrganizerDoctrine,
+    OrganizerContact,
 }
 
 impl RenderMode {
@@ -92,6 +93,7 @@ impl RenderMode {
             Self::OrganizerOrganizeSites => "organizer-organize-sites",
             Self::OrganizerDetention => "organizer-detention",
             Self::OrganizerDoctrine => "organizer-doctrine",
+            Self::OrganizerContact => "organizer-contact",
             Self::OrganizerFoodRun => "organizer-food-run",
         }
     }
@@ -252,6 +254,7 @@ fn sample_frames(
                     OrganizerInspector::OrganizeSites => RenderMode::OrganizerOrganizeSites,
                     OrganizerInspector::Detention => RenderMode::OrganizerDetention,
                     OrganizerInspector::Doctrine => RenderMode::OrganizerDoctrine,
+                    OrganizerInspector::Contact => RenderMode::OrganizerContact,
                 },
                 (Workspace::Map, _) => money
                     .as_deref()

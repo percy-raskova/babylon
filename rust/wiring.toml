@@ -882,6 +882,14 @@ consumer = "rust/crates/babylon-client/src/observer_io/runtime.rs::NationalWorld
 effect = "Title row 'New Game · Wayne in the national world' founds the 260-period Wayne campaign."
 
 [[subsystem]]
+id = "feature/contact-engagement"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/engagement.rs::offer"
+consumer = "rust/crates/babylon-client/src/organizer/contact.rs::reading"
+effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck."
+
+[[subsystem]]
 id = "feature/causal-event-page"
 kind = "feature"
 status = "live"

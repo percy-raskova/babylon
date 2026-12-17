@@ -276,6 +276,14 @@ pub(super) fn intent_for_authorized_commitment(
             super::agitation::target(config).ok_or(OrganizerError::InvalidCommitment)?,
             vec![],
         ),
+        // An engagement aims force at the State's forces: a facility of the State the organization
+        // contests, named by the organization itself. The hand and the plays stay in the order.
+        OrganizerChoice::Engage(_) => (
+            PracticeId::Damage,
+            PracticeTargetTag::Facility,
+            target_identity(b"babylon.organizer-engage.v1", config.controlled_actor_id),
+            vec![],
+        ),
         // A declaration is the organization working on itself. It carries no control: the node it
         // declares is the evidence the intent names, so two declarations are two intents.
         OrganizerChoice::DeclareDoctrine { .. } => (
@@ -603,6 +611,7 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::ReviewContact(_) => Some(OrganizerOutcome::ReviewContactMade),
         OrganizerChoice::CallStrike { .. } => Some(OrganizerOutcome::StrikeCalled),
         OrganizerChoice::Agitate { .. } => Some(OrganizerOutcome::AgitationHeld),
+        OrganizerChoice::Engage(_) => Some(OrganizerOutcome::Engaged),
         OrganizerChoice::OrganizeAt { .. } => Some(OrganizerOutcome::WorkplaceContactMade),
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             Some(OrganizerOutcome::WorkplaceInvestigated)
@@ -625,6 +634,7 @@ fn partner_for_choice(
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::DeclareDoctrine { .. } => None,
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => Some(&config.workplace_partner),
@@ -1257,6 +1267,7 @@ fn execute_practice(
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::DeclareDoctrine { .. } => return Err(OrganizerError::InvalidCommitment),
     }

@@ -99,6 +99,8 @@ pub use agency_paid_receipt::{validate_committed_nonpaid, AgencyPaidReceipt};
 pub use city_pd::{
     CityPdAttempt, CityPdRegister, CityPdRegisterError, DecodedCityPdAttemptEvidence,
 };
+pub use county_government::county_body_as_it_stands;
+pub use county_law::register_of as county_law_register;
 pub use county_review::{
     CountyGroupLabor, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };

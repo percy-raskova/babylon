@@ -135,12 +135,12 @@ pub(super) fn hold_law(
 }
 
 /// The register the county's rows are weighed under: the Observed rows above the county and the
-/// rows its body enacted.
+/// rows its body enacted. Readers weigh a row's status under it, as the county's step does.
 ///
 /// # Errors
 ///
 /// The register's refusals.
-pub(crate) fn register_of(
+pub fn register_of(
     government: Option<&CountyGovernment>,
 ) -> Result<LawRegister, MaterialWorldError> {
     let mut rows = county_government::law_in_force()?.rows;

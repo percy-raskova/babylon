@@ -367,6 +367,24 @@ pub(super) fn standing_body(
     Ok(body)
 }
 
+/// The Commission as it stands at `period`, as a reader shows it: the body the county's
+/// `government` keeps, else the incumbents in every seat for the term of the last seating at or
+/// before `period` ([`standing_body`]), as the county's step would open it.
+///
+/// # Errors
+///
+/// The refusals of the calendar and of the body.
+pub fn county_body_as_it_stands(
+    terms: &CountyGovernmentTerms,
+    government: Option<&CountyGovernment>,
+    period: u64,
+) -> Result<Body, GovernmentError> {
+    match government {
+        Some(government) => Ok(government.body.clone()),
+        None => standing_body(terms, period),
+    }
+}
+
 /// The election whose primary or general count falls in `period`, if one does.
 fn counted_cycle(
     terms: &CountyGovernmentTerms,

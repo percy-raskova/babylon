@@ -61,7 +61,7 @@ const INVESTIGATE: usize = 3;
 /// agitates (ADR360 R4): enough to reach four households at once.
 const ORGANIZE_READINESS: u32 = 4;
 
-/// The three trunks the run can play, root first.
+/// The four trunks the run can play, root first.
 const MASS_LINE: [&str; 3] = [
     "social-investigation",
     "from-the-masses-to-the-masses",
@@ -74,6 +74,11 @@ const DEMOCRATIC_CENTRALISM: [&str; 3] = [
 ];
 const TRADE_UNION_ECONOMISM: [&str; 3] =
     ["workplace-committees", "wage-demands", "thirty-for-forty"];
+const ANTI_IMPERIALIST: [&str; 3] = [
+    "labour-aristocracy-thesis",
+    "oppressed-nations",
+    "gender-strand",
+];
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
@@ -84,7 +89,10 @@ fn line_nodes(line: &str) -> [&'static str; 3] {
         "mass-line" => MASS_LINE,
         "democratic-centralism" => DEMOCRATIC_CENTRALISM,
         "trade-union" => TRADE_UNION_ECONOMISM,
-        other => panic!("unknown line {other}: mass-line, democratic-centralism or trade-union"),
+        "anti-imperialist" => ANTI_IMPERIALIST,
+        other => panic!(
+            "unknown line {other}: mass-line, democratic-centralism, trade-union or anti-imperialist"
+        ),
     }
 }
 
@@ -1465,5 +1473,37 @@ fn wayne_decision_conflict_diagnosis() {
                 println!("DIAG   new    {}", truncated(body.clone(), 4000));
             }
         }
+    }
+}
+
+/// Each line the run can play is one trunk of the doctrine tree, root first, and the anti-imperialist line is
+/// among them: with economism it is one of the two lines that open the strike (PER-386).
+#[test]
+fn each_line_the_run_plays_is_a_trunk_of_the_doctrine_tree_root_first() {
+    let catalog = babylon_practice_contract::doctrine_tree_catalog();
+    for line in [
+        "mass-line",
+        "democratic-centralism",
+        "trade-union",
+        "anti-imperialist",
+    ] {
+        let nodes = line_nodes(line);
+        let parents: Vec<Option<String>> = nodes
+            .iter()
+            .map(|slug| {
+                catalog
+                    .nodes()
+                    .find(|node| node.id.to_string() == *slug)
+                    .unwrap_or_else(|| panic!("{line}: {slug} is a node of the tree"))
+                    .parent
+                    .as_ref()
+                    .map(ToString::to_string)
+            })
+            .collect();
+        assert_eq!(
+            parents,
+            vec![None, Some(nodes[0].to_owned()), Some(nodes[1].to_owned())],
+            "{line} runs its root, then each node on the one before"
+        );
     }
 }

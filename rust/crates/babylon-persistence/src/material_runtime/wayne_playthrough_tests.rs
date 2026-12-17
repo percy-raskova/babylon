@@ -960,6 +960,43 @@ fn county_record(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot)
     })
 }
 
+/// The own-call policy's pick: while its call stands, contact or agitate at the workplace; with no call,
+/// call at the own workplace with the largest ask readiness allows.
+fn own_call_choice(
+    previews: &[(
+        String,
+        OrganizerChoice,
+        OrganizerAllocation,
+        Result<OrganizerPreview, String>,
+    )],
+    standing: Option<babylon_practice_contract::OrganizerStrikeCall>,
+    after_fade: u32,
+) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
+        if let Some(call) = standing {
+            // While the call stands at the organizer's own workplace, the workplace contact reaches slices
+            // there, which weigh the rise it asks (ADR348 R10).
+            if call.workplace.is_none() && after_fade >= ORGANIZE_READINESS {
+                if let Some((choice, allocation)) = open(previews, "reinforce") {
+                    return Some((
+                        choice,
+                        allocation,
+                        "contact at the own workplace while the call stands",
+                    ));
+                }
+            }
+            if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
+                return Some((choice, allocation, "agitate while the call stands"));
+            }
+        } else if let Some(choice) = largest_open_call(previews, None) {
+            return Some((
+                choice,
+                OrganizerAllocation::None,
+                "own-call: call at the own workplace, the largest ask readiness allows",
+            ));
+        }
+    None
+}
+
 impl Player {
     /// Pick the period's choice: the line's next node when it can be declared, then the strike, then
     /// agitation at the workplace while readiness is low, then the base loop.
@@ -1016,27 +1053,8 @@ impl Player {
             .agitation
             .map_or(0, |notice| notice.workplace_readiness_after_fade);
         if self.policy == "own-call" {
-            if let Some(call) = standing {
-                // While the call stands at the organizer's own workplace, the workplace contact reaches slices
-                // there, which weigh the rise it asks (ADR348 R10).
-                if call.workplace.is_none() && after_fade >= ORGANIZE_READINESS {
-                    if let Some((choice, allocation)) = open(previews, "reinforce") {
-                        return (
-                            choice,
-                            allocation,
-                            "contact at the own workplace while the call stands",
-                        );
-                    }
-                }
-                if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
-                    return (choice, allocation, "agitate while the call stands");
-                }
-            } else if let Some(choice) = largest_open_call(previews, None) {
-                return (
-                    choice,
-                    OrganizerAllocation::None,
-                    "own-call: call at the own workplace, the largest ask readiness allows",
-                );
+            if let Some(picked) = own_call_choice(previews, standing, after_fade) {
+                return picked;
             }
         }
         if standing.is_none() {

@@ -11,10 +11,10 @@
 use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting};
 use babylon_practice_contract::{
     Candidacy, CountyCrewPay, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
-    CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, Elected, EnactingAct,
-    EventActor, EventCause, EventCost, EventId, EventKind, Filing, FloorStep, HourCharge,
-    LawEffective, LawJurisdiction, LawRow, LawScope, LawValue, Lever, Nominee, PartyLine,
-    PartyTerms, Programme, Reach, ReachRow, Road, Slate, GOVERNMENT_OPENING,
+    CountyLaw, CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, Elected,
+    EnactingAct, EventActor, EventCause, EventCost, EventId, EventKind, Filing, FloorStep,
+    HourCharge, LawEffective, LawJurisdiction, LawRow, LawScope, LawValue, Lever, Nominee,
+    PartyLine, PartyTerms, Programme, Reach, ReachRow, Road, Slate, GOVERNMENT_OPENING,
     INCUMBENTS_FILING_HOURS, MICHIGAN_COUNTY_FILING_FEE_MICROS,
 };
 
@@ -954,6 +954,63 @@ fn the_incumbents_file_against_a_seat_the_organization_holds_at_the_next_filing_
         (INCUMBENTS, Some(PartyLine::LargerParty))
     );
     assert_eq!(back.body.seats_held_by(CHALLENGER), 0);
+}
+
+/// A filing, a primary, a count and a seating change seats, not rows (design D.3, F.3 steps 5 and
+/// 13): the law the body enacted before the filing period stands in the government after the
+/// incumbents file at 96, through the primary, the nominees' news and the general count, and after
+/// they take the seat back at the seating of 105. Each period runs the government's step and then
+/// the law's, in the order of the county's period.
+#[test]
+fn the_law_enacted_before_the_filing_period_stands_through_the_filing_and_the_seating() {
+    let terms = terms_on_lines();
+    let (config, seated) = challenger_seated();
+    let law = CountyLaw {
+        enacted: vec![county_floor()],
+        ..CountyLaw::default()
+    };
+    let mut state = with(
+        &seated,
+        seated
+            .government
+            .clone()
+            .map(|government| CountyGovernment {
+                law: law.clone(),
+                ..government
+            }),
+    );
+    assert_eq!(
+        babylon_practice_contract::validate_county_review_state(&config, &state),
+        Ok(()),
+        "the county holds its law"
+    );
+    for at in [96, 99, 100, 103, 105] {
+        let (_, _, facts) = period(at);
+        let held = hold_under(&terms, &state, &config, &facts, &[], &[]);
+        let government = super::county_law::hold_law(Some(&terms), held.government, None, at)
+            .expect("the county's law holds")
+            .expect("the government stays");
+        assert_eq!(government.law, law, "the law stands at {at}");
+        if at == 96 {
+            assert_eq!(
+                government.candidacies.len(),
+                1,
+                "the incumbents filed against seat 1 at 96"
+            );
+        }
+        state = with(&state, Some(government));
+    }
+    let back = state.government.clone().expect("the government stays");
+    assert_eq!(
+        back.body.seats_held_by(CHALLENGER),
+        0,
+        "the seat changed hands at 105"
+    );
+    assert!(back.candidacies.is_empty() && back.waiting.is_none());
+    assert_eq!(
+        babylon_practice_contract::validate_county_review_state(&config, &state),
+        Ok(())
+    );
 }
 
 /// B.9.5, E.9: the organization files again in the larger party's primary but reaches nobody. The

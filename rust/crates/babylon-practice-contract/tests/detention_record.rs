@@ -128,10 +128,12 @@ fn record() -> CityPdDetentionRecord {
                 from_period: 3,
                 periods: 3,
                 supported_at: Some(4),
+                force: None,
             },
             drawn: drawn(3),
             outcome_event: Some(EventId([8; 32])),
         }],
+        forces: vec![],
     }
 }
 

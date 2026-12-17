@@ -60,6 +60,12 @@ impl SessionBackend for DurableBackend {
     ) -> Result<OrganizerCommitment, RuntimeSessionErrorCode> {
         self.runtime.submit_organizer_command(command)
     }
+    fn organizer_withdraw(
+        &self,
+        commitment_id: &[u8; 32],
+    ) -> Result<OrganizerCommitment, RuntimeSessionErrorCode> {
+        self.runtime.withdraw_organizer_command(commitment_id)
+    }
     fn tail(&self) -> RuntimeSessionTail {
         self.tail.clone()
     }

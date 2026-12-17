@@ -265,6 +265,7 @@ impl Driver {
                 | RuntimeSessionResponse::OrganizerStatus { request_id, .. }
                 | RuntimeSessionResponse::OrganizerPreview { request_id, .. }
                 | RuntimeSessionResponse::OrganizerAccepted { request_id, .. }
+                | RuntimeSessionResponse::OrganizerWithdrawn { request_id, .. }
                 | RuntimeSessionResponse::Committed { request_id, .. }
                 | RuntimeSessionResponse::AdvanceProgress { request_id, .. }
                 | RuntimeSessionResponse::Stopped { request_id, .. } => *request_id,

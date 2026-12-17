@@ -37,6 +37,7 @@ use std::collections::BTreeSet;
 
 use babylon_kernel::content_digest;
 
+use crate::OrganizationMemberId;
 use crate::PracticeResourceAllocationContract;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
@@ -202,6 +203,26 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     {
         return Err(OrganizerError::InvalidConfig);
     }
+    validate_participants(config, &actors)?;
+    validate_time_binding(config)?;
+    super::strike_workplace::validate_county_workplaces(config)?;
+    super::organization::validate_terms(config)?;
+    super::agitation::validate_terms(config)?;
+    super::aid::validate_aid_bindings(config)?;
+    super::collection::validate_collection_config(config)?;
+    if config
+        .aid_bindings
+        .iter()
+        .any(|row| !label_valid(&row.partner.label))
+    {
+        return Err(OrganizerError::InvalidConfig);
+    }
+    validate_opening_observations(config)
+}
+
+/// Each participant is named once, in increasing order, and promises only hours it has to the
+/// campaign's own actors.
+fn validate_participants(config: &OrganizerConfig, actors: &[u64]) -> Result<(), OrganizerError> {
     let mut prior = None;
     for participant in &config.participants {
         if participant.contributor_id == 0
@@ -235,19 +256,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
             return Err(OrganizerError::InvalidConfig);
         }
     }
-    validate_time_binding(config)?;
-    super::organization::validate_terms(config)?;
-    super::agitation::validate_terms(config)?;
-    super::aid::validate_aid_bindings(config)?;
-    super::collection::validate_collection_config(config)?;
-    if config
-        .aid_bindings
-        .iter()
-        .any(|row| !label_valid(&row.partner.label))
-    {
-        return Err(OrganizerError::InvalidConfig);
-    }
-    validate_opening_observations(config)
+    Ok(())
 }
 
 fn validate_opening_observations(config: &OrganizerConfig) -> Result<(), OrganizerError> {
@@ -506,6 +515,7 @@ pub fn validate_organizer_journal(
 ) -> Result<(), OrganizerError> {
     validate_organizer_pair(config, state)?;
     validate_journal_contents(config, &journal.periods)?;
+    super::doctrine::validate_study_history(state, &journal.periods)?;
     super::hearing::validate_review_history(&journal.periods)?;
     super::hearing::validate_review_cursor(config, state, &journal.periods)?;
     let latest = journal.latest();
@@ -617,7 +627,11 @@ pub fn validate_organizer_pair(
     if let Some(review) = &state.pending_hearing_review {
         super::hearing::validate_review_shape(config, review)?;
     }
-    if state.strike_call.is_some() && config.strike.is_none() {
+    if state.strike_call.is_some() && config.strike.is_none()
+        || state
+            .strike_call
+            .is_some_and(|call| !super::strike_workplace::call_is_canonical(config, &call))
+    {
         return Err(OrganizerError::InvalidState);
     }
     super::organization::validate_book_pair(config, state)?;
@@ -667,7 +681,7 @@ pub fn validate_organizer_pair(
 /// serialization fails or exceeds the encoded ceiling.
 pub fn encode_organizer_config(config: &OrganizerConfig) -> Result<Vec<u8>, OrganizerError> {
     validate_organizer_config(config)?;
-    canonical(b"babylon.organizer-config.v11", config)
+    canonical(b"babylon.organizer-config.v12", config)
 }
 
 /// Decode a canonical config and refuse anything that would not re-encode.
@@ -678,7 +692,7 @@ pub fn encode_organizer_config(config: &OrganizerConfig) -> Result<Vec<u8>, Orga
 /// [`OrganizerError::Codec`] for a foreign domain frame or non-canonical body,
 /// and the validation faults [`validate_organizer_config`] reports.
 pub fn decode_organizer_config(bytes: &[u8]) -> Result<OrganizerConfig, OrganizerError> {
-    let value = decode(b"babylon.organizer-config.v11", bytes)?;
+    let value = decode(b"babylon.organizer-config.v12", bytes)?;
     validate_organizer_config(&value)?;
     Ok(value)
 }
@@ -1015,6 +1029,16 @@ pub fn household_contribution_use_id(
     content_digest::sha256_of(&identity)
 }
 
+/// The household-hour identity one member slice's contact hours charge (ADR363 R2): the hours
+/// `member` gave to the contacts `receipt_id` records leave its group's household hours once.
+#[must_use]
+pub fn member_contact_use_id(receipt_id: &[u8; 32], member: OrganizationMemberId) -> [u8; 32] {
+    let mut identity = b"babylon.organizer-member-contact-hours.v1\0".to_vec();
+    identity.extend_from_slice(receipt_id);
+    identity.extend_from_slice(&member.to_bytes());
+    content_digest::sha256_of(&identity)
+}
+
 /// Exact household-hour identities charged by one period's evidence.
 pub(super) fn charged_time_ids(entries: &OrganizerPeriodJournalEntries) -> BTreeSet<[u8; 32]> {
     let mut ids = BTreeSet::new();
@@ -1047,6 +1071,13 @@ pub(super) fn charged_time_ids(entries: &OrganizerPeriodJournalEntries) -> BTree
                 usage.actor_id,
                 usage.contributor_id,
             ));
+        }
+        // Each member slice's contact hours are one debit of its group's household hours
+        // (ADR363 R2).
+        for contacts in &meeting.member_contacts {
+            for given in &contacts.hours {
+                ids.insert(member_contact_use_id(&contacts.receipt_id, given.member));
+            }
         }
     }
     if let Some(doctrine) = &entries.doctrine {
@@ -1278,6 +1309,18 @@ pub fn organizer_view(
             .map_or_else(Vec::new, |book| book.rows().to_vec()),
         state_nodes_used: super::organization::state_nodes_used(state, journal)?,
         doctrine: super::doctrine::notice(config, state)?,
+        other_strike_workplaces: super::strike_workplace::other_strike_workplaces(config, state),
+        strike_forecast: Vec::new(),
+        county_workplaces: config.county_workplaces.clone(),
+        investigated_workplaces: state
+            .organization
+            .as_ref()
+            .map_or_else(Vec::new, |book| book.investigated_workplaces.clone()),
+        county_forecast: Vec::new(),
+        organizing_demands: state
+            .organization
+            .as_ref()
+            .map_or_else(Vec::new, |book| book.organizing_demands.clone()),
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1330,7 +1373,8 @@ pub(super) fn required_hours(
         OrganizerChoice::Reinforce
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::CallStrike { .. } => config.contact_hours,
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::OrganizeAt { .. } => config.contact_hours,
         OrganizerChoice::Hold if state.standing.authorized => config.contact_hours,
         OrganizerChoice::InviteToHearing(_) => config
             .hearing
@@ -1340,7 +1384,9 @@ pub(super) fn required_hours(
             .agitation
             .as_ref()
             .map_or(0, |terms| terms.agitation_hours),
-        OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::declaration_hours(choice),
+        OrganizerChoice::DeclareDoctrine { .. } => {
+            super::doctrine::declaration_hours(config, state, choice)
+        }
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike => 0,
@@ -1364,12 +1410,14 @@ fn choice_refusal(
         .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
         .or_else(|| super::doctrine::refusal(config, state, command.choice))
         .or_else(|| strike_refusal(config, state, command.choice))
+        .or_else(|| super::strike_workplace::county_refusal(config, state, command.choice))
         .or_else(|| super::agitation::refusal(config, command.choice))
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
-/// at a time, a call asks a step in range, and only a standing call is withdrawn. Where the campaign has
-/// agitation terms, a call also needs the workplace's readiness (PER-56).
+/// at a time, a call asks a step in range, a call names a workplace where the organization has members
+/// (ADR349), and only a standing call is withdrawn. Where the campaign has agitation terms, a call also needs the
+/// readiness of the workplace's hex, wherever it is put (PER-56, ADR349 R3).
 fn strike_refusal(
     config: &OrganizerConfig,
     state: &OrganizerState,
@@ -1381,14 +1429,15 @@ fn strike_refusal(
         {
             Some(OrganizerRefusal::StrikeUnavailable)
         }
-        OrganizerChoice::CallStrike { asked_steps } if !asked_steps_in_range(asked_steps) => {
+        OrganizerChoice::CallStrike { asked_steps, .. } if !asked_steps_in_range(asked_steps) => {
             Some(OrganizerRefusal::InvalidCommand)
         }
         OrganizerChoice::CallStrike { .. } if state.strike_call.is_some() => {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
         }
-        OrganizerChoice::CallStrike { asked_steps } => {
-            super::agitation::call_refusal(config, state, asked_steps)
+        OrganizerChoice::CallStrike { asked_steps, .. } => {
+            super::strike_workplace::refusal(config, state, choice)
+                .or_else(|| super::agitation::call_refusal(config, state, asked_steps))
         }
         OrganizerChoice::WithdrawStrike if state.strike_call.is_none() => {
             Some(OrganizerRefusal::NoStrikeCalled)
@@ -1442,6 +1491,7 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
             | OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Reinforce
+            | OrganizerChoice::OrganizeAt { .. }
             | OrganizerChoice::LocalAid
             | OrganizerChoice::RemoteAid
     )

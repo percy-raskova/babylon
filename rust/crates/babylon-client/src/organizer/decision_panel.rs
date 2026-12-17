@@ -16,7 +16,8 @@ use crate::human_numbers;
 use babylon_persistence::runtime_session::OrganizationMemberId;
 use babylon_practice_contract::{
     CityPdDecision, DecisionKind, DetentionDecisionBody, DrawOdds, EventCost, EventDecision,
-    PendingDetention, PerceivedThreat, DETENTION_LENGTH_SLOT, DETENTION_WATCH_PERIODS,
+    ForceDecisionBody, PendingDetention, PerceivedThreat, DETENTION_LENGTH_SLOT,
+    DETENTION_WATCH_PERIODS,
 };
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -35,11 +36,22 @@ pub(super) fn panel(decision: &EventDecision) -> Option<String> {
                     Some(text)
                 })
         }
+        // A state or federal force's detention body is City PD's with the force (ADR347 C.8).
+        DecisionKind::ForceDecision => {
+            serde_json::from_slice::<ForceDecisionBody>(&decision.body_json)
+                .ok()
+                .and_then(|body| {
+                    let mut text = who_was_chosen(&body.pending())?;
+                    text.push_str(&odds(&body.odds));
+                    Some(text)
+                })
+        }
         DecisionKind::StateTreeDecision => {
             serde_json::from_slice::<StateTreeBody>(&decision.body_json)
                 .ok()
                 .map(|body| formula(&body))
         }
+        DecisionKind::CountyDebtDecision => super::county_debt_panel::panel(decision),
         DecisionKind::OrganizationMembership
         | DecisionKind::OrganizerCommitment
         | DecisionKind::OrganizerStandingWork => None,
@@ -211,10 +223,10 @@ fn odds(draws: &[DrawOdds]) -> String {
 struct StateTreeBody {
     open_cases: u64,
     known_members: u64,
-    strikes_last_13: u64,
+    public_acts_last_13: u64,
     remembered_open_cases: u64,
     remembered_known_members: u64,
-    remembered_strikes_last_13: u64,
+    remembered_public_acts_last_13: u64,
     last_adoption_period: Option<u64>,
     available: EventCost,
 }
@@ -232,9 +244,9 @@ fn formula(body: &StateTreeBody) -> String {
             body.known_members,
         ),
         (
-            "Strikes in the last 13 turns",
-            body.remembered_strikes_last_13,
-            body.strikes_last_13,
+            "Public acts documented in the last 13 turns",
+            body.remembered_public_acts_last_13,
+            body.public_acts_last_13,
         ),
     ];
     let mut text = String::new();
@@ -283,12 +295,12 @@ fn grown_words(body: &StateTreeBody, lower: u32, higher: u32) -> String {
     let now = PerceivedThreat {
         open_cases: body.open_cases,
         known_members: body.known_members,
-        strikes_last_13: body.strikes_last_13,
+        public_acts_last_13: body.public_acts_last_13,
     };
     let then = PerceivedThreat {
         open_cases: body.remembered_open_cases,
         known_members: body.remembered_known_members,
-        strikes_last_13: body.remembered_strikes_last_13,
+        public_acts_last_13: body.remembered_public_acts_last_13,
     };
     if now.has_grown_since(&then) {
         format!(

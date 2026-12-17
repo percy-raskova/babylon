@@ -304,6 +304,7 @@ fn config() -> OrganizerConfig {
             })
             .collect(),
         time_binding: OrganizerTimeBindingMode::FixedTimeControl,
+        county_workplaces: Vec::new(),
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,
@@ -817,6 +818,7 @@ fn a_receipt_naming_an_order_the_period_does_not_hold_is_refused() {
         causal_events::material_period_events(
             session.material(),
             candidate.material().register(),
+            &babylon_practice_contract::StateForces::default(),
             None,
             None
         )

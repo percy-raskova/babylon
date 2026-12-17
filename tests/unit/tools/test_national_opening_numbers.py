@@ -30,9 +30,11 @@ F = Fraction
 # The twelve-trade fixture was retired onto the rebuilt scenario (Task 14a). Its facts and its
 # hand-made sections live on in the builder's template, and these digests are what they were
 # while the fixture stood beside it (each test then compared the two directly). The hand-made
-# digest has moved once since: a county relief session takes one hour, not two (PER-371).
+# digest has moved since: a county relief session takes one hour, not two (PER-371); the
+# organizer section took its doctrine terms (PER-403); and a member's dues are the pay fight's
+# share of its pay, not a flat figure of the organizer section (ADR348 R5).
 FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
-HAND_MADE_SHA256 = "17eb2dd535b0871e6e65eb2b97fea783e843aa34bcf20548a57ee00252bcbb03"
+HAND_MADE_SHA256 = "4de4f500ba710863c96efc32b3f92840c5c34cb1f89467559313aab7bafb1bb4"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 

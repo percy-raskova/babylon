@@ -20,6 +20,7 @@ use crate::michigan_content::{MichiganContentPreset, MICHIGAN_CONTENT_PRESETS};
 use crate::michigan_economy;
 use crate::michigan_economy::MichiganCountyEconomy;
 use crate::national_cohorts::IndustrySourceComposition;
+use crate::national_economy::tiers::TierError;
 use crate::observer_material::MaterialHeader;
 use crate::postgres_catalog;
 use crate::production_observation::ProductionSnapshot;
@@ -118,6 +119,8 @@ pub enum ObserverEconomyError {
     RecordedLabor(RecordedLaborError),
     ProductionHistoryUnavailable,
     Reference,
+    /// The frame cannot build the god-mode tier page (ADR347 A).
+    Tier(TierError),
 }
 
 impl std::fmt::Display for ObserverEconomyError {

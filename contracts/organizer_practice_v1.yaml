@@ -9,10 +9,10 @@ meta:
     an optional Wayne relief hearing, and an optional county review contact
 
 encoding:
-  runtime_session_protocol_version: 22
+  runtime_session_protocol_version: 23
   outer: exact_ASCII_domain_then_NUL_then_canonical_UTF8_JSON
   version: config_and_state_schema_version_12_where_present
-  current_domains: {config: "babylon.organizer-config.v11\0", state: "babylon.organizer-state.v10\0",
+  current_domains: {config: "babylon.organizer-config.v12\0", state: "babylon.organizer-state.v10\0",
                     receipt: "babylon.organizer-receipt.v2\0", commitment: "babylon.organizer-commitment.v3\0",
                     period_entries: "babylon.organizer-period-entries.v5\0", journal: "babylon.organizer-journal.v5\0"}
   field_order: Rust_declared_struct_field_order
@@ -64,6 +64,7 @@ admission:
   period: at_most_one_accepted_commitment_per_organization
   effect: no_time_advance_or_material_mutation
   immutable: accepted_commitment_cannot_be_revised
+  withdraw: the_unconsumed_commitment_for_the_next_period_named_by_its_identity_may_be_deleted_whole_under_the_campaign_lock_then_another_admitted_a_consumed_one_is_committed_history_and_refuses
   allocation: Collect_requires_positive_target_Aid_requires_food_and_cash_within_captured_caps_other_practices_require_None
   draft: schema_4_required_collection_and_aid_allocations_initials_from_captured_policy_no_command_authority
   failure: failed_tick_leaves_pending_commitment_available_for_retry

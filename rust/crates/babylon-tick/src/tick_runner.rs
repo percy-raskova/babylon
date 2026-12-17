@@ -2127,11 +2127,63 @@ fn run_county_review<C>(
     .map_err(|error| transaction_error(identity, format!("County review refused: {error}")))
 }
 
+/// The organizer's acts the public venue publishes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PublicAct {
+    Contact,
+    Agitation,
+    StrikeCall,
+    /// A contact made at another workplace of the county (ADR360 R8).
+    WorkplaceContact,
+}
+
+impl PublicAct {
+    /// The act `choice` commits and the outcome that says it happened, when the venue publishes
+    /// it.
+    const fn of(choice: OrganizerChoice) -> Option<(Self, OrganizerOutcome)> {
+        match choice {
+            OrganizerChoice::Reinforce => Some((Self::Contact, OrganizerOutcome::ContactCompleted)),
+            OrganizerChoice::Agitate { .. } => {
+                Some((Self::Agitation, OrganizerOutcome::AgitationHeld))
+            }
+            OrganizerChoice::CallStrike { .. } => {
+                Some((Self::StrikeCall, OrganizerOutcome::StrikeCalled))
+            }
+            OrganizerChoice::OrganizeAt { .. } => Some((
+                Self::WorkplaceContact,
+                OrganizerOutcome::WorkplaceContactMade,
+            )),
+            OrganizerChoice::Inquiry(_)
+            | OrganizerChoice::Collect
+            | OrganizerChoice::LocalAid
+            | OrganizerChoice::RemoteAid
+            | OrganizerChoice::Hold
+            | OrganizerChoice::PauseStanding
+            | OrganizerChoice::ResumeStanding
+            | OrganizerChoice::InviteToHearing(_)
+            | OrganizerChoice::ReviewContact(_)
+            | OrganizerChoice::WithdrawStrike
+            | OrganizerChoice::DeclareDoctrine { .. } => None,
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Contact => "contact",
+            Self::Agitation => "agitation",
+            Self::StrikeCall => "strike call",
+            Self::WorkplaceContact => "workplace contact",
+        }
+    }
+}
+
 /// Publish at the public venue the act `commitment` completed in the period just sealed, and
 /// admit the record as a source City PD may read from the next period on.
 ///
-/// The venue publishes a completed workplace contact and a held agitation. Every other act,
-/// and a contact or an agitation that did not happen, leaves the venue as it was.
+/// The venue publishes a completed workplace contact, a held agitation, a called strike and a
+/// contact made at another workplace of the county (ADR360 R8): each is public from the period it
+/// happens, whatever the State holds (ADR344 R4). Every other act, and one of these that did not
+/// happen, leaves the venue as it was.
 fn publish_organizer_act(
     candidate: &mut PreparedMaterialWorld,
     catalog: &MaterialCatalog,
@@ -2140,12 +2192,9 @@ fn publish_organizer_act(
     resolver: &StableElementResolver,
 ) -> Result<(), String> {
     use crate::public_venue::PublicVenueSourceProof;
-    let published = match commitment.command.choice {
-        OrganizerChoice::Reinforce => OrganizerOutcome::ContactCompleted,
-        OrganizerChoice::Agitate { .. } => OrganizerOutcome::AgitationHeld,
-        _ => return Ok(()),
+    let Some((act, published)) = PublicAct::of(commitment.command.choice) else {
+        return Ok(());
     };
-    let agitation = published == OrganizerOutcome::AgitationHeld;
     let register = candidate.register();
     let Some(history) = register.public_venue() else {
         return Ok(());
@@ -2158,17 +2207,18 @@ fn publish_organizer_act(
         .receipts
         .iter()
         .find(|receipt| receipt.commitment_id == Some(commitment.commitment_id))
-        .ok_or_else(|| "public venue lacks the resolved contact receipt".to_owned())?;
+        .ok_or_else(|| format!("public venue lacks the resolved {} receipt", act.name()))?;
     if receipt.outcome != published {
         return Ok(());
     }
     let organizer = register
         .organizer_state()
         .ok_or_else(|| "public venue lacks organizer state".to_owned())?;
-    let publish = if agitation {
-        crate::public_venue::publish_public_agitation
-    } else {
-        crate::public_venue::publish_public_contact
+    let publish = match act {
+        PublicAct::Contact => crate::public_venue::publish_public_contact,
+        PublicAct::Agitation => crate::public_venue::publish_public_agitation,
+        PublicAct::StrikeCall => crate::public_venue::publish_public_strike_call,
+        PublicAct::WorkplaceContact => crate::public_venue::publish_public_workplace_contact,
     };
     let record = publish(
         &history.policy,
@@ -2178,10 +2228,7 @@ fn publish_organizer_act(
         entries,
         register.state(),
     )
-    .map_err(|error| {
-        let act = if agitation { "agitation" } else { "contact" };
-        format!("public {act} refused: {error}")
-    })?;
+    .map_err(|error| format!("public {} refused: {error}", act.name()))?;
     let mut next_history = history.clone();
     next_history.records.push(record);
     next_history
@@ -2199,22 +2246,106 @@ fn publish_organizer_act(
         .and_then(|journal| journal.latest())
         .ok_or_else(|| "public venue lacks organizer evidence".to_owned())?;
     let closed = register.state();
-    let proof = if agitation {
-        PublicVenueSourceProof::Agitation {
+    let proof = match act {
+        PublicAct::Contact => PublicVenueSourceProof::Contact {
             config,
             commitment,
             organizer,
             entries,
             closed,
-        }
-    } else {
-        PublicVenueSourceProof::Contact {
+        },
+        PublicAct::Agitation => PublicVenueSourceProof::Agitation {
             config,
             commitment,
             organizer,
             entries,
             closed,
-        }
+        },
+        PublicAct::StrikeCall => PublicVenueSourceProof::StrikeCall {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        },
+        PublicAct::WorkplaceContact => PublicVenueSourceProof::WorkplaceContact {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        },
+    };
+    let token = crate::public_venue::admit_public_venue_source(
+        register
+            .public_venue()
+            .ok_or_else(|| "public venue vanished".to_owned())?,
+        proof,
+    )
+    .map_err(|error| format!("public source admission refused: {error}"))?;
+    candidate.add_venue_source(token);
+    Ok(())
+}
+
+/// Publish at the public venue the contacts the organization's member households made at their
+/// own workplaces in the period just sealed (ADR363 R2), and admit the record as a source City PD
+/// may read from the next period on. Members who talk to the people they work beside organize in
+/// the open, as the organizer's own workplace contact does (ADR344 R4). A period whose meeting
+/// reports no such contact leaves the venue as it was.
+fn publish_member_contacts(
+    candidate: &mut PreparedMaterialWorld,
+    catalog: &MaterialCatalog,
+    config: &OrganizerConfig,
+    resolver: &StableElementResolver,
+) -> Result<(), String> {
+    use crate::public_venue::PublicVenueSourceProof;
+    let register = candidate.register();
+    let Some(history) = register.public_venue() else {
+        return Ok(());
+    };
+    let Some(entries) = register
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .filter(|entries| {
+            entries
+                .meeting
+                .as_ref()
+                .is_some_and(|meeting| !meeting.member_contacts.is_empty())
+        })
+    else {
+        return Ok(());
+    };
+    let organizer = register
+        .organizer_state()
+        .ok_or_else(|| "public venue lacks organizer state".to_owned())?;
+    let record = crate::public_venue::publish_member_contacts(
+        &history.policy,
+        config,
+        organizer,
+        entries,
+        register.state(),
+    )
+    .map_err(|error| format!("public member contacts refused: {error}"))?;
+    let mut next_history = history.clone();
+    next_history.records.push(record.clone());
+    next_history
+        .records
+        .sort_by_key(|row| (row.period, row.source_id));
+    candidate
+        .set_public_venue(catalog, next_history, resolver)
+        .map_err(|error| format!("public venue refused: {error}"))?;
+    let register = candidate.register();
+    let proof = PublicVenueSourceProof::CommittedMemberContacts {
+        config,
+        organizer: register
+            .organizer_state()
+            .ok_or_else(|| "public venue lacks organizer state".to_owned())?,
+        entries: register
+            .organizer_journal()
+            .and_then(|journal| journal.latest())
+            .ok_or_else(|| "public venue lacks organizer evidence".to_owned())?,
+        closed: register.state(),
+        record: &record,
     };
     let token = crate::public_venue::admit_public_venue_source(
         register
@@ -2516,6 +2647,8 @@ where
                         )
                         .map_err(|message| transaction_error(identity, message))?;
                     }
+                    publish_member_contacts(candidate, catalog, config, identity.stable_resolver())
+                        .map_err(|message| transaction_error(identity, message))?;
                     organizer_completed = true;
                     babylon_bsl::causal_contract::EffectSignature::OrganizerPractice
                 }

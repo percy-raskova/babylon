@@ -299,6 +299,12 @@ mod tests {
             hearing_review: None,
             strike: None,
             aid_options: vec![],
+            other_strike_workplaces: Vec::new(),
+            strike_forecast: Vec::new(),
+            county_workplaces: Vec::new(),
+            investigated_workplaces: Vec::new(),
+            organizing_demands: Vec::new(),
+            county_forecast: Vec::new(),
         }
     }
 

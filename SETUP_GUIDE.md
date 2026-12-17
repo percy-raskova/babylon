@@ -179,6 +179,22 @@ BABYLON_RUNTIME_DSN = "host=127.0.0.1 port=5433 dbname=babylon_play user=test pa
 Replace the database and credentials with those of your dedicated database.
 The local file stays outside Git.
 
+### Open the game on a virtual display
+
+To check the interface without a window on your desktop, run the client on a
+private Xvfb display. Install its packages once, then run any launch command
+through the wrapper:
+
+```bash
+mise run xvfb:install
+mise run xvfb:run -- mise run play:small-world
+```
+
+The client renders on the CPU and plays no sound there. See
+[Check the Client on a Virtual Display](docs/how-to/check-the-client-on-a-virtual-display.rst)
+for hovering, clicking and screenshots, and
+[Virtual Display](docs/reference/virtual-display.rst) for the package list and limits.
+
 ### Query committed money movements
 
 The local observer launcher starts a separate publisher for its selected database.

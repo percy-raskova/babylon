@@ -42,6 +42,7 @@ fn decision(site_id: SiteId, household: u8, stoppage: Stoppage) -> HouseholdDeci
     HouseholdDecision {
         period: PERIOD + 1,
         household: FinalDemandPrincipalId::from_bytes([household; 32]),
+        members: None,
         site_id,
         unit_id: unit(),
         stoppage,

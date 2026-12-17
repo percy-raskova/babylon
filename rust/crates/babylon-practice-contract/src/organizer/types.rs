@@ -17,11 +17,11 @@ use super::collection;
 use super::{AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms, ReadinessRow};
 use super::{
     DoctrineBook, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineReceipt,
-    OrganizerDoctrineTerms,
+    OrganizerDoctrineStudy, OrganizerDoctrineTerms,
 };
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
-    OrganizerOrganizationTerms, OrganizerStateNodeUse,
+    OrganizerOrganizationTerms, OrganizerOrganizingDemand, OrganizerStateNodeUse,
 };
 use crate::county_review::{ContactPreview, PositionKey};
 
@@ -129,6 +129,10 @@ pub struct OrganizerConfig {
     /// Present only in a campaign whose organization plays the doctrine tree (PER-403).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<OrganizerDoctrineTerms>,
+    /// The workplaces of the organization's county besides its own where it may organize and investigate,
+    /// captured when the campaign opens, in site and unit order (ADR360 R2). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_workplaces: Vec<OrganizerCountyWorkplace>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -157,6 +161,23 @@ pub struct OrganizerStrikeTerms {
     pub unit_id: [u8; 32],
 }
 
+/// A workplace of the organization's county where it may organize (ADR360 R2): the site and unit, and the
+/// label the economy's opening gives the site. Geography is fixed, so the campaign captures it when it opens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerCountyWorkplace {
+    pub workplace: OrganizerStrikeTerms,
+    pub label: String,
+}
+
+/// A workplace the organization has investigated (ADR360 R7), and the last period it did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerInvestigatedWorkplace {
+    pub workplace: OrganizerStrikeTerms,
+    pub period: u64,
+}
+
 /// The dues of the organization's member households (PF3; the Director's ruling of 2026-12-10): each pays the
 /// organization's account this share of its pay of each period, in basis points, 1 to `10_000`. Designed: the
 /// campaign's capture writes the share. The contract holds no money and moves none; the world that weighs the pay
@@ -171,13 +192,16 @@ pub struct OrganizerDuesTerms {
 /// with one call. Eight steps are 20% at the national 250 basis points a step. A union asks for one.
 pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 8;
 
-/// The organization's own record of a call standing at its workplace (PF10): what is asked, in steps of pay, and
-/// the period the call was put. The call itself carries no figure (ADR234).
+/// The organization's own record of a call standing at a workplace (PF10): what is asked, in steps of pay, the
+/// period the call was put, and the workplace, none for the organization's own (ADR349). The call itself
+/// carries no figure (ADR234).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeCall {
     pub asked_steps: u16,
     pub called_period: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workplace: Option<OrganizerStrikeTerms>,
 }
 
 /// What the organization's own households are paid at its workplace as a period opens (PF3, PF10): the rate of an
@@ -219,6 +243,105 @@ pub struct OrganizerStrikeFund {
     pub flows: Option<OrganizerStrikeFundFlows>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<OrganizerStrikeFundClosed>,
+}
+
+/// The forecast of a call put now at one workplace (ADR349 R5), read by the weighings' own code under the
+/// premises the record states: each group's cash, hours on the rolls and rate held as the period opens; the ask on
+/// the mean hours the workplace's waged people worked over its last thirteen periods with no hours withheld there
+/// (ADR349 R11), and no forecast where it has none; a period with
+/// every waged hour there withheld makes the workplace no profit, or, where owners or unpaid family work there
+/// too and keep working, the usual profit less the part the waged hours make of it by hours on the rolls (ADR363
+/// R3.3); one with only some withheld is struck, its cost shown both where it costs what a full stoppage does and
+/// where it makes the usual profit; the fund keeps its cash as the period opens and takes nothing more; one year
+/// ahead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeForecast {
+    /// The workplace and its unit of hours.
+    pub workplace: OrganizerStrikeTerms,
+    /// The rate of an hour there, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub rate_micros_per_hour: i128,
+    /// The hours its waged people have on the rolls in a period.
+    pub hours: u64,
+    /// W: the strikers' pay a period, those hours at their rates, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub strikers_pay_micros: i128,
+    /// L: what a period with every waged hour there withheld costs its employer on PF7's count (no profit while
+    /// struck; where owners or unpaid family work there too, the waged part of the fall in profit expected while
+    /// they keep working, as the struck close counts it, ADR363 R3.3), in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub lost_profit_micros: i128,
+    /// The unstruck periods L is the mean of, at most a year's.
+    pub unstruck_periods: u32,
+    /// What stoppages there have cost the employer within the year already, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub employer_count_micros: i128,
+    /// The forecast of each ask, from one step to the most a call may ask.
+    pub asks: Vec<OrganizerStrikeAskForecast>,
+}
+
+/// The forecast of one ask at a workplace (ADR349 R5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeAskForecast {
+    /// The steps of pay asked.
+    pub asked_steps: u16,
+    /// A year of what is asked on the mean hours the workplace worked over its last thirteen periods with no hours
+    /// withheld there (ADR349 R11), in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub year_of_ask_micros: i128,
+    /// The periods of full stoppage after which the employer gives way; none where a year of them would not
+    /// make it.
+    pub periods_needed: Option<u32>,
+    /// The periods of the year with any hours withheld there, PF7's struck periods, with no strike pay.
+    pub struck_without_fund: u32,
+    /// The same with the fund's cash as the period opens.
+    pub struck_with_fund: u32,
+    /// Each household group, member share or rest of a group that decides there, and how long it stays out.
+    pub deciders: Vec<OrganizerStrikeDeciderForecast>,
+    /// Each period of the year with the fund behind the call: the hours withheld and the employer's count.
+    pub periods: Vec<OrganizerStrikePeriodForecast>,
+    /// The period of the call at whose close the employer gives way with the fund, where a period with any
+    /// hours withheld makes the workplace no profit; none where it does not within the year.
+    pub wins_after: Option<u32>,
+    /// The same where a period with only some hours withheld makes the workplace its usual profit.
+    pub wins_after_full_only: Option<u32>,
+}
+
+/// One decider at a workplace under one ask (ADR349 R5, PF5): a household group deciding whole, a member share of
+/// one, or the rest of a group beside its share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeDeciderForecast {
+    /// The household group (`FinalDemandPrincipalId` bytes).
+    pub household: [u8; 32],
+    /// The households of the member share that decides; absent for a group deciding whole, or for the rest of a
+    /// group beside its share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub members: Option<u64>,
+    /// Its hours on the rolls there a period.
+    pub hours: u64,
+    /// The periods of the year it stays out with no strike pay.
+    pub out_without_fund: u32,
+    /// The periods of the year it stays out with the fund's cash as the period opens.
+    pub out_with_fund: u32,
+}
+
+/// One period of a call run with the fund behind it (ADR349 R5): the hours withheld, and the employer's count at
+/// its close both ways the forecast reads a period with only some hours withheld.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikePeriodForecast {
+    /// The hours withheld at the workplace in the period.
+    pub withheld_hours: u64,
+    /// What stoppages there have cost the employer within the year at its close, where a period with any hours
+    /// withheld makes no profit, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub count_if_no_profit_micros: i128,
+    /// The same where a period with only some hours withheld makes the usual profit, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub count_if_full_only_micros: i128,
 }
 
 /// What the strike fund took and paid in the period that closed (PF3), from that period's committed receipts:
@@ -266,6 +389,10 @@ pub struct OrganizerStrikeFundFlows {
 pub enum OrganizerInquiry {
     WorkLost,
     MaintenanceReceived,
+    /// Investigate a workplace of the organization's county that is not its own (ADR360 R7): the organizer
+    /// alone, on the inquiry hours, learns what a call there would cost the employer and the strikers, and the
+    /// book keeps the workplace as investigated.
+    Workplace(OrganizerStrikeTerms),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -282,12 +409,22 @@ pub enum OrganizerChoice {
     InviteToHearing(OrganizerHearingOffer),
     /// Reach one household in the named position before the county's next review session.
     ReviewContact(PositionKey),
-    /// Call a stoppage at the organization's workplace and write what is asked, in steps of pay (PF10).
+    /// Call a stoppage at a workplace where the organization has members and write what is asked, in steps
+    /// of pay (PF10, ADR349). `workplace` is none for the organization's own workplace, and names another
+    /// workplace where its roster holds a member slice or a whole member group is paid a wage (R10).
     CallStrike {
         asked_steps: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        workplace: Option<OrganizerStrikeTerms>,
     },
     /// Withdraw the call standing at the workplace (PF10).
     WithdrawStrike,
+    /// Organize at a workplace of the organization's county that is not its own (ADR360): the organizer alone,
+    /// on the contact hours, makes a contact there whose reach invites slices of the household groups paid a wage
+    /// there (ADR348 R3).
+    OrganizeAt {
+        workplace: OrganizerStrikeTerms,
+    },
     /// Agitate at the hex `site`, an H3 cell index, among the class the campaign addresses (PER-56).
     Agitate {
         site: u64,
@@ -410,6 +547,15 @@ pub enum OrganizerRefusal {
     DoctrineFundsShort,
     /// No node the organization holds opens this act.
     DoctrineLineMissing,
+    /// The organization has no member at the workplace the call names: no member slice, and no whole member
+    /// group paid a wage there (ADR349 R1, R10).
+    StrikeWorkplaceWithoutMembers,
+    /// The campaign invites no slice at a workplace: it offers no call, keeps no book or takes no dues
+    /// (ADR348 R4), or captured no workplace of its county (ADR360 R2).
+    OrganizeAtUnavailable,
+    /// The workplace named is not one of the county's workplaces the campaign captured: it lies outside the
+    /// county, or it pays no wage (ADR360 R2).
+    NotACountyWorkplace,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -542,12 +688,19 @@ pub enum OrganizerOutcome {
     AgitationHeld,
     /// The organization declared the node: it holds it from this period.
     DoctrineDeclared,
+    /// The period's hours went toward the node without completing it: the organization keeps them
+    /// and does not hold the node yet (the Director's ruling of 2026-12-12).
+    DoctrineStudied,
     /// A requirement of the node lapsed before the declaration resolved, so nothing was declared.
     DoctrineNotDeclared,
     /// The organization's account could not pay the node's money price from what the period left
     /// it, so nothing was declared and nothing was spent (PER-409).
     DoctrineFundsShort,
     NoAuthorizedPractice,
+    /// The organizer made a contact at another workplace of its county (ADR360 R1).
+    WorkplaceContactMade,
+    /// The organizer investigated a workplace of its county; the book keeps it as investigated (ADR360 R7).
+    WorkplaceInvestigated,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -706,6 +859,10 @@ pub struct OrganizerPeriodJournalEntries {
     /// succeeded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine_payment: Option<OrganizerDoctrinePayment>,
+    /// The hours the period's declaration paid toward a node it studied, present for a study period
+    /// and for an adoption that completes earlier study.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctrine_study: Option<OrganizerDoctrineStudy>,
 }
 
 impl OrganizerPeriodJournalEntries {
@@ -723,6 +880,7 @@ impl OrganizerPeriodJournalEntries {
             meeting: None,
             doctrine: None,
             doctrine_payment: None,
+            doctrine_study: None,
         }
     }
 
@@ -745,6 +903,7 @@ impl OrganizerPeriodJournalEntries {
             && self.meeting.is_none()
             && self.doctrine.is_none()
             && self.doctrine_payment.is_none()
+            && self.doctrine_study.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.
@@ -759,6 +918,7 @@ impl OrganizerPeriodJournalEntries {
             || (self.meeting.is_some() && other.meeting.is_some())
             || (self.doctrine.is_some() && other.doctrine.is_some())
             || (self.doctrine_payment.is_some() && other.doctrine_payment.is_some())
+            || (self.doctrine_study.is_some() && other.doctrine_study.is_some())
         {
             return Err(OrganizerError::PeriodMismatch);
         }
@@ -771,6 +931,7 @@ impl OrganizerPeriodJournalEntries {
         self.meeting = self.meeting.take().or(other.meeting);
         self.doctrine = self.doctrine.take().or(other.doctrine);
         self.doctrine_payment = self.doctrine_payment.take().or(other.doctrine_payment);
+        self.doctrine_study = self.doctrine_study.take().or(other.doctrine_study);
         Ok(())
     }
 }
@@ -895,6 +1056,35 @@ pub struct OrganizerView {
     /// their upkeep takes. Present exactly where the campaign plays the doctrine tree (PER-403).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<OrganizerDoctrineNotice>,
+    /// The workplaces besides its own where the organization may call a stoppage: each workplace and unit
+    /// where its roster holds a member slice or a whole member group is paid a wage, in site and unit order
+    /// (ADR349 R1, R10). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_strike_workplaces: Vec<OrganizerStrikeTerms>,
+    /// The forecast of a call at each workplace where the organization may call, its own first (ADR349 R5).
+    /// The practice contract holds no money, so the list is empty until the world that weighs the fight
+    /// discloses it from the period that closed. An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strike_forecast: Vec<OrganizerStrikeForecast>,
+    /// The workplaces of the organization's county where it may organize and investigate, with their labels
+    /// (ADR360 R2). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_workplaces: Vec<OrganizerCountyWorkplace>,
+    /// The county workplaces the organization has investigated, in site and unit order (ADR360 R7). An empty
+    /// list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub investigated_workplaces: Vec<OrganizerInvestigatedWorkplace>,
+    /// The forecast of a call at each county workplace where the organization may not call yet, in site and
+    /// unit order (ADR360 R7). The known view shows one only where the organization has investigated; god
+    /// mode shows every one. Empty until the world that weighs the fight discloses it. An empty list is not
+    /// written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_forecast: Vec<OrganizerStrikeForecast>,
+    /// The organizing demands that stand, in site and unit order (ADR363 R1): where a slice weighs a
+    /// rise of one step of pay as what membership would bring before any call. An empty list is not
+    /// written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub organizing_demands: Vec<OrganizerOrganizingDemand>,
 }
 
 impl OrganizerView {

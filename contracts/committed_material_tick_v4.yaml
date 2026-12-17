@@ -145,6 +145,12 @@ receipts:
       capital_contribution: 5
       transport_service: 6
       mutual_aid: 7
+      trade_credit: 8
+      trade_credit_payment: 9
+      organization_payment: 10
+      public_debt_sale: 11
+      public_debt_interest: 12
+      public_debt_repayment: 13
     unused_identity: Cash purposes require exactly 32 zero bytes.
   rows:
     - {tag: 1, fields: [process_id, site_id, planned_batches, produced_batches], width: 80}

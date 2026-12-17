@@ -356,7 +356,7 @@ fn append_terms(text: &mut String, view: &OrganizerView, notice: &OrganizerMeeti
         text,
         "Meeting in {meets} · notice at period {}\n\nMembers · {}\nOrganizer's standing hours · {} a period\nStruggle over one item · {} organizer-hours\nSplit pressure is named on a member at {} slides\n\nThe hours really free for struggle are known when the period resolves. The meeting struggles while they last, and an ordered item past them slides.",
         view.period,
-        notice.member_count,
+        super::membership::members(notice),
         notice.hours_available,
         notice.struggle_hours_per_item,
         notice.split_threshold,

@@ -507,13 +507,15 @@ fn opening_books(opening: &EconomicOpening) -> Result<(MonetaryBook, HistoricalC
         }));
     }
     let book = MonetaryBook::open(cash).map_err(|e| EconomicCatalogError::Circuit(e.into()))?;
-    let costs = HistoricalCostBook::open(
+    let mut costs = HistoricalCostBook::open(
         &book,
         stocks,
         vec![],
         opening.equity.clone(),
         opening.equipment.clone(),
     )?;
+    // An opening debt (ADR362) is its holders' capital and a charge on the account that owes it.
+    costs.open_public_debt(&opening.institutions.debt_books)?;
     Ok((book, costs))
 }
 fn recurring(opening: &EconomicOpening, state: &MaterialCircuitState) -> Result<RecurringEconomy> {

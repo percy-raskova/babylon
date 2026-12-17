@@ -9,7 +9,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdIntent,
-    CityPdOutcome, CityPdReceipt, PublicVenueRecordKind,
+    CityPdOutcome, CityPdReceipt,
 };
 
 use super::city_pd_detention::{self, DetentionSubject, OrganizationPeriodFile};
@@ -96,7 +96,11 @@ pub(crate) fn resolve(
                 )
                 .map_err(|_| MaterialWorldError::Wire)?;
                 record_acquisitions(&mut pd, &mut receipt, sources, intent.resolve_period)?;
-                pd.state.cases[index].status = CityPdCaseStatus::Closed;
+                // The visit closes its case only when it documented something new; otherwise the
+                // case stays open and City PD returns to the venue the next period it can pay for.
+                if receipt.closes_its_case() {
+                    pd.state.cases[index].status = CityPdCaseStatus::Closed;
+                }
                 pd.state.cases.sort_by_key(|case| case.case_id);
                 candidate.set_public_venue(catalog, venue, resolver)?;
             }
@@ -109,17 +113,33 @@ pub(crate) fn resolve(
             });
         }
     }
+    close_period(candidate, catalog, resolver, pd, rng)
+}
+
+/// The rest of City PD's period once its visit resolved: the detentions that begin in it, the
+/// case a stoppage opens, the outcome each detention files, and the decisions for the next
+/// period, which the State's tree turn and every force that weighs make from the file as the
+/// period left it.
+fn close_period(
+    candidate: &mut PreparedMaterialWorld,
+    catalog: &MaterialCatalog,
+    resolver: &StableElementResolver,
+    mut pd: CityPdRegister,
+    rng: RngSeedContext<'_>,
+) -> Result<(), MaterialWorldError> {
     let period = candidate.register().completed_tick();
     let subject = detention_subject(candidate);
     resolve_detentions(candidate, &mut pd, rng, period, subject.as_ref())?;
     open_stoppage_case(candidate, &mut pd, period, subject.as_ref())?;
     file_detention_outcome(candidate, &mut pd, period)?;
+    let forces = *candidate.forces();
     pd.decide_next(
         catalog,
         candidate.register().state(),
         period,
         resolver,
         subject.as_ref(),
+        &forces,
     )?;
     candidate.set_city_pd(catalog, pd, resolver)
 }
@@ -196,7 +216,7 @@ fn open_stoppage_case(
     Ok(())
 }
 
-/// Keep, on the detention that began in `period`, the identity of the outcome event the
+/// Keep, on each detention that began in `period`, the identity of the outcome event the
 /// period's record files for it, so that the organization's support act can cite it later.
 fn file_detention_outcome(
     candidate: &PreparedMaterialWorld,
@@ -206,7 +226,7 @@ fn file_detention_outcome(
     let before = candidate
         .city_pd_opening()
         .ok_or(MaterialWorldError::Wire)?;
-    let outcome = crate::city_pd_period_events::detention_outcome_event(
+    let outcomes = crate::city_pd_period_events::detention_outcome_events(
         before,
         pd,
         candidate.register().organizer_journal(),
@@ -214,15 +234,21 @@ fn file_detention_outcome(
         period,
     )
     .map_err(|_| MaterialWorldError::Wire)?;
-    let began = pd
+    let mut began: Vec<_> = pd
         .detention
         .iter_mut()
         .flat_map(|record| &mut record.held)
-        .find(|row| row.detention.from_period == period);
-    match (began, outcome) {
-        (Some(row), Some(outcome)) => row.outcome_event = Some(outcome),
-        (None, None) => {}
-        _ => return Err(MaterialWorldError::Wire),
+        .filter(|row| row.detention.from_period == period)
+        .collect();
+    if began.len() != outcomes.len() {
+        return Err(MaterialWorldError::Wire);
+    }
+    for (member, outcome) in outcomes {
+        let row = began
+            .iter_mut()
+            .find(|row| row.detention.participant_id == member)
+            .ok_or(MaterialWorldError::Wire)?;
+        row.outcome_event = Some(outcome);
     }
     Ok(())
 }
@@ -270,17 +296,9 @@ fn record_acquisitions(
         {
             continue;
         }
-        // The venue publishes the organizer's completed contact and its held agitation, and
-        // each is a case on the organization under the receipt it names.
-        let (PublicVenueRecordKind::ContactCompleted {
-            organizer_receipt_id,
-            ..
-        }
-        | PublicVenueRecordKind::AgitationHeld {
-            organizer_receipt_id,
-            ..
-        }) = source.record.kind
-        else {
+        // The venue publishes the organizer's completed contact, its held agitation and its
+        // called strike, and each is a case on the organization under the receipt it names.
+        let Some(organizer_receipt_id) = source.record.kind.organizer_receipt_id() else {
             return Err(MaterialWorldError::Wire);
         };
         let mut case = CityPdCase {

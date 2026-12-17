@@ -1823,6 +1823,7 @@ fn assert_material_stdio_advance(
             }
             RuntimeSessionResponse::OrganizerPreview { .. }
             | RuntimeSessionResponse::OrganizerAccepted { .. }
+            | RuntimeSessionResponse::OrganizerWithdrawn { .. }
             | RuntimeSessionResponse::OrganizerStatus { .. } => {
                 panic!("observer-only requests returned an unsolicited organizer response");
             }

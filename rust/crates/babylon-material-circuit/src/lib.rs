@@ -44,12 +44,14 @@ mod model;
 mod orders;
 mod pay_fight;
 pub use pay_fight::{
-    employer_gives_way, household_stops, national_pay_step, struck_period_cost,
-    weigh as weigh_pay_fight, weigh_with_payments as weigh_pay_fight_with_payments, year_of_ask,
-    Ask, Employer, GaveWay, GoesWithout, HouseholdDecision, HouseholdWeighing, MemberDues,
-    PayFightBook, PayFightError, PayFightReading, PayFightWeighings, Stoppage, StrikeCall,
-    StrikeFund, Weighed, MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS, PAY_FIGHT_BOOK_DOMAIN,
-    STOPPAGE_SHARE_BPS, YEAR_PERIODS,
+    employer_gives_way, forecast as forecast_strike, household_stops, national_pay_step,
+    organizable_workplace, organizable_workplaces, struck_period_cost, wage_paying_workplaces,
+    waged_part_of_cost, waged_workplaces, weigh as weigh_pay_fight, year_of_ask, Ask, AskForecast,
+    DeciderForecast, Employer, ForecastReading, GaveWay, GoesWithout, HouseholdDecision,
+    HouseholdWeighing, MemberDues, MemberShare, PayFightAsked, PayFightBook, PayFightError,
+    PayFightReading, PayFightWeighings, PeriodForecast, SiteForecast, Stoppage, StrikeCall,
+    StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS,
+    PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS, YEAR_PERIODS,
 };
 mod payments;
 mod production;
@@ -85,13 +87,15 @@ pub use equipment::{
 };
 mod portfolio;
 pub use financial::{
-    validate_company_distributions, validate_distribution_receipts, Bill, BillEvent, BillReceipt,
-    CapitalContributionOrder, CapitalContributionReceipt, CompanyDistributionReceipt,
-    CompanyPayoutPolicy, ContributionId, DistributionPolicy, DistributionReceipt,
+    debt_room, lending_floor, validate_company_distributions, validate_distribution_receipts, Bill,
+    BillEvent, BillReceipt, CapitalContributionOrder, CapitalContributionReceipt,
+    CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim,
+    DebtMemory, DebtOrder, DebtPeriod, DistributionPolicy, DistributionReceipt,
     FinancialInstitutions, InstitutionLocation, LayoffRecord, OwnershipClaim, PublicAllocation,
-    PublicBudget, PublicBudgetReceipt, PublicProgram, PublicProgramKey, PublicProgramReceipt,
-    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy,
-    TaxReceipt, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
+    PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt,
+    PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt, PublicProgramTerms,
+    PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt,
+    DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,
@@ -100,11 +104,12 @@ pub use household_time::{
 };
 pub use model::*;
 pub use orders::{
-    period_orders_digest, AboveRollsCause, AboveRollsOrder, AboveRollsReceipt, FloorHeld,
-    FloorOrder, FloorReceipt, FundPaymentOrder, FundPaymentReceipt, OrderKind, OrderReceipt,
-    OrderedCloseError, OrganizationPaymentOrder, OrganizationPaymentReceipt, PeriodOrderError,
-    PeriodOrders, RateOrder, RateReceipt, StaffingOrder, StaffingOrderKind, StaffingOrderReceipt,
-    WageShareOrder, WageShareReceipt, WithheldOrder, WithheldReceipt,
+    period_orders_digest, wages_net_of_tax, AboveRollsCause, AboveRollsOrder, AboveRollsReceipt,
+    FloorHeld, FloorOrder, FloorReceipt, FundPaymentOrder, FundPaymentReceipt, OrderKind,
+    OrderReceipt, OrderedCloseError, OrganizationPaymentOrder, OrganizationPaymentReceipt,
+    PeriodOrderError, PeriodOrders, RateOrder, RateReceipt, ShareDuesOrder, StaffingOrder,
+    StaffingOrderKind, StaffingOrderReceipt, WageShareOrder, WageShareReceipt, WithheldHoursOrder,
+    WithheldOrder, WithheldReceipt,
 };
 pub use payments::{
     admit_material_purchase, member_shift_id, CircuitAccounting, EmploymentTerms,
@@ -135,9 +140,10 @@ pub use technique::{
     IndustryFrontier, MechanizationIndustry, MechanizationRange, ProcessTechnique,
 };
 pub use valuation::{
-    CapitalAccount, CompanyBasisAsset, CompanyBasisMovement, CompanySale, EquityCarryingValue,
-    FreightCarryingValue, HistoricalCostBook, HistoricalCostSnapshot, IncomeReceipt,
-    IncomeStatement, StockCarryingValue, MAX_CARRYING_STOCKS, MAX_COMPANY_BASIS_MOVEMENTS,
+    AccountClaim, AccountClaimKind, CapitalAccount, CompanyBasisAsset, CompanyBasisMovement,
+    CompanySale, EquityCarryingValue, FreightCarryingValue, HistoricalCostBook,
+    HistoricalCostSnapshot, IncomeReceipt, IncomeStatement, StockCarryingValue,
+    MAX_CARRYING_STOCKS, MAX_COMPANY_BASIS_MOVEMENTS,
 };
 
 pub use tiers::{
@@ -157,6 +163,7 @@ pub use wire::{
     encode_material_circuit_state, material_circuit_state_digest, DecodedMaterialCircuitState,
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,

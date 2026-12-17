@@ -3,7 +3,8 @@
 //! The canonical bytes are the domain, a zero separator, a big-endian `u16`
 //! version, the held node count as a `u32`, each held slug as a one-byte
 //! length and its bytes in adoption order (catalog depth, then slug), then the
-//! memory: the three remembered threat counts as `u64`, a presence byte and
+//! memory: the three remembered threat counts as `u64` (open cases, known
+//! members, documented public acts in the last 13 periods), a presence byte and
 //! the last adoption period (zero when absent). Decoding replays the held
 //! nodes through `adopt`, so a decoded holding always satisfies the catalog.
 
@@ -13,8 +14,10 @@ use crate::{PerceivedThreat, StateTreeMemory, TreeCatalog, TreeHolding, TreeNode
 
 /// Domain of the State tree record's canonical bytes.
 pub const STATE_TREE_RECORD_DOMAIN_BYTES: &[u8] = b"babylon.state-tree-record.v1";
-/// Version of the State tree record's canonical bytes.
-pub const STATE_TREE_RECORD_VERSION: u16 = 1;
+/// Version of the State tree record's canonical bytes. Version 2: the third remembered count
+/// is the public acts City PD had documented (ADR344 R4), no longer the strikes its cases
+/// recorded; a version 1 record is refused, not read as the other count.
+pub const STATE_TREE_RECORD_VERSION: u16 = 2;
 
 /// What the State holds of its tree and remembers of its last adoption.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +95,7 @@ pub fn encode_state_tree_record(
     for count in [
         remembered.open_cases,
         remembered.known_members,
-        remembered.strikes_last_13,
+        remembered.public_acts_last_13,
     ] {
         bytes.extend_from_slice(&count.to_be_bytes());
     }
@@ -167,7 +170,7 @@ pub fn decode_state_tree_record(
     let threat_at_last_adoption = PerceivedThreat {
         open_cases: reader.u64()?,
         known_members: reader.u64()?,
-        strikes_last_13: reader.u64()?,
+        public_acts_last_13: reader.u64()?,
     };
     let last_adoption_period = match reader.take(1)? {
         [0] => {

@@ -46,6 +46,7 @@ pub(super) fn decode(
         programs: vec![],
         layoffs: vec![],
         bills: vec![],
+        debt_books: vec![],
     };
     if extended {
         decode_tail(c, &mut f)?;
@@ -343,6 +344,7 @@ fn decode_public_allocations(c: &mut Cursor<'_>) -> Result<Vec<PublicAllocation>
                 1 => PublicTransferTreatment::HouseholdIncomeSupport,
                 2 => PublicTransferTreatment::ProviderOperatingGrant,
                 3 => PublicTransferTreatment::AgencyAppropriation,
+                4 => PublicTransferTreatment::AgencyPayroll,
                 _ => return Err(MaterialCircuitError::WireEnum),
             },
             priority: b.u32()?,

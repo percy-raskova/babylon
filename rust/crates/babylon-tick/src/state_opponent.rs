@@ -20,16 +20,33 @@ pub struct CityPdState {
     pub last_decision: Option<CityPdDecisionReceipt>,
 }
 
+/// A case's turn among the open cases: `(false, acquired period)` before its first completed
+/// visit and `(true, last visit)` after it, so every case never visited comes first, the earliest
+/// acquired first.
+type Turn = (bool, u64);
+
 /// Choose at most one visit from validated private inputs and captured bindings.
 /// The campaign host authenticates the supplied semantic bindings.
 ///
+/// City PD visits the open case it has visited least recently. Cases it has never visited come
+/// first, the one acquired earliest first and among those the lowest case identity; then the
+/// case whose last completed visit is oldest, and among equals the lowest case identity.
+/// `last_visits` holds, for each case a completed visit has read, the period of its last
+/// completed visit; the register derives it from its retained attempts. A case that a visit can
+/// never close therefore holds City PD for one period of each turn round its open cases, never
+/// for good, and a case acquired while others keep arriving is reached before every case
+/// acquired after it, whatever its identity.
+///
 /// # Errors
-/// Returns a validation, identity, arithmetic, or capacity error for invalid inputs.
+/// Returns a validation, identity, arithmetic, or capacity error for invalid inputs, and
+/// [`CityPdError::InvalidReceipt`] or [`CityPdError::InvalidTiming`] when `last_visits` names a
+/// case City PD does not hold or a period no visit on that case could have resolved in.
 pub fn decide_city_pd(
     config: &CityPdConfig,
     state: &CityPdState,
     resolver: &StableElementResolver,
     bindings: &[(u64, StableElementKey)],
+    last_visits: &BTreeMap<[u8; 32], u64>,
     available: Currency,
     period: u64,
 ) -> Result<CityPdDecisionReceipt, CityPdError> {
@@ -47,7 +64,8 @@ pub fn decide_city_pd(
         return Err(CityPdError::WrongOwner);
     }
     let mut case_ids = BTreeSet::new();
-    let mut targets = BTreeMap::new();
+    // The open case to visit, as (turn, case identity, subject node, subject id).
+    let mut next: Option<(Turn, [u8; 32], NodeId, u64)> = None;
     let mut ordered = BTreeMap::new();
     for case in &state.cases {
         practice_contract::validate_city_pd_case(case)?;
@@ -57,8 +75,8 @@ pub fn decide_city_pd(
         if case.county != config.county {
             return Err(CityPdError::CountyMismatch);
         }
-        let (handle, key) = &bound_nodes[&case.subject_id];
-        if !state.dossier.knows_node(*handle) {
+        let handle = bound_nodes[&case.subject_id].0;
+        if !state.dossier.knows_node(handle) {
             return Err(CityPdError::UnknownSubject);
         }
         if case.acquired_period > period {
@@ -67,13 +85,27 @@ pub fn decide_city_pd(
         if !case_ids.insert(case.case_id) {
             return Err(CityPdError::DuplicateCase);
         }
-        ordered.insert(case.case_id, &case.status);
-        if case.status == CityPdCaseStatus::Open {
-            targets
-                .entry(key.clone())
-                .and_modify(|row: &mut (NodeId, u64, [u8; 32])| row.2 = row.2.min(case.case_id))
-                .or_insert((*handle, case.subject_id, case.case_id));
+        let last_visit = last_visits.get(&case.case_id).copied();
+        if last_visit.is_some_and(|visit| visit <= case.acquired_period || visit > period) {
+            return Err(CityPdError::InvalidTiming);
         }
+        ordered.insert(
+            case.case_id,
+            (&case.status, case.acquired_period, last_visit),
+        );
+        if case.status == CityPdCaseStatus::Open {
+            let turn = last_visit.map_or((false, case.acquired_period), |visit| (true, visit));
+            let candidate = (turn, case.case_id, handle, case.subject_id);
+            if next
+                .as_ref()
+                .is_none_or(|best| (candidate.0, candidate.1) < (best.0, best.1))
+            {
+                next = Some(candidate);
+            }
+        }
+    }
+    if last_visits.keys().any(|id| !case_ids.contains(id)) {
+        return Err(CityPdError::InvalidReceipt);
     }
     let digest = practice_contract::city_pd_config_digest(config)?;
     let basis = decision_basis(
@@ -85,34 +117,25 @@ pub fn decide_city_pd(
         resolver,
         &ordered,
     )?;
-    let decision = if targets.is_empty() {
-        CityPdDecision::NoCases
-    } else if balance < config.visit_cost_micros {
-        CityPdDecision::NoFunds {
+    let decision = match next {
+        None => CityPdDecision::NoCases,
+        Some(_) if balance < config.visit_cost_micros => CityPdDecision::NoFunds {
             available_micros: balance,
             required_micros: config.visit_cost_micros,
-        }
-    } else {
-        let resolve_period = period.checked_add(1).ok_or(CityPdError::Arithmetic)?;
-        let &(target, subject_id, case_id) =
-            targets.values().next().ok_or(CityPdError::Capacity)?;
-        select_target(actor, target, config.visit_cost_micros, balance)?;
-        let mut intent = CityPdIntent {
-            intent_id: [0; 32],
-            schema_version: CITY_PD_SCHEMA_VERSION,
-            campaign_id: config.campaign_id,
-            actor_id: config.actor_id,
-            authority_id: config.authority_id,
-            config_digest: digest,
-            decision_basis_digest: basis,
-            case_id,
-            subject_id,
-            source_period: period,
-            resolve_period,
-            cost_micros: config.visit_cost_micros,
-        };
-        intent.intent_id = practice_contract::city_pd_intent_id(&intent)?;
-        CityPdDecision::Selected(intent)
+        },
+        Some((_, case_id, target, subject_id)) => selected_intent(
+            config,
+            &SelectedCase {
+                actor,
+                target,
+                subject_id,
+                case_id,
+                config_digest: digest,
+                basis_digest: basis,
+            },
+            balance,
+            period,
+        )?,
     };
     let mut receipt = CityPdDecisionReceipt {
         decision_id: [0; 32],
@@ -124,6 +147,50 @@ pub fn decide_city_pd(
     };
     receipt.decision_id = practice_contract::city_pd_decision_id(&receipt)?;
     Ok(receipt)
+}
+
+/// The open case City PD chose to visit, with the node its subject binds to and the digests its
+/// intent carries.
+struct SelectedCase {
+    actor: NodeId,
+    target: NodeId,
+    subject_id: u64,
+    case_id: [u8; 32],
+    config_digest: [u8; 32],
+    basis_digest: [u8; 32],
+}
+
+/// The intent to visit `selected` in the period after `period`, once the agency's capacity
+/// funds it from `balance`.
+fn selected_intent(
+    config: &CityPdConfig,
+    selected: &SelectedCase,
+    balance: i128,
+    period: u64,
+) -> Result<CityPdDecision, CityPdError> {
+    let resolve_period = period.checked_add(1).ok_or(CityPdError::Arithmetic)?;
+    select_target(
+        selected.actor,
+        selected.target,
+        config.visit_cost_micros,
+        balance,
+    )?;
+    let mut intent = CityPdIntent {
+        intent_id: [0; 32],
+        schema_version: CITY_PD_SCHEMA_VERSION,
+        campaign_id: config.campaign_id,
+        actor_id: config.actor_id,
+        authority_id: config.authority_id,
+        config_digest: selected.config_digest,
+        decision_basis_digest: selected.basis_digest,
+        case_id: selected.case_id,
+        subject_id: selected.subject_id,
+        source_period: period,
+        resolve_period,
+        cost_micros: config.visit_cost_micros,
+    };
+    intent.intent_id = practice_contract::city_pd_intent_id(&intent)?;
+    Ok(CityPdDecision::Selected(intent))
 }
 type BoundNodes = BTreeMap<u64, (NodeId, Vec<u8>)>;
 
@@ -179,9 +246,9 @@ fn decision_basis(
     balance: i128,
     dossier: &Dossier,
     resolver: &StableElementResolver,
-    ordered: &BTreeMap<[u8; 32], &CityPdCaseStatus>,
+    ordered: &BTreeMap<[u8; 32], (&CityPdCaseStatus, u64, Option<u64>)>,
 ) -> Result<[u8; 32], CityPdError> {
-    let mut bytes = b"babylon.city-pd-decision-basis.v2\0".to_vec();
+    let mut bytes = b"babylon.city-pd-decision-basis.v4\0".to_vec();
     bytes.extend_from_slice(&digest);
     bytes.extend_from_slice(&actor_id.to_be_bytes());
     bytes.extend_from_slice(&period.to_be_bytes());
@@ -217,12 +284,17 @@ fn decision_basis(
             .map_err(|_| CityPdError::SizeLimit)?
             .to_be_bytes(),
     );
-    for (id, status) in ordered {
+    // Each case: its identity, its status, the period City PD acquired it, then a presence byte
+    // and the period of its last completed visit (zero when no visit has completed on it).
+    for (id, (status, acquired_period, last_visit)) in ordered {
         bytes.extend_from_slice(id);
         bytes.push(match *status {
             CityPdCaseStatus::Open => 1,
             CityPdCaseStatus::Closed => 2,
         });
+        bytes.extend_from_slice(&acquired_period.to_be_bytes());
+        bytes.push(u8::from(last_visit.is_some()));
+        bytes.extend_from_slice(&last_visit.unwrap_or(0).to_be_bytes());
     }
     Ok(content_digest::sha256_of(&bytes))
 }

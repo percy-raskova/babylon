@@ -107,12 +107,9 @@ fn referenced_periods(
 ) -> Result<BTreeSet<u64>, MaterialRuntimeError> {
     let mut periods = BTreeSet::new();
     for record in &history.records {
-        if matches!(
-            record.kind,
-            PublicVenueRecordKind::ContactCompleted { .. }
-                | PublicVenueRecordKind::AgitationHeld { .. }
-                | PublicVenueRecordKind::PaidVisit { .. }
-        ) {
+        if record.kind.organizer_receipt_id().is_some()
+            || matches!(record.kind, PublicVenueRecordKind::PaidVisit { .. })
+        {
             if record.period == 0 || record.period > current.completed_tick() {
                 return Err(invalid());
             }
@@ -173,12 +170,7 @@ impl Reconstruction<'_> {
             return Err(invalid());
         }
         for record in self.history.records.iter().filter(|record| {
-            record.period == period
-                && matches!(
-                    record.kind,
-                    PublicVenueRecordKind::ContactCompleted { .. }
-                        | PublicVenueRecordKind::AgitationHeld { .. }
-                )
+            record.period == period && record.kind.organizer_receipt_id().is_some()
         }) {
             if !original_history.records.contains(record) {
                 return Err(invalid());
@@ -194,22 +186,54 @@ impl Reconstruction<'_> {
                 .find(|entries| entries.period == period)
                 .ok_or_else(invalid)?;
             let closed = &original.material_organizer.material;
-            let proof = if matches!(record.kind, PublicVenueRecordKind::AgitationHeld { .. }) {
-                PublicVenueSourceProof::CommittedAgitation {
-                    config,
-                    organizer,
-                    entries,
-                    closed,
-                    record,
+            let proof = match record.kind {
+                PublicVenueRecordKind::AgitationHeld { .. } => {
+                    PublicVenueSourceProof::CommittedAgitation {
+                        config,
+                        organizer,
+                        entries,
+                        closed,
+                        record,
+                    }
                 }
-            } else {
-                PublicVenueSourceProof::CommittedContact {
-                    config,
-                    organizer,
-                    entries,
-                    closed,
-                    record,
+                PublicVenueRecordKind::StrikeCalled { .. } => {
+                    PublicVenueSourceProof::CommittedStrikeCall {
+                        config,
+                        organizer,
+                        entries,
+                        closed,
+                        record,
+                    }
                 }
+                PublicVenueRecordKind::ContactCompleted { .. } => {
+                    PublicVenueSourceProof::CommittedContact {
+                        config,
+                        organizer,
+                        entries,
+                        closed,
+                        record,
+                    }
+                }
+                PublicVenueRecordKind::WorkplaceContactMade { .. } => {
+                    PublicVenueSourceProof::CommittedWorkplaceContact {
+                        config,
+                        organizer,
+                        entries,
+                        closed,
+                        record,
+                    }
+                }
+                PublicVenueRecordKind::MemberContactsMade { .. } => {
+                    PublicVenueSourceProof::CommittedMemberContacts {
+                        config,
+                        organizer,
+                        entries,
+                        closed,
+                        record,
+                    }
+                }
+                PublicVenueRecordKind::AuthoredInitialNotice
+                | PublicVenueRecordKind::PaidVisit { .. } => return Err(invalid()),
             };
             let token = public_venue::admit_public_venue_source(self.history, proof)
                 .map_err(|_| invalid())?;
@@ -219,12 +243,8 @@ impl Reconstruction<'_> {
             .records
             .iter()
             .filter(|record| {
-                matches!(
-                    record.kind,
-                    PublicVenueRecordKind::AuthoredInitialNotice
-                        | PublicVenueRecordKind::ContactCompleted { .. }
-                        | PublicVenueRecordKind::AgitationHeld { .. }
-                )
+                record.kind == PublicVenueRecordKind::AuthoredInitialNotice
+                    || record.kind.organizer_receipt_id().is_some()
             })
             .count()
             != self.sources.len()

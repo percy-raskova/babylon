@@ -189,10 +189,18 @@ pub(super) fn wage_shares_of(orders: &[OrderReceipt]) -> Vec<WageShareReceipt> {
 }
 
 /// A share row's own rule: of the tick, a share of 1 to 10,000 basis points, pay that is not below nothing, no more
-/// taken than the pay, a transfer exactly where something was taken, households and organizations in increasing
-/// order.
+/// taken than the pay, a transfer exactly where something was taken, households and organizations in order, and
+/// the transfers the rows name in increasing order, since the shares are taken in the rows' order. A household
+/// with member shares at several workplaces pays an organization once for each (ADR360 R5), so a key may repeat;
+/// no transfer is named twice.
 fn validate_wage_share_rows(rows: &[WageShareReceipt], tick: u64) -> Result<()> {
     let nothing = Currency::from_micro_units(0);
+    let mut transfers = rows.iter().filter_map(|row| row.transfer_ordinal);
+    let transfers_increase = transfers.next().is_none_or(|first| {
+        transfers
+            .try_fold(first, |last, next| (next > last).then_some(next))
+            .is_some()
+    });
     if rows.iter().any(|row| {
         row.period != tick
             || !(1..=10_000).contains(&row.order.share_bps)
@@ -203,8 +211,9 @@ fn validate_wage_share_rows(rows: &[WageShareReceipt], tick: u64) -> Result<()> 
             || row.transfer_ordinal == Some(NO_TRANSFER)
     }) || rows.windows(2).any(|pair| {
         (pair[0].order.payer, pair[0].order.organization)
-            >= (pair[1].order.payer, pair[1].order.organization)
-    }) {
+            > (pair[1].order.payer, pair[1].order.organization)
+    }) || !transfers_increase
+    {
         return Err(MaterialWorldError::Wire);
     }
     Ok(())

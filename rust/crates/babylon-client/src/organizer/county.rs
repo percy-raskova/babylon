@@ -453,6 +453,9 @@ pub(super) fn ledger(view: &CountyReviewProjection) -> String {
         human_numbers::currency(view.unit_price_micros),
     );
     ledger_lines(&mut text, view);
+    if let Some(debt) = &view.debt {
+        let _ = write!(text, "\n\n{}\n", super::county_debt_ledger::lines(debt));
+    }
     let _ = write!(
         text,
         "\nPaid before relief: {}",

@@ -274,6 +274,14 @@ ADR323_the_pay_fight:
         (`docs/superpowers/specs/2026-07-29-game-design-standard-design.md`),
         open question 13, W-A: one sentence is added that names ruling 11 of
         ADR176 and points to this record (F14). Nothing else in it changes.
+  amended_by:
+    - >-
+        PF7, the hours of the ask, 2026-12-14: the Director's card "Average of
+        the last year" (07:37Z) prices a call's ask on the mean waged hours
+        the workplace worked over its last thirteen unstruck periods, the
+        periods PF7's struck period cost reads, not on "the hours the
+        workplace worked in the period before the stoppage". Recorded in
+        ADR349 R11, which also says what happens where there are none.
   lead_readings_for_the_director_to_check:
     - >-
         The player's decision, and a union's, is the call, what is asked and

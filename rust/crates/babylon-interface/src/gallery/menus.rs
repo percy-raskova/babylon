@@ -1,12 +1,12 @@
-//! The `menus` page: a plate and a card in each state, and a menu list.
+//! The `menus` page: a plate and a card in each state, a menu list and a settings list.
 
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::{Commands, Entity, FlexDirection, Node, UiRect, Val};
 
 use super::shared;
 use crate::kit::{
-    card, key_hints, menu_list, plate, BodyPadding, CardSpec, FirstFocus, MenuListSpec,
-    MenuRowSpec, PartState, PlateSpec,
+    card, key_hints, menu_list, plate, setting_row, BodyPadding, CardSpec, FirstFocus,
+    MenuListSpec, MenuRowSpec, PartState, PlateSpec,
 };
 use crate::theme::{
     text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_INSPECTOR, SPACE_12, SPACE_24,
@@ -143,6 +143,34 @@ fn menu_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> 
     slots.root
 }
 
+/// A titled plate that holds a settings list: a section heading and two setting rows.
+fn settings_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entity {
+    let slots = plate::plate(
+        commands,
+        &theme,
+        fonts,
+        PlateSpec {
+            title: Some("Settings"),
+            state: PartState::Neutral,
+            body: BodyPadding::Padded,
+            footer: false,
+        },
+    );
+    let list = commands.spawn(setting_row::setting_list()).id();
+    setting_row::setting_heading(commands, &theme, fonts, list, "Sound");
+    setting_row::setting_row(commands, &theme, fonts, list, "Music volume", "25%");
+    setting_row::setting_heading(commands, &theme, fonts, list, "Decision model");
+    setting_row::setting_row(commands, &theme, fonts, list, "Run the model on", "CPU");
+    commands.entity(slots.body).add_child(list);
+    commands
+        .entity(slots.root)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.width = Val::Px(SIZE_INSPECTOR);
+        });
+    slots.root
+}
+
 /// The key hints of the page: what the keyboard does in the list.
 fn hints(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entity {
     let row = key_hints::key_hints(
@@ -183,9 +211,12 @@ pub fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> E
         ))
         .id();
     let states = states_row(commands, theme, fonts);
+    let menus = shared::row(commands, SPACE_24);
     let menu = menu_plate(commands, theme, fonts);
+    let settings = settings_plate(commands, theme, fonts);
+    commands.entity(menus).add_children(&[menu, settings]);
     let keys = hints(commands, theme, fonts);
-    commands.entity(ground).add_children(&[states, menu, keys]);
+    commands.entity(ground).add_children(&[states, menus, keys]);
     ground
 }
 
@@ -197,6 +228,7 @@ mod tests {
 
     use crate::gallery::test_support as gallery_support;
     use crate::gallery::{GalleryPage, PageRoot};
+    use crate::kit::setting_row::{SettingHeading, SettingList, SettingRow};
     use crate::kit::test_support;
     use crate::kit::{
         Card, KeyHints, MenuList, MenuListSelection, MenuRow, PartState, Plate, PlateBody,
@@ -205,23 +237,26 @@ mod tests {
     use crate::theme::{Theme, SPACE_12};
 
     #[test]
-    fn the_page_holds_a_plate_and_a_card_in_each_state_and_the_menu_in_both_themes() {
+    fn the_page_holds_a_plate_and_a_card_in_each_state_the_menu_and_settings_in_both_themes() {
         for theme in [Theme::play(), Theme::observer()] {
             let mut app = gallery_support::page_app(theme, GalleryPage::Menus);
             assert_eq!(gallery_support::count::<PageRoot>(&mut app), 1);
-            assert_eq!(gallery_support::count::<Plate>(&mut app), 4);
+            assert_eq!(gallery_support::count::<Plate>(&mut app), 5);
             assert_eq!(gallery_support::count::<Card>(&mut app), 3);
             assert_eq!(gallery_support::count::<MenuList>(&mut app), 1);
             assert_eq!(gallery_support::count::<MenuRow>(&mut app), 6);
             assert_eq!(gallery_support::count::<RowUnavailable>(&mut app), 2);
             assert_eq!(gallery_support::count::<KeyHints>(&mut app), 1);
+            assert_eq!(gallery_support::count::<SettingList>(&mut app), 1);
+            assert_eq!(gallery_support::count::<SettingHeading>(&mut app), 2);
+            assert_eq!(gallery_support::count::<SettingRow>(&mut app), 2);
             for state in [PartState::Neutral, PartState::Selected, PartState::Critical] {
                 let mut query = app.world_mut().query_filtered::<&PartState, With<Plate>>();
                 let found = query
                     .iter(app.world())
                     .filter(|found| **found == state)
                     .count();
-                assert_eq!(found, if state == PartState::Neutral { 2 } else { 1 });
+                assert_eq!(found, if state == PartState::Neutral { 3 } else { 1 });
                 let mut query = app.world_mut().query_filtered::<&PartState, With<Card>>();
                 let found = query
                     .iter(app.world())

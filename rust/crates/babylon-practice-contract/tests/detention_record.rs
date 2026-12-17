@@ -55,12 +55,14 @@ fn ranking() -> Vec<RankedParticipant> {
             organization_id: ORGANIZATION,
             documented_ties: 2,
             recent_records: 0,
+            former_member: false,
         },
         RankedParticipant {
             participant_id: member(3),
             organization_id: ORGANIZATION,
             documented_ties: 1,
             recent_records: 0,
+            former_member: false,
         },
     ]
 }
@@ -233,8 +235,8 @@ fn the_record_reads_back_from_its_canonical_bytes_and_refuses_another_spelling()
         practice_contract::decode_city_pd_detention_record(&bytes).expect("it decodes"),
         opening
     );
-    assert_eq!(opening.known_members(), 0);
-    assert_eq!(record.known_members(), 2);
+    assert_eq!(opening.known_members(4), 0);
+    assert_eq!(record.known_members(4), 2);
 }
 
 #[test]
@@ -342,8 +344,9 @@ fn the_record_refuses_a_decision_that_is_not_its_ranking_or_its_price() {
 #[test]
 fn a_member_is_documented_by_the_leads_that_name_them_and_the_organizer_is_marked() {
     let file = record().file;
-    let documented = practice_contract::documented_participants(&file, &[], Some(member(3)), 4)
-        .expect("the counts fit");
+    let documented =
+        practice_contract::documented_participants(&file, &[], Some(member(3)), None, 4)
+            .expect("the counts fit");
     assert_eq!(documented.len(), 2);
     assert_eq!(documented[0].participant_id, member(3));
     assert_eq!(documented[0].standing, ParticipantStanding::Organizer);
@@ -367,7 +370,7 @@ fn a_member_is_documented_by_the_leads_that_name_them_and_the_organizer_is_marke
         (1, 0, 1)
     );
     assert!(
-        practice_contract::documented_participants(&[], &[], None, 4)
+        practice_contract::documented_participants(&[], &[], None, None, 4)
             .expect("an empty file")
             .is_empty(),
         "a member no lead names is not in the file"
@@ -387,7 +390,7 @@ const fn named(tail: u8, record: u8, acquired_period: u64) -> DocumentedRecord {
 fn a_captured_record_documents_the_member_it_names_and_counts_as_yield_for_three_periods() {
     let records = [named(5, 21, 4), named(5, 22, 6), named(9, 23, 6)];
     let yields = |period| {
-        practice_contract::documented_participants(&[], &records, None, period)
+        practice_contract::documented_participants(&[], &records, None, None, period)
             .expect("the counts fit")
             .iter()
             .map(|row| {
@@ -419,6 +422,7 @@ fn a_captured_record_documents_the_member_it_names_and_counts_as_yield_for_three
         &[lead(5, LiberalActKind::LooseTalk, 2)],
         &records,
         Some(member(9)),
+        None,
         6,
     )
     .expect("the counts fit");
@@ -444,7 +448,7 @@ fn the_record_keeps_named_records_and_a_watch_and_refuses_a_watch_it_cannot_have
         watching
     );
     assert_eq!(
-        watching.known_members(),
+        watching.known_members(4),
         3,
         "a member only a record names is known too"
     );

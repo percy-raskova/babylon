@@ -44,7 +44,7 @@ use super::state_tree_turn::StateTreeTurn;
 use super::{CityPdRegister, CityPdRegisterError};
 
 /// What City PD reads of the organization when it decides a detention.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetentionSubject {
     /// The organization's actor identity.
     pub organization_id: u64,
@@ -52,6 +52,11 @@ pub struct DetentionSubject {
     pub workplace_id: u64,
     /// The roster identity of the organization's organizer, whom City PD never detains.
     pub organizer_member: [u8; 32],
+    /// The roster identities of the organization's members as the period left them, organizer
+    /// included: someone the file names who is not among them has left, and the forces weigh
+    /// them after every current member (the Director's ruling of 2026-12-16). None where no
+    /// roster is read, and then everyone the file names is a member.
+    pub members: Option<BTreeSet<[u8; 32]>>,
 }
 
 impl DetentionSubject {
@@ -63,6 +68,12 @@ impl DetentionSubject {
             organization_id: config.controlled_actor_id,
             workplace_id: config.workplace_id,
             organizer_member: book.roster.organizer().id.to_bytes(),
+            members: Some(
+                book.roster
+                    .members()
+                    .map(|member| member.id.to_bytes())
+                    .collect(),
+            ),
         })
     }
 }
@@ -429,7 +440,9 @@ fn detention_receipt(
     Ok(receipt)
 }
 
-/// The members of the file who are free when a decision of `period` would resolve.
+/// The members of the file who are free when a decision of `period` would resolve: those the
+/// file still names at the close of `period`, each marked a member or a former member by the
+/// subject's roster (the Director's ruling of 2026-12-16).
 fn free_members(
     record: &CityPdDetentionRecord,
     subject: &DetentionSubject,
@@ -442,6 +455,7 @@ fn free_members(
         &record.file,
         &record.records,
         Some(subject.organizer_member),
+        subject.members.as_ref(),
         period,
     )
     .map_err(|_| E::Decision)?
@@ -673,7 +687,7 @@ mod tests {
         DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost, LiberalActKind,
         MemberRole, OrganizationMember, OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow,
         PerceivedThreat, StateAdoptionDecision, StateForces, StateTreeMemory, StateTreeRecord,
-        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
+        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, PUBLIC_ACT_MEMORY_PERIODS,
     };
 
     use super::super::state_tree_turn;
@@ -697,6 +711,7 @@ mod tests {
         organization_id: ORGANIZATION,
         workplace_id: WORKPLACE,
         organizer_member: member(1),
+        members: None,
     };
 
     const fn lead(tail: u8, kind: LiberalActKind, evidence: u8) -> DocumentableLead {
@@ -949,6 +964,38 @@ mod tests {
     }
 
     #[test]
+    fn a_member_who_left_ranks_after_the_current_members_and_ages_out_of_the_file() {
+        // Member 5, the best documented, has left the roster; member 3 is still on it.
+        let roster = DetentionSubject {
+            members: Some(BTreeSet::from([member(1), member(3)])),
+            ..SUBJECT
+        };
+        let pending = chosen_for(&file(), &roster, 2)
+            .pending
+            .expect("member 3 yields nothing, so City PD detains");
+        assert_eq!(
+            pending
+                .ranking
+                .iter()
+                .map(|row| (row.participant_id, row.former_member))
+                .collect::<Vec<_>>(),
+            [(member(3), false), (member(5), true)],
+            "the current member first, though member 5 has more ties"
+        );
+        // The file filed every lead in period 1: thirteen periods on, no one is known and no one
+        // is weighed (the Director's ruling of 2026-12-16).
+        let last = PUBLIC_ACT_MEMORY_PERIODS;
+        assert_eq!(file().known_members(last), 3);
+        assert!(chosen_for(&file(), &roster, last).pending.is_some());
+        assert_eq!(file().known_members(last + 1), 0);
+        assert_eq!(
+            chosen_for(&file(), &roster, last + 1),
+            DetentionChoice::default(),
+            "everyone has aged out of the file"
+        );
+    }
+
+    #[test]
     fn the_length_is_drawn_when_the_decision_resolves_and_a_replay_draws_it_again() {
         let mut record = file();
         record.pending = decided(&record);
@@ -1064,7 +1111,7 @@ mod tests {
     #[test]
     fn a_meetings_leads_are_filed_once_and_are_the_members_city_pd_knows() {
         let record = filed(&[lead(3, LiberalActKind::LooseTalk, 4)]);
-        assert_eq!(record.known_members(), 1);
+        assert_eq!(record.known_members(1), 1);
         let receipt = meeting(
             2,
             vec![
@@ -1082,7 +1129,7 @@ mod tests {
         assert_eq!(next.file[1].lead, receipt.leads[1]);
         assert_eq!(next.file[1].acquired_period, 2);
         assert_eq!(next.file[1].organization_id, ORGANIZATION);
-        assert_eq!(next.known_members(), 2);
+        assert_eq!(next.known_members(2), 2);
         let unmet = resolve_period(&record, 2, None).expect("a period with no meeting");
         assert_eq!(
             unmet.file, record.file,
@@ -1187,7 +1234,7 @@ mod tests {
             }],
             "only a record City PD holds and the roster shows to name a member documents them"
         );
-        assert_eq!(second.known_members(), 1);
+        assert_eq!(second.known_members(2), 1);
         babylon_practice_contract::validate_city_pd_detention_record(&second)
             .expect("the file with a named record is a valid record");
 
@@ -1278,6 +1325,7 @@ mod tests {
             &second.file,
             &second.records,
             Some(organizer),
+            None,
             2,
         )
         .expect("the file's members");

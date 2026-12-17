@@ -115,7 +115,7 @@ impl CityPdRegister {
                 forces,
                 &self.state.cases,
                 record,
-                self.known_members(),
+                self.known_members(tick),
                 &self.detained_before(tick),
                 tick,
             )?;
@@ -162,13 +162,14 @@ impl CityPdRegister {
         visits
     }
 
-    /// How many members City PD's file names: none until a meeting lead or a captured public
-    /// record names one.
+    /// How many members City PD's file still names at the close of `period`: none until a
+    /// meeting lead or a captured public record names one, and none it has not named in the last
+    /// 13 periods (the Director's ruling of 2026-12-16).
     #[must_use]
-    pub fn known_members(&self) -> u64 {
+    pub fn known_members(&self, period: u64) -> u64 {
         self.detention
             .as_ref()
-            .map_or(0, CityPdDetentionRecord::known_members)
+            .map_or(0, |record| record.known_members(period))
     }
 
     /// The forces that began a detention in a period before `period`, which the State's tree

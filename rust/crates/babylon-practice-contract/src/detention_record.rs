@@ -33,7 +33,7 @@ use crate::{
     CityPdConfig, CityPdDecision, CityPdDecisionReceipt, Detention, DetentionDecision,
     DocumentableLead, DocumentedParticipant, DrawOdds, EventCost, EventId, ForceKind,
     LiberalActKind, OrganizationMemberId, ParticipantStanding, RankedParticipant, CITY_PD_MAX_COST,
-    CITY_PD_MAX_ROWS, DETENTION_WATCH_PERIODS,
+    CITY_PD_MAX_ROWS, DETENTION_WATCH_PERIODS, PUBLIC_ACT_MEMORY_PERIODS,
 };
 
 /// Domain of the detention record's canonical bytes.
@@ -424,18 +424,42 @@ impl CityPdDetentionRecord {
             .collect()
     }
 
-    /// How many members the file names: the known members of City PD's
-    /// perceived threat (ADR344 R3).
+    /// How many members the file still names at the close of `period`: the known members of
+    /// City PD's perceived threat (ADR344 R3). Someone the file has named in none of the
+    /// [`PUBLIC_ACT_MEMORY_PERIODS`] periods that end with `period` has aged out of it (the
+    /// Director's ruling of 2026-12-16).
     #[must_use]
-    pub fn known_members(&self) -> u64 {
-        let members: BTreeSet<_> = self
-            .file
-            .iter()
-            .map(|row| row.lead.member)
-            .chain(self.records.iter().map(|row| row.member))
-            .collect();
-        members.len() as u64
+    pub fn known_members(&self, period: u64) -> u64 {
+        last_named(&self.file, &self.records)
+            .into_values()
+            .filter(|last| still_named(*last, period))
+            .count() as u64
     }
+}
+
+/// The period of the newest row of the file that names each member, lead or record.
+fn last_named(
+    file: &[DocumentedLead],
+    records: &[DocumentedRecord],
+) -> BTreeMap<OrganizationMemberId, u64> {
+    let mut last = BTreeMap::new();
+    for (member, period) in file
+        .iter()
+        .map(|row| (row.lead.member, row.acquired_period))
+        .chain(records.iter().map(|row| (row.member, row.acquired_period)))
+    {
+        last.entry(member)
+            .and_modify(|newest: &mut u64| *newest = (*newest).max(period))
+            .or_insert(period);
+    }
+    last
+}
+
+/// Whether someone the file last named in `last` is still in it at the close of `period`: named
+/// in one of the [`PUBLIC_ACT_MEMORY_PERIODS`] periods that end with `period`, the window the
+/// State remembers the organization's public acts over.
+const fn still_named(last: u64, period: u64) -> bool {
+    period.saturating_sub(last) < PUBLIC_ACT_MEMORY_PERIODS
 }
 
 /// The members City PD's file documents, one row a member in member order.
@@ -450,6 +474,13 @@ impl CityPdDetentionRecord {
 /// toward the member's recent records. `organizer` is the roster identity of
 /// the organization's organizer, whom the ranking leaves out.
 ///
+/// Someone the file has named in none of the [`PUBLIC_ACT_MEMORY_PERIODS`]
+/// periods that end with `period` has aged out and has no row, and someone not
+/// among `roster`, the identities on the organization's roster, stands as a
+/// former member, whom the ranking weighs after every current member (the
+/// Director's ruling of 2026-12-16). With no roster read, everyone named is a
+/// member.
+///
 /// # Errors
 ///
 /// Returns [`DetentionRecordError::File`] when a tie count overflows.
@@ -457,6 +488,7 @@ pub fn documented_participants(
     file: &[DocumentedLead],
     records: &[DocumentedRecord],
     organizer: Option<[u8; 32]>,
+    roster: Option<&BTreeSet<[u8; 32]>>,
     period: u64,
 ) -> Result<Vec<DocumentedParticipant>, DetentionRecordError> {
     let mut members = BTreeMap::<[u8; 32], DocumentedParticipant>::new();
@@ -467,6 +499,8 @@ pub fn documented_participants(
             organization_id,
             standing: if organizer == Some(participant_id) {
                 ParticipantStanding::Organizer
+            } else if roster.is_some_and(|roster| !roster.contains(&participant_id)) {
+                ParticipantStanding::FormerMember
             } else {
                 ParticipantStanding::Member
             },
@@ -504,16 +538,22 @@ pub fn documented_participants(
             add(&mut entry.recent_records)?;
         }
     }
-    Ok(members.into_values().collect())
+    let last = last_named(file, records);
+    Ok(members
+        .into_values()
+        .filter(|row| {
+            last.get(&OrganizationMemberId::from_bytes(row.participant_id))
+                .is_some_and(|newest| still_named(*newest, period))
+        })
+        .collect())
 }
 
-/// Whether `ranking` is in City PD's order: most documented ties first, then
-/// the lower identity.
+/// Whether `ranking` is in City PD's order ([`detention::ranking_order`]): current members
+/// first, then most documented ties, then the lower identity, with no identity twice.
 fn ranked(ranking: &[RankedParticipant]) -> bool {
-    !ranking.windows(2).any(|pair| {
-        (pair[1].documented_ties, pair[0].participant_id)
-            >= (pair[0].documented_ties, pair[1].participant_id)
-    })
+    ranking
+        .windows(2)
+        .all(|pair| detention::ranking_order(&pair[0], &pair[1]) == std::cmp::Ordering::Less)
 }
 
 /// Check `kind`'s pending detention. City PD's price is its record's terms; a force above City

@@ -33,7 +33,7 @@ fn reading(session: &Session) -> Reading {
     let tree = pd.state_tree.as_ref().expect("the campaign plays the tree");
     Reading {
         period,
-        threat: PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period),
+        threat: PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(period), period),
         detain: tree.holding.contains(&node(DETAIN_KNOWN_ORGANIZERS)),
         watch: tree.holding.contains(&node(WATCH_THE_WORKPLACE)),
     }

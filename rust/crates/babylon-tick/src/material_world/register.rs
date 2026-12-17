@@ -1627,7 +1627,8 @@ impl PreparedMaterialWorld {
         // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it
         // reads the threat City PD documented in the period that closed.
         if let Some(pd) = self.register.city_pd() {
-            let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
+            let threat =
+                PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(period), period);
             county_review::choose_debt_order(
                 PublicAccountId::from_bytes(config.public_account_id),
                 threat,

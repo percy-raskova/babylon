@@ -175,7 +175,7 @@ fn choice_body(
     if owed == 0 {
         return Ok(None);
     }
-    let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
+    let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(period), period);
     let readings = |m: &DebtMemory| CountyDebtReadings {
         threat: m.threat,
         skips: m.skips,

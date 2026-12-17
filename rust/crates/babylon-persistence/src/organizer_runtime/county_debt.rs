@@ -51,7 +51,7 @@ pub(super) fn ledger(
     let now = register.city_pd().map(|pd| {
         let threat = PerceivedThreat::from_city_pd(
             &pd.state.cases,
-            pd.known_members(),
+            pd.known_members(register.completed_tick()),
             register.completed_tick(),
         );
         CountyDebtReadings {

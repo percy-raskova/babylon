@@ -128,13 +128,17 @@ impl Display for DetentionError {
 
 impl std::error::Error for DetentionError {}
 
-/// Whether a documented participant is the organization's organizer.
+/// Whether a documented participant is the organization's organizer, another member, or someone
+/// who has left it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParticipantStanding {
     /// The organization's organizer, whom City PD never detains.
     Organizer,
     /// Any other member of the organization.
     Member,
+    /// Someone the file names who is no longer on the organization's roster. The forces weigh
+    /// them after every current member (the Director's ruling of 2026-12-16).
+    FormerMember,
 }
 
 /// One participant City PD's file documents, with the ties it links to them.
@@ -166,14 +170,38 @@ pub struct RankedParticipant {
     /// The yield of watching: the captured public records that newly named
     /// the participant in the last [`DETENTION_WATCH_PERIODS`] periods.
     pub recent_records: u64,
+    /// Whether the participant has left the organization's roster. A current member ranks
+    /// before every former one (the Director's ruling of 2026-12-16). Not written when false,
+    /// so a ranking of current members keeps its bytes.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub former_member: bool,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// The order a ranking keeps: every current member before every former one, then most
+/// documented ties first, then the lower participant identity, compared as bytes.
+#[must_use]
+pub fn ranking_order(a: &RankedParticipant, b: &RankedParticipant) -> std::cmp::Ordering {
+    a.former_member
+        .cmp(&b.former_member)
+        .then(b.documented_ties.cmp(&a.documented_ties))
+        .then(a.participant_id.cmp(&b.participant_id))
 }
 
 /// Every participant City PD may detain, best-documented first.
 ///
 /// Only participants of an organization that is the subject of an open case
-/// qualify, and never its organizer. The order is most documented ties first,
-/// then lower participant identity, compared as bytes, which god mode shows as
-/// the ranking of whom PD could have picked.
+/// qualify, and never its organizer. The order is [`ranking_order`]: current
+/// members before former ones (the Director's ruling of 2026-12-16), then most
+/// documented ties first, then lower participant identity, compared as bytes,
+/// which god mode shows as the ranking of whom PD could have picked.
 ///
 /// # Errors
 ///
@@ -210,13 +238,10 @@ pub fn rank_detention_targets(
             organization_id: row.organization_id,
             documented_ties,
             recent_records: row.recent_records,
+            former_member: row.standing == ParticipantStanding::FormerMember,
         });
     }
-    ranking.sort_by(|a, b| {
-        b.documented_ties
-            .cmp(&a.documented_ties)
-            .then(a.participant_id.cmp(&b.participant_id))
-    });
+    ranking.sort_by(ranking_order);
     Ok(ranking)
 }
 
@@ -411,7 +436,9 @@ pub fn decide_force_detentions(
 ///    the organization, 8 bytes, the tie count, 8 bytes, and the count of
 ///    recent records, 8 bytes;
 /// 4. the available hours, 8 bytes, and money, 16 bytes;
-/// 5. the price's hours, 8 bytes, and money, 16 bytes.
+/// 5. the price's hours, 8 bytes, and money, 16 bytes;
+/// 6. when any row is a former member, how many are, 8 bytes; a ranking of current members
+///    writes nothing here, so it keeps the digest it had before former members ranked last.
 ///
 /// Every integer is big-endian.
 #[must_use]
@@ -446,6 +473,10 @@ pub fn force_detention_decision_digest(
     for cost in [available, price] {
         bytes.extend_from_slice(&cost.hours.to_be_bytes());
         bytes.extend_from_slice(&cost.money_micros.to_be_bytes());
+    }
+    let former = ranking.iter().filter(|row| row.former_member).count() as u64;
+    if former > 0 {
+        bytes.extend_from_slice(&former.to_be_bytes());
     }
     if let Some(byte) = kind.digest_byte() {
         bytes.push(byte);

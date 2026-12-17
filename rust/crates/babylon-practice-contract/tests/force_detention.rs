@@ -14,8 +14,9 @@ use babylon_practice_contract::{
     ForceDetentionDecision, ForceKind, ForceWeighing, HeldDetention, LiberalActKind,
     OrganizationMemberId, ParticipantStanding, PendingDetention, RankedParticipant,
     CITY_PD_DETENTION_SCHEMA_VERSION, DETENTION_LENGTH_DOMAIN, DETENTION_WATCH_PERIODS,
-    DETENTION_WEIGHING_ORDER, FEDERAL_DETENTION_LONGEST_PERIODS,
+    DETENTION_WEIGHING_ORDER, FEDERAL_DETENTION_LONGEST_PERIODS, PUBLIC_ACT_MEMORY_PERIODS,
 };
+use std::collections::BTreeSet;
 
 const ORGANIZATION: u64 = 41;
 const PRICE: EventCost = cost(8, 192_000_000);
@@ -445,7 +446,7 @@ fn three_quiet_periods_bring_the_federal_takedown() {
         })
         .collect();
     let at = |period| {
-        let file = practice_contract::documented_participants(&leads, &records, None, period)
+        let file = practice_contract::documented_participants(&leads, &records, None, None, period)
             .expect("a file");
         taken(&decide(&file, &three_forces()))
     };
@@ -547,6 +548,7 @@ fn ranked(tails: &[(u8, u64, u64)]) -> Vec<RankedParticipant> {
             organization_id: ORGANIZATION,
             documented_ties: ties,
             recent_records: recent,
+            former_member: false,
         })
         .collect()
 }
@@ -805,4 +807,179 @@ fn a_forces_detention_is_an_act_by_that_force_under_its_own_write() {
 
 fn ranking_target(decision: &DetentionDecision) -> RankedParticipant {
     decision.ranking()[0]
+}
+
+// --- Ex-members age out (the Director's ruling of 2026-12-16) ---
+
+/// A lead naming member `tail`, filed in `period`.
+fn lead_in(tail: u8, evidence: u8, period: u64) -> DocumentedLead {
+    DocumentedLead {
+        lead: DocumentableLead {
+            member: OrganizationMemberId::from_bytes(member(tail)),
+            kind: LiberalActKind::LooseTalk,
+            evidence: [evidence; 32],
+        },
+        organization_id: ORGANIZATION,
+        acquired_period: period,
+    }
+}
+
+/// Member 2 named three times in period 1, member 3 once in period 1 and member 4 twice in
+/// period 5; member 2 has since left the roster.
+fn leads_of_a_departed_member() -> (Vec<DocumentedLead>, BTreeSet<[u8; 32]>) {
+    let mut leads = vec![
+        lead_in(2, 1, 1),
+        lead_in(2, 2, 1),
+        lead_in(2, 3, 1),
+        lead_in(3, 4, 1),
+        lead_in(4, 5, 5),
+        lead_in(4, 6, 5),
+    ];
+    leads.sort_by_key(|row| row.lead);
+    (leads, BTreeSet::from([member(3), member(4)]))
+}
+
+#[test]
+fn current_members_rank_first_and_a_former_member_after_them() {
+    let (leads, roster) = leads_of_a_departed_member();
+    let file = |roster| {
+        practice_contract::documented_participants(&leads, &[], None, roster, 5).expect("a file")
+    };
+    let standings: Vec<_> = file(Some(&roster))
+        .iter()
+        .map(|row| (row.participant_id[31], row.standing))
+        .collect();
+    assert_eq!(
+        standings,
+        [
+            (2, ParticipantStanding::FormerMember),
+            (3, ParticipantStanding::Member),
+            (4, ParticipantStanding::Member),
+        ]
+    );
+    let ranking = practice_contract::rank_detention_targets(&[open_case()], &file(Some(&roster)))
+        .expect("a ranking");
+    assert_eq!(
+        ranking
+            .iter()
+            .map(|row| (
+                row.participant_id[31],
+                row.documented_ties,
+                row.former_member
+            ))
+            .collect::<Vec<_>>(),
+        [(4, 2, false), (3, 1, false), (2, 3, true)],
+        "the best-documented has left, so the current members come first"
+    );
+    assert_eq!(
+        taken(&decide(&file(Some(&roster)), &three_forces())),
+        [
+            (ForceKind::Federal, Some((4, true))),
+            (ForceKind::StatePolice, Some((3, true))),
+            (ForceKind::CityPd, Some((2, true))),
+        ],
+        "each force takes a current member before anyone who left"
+    );
+    assert_eq!(
+        taken(&decide(&file(None), &three_forces()))[0],
+        (ForceKind::Federal, Some((2, true))),
+        "with no roster read the file ranks by its ties alone"
+    );
+}
+
+#[test]
+fn someone_the_file_has_not_named_for_thirteen_periods_drops_from_the_ranking_and_the_count() {
+    let (leads, roster) = leads_of_a_departed_member();
+    let record = CityPdDetentionRecord {
+        file: leads.clone(),
+        ..CityPdDetentionRecord::opening(DetentionTerms {
+            price: PRICE,
+            support_hourly_micros: 0,
+        })
+    };
+    let named = |period| {
+        practice_contract::documented_participants(&leads, &[], None, Some(&roster), period)
+            .expect("a file")
+            .iter()
+            .map(|row| row.participant_id[31])
+            .collect::<Vec<_>>()
+    };
+    let last = 1 + PUBLIC_ACT_MEMORY_PERIODS - 1;
+    assert_eq!(
+        named(last),
+        [2, 3, 4],
+        "named in period 1, still known in {last}"
+    );
+    assert_eq!(record.known_members(last), 3);
+    assert_eq!(
+        named(last + 1),
+        [4],
+        "thirteen periods with no record: members 2 and 3 age out, current or not"
+    );
+    assert_eq!(record.known_members(last + 1), 1);
+    assert_eq!(record.known_members(5 + PUBLIC_ACT_MEMORY_PERIODS), 0);
+    // A new record keeps a member in the file: member 3 named again in period 10.
+    let mut renamed = leads;
+    renamed.push(lead_in(3, 7, 10));
+    renamed.sort_by_key(|row| row.lead);
+    let kept =
+        practice_contract::documented_participants(&renamed, &[], None, Some(&roster), last + 1)
+            .expect("a file");
+    assert_eq!(
+        kept.iter()
+            .map(|row| (row.participant_id[31], row.contacts))
+            .collect::<Vec<_>>(),
+        [(3, 2), (4, 2)],
+        "a member still named keeps every tie the file holds on them"
+    );
+}
+
+#[test]
+fn a_ranking_of_current_members_keeps_its_bytes_and_a_former_member_is_written_and_ranked_last() {
+    let current = ranked(&[(2, 4, 0), (3, 3, 0)]);
+    let bytes = serde_json::to_string(&current).expect("it serializes");
+    assert!(!bytes.contains("former_member"), "{bytes}");
+    let mut with_former = ranked(&[(3, 3, 0), (2, 4, 0)]);
+    with_former[1].former_member = true;
+    let bytes = serde_json::to_string(&with_former).expect("it serializes");
+    assert!(bytes.contains("\"former_member\":true"), "{bytes}");
+    let digest = |ranking: &[RankedParticipant]| {
+        practice_contract::detention_decision_digest(
+            &DetentionDecision::Detain {
+                target: ranking[0],
+                ranking: ranking.to_vec(),
+            },
+            PLENTY,
+            PRICE,
+        )
+    };
+    let mut unmarked = with_former.clone();
+    unmarked[1].former_member = false;
+    assert_ne!(
+        digest(&with_former),
+        digest(&unmarked),
+        "the digest names who has left"
+    );
+    // A record whose ranking puts a former member before a current one is refused.
+    let mut misordered = ranked(&[(2, 4, 0), (3, 3, 0)]);
+    misordered[0].former_member = true;
+    let record = CityPdDetentionRecord {
+        pending: Some(pending(ForceKind::CityPd, 7, misordered)),
+        ..CityPdDetentionRecord::opening(DetentionTerms {
+            price: PRICE,
+            support_hourly_micros: 0,
+        })
+    };
+    assert_eq!(
+        practice_contract::validate_city_pd_detention_record(&record),
+        Err(DetentionRecordError::Pending)
+    );
+    let ordered = CityPdDetentionRecord {
+        pending: Some(pending(ForceKind::CityPd, 7, with_former)),
+        ..record
+    };
+    assert_eq!(
+        practice_contract::validate_city_pd_detention_record(&ordered),
+        Ok(())
+    );
 }

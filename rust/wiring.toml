@@ -880,6 +880,17 @@ consumer = "rust/crates/babylon-client/src/organizer/contact.rs::reading"
 effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck."
 
 [[subsystem]]
+id = "feature/class-orientation"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::orientation_line"
+effect = "Each period every household lands liberal, revolutionary, fascist or stranded; the class screen counts each class's persons by corner, and a Contact fight the State failed proves the movement's provision (ADR366)."
+reason = "The counts show only on the class screen, which opens on the G key in god mode. Elections and the legislative route read ClassOrientation once they are built."
+tracking = "PER-421"
+target = "2 — Interface stage 3"
+
+[[subsystem]]
 id = "feature/causal-event-page"
 kind = "feature"
 status = "live"

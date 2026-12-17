@@ -392,8 +392,8 @@ pub(crate) mod support {
 #[cfg(test)]
 mod tests {
     use babylon_persistence::observer_reader::{
-        ClassNode, ClassRelation, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
-        PublicClassGraph,
+        ClassNode, ClassOrientation, ClassRelation, CountyClassGraph, ObserverEconomyError,
+        ObserverEconomyReader, PublicClassGraph,
     };
     use bevy::prelude::*;
 
@@ -421,6 +421,7 @@ mod tests {
                 hours_unknown_micros: 0,
                 units_unmeasured_micros: 0,
                 banded: None,
+                orientation: ClassOrientation::default(),
             }),
             workforces: Vec::new(),
             owners: Vec::new(),

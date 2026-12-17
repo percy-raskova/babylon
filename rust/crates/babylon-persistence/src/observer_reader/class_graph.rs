@@ -114,6 +114,47 @@ pub struct ClassNode {
     pub units_unmeasured_micros: u64,
     /// Whether the place was banded this period; only `Lumpen` carries it.
     pub banded: Option<bool>,
+    /// Where the relation's persons survive this period (ledger 1.2).
+    pub orientation: ClassOrientation,
+}
+
+/// A relation's persons by where their households survive this period (ledger 1.2, ADR366).
+///
+/// A world saved before the orientation was read carries no corner, and its persons read as not
+/// yet read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClassOrientation {
+    /// Persons in households the orientation has not read.
+    pub unread: u64,
+    /// Persons in households that go along while their rent is not threatened.
+    pub liberal: u64,
+    /// Persons in households that survive with the movement.
+    pub revolutionary: u64,
+    /// Persons in households that go along while their rent is threatened.
+    pub fascist: u64,
+    /// Persons in households that went without and have no proven way out.
+    pub stranded: u64,
+}
+
+impl ClassOrientation {
+    /// The order's hold on the relation: its persons who go along, liberal or fascist. A count,
+    /// never a score; elections and the legislative route read it as the State's support.
+    #[must_use]
+    pub const fn order_holds(&self) -> u64 {
+        self.liberal.saturating_add(self.fascist)
+    }
+
+    fn add(&mut self, corner: u64, persons: u64) -> Reading<()> {
+        let total = match corner {
+            0 => &mut self.unread,
+            1 => &mut self.liberal,
+            2 => &mut self.revolutionary,
+            3 => &mut self.fascist,
+            4 => &mut self.stranded,
+            _ => return Err(REFUSED),
+        };
+        add(total, persons)
+    }
 }
 
 /// Where a workplace stands against the county whose households work there.
@@ -311,6 +352,9 @@ const RELATION: &str = "class/relation";
 const COUNTY_FIPS: &str = "class/county-fips";
 const BANDED: &str = "class/banded";
 const PERSONS: &str = "class/persons";
+const CORNER: &str = "class/corner";
+const CORNER_WITHOUT: &str = "class/corner-without";
+const WITHOUT: &str = "class/without";
 const CLASS_HOURS: &str = "class/hours";
 const INCOME: &str = "class/income";
 const COMMANDED: &str = "class/hours-commanded";
@@ -433,6 +477,18 @@ fn read_class<'a>(
         if any {
             standing.insert(home);
         }
+        // A world saved before the orientation carries none of its fields: not yet read.
+        let stored = |field| {
+            member
+                .values
+                .get(field)
+                .map_or(Ok(0), |bits| exact_integer(*bits))
+        };
+        let persons = amount(&member.values, PERSONS)?;
+        let without = stored(WITHOUT)?;
+        let along = persons.checked_sub(without).ok_or(REFUSED)?;
+        node.orientation.add(stored(CORNER)?, along)?;
+        node.orientation.add(stored(CORNER_WITHOUT)?, without)?;
     }
     node.households = count(standing.len())?;
     Ok((node, standing))
@@ -449,6 +505,13 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
         hours_unknown_micros: 0,
         units_unmeasured_micros: 0,
         banded: None,
+        orientation: ClassOrientation {
+            unread: 0,
+            liberal: 0,
+            revolutionary: 0,
+            fascist: 0,
+            stranded: 0,
+        },
     }
 }
 

@@ -27,6 +27,7 @@ use crate::finding::{Finding, Severity};
 use crate::repo::Repo;
 use crate::wiring::entries;
 use crate::wiring::entries::{Entry, Kind, REGISTRY_PATH};
+use crate::wiring::nation_guard;
 use crate::wiring::ratchet;
 use crate::wiring::source_index::SourceIndex;
 use crate::wiring::workspace;
@@ -108,6 +109,24 @@ pub fn survey(repo: &Repo, roots: &[String]) -> Result<Survey, String> {
     let included = included_rule_files(&index, &reachable);
 
     check_registered(&mut context, &entries, &detected);
+    for breach in nation_guard::check(&root, &entries)? {
+        context.findings.push(Finding {
+            check: CHECK,
+            file: repo.display_path(&root.join(&breach.file)),
+            line: breach.line,
+            what: format!(
+                "`{}` gives the households a nation before the nationalism guard ships \
+                 (ADR171 OQ9, ADR366 R8)",
+                breach.field
+            ),
+            evidence: format!(
+                "fix: build the guard the Director defines and register it as `{}` (live or \
+                 god-mode) before any household carries a nation",
+                nation_guard::GUARD_ID
+            ),
+            severity: Severity::Fail,
+        });
+    }
     for entry in &entries {
         let producer_ok = check_anchor(&mut context, &root, &mut index, entry, "producer");
         let consumer_ok = check_anchor(&mut context, &root, &mut index, entry, "consumer");

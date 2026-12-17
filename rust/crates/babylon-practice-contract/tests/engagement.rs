@@ -3,11 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_practice_contract::{
     EngagementAct, EngagementCard, EngagementCardKind, EngagementError, EngagementFileCase,
-    EngagementOutcome, EngagementRound, EngagementSetup, EngagementSide, EngagementStateSide,
-    EngagementStatus, EngagementStrength, ForceKind, MemberRole, MemberSlice, OrganizationMember,
-    OrganizationMemberId, OrganizationRoster, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
-    ENGAGEMENT_FATE_WEIGHTS, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
-    ENGAGEMENT_RESERVE_PEOPLE_MAX,
+    EngagementOutcome, EngagementResult, EngagementRound, EngagementSetup, EngagementSide,
+    EngagementStateSide, EngagementStatus, EngagementStrength, EngagementWord, ForceKind,
+    MemberRole, MemberSlice, OrganizationMember, OrganizationMemberId, OrganizationRoster,
+    OrganizerInvestigatedWorkplace, OrganizerStrikeTerms, ENGAGEMENT_FATE_WEIGHTS,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_RESERVE_PEOPLE_MAX,
 };
 
 fn person(kind: EngagementCardKind, strength: EngagementStrength, tag: u8) -> EngagementCard {
@@ -255,6 +255,46 @@ fn outcomes_follow_the_rounds() {
         }
         if !result.reserves_spent.is_empty() {
             assert_eq!(result.reserves_spent, vec![ForceKind::StatePolice]);
+        }
+    }
+}
+
+/// The organization comes through a City PD action only where the State failed at Contact and the
+/// county did not read the action the State's way (the Word lane): a fight lost, refused, or won
+/// on the street but lost in the county's reading proves nothing.
+#[test]
+fn only_a_fight_the_state_failed_and_the_county_did_not_read_its_way_comes_through() {
+    let result = |outcome, word| EngagementResult {
+        outcome,
+        approach_won: false,
+        decisive: false,
+        escaped: outcome == EngagementOutcome::Clean,
+        word,
+        lost: vec![],
+        captured: vec![],
+        reserves_spent: vec![],
+        readiness_played: 0,
+    };
+    for outcome in [
+        EngagementOutcome::Clean,
+        EngagementOutcome::Costly,
+        EngagementOutcome::Blown,
+        EngagementOutcome::Aborted,
+    ] {
+        for word in [
+            EngagementWord::Won,
+            EngagementWord::Even,
+            EngagementWord::Lost,
+        ] {
+            let held = matches!(
+                outcome,
+                EngagementOutcome::Clean | EngagementOutcome::Costly
+            );
+            assert_eq!(
+                result(outcome, word).came_through(),
+                held && word != EngagementWord::Lost,
+                "{outcome:?} with the Word {word:?}"
+            );
         }
     }
 }

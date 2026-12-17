@@ -19,8 +19,9 @@ mod types;
 
 pub use codec::*;
 pub use government::{
-    county_count_events, county_seating_events, CountyCount, CountyGovernment,
-    CountyGovernmentTerms, COUNTY_COUNT, COUNTY_SEATING, COUNTY_SEAT_COUNTED, COUNTY_SEAT_TAKEN,
+    county_count_events, county_seating_events, incumbents_filing_events, CountyCount,
+    CountyGovernment, CountyGovernmentTerms, IncumbentsFiling, COUNTY_CANDIDACY_FILED,
+    COUNTY_COUNT, COUNTY_SEATING, COUNTY_SEAT_COUNTED, COUNTY_SEAT_TAKEN, INCUMBENTS_FILING_HOURS,
 };
 pub use place::*;
 pub use preview::*;

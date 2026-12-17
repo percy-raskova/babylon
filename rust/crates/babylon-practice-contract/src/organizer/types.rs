@@ -28,7 +28,7 @@ use super::{
     OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
 };
 use crate::county_review::{ContactPreview, PositionKey};
-use crate::OrganizationMemberId;
+use crate::{OrganizationMemberId, Road};
 
 use serde::{Deserialize, Serialize};
 use std::fmt::Formatter;
@@ -448,11 +448,14 @@ pub enum OrganizerChoice {
     DeclareCampaign {
         programme: OrganizerProgramme,
     },
-    /// File `member` of the roster for `seat` of the county's body, and pay the filing fee from the
-    /// organization's own account (MCL 46.411).
+    /// File `member` of the roster for `seat` of the county's body on `road`: in a party's primary
+    /// by the filing period, paying the filing fee from the organization's own account (MCL
+    /// 46.411), or without party affiliation by the qualifying period, with a qualifying petition
+    /// and no fee (MCL 168.590, 168.590c; ADR364 R17).
     FileCandidacy {
         seat: u16,
         member: OrganizationMemberId,
+        road: Road,
     },
     /// Canvass at the doors of the hex `site`, an H3 cell index: the neighbourhood's.
     Canvass {
@@ -595,8 +598,12 @@ pub enum OrganizerRefusal {
     NoCampaign,
     /// A campaign stands until its count: one at a time.
     CampaignStanding,
-    /// Filing for the campaign's election has closed (MCL 168.193).
+    /// Filing on the road for the campaign's election has closed: the filing period for a party's
+    /// primary (MCL 168.163), the qualifying period without party affiliation (MCL 168.590c).
     PastFilingPeriod,
+    /// The qualifying petition holds fewer signatures than it needs: the campaign has reached
+    /// fewer households of the district (ADR364 R17).
+    PetitionShort,
     /// The organization has no account of its own to pay the filing fee from.
     FilingFeeUncovered,
     /// No member of the roster to name: the filing names someone who is not a member, or no member

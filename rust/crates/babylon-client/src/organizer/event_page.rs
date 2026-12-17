@@ -180,6 +180,9 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
         DecisionKind::CountyElection => {
             "the households' votes in the county's election, seat by seat"
         }
+        DecisionKind::CountyFiling => {
+            "the incumbents' filing against the seats another organization holds"
+        }
     }
 }
 

@@ -15,42 +15,50 @@ use practice_contract::{
     Lever, MembershipDecision, OrganizationDetentions, OrganizationMemberId, OrganizationWorkplace,
     OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
     OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms, OrganizerError,
-    OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState, OrganizerWorkplaceReach,
-    PracticeId, PublicVenuePolicy, PublicVenueRecord, PublicVenueRecordKind,
-    ResolvedOrganizerPeriod, MICHIGAN_COUNTY_FILING_FEE_MICROS, SOCIAL_INVESTIGATION,
+    OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome, OrganizerPartyTerms,
+    OrganizerPeriodJournal, OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState,
+    OrganizerWorkplaceReach, PartyLine, PracticeId, PublicVenuePolicy, PublicVenueRecord,
+    PublicVenueRecordKind, ResolvedOrganizerPeriod, Road, MICHIGAN_COUNTY_FILING_FEE_MICROS,
+    MICHIGAN_QUALIFYING_PETITION_MINIMUM, SOCIAL_INVESTIGATION,
 };
 
 use super::{agitation, aid, doctrine, growth, organization, slices, support};
 
 /// The district of the neighbourhood hex, where a canvass lands.
-const HOME_SEAT: u16 = 3;
+pub(super) const HOME_SEAT: u16 = 3;
 /// The organizer body's standing hours in the fixture: participant 201.
 const BODY_HOURS: u64 = 16;
 /// What a contact costs the organizer in the fixture, and so each act of the campaign (the
 /// national game's contact costs 2 hours, as the design's table reads).
-const CONTACT_HOURS: u64 = 8;
+pub(super) const CONTACT_HOURS: u64 = 8;
 /// A county pay floor of $20 an hour.
-const TWENTY_DOLLARS: i128 = 20_000_000;
+pub(super) const TWENTY_DOLLARS: i128 = 20_000_000;
 
-/// Wayne's Commission and the first two elections of the game, as the calendar dates them.
-fn election_terms() -> OrganizerElectionTerms {
+/// Wayne's Commission, its two parties and the first two elections of the game, as the calendar
+/// dates them.
+pub(super) fn election_terms() -> OrganizerElectionTerms {
     OrganizerElectionTerms {
         county_geoid: "26163".to_owned(),
         seats: 15,
         home_seat: HOME_SEAT,
         canvass_cell: agitation::neighbourhood().as_u64(),
         filing_fee_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
+        parties: Some(OrganizerPartyTerms {
+            primaries: vec![PartyLine::LargerParty, PartyLine::SmallerParty],
+            petition_signatures: MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+        }),
         cycles: vec![
             OrganizerElectionCycle {
                 election_year: 2028,
                 filing_closes: 44,
+                qualifying_closes: 47,
                 count: 51,
                 seated: 53,
             },
             OrganizerElectionCycle {
                 election_year: 2032,
                 filing_closes: 96,
+                qualifying_closes: 99,
                 count: 103,
                 seated: 105,
             },
@@ -70,7 +78,7 @@ pub(super) fn campaigning() -> OrganizerConfig {
 }
 
 /// A programme of one bill: a pay floor of $20 an hour for the county's own workers.
-fn programme() -> OrganizerProgramme {
+pub(super) fn programme() -> OrganizerProgramme {
     OrganizerProgramme {
         county_pay_floor: Some(OrganizerRate {
             hourly_micros: TWENTY_DOLLARS,
@@ -84,7 +92,7 @@ const fn declare(programme: OrganizerProgramme) -> OrganizerChoice {
     OrganizerChoice::DeclareCampaign { programme }
 }
 
-fn organizer(state: &OrganizerState) -> OrganizationMemberId {
+pub(super) fn organizer(state: &OrganizerState) -> OrganizationMemberId {
     state
         .organization
         .as_ref()
@@ -94,23 +102,28 @@ fn organizer(state: &OrganizerState) -> OrganizationMemberId {
         .id
 }
 
+/// A filing in the larger party's primary.
 fn file(seat: u16, member: OrganizationMemberId) -> OrganizerChoice {
-    OrganizerChoice::FileCandidacy { seat, member }
+    OrganizerChoice::FileCandidacy {
+        seat,
+        member,
+        road: Road::Primary(PartyLine::LargerParty),
+    }
 }
 
-fn canvass() -> OrganizerChoice {
+pub(super) fn canvass() -> OrganizerChoice {
     OrganizerChoice::Canvass {
         site: agitation::neighbourhood().as_u64(),
     }
 }
 
-fn election(state: &OrganizerState) -> &OrganizerElectionBook {
+pub(super) fn election(state: &OrganizerState) -> &OrganizerElectionBook {
     state.election.as_ref().expect("the campaign keeps a book")
 }
 
 /// Resolve the next period's practice with `choice` accepted, the organizer's household giving
 /// `BODY_HOURS` and the organization's account able to pay `funds_micros`.
-fn resolve(
+pub(super) fn resolve(
     config: &OrganizerConfig,
     state: &OrganizerState,
     choice: OrganizerChoice,
@@ -137,7 +150,7 @@ fn resolve(
 }
 
 /// The campaign declared in the period after `period`.
-fn declared_at(config: &OrganizerConfig, period: u64) -> OrganizerState {
+pub(super) fn declared_at(config: &OrganizerConfig, period: u64) -> OrganizerState {
     let state = agitation::at_period(config, period);
     let resolved = resolve(config, &state, declare(programme()), 0);
     assert_eq!(
@@ -260,6 +273,14 @@ fn election_terms_read_the_commissions_calendar() {
         terms: practice_contract::wayne_county_commission_terms(),
         calendar,
         incumbents: 900,
+        parties: Some(
+            practice_contract::PartyTerms::new(
+                practice_contract::michigan_parties(),
+                practice_contract::wayne_county_commission_opening_lines(),
+                MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+            )
+            .expect("Wayne's party terms"),
+        ),
     };
     let election = OrganizerElectionTerms::of_county(
         &terms,
@@ -276,15 +297,28 @@ fn election_terms_read_the_commissions_calendar() {
         election
             .cycles
             .iter()
-            .map(|cycle| (cycle.election_year, cycle.filing_closes, cycle.count))
+            .map(|cycle| (
+                cycle.election_year,
+                cycle.filing_closes,
+                cycle.qualifying_closes,
+                cycle.count
+            ))
             .collect::<Vec<_>>(),
         vec![
-            (2028, 44, 51),
-            (2032, 96, 103),
-            (2036, 148, 155),
-            (2040, 200, 207),
-            (2044, 252, 259),
+            (2028, 44, 47, 51),
+            (2032, 96, 99, 103),
+            (2036, 148, 151, 155),
+            (2040, 200, 203, 207),
+            (2044, 252, 256, 259),
         ]
+    );
+    assert_eq!(
+        election.parties,
+        Some(OrganizerPartyTerms {
+            primaries: vec![PartyLine::LargerParty, PartyLine::SmallerParty],
+            petition_signatures: MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+        }),
+        "both parties nominate at the primary, and a petition needs the statute's minimum"
     );
     assert_eq!(election.cycles[0].seated, 53);
 }

@@ -243,3 +243,55 @@ impl Ballot {
         Ok(seats.into_values().collect())
     }
 }
+
+/// The incumbents' filings in `period` (design B.9.7, ADR364 R21): against every seat of `body`
+/// another organization holds, in the primary of the line the incumbents held that seat on as the
+/// game opened, which `parties` gives; without party affiliation in a game without parties. While
+/// the incumbents hold every seat they file nothing.
+///
+/// The filing is the top act of the incumbents' ranking under Amendment AN: it costs the owners
+/// almost nothing and can only win seats.
+///
+/// # Errors
+///
+/// The refusals of [`Body::validate`]; `CandidacyNotCanonical` for no incumbents or a filing in no
+/// period; `OpeningLinesShape` where `parties` gives no line for a seat; and `NoPrimaryOnLine` for
+/// an opening line whose party nominates by convention.
+pub fn incumbents_filings(
+    body: &Body,
+    parties: Option<&PartyTerms>,
+    incumbents: u64,
+    period: u64,
+) -> Result<Vec<Candidacy>, GovernmentError> {
+    body.validate()?;
+    if incumbents == 0 || period == 0 {
+        return Err(GovernmentError::CandidacyNotCanonical);
+    }
+    let mut filed = Vec::new();
+    for seat in body
+        .seats
+        .iter()
+        .filter(|seat| seat.organization != incumbents)
+    {
+        let road = match parties {
+            None => Road::WithoutAffiliation,
+            Some(parties) => {
+                let line = parties
+                    .opening_lines()
+                    .get(usize::from(seat.number) - 1)
+                    .copied()
+                    .ok_or(GovernmentError::OpeningLinesShape)?;
+                let road = Road::Primary(line);
+                check_road(road, Some(parties))?;
+                road
+            }
+        };
+        filed.push(Candidacy {
+            organization: incumbents,
+            seat: seat.number,
+            road,
+            filing: Filing::Filed { period },
+        });
+    }
+    Ok(filed)
+}

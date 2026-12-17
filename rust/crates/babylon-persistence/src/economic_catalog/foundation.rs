@@ -261,6 +261,7 @@ impl CapturedEconomicCatalog {
             terms: government.terms,
             calendar: government.calendar,
             incumbents: crate::national_economy::county_review::county_incumbents_id()?,
+            parties: government.parties,
         }))
     }
 

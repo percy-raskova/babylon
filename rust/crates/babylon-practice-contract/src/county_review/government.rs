@@ -11,8 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use super::types::{CountyReviewConfig, CountyReviewError};
 use crate::{
-    Body, BodyCount, BodyTerms, CausalEvent, CountyElectionCalendar, ElectionCycle, EventActor,
-    EventCause, EventCost, EventError, EventKind, GovernmentError, LawJurisdiction,
+    Body, BodyCount, BodyTerms, Candidacy, CausalEvent, CountyElectionCalendar, DecisionKind,
+    ElectionCycle, EventActor, EventCause, EventCost, EventDecision, EventError, EventKind,
+    GovernmentError, GridCell, LawJurisdiction, PartyTerms, PeriodEventsError, Road,
 };
 
 /// What the county's count writes.
@@ -23,15 +24,22 @@ pub const COUNTY_SEAT_COUNTED: &str = "county_seat_counted";
 pub const COUNTY_SEATING: &str = "county_seating";
 /// What the seating of one counted seat writes.
 pub const COUNTY_SEAT_TAKEN: &str = "county_seat_taken";
+/// What a filing of the incumbents writes.
+pub const COUNTY_CANDIDACY_FILED: &str = "county_candidacy_filed";
+
+/// The hours a filing takes, which the incumbents' filing names and does not spend (design B.9.7):
+/// the hours the design's table gives a filing (C.1), as the national game's contact costs them.
+/// The incumbents keep no books in the engine, so nothing is taken from anyone's time.
+pub const INCUMBENTS_FILING_HOURS: u64 = 2;
 
 /// The period the members elected before the game sit from: 1 January 2025, the first day of
 /// period 1 (MCL 46.410(2): the term begins on 1 January after the election; design B.7).
 const OPENING_SEATED_PERIOD: u64 = 1;
 
 /// The county's legislature as the campaign captured it (`[county_government]`): the county, the
-/// body's Observed terms, its calendar, and the organization that holds every seat as the game
-/// opens. The campaign holds these beside the county's state, which never carries them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// body's Observed terms, its calendar, its parties, and the organization that holds every seat as
+/// the game opens. The campaign holds these beside the county's state, which never carries them.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CountyGovernmentTerms {
     /// The county: the county review's, whose roster is counted.
     pub county: [u8; 5],
@@ -42,6 +50,10 @@ pub struct CountyGovernmentTerms {
     /// The organization that holds every seat as the game opens, "Wayne County incumbents" (design
     /// A.2), by its actor identity.
     pub incumbents: u64,
+    /// The body's parties, the line of each seat as the game opens and the signatures a qualifying
+    /// petition needs (design B.9.1). `None` in a game without parties: then no seat has a line and
+    /// no primary is held.
+    pub parties: Option<PartyTerms>,
 }
 
 impl CountyGovernmentTerms {
@@ -52,20 +64,31 @@ impl CountyGovernmentTerms {
     }
 
     /// The Commission as the game opens: the incumbents hold every seat, seated on 1 January
-    /// 2025, the first day of period 1, until the seating of the first election in the game.
+    /// 2025, the first day of period 1, until the seating of the first election in the game, each
+    /// seat on the line the parties give it where the game has parties.
     ///
     /// # Errors
     ///
-    /// The refusals of the calendar and of [`Body::opening`].
+    /// The refusals of the calendar, of [`Body::opening`] and of [`Body::opening_on_lines`].
     pub fn opening_body(&self) -> Result<Body, GovernmentError> {
         let first = self.first_cycle()?;
-        Body::opening(
-            self.jurisdiction(),
-            self.terms,
-            self.incumbents,
-            OPENING_SEATED_PERIOD,
-            first.seated,
-        )
+        match &self.parties {
+            None => Body::opening(
+                self.jurisdiction(),
+                self.terms,
+                self.incumbents,
+                OPENING_SEATED_PERIOD,
+                first.seated,
+            ),
+            Some(parties) => Body::opening_on_lines(
+                self.jurisdiction(),
+                self.terms,
+                self.incumbents,
+                OPENING_SEATED_PERIOD,
+                first.seated,
+                parties,
+            ),
+        }
     }
 
     /// The election whose general count falls in `period`, if one does.
@@ -306,4 +329,85 @@ pub fn county_seating_events(
             .iter()
             .map(|seat| format!("{COUNTY_SEAT_TAKEN}/{}/{}", seat.seat, seat.winner)),
     )
+}
+
+/// The incumbents' filing of one period (design B.9.7): the candidacies they filed against the
+/// seats another organization holds. It is the decision each of their filing acts cites.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IncumbentsFiling {
+    /// The period of the filing: the filing period of a cycle.
+    pub period: u64,
+    /// The candidacies, in order of seat.
+    pub candidacies: Vec<Candidacy>,
+}
+
+impl IncumbentsFiling {
+    /// The digest of the filing as a decision: its JSON under its domain.
+    #[must_use]
+    pub fn digest(&self) -> [u8; 32] {
+        digest_of(b"babylon.county-incumbents-filing.v1\0", self)
+    }
+
+    /// The filing as the decision its acts cite.
+    ///
+    /// # Errors
+    ///
+    /// The decision's refusal of its body.
+    pub fn decision(&self) -> Result<EventDecision, PeriodEventsError> {
+        EventDecision::from_body(self.digest(), DecisionKind::CountyFiling, self)
+    }
+}
+
+/// The incumbents' filing acts from `ordinal` (design B.9.7, ADR364 R21): one act of
+/// `EventActor::Organization(incumbents)` for each candidacy, in the one schema (ADR340), in the
+/// cell of a filing (C.1), citing the filing as its decision and writing the candidacy. Its cost
+/// names the filing's hours and `fee_micros`; neither is moved, for the incumbents keep no books in
+/// the engine, as ADR347 names the forces' payrolls.
+///
+/// # Errors
+///
+/// The event schema's refusal; `Arithmetic` when the ordinals run out.
+pub fn incumbents_filing_events(
+    filing: &IncumbentsFiling,
+    incumbents: u64,
+    fee_micros: i128,
+    ordinal: u32,
+) -> Result<Vec<CausalEvent>, EventError> {
+    let digest = filing.digest();
+    let mut events = Vec::with_capacity(filing.candidacies.len());
+    let mut next = ordinal;
+    for candidacy in &filing.candidacies {
+        let road = match candidacy.road {
+            Road::Primary(line) => line.slug(),
+            Road::WithoutAffiliation => "without_affiliation",
+        };
+        let act = CausalEvent {
+            kind: EventKind::Act,
+            actor: Some(EventActor::Organization(incumbents)),
+            cell: Some(GridCell {
+                row: GridCell::ROW_BUILD_ORGANIZATION,
+                column: GridCell::COLUMN_OTHER_ACTORS,
+            }),
+            practice: None,
+            target: None,
+            site: None,
+            causes: vec![EventCause::Decision(digest)],
+            draws: vec![],
+            writes: vec![format!(
+                "{COUNTY_CANDIDACY_FILED}/{}/{road}",
+                candidacy.seat
+            )],
+            cost: EventCost {
+                hours: INCUMBENTS_FILING_HOURS,
+                money_micros: fee_micros,
+            },
+            period: filing.period,
+            ordinal: next,
+        };
+        crate::event::validate_shape(&act)?;
+        events.push(act);
+        next = next.checked_add(1).ok_or(EventError::Arithmetic)?;
+    }
+    Ok(events)
 }

@@ -584,6 +584,7 @@ fn commission(county: [u8; 5]) -> babylon_practice_contract::CountyGovernmentTer
         )
         .expect("the Commission's calendar"),
         incumbents: COUNTY_ACTOR,
+        parties: None,
     }
 }
 

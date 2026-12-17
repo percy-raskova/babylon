@@ -10,7 +10,7 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
     OrganizerElectionCycle, OrganizerElectionTerms, OrganizerPeriodJournal,
-    OrganizerPeriodJournalEntries, MICHIGAN_COUNTY_FILING_FEE_MICROS,
+    OrganizerPeriodJournalEntries, Road, MICHIGAN_COUNTY_FILING_FEE_MICROS,
 };
 
 use super::campaign_fee;
@@ -30,9 +30,11 @@ fn campaigning() -> OrganizerConfig {
         home_seat: 3,
         canvass_cell: 0x0872_8308_28ff_ffff,
         filing_fee_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
+        parties: None,
         cycles: vec![OrganizerElectionCycle {
             election_year: 2028,
             filing_closes: 44,
+            qualifying_closes: 47,
             count: 51,
             seated: 53,
         }],
@@ -133,7 +135,8 @@ fn only_a_filing_reads_the_fees_funds() {
     let member = OrganizationMemberId::derive(101, [21; 32]);
     assert!(campaign_fee::pays_fee(OrganizerChoice::FileCandidacy {
         seat: 3,
-        member
+        member,
+        road: Road::WithoutAffiliation,
     }));
     assert!(!campaign_fee::pays_fee(OrganizerChoice::Canvass {
         site: 0x0872_8308_28ff_ffff

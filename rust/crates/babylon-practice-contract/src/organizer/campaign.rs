@@ -13,12 +13,19 @@
 //! - Declare: the organization declares a campaign and its programme, the bills it pledges. The
 //!   campaign is for the next election whose filing is still open. One campaign stands at a time,
 //!   until its count.
-//! - File: the organization files a member of its roster for a seat of the body, up to the period
-//!   filing closes (MCL 168.193), and pays the Observed fee (MCL 46.411) from its own account, as it
-//!   pays bail. Admission refuses only where the organization has no account; the account is judged
-//!   when the period resolves, and a filing the account cannot cover reads
-//!   [`OrganizerOutcome::FilingFeeShort`] and spends nothing. A filing that the money covers writes
-//!   an [`OrganizerCampaignPayment`] the tick moves to the county's own account.
+//! - File: the organization files a member of its roster for a seat of the body on a road (ADR364
+//!   R17, R22). In a party's primary it files up to the period filing closes (MCL 168.163) and pays
+//!   the Observed fee (MCL 46.411) from its own account, as it pays bail. Admission refuses only
+//!   where the organization has no account; the account is judged when the period resolves, and a
+//!   filing the account cannot cover reads [`OrganizerOutcome::FilingFeeShort`] and spends nothing.
+//!   A filing that the money covers writes an [`OrganizerCampaignPayment`] the tick moves to the
+//!   county's own account. Without party affiliation it files up to the period qualifying petitions
+//!   close (MCL 168.590c), with no fee (MCL 168.590), and its petition needs the statute's
+//!   signatures: a signature is a household of the district the campaign has reached
+//!   ([`petition_signatures`]). In a game without parties no seat has a line, and filing without
+//!   affiliation is the county's one road, by the filing period at the fee. An organization stands
+//!   once for a seat in a cycle, on one road (MCL 168.695); one that holds a seat stands again only
+//!   by filing, and pays what any slate pays (design B.9.2).
 //! - Canvass: the organizer knocks at the doors of the neighbourhood hex. A canvass is Organize, a
 //!   base practice, so every doctrine line may run a campaign (C.4). It reaches one household, and
 //!   one more for each unit of readiness agitation left at the hex for the class the campaign
@@ -45,7 +52,8 @@ use super::{
 };
 use crate::{
     CountyDebtOrder, CountyGovernmentTerms, EnactingAct, EventId, FloorStep, GovernmentError,
-    LawEffective, LawJurisdiction, LawRow, LawValue, Lever, OrganizationMemberId, Programme,
+    LawEffective, LawJurisdiction, LawRow, LawValue, Lever, OrganizationMemberId, PartyLine,
+    Programme, Road,
 };
 
 /// Observed: the fee a candidate for a county commission pays the county clerk with the filing,
@@ -78,17 +86,35 @@ pub struct OrganizerElectionTerms {
     /// Observed: the fee a filing pays, in micros (MCL 46.411).
     #[serde(with = "nonnegative_decimal_i128")]
     pub filing_fee_micros: i128,
+    /// The parties' terms, where the county's body is elected on party lines (design B.9). Absent
+    /// in a game without parties, and then absent from the bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parties: Option<OrganizerPartyTerms>,
     /// The elections whose count falls in the game, in order.
     pub cycles: Vec<OrganizerElectionCycle>,
 }
 
-/// One election of the body as the campaign sees it: the period filing closes, the period of the
-/// count and the period the members elected take their seats.
+/// The parties' terms as the campaign sees them: the lines whose primary an organization may file
+/// in, and the signatures a qualifying petition needs (design B.9.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerPartyTerms {
+    /// The lines that nominate at the August primary, in the list's order, each once. Michigan's
+    /// primary is open, so the organization may file in any of them (Ballotpedia).
+    pub primaries: Vec<PartyLine>,
+    /// Observed: the signatures a qualifying petition needs (MCL 168.544f's minimum).
+    pub petition_signatures: u64,
+}
+
+/// One election of the body as the campaign sees it: the period filing in a party's primary
+/// closes, the period qualifying petitions close, the period of the general count and the period
+/// the members elected take their seats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerElectionCycle {
     pub election_year: u16,
     pub filing_closes: u64,
+    pub qualifying_closes: u64,
     pub count: u64,
     pub seated: u64,
 }
@@ -115,10 +141,18 @@ impl OrganizerElectionTerms {
             .map(|cycle| OrganizerElectionCycle {
                 election_year: cycle.election_year,
                 filing_closes: cycle.filing_closes,
+                qualifying_closes: cycle.qualifying_closes,
                 count: cycle.count,
                 seated: cycle.seated,
             })
             .collect();
+        let parties = terms.parties.as_ref().map(|parties| OrganizerPartyTerms {
+            primaries: PartyLine::ALL
+                .into_iter()
+                .filter(|line| parties.holds_a_primary(*line))
+                .collect(),
+            petition_signatures: parties.qualifying_petition_signatures(),
+        });
         Ok(Self {
             county_geoid: String::from_utf8(terms.county.to_vec())
                 .map_err(|_| GovernmentError::InvalidJurisdiction)?,
@@ -126,6 +160,7 @@ impl OrganizerElectionTerms {
             home_seat,
             canvass_cell,
             filing_fee_micros,
+            parties,
             cycles,
         })
     }
@@ -143,18 +178,81 @@ impl OrganizerElectionTerms {
         self.cycles.iter().find(|cycle| cycle.election_year == year)
     }
 
-    /// The next election whose filing is still open in `period`: the one a campaign declared then
-    /// runs for.
+    /// The next election whose filing is still open in `period` on some road: the one a campaign
+    /// declared then runs for.
     #[must_use]
     pub fn open_for(&self, period: u64) -> Option<&OrganizerElectionCycle> {
         self.cycles
             .iter()
-            .find(|cycle| cycle.filing_closes >= period)
+            .find(|cycle| self.last_close(cycle) >= period)
+    }
+
+    /// The last period a filing for the election `cycle` resolves in, on any road: the qualifying
+    /// period where the game has parties, and the filing period otherwise.
+    #[must_use]
+    pub const fn last_close(&self, cycle: &OrganizerElectionCycle) -> u64 {
+        self.closes(cycle, Road::WithoutAffiliation)
     }
 
     const fn has_seat(&self, seat: u16) -> bool {
         seat >= 1 && seat <= self.seats
     }
+
+    /// Whether a filing on `road` pays the filing fee: in a party's primary (MCL 46.411), and in a
+    /// game without parties, where filing without affiliation is the county's one road. A
+    /// qualifying petition stands in no fee's place (MCL 168.590).
+    #[must_use]
+    pub const fn pays_fee(&self, road: Road) -> bool {
+        matches!(road, Road::Primary(_)) || self.parties.is_none()
+    }
+
+    /// Whether the game holds `road` open to a filing: a line whose primary the game holds, or no
+    /// line.
+    #[must_use]
+    pub fn holds_road(&self, road: Road) -> bool {
+        match (road, &self.parties) {
+            (Road::WithoutAffiliation, _) => true,
+            (Road::Primary(line), Some(parties)) => parties.primaries.contains(&line),
+            (Road::Primary(_), None) => false,
+        }
+    }
+
+    /// The last period a filing on `road` for the election `cycle` resolves in: the filing period
+    /// for a party's primary, and the qualifying period without affiliation where the game has
+    /// parties.
+    #[must_use]
+    pub const fn closes(&self, cycle: &OrganizerElectionCycle, road: Road) -> u64 {
+        match (road, &self.parties) {
+            (Road::WithoutAffiliation, Some(_)) => cycle.qualifying_closes,
+            _ => cycle.filing_closes,
+        }
+    }
+}
+
+/// The signatures `campaign`'s qualifying petition holds for `seat` (design B.9.2): the households
+/// of the seat's district the campaign has reached since it was declared, for the canvasser who
+/// reached a household carried the petition. Its doors land in the home district. The people of a
+/// workplace live anywhere in the county, so the households its members' contacts reached at work
+/// fall one part in each district, by exact division with the remainder given out in seat order,
+/// as the count's own districts are drawn ([`crate::district_share`]). A member household that no
+/// door or contact of the campaign reached signed nothing.
+#[must_use]
+pub fn petition_signatures(
+    terms: &OrganizerElectionTerms,
+    campaign: &OrganizerCampaign,
+    seat: u16,
+) -> u64 {
+    let doors = if seat == terms.home_seat {
+        campaign.doors
+    } else {
+        0
+    };
+    let at_work = campaign
+        .workplaces
+        .iter()
+        .fold(0_u64, |sum, row| sum.saturating_add(row.households));
+    let at_work = crate::district_share(at_work, terms.seats, seat).unwrap_or(0);
+    doors.saturating_add(at_work)
 }
 
 /// An hourly rate a bill pledges, in micros.
@@ -296,13 +394,14 @@ pub enum OrganizerMemberHours {
     Doors,
 }
 
-/// A member of the roster filed for a seat: the seat, the member, the period the filing resolved
-/// and its receipt.
+/// A member of the roster filed for a seat: the seat, the member, the road, the period the filing
+/// resolved and its receipt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerCandidacy {
     pub seat: u16,
     pub member: OrganizationMemberId,
+    pub road: Road,
     pub filed_period: u64,
     pub receipt_id: [u8; 32],
 }
@@ -387,11 +486,20 @@ pub(super) fn validate_terms(config: &OrganizerConfig) -> Result<(), OrganizerEr
     let hex = H3CellId::try_from(terms.canvass_cell)
         .is_ok_and(|cell| cell.resolution() == SITE_RESOLUTION);
     let cycles = terms.cycles.iter().all(|cycle| {
-        cycle.filing_closes >= 1 && cycle.filing_closes < cycle.count && cycle.count < cycle.seated
+        cycle.filing_closes >= 1
+            && cycle.filing_closes <= cycle.qualifying_closes
+            && cycle.qualifying_closes < cycle.count
+            && cycle.count < cycle.seated
     }) && terms.cycles.windows(2).all(|pair| {
         pair[0].election_year < pair[1].election_year && pair[0].seated < pair[1].filing_closes
     });
+    let parties = terms.parties.as_ref().is_none_or(|parties| {
+        !parties.primaries.is_empty()
+            && parties.primaries.windows(2).all(|pair| pair[0] < pair[1])
+            && parties.petition_signatures > 0
+    });
     if terms.county().is_none()
+        || !parties
         || terms.seats == 0
         || !terms.has_seat(terms.home_seat)
         || !hex
@@ -447,9 +555,10 @@ pub(super) fn validate_book_pair(
         .ok_or(OrganizerError::InvalidState)?;
     let candidacies = campaign.candidacies.iter().all(|row| {
         terms.has_seat(row.seat)
+            && terms.holds_road(row.road)
             && row.filed_period >= campaign.declared_period
             && row.filed_period <= state.period
-            && row.filed_period <= cycle.filing_closes
+            && row.filed_period <= terms.closes(cycle, row.road)
             && row.receipt_id != [0; 32]
     }) && campaign
         .candidacies
@@ -462,7 +571,7 @@ pub(super) fn validate_book_pair(
         });
     if campaign.declared_period == 0
         || campaign.declared_period > state.period
-        || campaign.declared_period > cycle.filing_closes
+        || campaign.declared_period > terms.last_close(cycle)
         || campaign.declared_by == [0; 32]
         || !campaign.programme.is_valid()
         || !candidacies
@@ -577,15 +686,19 @@ fn act_refusal(
     period: u64,
 ) -> Option<OrganizerRefusal> {
     match choice {
-        OrganizerChoice::FileCandidacy { seat, member } => {
+        OrganizerChoice::FileCandidacy { seat, member, road } => {
             let closes = terms
                 .cycle(campaign.election_year)
-                .map_or(0, |cycle| cycle.filing_closes);
+                .map_or(0, |cycle| terms.closes(cycle, road));
             let on_roster = state
                 .organization
                 .as_ref()
                 .is_some_and(|book| book.roster.member(member).is_some());
-            if !terms.has_seat(seat) {
+            let signatures_needed = match (&terms.parties, road) {
+                (Some(parties), Road::WithoutAffiliation) => parties.petition_signatures,
+                _ => 0,
+            };
+            if !terms.has_seat(seat) || !terms.holds_road(road) {
                 Some(OrganizerRefusal::InvalidCommand)
             } else if period > closes {
                 Some(OrganizerRefusal::PastFilingPeriod)
@@ -593,7 +706,9 @@ fn act_refusal(
                 Some(OrganizerRefusal::NoMemberToName)
             } else if campaign.candidacies.iter().any(|row| row.seat == seat) {
                 Some(OrganizerRefusal::CandidacyStands)
-            } else if organization_account(config).is_none() {
+            } else if petition_signatures(terms, campaign, seat) < signatures_needed {
+                Some(OrganizerRefusal::PetitionShort)
+            } else if terms.pays_fee(road) && organization_account(config).is_none() {
                 Some(OrganizerRefusal::FilingFeeUncovered)
             } else {
                 None
@@ -628,10 +743,13 @@ pub(super) fn fee_short(
     choice: OrganizerChoice,
     funds_micros: i128,
 ) -> bool {
-    matches!(choice, OrganizerChoice::FileCandidacy { .. })
-        && config.election.as_ref().is_some_and(|terms| {
-            organization_account(config).is_none() || funds_micros < terms.filing_fee_micros
-        })
+    let OrganizerChoice::FileCandidacy { road, .. } = choice else {
+        return false;
+    };
+    config.election.as_ref().is_some_and(|terms| {
+        terms.pays_fee(road)
+            && (organization_account(config).is_none() || funds_micros < terms.filing_fee_micros)
+    })
 }
 
 /// The campaign the period's acts change: the one standing.
@@ -681,22 +799,25 @@ pub(super) fn resolved(
                 workplaces: vec![],
             });
         }
-        OrganizerChoice::FileCandidacy { seat, member } => {
+        OrganizerChoice::FileCandidacy { seat, member, road } => {
             let campaign = standing_mut(config, next, period)?;
             campaign.candidacies.push(OrganizerCandidacy {
                 seat,
                 member,
+                road,
                 filed_period: period,
                 receipt_id: receipt.receipt_id,
             });
             campaign.candidacies.sort_by_key(|row| row.seat);
-            entries.campaign_payment = Some(OrganizerCampaignPayment {
-                receipt_id: receipt.receipt_id,
-                payer_account_id: organization_account(config)
-                    .ok_or(OrganizerError::InvalidCommitment)?,
-                seat,
-                amount_micros: terms.filing_fee_micros,
-            });
+            if terms.pays_fee(road) {
+                entries.campaign_payment = Some(OrganizerCampaignPayment {
+                    receipt_id: receipt.receipt_id,
+                    payer_account_id: organization_account(config)
+                        .ok_or(OrganizerError::InvalidCommitment)?,
+                    seat,
+                    amount_micros: terms.filing_fee_micros,
+                });
+            }
         }
         OrganizerChoice::Canvass { site } => {
             let ready = spend_readiness(config, next, site)?;
@@ -805,9 +926,9 @@ pub(super) fn owed_micros(entries: &OrganizerPeriodJournalEntries) -> i128 {
         .map_or(0, |payment| payment.amount_micros)
 }
 
-/// Check the period's evidence of the campaign: a payment exactly where a filing was made, naming
-/// its receipt, its seat, the fee and the organization's own account; a motion exactly where a
-/// bill was moved, naming its receipt and the row its bill makes.
+/// Check the period's evidence of the campaign: a payment exactly where a filing that pays the fee
+/// was made, naming its receipt, its seat, the fee and the organization's own account; a motion
+/// exactly where a bill was moved, naming its receipt and the row its bill makes.
 pub(super) fn validate_entries(
     config: &OrganizerConfig,
     entries: &OrganizerPeriodJournalEntries,
@@ -815,6 +936,10 @@ pub(super) fn validate_entries(
     let filed: Vec<&OrganizerReceipt> = entries
         .receipts()
         .filter(|receipt| receipt.outcome == OrganizerOutcome::CandidacyFiled)
+        .filter(|receipt| match (receipt.choice, &config.election) {
+            (OrganizerChoice::FileCandidacy { road, .. }, Some(terms)) => terms.pays_fee(road),
+            _ => true,
+        })
         .collect();
     let payment = match (
         filed.as_slice(),

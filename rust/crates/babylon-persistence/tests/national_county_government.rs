@@ -29,8 +29,9 @@ fn foundation(input: EconomicCatalogInput) -> MaterialRuntimeFoundation {
 #[test]
 fn the_game_holds_the_wayne_county_commission_beside_its_register() {
     let foundation = foundation(economic_catalog::national_game_catalog_input());
-    let terms = *foundation
+    let terms = foundation
         .county_government()
+        .cloned()
         .expect("the game captures the Commission");
     assert_eq!(terms.county, *b"26163");
     assert_eq!(

@@ -328,9 +328,11 @@ fn campaigning_config() -> OrganizerConfig {
         home_seat: 3,
         canvass_cell: config.agitation.expect("terms").neighbourhood_cell,
         filing_fee_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
+        parties: None,
         cycles: vec![OrganizerElectionCycle {
             election_year: 2028,
             filing_closes: 44,
+            qualifying_closes: 47,
             count: 51,
             seated: 53,
         }],

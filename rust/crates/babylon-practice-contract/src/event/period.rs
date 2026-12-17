@@ -83,14 +83,18 @@ pub enum DecisionKind {
     /// The count of a county election (ADR364): the households' votes, seat by seat, which the
     /// county's count and its seating of the winners both cite.
     CountyElection,
+    /// The incumbents' filing against the seats another organization holds (ADR364 R21): the
+    /// candidacies they filed in the period, which each of their filing acts cites.
+    CountyFiling,
 }
 
 impl DecisionKind {
     /// Every kind, in stored-word order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::CityPdDecision,
         Self::CountyDebtDecision,
         Self::CountyElection,
+        Self::CountyFiling,
         Self::ForceDecision,
         Self::OrganizationMembership,
         Self::OrganizerCommitment,
@@ -110,6 +114,7 @@ impl DecisionKind {
             Self::CountyDebtDecision => "county_debt_decision",
             Self::ForceDecision => "force_decision",
             Self::CountyElection => "county_election",
+            Self::CountyFiling => "county_filing",
         }
     }
 }

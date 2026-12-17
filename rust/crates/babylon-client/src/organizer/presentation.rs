@@ -223,6 +223,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::NoCampaign => "We have declared no campaign that stands.",
         OrganizerRefusal::CampaignStanding => "Our campaign stands until its count.",
         OrganizerRefusal::PastFilingPeriod => "Filing for this election has closed.",
+        OrganizerRefusal::PetitionShort => {
+            "Our petition is short: we have reached too few households of the district."
+        }
         OrganizerRefusal::FilingFeeUncovered => {
             "We have no account of our own to pay the filing fee from."
         }

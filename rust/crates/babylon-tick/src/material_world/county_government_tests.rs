@@ -38,6 +38,7 @@ pub(super) fn terms() -> CountyGovernmentTerms {
         calendar: CountyElectionCalendar::new(GOVERNMENT_OPENING, 2024, 4)
             .expect("the Commission's calendar"),
         incumbents: INCUMBENTS,
+        parties: None,
     }
 }
 

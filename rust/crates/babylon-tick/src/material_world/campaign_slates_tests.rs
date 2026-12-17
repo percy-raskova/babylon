@@ -8,7 +8,7 @@
 use babylon_practice_contract::{
     CountyReviewConfig, CountyReviewState, EventId, OrganizationMemberId, OrganizerCampaign,
     OrganizerCandidacy, OrganizerMemberHours, OrganizerProgramme, OrganizerRate,
-    OrganizerStrikeTerms, OrganizerWorkplaceReach, Slate,
+    OrganizerStrikeTerms, OrganizerWorkplaceReach, Road, Slate,
 };
 
 use super::county_government::{self, CampaignReach};
@@ -36,6 +36,7 @@ fn campaign(doors: u64, workplaces: Vec<OrganizerWorkplaceReach>) -> OrganizerCa
         candidacies: vec![OrganizerCandidacy {
             seat: 1,
             member: OrganizationMemberId::derive(CHALLENGER, [1; 32]),
+            road: Road::WithoutAffiliation,
             filed_period: 10,
             receipt_id: [4; 32],
         }],

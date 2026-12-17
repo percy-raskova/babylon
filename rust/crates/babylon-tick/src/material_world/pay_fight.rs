@@ -15,8 +15,8 @@ use babylon_material_circuit::{
     WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerConfig, OrganizerState, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode,
+    OrganizationContract, OrganizerConfig, OrganizerState, OrganizerStrikeCall,
+    OrganizerStrikeTerms, OrganizerTimeBindingMode,
 };
 use std::collections::BTreeSet;
 
@@ -256,17 +256,21 @@ impl PayFightReceipts {
 /// the campaign has no strike terms or no call stands.
 #[must_use]
 pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeCall> {
-    match (
-        babylon_practice_contract::standing_call_workplace(config, state),
-        state.strike_call,
-    ) {
-        (Some(terms), Some(call)) => vec![StrikeCall {
-            site_id: SiteId::from_bytes(terms.site_id),
-            unit_id: UnitId::from_bytes(terms.unit_id),
-            asked_steps: call.asked_steps,
-        }],
-        _ => Vec::new(),
-    }
+    state
+        .strike_call
+        .and_then(|call| weighed_call(config, call))
+        .into_iter()
+        .collect()
+}
+
+/// The organization's call as the weighings read it: at the workplace it names, or its own where it names none.
+/// None where the campaign offers no call.
+fn weighed_call(config: &OrganizerConfig, call: OrganizerStrikeCall) -> Option<StrikeCall> {
+    babylon_practice_contract::workplace_of(config, call.workplace).map(|terms| StrikeCall {
+        site_id: SiteId::from_bytes(terms.site_id),
+        unit_id: UnitId::from_bytes(terms.unit_id),
+        asked_steps: call.asked_steps,
+    })
 }
 
 /// The households whose people give their hours to the organization itself (PF3, PF10), as the campaign binds
@@ -470,25 +474,40 @@ pub(super) fn group_households(
 /// still standing would put a new ask on the new rate. The organization's book keeps the contract it won, the rise
 /// on the rate the call was first put on, from the period after this close (ADR348 R5). Returns the call it ended.
 ///
+/// The call is the one standing in `state`, or `stood`, the one that stood as the period opened. A call withdrawn
+/// in the period still stood through it: the employer's answer at the close reads that period's stoppage, and the
+/// withdrawal is a decision for the next (ADR323, the order inside a period; ADR349 R2, a call stands until
+/// withdrawn or won). So a win at that close ends it as won.
+///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub(super) fn end_won_call(
     config: &OrganizerConfig,
     state: &mut OrganizerState,
+    stood: Option<OrganizerStrikeCall>,
     opening: &PayFightBook,
     closed_period: u64,
     gave_way: &[GaveWay],
 ) -> Result<Option<StrikeCall>, MaterialWorldError> {
-    let won = strike_calls(config, state).into_iter().find(|call| {
-        gave_way
-            .iter()
-            .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
-    });
+    let won = [state.strike_call, stood]
+        .into_iter()
+        .flatten()
+        .filter_map(|call| weighed_call(config, call))
+        .find(|call| {
+            gave_way
+                .iter()
+                .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
+        });
     let Some(call) = won else {
         return Ok(None);
     };
-    state.strike_call = None;
     let key = (call.site_id, call.unit_id);
+    if strike_calls(config, state)
+        .iter()
+        .any(|standing| (standing.site_id, standing.unit_id) == key)
+    {
+        state.strike_call = None;
+    }
     let won_rate = gave_way
         .iter()
         .find(|row| (row.site_id, row.unit_id) == key)

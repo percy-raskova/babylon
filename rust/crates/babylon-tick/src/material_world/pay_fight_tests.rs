@@ -11,8 +11,8 @@ use babylon_material_circuit::{
     AboveRollsCause, AboveRollsOrder, CircuitAccounting, Employer, FinalDemandPrincipalId,
     FundPaymentOrder, GaveWay, LaborCapacityRow, MaterialCatalog, MaterialCircuitState, MemberDues,
     MemberLaborCapacityRow, OrderReceipt, OrganizationAccountId, PayFightBook, PeriodOrders,
-    RateOrder, StaffingMemberId, StrikeCall, StrikeFund, WageShareOrder, WithheldOrder,
-    MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
+    RateOrder, SiteId, StaffingMemberId, StrikeCall, StrikeFund, UnitId, WageShareOrder,
+    WithheldOrder, MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
 };
 use babylon_practice_contract::{
     MemberRole, OrganizationBook, OrganizationContract, OrganizationMember, OrganizationRoster,
@@ -257,7 +257,14 @@ fn a_call_elsewhere_is_the_weighings_call_there_and_its_fund_is_the_organization
         rate: agency_control::money(25),
     };
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &PayFightBook::default(), 5, &[won]),
+        pay_fight::end_won_call(
+            &config,
+            &mut state,
+            None,
+            &PayFightBook::default(),
+            5,
+            &[won]
+        ),
         Ok(None),
         "a win at the organization's own workplace does not end a call that stands elsewhere"
     );
@@ -369,7 +376,7 @@ fn weighed(asks: &PayFightAsks) -> (MaterialCatalog, PreparedMaterialWorld, PayF
         .expect("the opening section fits");
     let mut prepared = register.prepare_next(&catalog).expect("the close");
     let outcomes = prepared
-        .weigh_pay_fight(&catalog, asks, &resolver())
+        .weigh_pay_fight(&catalog, asks, None, &resolver())
         .expect("the weighings of the close");
     (catalog, prepared, outcomes)
 }
@@ -603,7 +610,7 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
     );
     let book = PayFightBook::default();
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &book, 5, &[elsewhere]),
+        pay_fight::end_won_call(&config, &mut state, None, &book, 5, &[elsewhere]),
         Ok(None)
     );
     assert_eq!(state.strike_call, call);
@@ -612,23 +619,17 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
         agency_control::unit(90),
     );
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &book, 5, &[elsewhere, here]),
+        pay_fight::end_won_call(&config, &mut state, None, &book, 5, &[elsewhere, here]),
         Ok(Some(employer_call(1))),
         "the call it ended is the one its employer gave way to"
     );
     assert_eq!(state.strike_call, None, "a won call is not put again");
 }
 
-#[test]
-fn a_won_call_leaves_the_organization_the_rise_it_won() {
-    let (config, mut state) = organizer(Some(terms()));
-    state.strike_call = Some(OrganizerStrikeCall {
-        asked_steps: 1,
-        called_period: 4,
-        workplace: None,
-    });
+/// An organization book whose roster holds its organizer alone, with no contract.
+fn organization_book() -> OrganizationBook {
     let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
-    state.organization = Some(OrganizationBook {
+    OrganizationBook {
         roster: OrganizationRoster::new(1, 8, [(organizer.id, organizer)].into_iter().collect())
             .expect("the organizer's roster"),
         slide_record: SlideRecord::new(),
@@ -641,12 +642,11 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
         whole_member_workplaces: vec![],
         investigated_workplaces: vec![],
         organizing_demands: vec![],
-    });
-    let (site, unit) = (
-        agency_control::site(agency_control::EMPLOYER),
-        agency_control::unit(90),
-    );
-    // A book whose one ask stands at the call's workplace: put at a rate of 24, asking 26, since period 4.
+    }
+}
+
+/// A book whose one ask stands at `site` and `unit`: put at a rate of 24, asking 26, since period 4.
+fn book_with_one_ask(site: SiteId, unit: UnitId) -> PayFightBook {
     let mut bytes = PAY_FIGHT_BOOK_DOMAIN.to_vec();
     bytes.extend_from_slice(&0_u64.to_be_bytes());
     bytes.extend_from_slice(&1_u64.to_be_bytes());
@@ -659,7 +659,23 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
     // No workplace's hours kept, and no household's count.
     bytes.extend_from_slice(&0_u64.to_be_bytes());
     bytes.extend_from_slice(&0_u64.to_be_bytes());
-    let book = PayFightBook::from_canonical_bytes(&bytes).expect("a book with one ask");
+    PayFightBook::from_canonical_bytes(&bytes).expect("a book with one ask")
+}
+
+#[test]
+fn a_won_call_leaves_the_organization_the_rise_it_won() {
+    let (config, mut state) = organizer(Some(terms()));
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: 4,
+        workplace: None,
+    });
+    state.organization = Some(organization_book());
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let book = book_with_one_ask(site, unit);
     let won = GaveWay {
         period: 5,
         employer: Employer::Owners(site),
@@ -670,7 +686,7 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
         rate: agency_control::money(25),
     };
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &book, 5, &[won]),
+        pay_fight::end_won_call(&config, &mut state, None, &book, 5, &[won]),
         Ok(Some(employer_call(1)))
     );
     assert_eq!(
@@ -682,6 +698,53 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
             rise_micros_per_hour: 1,
         }],
         "the contract holds from the period after the close, the rise on the rate the call was first put on"
+    );
+}
+
+/// A call withdrawn in the period its employer gives way at the close is won (ADR323, the order inside a period:
+/// the employer's answer at the close of N reads the stoppage of N, under the call that stood through N, and the
+/// withdrawal is a decision for N+1; ADR349 R2: a call stands until withdrawn or won). The win ends the call that
+/// stood as the period opened and leaves the organization the rise it won.
+#[test]
+fn a_call_withdrawn_in_the_period_its_employer_gives_way_ends_won() {
+    let (config, mut state) = organizer(Some(terms()));
+    let stood = OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: 4,
+        workplace: None,
+    };
+    // The organization withdrew the call during the period: its record holds no call at the close.
+    state.strike_call = None;
+    state.organization = Some(organization_book());
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let book = book_with_one_ask(site, unit);
+    let won = GaveWay {
+        period: 5,
+        employer: Employer::Owners(site),
+        site_id: site,
+        unit_id: unit,
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    assert_eq!(
+        pay_fight::end_won_call(&config, &mut state, Some(stood), &book, 5, &[won]),
+        Ok(Some(employer_call(1))),
+        "the call that stood through the struck period is the one its employer gave way to"
+    );
+    assert_eq!(state.strike_call, None);
+    assert_eq!(
+        state.organization.expect("the book").contracts,
+        vec![OrganizationContract {
+            site_id: site.as_bytes(),
+            unit_id: unit.as_bytes(),
+            from_period: 6,
+            rise_micros_per_hour: 1,
+        }],
+        "the withdrawn call's win is kept as a contract"
     );
 }
 
@@ -721,14 +784,14 @@ fn a_close_weighs_the_call_and_the_world_keeps_the_book_and_the_next_orders() {
         ..PayFightAsks::default()
     };
     let outcomes = prepared
-        .weigh_pay_fight(&catalog, &asks, &resolver())
+        .weigh_pay_fight(&catalog, &asks, None, &resolver())
         .expect("the weighings of the close");
     assert!(
         outcomes.gave_way.is_empty(),
         "nobody was out, so nobody gives way"
     );
     assert_eq!(
-        prepared.weigh_pay_fight(&catalog, &asks, &resolver()),
+        prepared.weigh_pay_fight(&catalog, &asks, None, &resolver()),
         Err(MaterialWorldError::Wire),
         "a close is weighed once"
     );

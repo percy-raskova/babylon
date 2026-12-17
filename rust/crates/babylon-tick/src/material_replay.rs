@@ -999,7 +999,17 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 (Some(config), Some(state)) => PayFightAsks::of(config, state),
                 _ => PayFightAsks::default(),
             };
-            Some(material.weigh_pay_fight(&self.catalog, &asks, self.graph.stable_resolver())?)
+            // The call as the period opened: one withdrawn in it still stood through its stoppage.
+            let stood = self
+                .material
+                .organizer_state()
+                .and_then(|state| state.strike_call);
+            Some(material.weigh_pay_fight(
+                &self.catalog,
+                &asks,
+                stood,
+                self.graph.stable_resolver(),
+            )?)
         } else {
             None
         };

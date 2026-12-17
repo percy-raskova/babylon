@@ -53,6 +53,7 @@ use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerPartnerFacts;
+use babylon_practice_contract::OrganizerStrikeCall;
 use babylon_practice_contract::PerceivedThreat;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
@@ -1529,7 +1530,9 @@ impl PreparedMaterialWorld {
     /// funds paying strike pay to its members who stop and each of its dues taken from the next period's pay
     /// (PF3). The section becomes the book after them and the next period's orders. A call whose employer gave
     /// way ends in the organizer's record (PF11), and the organization's book keeps where its whole members are
-    /// paid a wage as the next period opens (ADR349 R10). Returns what the weighings decided.
+    /// paid a wage as the next period opens (ADR349 R10). `stood` is the organization's call as the period opened:
+    /// one withdrawn in the period still ends won where its employer gives way at this close (ADR323, the order
+    /// inside a period). Returns what the weighings decided.
     ///
     /// # Errors
     /// `Wire` where the opening does not weigh the fight or this close was weighed; `PayFight` for a refusal of
@@ -1538,6 +1541,7 @@ impl PreparedMaterialWorld {
         &mut self,
         catalog: &MaterialCatalog,
         asks: &PayFightAsks,
+        stood: Option<OrganizerStrikeCall>,
         resolver: &StableElementResolver,
     ) -> Result<PayFightOutcomes, MaterialWorldError> {
         let (Some(receipts), Some(carried)) = (&self.pay_fight_receipts, &self.register.pay_fight)
@@ -1590,6 +1594,7 @@ impl PreparedMaterialWorld {
             outcomes.ended = pay_fight::end_won_call(
                 config,
                 state,
+                stood,
                 carried.book(),
                 self.register.completed_tick,
                 &outcomes.gave_way,

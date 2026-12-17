@@ -416,8 +416,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   kernel, projected to the atlas's EPSG:5070.
 - **The classes** (ADR342) are the workspace `Workspace::Classes`, for the class hypergraph
   of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
-  `Navigate::Show`, and the G key sends that command while the world takes input. No campaign
-  opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
+  `Navigate::Show`, and the G key sends that command while the world takes input. The
+  shell's button "Classes [G]" (`classes::OPEN_LABEL`) asks for it too, by pointer or from the
+  keyboard: it sends `ObserverCommand::Classes` through the shell's own button handlers, and
+  the plugin's `navigate` admits that as `Open`. The button sits in the organizer workspace's
+  masthead and in the top bar of the map, the production view and the classes workspace, and
+  its words are the hint for the key. No campaign opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
   full view shows every company. The known-only view shows the county's public statistics:
   the totals of each class, the workforce groups, and every owner as one node with no company
   named. Its word in the control protocol's `primary_view` is `"Classes"`.

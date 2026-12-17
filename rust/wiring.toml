@@ -890,12 +890,18 @@ effect = "The event page lists each period's acts and outcomes with their causes
 [[subsystem]]
 id = "feature/class-hypergraph-screen"
 kind = "feature"
-status = "god-mode"
+status = "live"
 producer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
 consumer = "rust/crates/babylon-client/src/app.rs::ClassesPlugin"
-effect = "The 3D class hypergraph of Wayne; the known-only view reads the county's public statistics."
-reason = "Opens only on the undocumented G key; Wayne is hard-coded. Needs a button and a hint."
-tracking = "PER-405"
+effect = "The 3D class hypergraph of Wayne, opened by the 'Classes [G]' button of the organizer's masthead and the map's top bar or the G key; the known-only view reads the county's public statistics."
+
+[[subsystem]]
+id = "feature/hypergraph-flow-arrows"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/scene.rs::place_flows"
+consumer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
+effect = "Arrows of hours worked and hours commanded between each class and production, and owners' distributions, on the class hypergraph, in the known-only view as in the full one."
 
 [[subsystem]]
 id = "feature/credit-bills"
@@ -1030,16 +1036,6 @@ effect = "The 3x3 grid as the player-facing grammar on the organizer board."
 reason = "GridCell exists only on events; the client has no grid layout."
 tracking = "PER-372"
 target = "2 — Interface stage 3"
-
-[[subsystem]]
-id = "feature/hypergraph-flow-arrows"
-kind = "feature"
-status = "god-mode"
-producer = "rust/crates/babylon-client/src/classes/scene.rs::place_flows"
-consumer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
-effect = "Arrows of hours worked and hours commanded between each class and production, and owners' distributions, on the class hypergraph."
-reason = "Drawn in the classes workspace, which opens only on the undocumented G key."
-tracking = "PER-207"
 
 [[subsystem]]
 id = "feature/labour-aristocracy-fix"

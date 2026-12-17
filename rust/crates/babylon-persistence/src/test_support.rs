@@ -1,6 +1,9 @@
 //! Explicit shipped-content fixture for native unit tests only.
 use crate::michigan_material::MichiganMaterialCatalog;
-use babylon_tick::material_world::MaterialTickReceipts;
+use babylon_material_circuit::MaterialCatalog;
+use babylon_tick::material_world::{
+    ClassHoursRegister, MaterialTickReceipts, MaterialWorldRegister,
+};
 
 pub(crate) fn catalog() -> MichiganMaterialCatalog {
     MichiganMaterialCatalog::from_defines_toml(
@@ -206,9 +209,9 @@ impl Drop for EventContinuityDatabase {
 /// whose money book the ledger follows, with the opening's ledger bound. Answers the catalog, the opening
 /// and the close.
 pub(crate) fn ledger_world() -> (
-    babylon_material_circuit::MaterialCatalog,
-    babylon_tick::material_world::MaterialWorldRegister,
-    babylon_tick::material_world::MaterialWorldRegister,
+    MaterialCatalog,
+    MaterialWorldRegister,
+    MaterialWorldRegister,
 ) {
     let session = crate::organizer_aid_fixture::authored_session(
         crate::michigan_dynamic_hex_foundation().expect("the Michigan hex foundation builds"),
@@ -217,11 +220,8 @@ pub(crate) fn ledger_world() -> (
         false,
     );
     let catalog = session.catalog().clone();
-    let ledger = babylon_tick::material_world::ClassHoursRegister::open(
-        &catalog,
-        session.material().state(),
-    )
-    .expect("the opening's ledger opens");
+    let ledger = ClassHoursRegister::open(&catalog, session.material().state())
+        .expect("the opening's ledger opens");
     let opening = session
         .material()
         .clone()

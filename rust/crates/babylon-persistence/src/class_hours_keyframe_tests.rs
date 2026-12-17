@@ -6,6 +6,7 @@ use super::{
 };
 use crate::state_storage;
 use babylon_kernel::content_digest;
+use babylon_tick::material_world::MaterialWorldRegister;
 
 /// A register with the ledger has one keyframe: a zstd frame of the ledger's frame as the register ends with
 /// it, under that frame's length and SHA-256, the ones the register's stored form names.
@@ -47,12 +48,8 @@ fn a_keyframe_holds_the_ledger_frame_its_register_names() {
 #[test]
 fn a_keyframe_is_refused_unless_it_decodes_to_the_frame_it_names() {
     let (catalog, opening, _) = crate::test_support::ledger_world();
-    let plain = babylon_tick::material_world::MaterialWorldRegister::try_new(
-        &catalog,
-        0,
-        opening.state().clone(),
-    )
-    .expect("the world without the ledger opens");
+    let plain = MaterialWorldRegister::try_new(&catalog, 0, opening.state().clone())
+        .expect("the world without the ledger opens");
     assert_eq!(ClassHoursKeyframe::compose(&plain), Ok(None));
     let keyframe = ClassHoursKeyframe::compose(&opening)
         .expect("the frame compresses")

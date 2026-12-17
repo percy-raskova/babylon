@@ -5,11 +5,12 @@
 use super::class_hours::{self, CLASS_HOURS_FRAME_DOMAIN};
 use super::tests::agency_control;
 use super::{
-    age_windows, decode_city_pd_attempt_evidence, decode_material_organizer_evidence,
     ClassHoursError, ClassHoursReference, ClassHoursRegister, MaterialWorldError,
     MaterialWorldRegister, WageSlice, WageWindow, WageWindows, CLASS_HOURS_REFERENCE_DOMAIN,
     WINDOW_PERIODS,
 };
+use crate::material_world;
+use crate::profit_rate::RecipeHours;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitState, OrderId, OutboundOrderId,
@@ -33,7 +34,7 @@ fn aged(periods: &[&[(u8, WageSlice)]]) -> WageWindows {
     let mut windows = WageWindows::new();
     for period in periods {
         let slices = period.iter().map(|(id, s)| (home(*id), *s)).collect();
-        windows = age_windows(&windows, &slices).expect("windows age");
+        windows = material_world::age_windows(&windows, &slices).expect("windows age");
     }
     windows
 }
@@ -120,7 +121,7 @@ fn with_a_foreign_reserve() -> (MaterialCatalog, MaterialCircuitState, ClassHour
 #[test]
 fn the_opening_ledger_values_the_stock_and_reads_back_the_same() {
     let (catalog, state, ledger) = opening();
-    let recipes = crate::profit_rate::RecipeHours::of_catalog(&catalog, &state).expect("λ solves");
+    let recipes = RecipeHours::of_catalog(&catalog, &state).expect("λ solves");
     assert_eq!(
         Some(ledger.book()),
         recipes
@@ -408,14 +409,14 @@ fn the_stored_form_names_the_ledger_by_its_length_and_digest() {
     );
     // The organizer's and the City PD's evidence read the stored form as they read the canonical bytes.
     assert_eq!(
-        decode_material_organizer_evidence(&catalog, &stored)
+        material_world::decode_material_organizer_evidence(&catalog, &stored)
             .expect("the evidence reads the stored form")
             .material,
         *world.state()
     );
     assert_eq!(
-        decode_city_pd_attempt_evidence(&stored).expect("no City PD"),
-        decode_city_pd_attempt_evidence(canonical).expect("no City PD")
+        material_world::decode_city_pd_attempt_evidence(&stored).expect("no City PD"),
+        material_world::decode_city_pd_attempt_evidence(canonical).expect("no City PD")
     );
 
     let not_kept = Err(MaterialWorldError::ClassHours(ClassHoursError::NotKept));

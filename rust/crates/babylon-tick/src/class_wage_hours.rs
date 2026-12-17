@@ -20,15 +20,16 @@
 //! the household attended are counted apart as `visited`, so the reader can set them beside the hours
 //! its wages brought back.
 
-use crate::material_world::{age_windows, ClassHoursError, ClassHoursRegister, WageSlice};
+use crate::material_world::{self, ClassHoursError, ClassHoursRegister, WageSlice};
 use babylon_material_circuit::{
     AccountId, AgencyObservationFundingReceipt, FinalDemandPrincipalId,
     LocalRetailFulfillmentReceipt, MaterialCatalog, MaterialCircuitState,
-    MaterialCircuitTransition, OutboundOrderId, ServicePerformanceReceipt, WageAccrualReceipt,
+    MaterialCircuitTransition, MoneyTransferReceipt, OutboundOrderId, ServicePerformanceReceipt,
+    WageAccrualReceipt,
 };
 use babylon_recorded_labor::{
-    self as labor, Carry, ClaimError, ClaimHours, Handed, LaborNode, LaborReceiptFamily, Paid,
-    PeriodView, Purses, ReceiptView, RecordedLaborError, MICROS_PER_HOUR,
+    self as labor, Book, Carry, ClaimError, ClaimHours, Handed, LaborNode, LaborReceiptFamily,
+    Paid, PeriodView, Purses, ReceiptView, RecordedLaborError, MICROS_PER_HOUR,
 };
 use std::collections::BTreeMap;
 
@@ -104,7 +105,8 @@ pub fn read_carried(
     )?;
     add_visits(&mut households, &transition.agency_attendance)?;
     let slices = period_slices(&households, &transition.wage_accruals)?;
-    let next = age_windows(ledger.windows(), &slices).map_err(WageHoursError::Window)?;
+    let next =
+        material_world::age_windows(ledger.windows(), &slices).map_err(WageHoursError::Window)?;
     let mut windows = HouseholdWindows::new();
     for (principal, window) in &next {
         windows.insert(*principal, window.totals().map_err(WageHoursError::Window)?);
@@ -152,10 +154,10 @@ pub(crate) fn period_slices(
 pub fn read_wage_hours_from(
     catalog: &MaterialCatalog,
     view: &PeriodView<'_>,
-    money_transfers: &[babylon_material_circuit::MoneyTransferReceipt],
-    book: &labor::Book,
+    money_transfers: &[MoneyTransferReceipt],
+    book: &Book,
     purses: &mut Purses,
-) -> Result<(HouseholdWageHours, labor::Book), WageHoursError> {
+) -> Result<(HouseholdWageHours, Book), WageHoursError> {
     let hours =
         labor::fold_period(book, catalog, view, Carry::Hours).map_err(WageHoursError::Ledger)?;
     let units_book = labor::opening_book(catalog, view.before, Carry::OpeningUnits)

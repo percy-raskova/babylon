@@ -21,6 +21,7 @@ use babylon_persistence::material_runtime::MaterialRuntimeError;
 use babylon_persistence::michigan_material::MichiganMaterialCatalog;
 use babylon_persistence::observer_reader::{ClassRelation, CountyClassGraph};
 use babylon_tick::material_world::ClassHoursReference;
+use postgres::Client;
 use std::collections::BTreeSet;
 
 const WAYNE_FIPS: u64 = 26163;
@@ -386,7 +387,7 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two() {
 /// The ledger keyframes left after three periods: periods 2 and 3, and the tail's names the
 /// ledger frame its register ends with. Prints the stored sizes for the ceremony's record.
 fn assert_ledger_kept_for_the_last_two(
-    writer: &mut postgres::Client,
+    writer: &mut Client,
     campaign: CampaignId,
     tail: ClassHoursReference,
 ) {

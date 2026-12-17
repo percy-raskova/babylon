@@ -719,6 +719,31 @@ pub(crate) fn stored_section(c: &mut Cursor<'_>) -> Result<StoredSection, Storag
     })
 }
 
+/// The sections of a stored package as they are stored: each one's id, mode, raw length and SHA-256, and
+/// encoded bytes.
+#[cfg(test)]
+pub(crate) fn stored_sections(package: &[u8]) -> Vec<(u16, u8, usize, [u8; 32], usize)> {
+    let mut cursor = Cursor::new(package);
+    cursor
+        .take(DOMAIN.len() + 32 * 3 + 8 + 4 + 32)
+        .expect("the header");
+    let count = cursor.number(2).expect("the section count");
+    let sections = (0..count)
+        .map(|_| {
+            let stored = stored_section(&mut cursor).expect("a stored section");
+            (
+                stored.id,
+                stored.mode,
+                stored.raw_length,
+                stored.raw_digest,
+                stored.encoded.len(),
+            )
+        })
+        .collect();
+    cursor.done().expect("no trailing bytes");
+    sections
+}
+
 pub(crate) fn validate_body_length(stored: &StoredSection) -> Result<(), StorageError> {
     // Exactly the ledger's frame is stored by reference, and always so.
     if (stored.mode == REFERENCE_MODE) != (stored.id == layout::CLASS_HOURS_SECTION) {

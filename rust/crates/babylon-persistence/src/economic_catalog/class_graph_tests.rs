@@ -24,6 +24,7 @@ use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_tick::material_replay::PreparedMaterialTick;
+use babylon_tick::material_world::MaterialWorldRegister;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -536,7 +537,7 @@ fn prepare_for_storage(
 fn stores_its_ledger_by_reference(
     period: u64,
     opening: &OpeningRegister,
-    register: &babylon_tick::material_world::MaterialWorldRegister,
+    register: &MaterialWorldRegister,
 ) {
     let frame = crate::state_storage::class_hours_frame(register)
         .expect("the frame walks")

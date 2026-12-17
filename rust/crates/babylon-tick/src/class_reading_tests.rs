@@ -6,7 +6,7 @@
     reason = "these comparisons pin exact integer amounts carried in f64 slots"
 )]
 
-use super::{ClassReadingEffects, ClassReadingError, ClassReceipts, CLASS_READING_ID};
+use super::{Cell, ClassReadingEffects, ClassReadingError, ClassReceipts, CLASS_READING_ID};
 use crate::class_wage_hours::{HouseholdWageHours, HouseholdWindows, WageHours};
 use crate::company_graph;
 use crate::material_staffing::{
@@ -1402,10 +1402,10 @@ fn floor_shares_conserve_the_amount_and_give_the_rest_to_the_last() {
 
 #[test]
 fn the_aristocracy_test_is_exact_at_its_boundary_and_refuses_overflow() {
-    let cell = |hours, wages| super::Cell {
+    let cell = |hours, wages| Cell {
         hours,
         wages,
-        ..super::Cell::default()
+        ..Cell::default()
     };
     let window = |back_work, wages| WageSlice { back_work, wages };
     // $1 at one hour back a dollar for one hour on the clock: equal.

@@ -23,7 +23,7 @@ use babylon_material_circuit::{
 use babylon_recorded_labor::{
     self as labor, Book, LaborBasis, Mix, Position, Purses, RecordedLaborError,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The domain that leads the section's frame in the register.
 pub(super) const CLASS_HOURS_FRAME_DOMAIN: &[u8] =
@@ -149,7 +149,7 @@ pub fn age_windows(
         .keys()
         .chain(period.keys())
         .copied()
-        .collect::<std::collections::BTreeSet<_>>();
+        .collect::<BTreeSet<_>>();
     for principal in principals {
         let mut slices = windows
             .get(&principal)

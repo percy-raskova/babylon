@@ -18,7 +18,9 @@ use babylon_practice_contract::{
     EventKind, EventPractice, OrganizerChoice, OrganizerConfig, OrganizerOutcome, PeriodEvents,
     TreeKind, TreeNodeId, FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
 };
-use babylon_tick::material_world::{self, MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::material_world::{
+    self, ClassHoursRegister, MaterialTickReceipts, MaterialWorldRegister,
+};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 
 use super::city_pd_bail_tests as bail;
@@ -113,7 +115,6 @@ fn opening(
         babylon_practice_contract::initial_organizer_state(&config).expect("the opening organizer");
     let resolver = foundation.graph.stable_resolver();
     let catalog = &foundation.catalog;
-    let class_hours = register.class_hours().is_some();
     let opening = MaterialWorldRegister::try_new(catalog, 0, state)
         .expect("the opening")
         .with_organizer_resolved(
@@ -147,22 +148,21 @@ fn opening(
             Some(resolver),
         )
         .expect("the pay fight binds");
-    with_class_ledger(foundation, opening, class_hours)
+    with_class_ledger(foundation, opening)
 }
 
-/// Where the game keeps the class layer's ledger (PER-412), the rebuilt opening opens it on its own,
-/// moved money, as the runtime does.
+/// Where the game keeps the class layer's ledger (PER-412), as the foundation's register says, the
+/// rebuilt opening opens it on its own, moved money, as the runtime does.
 fn with_class_ledger(
     foundation: &MaterialRuntimeFoundation,
     opening: MaterialWorldRegister,
-    class_hours: bool,
 ) -> MaterialWorldRegister {
-    if !class_hours {
+    if foundation.register.class_hours().is_none() {
         return opening;
     }
     let catalog = &foundation.catalog;
-    let ledger = babylon_tick::material_world::ClassHoursRegister::open(catalog, opening.state())
-        .expect("the opening's ledger opens");
+    let ledger =
+        ClassHoursRegister::open(catalog, opening.state()).expect("the opening's ledger opens");
     opening
         .with_class_hours(catalog, ledger, Some(foundation.graph.stable_resolver()))
         .expect("the opening ledger fits")

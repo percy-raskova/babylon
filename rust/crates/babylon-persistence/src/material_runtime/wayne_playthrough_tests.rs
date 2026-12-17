@@ -972,28 +972,28 @@ fn own_call_choice(
     standing: Option<babylon_practice_contract::OrganizerStrikeCall>,
     after_fade: u32,
 ) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
-        if let Some(call) = standing {
-            // While the call stands at the organizer's own workplace, the workplace contact reaches slices
-            // there, which weigh the rise it asks (ADR348 R10).
-            if call.workplace.is_none() && after_fade >= ORGANIZE_READINESS {
-                if let Some((choice, allocation)) = open(previews, "reinforce") {
-                    return Some((
-                        choice,
-                        allocation,
-                        "contact at the own workplace while the call stands",
-                    ));
-                }
+    if let Some(call) = standing {
+        // While the call stands at the organizer's own workplace, the workplace contact reaches slices
+        // there, which weigh the rise it asks (ADR348 R10).
+        if call.workplace.is_none() && after_fade >= ORGANIZE_READINESS {
+            if let Some((choice, allocation)) = open(previews, "reinforce") {
+                return Some((
+                    choice,
+                    allocation,
+                    "contact at the own workplace while the call stands",
+                ));
             }
-            if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
-                return Some((choice, allocation, "agitate while the call stands"));
-            }
-        } else if let Some(choice) = largest_open_call(previews, None) {
-            return Some((
-                choice,
-                OrganizerAllocation::None,
-                "own-call: call at the own workplace, the largest ask readiness allows",
-            ));
         }
+        if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
+            return Some((choice, allocation, "agitate while the call stands"));
+        }
+    } else if let Some(choice) = largest_open_call(previews, None) {
+        return Some((
+            choice,
+            OrganizerAllocation::None,
+            "own-call: call at the own workplace, the largest ask readiness allows",
+        ));
+    }
     None
 }
 

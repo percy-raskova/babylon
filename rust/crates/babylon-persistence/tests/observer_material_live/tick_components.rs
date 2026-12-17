@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
-const RELATIONS: [(&str, &str); 20] = [
+const RELATIONS: [(&str, &str); 21] = [
     ("graph_node_v1", "public.v_observer_graph_node_v1"),
     ("graph_node_f64_v1", "public.v_observer_graph_node_f64_v1"),
     (
@@ -80,6 +80,10 @@ const RELATIONS: [(&str, &str); 20] = [
     (
         "tick_action_batch_v1",
         "public.v_observer_tick_action_batch_v1",
+    ),
+    (
+        "history_checkpoint_v1",
+        "public.v_observer_history_checkpoint_v1",
     ),
 ];
 

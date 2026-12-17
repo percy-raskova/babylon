@@ -30,6 +30,8 @@ fn taken(byte: u8, from_period: u64) -> OrganizerDetentionNotice {
         meeting_period: from_period + 1,
         support_micros: 40_000_000,
         answer: None,
+        force: None,
+        no_support: None,
     }
 }
 
@@ -55,6 +57,7 @@ fn notice(
         member_count: 4,
         detentions,
         cold,
+        slices: Vec::new(),
     }
 }
 

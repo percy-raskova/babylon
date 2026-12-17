@@ -464,10 +464,7 @@ pub(super) fn resolve(
         base,
         offer.is_some(),
     )?;
-    let mut used = entries
-        .receipts()
-        .filter(|receipt| receipt.choice != OrganizerChoice::Collect)
-        .flat_map(|receipt| &receipt.time_use)
+    let mut used = super::time_resources::promised_uses(entries)
         .cloned()
         .collect::<Vec<_>>();
     let mut time_use = vec![];

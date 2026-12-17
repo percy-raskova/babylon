@@ -37,6 +37,7 @@ mod glossary_concepts;
 mod graph_keyframe;
 pub mod h3_reference_cohort;
 mod h3_reference_installer;
+mod history_checkpoint;
 mod household_sellers;
 pub mod identity;
 pub mod inspection_copy;

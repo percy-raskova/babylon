@@ -5,7 +5,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_practice_contract::CityPdCase;
 use babylon_practice_contract::CityPdCaseSource;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Formatter, Result as FmtResult};
 
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
@@ -17,7 +17,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateTreeMemory,
+    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateForces, StateTreeMemory,
     StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
@@ -85,6 +85,7 @@ impl CityPdRegister {
         tick: u64,
         resolver: &StableElementResolver,
         subject: Option<&DetentionSubject>,
+        forces: &StateForces,
     ) -> Result<(), CityPdRegisterError> {
         let CircuitAccounting::Monetary(money) = &material.accounting else {
             return Err(CityPdRegisterError::Account);
@@ -101,25 +102,29 @@ impl CityPdRegister {
                 &self.state,
                 resolver,
                 &self.bindings,
+                &self.last_visits(),
                 cash,
                 tick,
             )
             .map_err(|_| CityPdRegisterError::Decision)?,
         );
         if let Some(record) = &self.state_tree {
-            let turn = super::state_tree_turn::state_tree_turn(
+            let turn = super::state_tree_turn::state_tree_turn_paid(
                 &self.config,
+                super::state_tree_turn::force_share(&self.config, material),
+                forces,
                 &self.state.cases,
                 record,
                 self.known_members(),
                 tick,
             )?;
-            // The detention is decided after the tree's turn, from what the turn left of the
-            // force's paid time, and only once the tree holds the node that opens the act.
+            // The detentions are decided after the tree's turn, from what the turn left of each
+            // force's paid time, and only by a force whose act a node the tree holds opens.
             if let Some(detention) = &mut self.detention {
                 let choice = match subject {
                     Some(subject) => city_pd_detention::decide(
                         &self.config,
+                        forces,
                         &self.state.cases,
                         &turn,
                         detention,
@@ -130,10 +135,30 @@ impl CityPdRegister {
                 };
                 detention.pending = choice.pending;
                 detention.watch = choice.watch;
+                detention.forces = choice.forces;
             }
             self.state_tree = Some(turn.record);
         }
         self.validate(catalog, material, tick, resolver)
+    }
+
+    /// The period of the last completed visit on each case a visit has completed on, read from
+    /// the retained attempts. City PD visits the open case it visited least recently
+    /// ([`state_opponent::decide_city_pd`]); the attempts already record every visit, so the
+    /// register stores no second copy of it.
+    #[must_use]
+    pub fn last_visits(&self) -> BTreeMap<[u8; 32], u64> {
+        let mut visits = BTreeMap::new();
+        for attempt in &self.attempts {
+            let receipt = &attempt.receipt;
+            if receipt.outcome == CityPdOutcome::Completed {
+                visits
+                    .entry(receipt.case_id)
+                    .and_modify(|period: &mut u64| *period = (*period).max(receipt.resolve_period))
+                    .or_insert(receipt.resolve_period);
+            }
+        }
+        visits
     }
 
     /// How many members City PD's file names: none until a meeting lead or a captured public
@@ -223,8 +248,16 @@ impl CityPdRegister {
             return Err(E::Account);
         }
         state.last_decision = Some(
-            state_opponent::decide_city_pd(&config, &state, resolver, &bindings, balance, 0)
-                .map_err(|_| E::Decision)?,
+            state_opponent::decide_city_pd(
+                &config,
+                &state,
+                resolver,
+                &bindings,
+                &BTreeMap::new(),
+                balance,
+                0,
+            )
+            .map_err(|_| E::Decision)?,
         );
         let register = Self {
             config,
@@ -392,6 +425,7 @@ impl CityPdRegister {
             &self.state,
             resolver,
             &self.bindings,
+            &self.last_visits(),
             balance,
             completed_tick,
         )
@@ -418,13 +452,17 @@ impl CityPdRegister {
             return Err(E::History);
         }
         let mut intents = BTreeSet::new();
-        let mut completed = BTreeSet::new();
+        let mut closed = BTreeSet::new();
         for attempt in &self.attempts {
-            self.validate_attempt(attempt, completed_tick, &mut intents, &mut completed)?;
+            self.validate_attempt(attempt, completed_tick, &mut intents, &mut closed)?;
         }
-        if self.state.cases.iter().any(|case| {
-            (case.status == CityPdCaseStatus::Closed) != completed.contains(&case.case_id)
-        }) {
+        // A case is closed exactly when one of its visits closed it (`CityPdCaseStatus`).
+        if self
+            .state
+            .cases
+            .iter()
+            .any(|case| (case.status == CityPdCaseStatus::Closed) != closed.contains(&case.case_id))
+        {
             return Err(E::History);
         }
         for case in &self.state.cases {
@@ -453,7 +491,7 @@ impl CityPdRegister {
         attempt: &CityPdAttempt,
         completed_tick: u64,
         intents: &mut BTreeSet<[u8; 32]>,
-        completed: &mut BTreeSet<[u8; 32]>,
+        closed: &mut BTreeSet<[u8; 32]>,
     ) -> Result<(), CityPdRegisterError> {
         use CityPdRegisterError as E;
         let receipt = &attempt.receipt;
@@ -520,8 +558,13 @@ impl CityPdRegister {
         if acquired_evidence(&pairs)? != receipt.case_source_evidence_id {
             return Err(E::History);
         }
-        if receipt.outcome == CityPdOutcome::Completed && !completed.insert(receipt.case_id) {
+        // City PD attempts no visit on a case a visit has closed; the attempts come in period
+        // order, so the first visit that documented something new is the case's last.
+        if closed.contains(&receipt.case_id) {
             return Err(E::History);
+        }
+        if receipt.closes_its_case() {
+            closed.insert(receipt.case_id);
         }
         Ok(())
     }
@@ -563,16 +606,29 @@ fn validate_payroll_grant(
     let site = AccountId::Site(SiteId::from_bytes(config.payroll_site_account_id));
     let public = PublicAccountId::from_bytes(config.public_account_id);
     let mut grant = 0_i128;
+    let mut payroll_rows = 0_usize;
+    // Under public debt (ADR362 R7) the force's payroll is a row of its own, of the payroll's amount, beside the
+    // site's reduced grant; without it the grant covers the payroll.
     for row in allocations.iter().filter(|row| {
         row.public_account == public
             && row.recipient == site
-            && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
+            && matches!(
+                row.treatment,
+                PublicTransferTreatment::ProviderOperatingGrant
+                    | PublicTransferTreatment::AgencyPayroll
+            )
     }) {
+        if row.treatment == PublicTransferTreatment::AgencyPayroll {
+            payroll_rows += 1;
+            if row.amount_per_period.micro_units() != config.payroll_micros {
+                return Err(CityPdRegisterError::Payroll);
+            }
+        }
         grant = grant
             .checked_add(row.amount_per_period.micro_units())
             .ok_or(CityPdRegisterError::Payroll)?;
     }
-    if grant < config.payroll_micros {
+    if grant < config.payroll_micros || payroll_rows > 1 {
         return Err(CityPdRegisterError::Payroll);
     }
     Ok(())

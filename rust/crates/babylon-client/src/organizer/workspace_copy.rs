@@ -185,8 +185,11 @@ pub(super) fn review_reason(
     }
 }
 
+/// What a declaration that only studies its node next period gains.
+const DOCTRINE_STUDY_BENEFIT: &str =
+    "The hours go toward the node and are kept; we hold it once they are all paid.";
+
 pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
-    use babylon_persistence::runtime_session::OrganizerAllocation;
     if let Some(terms) = aid_card_terms(view, choice) {
         return terms;
     }
@@ -224,7 +227,20 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         RoutineEffect::Pauses => "Pauses neighborhood work",
         RoutineEffect::Resumes => "Resumes neighborhood work",
     };
-    let benefit = match choice.benefit {
+    let benefit = benefit_text(view, choice);
+    let resolution = choice.resolves_period.map_or_else(
+        || "Resolution unknown".into(),
+        |period| format!("Resolves P{period}"),
+    );
+    format!(
+        "Cost: {cost}\nPartner: {parties}\nTiming: {resolution}\nRoutine: {routine}\nOutcome: {benefit}"
+    )
+}
+
+/// What the act may bring about, as the card's outcome line states it.
+fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
+    use babylon_persistence::runtime_session::OrganizerAllocation;
+    match choice.benefit {
         PossibleBenefit::Report {
             observed_period: Some(period),
         } => format!("P{period} report if the partner participates."),
@@ -267,24 +283,24 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "Each household there decides whether to stop; the owners give way once a stoppage costs them more than a year of what is asked.".into()
         }
         PossibleBenefit::StrikeWithdrawal => "The call ends; whoever stopped goes back.".into(),
+        PossibleBenefit::WorkplaceInvestigation => {
+            "What a call there would cost the employer and the strikers becomes known to us.".into()
+        }
+        PossibleBenefit::CountyContact => {
+            "The households there ready to act with us are invited; those that join make it a place to call.".into()
+        }
         PossibleBenefit::Doctrine => {
             "We hold the node from next period; it opens what it grants and takes its upkeep."
                 .into()
         }
+        PossibleBenefit::DoctrineStudy => DOCTRINE_STUDY_BENEFIT.into(),
         PossibleBenefit::Agitation => format!(
             "{}. It rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.",
             readiness(view, choice.choice)
         ),
         PossibleBenefit::PauseRoutine => "Paused until explicitly resumed.".into(),
         PossibleBenefit::NoPractice => "No neighborhood practice will run.".into(),
-    };
-    let resolution = choice.resolves_period.map_or_else(
-        || "Resolution unknown".into(),
-        |period| format!("Resolves P{period}"),
-    );
-    format!(
-        "Cost: {cost}\nPartner: {parties}\nTiming: {resolution}\nRoutine: {routine}\nOutcome: {benefit}"
-    )
+    }
 }
 
 /// The readiness an act of agitation would add to, as its card states it (PER-56): the stock at the act's

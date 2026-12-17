@@ -46,6 +46,7 @@ fn runtime() -> DurableMaterialRuntime {
         last_choice_receipts: Vec::new(),
         closed_fund: None,
         body_attribution: None,
+        history: None,
     }
 }
 

@@ -344,6 +344,7 @@ fn missing_or_refused_receiving_capture_is_not_fallback_authorization() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[refused],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("refused food settles without political authority");
@@ -523,6 +524,7 @@ fn resolve_supported_aid(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[support],
             collection: None,
+            funds_micros: 0,
         },
     )
 }
@@ -562,6 +564,7 @@ fn remote_pending() -> (
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[support],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -621,6 +624,7 @@ fn remote_authorization_survives_then_attempts_after_real_grant_and_consumption(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[support],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -652,6 +656,7 @@ fn remote_authorization_survives_then_attempts_after_real_grant_and_consumption(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -693,6 +698,7 @@ fn awaiting_surviving_freight_does_not_turn_ordinary_scarcity_into_aid_failure()
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[support],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -746,6 +752,7 @@ fn unshipped_or_granted_unconsumed_support_never_completes_and_retires_once() {
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[support],
                 collection: None,
+                funds_micros: 0,
             },
         )
         .expect("the organizer period resolves with time");
@@ -797,6 +804,7 @@ fn missing_foreign_duplicate_future_and_changed_support_fail_without_mutating_op
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[],
                 collection: None,
+                funds_micros: 0,
             }
         ),
         Err(OrganizerError::AidSupportMissing)
@@ -820,6 +828,7 @@ fn missing_foreign_duplicate_future_and_changed_support_fail_without_mutating_op
                 babylon_practice_contract::OrganizerMaterialSupport {
                     aid: &[row],
                     collection: None,
+                    funds_micros: 0,
                 }
             ),
             Err(OrganizerError::AidSupportMismatch)
@@ -835,6 +844,7 @@ fn missing_foreign_duplicate_future_and_changed_support_fail_without_mutating_op
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[valid.clone(), valid],
                 collection: None,
+                funds_micros: 0,
             }
         ),
         Err(OrganizerError::AidSupportMissing)
@@ -909,6 +919,7 @@ fn later_ordinary_work_precedes_aid_and_cannot_double_spend_actual_supply() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[support],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -966,6 +977,7 @@ fn independently_refused_delayed_practice_keeps_valid_grant_and_consumption_evid
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[wait],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -988,6 +1000,7 @@ fn independently_refused_delayed_practice_keeps_valid_grant_and_consumption_evid
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: std::slice::from_ref(&granted),
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -1052,6 +1065,7 @@ fn dropped_aid_resolution_period_is_refused_by_the_window_chain() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[waiting],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the second waiting period resolves");
@@ -1074,6 +1088,7 @@ fn dropped_aid_resolution_period_is_refused_by_the_window_chain() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[granted],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the terminal period resolves");
@@ -1149,6 +1164,7 @@ fn cutting_real_support_with_unrelated_free_time_blocks_delayed_completion() {
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[support],
                 collection: None,
+                funds_micros: 0,
             },
         )
         .expect("the organizer period resolves with time");
@@ -1242,6 +1258,7 @@ fn later_support_cannot_repeat_dispatch_postings_or_foreign_actor_authority() {
                 babylon_practice_contract::OrganizerMaterialSupport {
                     aid: &[row],
                     collection: None,
+                    funds_micros: 0,
                 }
             ),
             Err(OrganizerError::AidSupportMismatch)
@@ -1385,6 +1402,7 @@ fn collection_ack_does_not_recharge_material_time_before_delayed_aid() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[waiting],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -1449,6 +1467,7 @@ fn collection_ack_does_not_recharge_material_time_before_delayed_aid() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: std::slice::from_ref(&grant),
             collection: Some(&fact),
+            funds_micros: 0,
         },
     )
     .expect("the organizer period resolves with time");
@@ -1492,6 +1511,7 @@ fn collection_ack_does_not_recharge_material_time_before_delayed_aid() {
                 babylon_practice_contract::OrganizerMaterialSupport {
                     aid: std::slice::from_ref(&grant),
                     collection: Some(&changed),
+                    funds_micros: 0,
                 }
             )
             .is_err()
@@ -1633,6 +1653,7 @@ fn retained_cash_response(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[dispatch],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("cash qualifies while food is pending");
@@ -1681,6 +1702,7 @@ fn retained_cash_response(
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[waiting],
                 collection: None,
+                funds_micros: 0,
             },
         )
         .expect("long pending close");
@@ -1717,6 +1739,7 @@ fn retained_cash_response(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[arrival],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("later food retains the original response");

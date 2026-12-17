@@ -1750,13 +1750,14 @@ fn collection_independent_consent_and_fixed_pledge_gate_admission_and_material_c
 
 #[test]
 fn collection_zero_eligible_cash_and_missing_actual_time_refuse_without_spending() {
+    // Two sessions outgrow an array on the stack, so each is held on the heap.
     for (session, expected) in [
         (
-            capped_collection_session(8, 8),
+            Box::new(capped_collection_session(8, 8)),
             OrganizerCollectionOutcome::InsufficientCash,
         ),
         (
-            collection_control_session(4, true),
+            Box::new(collection_control_session(4, true)),
             OrganizerCollectionOutcome::InsufficientContributionTime,
         ),
     ] {

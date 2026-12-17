@@ -5,16 +5,24 @@
 
 mod between_periods;
 mod book_codec;
+mod forecast;
 mod weighings;
 #[cfg(test)]
 mod weighings_tests;
 
 pub use between_periods::{
-    weigh, Ask, Employer, GaveWay, HouseholdDecision, MemberDues, PayFightBook, PayFightReading,
-    PayFightWeighings, StrikeCall, StrikeFund, Weighed, MEMBER_DUES_BPS, STOPPAGE_SHARE_BPS,
+    weigh, Ask, Employer, GaveWay, HouseholdDecision, MemberDues, MemberShare, PayFightAsked,
+    PayFightBook, PayFightReading, PayFightWeighings, StrikeCall, StrikeFund, Weighed,
+    MEMBER_DUES_BPS, STOPPAGE_SHARE_BPS,
 };
 pub use book_codec::PAY_FIGHT_BOOK_DOMAIN;
+pub use forecast::{
+    forecast, organizable_workplace, organizable_workplaces, wage_paying_workplaces,
+    waged_workplaces, AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast,
+    WorkplaceRow,
+};
 pub use weighings::{
-    employer_gives_way, household_stops, national_pay_step, struck_period_cost, year_of_ask,
-    GoesWithout, HouseholdWeighing, PayFightError, Stoppage, NATIONAL_PAY_STEP_BPS, YEAR_PERIODS,
+    employer_gives_way, household_stops, national_pay_step, struck_period_cost, waged_part_of_cost,
+    year_of_ask, GoesWithout, HouseholdWeighing, PayFightError, Stoppage, NATIONAL_PAY_STEP_BPS,
+    YEAR_PERIODS,
 };

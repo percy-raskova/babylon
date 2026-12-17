@@ -1,0 +1,401 @@
+//! Where to organize (ADR360): the board opens the workplaces of the county where we may organize,
+//! with what we know of each; the known view shows the forecast of a call only where we have
+//! investigated or have members, the full view everywhere; its rows draft an investigation or a
+//! contact at the workplace picked, and an act at a workplace the view does not list is refused.
+use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
+use crate::navigation::{support, GodMode, Perspective};
+use crate::observer::ObserverSession;
+use crate::organizer::{
+    organize_sites, organizing_demand, presentation, workspace, OrganizerClient, OrganizerInspector,
+};
+use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
+use babylon_practice_contract::{
+    OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
+    OrganizerInvestigatedWorkplace, OrganizerMeetingNotice, OrganizerOrganizingDemand,
+    OrganizerRefusal, OrganizerSliceNotice, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
+    OrganizerStrikeTerms,
+};
+use bevy::prelude::*;
+
+const SITES: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::OrganizeSites);
+
+/// A workplace of the county we have investigated.
+const THERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
+    site_id: [0x33; 32],
+    unit_id: [12; 32],
+};
+
+/// A workplace of the county we have not investigated.
+const BESIDE: OrganizerStrikeTerms = OrganizerStrikeTerms {
+    site_id: [0x66; 32],
+    unit_id: [12; 32],
+};
+
+/// A workplace the campaign did not capture.
+const NOWHERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
+    site_id: [0x77; 32],
+    unit_id: [12; 32],
+};
+
+fn county() -> Vec<OrganizerCountyWorkplace> {
+    vec![
+        OrganizerCountyWorkplace {
+            workplace: THERE,
+            label: "Wayne County: business_services (3)".into(),
+        },
+        OrganizerCountyWorkplace {
+            workplace: BESIDE,
+            label: "Wayne County: energy_utilities (5)".into(),
+        },
+    ]
+}
+
+/// One ask's forecast: whether it wins and after how many periods; the rest of the forecast is not
+/// read here.
+fn ask(asked_steps: u16, wins_after: Option<u32>) -> OrganizerStrikeAskForecast {
+    OrganizerStrikeAskForecast {
+        asked_steps,
+        year_of_ask_micros: 0,
+        periods_needed: wins_after,
+        struck_without_fund: 0,
+        struck_with_fund: 0,
+        deciders: Vec::new(),
+        periods: Vec::new(),
+        wins_after,
+        wins_after_full_only: wins_after,
+    }
+}
+
+/// The world's forecast at a workplace: W of $1,000 a period, L of `lost` dollars, and a four-step
+/// ask that wins after `wins_after` periods of the call, if it wins.
+fn forecast(
+    workplace: OrganizerStrikeTerms,
+    lost: i128,
+    wins_after: Option<u32>,
+) -> OrganizerStrikeForecast {
+    OrganizerStrikeForecast {
+        workplace,
+        rate_micros_per_hour: 25_000_000,
+        hours: 40,
+        strikers_pay_micros: 1_000_000_000,
+        lost_profit_micros: lost * 1_000_000,
+        unstruck_periods: 13,
+        employer_count_micros: 0,
+        asks: vec![ask(1, None), ask(4, wins_after)],
+    }
+}
+
+/// The admitted fixture at its live period 3, with the county's workplaces, THERE investigated in
+/// period 2, and the world's forecast at both.
+fn fixture(county: Vec<OrganizerCountyWorkplace>) -> App {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.strike = Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+            fund: None,
+        });
+        view.county_workplaces = county;
+        view.investigated_workplaces = vec![OrganizerInvestigatedWorkplace {
+            workplace: THERE,
+            period: 2,
+        }];
+        view.county_forecast = vec![forecast(THERE, 1_130, Some(2)), forecast(BESIDE, 550, None)];
+    }
+    app.update();
+    app.update();
+    app
+}
+
+/// The app showing only what the player knows.
+fn as_player(mut app: App) -> App {
+    app.world_mut()
+        .resource_mut::<ObserverSession>()
+        .set_perspective(Perspective::PlayerKnowledge);
+    app.update();
+    app.update();
+    app
+}
+
+fn act(app: &mut App, action: OrganizerAction) {
+    app.world_mut().write_message(action);
+    app.update();
+    app.update();
+}
+
+fn reading(app: &App, view_shown: Perspective, god_mode: GodMode) -> String {
+    organize_sites::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+        view_shown,
+        god_mode,
+    )
+}
+
+fn known(app: &App) -> String {
+    reading(app, Perspective::PlayerKnowledge, GodMode::Off)
+}
+
+fn painted(app: &mut App, part: fn(&TextPart) -> bool) -> String {
+    let world = app.world_mut();
+    world
+        .query::<(&TextPart, &Text)>()
+        .iter(world)
+        .find_map(|(found, text)| part(found).then(|| text.0.clone()))
+        .expect("the workspace has the text part")
+}
+
+fn button_display(app: &mut App, action: OrganizerAction) -> Option<Display> {
+    let world = app.world_mut();
+    world
+        .query::<(&ActionButton, &Node)>()
+        .iter(world)
+        .find_map(|(button, node)| (button.0 == action).then_some(node.display))
+}
+
+fn assert_lines(text: &str, lines: &[&str]) {
+    for line in lines {
+        assert!(
+            text.lines().any(|found| found == *line),
+            "{line:?} is missing: {text}"
+        );
+    }
+}
+
+fn investigate(workplace: OrganizerStrikeTerms) -> OrganizerChoice {
+    OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace))
+}
+
+fn organize(workplace: OrganizerStrikeTerms) -> OrganizerChoice {
+    OrganizerChoice::OrganizeAt { workplace }
+}
+
+/// BESIDE's forecast, which the known view keeps until the workplace is investigated.
+const BESIDE_LOSS: &str =
+    "L against W · the employer loses $0.55 for each $1 of pay the strikers give up";
+
+#[test]
+fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_county() {
+    let mut app = as_player(fixture(county()));
+    assert_eq!(button_display(&mut app, SITES), Some(Display::Flex));
+    act(&mut app, SITES);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::OrganizeSites
+    );
+    assert_eq!(
+        painted(&mut app, |part| matches!(part, TextPart::InspectorTitle)),
+        "Where to organize"
+    );
+    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    assert_eq!(
+        body,
+        known(&app),
+        "the player's view paints the known reading"
+    );
+    assert!(
+        body.starts_with("Where do we organize next, and what do we know of each workplace?\n"),
+        "the reading opens with its question: {body}"
+    );
+    assert_lines(
+        &body,
+        &[
+            "Wayne County: business_services (3)",
+            "Our members there · none yet",
+            "Investigated · in period 2",
+            "W, the strikers' pay · $1,000.00 a period: 40 hours on the rolls at $25.00 an hour",
+            "L, the employer's loss · $1,130.00 a period with every waged hour there withheld",
+            "L against W · the employer loses $1.13 for each $1 of pay the strikers give up",
+            "Ask 2.5% (1 step) · LOSES",
+            "Ask 10% (4 steps) · WINS after 2 periods",
+            "Wayne County: energy_utilities (5)",
+            "Investigated · not yet",
+            "The forecast of a call there · not known. Investigate the workplace to learn it.",
+        ],
+    );
+    assert!(
+        !body.contains(BESIDE_LOSS) && !body.contains("$550.00"),
+        "the known view keeps the forecast of a workplace we have not investigated: {body}"
+    );
+}
+
+#[test]
+fn the_full_view_shows_the_forecast_at_every_workplace() {
+    let app = fixture(county());
+    let full = reading(&app, Perspective::FullObserver, GodMode::On);
+    assert_lines(&full, &[BESIDE_LOSS]);
+    assert!(full.contains("FULL VIEW"), "{full}");
+    // The player's own view keeps to what the organization knows, whatever god mode allows.
+    assert_eq!(
+        reading(&app, Perspective::PlayerKnowledge, GodMode::On),
+        known(&app)
+    );
+    assert_eq!(
+        reading(&app, Perspective::FullObserver, GodMode::Off),
+        known(&app)
+    );
+}
+
+#[test]
+fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        // A slice joined at BESIDE: the forecast there is the call site's own (ADR349 R5).
+        view.other_strike_workplaces = vec![BESIDE];
+        view.strike_forecast = vec![forecast(BESIDE, 550, None)];
+        view.county_forecast = vec![forecast(THERE, 1_130, Some(2))];
+        let household = [0x0d; 32];
+        view.meeting = Some(OrganizerMeetingNotice {
+            items: Vec::new(),
+            struggle_hours_per_item: 0,
+            hours_available: 0,
+            slides: Vec::new(),
+            split_threshold: 0,
+            member_count: 1,
+            detentions: Vec::new(),
+            cold: Vec::new(),
+            slices: vec![OrganizerSliceNotice {
+                member: OrganizationMemberId::derive(1, household),
+                household,
+                site_id: BESIDE.site_id,
+                unit_id: BESIDE.unit_id,
+                households: 2,
+                joined_period: 2,
+            }],
+        });
+    }
+    app.update();
+    let body = known(&app);
+    assert_lines(&body, &["Our members there · 2 households", BESIDE_LOSS]);
+}
+
+#[test]
+fn its_rows_draft_an_investigation_or_a_contact_at_the_workplace_picked() {
+    let mut app = fixture(county());
+    act(&mut app, SITES);
+    let shown = organize_sites::shown_acts(app.world_mut());
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    for workplace in [THERE, BESIDE] {
+        assert!(
+            shown.contains(&organize(workplace)) && shown.contains(&investigate(workplace)),
+            "each listed workplace has both acts: {shown:?}"
+        );
+    }
+    let contact = OrganizerAction::Choose(organize(THERE));
+    assert_eq!(button_display(&mut app, contact), Some(Display::Flex));
+    act(&mut app, contact);
+    let client = app.world().resource::<OrganizerClient>();
+    assert_eq!(client.choice(), organize(THERE));
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Closed,
+        "drafting the act returns to the board, where it is reviewed like any ruling"
+    );
+    let view = client.view.as_ref().expect("fixture status");
+    let terms = presentation::approach(view, organize(THERE));
+    assert!(
+        terms.contains("Target: Wayne County: business_services (3) · the households paid there"),
+        "{terms}"
+    );
+    let question = presentation::approach(view, investigate(BESIDE));
+    assert!(
+        question.contains(
+            "Target: Wayne County: energy_utilities (5) · the organizer alone, no partner"
+        ),
+        "{question}"
+    );
+}
+
+#[test]
+fn an_act_at_a_workplace_the_view_does_not_list_is_refused() {
+    let app = fixture(county());
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    assert_eq!(
+        organize_sites::refusal(view, organize(NOWHERE)),
+        Some(OrganizerRefusal::NotACountyWorkplace)
+    );
+    assert_eq!(
+        organize_sites::refusal(view, investigate(NOWHERE)),
+        Some(OrganizerRefusal::NotACountyWorkplace)
+    );
+    assert_eq!(organize_sites::refusal(view, organize(THERE)), None);
+    assert_eq!(
+        organize_sites::refusal(view, OrganizerChoice::Reinforce),
+        None,
+        "any other act is not this reading's to refuse"
+    );
+    assert_eq!(
+        workspace::strike_refusal(view, organize(THERE)),
+        None,
+        "an organize-at is no call"
+    );
+
+    // A campaign that captured no county offers no reading, and refuses the act.
+    let mut app = as_player(fixture(Vec::new()));
+    assert_eq!(button_display(&mut app, SITES), Some(Display::None));
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    assert_eq!(
+        organize_sites::refusal(view, organize(THERE)),
+        Some(OrganizerRefusal::OrganizeAtUnavailable)
+    );
+}
+
+/// ADR363 R1 (the Director's ruling of 2026-12-15): the reading says where our organizing demand stands, what it
+/// asks, the contact that declared it and the last period it counts; where none stands, what would declare one.
+#[test]
+fn the_reading_names_the_organizing_demand_at_each_workplace() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.organizing_demands = vec![OrganizerOrganizingDemand {
+            workplace: THERE,
+            period: 2,
+        }];
+    }
+    app.update();
+    let body = known(&as_player(app));
+    assert_lines(
+        &body,
+        &[
+            "Our demand there · a rise of 2.5% (1 step) for those who join, since our contact of period 2. It counts in a household's weighing of joining through period 15, or until we put a call there; a new contact there renews it.",
+            "Our demand there · none. A contact declares one only at a workplace we have investigated in an earlier period.",
+        ],
+    );
+    assert!(
+        body.contains("Our members there give contact hours at their own workplace each period"),
+        "the reading says members organize members: {body}"
+    );
+}
+
+/// A demand whose year has run counts no more, and the reading says a contact would declare it again.
+#[test]
+fn a_demand_a_year_old_no_longer_counts() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.period = 16;
+        view.organizing_demands = vec![OrganizerOrganizingDemand {
+            workplace: THERE,
+            period: 2,
+        }];
+    }
+    assert_eq!(
+        organizing_demand::line(
+            app.world()
+                .resource::<OrganizerClient>()
+                .view
+                .as_ref()
+                .expect("the view"),
+            THERE
+        ),
+        "Our demand there · none now: the one our contact of period 2 declared counted through period 15. A contact there declares it again."
+    );
+}

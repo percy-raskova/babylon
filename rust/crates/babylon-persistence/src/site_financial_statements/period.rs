@@ -37,6 +37,7 @@ impl Endpoint {
                 let balances = balances::collect(
                     &economy.book.snapshot(),
                     &economy.costs.snapshot(),
+                    &balances::account_claims(state)?,
                     None,
                     |site, basis| {
                         let key = (site, basis.good_id, basis.unit_id);

@@ -127,6 +127,17 @@ WHERE marker.envelope_layout_version = 4;
 REVOKE ALL ON public.v_material_campaign_identity_v2,
               public.v_observer_material_state_v1 FROM PUBLIC;
 
+-- The stored observer history checkpoints of committed periods, for the full observer only.
+CREATE VIEW public.v_observer_history_checkpoint_v1 AS
+SELECT history.campaign_id, history.resolve_tick, history.checkpoint_bytes
+FROM babylon_state.history_checkpoint_v1 AS history
+JOIN babylon_state.tick_commit AS marker
+  ON marker.campaign_id = history.campaign_id
+ AND marker.resolve_tick = history.resolve_tick
+WHERE marker.envelope_layout_version = 4;
+
+REVOKE ALL ON public.v_observer_history_checkpoint_v1 FROM PUBLIC;
+
 -- Complete persisted components for authenticated material-tick reconstruction.
 -- Only the full observer receives these rows; known and Archive readers do not.
 
@@ -421,15 +432,20 @@ SELECT s.campaign_id,s.site_ordinal,s.resolve_tick,k.site_id,
     s.opening_payroll_reserves_micros, s.opening_wage_receivables_micros,
     s.opening_inventory_micros, s.opening_freight_micros,
     s.opening_equity_investments_micros, s.opening_equipment_micros,
-    s.opening_total_assets_micros, s.opening_wage_payables_micros,
-    s.opening_total_liabilities_micros, s.opening_opening_capital_micros,
-    s.opening_contributed_capital_micros, s.opening_retained_earnings_micros,
-    s.opening_total_equity_micros, s.closing_cash_micros,
-    s.closing_purchase_reserves_micros, s.closing_payroll_reserves_micros,
-    s.closing_wage_receivables_micros, s.closing_inventory_micros,
-    s.closing_freight_micros, s.closing_equity_investments_micros,
-    s.closing_equipment_micros, s.closing_total_assets_micros,
-    s.closing_wage_payables_micros, s.closing_total_liabilities_micros,
+    s.opening_equipment_advances_paid_micros, s.opening_bills_receivable_micros,
+    s.opening_public_debt_held_micros, s.opening_total_assets_micros,
+    s.opening_wage_payables_micros, s.opening_equipment_advances_received_micros,
+    s.opening_bills_payable_micros, s.opening_total_liabilities_micros,
+    s.opening_opening_capital_micros, s.opening_contributed_capital_micros,
+    s.opening_retained_earnings_micros, s.opening_total_equity_micros,
+    s.closing_cash_micros, s.closing_purchase_reserves_micros,
+    s.closing_payroll_reserves_micros, s.closing_wage_receivables_micros,
+    s.closing_inventory_micros, s.closing_freight_micros,
+    s.closing_equity_investments_micros, s.closing_equipment_micros,
+    s.closing_equipment_advances_paid_micros, s.closing_bills_receivable_micros,
+    s.closing_public_debt_held_micros, s.closing_total_assets_micros,
+    s.closing_wage_payables_micros, s.closing_equipment_advances_received_micros,
+    s.closing_bills_payable_micros, s.closing_total_liabilities_micros,
     s.closing_opening_capital_micros, s.closing_contributed_capital_micros,
     s.closing_retained_earnings_micros, s.closing_total_equity_micros,
     s.income_sales_micros, s.income_wage_income_micros,

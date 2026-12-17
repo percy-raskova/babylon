@@ -1013,6 +1013,18 @@ CREATE TRIGGER material_tick_marker_v3 BEFORE INSERT ON babylon_state.tick_commi
 REVOKE ALL ON FUNCTION babylon_state.require_material_tick_v3() FROM PUBLIC;
 REVOKE ALL ON babylon_state.material_campaign_foundation_v3, babylon_state.material_tick_v3 FROM PUBLIC;
 
+-- The observer's order history after one committed period (history_checkpoint.rs). The
+-- period's committed material envelope binds the SHA-256 of these bytes as its family 9, so the
+-- row is optional: a period stored without one keeps an envelope without that family.
+CREATE TABLE babylon_state.history_checkpoint_v1 (
+    campaign_id uuid NOT NULL,
+    resolve_tick bigint NOT NULL CHECK (resolve_tick > 0),
+    checkpoint_bytes bytea NOT NULL CHECK (octet_length(checkpoint_bytes) <= 268435456),
+    PRIMARY KEY (campaign_id, resolve_tick),
+    FOREIGN KEY (campaign_id, resolve_tick) REFERENCES babylon_state.material_tick_v3(campaign_id, resolve_tick)
+);
+REVOKE ALL ON babylon_state.history_checkpoint_v1 FROM PUBLIC;
+
 CREATE TABLE babylon_meta.territory_county_map_v1 (
     campaign_id UUID NOT NULL,
     territory_local_name TEXT COLLATE pg_catalog."C" NOT NULL CHECK (
@@ -1835,7 +1847,9 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg
                 WHEN r.purpose IN ('shift_reservation','wage_payment','shift_cancellation') THEN
                     r.reference_kind='shift' AND octet_length(r.reference_id)=32
                 WHEN r.purpose IN ('tax','public_transfer','household_transfer','ownership_distribution',
-                        'capital_contribution','transport_service','mutual_aid') THEN
+                        'capital_contribution','transport_service','mutual_aid','trade_credit',
+                        'trade_credit_payment','organization_payment','public_debt_sale',
+                        'public_debt_interest','public_debt_repayment') THEN
                     r.reference_kind IS NULL AND r.reference_id IS NULL
                 ELSE false END
             AND CASE
@@ -1863,7 +1877,9 @@ CREATE TABLE babylon_state.money_movement_total_v1 (
     resolve_tick bigint NOT NULL,
     purpose text NOT NULL CHECK (purpose IN ('purchase_reservation','delivery_settlement','purchase_refund',
         'shift_reservation','wage_payment','shift_cancellation','tax','public_transfer',
-        'household_transfer','ownership_distribution','capital_contribution','transport_service','mutual_aid')),
+        'household_transfer','ownership_distribution','capital_contribution','transport_service','mutual_aid',
+        'trade_credit','trade_credit_payment','organization_payment','public_debt_sale',
+        'public_debt_interest','public_debt_repayment')),
     movement_count bigint NOT NULL CHECK (movement_count > 0),
     amount_micros numeric NOT NULL CHECK (scale(amount_micros) = 0 AND amount_micros > 0
         AND amount_micros <= movement_count::numeric * 170141183460469231731687303715884105727),
@@ -2131,31 +2147,31 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO pg_catalog AS $$
         AND NOT EXISTS(SELECT FROM unnest(ordinals) WITH ORDINALITY e(v,i) WHERE v IS NOT NULL AND
             (get_bit(present,(i-1)::integer)=0 OR v=block_key::bigint*32+i-1 OR v NOT BETWEEN 0 AND 16777214)))
 $$;
--- Each contiguous slice has the same sixty fixed-point fields and equations as the native journal.
+-- Each contiguous slice has the same seventy fixed-point fields and equations as the native journal.
 -- Internal NULL cells represent zero in monetary books. The books mask preserves physical-only sites.
 CREATE FUNCTION babylon_state.site_postings_valid_v1(books bit,lines numeric[])
 RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SET search_path TO pg_catalog AS $$
     SELECT NOT EXISTS(SELECT FROM generate_series(0,31) AS s(slot)
-        CROSS JOIN LATERAL (SELECT lines[slot*60+1:(slot+1)*60] AS line OFFSET 0) AS r
+        CROSS JOIN LATERAL (SELECT lines[slot*70+1:(slot+1)*70] AS line OFFSET 0) AS r
         WHERE CASE WHEN get_bit(books,slot)=0 THEN EXISTS(SELECT FROM unnest(r.line) v WHERE v IS NOT NULL)
             ELSE
                 -- closing total assets
-                coalesce(r.line[24],0) <> coalesce(r.line[26],0) + coalesce(r.line[30],0)
+                coalesce(r.line[32],0) <> coalesce(r.line[36],0) + coalesce(r.line[40],0)
                 -- opening total assets
-                OR coalesce(r.line[9],0) <> coalesce(r.line[11],0) + coalesce(r.line[15],0)
+                OR coalesce(r.line[12],0) <> coalesce(r.line[16],0) + coalesce(r.line[20],0)
                 -- closing total equity
-                OR coalesce(r.line[30],0) <> coalesce(r.line[60],0) + coalesce(r.line[15],0)
+                OR coalesce(r.line[40],0) <> coalesce(r.line[70],0) + coalesce(r.line[20],0)
                 -- net income
-                OR coalesce(r.line[57],0) <> coalesce(r.line[60],0) + coalesce(r.line[59],0) - coalesce(r.line[58],0)
+                OR coalesce(r.line[67],0) <> coalesce(r.line[70],0) + coalesce(r.line[69],0) - coalesce(r.line[68],0)
                 -- closing cash
-                OR coalesce(r.line[16],0) <> coalesce(r.line[1],0) + coalesce(r.line[53],0) + coalesce(r.line[54],0) + coalesce(r.line[55],0) + coalesce(r.line[56],0)
+                OR coalesce(r.line[21],0) <> coalesce(r.line[1],0) + coalesce(r.line[63],0) + coalesce(r.line[64],0) + coalesce(r.line[65],0) + coalesce(r.line[66],0)
         END)
 $$;
 CREATE TABLE babylon_state.site_statement_block_v1 (
     campaign_id uuid NOT NULL,resolve_tick bigint NOT NULL,block_key integer NOT NULL,
     present bit(32) NOT NULL CHECK(present<>0::bit(32)),books bit(32) NOT NULL CHECK((present & books)=books),
     lines numeric(39,0)[] COMPRESSION lz4 NOT NULL CHECK(array_ndims(lines)=1 AND array_lower(lines,1)=1
-        AND cardinality(lines)=1920 AND array_position(lines,0::numeric) IS NULL
+        AND cardinality(lines)=2240 AND array_position(lines,0::numeric) IS NULL
         AND babylon_state.site_postings_valid_v1(books,lines)),
     roster_members bit(32) NOT NULL CHECK((present & roster_members)=present),
     roster_sha256 bytea NOT NULL,ordinal_exceptions integer[],
@@ -2177,61 +2193,71 @@ SELECT b.campaign_id,coalesce(b.ordinal_exceptions[k.site_key%32+1],k.site_key) 
     (CASE WHEN r.monetary THEN coalesce(r.line[6],0) END)::numeric(39,0) AS opening_freight_micros,
     (CASE WHEN r.monetary THEN coalesce(r.line[7],0) END)::numeric(39,0) AS opening_equity_investments_micros,
     (CASE WHEN r.monetary THEN coalesce(r.line[8],0) END)::numeric(39,0) AS opening_equipment_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[9],0) END)::numeric(39,0) AS opening_total_assets_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[10],0) END)::numeric(39,0) AS opening_wage_payables_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[11],0) END)::numeric(39,0) AS opening_total_liabilities_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[12],0) END)::numeric(39,0) AS opening_opening_capital_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[13],0) END)::numeric(39,0) AS opening_contributed_capital_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[14],0) END)::numeric(39,0) AS opening_retained_earnings_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[15],0) END)::numeric(39,0) AS opening_total_equity_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[16],0) END)::numeric(39,0) AS closing_cash_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[17],0) END)::numeric(39,0) AS closing_purchase_reserves_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[18],0) END)::numeric(39,0) AS closing_payroll_reserves_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[19],0) END)::numeric(39,0) AS closing_wage_receivables_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[20],0) END)::numeric(39,0) AS closing_inventory_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[21],0) END)::numeric(39,0) AS closing_freight_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[22],0) END)::numeric(39,0) AS closing_equity_investments_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[23],0) END)::numeric(39,0) AS closing_equipment_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[24],0) END)::numeric(39,0) AS closing_total_assets_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[25],0) END)::numeric(39,0) AS closing_wage_payables_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[26],0) END)::numeric(39,0) AS closing_total_liabilities_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[27],0) END)::numeric(39,0) AS closing_opening_capital_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[28],0) END)::numeric(39,0) AS closing_contributed_capital_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[29],0) END)::numeric(39,0) AS closing_retained_earnings_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[30],0) END)::numeric(39,0) AS closing_total_equity_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[31],0) END)::numeric(39,0) AS income_sales_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[32],0) END)::numeric(39,0) AS income_wage_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[33],0) END)::numeric(39,0) AS income_cost_of_goods_sold_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[34],0) END)::numeric(39,0) AS income_productive_labor_capitalized_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[35],0) END)::numeric(39,0) AS income_installation_labor_capitalized_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[36],0) END)::numeric(39,0) AS income_equipment_wear_capitalized_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[37],0) END)::numeric(39,0) AS income_idle_labor_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[38],0) END)::numeric(39,0) AS income_handling_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[39],0) END)::numeric(39,0) AS income_maintenance_labor_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[40],0) END)::numeric(39,0) AS income_maintenance_material_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[41],0) END)::numeric(39,0) AS income_freight_loss_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[42],0) END)::numeric(39,0) AS income_consumption_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[43],0) END)::numeric(39,0) AS income_final_demand_outlay_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[44],0) END)::numeric(39,0) AS income_unused_service_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[45],0) END)::numeric(39,0) AS income_tax_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[46],0) END)::numeric(39,0) AS income_tax_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[47],0) END)::numeric(39,0) AS income_public_transfer_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[48],0) END)::numeric(39,0) AS income_public_transfer_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[49],0) END)::numeric(39,0) AS income_distribution_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[50],0) END)::numeric(39,0) AS income_gift_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[51],0) END)::numeric(39,0) AS income_gift_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[52],0) END)::numeric(39,0) AS income_agency_observation_labor_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[53],0) END)::numeric(39,0) AS cash_flow_operating_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[54],0) END)::numeric(39,0) AS cash_flow_investing_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[55],0) END)::numeric(39,0) AS cash_flow_financing_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[56],0) END)::numeric(39,0) AS cash_flow_reserve_reclassification_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[57],0) END)::numeric(39,0) AS net_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[58],0) END)::numeric(39,0) AS contributions_received_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[59],0) END)::numeric(39,0) AS distributions_paid_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[60],0) END)::numeric(39,0) AS change_in_equity_micros
+    (CASE WHEN r.monetary THEN coalesce(r.line[9],0) END)::numeric(39,0) AS opening_equipment_advances_paid_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[10],0) END)::numeric(39,0) AS opening_bills_receivable_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[11],0) END)::numeric(39,0) AS opening_public_debt_held_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[12],0) END)::numeric(39,0) AS opening_total_assets_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[13],0) END)::numeric(39,0) AS opening_wage_payables_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[14],0) END)::numeric(39,0) AS opening_equipment_advances_received_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[15],0) END)::numeric(39,0) AS opening_bills_payable_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[16],0) END)::numeric(39,0) AS opening_total_liabilities_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[17],0) END)::numeric(39,0) AS opening_opening_capital_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[18],0) END)::numeric(39,0) AS opening_contributed_capital_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[19],0) END)::numeric(39,0) AS opening_retained_earnings_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[20],0) END)::numeric(39,0) AS opening_total_equity_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[21],0) END)::numeric(39,0) AS closing_cash_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[22],0) END)::numeric(39,0) AS closing_purchase_reserves_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[23],0) END)::numeric(39,0) AS closing_payroll_reserves_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[24],0) END)::numeric(39,0) AS closing_wage_receivables_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[25],0) END)::numeric(39,0) AS closing_inventory_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[26],0) END)::numeric(39,0) AS closing_freight_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[27],0) END)::numeric(39,0) AS closing_equity_investments_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[28],0) END)::numeric(39,0) AS closing_equipment_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[29],0) END)::numeric(39,0) AS closing_equipment_advances_paid_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[30],0) END)::numeric(39,0) AS closing_bills_receivable_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[31],0) END)::numeric(39,0) AS closing_public_debt_held_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[32],0) END)::numeric(39,0) AS closing_total_assets_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[33],0) END)::numeric(39,0) AS closing_wage_payables_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[34],0) END)::numeric(39,0) AS closing_equipment_advances_received_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[35],0) END)::numeric(39,0) AS closing_bills_payable_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[36],0) END)::numeric(39,0) AS closing_total_liabilities_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[37],0) END)::numeric(39,0) AS closing_opening_capital_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[38],0) END)::numeric(39,0) AS closing_contributed_capital_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[39],0) END)::numeric(39,0) AS closing_retained_earnings_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[40],0) END)::numeric(39,0) AS closing_total_equity_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[41],0) END)::numeric(39,0) AS income_sales_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[42],0) END)::numeric(39,0) AS income_wage_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[43],0) END)::numeric(39,0) AS income_cost_of_goods_sold_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[44],0) END)::numeric(39,0) AS income_productive_labor_capitalized_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[45],0) END)::numeric(39,0) AS income_installation_labor_capitalized_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[46],0) END)::numeric(39,0) AS income_equipment_wear_capitalized_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[47],0) END)::numeric(39,0) AS income_idle_labor_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[48],0) END)::numeric(39,0) AS income_handling_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[49],0) END)::numeric(39,0) AS income_maintenance_labor_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[50],0) END)::numeric(39,0) AS income_maintenance_material_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[51],0) END)::numeric(39,0) AS income_freight_loss_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[52],0) END)::numeric(39,0) AS income_consumption_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[53],0) END)::numeric(39,0) AS income_final_demand_outlay_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[54],0) END)::numeric(39,0) AS income_unused_service_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[55],0) END)::numeric(39,0) AS income_tax_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[56],0) END)::numeric(39,0) AS income_tax_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[57],0) END)::numeric(39,0) AS income_public_transfer_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[58],0) END)::numeric(39,0) AS income_public_transfer_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[59],0) END)::numeric(39,0) AS income_distribution_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[60],0) END)::numeric(39,0) AS income_gift_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[61],0) END)::numeric(39,0) AS income_gift_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[62],0) END)::numeric(39,0) AS income_agency_observation_labor_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[63],0) END)::numeric(39,0) AS cash_flow_operating_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[64],0) END)::numeric(39,0) AS cash_flow_investing_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[65],0) END)::numeric(39,0) AS cash_flow_financing_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[66],0) END)::numeric(39,0) AS cash_flow_reserve_reclassification_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[67],0) END)::numeric(39,0) AS net_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[68],0) END)::numeric(39,0) AS contributions_received_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[69],0) END)::numeric(39,0) AS distributions_paid_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[70],0) END)::numeric(39,0) AS change_in_equity_micros
 FROM babylon_state.site_principal_v1 k JOIN babylon_state.site_statement_block_v1 b
     ON b.campaign_id=k.campaign_id AND b.block_key=k.site_key/32 AND get_bit(b.present,k.site_key%32)=1
-CROSS JOIN LATERAL (SELECT b.lines[(k.site_key%32)*60+1:(k.site_key%32+1)*60] AS line,
+CROSS JOIN LATERAL (SELECT b.lines[(k.site_key%32)*70+1:(k.site_key%32+1)*70] AS line,
     get_bit(b.books,k.site_key%32)=1 AS monetary OFFSET 0) r;
 
 -- Per-period commodity identities come from the actual opening/closing stock union.
@@ -2773,10 +2799,12 @@ CREATE TABLE babylon_state.company_statement_balance_v1 (
     cash_micros numeric(39,0) NOT NULL,
     reserves_micros numeric(39,0) NOT NULL,
     receivables_micros numeric(39,0) NOT NULL,
+    advances_micros numeric(39,0) NOT NULL,
     inventory_micros numeric(39,0) NOT NULL,
     freight_micros numeric(39,0) NOT NULL,
     equipment_micros numeric(39,0) NOT NULL,
     investments_micros numeric(39,0) NOT NULL,
+    public_debt_micros numeric(39,0) NOT NULL,
     assets_micros numeric(39,0) NOT NULL,
     liabilities_micros numeric(39,0) NOT NULL,
     equity_micros numeric(39,0) NOT NULL,

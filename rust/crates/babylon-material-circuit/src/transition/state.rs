@@ -1747,7 +1747,7 @@ pub(crate) fn close_funded_production(
     };
     let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
     if let Some(orders) = orders {
-        ordered.extend(crate::orders::pay_funds(
+        ordered.extend(crate::orders::pay_at_opening(
             state,
             costs,
             orders,
@@ -1777,6 +1777,7 @@ pub(crate) fn close_funded_production(
             state,
             costs,
             orders,
+            &hours,
             wage_accruals,
             money_transfers,
         )?);
@@ -2309,6 +2310,16 @@ fn close_with_rules(
             .chain(&close.outbound.bills)
             .copied()
             .map(AdjustmentReceipt::Bill),
+    );
+    // What the opening did to the public debt books, in account order (ADR362).
+    adjustments.extend(
+        close
+            .funded
+            .finance
+            .debt
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::PublicDebt),
     );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,

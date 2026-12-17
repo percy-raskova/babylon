@@ -71,6 +71,7 @@ pub(crate) enum OrganizerAction {
     DraftFromReport,
     Review,
     Confirm,
+    Withdraw,
     Advance,
     Refresh,
     Inspect(OrganizerInspector),
@@ -1318,6 +1319,7 @@ pub(super) fn enabled(
                     _ => true,
                 }
         }
+        OrganizerAction::Withdraw => super::withdraw::enabled(client, session),
         OrganizerAction::InspectSubjectEvidence => client.selected_report_subject().is_some(),
         OrganizerAction::Inspect(OrganizerInspector::Hearing) => {
             super::hearing::has_entry(client, session)
@@ -1714,6 +1716,7 @@ fn perform_action(
             confirm_approach(client, session);
             close_inspector(client, reach, focus);
         }
+        OrganizerAction::Withdraw => super::withdraw::request(client, session),
         OrganizerAction::Advance => {
             observer_commands.write(ObserverCommand::Step);
         }
@@ -1882,14 +1885,7 @@ fn choose_approach(
     client.clear_review();
     client.dirty(now);
     client.message = amount_editor::reconcile(client).err().unwrap_or_default();
-    if matches!(
-        reach.inspector(),
-        OrganizerInspector::Direction
-            | OrganizerInspector::Practices
-            | OrganizerInspector::Hearing
-            | OrganizerInspector::Doctrine
-            | OrganizerInspector::CountyRoster
-    ) {
+    if super::reading_entry::closes_on_choice(reach.inspector()) {
         reach.inspect(OrganizerInspector::Closed);
         if let Some(entity) = client.return_focus.take() {
             focus.set(entity, FocusCause::Navigated);
@@ -5239,6 +5235,55 @@ pub(crate) mod tests {
         }
     }
 
+    fn navigation_view() -> OrganizerView {
+        OrganizerView {
+            doctrine: None,
+            meeting: None,
+            agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
+            period: 0,
+            actor_id: 90,
+            authority_id: [1; 16],
+            organization_label: "Fixture collective".into(),
+            workplace_id: 91,
+            workplace_label: "Fixture workplace".into(),
+            workplace_partner_id: 92,
+            workplace_partner_label: "Fixture workplace contacts".into(),
+            neighborhood_partner_id: 93,
+            neighborhood_partner_label: "Fixture neighborhood contacts".into(),
+            available_hours: 16,
+            inquiry_hours: 12,
+            contact_hours: 8,
+            public_workplace_contact: false,
+            content_digest: [2; 32],
+            resource_digest: [3; 32],
+            standing: OrganizerStandingWork {
+                partner_actor_id: 93,
+                authorized: true,
+                paused_reason: None,
+            },
+            agreements: Vec::new(),
+            total_observation_count: 0,
+            observations: Vec::new(),
+            total_receipt_count: 0,
+            receipts: Vec::new(),
+            positions: Vec::new(),
+            aid_partners: vec![],
+            hearing: None,
+            hearing_receipt: None,
+            hearing_review: None,
+            strike: None,
+            aid_options: Vec::new(),
+            other_strike_workplaces: Vec::new(),
+            strike_forecast: Vec::new(),
+            county_workplaces: Vec::new(),
+            investigated_workplaces: Vec::new(),
+            organizing_demands: Vec::new(),
+            county_forecast: Vec::new(),
+        }
+    }
+
     pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
         let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(927)));
         session.phase = SessionPhase::Ready;
@@ -5246,46 +5291,7 @@ pub(crate) mod tests {
         let draft = navigation_draft();
         let client = OrganizerClient {
             draft: Some(draft.clone()),
-            view: Some(OrganizerView {
-                doctrine: None,
-                meeting: None,
-                agitation: None,
-                agitation_readiness: Vec::new(),
-                state_nodes_used: Vec::new(),
-                period: 0,
-                actor_id: 90,
-                authority_id: [1; 16],
-                organization_label: "Fixture collective".into(),
-                workplace_id: 91,
-                workplace_label: "Fixture workplace".into(),
-                workplace_partner_id: 92,
-                workplace_partner_label: "Fixture workplace contacts".into(),
-                neighborhood_partner_id: 93,
-                neighborhood_partner_label: "Fixture neighborhood contacts".into(),
-                available_hours: 16,
-                inquiry_hours: 12,
-                contact_hours: 8,
-                public_workplace_contact: false,
-                content_digest: [2; 32],
-                resource_digest: [3; 32],
-                standing: OrganizerStandingWork {
-                    partner_actor_id: 93,
-                    authorized: true,
-                    paused_reason: None,
-                },
-                agreements: Vec::new(),
-                total_observation_count: 0,
-                observations: Vec::new(),
-                total_receipt_count: 0,
-                receipts: Vec::new(),
-                positions: Vec::new(),
-                aid_partners: vec![],
-                hearing: None,
-                hearing_receipt: None,
-                hearing_review: None,
-                strike: None,
-                aid_options: Vec::new(),
-            }),
+            view: Some(navigation_view()),
             ..default()
         };
         let mut app = App::new();

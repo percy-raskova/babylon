@@ -5,10 +5,10 @@ use bevy::prelude::*;
 /// Whether the player may reach the full view in every campaign.
 ///
 /// The Director ruled on 2026-12-03 that development runs in god mode, so the default is
-/// [`GodMode::On`]. The client sets it once at start-up from `--god-mode` or
-/// `BABYLON_GOD_MODE` and never changes it, so it is a resource and not a state: no move of
-/// the tree changes it. It is presentation only. No campaign request, tick input, save or hash
-/// reads it.
+/// [`GodMode::On`]. The client sets it at start-up from `--god-mode` or `BABYLON_GOD_MODE`,
+/// else from `[debug] god_mode` in the player's settings file, and the settings page's God
+/// mode row changes it at once. It is a resource and not a state: no move of the tree changes
+/// it. It is presentation only. No campaign request, tick input, save or hash reads it.
 ///
 /// God mode widens which views are reachable. It never mixes them: a page still shows one
 /// view (rule UI-09 of `docs/agents/client-interface.md`).

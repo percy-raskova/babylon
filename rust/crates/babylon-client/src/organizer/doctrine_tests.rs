@@ -10,10 +10,10 @@ use babylon_persistence::runtime_session::{
     OrganizerAllocation, OrganizerChoice, OrganizerRefusal, RuntimeSessionRequest,
 };
 use babylon_practice_contract::{
-    DoctrineAdoption, OrganizerDoctrineNotice, OrganizerStateNodeUse, TreeKind, TreeNodeId,
-    BINDING_MEETINGS, DETAIN_KNOWN_ORGANIZERS, FROM_THE_MASSES_TO_THE_MASSES,
-    LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
-    WAGE_DEMANDS, WORKPLACE_COMMITTEES,
+    DoctrineAdoption, DoctrineStudy, OrganizerDoctrineNotice, OrganizerStateNodeUse, TreeKind,
+    TreeNodeId, BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS,
+    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY,
+    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
 use bevy::prelude::*;
 
@@ -237,6 +237,11 @@ fn declare(slug: &str) -> OrganizerChoice {
 /// The fixture in a campaign that plays the doctrine tree, holding `held` with `upkeep_hours` of
 /// upkeep out of 8 standing organizer hours.
 fn playing(held: &[(&str, u64)], upkeep_hours: u64) -> App {
+    playing_studying(held, upkeep_hours, &[])
+}
+
+/// As [`playing`], with `studying` nodes in study and the hours paid toward each.
+fn playing_studying(held: &[(&str, u64)], upkeep_hours: u64, studying: &[(&str, u64)]) -> App {
     // The scene fixture as it stands: changing the perspective would leave a request in flight.
     let (mut app, _) = tests::admitted_scene_fixture();
     app.world_mut()
@@ -254,6 +259,14 @@ fn playing(held: &[(&str, u64)], upkeep_hours: u64) -> App {
             .collect(),
         upkeep_hours,
         hours_available: 8,
+        organization_account_id: None,
+        studying: studying
+            .iter()
+            .map(|(slug, hours_paid)| DoctrineStudy {
+                node: TreeNodeId::new(slug).expect("an authored slug"),
+                hours_paid: *hours_paid,
+            })
+            .collect(),
     });
     app.update();
     app.update();
@@ -283,14 +296,23 @@ fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
     assert!(!body.contains("· not held"), "{body}");
     assert!(!body.contains("does not play the doctrine tree"), "{body}");
 
-    // Hours: 8 hours of cost do not fit the 7 that 1 hour of upkeep leaves of 8.
+    // Hours: 8 hours of cost do not fit the 7 that 1 hour of upkeep leaves of 8, so it is studied.
     let app = playing(&[(BINDING_MEETINGS, 2)], 1);
     let body = reading(&app, GodMode::Off);
     assert!(
-        body.contains("2 · Criticism and self criticism · blocked · it costs 8 hours, and upkeep leaves 7 of our 8 hours a period"),
+        body.contains(
+            "2 · Criticism and self criticism · can study · a period puts in 7 hours after upkeep"
+        ),
         "{body}"
     );
-    // Money: the contract holds none, and the page says so.
+    // Upkeep that takes every standing hour leaves nothing to study with.
+    let app = playing(&[(BINDING_MEETINGS, 2)], 8);
+    let body = reading(&app, GodMode::Off);
+    assert!(
+        body.contains("2 · Criticism and self criticism · blocked · upkeep takes all 8 of our standing hours a period, so none are left to study it"),
+        "{body}"
+    );
+    // Money: the fixture's organization has no account of its own, and the page says so.
     let app = playing(
         &[
             (SOCIAL_INVESTIGATION, 1),
@@ -300,10 +322,65 @@ fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
     );
     let body = reading(&app, GodMode::Off);
     assert!(
-        body.contains("3 · Serve the people · blocked · it costs $200.00, and no rule yet pays a declaration from the organization's account"),
+        body.contains("3 · Serve the people · blocked · it costs $200.00, and we have no account of our own to pay it from"),
         "{body}"
     );
     assert!(body.contains("We hold 2 nodes."), "{body}");
+}
+
+#[test]
+fn a_node_in_study_reads_its_hours_and_what_the_next_declaration_pays() {
+    let app = playing_studying(
+        &[(BINDING_MEETINGS, 2), (SOCIAL_INVESTIGATION, 3)],
+        3,
+        &[
+            (CRITICISM_AND_SELF_CRITICISM, 7),
+            (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        ],
+    );
+    let body = reading(&app, GodMode::Off);
+    assert_in_order(
+        &body,
+        &[
+            "We hold 2 nodes. Studying criticism and self criticism: 7 of 8 hours. Studying from the masses to the masses: 2 of 8 hours.",
+            "2 · From the masses to the masses · can study · a period puts in 5 hours after upkeep · studied 2 of 8 hours",
+            "2 · Criticism and self criticism · can declare · next period pays the rest · studied 7 of 8 hours",
+        ],
+    );
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    let masses = declare(FROM_THE_MASSES_TO_THE_MASSES);
+    let criticism = declare(CRITICISM_AND_SELF_CRITICISM);
+    assert_eq!(doctrine::declaration_hours(view, masses), Some(5));
+    assert_eq!(doctrine::declaration_hours(view, criticism), Some(1));
+    assert!(doctrine::studies(view, masses));
+    assert!(!doctrine::studies(view, criticism));
+    assert_eq!(
+        doctrine::study_terms(view, masses).as_deref(),
+        Some(
+            "Study · this puts in 5 of the 6 hours it still owes, kept toward it; 2 studied so far"
+        )
+    );
+    assert_eq!(
+        doctrine::study_terms(view, criticism).as_deref(),
+        Some("This pays the last 1 hour of 8 hours and adopts it; 7 already studied")
+    );
+    assert_eq!(doctrine::refusal(view, masses), None);
+    let session = app.world().resource::<ObserverSession>();
+    assert!(doctrine::declares(masses, client, session));
+    assert!(ui::enabled(
+        OrganizerAction::Choose(masses),
+        client,
+        session
+    ));
+
+    // A node whose requirement lapsed keeps its hours on the page.
+    let app = playing_studying(&[], 0, &[(CRITICISM_AND_SELF_CRITICISM, 7)]);
+    let body = reading(&app, GodMode::Off);
+    assert!(
+        body.contains("2 · Criticism and self criticism · blocked · declare Binding meetings first · studied 7 of 8 hours"),
+        "{body}"
+    );
 }
 
 #[test]

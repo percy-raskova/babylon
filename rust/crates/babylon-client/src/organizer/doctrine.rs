@@ -3,8 +3,11 @@
 //! The doctrine half draws the practice contract's catalog: four trunks of three nodes, each
 //! with what it requires, excludes, costs and grants. Where the campaign plays the doctrine
 //! tree, the committed organizer view carries our holding: each node reads as held since its
-//! period, as one we can declare, or as blocked with the reason, and the reading offers a
-//! control that drafts the declaration. The draft goes through review and confirmation like
+//! period, as one we can declare or study, or as blocked with the reason, with the hours we have
+//! already studied toward it, and the reading offers a control that drafts the declaration. A
+//! node that costs more hours than a period leaves after upkeep is studied over several periods
+//! (the Director's ruling of 2026-12-12): each declaration pays what the period leaves, and the
+//! one that pays the last hour adopts it. The draft goes through review and confirmation like
 //! every other ruling. A campaign that does not play the tree shows every node as not held and
 //! offers no declaration.
 //!
@@ -53,9 +56,9 @@ const TRUNKS: [(&str, &str); 4] = [
 
 const NOT_PLAYED: &str = "This campaign does not play the doctrine tree. Our organization keeps no doctrine holding here, so every node below is not held, and this page offers no act to declare one.";
 
-const HOW_TO_DECLARE: &str = "Declaring a node is this period's ruling: choose it below, review it and confirm it. It resolves next period and replaces the routine once. Our own organizer hours pay for it, after the upkeep of what we hold.";
+const HOW_TO_DECLARE: &str = "Declaring a node is this period's ruling: choose it below, review it and confirm it. It resolves next period and replaces the routine once. Our own organizer hours pay for it, after the upkeep of what we hold. A node that costs more hours than that is studied: each declaration of it puts in what the period leaves, the hours are kept toward it, and the declaration that pays the last hour adopts it. The meeting's struggle draws on the same hours.";
 
-const DOCTRINE_RULES: &str = "The anti-imperialist line and trade-union economism exclude each other: holding a node of one closes the other trunk. A node changes which acts and targets we have, never a number. Where the tree is played, agitation and the strike need a held node that opens them. Upkeep is paid each period from our organizer hours before the period's act. A node whose upkeep is not paid lapses, and every node that requires it lapses with it. A node that costs money cannot be declared yet: no rule pays a declaration from the organization's account.";
+const DOCTRINE_RULES: &str = "The anti-imperialist line and trade-union economism exclude each other: holding a node of one closes the other trunk. A node changes which acts and targets we have, never a number. Where the tree is played, agitation and the strike need a held node that opens them. Upkeep is paid each period from our organizer hours before the period's act. A node whose upkeep is not paid lapses, and every node that requires it lapses with it. A node that costs money is paid from the organization's own account in the period its last hour is paid. If the account cannot pay it then, it waits, and the hours studied are kept. Hours studied toward a node stay with it while we do other work or study another node, and while a node we lack blocks it.";
 
 const STATE_QUESTION: &str = "What can the police do to us now, as far as we know?";
 
@@ -172,8 +175,10 @@ fn trunk<'a>(catalog: &'a TreeCatalog, root: &str) -> Vec<&'a TreeNode> {
 pub(super) enum Standing {
     /// We hold it since this period.
     Held(u64),
-    /// Admission would take a declaration of it now.
+    /// Admission would take a declaration of it now, and the period's hours would complete it.
     CanDeclare,
+    /// Admission would take a declaration of it now, but the period's hours would only study it.
+    CanStudy,
     /// Admission would refuse a declaration of it, for this reason.
     Blocked(OrganizerRefusal),
     /// The campaign does not play the doctrine tree.
@@ -196,9 +201,30 @@ pub(super) fn standing(view: &OrganizerView, node: &TreeNode) -> Standing {
     if let Some(held) = notice.held.iter().find(|held| held.node == node.id) {
         return Standing::Held(held.adopted_period);
     }
+    match notice.declaration_refusal(node.identity()) {
+        Some(why) => Standing::Blocked(why),
+        None if period_completes(notice, node) => Standing::CanDeclare,
+        None => Standing::CanStudy,
+    }
+}
+
+/// Whether the standing hours the upkeep leaves cover what `node` still owes.
+fn period_completes(notice: &OrganizerDoctrineNotice, node: &TreeNode) -> bool {
     notice
-        .declaration_refusal(node.identity())
-        .map_or(Standing::CanDeclare, Standing::Blocked)
+        .hours_owed(node.identity())
+        .is_some_and(|owed| owed <= notice.hours_after_upkeep())
+}
+
+/// The hours studied toward `node`, of its cost, where any are: "7 of 8 hours".
+fn studied_words(notice: &OrganizerDoctrineNotice, node: &TreeNode) -> Option<String> {
+    let studied = notice.studied_hours(node.identity());
+    (studied > 0).then(|| {
+        format!(
+            "{} of {}",
+            human_numbers::grouped(u128::from(studied)),
+            hours(node.cost.hours)
+        )
+    })
 }
 
 /// The catalog node a declaration names.
@@ -233,10 +259,54 @@ pub(super) fn label(choice: OrganizerChoice) -> &'static str {
     }
 }
 
-/// The organizer hours the declaration `choice` makes costs, or `None` for a declaration of no
-/// catalog node.
-pub(super) fn declaration_hours(choice: OrganizerChoice) -> Option<u64> {
-    declared_node(choice).map(|node| node.cost.hours)
+/// The organizer hours the declaration `choice` makes would pay next period, or `None` for a
+/// declaration of no catalog node: what the node still owes, within the standing hours the upkeep
+/// leaves, where the view carries our holding, and its whole cost where it does not.
+pub(super) fn declaration_hours(view: &OrganizerView, choice: OrganizerChoice) -> Option<u64> {
+    let node = declared_node(choice)?;
+    Some(view.doctrine.as_ref().map_or(node.cost.hours, |notice| {
+        notice
+            .hours_owed(node.identity())
+            .unwrap_or(node.cost.hours)
+            .min(notice.hours_after_upkeep())
+    }))
+}
+
+/// Whether the declaration `choice` makes would only study its node next period: the view carries
+/// our holding and the node owes more hours than the upkeep leaves.
+pub(super) fn studies(view: &OrganizerView, choice: OrganizerChoice) -> bool {
+    let (Some(notice), Some(node)) = (view.doctrine.as_ref(), declared_node(choice)) else {
+        return false;
+    };
+    !period_completes(notice, &node)
+}
+
+/// What the declaration `choice` makes would do with next period's hours, where the view carries
+/// our holding: study the node, or complete it.
+pub(super) fn study_terms(view: &OrganizerView, choice: OrganizerChoice) -> Option<String> {
+    let (notice, node) = (view.doctrine.as_ref()?, declared_node(choice)?);
+    let owed = notice.hours_owed(node.identity())?;
+    let studied = notice.studied_hours(node.identity());
+    let free = notice.hours_after_upkeep();
+    Some(if owed <= free {
+        if studied > 0 {
+            format!(
+                "This pays the last {} of {} and adopts it; {} already studied",
+                hours(owed),
+                hours(node.cost.hours),
+                human_numbers::grouped(u128::from(studied))
+            )
+        } else {
+            format!("This pays all {} and adopts it", hours(owed))
+        }
+    } else {
+        format!(
+            "Study · this puts in {} of the {} it still owes, kept toward it; {} studied so far",
+            human_numbers::grouped(u128::from(free)),
+            hours(owed),
+            human_numbers::grouped(u128::from(studied))
+        )
+    })
 }
 
 /// What a card or a review states of the declaration `choice` makes: what it costs, what it
@@ -289,7 +359,7 @@ pub(super) fn declares(
     };
     matches!(
         standing(view, &node),
-        Standing::CanDeclare | Standing::Blocked(_)
+        Standing::CanDeclare | Standing::CanStudy | Standing::Blocked(_)
     )
 }
 
@@ -323,30 +393,39 @@ fn blocked_words(
         OrganizerRefusal::DoctrineExcluded => {
             format!("{} excludes it", names(node.excludes.iter().filter(held)))
         }
-        OrganizerRefusal::DoctrineUnaffordable => format!(
-            "it costs {}, and no rule yet pays a declaration from the organization's account",
+        OrganizerRefusal::DoctrineFundsShort => format!(
+            "it costs {}, and we have no account of our own to pay it from",
             human_numbers::currency_to_cent(node.cost.money_micros)
         ),
         OrganizerRefusal::InsufficientCommittedTime => format!(
-            "it costs {}, and upkeep leaves {} of our {} a period",
-            hours(node.cost.hours),
-            human_numbers::grouped(u128::from(
-                notice.hours_available.saturating_sub(notice.upkeep_hours)
-            )),
-            hours(notice.hours_available)
+            "upkeep takes all {} of our standing hours a period, so none are left to study it",
+            human_numbers::grouped(u128::from(notice.hours_available))
         ),
         other => super::presentation::refusal(other).to_owned(),
     }
 }
 
 fn standing_words(view: &OrganizerView, node: &TreeNode) -> String {
-    match (standing(view, node), &view.doctrine) {
-        (Standing::Held(period), _) => format!("held since period {period}"),
-        (Standing::CanDeclare, _) => "can declare".into(),
-        (Standing::Blocked(why), Some(notice)) => {
-            format!("blocked · {}", blocked_words(notice, node, why))
-        }
-        (Standing::Blocked(_) | Standing::NotPlayed, _) => "not held".into(),
+    let Some(notice) = &view.doctrine else {
+        return "not held".into();
+    };
+    let studied = studied_words(notice, node);
+    let words = match standing(view, node) {
+        Standing::Held(period) => format!("held since period {period}"),
+        Standing::CanDeclare => studied.as_ref().map_or_else(
+            || "can declare".into(),
+            |_| "can declare · next period pays the rest".into(),
+        ),
+        Standing::CanStudy => format!(
+            "can study · a period puts in {} after upkeep",
+            hours(notice.hours_after_upkeep())
+        ),
+        Standing::Blocked(why) => format!("blocked · {}", blocked_words(notice, node, why)),
+        Standing::NotPlayed => "not held".into(),
+    };
+    match studied {
+        Some(studied) => format!("{words} · studied {studied}"),
+        None => words,
     }
 }
 
@@ -375,8 +454,21 @@ fn line_words(view: &OrganizerView) -> String {
         1 => "We hold 1 node.".to_owned(),
         count => format!("We hold {count} nodes."),
     };
+    let catalog = practice_contract::doctrine_tree_catalog();
+    let mut study = String::new();
+    for row in &notice.studying {
+        if let Some(node) = catalog.get(&row.node) {
+            let _ = write!(
+                study,
+                " Studying {}: {} of {}.",
+                node_name(&row.node).to_lowercase(),
+                human_numbers::grouped(u128::from(row.hours_paid)),
+                hours(node.cost.hours)
+            );
+        }
+    }
     format!(
-        "{held} Upkeep takes {} of our {} a period. {HOW_TO_DECLARE}",
+        "{held}{study} Upkeep takes {} of our {} a period. {HOW_TO_DECLARE}",
         human_numbers::grouped(u128::from(notice.upkeep_hours)),
         hours(notice.hours_available)
     )

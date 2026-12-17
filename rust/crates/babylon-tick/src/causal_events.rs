@@ -14,12 +14,12 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use babylon_material_circuit::{Employer, SiteId, Stoppage, UnitId};
+use babylon_material_circuit::{Employer, PublicDebtTerms, SiteId, Stoppage, UnitId};
 use babylon_practice_contract::{
     ActEvents, CausalEvent, DecisionKind, EarlierEvent, EventCause, EventCost, EventDecision,
     EventError, EventId, EventKind, OrganizerCommitment, OrganizerError, OrganizerMeetingReceipt,
     OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerReceipt,
-    PeriodEvents, PeriodEventsError,
+    PeriodEvents, PeriodEventsError, StateForces,
 };
 
 use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
@@ -27,8 +27,10 @@ use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 /// The events of the period `next` closed, in append order, and the bodies of
 /// the decisions they name.
 ///
-/// `opening` is the register the period opened from, `commitment` the
-/// organizer order accepted for the period, if any, and `pay_fight` what the
+/// `opening` is the register the period opened from, `forces` the state and
+/// federal forces whose paid time the State's tree reads (ADR347 C.2),
+/// `commitment` the organizer order accepted for the period, if any, and
+/// `pay_fight` what the
 /// pay fight's weighings of the close decided, where the world weighs it.
 /// The organizer's events come first, then its organization's meeting, whose
 /// receipt stores the ordinals that follow them, then the support that meeting
@@ -54,8 +56,26 @@ use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 pub fn material_period_events(
     opening: &MaterialWorldRegister,
     next: &MaterialWorldRegister,
+    forces: &StateForces,
     commitment: Option<&OrganizerCommitment>,
     pay_fight: Option<&PayFightOutcomes>,
+) -> Result<PeriodEvents, PeriodEventsError> {
+    material_period_events_with_debt(opening, next, forces, commitment, pay_fight, None)
+}
+
+/// [`material_period_events`] in a world whose catalog carries public debt `terms` (ADR362): the county's
+/// payment at a short opening, its skip and unpaid force, and its choice of order follow City PD's events.
+///
+/// # Errors
+///
+/// As [`material_period_events`].
+pub fn material_period_events_with_debt(
+    opening: &MaterialWorldRegister,
+    next: &MaterialWorldRegister,
+    forces: &StateForces,
+    commitment: Option<&OrganizerCommitment>,
+    pay_fight: Option<&PayFightOutcomes>,
+    terms: Option<&PublicDebtTerms>,
 ) -> Result<PeriodEvents, PeriodEventsError> {
     let period = next.completed_tick();
     let mut events = Vec::new();
@@ -83,13 +103,25 @@ pub fn material_period_events(
         push(&mut events, &mut ordinal, event)?;
     }
     // City PD's acts of the period follow the organization's (ADR344).
-    let city_pd = crate::city_pd_period_events::city_pd_period_events(opening, next, ordinal)?;
+    let city_pd =
+        crate::city_pd_period_events::city_pd_period_events(opening, next, forces, ordinal)?;
     earlier.extend(city_pd.earlier);
     for decision in city_pd.decisions {
         decisions.insert(decision.digest, decision);
     }
     for event in city_pd.events {
         push(&mut events, &mut ordinal, event)?;
+    }
+    if let Some(terms) = terms {
+        let county = crate::county_debt_period_events::county_debt_period_events(
+            opening, next, terms, ordinal,
+        )?;
+        for decision in county.decisions {
+            decisions.insert(decision.digest, decision);
+        }
+        for event in county.events {
+            push(&mut events, &mut ordinal, event)?;
+        }
     }
     if let Some(outcomes) = pay_fight.filter(|outcomes| !outcomes.is_empty()) {
         // A call withdrawn in the period still stood when its people were out.
@@ -177,7 +209,7 @@ pub fn pay_fight_events(
         ));
     }
     let mut decisions: Vec<_> = outcomes.decisions.iter().collect();
-    decisions.sort_by_key(|row| (row.site_id, row.unit_id, row.household));
+    decisions.sort_by_key(|row| (row.site_id, row.unit_id, row.household, row.members));
     for row in decisions {
         if row.period != next_period {
             return Err(EventError::InputMismatch);
@@ -186,10 +218,14 @@ pub fn pay_fight_events(
             Stoppage::Stops => "Stops",
             Stoppage::Works => "Works",
         };
+        // A member share decides apart from the rest of its group (ADR348 R6): its write names its households.
+        let share = row
+            .members
+            .map_or_else(String::new, |households| format!("/members/{households}"));
         events.push(outcome(
             vec![EventCause::Event(call)],
             vec![format!(
-                "pay-fight/{decided}/{}/{}",
+                "pay-fight/{decided}/{}/{}{share}",
                 place_name(row.site_id, row.unit_id),
                 hex(row.household.as_bytes())
             )],
@@ -246,14 +282,17 @@ fn organizer_acts(
     journal: Option<&OrganizerPeriodJournal>,
     period: u64,
 ) -> Result<Vec<(&OrganizerReceipt, ActEvents)>, EventError> {
-    let receipts = journal
-        .and_then(|journal| journal.periods.iter().find(|entry| entry.period == period))
-        .map_or(&[][..], |entry| entry.receipts.as_slice());
+    let entries =
+        journal.and_then(|journal| journal.periods.iter().find(|entry| entry.period == period));
+    let receipts = entries.map_or(&[][..], |entry| entry.receipts.as_slice());
+    // The period's doctrine payment (PER-409) is the money its declaration's act cost.
+    let payment = entries.and_then(|entry| entry.doctrine_payment.as_ref());
     let mut acts = Vec::with_capacity(receipts.len());
     let mut ordinal = 0_u32;
     for receipt in receipts {
         let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
-        let act = babylon_practice_contract::organizer_receipt_events(receipt, digest, ordinal)?;
+        let act =
+            babylon_practice_contract::organizer_receipt_events(receipt, payment, digest, ordinal)?;
         let last = act.outcome.as_ref().map_or(ordinal, |event| event.ordinal);
         ordinal = last.checked_add(1).ok_or(EventError::Arithmetic)?;
         acts.push((receipt, act));

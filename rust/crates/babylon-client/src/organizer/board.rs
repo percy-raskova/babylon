@@ -420,6 +420,9 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
     bar.commands()
         .entity(review)
         .insert((PaperAction, Name::new("wayne.review")));
+    // Beside the review: the accepted ruling waiting for the next period can be withdrawn.
+    let withdraw = ui::button(bar, "Withdraw ruling", OrganizerAction::Withdraw);
+    bar.commands().entity(withdraw).insert(PaperAction);
 }
 
 fn comparison_cards(pair: &mut ChildSpawnerCommands) {
@@ -525,6 +528,16 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             panel,
             super::strike_fund::TITLE,
             OrganizerAction::Inspect(OrganizerInspector::StrikeFund),
+        );
+        ui::button(
+            panel,
+            super::strike_sites::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
+        );
+        ui::button(
+            panel,
+            super::organize_sites::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
         );
         ui::button(
             panel,
@@ -926,6 +939,8 @@ fn fit_scene(
 pub(super) fn install(app: &mut App) {
     super::resource_hud::install(app);
     super::processing_feedback::install(app);
+    super::strike_sites::install(app);
+    super::organize_sites::install(app);
     app.add_systems(
         Update,
         (

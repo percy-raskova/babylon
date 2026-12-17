@@ -113,7 +113,7 @@ fn append_organization(text: &mut String, view: &OrganizerView) {
     text.push_str("OUR ORGANIZATION\n");
     match &view.meeting {
         Some(notice) => {
-            let _ = writeln!(text, "Members · {}", human_numbers::grouped(u128::from(notice.member_count)));
+            let _ = writeln!(text, "Members · {}", super::membership::members(notice));
         }
         None => text.push_str(
             "Members · not known. This campaign keeps no organization book, so the view carries no member count.\n",
@@ -307,6 +307,9 @@ fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
         }
         None => text
             .push_str("Money for relief · not known. The view carries no session figure for it.\n"),
+    }
+    if let Some(debt) = &county.debt {
+        let _ = writeln!(text, "{}", super::county_debt_ledger::lines(debt));
     }
     match (
         county.household_units_listed,

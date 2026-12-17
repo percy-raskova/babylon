@@ -1160,7 +1160,8 @@ description = "The commit gate (docs/agents/wiring-gate.md, PER-97): refuses a c
 quiet = true
 run = [
   "python3 tools/wiring_gate.py wiring",
-  # Add further commit-time legs here, one command each, e.g. the decisions-ledger check (check:decisions-ledger) once it exists.
+  "mise run check:decisions-ledger",
+  # Add further commit-time legs here, one command each.
 ]
 
 [tasks."wiring:report"]

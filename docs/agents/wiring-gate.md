@@ -14,6 +14,10 @@ live says why, names the Linear issue that wires it in, and says when.
 1. a row's producer or consumer path or symbol no longer exists;
 1. the floating ratchet breaks (next section).
 
+The gate also runs `mise run check:decisions-ledger`, which fails when the generated ADR
+table in `ai/decisions/LEDGER.md` no longer matches `ai/decisions/index.yaml`. Fix it with
+`mise run decisions:ledger`. That check is fast, so it runs on every commit.
+
 ## The floating ratchet
 
 A row floats when its status is `off`, `test-only` or `not-built`. The number of floating

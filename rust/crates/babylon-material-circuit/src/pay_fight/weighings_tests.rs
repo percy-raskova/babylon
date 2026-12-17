@@ -338,31 +338,27 @@ fn a_stoppage_where_every_hour_is_waged_costs_what_pf7_reads() {
     );
 }
 
-/// The Director's card of 2026-12-15 18:27Z, "Count the actual profit drop": the struck close counts the waged
-/// part of the fall of the period's actual profit, so the forecast's L is that count on the profit it expects
-/// while the owners keep working, the usual profit less the waged hours' part of it.
+/// The Director's card of 2026-12-15 18:27Z, "Count the actual profit drop", with ADR363 R3.3 settled on
+/// 2026-12-17: the struck close counts the actual fall of the period's profit, once, so the forecast's L is the
+/// part of the usual profit the waged hours make, which is the fall it expects while the owners keep working.
 #[test]
 fn the_forecast_reads_a_full_stoppage_as_the_struck_close_will_count_it() {
     // Wayne's household enterprise in ADR349's reading: 34,880 waged hours of 9,374,880 and a mean profit of
-    // $308.1 million. The helpers' hours make $1,146,310.99 of it; the close counts the waged part of that fall.
+    // $308.1 million. The helpers' hours make $1,146,310.99 of it, and that is what their stoppage stops.
     let unstruck = [dollars(308_100_000); 4];
     let l = weighings::full_stoppage_cost(&unstruck, 34_880, 9_374_880);
-    assert_eq!(l, Ok(Currency::from_micro_units(4_264_942_850)));
+    assert_eq!(l, Ok(Currency::from_micro_units(1_146_310_992_780)));
     // The same figures at the struck close: the profit the forecast expects, counted as PF7 counts it.
     let stopped = weighings::waged_part_of_cost(dollars(308_100_000), 34_880, 9_374_880)
         .expect("the waged part");
     let profit = dollars(308_100_000)
         .checked_sub(stopped)
         .expect("a small sum");
-    assert_eq!(
-        weighings::struck_period_cost(&unstruck, profit)
-            .and_then(|cost| weighings::waged_part_of_cost(cost, 34_880, 9_374_880)),
-        l
-    );
+    assert_eq!(weighings::struck_period_cost(&unstruck, profit), l);
     assert_eq!(
         weighings::full_stoppage_cost(&[dollars(100)], 1, 3),
-        Ok(Currency::from_micro_units(11_111_111)),
-        "each part rounded down: a third of $33.333333"
+        Ok(Currency::from_micro_units(33_333_333)),
+        "a third of $100, rounded down, applied once"
     );
 }
 

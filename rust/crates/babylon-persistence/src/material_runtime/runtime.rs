@@ -17,6 +17,7 @@ use crate::CommittedTickReceipt;
 
 use crate::checkpoint::{CommittedFullCheckpoint, CommittedResolveTick};
 use crate::committed_tick_envelope::CommittedTickRowFamilies;
+use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::foundation::{CampaignFoundation, FoundationContentBundle};
 use crate::graph_keyframe::{AdmittedGraph, GraphKeyframe};
 use crate::history_checkpoint;
@@ -39,6 +40,7 @@ use babylon_graph::stable_state::StableGraphState;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::MaterialCircuitState;
 
+use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerState;
@@ -167,6 +169,9 @@ pub struct MaterialRuntimeFoundation {
     pub(super) labor: StaffingComposition,
     /// The one immutable definition set shared by every period of this campaign.
     pub(super) catalog: MaterialCatalog,
+    /// The county's government terms its campaign captured (ADR364), held beside the register and
+    /// never in its bytes: read again from the stored catalog whenever the foundation opens.
+    county_government: Option<CountyGovernmentTerms>,
 }
 
 /// Precise successor refusal classes. No fallback to a graph-only campaign.
@@ -402,6 +407,13 @@ impl MaterialRuntimeFoundation {
             .content_bundle()
             .economic_catalog()
             .and_then(|catalog| catalog.city_pd_config());
+        let county_government = graph_foundation
+            .content_bundle()
+            .economic_catalog()
+            .map(CapturedEconomicCatalog::initial_county_government)
+            .transpose()
+            .map_err(|_| MaterialRuntimeError::FoundationMismatch)?
+            .flatten();
         let (expected_venue, expected_city_pd, expected_county_review, expected_pay_fight) =
             match graph_foundation.content_bundle().economic_catalog() {
                 Some(source) => (
@@ -446,6 +458,7 @@ impl MaterialRuntimeFoundation {
             digest,
             labor,
             catalog,
+            county_government,
         })
     }
     /// Reconstruct from the exact captured components, through the same path as
@@ -554,7 +567,13 @@ impl MaterialRuntimeFoundation {
             self.digest,
             self.spec.duration,
             self.labor,
-        )?)
+        )?
+        .with_county_government(self.county_government)?)
+    }
+    /// The county's government terms the campaign captured (ADR364), if its game has them.
+    #[must_use]
+    pub const fn county_government(&self) -> Option<&CountyGovernmentTerms> {
+        self.county_government.as_ref()
     }
 }
 

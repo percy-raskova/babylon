@@ -112,6 +112,15 @@ fn actor_id() -> Result<u64> {
     super::city_pd::actor_id_of(&actor_key())
 }
 
+/// The organization of the Commission's sitting members (ADR364): it holds every seat as the game
+/// opens, and is not the county administration that runs the county's books.
+pub(crate) fn county_incumbents_id() -> Result<u64> {
+    super::city_pd::actor_id_of(&StableElementKey::Node {
+        scenario: NATIONAL_SCENARIO_ID.into(),
+        local_name: "wayne-county-incumbents".into(),
+    })
+}
+
 fn authority_id(campaign: [u8; 16], actor_id: u64) -> [u8; 16] {
     let mut preimage = b"babylon.county-review-authority.v1\0".to_vec();
     preimage.extend_from_slice(&campaign);

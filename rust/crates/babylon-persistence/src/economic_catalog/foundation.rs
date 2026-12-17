@@ -8,6 +8,7 @@ use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::PayFightWeighings;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::CityPdCaseStatus;
+use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::{CityPdConfig, DetentionTerms};
 use babylon_tick::material_world::{CityPdRegister, CountyReviewRegister, PayFightRegister};
@@ -200,13 +201,47 @@ impl CapturedEconomicCatalog {
     /// The pay fight's section as the campaign opens (ADR323): an empty book and no orders, exactly where the
     /// captured national policy switches the weighings on; absent otherwise, so such a world keeps its bytes.
     pub(crate) fn initial_pay_fight(&self) -> Option<PayFightRegister> {
-        let policy = self
-            .input
+        let policy = self.game_policy()?;
+        (policy.pay_fight_weighings == PayFightWeighings::On).then(PayFightRegister::opening)
+    }
+
+    /// The county's government as the campaign opens (ADR364; elections and government design,
+    /// F.3 step 4): the Commission's terms, its calendar and the incumbents who hold every seat,
+    /// exactly where the captured national policy has a `[county_government]` table and the world
+    /// opens with the county's section. The terms are held beside the register, never in its
+    /// bytes, so a world without them keeps its bytes.
+    /// # Errors
+    /// Refuses a table for another county than the county review's.
+    pub(crate) fn initial_county_government(
+        &self,
+    ) -> Result<Option<CountyGovernmentTerms>, EconomicCatalogError> {
+        let (Some(opening), Some(policy)) = (self.county_review_opening(), self.game_policy())
+        else {
+            return Ok(None);
+        };
+        let Some(government) = policy.county_government else {
+            return Ok(None);
+        };
+        let county = government.county.as_bytes();
+        if county != opening.config.county {
+            return Err(EconomicCatalogError::Opening(
+                "the county's government governs another county than its review",
+            ));
+        }
+        Ok(Some(CountyGovernmentTerms {
+            county,
+            terms: government.terms,
+            calendar: government.calendar,
+            incumbents: crate::national_economy::county_review::county_incumbents_id()?,
+        }))
+    }
+
+    fn game_policy(&self) -> Option<NationalGamePolicy> {
+        self.input
             .sources
             .iter()
             .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
-            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())?;
-        (policy.pay_fight_weighings == PayFightWeighings::On).then(PayFightRegister::opening)
+            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
     }
 
     /// Derive the one immutable definition set and opening its sources authorize.

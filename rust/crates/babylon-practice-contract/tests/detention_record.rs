@@ -235,8 +235,8 @@ fn the_record_reads_back_from_its_canonical_bytes_and_refuses_another_spelling()
         practice_contract::decode_city_pd_detention_record(&bytes).expect("it decodes"),
         opening
     );
-    assert_eq!(opening.known_members(4), 0);
-    assert_eq!(record.known_members(4), 2);
+    assert_eq!(opening.known_members(), 0);
+    assert_eq!(record.known_members(), 2);
 }
 
 #[test]
@@ -448,7 +448,7 @@ fn the_record_keeps_named_records_and_a_watch_and_refuses_a_watch_it_cannot_have
         watching
     );
     assert_eq!(
-        watching.known_members(4),
+        watching.known_members(),
         3,
         "a member only a record names is known too"
     );

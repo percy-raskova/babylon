@@ -809,7 +809,8 @@ fn ranking_target(decision: &DetentionDecision) -> RankedParticipant {
     decision.ranking()[0]
 }
 
-// --- Ex-members age out (the Director's ruling of 2026-12-16) ---
+// --- Former members rank last (the Director's ruling of 2026-12-16); a quiet file pauses
+// pursuit but never shrinks (the Director's ruling of 2026-12-17) ---
 
 /// A lead naming member `tail`, filed in `period`.
 fn lead_in(tail: u8, evidence: u8, period: u64) -> DocumentedLead {
@@ -888,50 +889,87 @@ fn current_members_rank_first_and_a_former_member_after_them() {
 }
 
 #[test]
-fn someone_the_file_has_not_named_for_thirteen_periods_drops_from_the_ranking_and_the_count() {
+fn a_quiet_stretch_pauses_pursuit_but_the_file_and_its_count_never_shrink() {
     let (leads, roster) = leads_of_a_departed_member();
-    let record = CityPdDetentionRecord {
-        file: leads.clone(),
-        ..CityPdDetentionRecord::opening(DetentionTerms {
-            price: PRICE,
-            support_hourly_micros: 0,
-        })
-    };
-    let named = |period| {
-        practice_contract::documented_participants(&leads, &[], None, Some(&roster), period)
+    let opening = CityPdDetentionRecord::opening(DetentionTerms {
+        price: PRICE,
+        support_hourly_micros: 0,
+    });
+    let pursued = |leads: &[DocumentedLead], records: &[DocumentedRecord], period| {
+        practice_contract::documented_participants(leads, records, None, Some(&roster), period)
             .expect("a file")
             .iter()
-            .map(|row| row.participant_id[31])
+            .map(|row| (row.participant_id[31], row.contacts + row.public_activities))
             .collect::<Vec<_>>()
     };
     let last = 1 + PUBLIC_ACT_MEMORY_PERIODS - 1;
     assert_eq!(
-        named(last),
-        [2, 3, 4],
-        "named in period 1, still known in {last}"
+        pursued(&leads, &[], last),
+        [(2, 3), (3, 1), (4, 2)],
+        "named in period 1, still pursued in {last}"
     );
-    assert_eq!(record.known_members(last), 3);
     assert_eq!(
-        named(last + 1),
-        [4],
-        "thirteen periods with no record: members 2 and 3 age out, current or not"
+        pursued(&leads, &[], last + 1),
+        [(4, 2)],
+        "thirteen periods with no record: pursuit of members 2 and 3 pauses, current or not"
     );
-    assert_eq!(record.known_members(last + 1), 1);
-    assert_eq!(record.known_members(5 + PUBLIC_ACT_MEMORY_PERIODS), 0);
-    // A new record keeps a member in the file: member 3 named again in period 10.
-    let mut renamed = leads;
-    renamed.push(lead_in(3, 7, 10));
+    assert_eq!(
+        pursued(&leads, &[], 5 + PUBLIC_ACT_MEMORY_PERIODS),
+        Vec::<(u8, u64)>::new()
+    );
+    // The file and its count never shrink across the quiet stretch.
+    let record = CityPdDetentionRecord {
+        file: leads.clone(),
+        ..opening.clone()
+    };
+    let mut count = 0;
+    for period in 1..=5 + PUBLIC_ACT_MEMORY_PERIODS + 5 {
+        let ranked = pursued(&record.file, &record.records, period).len();
+        assert!(record.known_members() >= count, "period {period}");
+        count = record.known_members();
+        assert_eq!(
+            count, 3,
+            "period {period}: {ranked} pursued, all three on file"
+        );
+    }
+    assert_eq!(record.file, leads, "nothing in the file is deleted");
+    // A new lead brings a quiet member back with every tie the file holds on them: member 2, three
+    // ties in period 1, named again in period 20, ranks with four, after the current members.
+    let mut renamed = leads.clone();
+    renamed.push(lead_in(2, 7, 20));
     renamed.sort_by_key(|row| row.lead);
-    let kept =
-        practice_contract::documented_participants(&renamed, &[], None, Some(&roster), last + 1)
+    assert_eq!(pursued(&renamed, &[], 20), [(2, 4)]);
+    // So does a captured public record: member 3, quiet since period 1, named by one in period 20.
+    let captured = [DocumentedRecord {
+        member: OrganizationMemberId::from_bytes(member(3)),
+        record: [8; 32],
+        organization_id: ORGANIZATION,
+        acquired_period: 20,
+    }];
+    assert_eq!(pursued(&renamed, &captured, 20), [(2, 4), (3, 2)]);
+    let file =
+        practice_contract::documented_participants(&renamed, &captured, None, Some(&roster), 20)
             .expect("a file");
+    let ranking =
+        practice_contract::rank_detention_targets(&[open_case()], &file).expect("a ranking");
     assert_eq!(
-        kept.iter()
-            .map(|row| (row.participant_id[31], row.contacts))
+        ranking
+            .iter()
+            .map(|row| (
+                row.participant_id[31],
+                row.documented_ties,
+                row.former_member
+            ))
             .collect::<Vec<_>>(),
-        [(3, 2), (4, 2)],
-        "a member still named keeps every tie the file holds on them"
+        [(3, 2, false), (2, 4, true)],
+        "the current member first, the former member with all four ties after"
     );
+    let grown = CityPdDetentionRecord {
+        file: renamed,
+        records: captured.to_vec(),
+        ..opening
+    };
+    assert_eq!(grown.known_members(), 3);
 }
 
 #[test]

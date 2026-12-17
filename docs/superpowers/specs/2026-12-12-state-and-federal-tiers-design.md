@@ -619,11 +619,28 @@ was a slice with no hours, and the forces detained people who had left. The Dire
    is each household's hours at the force's going wage, each household priced at the hours a
    household that joins whole gives. State bail still goes to the county at the state force's
    price, and a federal detention still allows none.
-3. **Ex-members age out.** Someone the file has not named in the last 13 periods
-   (`PUBLIC_ACT_MEMORY_PERIODS`) drops from every force's ranking and from the known count.
-   Someone no longer on the roster stands as a former member and ranks after every current one.
+3. **Former members rank last.** Someone no longer on the roster stands as a former member and
+   ranks after every current one. The Director re-ruled the rest of this rule on 2026-12-17 (see
+   below): as first built, someone the file had not named in 13 periods also dropped from the known
+   count, and a 52-turn run then saw known members fall from 18 to 1 or 2 and the federal tier
+   never join.
 
 No number is added.
+
+### The Director's ruling of 2026-12-17 02:45Z
+
+> The state can drop individuals from active pursuit/collection, but they **never** drop a file.
+> everything accumulates. you can stop being surveilled temporarily, but its like gravity. your
+> either stopped temporarily or being sucked more into the eye of sauron, but you never orbit
+> further away from it. just like in real life.
+
+- **The file never shrinks.** City PD's file keeps every lead and record. The known count of the
+  perceived threat (`known_members`) counts everyone the file has ever named, so it never falls.
+  The tree's "threat has grown" test, the tier pages and the county's debt choice read that count.
+- **Only pursuit pauses.** Someone the file has named in none of the last 13 periods
+  (`PUBLIC_ACT_MEMORY_PERIODS`) leaves every force's detention ranking. A new lead or captured
+  record on them brings them back with every tie the file holds on them.
+- Current members still rank before former members.
 
 ## Numbers and their classes
 

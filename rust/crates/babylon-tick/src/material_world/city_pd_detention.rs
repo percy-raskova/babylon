@@ -441,8 +441,8 @@ fn detention_receipt(
 }
 
 /// The members of the file who are free when a decision of `period` would resolve: those the
-/// file still names at the close of `period`, each marked a member or a former member by the
-/// subject's roster (the Director's ruling of 2026-12-16).
+/// forces still pursue at the close of `period`, each marked a member or a former member by the
+/// subject's roster (the Director's rulings of 2026-12-16 and 2026-12-17).
 fn free_members(
     record: &CityPdDetentionRecord,
     subject: &DetentionSubject,
@@ -964,7 +964,7 @@ mod tests {
     }
 
     #[test]
-    fn a_member_who_left_ranks_after_the_current_members_and_ages_out_of_the_file() {
+    fn a_member_who_left_ranks_after_the_current_members_and_a_quiet_file_pauses_pursuit() {
         // Member 5, the best documented, has left the roster; member 3 is still on it.
         let roster = DetentionSubject {
             members: Some(BTreeSet::from([member(1), member(3)])),
@@ -982,17 +982,37 @@ mod tests {
             [(member(3), false), (member(5), true)],
             "the current member first, though member 5 has more ties"
         );
-        // The file filed every lead in period 1: thirteen periods on, no one is known and no one
-        // is weighed (the Director's ruling of 2026-12-16).
+        // The file filed every lead in period 1: thirteen periods on, no one is pursued, but the
+        // file keeps everyone it named (the Director's ruling of 2026-12-17).
         let last = PUBLIC_ACT_MEMORY_PERIODS;
-        assert_eq!(file().known_members(last), 3);
         assert!(chosen_for(&file(), &roster, last).pending.is_some());
-        assert_eq!(file().known_members(last + 1), 0);
         assert_eq!(
             chosen_for(&file(), &roster, last + 1),
             DetentionChoice::default(),
-            "everyone has aged out of the file"
+            "no one has a record in thirteen periods, so pursuit pauses"
         );
+        assert_eq!(file().known_members(), 3, "the file never forgets");
+        // A new lead on member 5 brings them back with every tie the file holds on them.
+        let mut renamed = file();
+        renamed.file.push(DocumentedLead {
+            lead: lead(5, LiberalActKind::LooseTalk, 7),
+            organization_id: ORGANIZATION,
+            acquired_period: last + 1,
+        });
+        renamed.file.sort_by_key(|row| row.lead);
+        let pending = chosen_for(&renamed, &roster, last + 1)
+            .pending
+            .expect("member 5 is pursued again");
+        assert_eq!(
+            pending
+                .ranking
+                .iter()
+                .map(|row| (row.participant_id, row.documented_ties, row.former_member))
+                .collect::<Vec<_>>(),
+            [(member(5), 3, true)],
+            "member 5 again, with all three ties; member 3, still quiet, is not pursued"
+        );
+        assert_eq!(renamed.known_members(), 3);
     }
 
     #[test]
@@ -1111,7 +1131,7 @@ mod tests {
     #[test]
     fn a_meetings_leads_are_filed_once_and_are_the_members_city_pd_knows() {
         let record = filed(&[lead(3, LiberalActKind::LooseTalk, 4)]);
-        assert_eq!(record.known_members(1), 1);
+        assert_eq!(record.known_members(), 1);
         let receipt = meeting(
             2,
             vec![
@@ -1129,7 +1149,7 @@ mod tests {
         assert_eq!(next.file[1].lead, receipt.leads[1]);
         assert_eq!(next.file[1].acquired_period, 2);
         assert_eq!(next.file[1].organization_id, ORGANIZATION);
-        assert_eq!(next.known_members(2), 2);
+        assert_eq!(next.known_members(), 2);
         let unmet = resolve_period(&record, 2, None).expect("a period with no meeting");
         assert_eq!(
             unmet.file, record.file,
@@ -1234,7 +1254,7 @@ mod tests {
             }],
             "only a record City PD holds and the roster shows to name a member documents them"
         );
-        assert_eq!(second.known_members(2), 1);
+        assert_eq!(second.known_members(), 1);
         babylon_practice_contract::validate_city_pd_detention_record(&second)
             .expect("the file with a named record is a valid record");
 

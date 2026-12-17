@@ -424,16 +424,12 @@ impl CityPdDetentionRecord {
             .collect()
     }
 
-    /// How many members the file still names at the close of `period`: the known members of
-    /// City PD's perceived threat (ADR344 R3). Someone the file has named in none of the
-    /// [`PUBLIC_ACT_MEMORY_PERIODS`] periods that end with `period` has aged out of it (the
-    /// Director's ruling of 2026-12-16).
+    /// How many members the file names: the known members of City PD's perceived threat (ADR344
+    /// R3). The file never drops anyone it has named, so the count never falls (the Director's
+    /// ruling of 2026-12-17).
     #[must_use]
-    pub fn known_members(&self, period: u64) -> u64 {
-        last_named(&self.file, &self.records)
-            .into_values()
-            .filter(|last| still_named(*last, period))
-            .count() as u64
+    pub fn known_members(&self) -> u64 {
+        last_named(&self.file, &self.records).len() as u64
     }
 }
 
@@ -455,10 +451,11 @@ fn last_named(
     last
 }
 
-/// Whether someone the file last named in `last` is still in it at the close of `period`: named
-/// in one of the [`PUBLIC_ACT_MEMORY_PERIODS`] periods that end with `period`, the window the
-/// State remembers the organization's public acts over.
-const fn still_named(last: u64, period: u64) -> bool {
+/// Whether the forces still pursue someone the file last named in `last` at the close of
+/// `period`: named in one of the [`PUBLIC_ACT_MEMORY_PERIODS`] periods that end with `period`,
+/// the window the State remembers the organization's public acts over. Pursuit pauses after it;
+/// the file keeps every row.
+const fn pursued(last: u64, period: u64) -> bool {
     period.saturating_sub(last) < PUBLIC_ACT_MEMORY_PERIODS
 }
 
@@ -475,11 +472,12 @@ const fn still_named(last: u64, period: u64) -> bool {
 /// the organization's organizer, whom the ranking leaves out.
 ///
 /// Someone the file has named in none of the [`PUBLIC_ACT_MEMORY_PERIODS`]
-/// periods that end with `period` has aged out and has no row, and someone not
-/// among `roster`, the identities on the organization's roster, stands as a
-/// former member, whom the ranking weighs after every current member (the
-/// Director's ruling of 2026-12-16). With no roster read, everyone named is a
-/// member.
+/// periods that end with `period` is no longer actively pursued and has no row.
+/// The file still holds every lead and record on them, and a new one brings them
+/// back with all of it (the Director's ruling of 2026-12-17). Someone not among
+/// `roster`, the identities on the organization's roster, stands as a former
+/// member, whom the ranking weighs after every current member (the Director's
+/// ruling of 2026-12-16). With no roster read, everyone named is a member.
 ///
 /// # Errors
 ///
@@ -543,7 +541,7 @@ pub fn documented_participants(
         .into_values()
         .filter(|row| {
             last.get(&OrganizationMemberId::from_bytes(row.participant_id))
-                .is_some_and(|newest| still_named(*newest, period))
+                .is_some_and(|newest| pursued(*newest, period))
         })
         .collect())
 }

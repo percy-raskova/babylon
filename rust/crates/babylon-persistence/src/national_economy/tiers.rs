@@ -270,7 +270,7 @@ impl<'a> TierForceSources<'a> {
                 .payroll(pd.detention.as_ref().map(|record| &record.terms)),
             forces,
             tree: pd.state_tree.as_ref(),
-            threat_now: PerceivedThreat::from_city_pd(cases, pd.known_members(period), period),
+            threat_now: PerceivedThreat::from_city_pd(cases, pd.known_members(), period),
         }
     }
 }

@@ -480,7 +480,7 @@ fn adoption_events(
         forces,
         &after.state.cases,
         record,
-        after.known_members(period),
+        after.known_members(),
         &after.detained_before(period),
         period,
     )

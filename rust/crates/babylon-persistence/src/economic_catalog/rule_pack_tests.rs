@@ -1,0 +1,150 @@
+//! The rule pack's admission over the shipped national rules and declarations.
+use super::preset::{self, NationalGraph};
+use super::rule_pack::{self, RulePackReason, RulePackRefusal};
+
+/// A mechanic a modder adds: each organization records the period it last saw.
+pub(crate) const MOD_RULE: &str = r#"(rule mod-test/organization-period
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: each organization records the last period it saw."
+  :fuel 512
+  (anchor :after ooda)
+  (bindings
+    (binding current-period :tick)
+    (binding county :field organization/county-fips))
+  (effects
+    (update-node self organization/county-fips (set current-period))))
+"#;
+
+fn shipped() -> Vec<u8> {
+    preset::national_county_review_rules(NationalGraph::Companies)
+}
+
+fn with(added: &str) -> Vec<u8> {
+    let mut pack = shipped();
+    pack.extend_from_slice(b"\n; mod test.bsl\n");
+    pack.extend_from_slice(added.as_bytes());
+    pack
+}
+
+fn check(pack: &[u8]) -> Result<(), RulePackRefusal> {
+    let declarations = preset::company_structure(None);
+    let declarations = std::str::from_utf8(&declarations).expect("the declarations are text");
+    rule_pack::admit(pack, &shipped(), declarations, None)
+}
+
+#[test]
+fn the_shipped_rules_alone_are_admitted() {
+    check(&shipped()).expect("the shipped pack");
+}
+
+#[test]
+fn an_added_rule_that_passes_the_checker_is_admitted() {
+    check(&with(MOD_RULE)).expect("a governed added mechanic");
+}
+
+#[test]
+fn a_changed_shipped_rule_is_refused() {
+    let pack = String::from_utf8(shipped())
+        .expect("text")
+        .replacen(
+            ":fuel 1000000\n  (anchor :after metabolism)",
+            ":fuel 999\n  (anchor :after metabolism)",
+            1,
+        )
+        .into_bytes();
+    assert_ne!(pack, shipped(), "the fixture changes the material period");
+    let refusal = check(&pack).expect_err("a changed shipped rule");
+    assert_eq!(refusal.reason, RulePackReason::ShippedRule);
+    assert_eq!(refusal.rule_id.as_deref(), Some("material/period"));
+}
+
+#[test]
+fn an_absent_shipped_rule_is_refused() {
+    let text = String::from_utf8(shipped()).expect("text");
+    let start = text
+        .find("(rule company/portfolio-investment")
+        .expect("the portfolio rule");
+    let end = text
+        .find("(rule organizer/organizer-products")
+        .expect("the organizer rule");
+    let pack = format!("{}{}", &text[..start], &text[end..]);
+    let refusal = check(pack.as_bytes()).expect_err("an absent shipped rule");
+    assert_eq!(refusal.reason, RulePackReason::ShippedRule);
+    assert_eq!(
+        refusal.rule_id.as_deref(),
+        Some("company/portfolio-investment")
+    );
+}
+
+#[test]
+fn an_added_native_operation_is_refused() {
+    let refusal = check(&with(
+        r#"(rule mod-test/second-period
+  :role mechanic
+  :evidence designed
+  :material-basis "A second material close."
+  :fuel 1000000
+  (anchor :after metabolism)
+  (material-cycle))
+"#,
+    ))
+    .expect_err("a second native close");
+    assert_eq!(refusal.reason, RulePackReason::NativeOperation);
+    assert_eq!(refusal.rule_id.as_deref(), Some("mod-test/second-period"));
+}
+
+#[test]
+fn an_added_rule_with_an_ungoverned_effect_is_refused() {
+    let intent = MOD_RULE.replacen(":role mechanic", ":role intent", 1);
+    let refusal = check(&with(&intent)).expect_err("an intent with no allowance row");
+    assert_eq!(refusal.reason, RulePackReason::Checker);
+    assert_eq!(
+        refusal.rule_id.as_deref(),
+        Some("mod-test/organization-period")
+    );
+    assert!(
+        refusal.to_string().contains("mod-test/organization-period"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn an_added_rule_the_checker_refuses_is_refused() {
+    let undeclared = MOD_RULE.replace("organization/county-fips", "organization/no-such-field");
+    let refusal = check(&with(&undeclared)).expect_err("an undeclared field");
+    assert_eq!(refusal.reason, RulePackReason::Checker);
+    assert_eq!(
+        refusal.rule_id.as_deref(),
+        Some("mod-test/organization-period")
+    );
+}
+
+#[test]
+fn an_added_rule_may_not_take_a_shipped_id() {
+    let taken = MOD_RULE.replace("mod-test/organization-period", "material/period");
+    let refusal = check(&with(&taken)).expect_err("a duplicate rule id");
+    assert_eq!(refusal.reason, RulePackReason::Checker);
+    let duplicate = babylon_bsl::rule_pipeline::LoadError::DuplicateRuleId {
+        rule_id: "material/period".to_owned(),
+    };
+    assert_eq!(refusal.code, duplicate.spec_code());
+    assert!(refusal.code.is_some());
+}
+
+#[test]
+fn an_added_intrinsic_is_refused() {
+    let refusal = check(&with(
+        "(intrinsic mod-test/double (x real) :returns real :cost 1)\n",
+    ))
+    .expect_err("an intrinsic");
+    assert_eq!(refusal.reason, RulePackReason::Intrinsic);
+}
+
+#[test]
+fn a_pack_that_is_not_text_is_refused() {
+    let mut pack = shipped();
+    pack.extend_from_slice(&[0xff, 0xfe]);
+    let refusal = check(&pack).expect_err("not UTF-8");
+    assert_eq!(refusal.reason, RulePackReason::NotUtf8);
+}

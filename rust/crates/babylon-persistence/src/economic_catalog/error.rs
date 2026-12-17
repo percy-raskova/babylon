@@ -1,4 +1,5 @@
 //! Refusals at the captured source and deterministic initialization boundary.
+use super::rule_pack::RulePackRefusal;
 use super::SourceArtifactKind;
 use crate::national_economy::county_review::CountyReviewCaptureError;
 use crate::national_economy::NationalOpeningError;
@@ -40,10 +41,15 @@ pub enum EconomicCatalogError {
     Staffing(MaterialStaffingError),
     /// The county review could not be captured from the opening.
     CountyReview(CountyReviewCaptureError),
+    /// The rule pack lacks a shipped rule or adds one the BSL checker or governance refuses.
+    RulePack(RulePackRefusal),
 }
 impl std::fmt::Display for EconomicCatalogError {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-        write!(f, "economic catalog refused: {self:?}")
+        match self {
+            Self::RulePack(refusal) => write!(f, "economic catalog refused: {refusal}"),
+            _ => write!(f, "economic catalog refused: {self:?}"),
+        }
     }
 }
 impl std::error::Error for EconomicCatalogError {}

@@ -1645,6 +1645,7 @@ pub(crate) fn assert_session_admits_stored_revision(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../content/scenarios/michigan/defines.toml"
         )),
+        None,
         Cursor::new(lines),
         &mut output,
     )

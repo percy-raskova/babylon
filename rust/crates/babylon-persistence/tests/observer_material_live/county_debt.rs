@@ -82,6 +82,7 @@ fn session(config: &Config, target: RuntimeSessionTarget) -> (String, RuntimeSes
     let ended = runtime_session::run_runtime_session(
         config,
         Path::new("/dev/null"),
+        None,
         Cursor::new(lines),
         &mut output,
     );

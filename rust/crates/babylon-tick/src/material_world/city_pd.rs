@@ -17,8 +17,8 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, PerceivedThreat,
-    StateForces, StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
+    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, PerceivedThreat, StateForces,
+    StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
 use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
@@ -78,6 +78,15 @@ pub struct DecodedCityPdAttemptEvidence {
     pub attempts: Vec<CityPdAttempt>,
 }
 
+/// What the City PD decides on at a close beside its register: the detention subject the period
+/// named, the State's forces as the period left them and the recorded odds' roll, when there is one.
+#[derive(Clone, Copy)]
+pub(crate) struct CityPdPeriodInputs<'a> {
+    pub(crate) subject: Option<&'a DetentionSubject>,
+    pub(crate) forces: &'a StateForces,
+    pub(crate) roll: Option<CityPdRollInput<'a>>,
+}
+
 impl CityPdRegister {
     pub(crate) fn decide_next(
         &mut self,
@@ -85,10 +94,13 @@ impl CityPdRegister {
         material: &MaterialCircuitState,
         tick: u64,
         resolver: &StableElementResolver,
-        subject: Option<&DetentionSubject>,
-        forces: &StateForces,
-        roll: Option<CityPdRollInput<'_>>,
+        period_inputs: &CityPdPeriodInputs<'_>,
     ) -> Result<(), CityPdRegisterError> {
+        let CityPdPeriodInputs {
+            subject,
+            forces,
+            roll,
+        } = *period_inputs;
         let CircuitAccounting::Monetary(money) = &material.accounting else {
             return Err(CityPdRegisterError::Account);
         };

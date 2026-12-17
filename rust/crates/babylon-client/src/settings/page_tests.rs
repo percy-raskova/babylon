@@ -238,7 +238,10 @@ fn a_click_steps_a_row_and_writes_the_file() {
     click(&mut app, SettingKey::DecisionModel);
     click(&mut app, SettingKey::ModelDevice);
     let written = files.written();
-    assert!(!written.decision_model.enabled, "the model starts on, so a click turns it off");
+    assert!(
+        !written.decision_model.enabled,
+        "the model starts on, so a click turns it off"
+    );
     assert_eq!(written.decision_model.device, ModelDevice::Cpu);
     let text = fs::read_to_string(&files.settings).expect("the file is text");
     for line in ["[decision_model]", "enabled = false", "device = \"cpu\""] {

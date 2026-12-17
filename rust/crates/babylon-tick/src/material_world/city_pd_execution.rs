@@ -142,9 +142,11 @@ fn close_period(
         candidate.register().state(),
         period,
         resolver,
-        subject.as_ref(),
-        &forces,
-        roll,
+        &super::city_pd::CityPdPeriodInputs {
+            subject: subject.as_ref(),
+            forces: &forces,
+            roll,
+        },
     )?;
     candidate.set_city_pd(catalog, pd, resolver)
 }

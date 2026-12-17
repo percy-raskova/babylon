@@ -434,6 +434,31 @@ pub enum OrganizerChoice {
     DeclareDoctrine {
         node: [u8; 32],
     },
+    /// Fight an engagement at the hex `site` with a hand sealed from the movement's deck (Contact,
+    /// the combat card duel; the Director's ruling of 2026-12-17).
+    Engage(OrganizerEngagement),
+}
+
+/// The engagement an organizer commits: where, the hand it loaded out and sealed, and how it plays.
+///
+/// The hand names cards of the movement's deck by position, the deck as the period opens in card-identity
+/// order; `deck` is that deck's digest, so a hand sealed against one deck cannot be played against another.
+/// The plays are the movement's acts in order, each a hand position or [`crate::ENGAGEMENT_PASS`]; with
+/// `auto`, the engine plays the hand by its own rule and `plays` is empty (every byte
+/// [`crate::ENGAGEMENT_UNUSED`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerEngagement {
+    /// The H3 cell index of the hex the engagement is fought at.
+    pub site: u64,
+    /// The digest of the movement's deck the hand was sealed from.
+    pub deck: [u8; 32],
+    /// Deck positions of the sealed hand; unused slots are [`crate::ENGAGEMENT_UNUSED`].
+    pub hand: [u8; crate::ENGAGEMENT_HAND_MAX],
+    /// The movement's acts; unused slots are [`crate::ENGAGEMENT_UNUSED`].
+    pub plays: [u8; crate::ENGAGEMENT_PLAY_MAX],
+    /// Whether the fight is handed to the engine.
+    pub auto: bool,
 }
 
 /// Exact selected material request, authenticated with its practice kind.
@@ -532,6 +557,9 @@ pub enum OrganizerRefusal {
     NoStrikeCalled,
     /// The campaign has no agitation terms, so the organizer cannot agitate.
     AgitationUnavailable,
+    /// The campaign has no agitation terms or no organization book, so the organization cannot
+    /// fight an engagement (Contact).
+    EngagementUnavailable,
     /// The workplace's hex will not hold a unit of readiness for each step the call asks (PER-56).
     ReadinessShort,
     /// The campaign does not play the doctrine tree, so the organization cannot declare a node.
@@ -701,6 +729,8 @@ pub enum OrganizerOutcome {
     WorkplaceContactMade,
     /// The organizer investigated a workplace of its county; the book keeps it as investigated (ADR360 R7).
     WorkplaceInvestigated,
+    /// The organization fought an engagement; the period's journal carries the duel and its result.
+    Engaged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -833,6 +863,10 @@ pub struct OrganizerState {
     /// the doctrine tree (PER-403).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<DoctrineBook>,
+    /// What the organization's engagements left: captured materiel, the periods it fought and the
+    /// reserves the State spent against it (Contact). Absent until the first engagement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engagement: Option<crate::EngagementBook>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -863,6 +897,10 @@ pub struct OrganizerPeriodJournalEntries {
     /// and for an adoption that completes earlier study.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine_study: Option<OrganizerDoctrineStudy>,
+    /// The engagement the organization fought this period: the duel as it was played and what it
+    /// cost (Contact). Present exactly where an engagement resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engagement: Option<crate::OrganizerEngagementRecord>,
 }
 
 impl OrganizerPeriodJournalEntries {
@@ -881,6 +919,7 @@ impl OrganizerPeriodJournalEntries {
             doctrine: None,
             doctrine_payment: None,
             doctrine_study: None,
+            engagement: None,
         }
     }
 
@@ -904,6 +943,7 @@ impl OrganizerPeriodJournalEntries {
             && self.doctrine.is_none()
             && self.doctrine_payment.is_none()
             && self.doctrine_study.is_none()
+            && self.engagement.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.

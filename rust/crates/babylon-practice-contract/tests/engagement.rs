@@ -92,8 +92,8 @@ fn passing_first_in_approach_aborts_cleanly() {
     let progress = replay_engagement(&setup(1), &[ENGAGEMENT_PASS], false).expect("aborted");
     let result = progress.result().expect("finished");
     assert_eq!(result.outcome, EngagementOutcome::Aborted);
-    assert!(result.lost.is_empty());
-    assert!(result.captured.is_empty());
+    assert_eq!(result.lost, Vec::new());
+    assert_eq!(result.captured, Vec::new());
     assert_eq!(progress.turns.len(), 1);
 }
 

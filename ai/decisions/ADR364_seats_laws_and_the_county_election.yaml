@@ -148,7 +148,13 @@ ADR364_seats_laws_and_the_county_election:
     R9. A LAW IS A ROW. Jurisdiction, lever from a closed list, scope, value,
     band, effective period, enacting act, and a status: pending, in force,
     preempted (naming the row), enjoined, struck. A bill moved in N is voted
-    and news at the close of N+1 and in force in N+2 (ADR331 G15).
+    and news at the close of N+1 and in force in N+2 (ADR331 G15). A bill
+    whose mover holds no seat when its roll call comes (it lost its last seat
+    at the seating of N+1, or at the seating of N itself) lapses: no roll
+    call, nothing enacted, and the county administration's act
+    county_motion_lapsed/<lever>/mover_holds_no_seat says so, citing the
+    motion. Decided by the thread on 17 December 2026 under the owner's
+    delegation, as a legislature lets such a bill die.
 
     R10. PREEMPTION AND COMPOSITION. A preemption is a row of the higher
     level. A row is preempted while a row above it preempts its lever for

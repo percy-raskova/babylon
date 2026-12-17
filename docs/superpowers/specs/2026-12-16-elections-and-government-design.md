@@ -628,6 +628,11 @@ for all: one act of the body, naming each seat's holder and vote, and the veto i
 bill that passed is a row with status `pending`, and it is in force in N+2. This is ADR331 G15
 applied to a law: a body's choice is a vote at the close of N+1 and lands in N+2.
 
+A bill whose mover holds no seat when its roll call comes lapses, as a legislature lets such a bill
+die: the mover lost its last seat at the seating of N+1, or at the seating of the period it moved
+the bill in. The body takes no roll call and nothing is enacted, and the county administration's act
+`county_motion_lapsed/<lever>/mover_holds_no_seat` says so, citing the motion.
+
 ### D.4 Preemption and composition
 
 Levels compose by written rule, and a preemption is itself a row of the higher level. When a row is

@@ -5,7 +5,7 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     BodyCount, CountyCount, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
     CountyReviewError, CountyReviewState, DecisionKind, EventActor, EventCause, EventKind,
-    LawJurisdiction, SeatCount, GOVERNMENT_OPENING,
+    LawJurisdiction, SeatCount, SlateVotes, GOVERNMENT_OPENING,
 };
 
 use super::support;
@@ -31,11 +31,22 @@ fn terms() -> CountyGovernmentTerms {
 fn count() -> CountyCount {
     let seat = |seat: u16, holder_votes: u64, challenger_votes: u64, winner: u64| SeatCount {
         seat,
+        primary: None,
         holder: INCUMBENTS,
-        challenger: CHALLENGER,
+        standing: Some(INCUMBENTS),
+        slates: vec![
+            SlateVotes {
+                organization: INCUMBENTS,
+                line: None,
+                votes: holder_votes,
+            },
+            SlateVotes {
+                organization: CHALLENGER,
+                line: None,
+                votes: challenger_votes,
+            },
+        ],
         rows: Vec::new(),
-        holder_votes,
-        challenger_votes,
         winner,
     };
     CountyCount {
@@ -205,13 +216,13 @@ fn a_count_is_an_act_of_the_county_and_each_seat_its_outcome() {
     assert_eq!(
         events[1].writes,
         vec![format!(
-            "county_seat_counted/3/holder/{INCUMBENTS}/10/challenger/{CHALLENGER}/12/winner/{CHALLENGER}"
+            "county_seat_counted/3/slate/{INCUMBENTS}/10/slate/{CHALLENGER}/12/winner/{CHALLENGER}"
         )]
     );
     assert_eq!(
         events[2].writes,
         vec![format!(
-            "county_seat_counted/5/holder/{INCUMBENTS}/12/challenger/{CHALLENGER}/12/winner/{INCUMBENTS}"
+            "county_seat_counted/5/slate/{INCUMBENTS}/12/slate/{CHALLENGER}/12/winner/{INCUMBENTS}"
         )],
         "a tie keeps the holder"
     );
@@ -260,6 +271,6 @@ fn a_counts_digest_follows_its_content() {
     let count = count();
     assert_eq!(count.digest(), count.clone().digest());
     let mut other = count.clone();
-    other.count.seats[0].challenger_votes += 1;
+    other.count.seats[0].slates[1].votes += 1;
     assert_ne!(other.digest(), count.digest());
 }

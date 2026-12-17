@@ -12,3 +12,6 @@ mod law;
 
 #[path = "government/party.rs"]
 mod party;
+
+#[path = "government/primary.rs"]
+mod primary;

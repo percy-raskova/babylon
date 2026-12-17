@@ -69,7 +69,7 @@ pub fn markdown_report(repo: &Repo, roots: &[String]) -> Result<String, String> 
                     row.id,
                     row.kind,
                     cell(row.reason.as_deref().unwrap_or("")),
-                    cell(row.tracking.as_deref().unwrap_or("")),
+                    cell(&tracking_cell(row)),
                 );
             }
         }
@@ -85,6 +85,15 @@ pub fn markdown_report(repo: &Repo, roots: &[String]) -> Result<String, String> 
         }
     }
     Ok(out)
+}
+
+/// The tracking issue, with its target when the row has one.
+fn tracking_cell(row: &Entry) -> String {
+    let tracking = row.tracking.as_deref().unwrap_or("");
+    match &row.target {
+        Some(target) => format!("{tracking} (target: {target})"),
+        None => tracking.to_owned(),
+    }
 }
 
 fn code(text: Option<String>) -> String {

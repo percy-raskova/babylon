@@ -5415,6 +5415,363 @@ byte of the shipped world; run more than one cargo at a time; pass `-j`, `--jobs
 What the player would see: nothing new. The opening's households start day one with what a going period leaves them
 on the mended numbers, and the record says where the suppliers' limit cuts work that people were doing.
 
+### Task 14r: The count says what stops work inside a period (test)
+
+*Written on 30 November, after an independent reader read the limit from suppliers again (the shared custom plan's
+R40). One drafter wrote it from that reading; a second reader checked it against the code at `ce969f537` and found
+three faults that would have failed the build or left the count blind (the hours a workplace's people ATTENDED, not
+the people present, are what production reads; a private helper; two names the sentinels refuse), which are mended
+below. The lead's own amendments: the short of the hours attended is split by amounts, and a service's units are
+printed at each stage.*
+
+Commit `test(persistence): count what stops work inside a period` (56 characters).
+
+**Starts after Task 14q is committed** (`11d5d392d`).
+
+**Why.** The count of Task 14q says how many hours the limit from suppliers (`Inputs`) cuts at each close, but not
+what stops work inside a period. The reading of 30 November (R34 read again, section 5) found that in every goods
+trade the run falls under the batches committed and under the hours the last close allowed (the makers of
+machines, period 2: allowed 83.9 million hours, used 6.8), and the print cannot say why. If work stops inside the
+period under what the bound allows, the bound is not what holds it, and the bound's own terms need not be read at
+all. So this task counts, on the one eight-period run: (A) what bound first inside each period, process by process,
+and, where the hours attended bound, whether the attendance plan or the payroll's cash cut them; (C) how much of the
+cut at pairs asking above what their people offered lets nobody go; (D) whether the providers' nameplate falls; (E)
+which public-owned household services the limit from suppliers cuts, and what they put out. It reads only what the
+engine already leaves: receipts, the state before and after a step, and the catalog. It changes no rule and no
+engine file, and none of its new figures is asserted. Which term of the bound made each cut is a later task: it
+is designed (a read-only function of the engine, in the lead's notes) and waits for this print.
+
+**Files:**
+- Create `rust/crates/babylon-persistence/tests/support/work_limits.rs`: A, D and E, A's checks, their unit tests.
+- Modify `rust/crates/babylon-persistence/tests/support/first_periods.rs`: C (`inputs_cut_above_offered`, two
+  fields of `Line`, `lines_of`, `inputs_cut_line`, `header`, one unit test); `Facts::trade`, `Facts::is_public`,
+  `hours` and `money` become `pub`.
+- Modify `rust/crates/babylon-persistence/tests/national_household_units.rs`: the `#[path]` module line for
+  `work_limits`, a `use work_limits::{LimitFacts, RunOpen};` line, and
+  `the_rebuilt_opening_closes_its_first_periods` reads the state at the open before each step and prints the new
+  lines.
+
+**Why a new support file.** `first_periods.rs` is 663 lines. The new count reads things the tables do not: the
+state at the open of each period, the catalog's recipes, the service and labor receipts. It has checks of its own
+and pure helpers with their own unit tests, about 500 lines. In `first_periods.rs` it would pass 1,150 lines and
+mix two readings. Only C goes into `first_periods.rs`, because it splits Task 14q's own sum (a) and reads only
+`Pair`.
+
+**Decisions:**
+
+1. **The state at the open of a period, read before the step.** In the test loop, before `bench.step()`,
+   `RunOpen::read(bench.state())` keeps, for period k (`state.period`):
+   - the commitments: `state.production_commitments` with `period == k`, by `(process, site)`: `planned_batches`;
+   - the capacities: `state.capacities` with `period == k`, by `(site, process)`: `available_batches`;
+   - the maintenance: `state.maintenance_service` (its `available_batches` caps only
+     `catalog.maintenance_binding.consumer_process_id`, `maintenance.rs:82-102`; the national opening has none);
+   - the stock at the open: `state.inventory`, by `(site, good, unit)`;
+   - the lots due: `state.freight` with `stage_arrival_period == k`, by `order_id`: `(destination_site_id, good_id,
+     unit_id)`;
+   - the plans: `economy_health::economy(state).recurring`'s `production`, by process: `planned_batches` (empty where
+     there is no recurring economy);
+   - the workplaces' cash at the open: `economy_health::economy(state).book.snapshot().accounts`, the rows whose
+     `id` is `AccountId::Site(site)` of a county workplace, `cash.micro_units()` by site (read as
+     `Facts::household_cash` reads the households', `first_periods.rs:217-230`).
+   `RunOpen::read(state: &MaterialCircuitState) -> RunOpen` returns it plain: it has no refusal of its own
+   (`economy_health::economy` panics on a state that does not account in money, as it does for every reader of the
+   count). It is dropped after the close's lines. Its size is a few rows per workplace (8,475 county workplaces in
+   the TRADE lines of `finish-count.log`). The only thing kept from one period to the next is decision 5's map of
+   nameplates.
+
+2. **A, what bound first inside period k.** Every process with a commitment at a county workplace is counted
+   (`facts.trade(site)` is `Some`), whether or not it ran short: its `ProductionReceipt` of
+   `stepped.receipts.production` gives committed `C = planned_batches` and run `R = produced_batches`; the plan `P`
+   is read at the open (decision 1); the labor of a batch `L` is the process's one row of
+   `catalog.labor_coefficients` (the catalog refuses a process with none, two, or a zero row, `catalog.rs:184`,
+   296-304; production reads that row, `production.rs:67-73`). Each term is the batches it allows:
+   - **capacity**: the capacity row of decision 1 (0 where there is none), and, for the maintenance's consumer, the
+     smaller of that and the maintenance's batches;
+   - **hours attended**: `floor(attended / L)`, `attended = funded_hours + non_wage_hours` of the period's
+     `LaborUseReceipt` at the process's site and the row's labor unit (0 where there is none). It is the figure
+     production reads: the attendance close sets the labor row to the hours attended before production
+     (`payments/attendance.rs:365`), and only a merchant's handling, at a site with no process, lowers it before
+     production;
+   - **a service input**: for each row `(good, unit, q)` of `catalog.input_coefficients` of the process whose
+     commodity kind is `PeriodService`: `floor((stock at the open + performed) / q)`, `performed` the sum of
+     `performed_quantity` of the period's `ServicePerformanceReceipt` rows (`period == k`) whose `buyer` is
+     `AccountId::Site(site)` for that good and unit; the term is the input with the fewest;
+   - **the buyers' orders** (a process whose output is a service): `ceil(admitted_quantity / quantity_per_batch)`
+     of the period's `ServiceMarketReceipt` row of that process;
+   - **a goods input on hand**: for each storable input `(good, unit, q)`: `floor(on_hand / q)`, `on_hand` the stock
+     at the open plus every `ArrivalReceipt.quantity` of the period whose `order_id` is a lot due at that site for
+     that good (decision 1); the term is the input with the fewest.
+
+   The short `C - R`, in hours `(C - R) x L`, goes to the **first** term, in this order, whose batches equal `R`:
+   capacity, hours attended, a service input, the buyers' orders, a goods input on hand. Where none equals `R` it is
+   **not read**. Where two or more terms equal `R`, the short counts also in "short at processes where more than one
+   term equals the run", so the reader sees how much the order decided. A county workplace has one process
+   (`national_economy/opening/actors.rs:360-377`), so each resource group of a process has one request, and where a
+   group binds the run is exactly `floor(available / q)` (`proportional_floor(a, r, r) = a`, `production.rs:
+   333-350`): equality is the right test.
+
+   **The short that went to hours attended** is split BY AMOUNTS, from the same `LaborUseReceipt`, in hours, with
+   `need = C x L` and `short = (C - R) x L`: **the attendance plan** takes `min(short, need - planned_hours)` (0
+   where `planned_hours >= need`): the bound of the last close reaching the period through the attendance plan;
+   **the payroll's cash** takes `min(what is left, unfunded_hours)`: a wage is paid only as far as the workplace's
+   cash goes (`payments/attendance.rs:383-386`); **neither** takes the rest (the people present were fewer than
+   the plan, or the hours attended do not fill a whole batch). A split by "the first that holds" would give the
+   whole short of the makers of machines in period 2 to the plan (83.9 planned under the 89.4 their commitment
+   needs) where the cash may have cut many times more: that is why it is by amounts.
+
+   **Why capacity, hours attended and a service input can never allow fewer batches than were run.** Production
+   gives a commitment `min(planned, capacity row, maintenance)` (`initial_production_allocations`,
+   `production.rs:182-242`; for a service, also the cap of the buyers' orders, 222-228), then lowers it once for
+   each resource group it uses (`apply_production_resource_limits`, 352-385). A group is the site's labor at the
+   row's unit, or one input at the site; a request is granted all it asks where the group has enough, else
+   `proportional_floor(available, requested, total)`, which is at most `available`, so the batches are at most
+   `floor(available / q)`. The carry of C6 (`production.rs:444-455`) puts no cap on a product open to a carry, and
+   `cut_to_admitted` (`services/close.rs:172-208`) then cuts it to `ceil(admitted / units a batch)`: both only
+   lower. `services.allocate` sets what is performed and does not change the batches (`services/close.rs:210-241`).
+   So the run is at most each of:
+   - **capacity**: `process_capacity` at the state's own period reads `state.capacities` (`capacity.rs:191-229`,
+     the rolling branch is only for a later period). Inside the close no capacity row is written before production
+     (the rows are written only at the finish, `production.rs:837`, `capacity.rs:366`). The row read at the open is
+     the row production reads. The maintenance's batches are read by `limit_batches` from
+     `state.maintenance_service` (`maintenance.rs:82-102`), which `maintenance::execute` changes only after
+     production (`transition/state.rs:1475`).
+   - **hours attended**: the labor group reads `state.labor[(k, site, unit)].available` (`production.rs:303-316`),
+     which the attendance close set to the hours attended (`payments/attendance.rs:365`, called from
+     `transition/state.rs:1697-1702`, before `execute_production_stages` at 1747), the same sum the
+     `LaborUseReceipt` keeps as `funded_hours + non_wage_hours` (`attendance.rs:220-231`); between the two only
+     handling lowers it, at merchants (`transition/outbound/orders.rs:620-640`), and a merchant's site has no
+     process.
+   - **a service input**: the group reads the buyer's stock of the service at the run. It is the stock at the open
+     plus what the stages before credited: `handoff` credits each performance row's `performed_quantity` to its
+     buyer site (`credit_grants`, `services/close.rs:384-414`), for the rows of the stage that just ran; the
+     ledger of planned grants is a planning copy, not the state (`requirements.rs:57-87`). Every such row is in the
+     period's receipts (`tick_receipts` takes `transition.service_performance`, the close's own list,
+     `transition/state.rs:2135`). So stock at the open plus every performed row of the period is at least what
+     production reads. (The finish removes what is left, `services/close.rs:497-502`, so the stock at the open is 0
+     from period 2; the term keeps it for period 1.)
+
+   A capacity, hours-attended or service term under `R` therefore means the count read the engine wrong: it
+   **fails** the count with the process, the site, the term and both figures. The buyers' orders and the goods on
+   hand are only matched, never asserted: for a service not open to a carry the cap is `funded_at_quotes`
+   (`production.rs:438-445`), which no receipt keeps, and the stock on hand at the run is worked out, not read
+   (`For the lead`). A goods input read under the run is counted as "a goods input read under the run", inside
+   "not read".
+
+   **The short of a service input** (where a service input bound first) goes to the first of these that holds,
+   summed in `u128` over that input's rows at the buyer: (c4) `performed < admitted`: admitted and not performed;
+   (c1) `admitted < requested` and one of its providers' markets is short (a `MarketClearingReceipt` of
+   `stepped.market_clearings` for that provider site, good and unit; the table writes a row only where demand at
+   the quote is above supply, `clearing/table.rs:125`) and that provider's process ran all it committed: the
+   provider's market short, the provider at its commitment; (c2) as c1, the provider under its commitment; (c3)
+   `admitted < requested` and no provider's market short: not admitted all it asked with no short market (the
+   buyer's money or price limit, `services/admission.rs:637-690`; for a public provision, which clears no market,
+   admission.rs:652-661, the buyer's money); (c5) `requested < C x q`: asked under what the commitment needs (the
+   rows' caps, `requirements.rs:149-182`); (c6) none of these.
+   - "Ran all it committed" reads a map `(provider site, good, unit) -> (planned, produced)` built from **every**
+     row of `stepped.receipts.production` (providers in other counties, abroad, in dependencies or at a company's
+     site included) joined to `catalog.process_outputs`. A provider with no row (its last close gave it 0 batches:
+     a commitment is written only where `batches > 0`, `production.rs:751-758`) is under its commitment, counted
+     in c2, and the number of such providers is printed.
+   - c1, c2 and c3 are decided once for the input: a buyer with one short provider at its commitment and another
+     under it goes to c1. So the service bucket also prints how much of it fell on inputs with more than one
+     provider (the rows of `catalog.service_inputs` for that `(buyer site, good, unit)`), and the bucket by service:
+     each service's label (`opening.commodity_labels`), its hours, the processes it bound, the providers a
+     process (the sum of its rows over those processes, divided by them, one decimal, rounded down), and, summed
+     in `u128` over those processes' rows of that service, the units their commitments needed (`C x q`), requested,
+     admitted and performed. The stage of a short is the first that holds, so these four sums are what shows a mix.
+
+   The plan cap of `next_period_candidates` (`production.rs:721-723`) acts at the last close, when the commitment is
+   derived: the commitment is at most the plan, so the plan cap is never a short under it. The line prints `P` beside
+   `C`; that gap is not split. A provider's plan cap reaches its buyers as c1.
+
+   Summed in `u128` by the line key `(trade, public)` and in all, for every period. Beside the batches, from the
+   period's `LaborUseReceipt` rows of the counted processes' pairs: the hours present (`available_hours`), planned
+   (`planned_hours`) and attended (`funded_hours + non_wage_hours`); and the workplaces' cash at the open
+   (decision 1), in millions of dollars (`first_periods::money`).
+
+3. **A's checks (asserted, each a test failure with both figures).**
+   - Every `ProductionReceipt` at a county workplace has a commitment at the open, with equal `planned_batches`
+     (`credit_production_allocations` writes `commitment.planned_batches`, `production.rs:577-582`; no commitment is
+     written inside the close before production).
+   - The three terms of decision 2 (capacity, hours attended, a service input) are never under the run.
+   - For each `(site, good, unit)` of a service input at a county workplace: `sum(used_quantity) + stock at the open
+     == sum(produced_batches x q)`, over its `ServicePerformanceReceipt` rows of the period and the site's processes
+     with that input. (`used` is what was performed less what is left at the buyer when the services finish,
+     `services/close.rs:438-492`, and nothing else takes a site's service stock between the credit and the finish:
+     maintenance and installation come after `services.finish`, `transition/state.rs:1474-1479`.)
+   - The parts add up: the six buckets equal the short; c1 to c6 equal the service bucket; the attended split's
+     three amounts equal the attended bucket; the service bucket by service equals the service bucket.
+
+4. **C, in `first_periods.rs`.** A pure function `inputs_cut_above_offered(offered: u128, asked: u128, inputs: u128)
+   -> (u128, u128)`: where `asked > offered`, the `Inputs` cut is taken as the top `inputs` hours of the ask,
+   `(asked - inputs, asked]`; its part above the hours offered is `min(inputs, asked - offered)` and the rest is
+   under them; where `asked <= offered`, `(0, 0)`. With one process a workplace, a pair has one bound row, so where
+   its limit is `Inputs` the cut is the whole of the ask above the allowance and "the top of the ask" is not a
+   convention. `Line` gains `inputs_above_part` and `inputs_under_part`, summed in `lines_of` beside
+   `inputs_above_offered` (`first_periods.rs:403-406`) from the same pair. Checked (asserted in `lines_of`): the two
+   parts of each line equal its (a).
+
+5. **D, the providers' nameplate.** A provider's process is one whose output's commodity kind is `PeriodService`
+   (`catalog.process_outputs`, `catalog.commodities`). Its nameplate for the next period is `available_batches` of the
+   row of `state.capacities` with `period == state.period` in the state after the step (`bench.state()`); a process
+   with no row is 0. This is the nameplate the bound read at the close, because both use the same formula on the
+   same cohorts: the bound reads `process_available(.., next_period)` by the rolling branch (`adjustment/bound.rs:
+   354-360`, 415-421; `capacity.rs:197-221`), at `next_plans` (`transition/state.rs:2055`), after the investment
+   (2042) and the installation (1479); the finish rolls `capacities(cohorts, next_period)` (`capacity.rs:329-337`;
+   `equipment/lookup.rs:55-80`, the same units times rate, at most the remaining service batches, over the usable
+   cohorts). Before period 1, the same rows of the state at the open. By the line key: processes, batches, and the
+   hours of labor they hold (batches x `L`, `u128`); the same at the last close; at how many processes the nameplate
+   fell, and by how much; at how many it rose. The test keeps the last close's map `ProcessId -> u64` between
+   periods (one entry for each provider process). Printed, not asserted.
+
+6. **E, the public-owned household services the limit cuts, at closes 2 and 8 only.** The county workplaces whose
+   trade is `HouseholdServices` and whose owner is public (`facts.is_public`: a public claim's beneficiary,
+   `first_periods.rs:156-162`) with a `HiringBound` row of `stepped.adjustments` whose `limit` is
+   `HiringLimit::Inputs`: how many of how many such workplaces; their cut (`asked_hours - bound_hours`) and ask;
+   by what they put out (each process output at the site, `catalog.process_outputs`, named by
+   `opening.commodity_labels` key), workplaces and hours; and the ten with the largest cut (ties by site id), each
+   with its location (`site.location`), its cut and ask, and what it puts out. Each workplace listed has an `Inputs`
+   row, which the engine writes only for a process that is not a public provision (`if !public { ... by_inputs =
+   ... }`, `adjustment/bound.rs:448-451`): its output is a priced service or a good. The header says so.
+
+7. **The print, never asserted** (hours in millions with one decimal, `first_periods::hours`; money in millions of
+   dollars, `first_periods::money`; batches and counts whole). After Task 14q's lines of each close, in this order:
+   - `PERIOD k RUN <trade> <owner>: processes with a commitment <n>; batches planned <P> committed <C> run <R>;
+     hours (millions) present <hp> planned <hq> attended <ha>; workplaces' cash at the open (millions of dollars)
+     <m>; hours (millions) of the batches committed <Ch> run <Rh> short <Sh>; the short by what bound first (hours,
+     millions): capacity <a>, hours attended <b> (of it, by amounts, the attendance plan <b1>, the payroll's cash
+     <b2>, neither <b3>), a service input <c> (the provider's market short and the provider at its commitment <c1>, the
+     provider's market short and the provider under it <c2>, not admitted all it asked with no short market <c3>,
+     admitted and not performed <c4>, asked under what the commitment needs <c5>, none of these <c6>; of it on
+     inputs with more than one provider <cm>; providers with no production row <np>; by service: <label> <h>
+     (<processes> processes, <providers> providers a process; units needed <u1> requested <u2> admitted <u3>
+     performed <u4>) ...), the buyers' orders <o>, a goods input on hand
+     <g>, not read <x> (of it a goods input read under the run <x1>); short at processes where more than one term
+     equals the run <t>`, one line a line key, then `PERIOD k RUN in all: ...` the same;
+   - `CLOSE k PROVIDERS' NAMEPLATE <trade> <owner>: <n> processes; batches for period <k+1> <b> (hours of labor,
+     millions, <h>); at the last close <b0> (<h0>); fell at <f> processes by <fb> batches (<fh>); rose at <u>`, one
+     line a line key with a provider; before period 1, once, `OPENING PROVIDERS' NAMEPLATE <trade> <owner>: <n>
+     processes; batches for period 1 <b> (<h>)`;
+   - at closes 2 and 8: `CLOSE k PUBLIC HOUSEHOLD SERVICES CUT BY INPUTS: <n> workplaces of <N>; cut <h> of <a>
+     hours asked (millions); by what they put out: <label> <n>/<h> ...`, then ten lines `CLOSE k PUBLIC HOUSEHOLD
+     SERVICE <location>: cut <h> of <a>; puts out <labels>`;
+   - Task 14q's `CLOSE k INPUTS CUT` line gains, after (a): `of it above the hours offered <x> (it lets nobody go)
+     and under them <y>`, and each trade's `<h>/<a>/<b>` becomes `<h>/<a>/<b> a=<x>+<y>`.
+
+   `work_limits::header()`, printed once after `first_periods::header()`, says in plain words what each new line
+   sums and from what (decisions 2, 4, 5 and 6, one sentence each), that every process with a commitment is counted,
+   that the order of decision 2 decides a tie, that a workplace E lists is not a public provision in the engine's
+   sense, and that the new figures are printed and never asserted.
+
+8. **What stays.** The count's bands (its five band lines) and their pins, `DEMAND_TEXT_SHA256`, the side file,
+   the shipped world, every engine file, every receipt and the state, and `country_bench.rs`.
+
+**Steps:**
+
+- [ ] **Step 1: The failing unit tests,** in `work_limits.rs`'s own `#[cfg(test)]` module (compiled into
+  `binary(national_household_units)`, as `first_periods.rs`'s are):
+  - `the_run_short_goes_to_what_bound_first`, on `first_bound(run: u64, terms: &RunTerms) -> Result<(Bound, u32),
+    String>` (`RunTerms` holds `committed`, `capacity`, `attended: Option<u64>`, `service: Option<u64>`, `orders:
+    Option<u64>`, `goods: Option<u64>`; the `u32` is how many terms equal the run):
+    - committed 100, run 100: no short, 0;
+    - committed 100, run 60, capacity 60, attended 80, service 90: capacity, 1;
+    - committed 100, run 60, capacity 100, attended 60, service 60: hours attended, 2 (the order breaks the tie);
+    - committed 100, run 40, capacity 100, attended 100, service 40: a service input, 1;
+    - committed 100, run 30, capacity 100, attended 100, service 100, goods 30: a goods input, 1;
+    - committed 100, run 30, capacity 100, attended 100, service 100, goods 20: not read, a goods input read under
+      the run, 0;
+    - committed 100, run 50, capacity 40: `Err` naming capacity, 40 and 50;
+    - committed 100, run 50, capacity 100, attended 49: `Err` naming hours attended, 49 and 50.
+  - `the_attended_short_is_split_by_amounts`, on `attended_short(short: u128, need: u128, planned: u128, unfunded:
+    u128) -> (u128, u128, u128)` (the plan, the cash, neither; `need = C x L`):
+    - short 600, need 1,000, planned 400, unfunded 0: (600, 0, 0);
+    - short 300, need 1,000, planned 1,000, unfunded 300: (0, 300, 0);
+    - short 900, need 1,000, planned 400, unfunded 300: (600, 300, 0);
+    - short 100, need 1,000, planned 1,000, unfunded 0: (0, 0, 100);
+    - short 650, need 1,000, planned 400, unfunded 300: (600, 50, 0);
+    - short 500, need 1,000, planned 1,200, unfunded 0: (0, 0, 500).
+    In every row the three add up to the short.
+  - `a_short_service_goes_to_its_stage`, on `service_short(need: u128, requested: u128, admitted: u128, performed:
+    u128, market_short: bool, provider_at_commitment: bool) -> ServiceShort`:
+    - need 100, requested 100, admitted 50, performed 40: c4;
+    - need 100, requested 100, admitted 40, performed 40, market short, provider at commitment: c1;
+    - the same, provider under its commitment: c2;
+    - need 100, requested 100, admitted 40, performed 40, market not short: c3;
+    - need 100, requested 80, admitted 80, performed 80: c5;
+    - need 100, requested 100, admitted 100, performed 100: c6.
+  - `a_nameplate_change_is_counted`, on `nameplate_change(last: Option<u64>, now: u64) -> (u64, u64)` (fell by,
+    rose by): (Some 10, 7) gives (3, 0); (Some 7, 10) gives (0, 3); (None, 5) gives (0, 0).
+  - In `first_periods.rs`'s module, `the_inputs_cut_above_offered_is_split_at_the_hours_offered`, on
+    `inputs_cut_above_offered`: offered 100, asked 120, inputs 40: (20, 20); offered 100, asked 120, inputs 10:
+    (10, 0); offered 50, asked 60, inputs 20: (10, 10); offered 100, asked 90, inputs 20: (0, 0); offered 100, asked
+    100, inputs 10: (0, 0). Summed over the three asking above: (40, 30), equal to their inputs, 70.
+  Run them and see them fail: `mise run rust:test:q -- -p babylon-persistence -E 'binary(national_household_units)'`
+  (default tests only).
+
+- [ ] **Step 2: The helpers and the lines,** decisions 1 to 7: `RunOpen::read(state: &MaterialCircuitState) ->
+  RunOpen`; `LimitFacts::read(opening: &EconomicOpening, catalog: &MaterialCatalog) -> LimitFacts` (per process: its
+  site, output, labor unit and `L`, service inputs and goods inputs; the providers' processes by `(site, good,
+  unit)`; the rows of `catalog.service_inputs` by `(buyer site, good, unit)`; the commodity labels; the sites'
+  locations; the provider processes of D); `first_bound`, `attended_short`, `service_short`, `nameplate_change`; the
+  line builders `run_lines`, `nameplate_lines` and `public_lines`; `work_limits::close(facts: &Facts, limits:
+  &LimitFacts, open: &RunOpen, stepped: &BenchPeriod, after: &MaterialCircuitState, last: &mut
+  BTreeMap<ProcessId, u64>) -> Result<Vec<String>, String>`; `opening_nameplate_lines`; `header()`. C in
+  `first_periods.rs`.
+  - **Each receipt list is read once a period into an ordered map**, never filtered per process: performance by
+    `(buyer site, good, unit)`, service markets by process, clearings by `(site, good, unit)`, arrivals by order,
+    production by site and by `(site, good, unit)` for the providers, labor use by `(site, unit)`. The service
+    performance rows include every household's; a scan of them for each of 8,475 processes would take minutes to
+    hours.
+  - **Names the gate accepts** (`mise run check:bsl-sentinels`, `rust/crates/bsl-lint/src/google_rust_style.rs`):
+    in the test, `use work_limits::{LimitFacts, RunOpen};` beside the other `use` lines
+    (`national_household_units.rs:61-69`), and call `RunOpen::read(bench.state())` and `LimitFacts::read(..)`: a
+    module-qualified type in an expression is refused ("module-qualified type is used inline instead of imported",
+    330-332, recorded by `inspect_expr_path`, 518-546). The free functions stay module-qualified
+    (`work_limits::close`, `work_limits::header`), as `first_periods::close` is. In `work_limits.rs`, `use
+    super::first_periods;` and call `first_periods::hours(..)` and `first_periods::money(..)`: a free function
+    imported by name and used inside `format!` is refused ("free function is imported directly and used inside macro
+    bodies", 280-285). One module per brace entry in a `use` ("use path nests `::` inside a brace group", 388).
+  - In the test: `LimitFacts::read` after the open, the opening's nameplate lines, `RunOpen::read(bench.state())`
+    before each step, `work_limits::close` after Task 14q's lines, its lines printed, an `Err` a panic with its text.
+  - Arithmetic in `u128` for every sum of hours, units or batches, `i128` for money; a division names its rounding;
+    no `unwrap`, no float, no silent clamp (a figure that does not fit is an `Err` with its figures); every function
+    under 100 lines and a cognitive complexity of 25 (`rust/clippy.toml`). `lines_of` grows with C: if clippy finds
+    it too complex, move C's sums into a helper.
+  Then `binary(national_household_units)` (default tests), the scoped gate's `fmt` and `clippy`.
+
+- [ ] **Step 3: The count, once,** in the background with a log and an end marker, one cargo of yours at a time:
+  `mise run rust:test:q -- -p babylon-persistence --run-ignored only --no-capture -E
+  'test(the_rebuilt_opening_closes_its_first_periods)' > <log> 2>&1; echo "END count status=$?" >> <log>`. About
+  five minutes. A failed check of decision 3 or 4, or a missed band, is a FINDING: stop, keep the work uncommitted
+  and the log, and return the whole print.
+
+- [ ] **Step 4: The gate,** before the commit, one leg at a time, from `rust/`: `mise exec -- cargo fmt --all --
+  --check`; `mise exec -- cargo clippy --workspace --all-targets --locked -- -D warnings -D
+  clippy::cognitive_complexity`; `mise run rust:test:q -- -p babylon-persistence` once; `mise run rust:test:q -- -p
+  babylon-persistence -E 'binary(shipped_world_bytes)'`; `mise run check:bsl-sentinels`; `mise run check:hygiene`
+  (a new file).
+
+- [ ] **Step 5: Commit** (if every check and band held): `git add` of the three files,
+  `PYTHONPATH=src mise exec -- git commit -q -F <message file>`; check that `git log --oneline -1` moved.
+
+**The commit's body holds:** A's line in all for each of the eight periods, and A by trade for periods 1, 2
+and 8; D at the open and at closes 1 and 8; E at closes 2 and 8; the INPUTS CUT lines with C; each period's elapsed
+time beside Task 14q's (40.6 seconds for period 1 in `finish-count.log`); the band lines; that no new figure is
+asserted and what is (decisions 3 and 4); `Part of PER-371` and a `Co-Authored-By` line naming the model. Hand
+over the whole print in its log.
+
+**What this task must not do.** Change a rule; add a field to a receipt, the state or the catalog, or anything to
+what is stored; add or change a line of `contracts/material_circuit_v4.yaml` or move
+`MATERIAL_CIRCUIT_SOURCE_SHA256`; move a byte of `content/scenarios/national/`; record the side file
+`content/scenarios/national-rebuilt/opening-custom.toml` again or move `DEMAND_TEXT_SHA256`; change, tighten or
+loosen a band or a pinned value; assert a new figure (only the checks of decisions 3 and 4); read the bound's terms
+(a later task); mend anything a figure shows; run the count more than once, run the recorder, or run
+`the_bench_digests_before_the_squares`; touch the small worlds' crate or the engine crate; run more than one cargo at
+a time; pass `-j`, `--jobs` or `--no-build`.
+
+What the player would see: nothing. The lead sees, on one run, where work stops inside a period, and whether the
+payroll's cash or the bound's plan cut the hours, which decides whether the bound's terms need reading at all.
+
 ### Task 15: The opening's own report, before any period
 
 Commit `test(persistence): the rebuilt opening's report before any period`.

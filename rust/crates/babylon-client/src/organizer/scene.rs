@@ -261,6 +261,11 @@ mod tests {
 
     fn view() -> OrganizerView {
         OrganizerView {
+            doctrine: None,
+            meeting: None,
+            agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
             period: 0,
             actor_id: 1,
             authority_id: [1; 16],
@@ -292,7 +297,14 @@ mod tests {
             hearing: None,
             hearing_receipt: None,
             hearing_review: None,
+            strike: None,
             aid_options: vec![],
+            other_strike_workplaces: Vec::new(),
+            strike_forecast: Vec::new(),
+            county_workplaces: Vec::new(),
+            investigated_workplaces: Vec::new(),
+            organizing_demands: Vec::new(),
+            county_forecast: Vec::new(),
         }
     }
 

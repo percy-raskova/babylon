@@ -1,5 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use super::adjustment_receipt::{self, Rests};
 use super::agency_paid_receipt;
 use super::aid_receipt;
 use super::city_pd::DecodedCityPdAttemptEvidence;
@@ -8,30 +9,55 @@ use super::collection_receipt;
 use super::county_review::{
     self, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };
-use super::equipment_receipt;
-use super::financial_receipt;
+use super::doctrine_purchase;
+use super::equipment_receipt::{self, EquipmentPayment};
+use super::financial_receipt::{self, OpeningPostings};
 use super::household_time_receipt;
 use super::income_receipt;
 use super::installation_decision;
 use super::maintenance_receipt;
 use super::monetary_receipt;
+use super::opening_receipt;
+use super::organization_meeting;
+use super::organization_meeting::{OrganizationPeriod, PeriodDetentions};
 use super::organizer_collection;
 use super::organizer_support;
 use super::organizer_time;
+use super::pay_fight;
+use super::pay_fight::PayFightAsks;
+use super::pay_fight::PayFightOutcomes;
+use super::pay_fight::PayFightReceipts;
+use super::pay_fight::PayFightRegister;
 use super::recurring_receipt;
 use super::service_receipt;
 use super::workforce_receipt;
 use super::AgencyPaidReceipt;
 use crate::public_venue::AdmittedPublicVenueSource;
 use babylon_graph::stable_element::StableElementResolver;
+use babylon_material_circuit::AdjustmentReceipt;
 use babylon_material_circuit::AgencyObservationFundingReceipt;
 use babylon_material_circuit::CompanyBasisMovement;
+use babylon_material_circuit::FundPaymentReceipt;
 use babylon_material_circuit::HouseholdLifecycleReceipt;
+use babylon_material_circuit::HouseholdTierReceipt;
+use babylon_material_circuit::HouseholdWantReceipt;
+use babylon_material_circuit::MarketClearingReceipt;
+use babylon_material_circuit::OrganizationPaymentReceipt;
+use babylon_material_circuit::PeriodOrders;
+use babylon_material_circuit::PublicAccountId;
+use babylon_material_circuit::PublicProgramReceipt;
+use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
+use babylon_material_circuit::WageShareReceipt;
+use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerPartnerFacts;
+use babylon_practice_contract::PerceivedThreat;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
+use babylon_practice_contract::ResolvedOrganizerPeriod;
+use babylon_practice_contract::StateForces;
+use babylon_practice_contract::{CityPdCase, ObservedStoppage};
 use babylon_practice_contract::{CountyReviewState, SessionOutcome};
 use std::collections::BTreeSet;
 
@@ -79,6 +105,7 @@ use babylon_material_circuit::{
 
 use super::MaterialReceiptFormat;
 use babylon_kernel::content_digest;
+use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::AidReceipt;
 use babylon_material_circuit::CapitalContributionReceipt;
 use babylon_material_circuit::CollectionReceipt;
@@ -95,6 +122,7 @@ use babylon_material_circuit::LaborUseReceipt;
 use babylon_material_circuit::MaintenanceReceipt;
 use babylon_material_circuit::MemberLaborUseReceipt;
 use babylon_material_circuit::MoneyTransferReceipt;
+use babylon_material_circuit::PayFightError;
 use babylon_material_circuit::PriceReceipt;
 use babylon_material_circuit::ProcurementReceipt;
 use babylon_material_circuit::ProductionPlanReceipt;
@@ -124,11 +152,14 @@ use babylon_material_circuit::CompanyPortfolioRegister;
 const COMPANY_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v8\0";
 /// A register with a county review section. All three domains have the same length.
 const COUNTY_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v9\0";
+/// A register with the pay fight's section (version 10). Its domain has the others' length.
+const PAY_FIGHT_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.pf\0";
 fn register_version(bytes: &[u8]) -> Result<u32, MaterialWorldError> {
     for (domain, version) in [
         (REGISTER_DOMAIN, 7_u32),
         (COMPANY_REGISTER_DOMAIN, 8_u32),
         (COUNTY_REGISTER_DOMAIN, 9_u32),
+        (PAY_FIGHT_REGISTER_DOMAIN, 10_u32),
     ] {
         if bytes
             .strip_prefix(domain)
@@ -139,18 +170,42 @@ fn register_version(bytes: &[u8]) -> Result<u32, MaterialWorldError> {
     }
     Err(MaterialWorldError::Wire)
 }
-/// The frames that follow the City PD's: the company decisions and the county review section.
+/// The frames that follow the City PD's: the company decisions, the county review section and the pay fight's.
 struct TrailingFrames<'a> {
     company: Option<&'a [u8]>,
     county: Option<&'a [u8]>,
+    pay_fight: Option<&'a [u8]>,
 }
 
 /// Version 7 has no further frame, version 8 has the company frame, and version 9 has the county
 /// frame after the company frame, which is present exactly when its domain leads the next frame.
+/// Version 10 ends with the pay fight's frame, after the company and the county frames, each present
+/// exactly when its domain leads the next frame.
 fn take_trailing_frames<'a>(
     version: u32,
     sections: &mut &'a [u8],
 ) -> Result<TrailingFrames<'a>, MaterialWorldError> {
+    if version == 10 {
+        let mut frames = TrailingFrames {
+            company: None,
+            county: None,
+            pay_fight: None,
+        };
+        let mut frame = take_organizer_section(sections)?;
+        if frame.starts_with(babylon_material_circuit::COMPANY_PORTFOLIO_DOMAIN) {
+            frames.company = Some(frame);
+            frame = take_organizer_section(sections)?;
+        }
+        if frame.starts_with(county_review::COUNTY_FRAME_DOMAIN) {
+            frames.county = Some(frame);
+            frame = take_organizer_section(sections)?;
+        }
+        if !frame.starts_with(pay_fight::PAY_FIGHT_FRAME_DOMAIN) || !sections.is_empty() {
+            return Err(MaterialWorldError::Wire);
+        }
+        frames.pay_fight = Some(frame);
+        return Ok(frames);
+    }
     let mut company = None;
     let mut county = None;
     if version == 8 || version == 9 {
@@ -172,7 +227,11 @@ fn take_trailing_frames<'a>(
     if !sections.is_empty() {
         return Err(MaterialWorldError::Wire);
     }
-    Ok(TrailingFrames { company, county })
+    Ok(TrailingFrames {
+        company,
+        county,
+        pay_fight: None,
+    })
 }
 pub(crate) const REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v7\0";
 
@@ -298,6 +357,7 @@ pub struct MaterialWorldRegister {
     public_venue: Option<PublicVenueHistory>,
     city_pd: Option<CityPdRegister>,
     county_review: Option<CountyReviewRegister>,
+    pay_fight: Option<PayFightRegister>,
     canonical_bytes: SharedCanonicalBytes,
     /// Digest of the immutable catalog that admitted this register's state frame.
     catalog_digest: [u8; 32],
@@ -321,6 +381,8 @@ pub enum MaterialWorldError {
     Organizer(OrganizerError),
     CityPd(CityPdRegisterError),
     CountyReview(CountyReviewRegisterError),
+    /// The pay fight's weighings refused a close, or its book did not read back (ADR323).
+    PayFight(PayFightError),
 }
 
 impl std::fmt::Display for MaterialWorldError {
@@ -355,6 +417,7 @@ struct RegisterSections {
     public_venue: Option<PublicVenueHistory>,
     city_pd: Option<CityPdRegister>,
     county_review: Option<CountyReviewRegister>,
+    pay_fight: Option<PayFightRegister>,
 }
 
 #[derive(Clone, Copy)]
@@ -400,12 +463,13 @@ impl MaterialWorldRegister {
         catalog: &MaterialCatalog,
         state: MaterialCircuitState,
     ) -> Result<Self, MaterialWorldError> {
-        Self::from_candidate(catalog, state, None)
+        Self::from_candidate(catalog, state, None, None)
     }
     fn from_candidate(
         catalog: &MaterialCatalog,
         state: MaterialCircuitState,
         company_portfolios: Option<CompanyPortfolioRegister>,
+        pay_fight: Option<PayFightRegister>,
     ) -> Result<Self, MaterialWorldError> {
         let completed_tick = state
             .period
@@ -418,6 +482,7 @@ impl MaterialWorldRegister {
             state,
             RegisterSections {
                 company_portfolios,
+                pay_fight,
                 ..RegisterSections::default()
             },
             AssemblyEvidence {
@@ -473,8 +538,13 @@ impl MaterialWorldRegister {
             public_venue,
             city_pd,
             county_review,
+            pay_fight,
         } = sections;
-        validate_city_pd_venue(city_pd.as_ref(), public_venue.as_ref())?;
+        validate_city_pd_venue(
+            city_pd.as_ref(),
+            public_venue.as_ref(),
+            organizer.as_ref().map(|(config, _, _)| config),
+        )?;
         let organizer_bytes = encode_bound_organizer(
             catalog,
             completed_tick,
@@ -500,11 +570,19 @@ impl MaterialWorldRegister {
             }
             None => None,
         };
+        let pay_fight_bytes = pay_fight
+            .as_ref()
+            .map(|register| pay_fight::encode(register, completed_tick))
+            .transpose()?;
         let bytes = register_bytes(
             completed_tick,
             state_bytes,
             &[&organizer_bytes, &city_pd_bytes],
-            [company_bytes.as_deref(), county_bytes.as_deref()],
+            [
+                company_bytes.as_deref(),
+                county_bytes.as_deref(),
+                pay_fight_bytes.as_deref(),
+            ],
         )?;
         let digest = content_digest::sha256_of(&bytes);
         Ok(Self {
@@ -515,6 +593,7 @@ impl MaterialWorldRegister {
             public_venue,
             city_pd,
             county_review,
+            pay_fight,
             canonical_bytes: SharedCanonicalBytes::from_vec(bytes),
             catalog_digest: catalog.catalog_digest(),
             digest,
@@ -537,6 +616,7 @@ impl MaterialWorldRegister {
                     public_venue: self.public_venue,
                     city_pd: self.city_pd,
                     county_review: self.county_review,
+                    pay_fight: self.pay_fight,
                 },
                 resolver,
             );
@@ -567,6 +647,7 @@ impl MaterialWorldRegister {
                 public_venue: self.public_venue,
                 city_pd: self.city_pd,
                 county_review: self.county_review,
+                pay_fight: self.pay_fight,
             },
             AssemblyEvidence {
                 resolver,
@@ -587,6 +668,23 @@ impl MaterialWorldRegister {
     ) -> Result<Self, MaterialWorldError> {
         self.organizer = Some((config, state, journal));
         self.rebuild_binding(catalog, None)
+    }
+
+    /// Bind the organizer on a register whose other sections need the graph session's
+    /// resolver, as City PD's does.
+    ///
+    /// # Errors
+    /// Refuses an organizer the register's other sections do not admit.
+    pub fn with_organizer_resolved(
+        mut self,
+        catalog: &MaterialCatalog,
+        config: OrganizerConfig,
+        state: OrganizerState,
+        journal: OrganizerPeriodJournal,
+        resolver: &StableElementResolver,
+    ) -> Result<Self, MaterialWorldError> {
+        self.organizer = Some((config, state, journal));
+        self.rebuild_binding(catalog, Some(resolver))
     }
 
     /// Bind the private opponent using the resolver of the same graph session.
@@ -627,6 +725,26 @@ impl MaterialWorldRegister {
     #[must_use]
     pub const fn county_review(&self) -> Option<&CountyReviewRegister> {
         self.county_review.as_ref()
+    }
+
+    /// Bind the pay fight's section: a world with it weighs the pay fight at each close (ADR323).
+    ///
+    /// # Errors
+    /// Refuses orders that are not the next period's, or the bindings of the other sections.
+    pub fn with_pay_fight(
+        mut self,
+        catalog: &MaterialCatalog,
+        register: PayFightRegister,
+        resolver: Option<&StableElementResolver>,
+    ) -> Result<Self, MaterialWorldError> {
+        self.pay_fight = Some(register);
+        self.rebuild_binding(catalog, resolver)
+    }
+
+    /// The pay fight's section, present exactly where the world weighs the pay fight.
+    #[must_use]
+    pub const fn pay_fight(&self) -> Option<&PayFightRegister> {
+        self.pay_fight.as_ref()
     }
 
     /// Bind the independent public desk and its retained public records.
@@ -773,6 +891,7 @@ impl MaterialWorldRegister {
         let TrailingFrames {
             company: company_wire,
             county: county_wire,
+            pay_fight: pay_fight_wire,
         } = take_trailing_frames(version, &mut sections)?;
         if (catalog.company_portfolios.is_some() && tick > 0) != company_wire.is_some() {
             return Err(MaterialWorldError::Wire);
@@ -799,16 +918,24 @@ impl MaterialWorldRegister {
             public_venue.as_ref(),
         )?;
         let city_pd = city_pd::decode(city_pd_wire, catalog, &state, tick, resolver)?;
-        validate_city_pd_venue(city_pd.as_ref(), public_venue.as_ref())?;
+        validate_city_pd_venue(
+            city_pd.as_ref(),
+            public_venue.as_ref(),
+            organizer.as_ref().map(|(config, _, _)| config),
+        )?;
         let canonical_city_pd = city_pd::encode(city_pd.as_ref(), catalog, &state, tick, resolver)?;
         let county_review = county_wire.map(county_review::decode).transpose()?;
         if let Some(register) = &county_review {
             county_review::validate_world(register, &state, tick)?;
         }
+        let pay_fight = pay_fight_wire
+            .map(|frame| pay_fight::decode(frame, tick))
+            .transpose()?;
         let canonical_length = header
             .checked_add(24)
             .and_then(|n| n.checked_add(company_wire.map_or(0, |r| r.len().saturating_add(8))))
             .and_then(|n| n.checked_add(county_wire.map_or(0, |r| r.len().saturating_add(8))))
+            .and_then(|n| n.checked_add(pay_fight_wire.map_or(0, |r| r.len().saturating_add(8))))
             .and_then(|count| count.checked_add(canonical_state.len()))
             .and_then(|count| count.checked_add(canonical_organizer.len()))
             .and_then(|count| count.checked_add(canonical_city_pd.len()))
@@ -837,6 +964,7 @@ impl MaterialWorldRegister {
             public_venue,
             city_pd,
             county_review,
+            pay_fight,
             canonical_bytes,
             catalog_digest: catalog.catalog_digest(),
             digest,
@@ -853,16 +981,26 @@ impl MaterialWorldRegister {
         catalog: &MaterialCatalog,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         let transition = babylon_material_circuit::advance_material_circuit(catalog, &self.state)?;
-        self.prepare_transition(catalog, transition, None, &[])
+        self.prepare_transition(
+            catalog,
+            transition,
+            None,
+            &[],
+            &StateForces::default(),
+            None,
+        )
     }
 
-    /// Seal the result of the shared closed-period planner on this exact opening.
+    /// Seal the result of the shared closed-period planner on this exact opening. `orders` are the orders the close
+    /// took (ADR323), whose member shares' dues the meeting reads each share's pay by.
     pub(crate) fn prepare_transition(
         &self,
         catalog: &MaterialCatalog,
         transition: MaterialCircuitTransition,
         commitment: Option<&OrganizerCommitment>,
         venue_sources: &[AdmittedPublicVenueSource],
+        forces: &StateForces,
+        orders: Option<&PeriodOrders>,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         if self.state.period.checked_add(1) != Some(transition.state.period) {
             return Err(MaterialWorldError::PeriodMismatch);
@@ -927,8 +1065,27 @@ impl MaterialWorldRegister {
                 )
             })
             .transpose()?;
-        let register = Self::from_candidate(catalog, transition.state, portfolios)?;
+        // The close spent the orders the section held; it carries the book until the weighings of this close.
+        let applied = orders.map_or(&[][..], |orders| orders.share_dues.as_slice());
+        let pay_fight_receipts = self
+            .pay_fight
+            .as_ref()
+            .map(|_| PayFightReceipts::of(&transition, applied))
+            .transpose()?;
+        let carried = self
+            .pay_fight
+            .as_ref()
+            .map(|register| PayFightRegister::try_new(register.book().clone(), None))
+            .transpose()?;
+        let organization_household_pay = match self.organizer_config() {
+            Some(config) if config.organization.is_some() => {
+                organization_meeting::household_pay(&transition.member_labor_use)?
+            }
+            _ => Vec::new(),
+        };
+        let register = Self::from_candidate(catalog, transition.state, portfolios, carried)?;
         Ok(PreparedMaterialWorld {
+            pay_fight_receipts,
             prior_digest: self.digest,
             register,
             receipt_bytes: receipts,
@@ -942,6 +1099,8 @@ impl MaterialWorldRegister {
             public_venue_opening: self.public_venue.clone(),
             agency_attendance,
             venue_sources: venue_sources.to_vec(),
+            organization_household_pay,
+            forces: *forces,
         })
     }
 }
@@ -953,10 +1112,12 @@ fn register_bytes(
     completed_tick: u64,
     state_bytes: &[u8],
     frames: &[&[u8]; 2],
-    trailing: [Option<&[u8]>; 2],
+    trailing: [Option<&[u8]>; 3],
 ) -> Result<Vec<u8>, MaterialWorldError> {
-    let [company, county] = trailing;
-    let (domain, version) = if county.is_some() {
+    let [company, county, pay_fight] = trailing;
+    let (domain, version) = if pay_fight.is_some() {
+        (PAY_FIGHT_REGISTER_DOMAIN, 10_u32)
+    } else if county.is_some() {
         (COUNTY_REGISTER_DOMAIN, 9_u32)
     } else if company.is_some() {
         (COMPANY_REGISTER_DOMAIN, 8_u32)
@@ -969,6 +1130,7 @@ fn register_bytes(
         Some(frames[1]),
         company,
         county,
+        pay_fight,
     ];
     let mut length = domain
         .len()
@@ -995,9 +1157,35 @@ fn register_bytes(
     Ok(bytes)
 }
 
+/// Whether `case` is the case of a call at the workplace the organizer's terms name: no venue
+/// record stands behind a case opened from a stoppage, so its source is the stoppage's own
+/// identity under the campaign, the site, the unit and the period the call was put.
+fn is_stoppage_case(
+    city_pd: &CityPdRegister,
+    organizer: Option<&OrganizerConfig>,
+    case: &CityPdCase,
+) -> bool {
+    organizer
+        .and_then(|config| config.strike)
+        .is_some_and(|terms| {
+            case.source_receipt_id.is_none()
+                && case.case_source_witness_id.is_none()
+                && case.source_id
+                    == babylon_practice_contract::stoppage_source_id(
+                        city_pd.config.campaign_id,
+                        &ObservedStoppage {
+                            site_id: terms.site_id,
+                            unit_id: terms.unit_id,
+                            called_period: case.observed_period,
+                        },
+                    )
+        })
+}
+
 fn validate_city_pd_venue(
     city_pd: Option<&CityPdRegister>,
     venue: Option<&PublicVenueHistory>,
+    organizer: Option<&OrganizerConfig>,
 ) -> Result<(), MaterialWorldError> {
     let Some(city_pd) = city_pd else {
         return Ok(());
@@ -1016,6 +1204,12 @@ fn validate_city_pd_venue(
     let mut sources = BTreeSet::new();
     for case in &city_pd.state.cases {
         if !sources.insert(case.source_id) {
+            return Err(MaterialWorldError::Wire);
+        }
+        if case.source_kind == CityPdCaseSource::ObservedStoppage {
+            if is_stoppage_case(city_pd, organizer, case) {
+                continue;
+            }
             return Err(MaterialWorldError::Wire);
         }
         let matches: Vec<_> = venue
@@ -1037,15 +1231,11 @@ fn validate_city_pd_venue(
             ) if case.acquired_period == 0
                 && case.source_receipt_id.is_none()
                 && case.case_source_witness_id.is_none() => {}
-            (
-                CityPdCaseSource::ObservedOrganizerReceipt,
-                PublicVenueRecordKind::ContactCompleted {
-                    organizer_receipt_id,
-                    ..
-                },
-            ) if case.source_receipt_id == Some(*organizer_receipt_id)
-                && case.case_source_witness_id.is_some()
-                && case.observed_period < case.acquired_period => {}
+            (CityPdCaseSource::ObservedOrganizerReceipt, kind)
+                if kind.organizer_receipt_id().is_some()
+                    && case.source_receipt_id == kind.organizer_receipt_id()
+                    && case.case_source_witness_id.is_some()
+                    && case.observed_period < case.acquired_period => {}
             _ => return Err(MaterialWorldError::Wire),
         }
     }
@@ -1055,6 +1245,8 @@ fn validate_city_pd_venue(
 /// Detached exact successor and its immutable material event evidence.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedMaterialWorld {
+    /// The receipts the pay fight's weighings read, present exactly where the opening weighs it.
+    pay_fight_receipts: Option<PayFightReceipts>,
     prior_digest: [u8; 32],
     register: MaterialWorldRegister,
     receipt_bytes: Vec<u8>,
@@ -1068,9 +1260,20 @@ pub struct PreparedMaterialWorld {
     public_venue_opening: Option<PublicVenueHistory>,
     agency_attendance: Vec<AgencyObservationFundingReceipt>,
     venue_sources: Vec<AdmittedPublicVenueSource>,
+    /// The wages each household's members accrued in the period, where the organizer keeps an organization
+    /// book; a membership decision weighs them against dues (PER-401).
+    organization_household_pay: Vec<(FinalDemandPrincipalId, i128)>,
+    /// The state and federal forces the campaign carries, recomputed at admission and never
+    /// stored (ADR347 E.2).
+    forces: StateForces,
 }
 
 impl PreparedMaterialWorld {
+    /// The state and federal forces the State's tree reads this close (ADR347 C.2).
+    #[must_use]
+    pub const fn forces(&self) -> &StateForces {
+        &self.forces
+    }
     /// Every optional section of the candidate register. A writer changes the one it owns and
     /// keeps the rest, so no writer can drop another's section.
     fn sections(&self) -> RegisterSections {
@@ -1080,6 +1283,7 @@ impl PreparedMaterialWorld {
             public_venue: self.register.public_venue.clone(),
             city_pd: self.register.city_pd.clone(),
             county_review: self.register.county_review.clone(),
+            pay_fight: self.register.pay_fight.clone(),
         }
     }
     pub(crate) fn organizer_collection_fact(&self) -> Option<&OrganizerCollectionFact> {
@@ -1091,8 +1295,89 @@ impl PreparedMaterialWorld {
     pub(crate) fn organizer_period_time_resources(
         &self,
         config: &OrganizerConfig,
+        detentions: &PeriodDetentions,
     ) -> Result<OrganizerPeriodTimeResources, MaterialWorldError> {
-        organizer_time::resources(&self.register.state, config, self.register.completed_tick)
+        organizer_time::resources(
+            &self.register.state,
+            config,
+            self.register.completed_tick,
+            &detentions.quiet_households,
+        )
+    }
+
+    /// The detentions City PD's opening register puts before the organization this period
+    /// (ADR344 R1 and R2), by any force and those that begin in it included, each priced from
+    /// its own force's terms (ADR347 C.7).
+    ///
+    /// # Errors
+    /// `CityPd` when the opening register's detention decision cannot be drawn.
+    pub(crate) fn organization_period_detentions(
+        &self,
+        rng: RngSeedContext<'_>,
+        config: &OrganizerConfig,
+        opening: &OrganizerState,
+    ) -> Result<PeriodDetentions, MaterialWorldError> {
+        organization_meeting::period_detentions(
+            self.city_pd_opening.as_ref(),
+            &self.forces,
+            rng,
+            self.register.completed_tick,
+            config,
+            opening,
+        )
+    }
+
+    /// Resolve the organization's meeting, memberships, invitations and liberal acts of this period from the
+    /// candidate's closed receipts, after the period's practice resolved (PER-401). A campaign that keeps no
+    /// organization book is returned unchanged.
+    ///
+    /// # Errors
+    /// `Organizer` for a refusal of the organization's period; the household time book's bindings.
+    /// What a doctrine declaration of this period can spend from the organization's account (PER-409): the
+    /// account's cash after the close where the world weighs the pay fight and holds a business in the
+    /// organization's county for the price to pay; nothing otherwise, so every node with a money price resolves
+    /// `DoctrineFundsShort`. The meeting's support of the period pays from what the declaration left.
+    ///
+    /// # Errors
+    /// `Wire` for an organization account the book does not hold.
+    pub(crate) fn organizer_doctrine_funds(
+        &self,
+        catalog: &MaterialCatalog,
+        config: &OrganizerConfig,
+    ) -> Result<i128, MaterialWorldError> {
+        doctrine_purchase::funds(
+            catalog,
+            &self.register.state,
+            config,
+            self.register.pay_fight.as_ref(),
+        )
+    }
+
+    pub(crate) fn resolve_organization_meeting(
+        &self,
+        inputs: &OrganizationPeriod<'_>,
+        resolved: ResolvedOrganizerPeriod,
+    ) -> Result<ResolvedOrganizerPeriod, MaterialWorldError> {
+        let support_funds = organization_meeting::support_funds(
+            &self.register.state,
+            inputs.config,
+            self.register.pay_fight.as_ref(),
+        )?;
+        organization_meeting::resolve(
+            &organization_meeting::ClosedPeriod {
+                state: &self.register.state,
+                period: self.register.completed_tick,
+                pay: &self.organization_household_pay,
+                support_funds_micros: support_funds,
+                pay_fight: self
+                    .pay_fight_receipts
+                    .as_ref()
+                    .zip(self.register.pay_fight.as_ref()),
+            },
+            inputs,
+            self.register.public_venue().map(|history| &history.policy),
+            resolved,
+        )
     }
 
     pub(crate) fn set_organizer_with_household_time(
@@ -1159,6 +1444,94 @@ impl PreparedMaterialWorld {
     #[must_use]
     pub fn organizer_workplace_facts(&self) -> Option<&OrganizerWorkplaceFacts> {
         self.organizer_facts.as_ref()
+    }
+
+    /// The pay fight's weighings of this close (ADR323), once, where the opening weighs the fight: PF7 for each
+    /// workplace struck in it and PF5 for each household where one of the calls of `asks` stands, each of its
+    /// funds paying strike pay to its members who stop and each of its dues taken from the next period's pay
+    /// (PF3). The section becomes the book after them and the next period's orders. A call whose employer gave
+    /// way ends in the organizer's record (PF11), and the organization's book keeps where its whole members are
+    /// paid a wage as the next period opens (ADR349 R10). Returns what the weighings decided.
+    ///
+    /// # Errors
+    /// `Wire` where the opening does not weigh the fight or this close was weighed; `PayFight` for a refusal of
+    /// the weighings; the bindings of the other sections.
+    pub(crate) fn weigh_pay_fight(
+        &mut self,
+        catalog: &MaterialCatalog,
+        asks: &PayFightAsks,
+        resolver: &StableElementResolver,
+    ) -> Result<PayFightOutcomes, MaterialWorldError> {
+        let (Some(receipts), Some(carried)) = (&self.pay_fight_receipts, &self.register.pay_fight)
+        else {
+            return Err(MaterialWorldError::Wire);
+        };
+        // The bail the period's meeting paid (PER-385) and the price of the node the period declared (PER-409)
+        // are the organization's own payments at the next opening, one row for each payee in key order.
+        let bail = organization_meeting::bail_payments(
+            self.register.organizer_config(),
+            self.register.organizer_journal(),
+            self.register.city_pd().map(|pd| &pd.config),
+            self.register.completed_tick,
+        );
+        let purchase = doctrine_purchase::order(
+            catalog,
+            &self.register.state,
+            self.register.organizer_config(),
+            self.register.organizer_journal(),
+            self.register.completed_tick,
+        )?;
+        // The member shares are read from the roster and this close's staffing (ADR348 R6).
+        let shares = match (
+            self.register.organizer_config(),
+            self.register.organizer_state(),
+        ) {
+            (Some(config), Some(state)) => {
+                pay_fight::member_shares(config, state, &self.register.state, &receipts.workers)?
+            }
+            _ => Vec::new(),
+        };
+        let asks = PayFightAsks {
+            payments: doctrine_purchase::merged(bail.into_iter().chain(purchase))?,
+            shares,
+            ..asks.clone()
+        };
+        let (next, mut outcomes) = pay_fight::weigh(
+            carried,
+            self.register.completed_tick,
+            &self.register.state,
+            receipts,
+            &asks,
+        )?;
+        let mut sections = self.sections();
+        if let Some((config, state, _)) = &mut sections.organizer {
+            outcomes.called_period = state
+                .strike_call
+                .filter(|_| config.strike.is_some())
+                .map(|call| call.called_period);
+            outcomes.ended = pay_fight::end_won_call(
+                config,
+                state,
+                carried.book(),
+                self.register.completed_tick,
+                &outcomes.gave_way,
+            )?;
+            // Where the whole members are paid as the next period opens, after the meeting (ADR349 R10).
+            let places = pay_fight::whole_member_workplaces(config, state, &self.register.state)?;
+            if let Some(book) = state.organization.as_mut() {
+                book.whole_member_workplaces = places;
+            }
+        }
+        sections.pay_fight = Some(next);
+        self.register = MaterialWorldRegister::build(
+            catalog,
+            self.register.completed_tick,
+            self.register.state.clone(),
+            sections,
+            Some(resolver),
+        )?;
+        self.pay_fight_receipts = None;
+        Ok(outcomes)
     }
 
     pub(crate) fn set_organizer(
@@ -1234,6 +1607,17 @@ impl PreparedMaterialWorld {
                     catalog, &mut state, period, &uses,
                 )?;
             }
+        }
+        county_review::hold_cap_to_lines(&config, catalog, &mut state)?;
+        // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it
+        // reads the threat City PD documented in the period that closed.
+        if let Some(pd) = self.register.city_pd() {
+            let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
+            county_review::choose_debt_order(
+                PublicAccountId::from_bytes(config.public_account_id),
+                threat,
+                &mut state,
+            )?;
         }
         self.register = MaterialWorldRegister::build(
             catalog,
@@ -1449,7 +1833,9 @@ pub fn decode_material_organizer_evidence(
     let private_wire = take_organizer_section(&mut sections)?;
     let company_frame = take_trailing_frames(version, &mut sections)?.company;
     if (catalog.company_portfolios.is_some() && tick > 0) != company_frame.is_some()
-        || !matches!(private_wire.first(), Some(0 | 1))
+        // The City PD's frame leads with 1, with 2 beside the State's tree, or with 3 beside the
+        // tree and the detention act (`city_pd::decode`).
+        || !matches!(private_wire.first(), Some(0..=3))
         || (private_wire.first() == Some(&0) && private_wire.len() != 1)
     {
         return Err(MaterialWorldError::Wire);
@@ -1543,10 +1929,14 @@ pub(crate) fn organizer_workplace_facts(
         .iter()
         .find(|row| row.process_id == process_id)
         .map_or(0, |receipt| receipt.produced_batches);
-    let labor = catalog
-        .labor_coefficients
-        .iter()
-        .find(|row| row.process_id == process_id)
+    // The hours of a batch at the step the process stood at through the period (PER-388).
+    let labor = babylon_material_circuit::technique::labour(catalog, opening, process_id)
+        .map_err(|error| match error {
+            babylon_material_circuit::MaterialCircuitError::Arithmetic => {
+                MaterialWorldError::Arithmetic
+            }
+            _ => MaterialWorldError::Wire,
+        })?
         .ok_or(MaterialWorldError::Wire)?;
     let (maintenance_enabled_batches, maintenance_consumed_batches, maintenance_expired_batches) =
         match (
@@ -1651,6 +2041,9 @@ const STORED_SERVICE_RECEIPTS_PER_PERIOD: usize = 196_608;
 /// `MAX_COMPANY_BASIS_MOVEMENTS` had before it was raised, for the same reason.
 const STORED_COMPANY_BASIS_MOVEMENTS: usize = 1_769_472;
 
+/// Family 30, equipment wear: a period stores one receipt for each installed cohort it wore, so the family takes
+/// the cohorts' bound.
+///
 /// Canonical collection limit for an admitted zero-based receipt family.
 /// Callers must first require `index < RECEIPT_FAMILY_COUNT`.
 #[must_use]
@@ -1659,6 +2052,7 @@ pub const fn receipt_row_limit(index: usize) -> usize {
         6 => babylon_material_circuit::MAX_HANDLING_RECEIPTS_PER_PERIOD,
         10 => babylon_material_circuit::MAX_MONEY_TRANSFERS_PER_PERIOD,
         19 => STORED_SERVICE_RECEIPTS_PER_PERIOD,
+        30 => babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS,
         11 | 27 | 28 | 40 => babylon_material_circuit::MAX_STAFFING_MEMBERS,
         15 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
         18 | 24 => babylon_material_circuit::MAX_MONETARY_ACCOUNTS,
@@ -1868,29 +2262,89 @@ macro_rules! encode_receipt_family_rows {
                 &$source.resident_workforce_attrition,
                 &mut $bytes,
             ),
+            41 => opening_receipt::encode_markets(&$source.market_clearings, $tick, &mut $bytes)?,
+            42 => opening_receipt::encode_wants(&$source.household_wants, $tick, &mut $bytes)?,
+            43 => opening_receipt::encode_tiers(&$source.household_tiers, $tick, &mut $bytes)?,
+            44 => opening_receipt::encode_programs(&$source.public_programs, $tick, &mut $bytes)?,
+            45 => adjustment_receipt::encode(&$source.adjustments, $tick, &mut $bytes)?,
+            46 => super::order_receipt::encode(
+                &super::order_receipt::withheld_of(&$source.orders)?,
+                $tick,
+                &mut $bytes,
+            )?,
+            47 => super::order_receipt::encode_rates(
+                &super::order_receipt::rates_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
+            48 => super::order_receipt::encode_fund_payments(
+                &super::order_receipt::fund_payments_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
+            49 => super::order_receipt::encode_wage_shares(
+                &super::order_receipt::wage_shares_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
+            50 => super::order_receipt::encode_organization_payments(
+                &super::order_receipt::organization_payments_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
+}
+
+/// Whether the transition comes from a world whose records format 22 cannot carry: a catalog with a market
+/// policy, or a state with the public-program extension. Such a world writes format 23 in every period.
+fn writes_opening_records(
+    catalog: &MaterialCatalog,
+    transition: &MaterialCircuitTransition,
+) -> bool {
+    catalog.market_clearing.is_some() || transition.state.has_public_program_extension()
 }
 
 fn company_receipt_format(
     catalog: &MaterialCatalog,
     transition: &MaterialCircuitTransition,
 ) -> Result<MaterialReceiptFormat, MaterialWorldError> {
-    // The stored records do not yet carry a budget in proportion, a program or a layoff record; a
-    // later change teaches the register, its stored records and its projections.
-    if transition.state.has_public_program_extension() || !transition.public_programs.is_empty() {
+    let opening = writes_opening_records(catalog, transition);
+    // Formats 20 to 22 carry no program, market, want, tier or adjustment row; a world that writes them
+    // and has one is refused, as it always was.
+    let has_opening_rows = !transition.public_programs.is_empty()
+        || !transition.market_clearings.is_empty()
+        || !transition.household_wants.is_empty()
+        || !transition.household_tiers.is_empty()
+        || !transition.adjustments.is_empty();
+    if has_opening_rows && !opening {
         return Err(MaterialWorldError::Wire);
     }
-    let format = if super::lifecycle_receipt::validate_close(
+    // Only format 24 carries what the orders of a period did (ADR323), and only hours withheld, rates set,
+    // payments from a fund and shares of wages, in a world that writes the opening's records.
+    let orders = !transition.orders.is_empty();
+    if orders {
+        if !opening {
+            return Err(MaterialWorldError::Wire);
+        }
+        super::order_receipt::withheld_of(&transition.orders)?;
+    }
+    let lifecycle = super::lifecycle_receipt::validate_close(
         &transition.state,
         &transition.household_lifecycle,
-    )? {
+    )?;
+    let company = lifecycle || !catalog.company_payouts.is_empty();
+    let format = if orders {
+        MaterialReceiptFormat::Orders
+    } else if opening {
+        MaterialReceiptFormat::OpeningRecords
+    } else if lifecycle {
         MaterialReceiptFormat::HouseholdLifecycle
-    } else if catalog.company_payouts.is_empty() {
-        MaterialReceiptFormat::Site
-    } else {
+    } else if company {
         MaterialReceiptFormat::Company
+    } else {
+        MaterialReceiptFormat::Site
     };
     let expected_claims = catalog.company_payouts.iter().flat_map(|c| {
         c.claims
@@ -1904,25 +2358,100 @@ fn company_receipt_format(
     {
         return Err(MaterialWorldError::Wire);
     }
-    // The stored records do not yet carry the market's receipt; a later change teaches them.
-    if !transition.market_clearings.is_empty() {
-        return Err(MaterialWorldError::Wire);
-    }
-    // Nor do they carry the tiers' records; any period of a catalog with wants has both, so this also
-    // covers the rows wants add to other families (fulfillments, handling, transfers, performance).
-    if !transition.household_wants.is_empty() || !transition.household_tiers.is_empty() {
-        return Err(MaterialWorldError::Wire);
-    }
-    if format != MaterialReceiptFormat::Site {
+    if company {
+        // Advances are paid only where the catalog asks for them beside equipment paid at delivery.
+        let advances = catalog
+            .market_clearing
+            .as_ref()
+            .filter(|policy| policy.equipment_advance_at_order && policy.equipment_paid_at_delivery)
+            .map(|_| equipment_receipt::advances(&transition.investment));
+        let advances = equipment_receipt::with_returns(
+            advances,
+            &transition.adjustments,
+            &transition.money_transfers,
+        )?;
         super::basis_receipt::validate(
             &transition.company_basis,
             &transition.income,
             &transition.money_transfers,
+            advances.as_ref(),
         )?;
     } else if !transition.company_basis.is_empty() {
         return Err(MaterialWorldError::Wire);
     }
     Ok(format)
+}
+
+/// The families of format 23 and the families their rows explain.
+struct OpeningRecords<'a> {
+    markets: &'a [MarketClearingReceipt],
+    wants: &'a [HouseholdWantReceipt],
+    tiers: &'a [HouseholdTierReceipt],
+    programs: &'a [PublicProgramReceipt],
+    adjustments: &'a [AdjustmentReceipt],
+    members: &'a [StaffingMemberReceipt],
+    prices: &'a [PriceReceipt],
+    service_markets: &'a [ServiceMarketReceipt],
+    demand: &'a [HouseholdDemandReceipt],
+    investment: &'a [InvestmentReceipt],
+    money: &'a [MoneyTransferReceipt],
+    /// When the money of an equipment order leaves its buyer.
+    payment: EquipmentPayment,
+    /// Whether an account's product may have several sellers (the opening's shares).
+    several_sellers: bool,
+    /// Whether the world has a market policy: its providers plan what their buyers could pay for.
+    priced: bool,
+}
+
+impl<'a> OpeningRecords<'a> {
+    /// The rows of a transition, under the rules its catalog's market policy asks for.
+    fn of_transition(catalog: &MaterialCatalog, transition: &'a MaterialCircuitTransition) -> Self {
+        let policy = catalog.market_clearing.as_ref();
+        Self {
+            markets: &transition.market_clearings,
+            wants: &transition.household_wants,
+            tiers: &transition.household_tiers,
+            programs: &transition.public_programs,
+            adjustments: &transition.adjustments,
+            members: &transition.staffing_members,
+            prices: &transition.prices,
+            service_markets: &transition.service_markets,
+            demand: &transition.household_demand,
+            investment: &transition.investment,
+            money: &transition.money_transfers,
+            payment: if policy.is_some_and(|policy| policy.equipment_paid_at_delivery) {
+                EquipmentPayment::AtDelivery
+            } else {
+                EquipmentPayment::AtOrder
+            },
+            several_sellers: policy.is_some_and(|policy| !policy.household_shares.is_empty()),
+            priced: policy.is_some(),
+        }
+    }
+}
+
+/// The joins of the opening's records: each family's keys, the moves against the member receipts, every
+/// held price that moved against the rests and raises, the demand rows' order and the money of the
+/// equipment orders. A register of formats 20 to 22 has none of the new rows, and its prices, demand rows
+/// and orders are held to the rules they always had.
+fn validate_opening_records(records: &OpeningRecords<'_>) -> Result<(), MaterialWorldError> {
+    recurring_receipt::validate_demand_order(records.demand, records.several_sellers)?;
+    equipment_receipt::validate_investment(
+        records.investment,
+        records.adjustments,
+        records.money,
+        records.payment,
+    )?;
+    opening_receipt::validate(
+        records.markets,
+        records.wants,
+        records.tiers,
+        records.programs,
+    )?;
+    adjustment_receipt::validate(records.adjustments, records.members)?;
+    let rests = Rests::new(records.adjustments)?;
+    recurring_receipt::validate_held(records.prices, &rests)?;
+    service_receipt::validate_held(records.service_markets, &rests, records.priced)
 }
 
 fn receipt_families(
@@ -1976,13 +2505,23 @@ fn receipt_families(
             transition.company_basis.len(),
             transition.household_lifecycle.len(),
             transition.resident_workforce_attrition.len(),
+            transition.market_clearings.len(),
+            transition.household_wants.len(),
+            transition.household_tiers.len(),
+            transition.public_programs.len(),
+            transition.adjustments.len(),
+            super::order_receipt::withheld_of(&transition.orders)?.len(),
+            super::order_receipt::rates_of(&transition.orders).len(),
+            super::order_receipt::fund_payments_of(&transition.orders).len(),
+            super::order_receipt::wage_shares_of(&transition.orders).len(),
+            super::order_receipt::organization_payments_of(&transition.orders).len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
     if families
         .iter()
         .enumerate()
-        .any(|(index, (count, _))| *count > receipt_row_limit(index))
+        .any(|(index, (count, _))| *count > format.row_limit(index))
     {
         return Err(MaterialWorldError::ByteLimit);
     }
@@ -2025,6 +2564,45 @@ fn encode_receipt_families(
     Ok(bytes)
 }
 
+/// The workforce's joins on encode: the lifecycle's members, the hours withheld by order (PF2), each payment
+/// from a fund and each share of wages with its transfer (PF3), and each member's rolls, use and pay.
+fn validate_workforce_joins(
+    transition: &MaterialCircuitTransition,
+    agency_paid: &[AgencyPaidReceipt],
+) -> Result<(), MaterialWorldError> {
+    super::lifecycle_receipt::validate_workforce(
+        &transition.household_lifecycle,
+        &transition.staffing_members,
+        &transition.resident_workforce_attrition,
+    )?;
+    let withheld = super::order_receipt::validate_join(
+        &super::order_receipt::withheld_of(&transition.orders)?,
+        &transition.staffing_members,
+        &transition.member_labor_use,
+    )?;
+    super::order_receipt::validate_fund_payment_join(
+        &super::order_receipt::fund_payments_of(&transition.orders),
+        &transition.money_transfers,
+    )?;
+    super::order_receipt::validate_wage_share_join(
+        &super::order_receipt::wage_shares_of(&transition.orders),
+        &transition.money_transfers,
+    )?;
+    super::order_receipt::validate_organization_payment_join(
+        &super::order_receipt::organization_payments_of(&transition.orders),
+        &transition.money_transfers,
+    )?;
+    workforce_receipt::validate_join(
+        &transition.resident_workforce_attrition,
+        &transition.staffing_members,
+        &transition.member_labor_use,
+        &transition.labor_use,
+        &transition.wage_accruals,
+        agency_paid,
+        &withheld,
+    )
+}
+
 /// Encode a complete material transition as canonical receipt evidence.
 ///
 /// # Errors
@@ -2049,19 +2627,7 @@ pub fn encode_material_receipts(
     let families = receipt_families(transition, agency_paid.len(), format)?;
     monetary_receipt::validate_order(&transition.wage_accruals, &transition.labor_use)?;
     agency_paid_receipt::validate_cancellations(&transition.money_transfers)?;
-    super::lifecycle_receipt::validate_workforce(
-        &transition.household_lifecycle,
-        &transition.staffing_members,
-        &transition.resident_workforce_attrition,
-    )?;
-    workforce_receipt::validate_join(
-        &transition.resident_workforce_attrition,
-        &transition.staffing_members,
-        &transition.member_labor_use,
-        &transition.labor_use,
-        &transition.wage_accruals,
-        &agency_paid,
-    )?;
+    validate_workforce_joins(transition, &agency_paid)?;
     agency_paid_receipt::validate(
         &agency_paid,
         &transition.wage_accruals,
@@ -2084,7 +2650,6 @@ pub fn encode_material_receipts(
         &transition.production,
         &transition.income,
     )?;
-    equipment_receipt::validate_investment(&transition.investment, &transition.money_transfers)?;
     installation_decision::validate(&transition.installation_decisions, &transition.installation)?;
     income_receipt::validate_order(&transition.income)?;
     aid_receipt::validate(&transition.aid, tick)?;
@@ -2104,6 +2669,7 @@ pub fn encode_material_receipts(
         &transition.distributions,
         &transition.contributions,
         &transition.company_distributions,
+        OpeningPostings::of_transition(transition),
         &transition.money_transfers,
     )?;
     service_receipt::validate_order(
@@ -2125,6 +2691,7 @@ pub fn encode_material_receipts(
         &transition.production_plans,
         &transition.prices,
     )?;
+    validate_opening_records(&OpeningRecords::of_transition(catalog, transition))?;
     household_time_receipt::validate(
         &transition.household_time,
         &transition.member_labor_use,
@@ -2150,6 +2717,19 @@ pub struct MaterialTickReceipts {
     pub investment: Vec<InvestmentReceipt>,
     pub staffing_members: Vec<StaffingMemberReceipt>,
     pub member_labor_use: Vec<MemberLaborUseReceipt>,
+    /// The hours withheld by order this period (ADR323), in member order; empty unless format 24.
+    pub withheld: Vec<WithheldReceipt>,
+    /// The rates set by order this period (ADR323, PF1), in workplace and unit order; empty unless format 24.
+    pub rates: Vec<RateReceipt>,
+    /// The payments from a fund by order this period (ADR323, PF3), in organization and household order; empty
+    /// unless format 24.
+    pub fund_payments: Vec<FundPaymentReceipt>,
+    /// The shares of wages taken by order this period (ADR323, PF3: dues), in household and organization order;
+    /// empty unless format 24.
+    pub wage_shares: Vec<WageShareReceipt>,
+    /// The organization payments by order this period (PER-385: bail), in organization and payee order; empty
+    /// unless format 24.
+    pub organization_payments: Vec<OrganizationPaymentReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
@@ -2181,6 +2761,17 @@ pub struct MaterialTickReceipts {
     pub local_fulfillments: Vec<babylon_material_circuit::LocalRetailFulfillmentReceipt>,
     pub local_transfers: Vec<babylon_material_circuit::LocalTransferReceipt>,
     pub maintenance: Option<MaintenanceReceipt>,
+    /// The market's receipt: one row a market that was short (format 23).
+    pub market_clearings: Vec<MarketClearingReceipt>,
+    /// What each household account wanted and bought beyond its needs (format 23).
+    pub household_wants: Vec<HouseholdWantReceipt>,
+    /// Each account's wants summed by tier (format 23).
+    pub household_tiers: Vec<HouseholdTierReceipt>,
+    /// What each public program owed and paid each recipient (format 23).
+    pub public_programs: Vec<PublicProgramReceipt>,
+    /// What the adjustment rules did, in the order they acted (format 23). The moves between places are
+    /// here: `staffing_members` closes each member before them.
+    pub adjustments: Vec<AdjustmentReceipt>,
 }
 
 /// Shared handle to one immutable committed receipt family.
@@ -2290,6 +2881,16 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         local_fulfillments: Vec::new(),
         local_transfers: Vec::new(),
         maintenance: None,
+        market_clearings: Vec::new(),
+        household_wants: Vec::new(),
+        household_tiers: Vec::new(),
+        public_programs: Vec::new(),
+        adjustments: Vec::new(),
+        withheld: Vec::new(),
+        rates: Vec::new(),
+        fund_payments: Vec::new(),
+        wage_shares: Vec::new(),
+        organization_payments: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -2297,7 +2898,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             return Err(MaterialWorldError::Wire);
         }
         let count = usize::try_from(cursor.u64()?).map_err(|_| MaterialWorldError::ByteLimit)?;
-        if count > receipt_row_limit(usize::from(tag - 1)) {
+        if count > format.row_limit(usize::from(tag - 1)) {
             return Err(MaterialWorldError::ByteLimit);
         }
         if tag == 10 && count > 1 {
@@ -2348,17 +2949,66 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             36 => result.collections.try_reserve_exact(count),
             37 => result.agency_paid.try_reserve_exact(count),
             39 => result.company_basis.try_reserve_exact(count),
-            38 if count > 0 || format == MaterialReceiptFormat::HouseholdLifecycle => {
+            38 if count > 0 || format.carries_lifecycle() => {
                 result.company_distributions.try_reserve_exact(count)
             }
             41 => result.resident_workforce_attrition.try_reserve_exact(count),
             40 if count > 0 => result.household_lifecycle.try_reserve_exact(count),
+            // Under format 23 a world without a lifecycle book has no lifecycle row.
+            40 if format.carries_opening_records() => Ok(()),
+            42 => result.market_clearings.try_reserve_exact(count),
+            43 => result.household_wants.try_reserve_exact(count),
+            44 => result.household_tiers.try_reserve_exact(count),
+            45 => result.public_programs.try_reserve_exact(count),
+            46 => result.adjustments.try_reserve_exact(count),
+            47 => result.withheld.try_reserve_exact(count),
+            48 => result.rates.try_reserve_exact(count),
+            49 => result.fund_payments.try_reserve_exact(count),
+            50 => result.wage_shares.try_reserve_exact(count),
+            51 => result.organization_payments.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
         .map_err(|_| MaterialWorldError::Allocation)?;
         for _ in 0..count {
             match tag {
+                42 => result
+                    .market_clearings
+                    .push(opening_receipt::decode_market(&mut cursor, resolve_tick)?),
+                43 => result
+                    .household_wants
+                    .push(opening_receipt::decode_want(&mut cursor, resolve_tick)?),
+                44 => result
+                    .household_tiers
+                    .push(opening_receipt::decode_tier(&mut cursor, resolve_tick)?),
+                45 => result
+                    .public_programs
+                    .push(opening_receipt::decode_program(&mut cursor, resolve_tick)?),
+                46 => result
+                    .adjustments
+                    .push(adjustment_receipt::decode(&mut cursor, resolve_tick)?),
+                47 => result
+                    .withheld
+                    .push(super::order_receipt::decode(&mut cursor, resolve_tick)?),
+                48 => result.rates.push(super::order_receipt::decode_rate(
+                    &mut cursor,
+                    resolve_tick,
+                )?),
+                49 => result
+                    .fund_payments
+                    .push(super::order_receipt::decode_fund_payment(
+                        &mut cursor,
+                        resolve_tick,
+                    )?),
+                50 => result
+                    .wage_shares
+                    .push(super::order_receipt::decode_wage_share(
+                        &mut cursor,
+                        resolve_tick,
+                    )?),
+                51 => result.organization_payments.push(
+                    super::order_receipt::decode_organization_payment(&mut cursor, resolve_tick)?,
+                ),
                 41 => result
                     .resident_workforce_attrition
                     .push(super::lifecycle_receipt::decode_attrition(&mut cursor)?),
@@ -2507,10 +3157,13 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                         unit_id: UnitId::from_bytes(cursor.take()?),
                         quantity: cursor.positive()?,
                     };
-                    if result
-                        .local_fulfillments
-                        .last()
-                        .is_some_and(|prior| prior.order_id >= row.order_id)
+                    // A market that clears by price hands over in the order it served its buyers; format 23
+                    // holds each order to one hand-over after the family is read.
+                    if !format.carries_opening_records()
+                        && result
+                            .local_fulfillments
+                            .last()
+                            .is_some_and(|prior| prior.order_id >= row.order_id)
                     {
                         return Err(MaterialWorldError::Wire);
                     }
@@ -2611,7 +3264,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                 28 => result
                     .staffing_members
                     .push(workforce_receipt::decode_staffing(
-                        format == MaterialReceiptFormat::HouseholdLifecycle,
+                        format.carries_lifecycle(),
                         &mut cursor,
                         resolve_tick,
                     )?),
@@ -2631,12 +3284,42 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
     if cursor.position != bytes.len() {
         return Err(MaterialWorldError::Wire);
     }
+    let handed_over: BTreeSet<_> = result
+        .local_fulfillments
+        .iter()
+        .map(|row| row.order_id)
+        .collect();
+    if handed_over.len() != result.local_fulfillments.len() {
+        return Err(MaterialWorldError::Wire);
+    }
     monetary_receipt::validate_order(&result.wage_accruals, &result.labor_use)?;
     agency_paid_receipt::validate_cancellations(&result.money_transfers)?;
     super::lifecycle_receipt::validate_workforce(
         &result.household_lifecycle,
         &result.staffing_members,
         &result.resident_workforce_attrition,
+    )?;
+    super::order_receipt::validate_family(&result.withheld, resolve_tick)?;
+    super::order_receipt::validate_rates(&result.rates, resolve_tick)?;
+    super::order_receipt::validate_fund_payments(
+        &result.fund_payments,
+        &result.money_transfers,
+        resolve_tick,
+    )?;
+    super::order_receipt::validate_wage_shares(
+        &result.wage_shares,
+        &result.money_transfers,
+        resolve_tick,
+    )?;
+    super::order_receipt::validate_organization_payments(
+        &result.organization_payments,
+        &result.money_transfers,
+        resolve_tick,
+    )?;
+    let withheld = super::order_receipt::validate_join(
+        &result.withheld,
+        &result.staffing_members,
+        &result.member_labor_use,
     )?;
     workforce_receipt::validate_join(
         &result.resident_workforce_attrition,
@@ -2645,6 +3328,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.labor_use,
         &result.wage_accruals,
         &result.agency_paid,
+        &withheld,
     )?;
     agency_paid_receipt::validate(
         &result.agency_paid,
@@ -2664,14 +3348,27 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.income,
     )?;
     equipment_receipt::validate_wear(&result.equipment_wear, &result.production, &result.income)?;
-    equipment_receipt::validate_investment(&result.investment, &result.money_transfers)?;
+    let opening = format.carries_opening_records();
     installation_decision::validate(&result.installation_decisions, &result.installation)?;
     income_receipt::validate_order(&result.income)?;
-    if format != MaterialReceiptFormat::Site {
+    // Format 23 is also written by a world without companies or a lifecycle book, which has no basis row.
+    let without_company = opening
+        && result.company_basis.is_empty()
+        && result.company_distributions.is_empty()
+        && result.household_lifecycle.is_empty();
+    if format != MaterialReceiptFormat::Site && !without_company {
+        // A reader without the catalog: format 23 may carry advances, each held to its own rule.
+        let advances = opening.then(|| equipment_receipt::advances(&result.investment));
+        let advances = equipment_receipt::with_returns(
+            advances,
+            &result.adjustments,
+            &result.money_transfers,
+        )?;
         super::basis_receipt::validate(
             &result.company_basis,
             &result.income,
             &result.money_transfers,
+            advances.as_ref(),
         )?;
     }
     aid_receipt::validate(&result.aid, resolve_tick)?;
@@ -2689,6 +3386,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.distributions,
         &result.contributions,
         &result.company_distributions,
+        OpeningPostings::of(&result.public_programs, &result.adjustments),
         &result.money_transfers,
     )?;
     service_receipt::validate_order(
@@ -2710,6 +3408,27 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.production_plans,
         &result.prices,
     )?;
+    validate_opening_records(&OpeningRecords {
+        markets: &result.market_clearings,
+        wants: &result.household_wants,
+        tiers: &result.household_tiers,
+        programs: &result.public_programs,
+        adjustments: &result.adjustments,
+        members: &result.staffing_members,
+        prices: &result.prices,
+        service_markets: &result.service_markets,
+        demand: &result.household_demand,
+        investment: &result.investment,
+        money: &result.money_transfers,
+        // A reader without the catalog: format 23 may carry each mend, held to its own rule.
+        payment: if opening {
+            EquipmentPayment::Either
+        } else {
+            EquipmentPayment::AtOrder
+        },
+        several_sellers: opening,
+        priced: opening,
+    })?;
     household_time_receipt::validate(
         &result.household_time,
         &result.member_labor_use,

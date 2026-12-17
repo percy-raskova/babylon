@@ -1,9 +1,10 @@
 //! Fixed-size symbols anchored to the geographic map, with bounded displacement for close peers.
 use super::ObserverMapCamera;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverUiState, ObserverViewport};
-use crate::production::PrimaryView;
+use crate::observer_ui::ObserverViewport;
 use crate::visual_assets::{MapSymbol, VisualAssets};
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::{EntityCommands, SystemParam};
@@ -27,7 +28,7 @@ pub(crate) struct GeographicSymbol {
     pub(crate) priority: u8,
     pub(crate) symbol: MapSymbol,
     pub(crate) label: String,
-    pub(crate) view: PrimaryView,
+    pub(crate) view: Option<Workspace>,
     pub(crate) surface: SurfaceId,
 }
 
@@ -145,8 +146,7 @@ type LeaderNodes<'w, 's> = Query<
 
 #[derive(SystemParam)]
 pub(super) struct SymbolViewport<'w, 's> {
-    ui: Res<'w, ObserverUiState>,
-    view: Res<'w, PrimaryView>,
+    position: Navigation<'w>,
     viewport: Res<'w, ObserverViewport>,
     scale: Res<'w, UiScale>,
     camera: Query<'w, 's, (&'static Camera, &'static Transform), With<ObserverMapCamera>>,
@@ -166,13 +166,12 @@ pub(super) fn place(
     mut leaders: LeaderNodes,
     mut exclusions: ResMut<MapLabelExclusions>,
 ) {
-    let active = matches!(*scene.view, PrimaryView::Map | PrimaryView::Organizer)
-        && !scene.ui.menu_open
-        && !scene.ui.splash_visible
-        && !scene.ui.archive_open
-        && !scene.ui.history_open
-        && !scene.ui.comparison_open
-        && scene.ui.disclosure.is_none();
+    let active = matches!(
+        scene.position.workspace(),
+        Some(Workspace::Map | Workspace::Organizer)
+    ) && scene.position.world_clear()
+        && !scene.position.shows_dossier()
+        && !scene.position.shows_history();
     let camera = scene
         .camera
         .single()
@@ -211,7 +210,7 @@ pub(super) fn place(
         };
         let rect = camera
             .as_ref()
-            .filter(|_| marker.view == *scene.view && node.display != Display::None)
+            .filter(|_| marker.view == scene.position.workspace() && node.display != Display::None)
             .zip(scene.viewport.0)
             .and_then(|((camera, transform), bounds)| {
                 let anchor = camera.world_to_viewport(transform, marker.anchor).ok()?;
@@ -281,6 +280,68 @@ fn locate_leader(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
+    use crate::observer_map3d::scene::projection_fixture;
+    use crate::observer_ui::ObserverUiState;
+
+    #[test]
+    fn county_symbols_are_seated_only_in_a_live_world_with_no_popover() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(NavigationPlugin)
+            .init_resource::<ObserverUiState>()
+            .init_resource::<MapLabelExclusions>()
+            .insert_resource(ObserverViewport(Some(projection_fixture::VIEWPORT)))
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, place);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn(projection_fixture::map_camera());
+        let marker = app
+            .world_mut()
+            .spawn((
+                GeographicSymbol {
+                    anchor: Vec3::ZERO,
+                    priority: 0,
+                    symbol: MapSymbol::Origin,
+                    label: "Wayne".into(),
+                    view: Some(Workspace::Map),
+                    surface: SurfaceId::ObserverShell,
+                },
+                Node {
+                    width: px(40),
+                    height: px(40),
+                    ..default()
+                },
+                Visibility::Hidden,
+            ))
+            .id();
+        app.world_mut().spawn(ChildOf(marker));
+        let seated = |app: &App| *app.world().get::<Visibility>(marker).expect("the marker");
+        for position in projection_fixture::covered_positions()
+            .into_iter()
+            .chain([NavigationSnapshot::in_game()])
+        {
+            support::put_at(&mut app, position);
+            app.update();
+            assert_eq!(
+                seated(&app),
+                if position == NavigationSnapshot::in_game() {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                },
+                "county symbol at {position:?}"
+            );
+        }
+        support::open_dossier(&mut app);
+        app.update();
+        assert_eq!(
+            seated(&app),
+            Visibility::Hidden,
+            "the archive still covers the live world"
+        );
+    }
+
     #[test]
     fn crowded_county_symbols_have_distinct_screen_targets() {
         let bounds = Rect::from_corners(Vec2::ZERO, Vec2::splat(600.0));

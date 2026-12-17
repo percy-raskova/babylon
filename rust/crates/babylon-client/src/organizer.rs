@@ -6,15 +6,23 @@ use serde_json::Value;
 use crate::observer::Perspective;
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
+mod action_style;
 mod amount_editor;
+mod archive_nav;
 mod draft;
 
 mod county;
 mod developments;
 mod editor;
+pub(crate) mod interface_tour;
 
+mod event_page;
+mod events;
 mod evidence;
 mod hearing;
+mod meeting;
+mod membership;
+pub(crate) mod navigation;
 
 mod partner_copy;
 mod presentation;
@@ -22,23 +30,39 @@ mod presentation;
 mod scene;
 
 mod board;
+mod closing_report;
+mod county_debt_ledger;
+mod county_debt_panel;
+mod decision_panel;
+mod detention;
+mod doctrine;
+mod organize_sites;
+mod organizing_demand;
+pub(crate) mod processing_feedback;
+mod reading_entry;
+pub(crate) mod resource_hud;
+mod strike_fund;
+mod strike_sites;
+mod withdraw;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
 pub(crate) mod workspace_copy;
 
 pub(crate) mod qualification_input;
+mod qualification_wire;
 
 pub(crate) mod ui;
 
 #[path = "organizer/client.rs"]
 mod client;
 
+pub(crate) use crate::navigation::OrganizerInspector;
 #[cfg(test)]
 use client::transport;
 pub use client::OrganizerPlugin;
 use client::RequestKind;
-pub(crate) use client::{report_reading, OrganizerClient, OrganizerInspector, StatusDisposition};
+pub(crate) use client::{report_reading, OrganizerClient, StatusDisposition};
 
 #[cfg(test)]
 use crate::observer::{ObserverSession, SessionPhase};
@@ -111,6 +135,11 @@ pub(crate) mod tests {
         assert!(session.installed(&session.context()));
         session.organizer_enabled = true;
         let view = OrganizerView {
+            doctrine: None,
+            meeting: None,
+            agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
             period: 3,
             actor_id: 90,
             authority_id: [1; 16],
@@ -142,7 +171,14 @@ pub(crate) mod tests {
             hearing: None,
             hearing_receipt: None,
             hearing_review: None,
+            strike: None,
             aid_options: Vec::new(),
+            other_strike_workplaces: Vec::new(),
+            strike_forecast: Vec::new(),
+            county_workplaces: Vec::new(),
+            investigated_workplaces: Vec::new(),
+            organizing_demands: Vec::new(),
+            county_forecast: Vec::new(),
         };
         (
             OrganizerClient {
@@ -1088,21 +1124,24 @@ pub(crate) mod tests {
             valid_through_period: 5,
             source_product_id: Some([6; 32]),
         });
-        client.inspector = OrganizerInspector::Evidence;
-        let (_, held) = presentation::inspector(&client, 2);
+        let (_, held) = presentation::inspector(&client, OrganizerInspector::Evidence, 2);
         assert!(!held.contains("999"));
-        let (_, current) = presentation::inspector(&client, 3);
+        let (_, current) = presentation::inspector(&client, OrganizerInspector::Evidence, 3);
         assert!(current.contains("999 kg"));
         assert!(current.contains("Received period 3"));
         assert!(current.contains("HISTORICAL REPORT"));
-        client.inspector = OrganizerInspector::Relationships;
-        let (_, held_relationships) = presentation::inspector(&client, 2);
+        let (_, held_relationships) =
+            presentation::inspector(&client, OrganizerInspector::Relationships, 2);
         assert!(
             held_relationships.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 3")
         );
         assert!(held_relationships.contains("Held history is period 2"));
         assert!(held_relationships.contains("periods 3"));
-        assert!(presentation::inspector(&client, 3).1.contains("periods 3"));
+        assert!(
+            presentation::inspector(&client, OrganizerInspector::Relationships, 3)
+                .1
+                .contains("periods 3")
+        );
     }
     #[test]
     fn completed_status_keeps_the_final_observation_load_and_then_closes_decisions() {

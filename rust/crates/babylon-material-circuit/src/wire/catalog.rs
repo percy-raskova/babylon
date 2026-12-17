@@ -4,7 +4,8 @@ use crate::AdjustmentRule;
 use crate::MaintenanceBinding;
 use crate::{
     AidMandate, AidTransport, HouseholdNeed, HouseholdTimeCommitment, HouseholdTimePolicy,
-    HouseholdWant, MaterialCatalogDefinition, MaterialCircuitError, ServiceInputPolicy,
+    HouseholdWant, MarketClearingPolicy, MaterialCatalogDefinition, MaterialCircuitError,
+    ServiceInputPolicy,
 };
 use crate::{CapacitySupply, CompanyConditionOrder};
 
@@ -40,6 +41,181 @@ const WANT_SCALE_CATALOG_SCHEMA_VERSION: u16 = 11;
 /// and 11 where those are written), then every byte the same catalog writes without it, then a tail (after the
 /// want scales' tail): the count of share rows and each row, then the count of reach rows and each row.
 const SHARED_CUSTOM_CATALOG_SCHEMA_VERSION: u16 = 12;
+
+/// A market policy that takes service inputs from the market writes this version right after the domain bytes,
+/// before every other version, then every byte the same catalog writes without it. Version 13 is left to rule
+/// A5 (plans through the chain), whose draft claims it.
+const MARKET_INPUTS_CATALOG_SCHEMA_VERSION: u16 = 14;
+
+/// The six rules of PER-379, each a flag of the market policy. A policy that sets one writes its version
+/// right after the domain bytes and after 14, in rising order, before every other version, then every byte the
+/// same catalog writes without it.
+const FREE_CASH_EQUIPMENT_CATALOG_SCHEMA_VERSION: u16 = 15;
+const ANY_MAKER_EQUIPMENT_CATALOG_SCHEMA_VERSION: u16 = 16;
+const INPUTS_FOLLOW_LABOUR_CATALOG_SCHEMA_VERSION: u16 = 17;
+const EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION: u16 = 18;
+const EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION: u16 = 19;
+const EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION: u16 = 20;
+
+/// Public budgets follow receipts (PER-380): a market policy that sets the flag writes this version after the
+/// versions of PER-379 and before every other version, then every byte the same catalog writes without it.
+const BUDGETS_FOLLOW_RECEIPTS_CATALOG_SCHEMA_VERSION: u16 = 21;
+
+/// An advance on equipment at the order (PER-379): a market policy that sets the flag writes this version after
+/// 21 and before every other version, then every byte the same catalog writes without it.
+const EQUIPMENT_ADVANCE_CATALOG_SCHEMA_VERSION: u16 = 22;
+
+/// A budget for each need (PER-378): a market policy that sets the flag writes this version after 22 and before
+/// every other version, then every byte the same catalog writes without it.
+const NEED_BUDGET_CATALOG_SCHEMA_VERSION: u16 = 23;
+
+/// A fund for equipment before the owners are paid (PER-370): a market policy that sets the flag writes this
+/// version after 23 and before every other version, then every byte the same catalog writes without it.
+const EQUIPMENT_FUND_CATALOG_SCHEMA_VERSION: u16 = 24;
+
+/// Restocking moves to a buyer's other makers (PER-370): a market policy that sets the flag writes this version
+/// after 24 and before every other version, then every byte the same catalog writes without it.
+const RESTOCK_MOVES_CATALOG_SCHEMA_VERSION: u16 = 25;
+
+/// Public accounts spend their idle cash (PER-380): a market policy that sets the flag writes this version after
+/// 25 and before every other version, then every byte the same catalog writes without it.
+const IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION: u16 = 26;
+
+/// `restart_reads_every_supplier`: a market policy that sets the flag writes this version after
+/// 26 and before every other version, then every byte the same catalog writes without it.
+const RESTART_SUPPLIERS_CATALOG_SCHEMA_VERSION: u16 = 27;
+
+/// `restart_prices_unoffered_input_free`: a market policy that sets the flag writes this version after
+/// 27 and before every other version, then every byte the same catalog writes without it.
+const RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION: u16 = 28;
+
+/// `limits_share_the_margin`: a market policy that sets the flag writes this version after 28 and before every
+/// other version, then every byte the same catalog writes without it.
+const SHARED_MARGIN_CATALOG_SCHEMA_VERSION: u16 = 30;
+
+/// `owners_put_in_wages`: a market policy that sets the flag writes this version after 30 or 28 and before every
+/// other version, then every byte the same catalog writes without it.
+const OWNER_WAGES_CATALOG_SCHEMA_VERSION: u16 = 32;
+
+/// `equipment_on_order_at_opening`: a market policy that sets the flag writes this version after 32 and before
+/// every other version, then every byte the same catalog writes without it.
+const ON_ORDER_AT_OPENING_CATALOG_SCHEMA_VERSION: u16 = 33;
+
+/// `merchants_plan_room`: a market policy that sets the flag writes this version after 33 and before every other
+/// version, then every byte the same catalog writes without it.
+const PLAN_ROOM_CATALOG_SCHEMA_VERSION: u16 = 34;
+
+/// `merchants_plan_held_back`: a market policy that sets the flag writes this version after 34 and before every
+/// other version, then every byte the same catalog writes without it.
+const PLAN_HELD_BACK_CATALOG_SCHEMA_VERSION: u16 = 35;
+
+/// `services_follow_hours_worked`: a market policy that sets the flag writes this version after 36 and before
+/// every other version, then every byte the same catalog writes without it.
+const HOURS_WORKED_CATALOG_SCHEMA_VERSION: u16 = 37;
+
+/// `services_serve_workplaces_first`: a market policy that sets the flag writes this version after 38 and before
+/// every other version, then every byte the same catalog writes without it.
+const WORKPLACES_FIRST_CATALOG_SCHEMA_VERSION: u16 = 39;
+
+/// `equipment_ordered_ahead`: a market policy that sets the flag writes this version after 35 and before every
+/// other version, then every byte the same catalog writes without it.
+const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
+
+/// `mechanize_on_reinvest`: a market policy that sets the switch writes this version after every flag version
+/// (36 to 39) and before every other version, then every byte the same catalog writes without it, then its
+/// mechanization ranges and industries as the very last tail.
+const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 40;
+
+/// `employers_move_pay` (ADR323, PF4): a market policy that sets the switch writes this version after 40 where
+/// that is written, else after every flag version, and before every other version, then every byte the same
+/// catalog writes without it.
+const EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION: u16 = 41;
+
+/// `public_debt` (ADR362): a market policy that carries the terms writes this version after 41 where that is
+/// written, else after every version before it, and before every other version, then every byte the same catalog
+/// writes without it, then its terms as the very last tail.
+const PUBLIC_DEBT_CATALOG_SCHEMA_VERSION: u16 = 42;
+
+/// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
+/// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
+/// and its lenders, counted as u32, in order.
+fn append_public_debt(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.public_debt.as_ref())
+    else {
+        return Ok(());
+    };
+    for value in [
+        terms.base_rate_bps,
+        terms.step_bps,
+        terms.highest_rate_bps,
+        terms.bound_periods,
+    ] {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+    out.extend_from_slice(&terms.opening_debt.micro_units().to_be_bytes());
+    super::state::try_append_bounded_rows(
+        out,
+        &terms.borrowers,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |b, borrower| {
+            b.extend_from_slice(&borrower.account.as_bytes());
+            super::state::append_bounded_rows(
+                b,
+                &borrower.lenders,
+                crate::MAX_MATERIAL_CIRCUIT_ROWS,
+                |b, lender| b.extend_from_slice(&lender.as_bytes()),
+            )
+        },
+    )
+}
+
+/// The bytes of a market policy's mechanization ranges and industries, written last where its switch is set: the
+/// count of ranges as u32, then each range's process, hours cut, cost cut and last step, in process order; then the
+/// count of industries as u32 and each industry's definition, opening fleet as u64 and unlock share as u16, in
+/// definition order.
+fn append_mechanization(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    let Some(policy) = catalog
+        .market_clearing
+        .as_ref()
+        .filter(|policy| policy.mechanize_on_reinvest)
+    else {
+        return Ok(());
+    };
+    super::state::append_bounded_rows(
+        out,
+        &policy.mechanization,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |b, row| {
+            b.extend_from_slice(&row.process_id.as_bytes());
+            b.extend_from_slice(&row.hours_cut_bps.to_be_bytes());
+            b.extend_from_slice(&row.cost_cut_bps.to_be_bytes());
+            b.extend_from_slice(&row.max_steps.to_be_bytes());
+        },
+    )?;
+    super::state::append_bounded_rows(
+        out,
+        &policy.mechanization_industries,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |b, row| {
+            b.extend_from_slice(&row.definition_id.as_bytes());
+            b.extend_from_slice(&row.opening_units.to_be_bytes());
+            b.extend_from_slice(&row.unlock_share_bps.to_be_bytes());
+        },
+    )
+}
+
+/// `bills_between_businesses`: a market policy that sets the flag writes this version after 37 and before every
+/// other version, then every byte the same catalog writes without it.
+const BILLS_CATALOG_SCHEMA_VERSION: u16 = 38;
 
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
@@ -274,6 +450,99 @@ fn append_policy(out: &mut Vec<u8>, policy: &CapacitySupply) -> Result<(), Mater
     Ok(())
 }
 
+/// The flags of a market policy that write a version and nothing else, each with its version, in the order they
+/// are written.
+fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 23] {
+    [
+        (
+            policy.equipment_from_free_cash,
+            FREE_CASH_EQUIPMENT_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_from_any_maker,
+            ANY_MAKER_EQUIPMENT_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.inputs_follow_labour,
+            INPUTS_FOLLOW_LABOUR_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_paid_at_delivery,
+            EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_without_opening_ceiling,
+            EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_from_realized_surplus,
+            EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.public_budgets_follow_receipts,
+            BUDGETS_FOLLOW_RECEIPTS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_advance_at_order,
+            EQUIPMENT_ADVANCE_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.households_budget_each_need,
+            NEED_BUDGET_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_fund_before_payout,
+            EQUIPMENT_FUND_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restock_moves_to_other_makers,
+            RESTOCK_MOVES_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.public_budgets_spend_idle_cash,
+            IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restart_reads_every_supplier,
+            RESTART_SUPPLIERS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restart_prices_unoffered_input_free,
+            RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.limits_share_the_margin,
+            SHARED_MARGIN_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.owners_put_in_wages,
+            OWNER_WAGES_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_on_order_at_opening,
+            ON_ORDER_AT_OPENING_CATALOG_SCHEMA_VERSION,
+        ),
+        (policy.merchants_plan_room, PLAN_ROOM_CATALOG_SCHEMA_VERSION),
+        (
+            policy.merchants_plan_held_back,
+            PLAN_HELD_BACK_CATALOG_SCHEMA_VERSION,
+        ),
+        (policy.equipment_ordered_ahead, AHEAD_CATALOG_SCHEMA_VERSION),
+        (
+            policy.services_follow_hours_worked,
+            HOURS_WORKED_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.bills_between_businesses,
+            BILLS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.services_serve_workplaces_first,
+            WORKPLACES_FIRST_CATALOG_SCHEMA_VERSION,
+        ),
+    ]
+}
+
 /// Canonical bytes for one validated catalog.
 ///
 /// # Errors
@@ -284,6 +553,29 @@ fn append_tail_versions(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
 ) -> (bool, bool, bool) {
+    if catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.service_inputs_from_the_market)
+    {
+        out.extend_from_slice(&MARKET_INPUTS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    if let Some(policy) = &catalog.market_clearing {
+        for (asked, version) in flag_versions(policy) {
+            if asked {
+                out.extend_from_slice(&version.to_be_bytes());
+            }
+        }
+        if policy.mechanize_on_reinvest {
+            out.extend_from_slice(&MECHANIZATION_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.employers_move_pay {
+            out.extend_from_slice(&EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.public_debt.is_some() {
+            out.extend_from_slice(&PUBLIC_DEBT_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+    }
     let blocks = catalog
         .handling_coefficients
         .iter()
@@ -388,6 +680,17 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
             append_wants(&mut out, &policy.household_wants)?;
         }
     }
+    append_tails(&mut out, catalog, (blocks, scales, shares))?;
+    Ok(out)
+}
+
+/// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
+/// then the mechanization ranges where the switch is set.
+fn append_tails(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+    (blocks, scales, shares): (bool, bool, bool),
+) -> Result<(), MaterialCircuitError> {
     if blocks {
         let count = u32::try_from(catalog.handling_coefficients.len())
             .map_err(|_| MaterialCircuitError::WireLimit)?;
@@ -397,10 +700,11 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
         }
     }
     if scales {
-        append_want_scales(&mut out, catalog)?;
+        append_want_scales(out, catalog)?;
     }
     if shares {
-        append_shares(&mut out, catalog)?;
+        append_shares(out, catalog)?;
     }
-    Ok(out)
+    append_mechanization(out, catalog)?;
+    append_public_debt(out, catalog)
 }

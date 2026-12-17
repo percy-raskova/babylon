@@ -97,7 +97,7 @@ pub(super) fn spawn_choices(body: &mut ChildSpawnerCommands) {
             ] {
                 ui::button(
                     panel,
-                    label(offer),
+                    &super::presentation::heading(OrganizerChoice::InviteToHearing(offer)),
                     OrganizerAction::Choose(OrganizerChoice::InviteToHearing(offer)),
                 );
             }

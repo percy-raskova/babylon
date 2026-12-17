@@ -142,6 +142,10 @@ pub(crate) struct Shelf {
 
 /// What one fixture holds.
 #[derive(Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch a rule or a shape of the fixture, each read by name"
+)]
 pub(crate) struct Fixture {
     pub shelves: Vec<Shelf>,
     /// The cash of each household account.
@@ -180,6 +184,12 @@ pub(crate) struct Fixture {
     /// A wage tax row for every household account at each of these rates (points), each to a public
     /// account of its own.
     pub wage_taxes: Vec<u16>,
+    /// A household's bid for a need spends at most the posted cost of what it asks (PER-378).
+    pub need_budget: bool,
+    /// The retailer plans its handling with room (PER-370).
+    pub plan_room: bool,
+    /// The retailer plans the hours its offer holds back (PER-370).
+    pub plan_held_back: bool,
 }
 
 /// The public account that takes the `row`th wage tax of a fixture.
@@ -212,6 +222,9 @@ impl Fixture {
             want_scale_bps: babylon_material_circuit::WANT_SCALE_ONE_BPS,
             wage: None,
             wage_taxes: vec![],
+            need_budget: false,
+            plan_room: false,
+            plan_held_back: false,
         }
     }
 
@@ -313,7 +326,36 @@ impl Fixture {
                 .as_ref()
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
+                    service_inputs_from_the_market: false,
+                    equipment_from_free_cash: false,
+                    equipment_from_any_maker: false,
+                    inputs_follow_labour: false,
+                    equipment_paid_at_delivery: false,
+                    equipment_without_opening_ceiling: false,
+                    equipment_from_realized_surplus: false,
+                    public_budgets_follow_receipts: false,
+                    equipment_advance_at_order: false,
+                    households_budget_each_need: self.need_budget,
+                    equipment_fund_before_payout: false,
+                    restock_moves_to_other_makers: false,
+                    public_budgets_spend_idle_cash: false,
+                    restart_reads_every_supplier: false,
+                    restart_prices_unoffered_input_free: false,
+                    owners_put_in_wages: false,
+                    equipment_on_order_at_opening: false,
+                    merchants_plan_room: self.plan_room,
+                    merchants_plan_held_back: self.plan_held_back,
+                    equipment_ordered_ahead: false,
+                    mechanize_on_reinvest: false,
+                    mechanization: Vec::new(),
+                    mechanization_industries: Vec::new(),
+                    services_follow_hours_worked: false,
+                    services_serve_workplaces_first: false,
+                    bills_between_businesses: false,
+                    limits_share_the_margin: false,
                     restock_by_shares: false,
+                    employers_move_pay: false,
+                    public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
                     adjustments: Vec::new(),

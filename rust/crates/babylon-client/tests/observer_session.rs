@@ -91,7 +91,7 @@ fn perspective_switch_while_advancing_does_not_allow_a_second_request() {
     state.installed(&state.context());
     assert!(state.begin_advance().is_none());
     assert!(state.acknowledge(request, 1, Some("committed".into())));
-    assert_eq!(state.perspective, Perspective::PlayerKnowledge);
+    assert_eq!(state.context().perspective, Perspective::PlayerKnowledge);
     assert!(!state.playing);
 }
 

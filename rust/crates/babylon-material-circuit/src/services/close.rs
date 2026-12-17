@@ -59,11 +59,13 @@ impl ServiceClose {
         donor: Option<FinalDemandPrincipalId>,
         lists: HouseholdLists,
         mut custom: SharedCustom,
+        kept: &BTreeMap<SiteId, (u64, u64)>,
     ) -> Result<Self> {
         let mut collection_admissions = ServiceAdmissions::capture_opening(state, donor)?;
         if catalog.market_clearing.is_some() {
             // The orders are admitted in their stages, when the output is known.
-            let requests = super::admission::requests(catalog, state, &custom)?;
+            let mut requests = super::admission::requests(catalog, state, &custom)?;
+            super::admission::follow_hours_kept(catalog, &mut requests, kept)?;
             super::admission::register_asks(state, &requests, &mut custom)?;
             return Ok(Self {
                 collection_admissions,

@@ -27,7 +27,14 @@ impl CostClose {
         }
         let (binding, definition) = content.definition(process)?;
         let site = binding.site_id;
-        let rate = definition.batches_per_unit_per_period;
+        // Each cohort's batches of the period at the process's step, the process rounded once (PER-388).
+        let shares = {
+            let position = crate::equipment::position(state);
+            let cohorts =
+                &position.cohorts[crate::equipment::cohorts_for(&position.cohorts, process)];
+            crate::technique::rate(catalog, position, process, definition)?
+                .shares(&crate::technique::usable(cohorts, period))?
+        };
         let active = self
             .active
             .as_mut()
@@ -36,21 +43,14 @@ impl CostClose {
         let mut total = super::zero();
         let position = crate::equipment::position_mut(state);
         let range = crate::equipment::cohorts_for(&position.cohorts, process);
-        for cohort in &mut position.cohorts[range] {
+        for (cohort, share) in position.cohorts[range].iter_mut().zip(shares) {
             if remaining == 0 {
                 break;
             }
             if cohort.usable_from_period > period {
                 continue;
             }
-            let used = remaining
-                .min(
-                    cohort
-                        .units
-                        .checked_mul(rate)
-                        .ok_or(MaterialCircuitError::Arithmetic)?,
-                )
-                .min(cohort.remaining_service_batches);
+            let used = remaining.min(share);
             if used == 0 {
                 continue;
             }
@@ -186,6 +186,39 @@ impl CostClose {
             return Err(MaterialCircuitError::DuplicateRow);
         }
         Ok(())
+    }
+    /// A site's net income of the period as its statement books it: its sales less its consumed costs, with
+    /// its other incomes and less its taxes and other outlays. Never under zero.
+    pub(crate) fn period_surplus(&self, site: SiteId) -> Result<Currency> {
+        let Some(a) = &self.active else {
+            return Ok(super::zero());
+        };
+        Ok(a.income
+            .get(&AccountId::Site(site))
+            .ok_or(MaterialCircuitError::ValuationInvariant)?
+            .net_income()?
+            .max(super::zero()))
+    }
+    /// Sets aside a workplace's fund for equipment at this close (PER-370). The fund stays in the workplace's
+    /// cash and earnings: the owners' pay and the equipment decision read it.
+    ///
+    /// # Errors
+    /// `ValuationInvariant` for a fund under zero or a second fund of one workplace.
+    pub(crate) fn set_aside(&mut self, site: SiteId, fund: Currency) -> Result<()> {
+        let Some(a) = &mut self.active else {
+            return Ok(());
+        };
+        if fund < super::zero() || a.funds.insert(AccountId::Site(site), fund).is_some() {
+            return Err(MaterialCircuitError::ValuationInvariant);
+        }
+        Ok(())
+    }
+    /// What an account set aside for equipment at this close; nothing where it set nothing aside.
+    pub(crate) fn fund(&self, account: AccountId) -> Currency {
+        self.active
+            .as_ref()
+            .and_then(|a| a.funds.get(&account).copied())
+            .unwrap_or_else(super::zero)
     }
     pub(crate) fn investment_earnings(&self, site: SiteId) -> Result<Currency> {
         let Some(a) = &self.active else {

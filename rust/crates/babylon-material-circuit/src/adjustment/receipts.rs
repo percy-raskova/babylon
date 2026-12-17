@@ -1,10 +1,13 @@
 //! What the rules of ADR314 did at one close.
 
 use super::standing::StopHold;
+use crate::BillReceipt;
+use crate::PublicDebtReceipt;
 use babylon_kernel::currency::Currency;
 
 use crate::{
-    AccountId, FinalDemandPrincipalId, GoodId, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
+    AccountId, FinalDemandPrincipalId, GoodId, OrderId, SiteId, StaffingMemberId, StaffingPoolId,
+    UnitId,
 };
 
 /// What the rules of ADR314 did at one close, in the order they acted.
@@ -26,6 +29,82 @@ pub enum AdjustmentReceipt {
     OwnerSpare(OwnerSpareReceipt),
     /// What a goods seller offered and sold at its markets, and the plan it made for the price it posted (A1).
     GoodsOffer(GoodsOfferReceipt),
+    /// A maker paid back the advance of units of an equipment order that were withdrawn or lost (PER-379).
+    AdvanceReturn(AdvanceReturnReceipt),
+    /// A buyer funded units of an equipment order paid at delivery, and what of them the maker sent (PER-379).
+    DeliveryPayment(DeliveryPaymentReceipt),
+    /// What the restocking pass decided of one row beyond its stored figures: the target and the most a
+    /// purchase buys as it sized them, and what the row asked of its maker for the buyer's other makers.
+    RestockSizing(RestockSizingReceipt),
+    /// What happened to the bill of one maker and one buyer: drawn at restocking, returned for goods not sent,
+    /// cancelled against a bill the other way, paid, made overdue or written off at the open (PER-393).
+    Bill(BillReceipt),
+    /// What happened to one holder's claim on a public account at the opening: bonds sold, interest paid or
+    /// overdue, principal repaid, interest charged (ADR362).
+    PublicDebt(PublicDebtReceipt),
+}
+
+/// What one restocking row's decision used in place of its stored policy at one close. Written only where the
+/// pass sized the row to the labour employed (`inputs_follow_labour`) to a figure other than the stored one, or
+/// the row asked its maker for what the buyer's other makers did not sell (`restock_moves_to_other_makers`).
+/// The procurement receipt of `order_id` holds `target_stock` as its target, and what it asked is no more than
+/// `maximum_purchase` and `moved_ask` together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestockSizingReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The row's procurement order of the period.
+    pub order_id: OrderId,
+    /// The row's target stock as the pass read it.
+    pub target_stock: u64,
+    /// The most one purchase of the row buys as the pass read it.
+    pub maximum_purchase: u64,
+    /// What the row asked of its maker in the pass that moves unmet restocking, added to what it asked.
+    pub moved_ask: u64,
+}
+
+/// The money one buyer put behind one equipment order paid at delivery at one close. Before the makers
+/// send, the buyer reserves `funded_units` at `unit_price` under the order's own principal; after they have
+/// sent, the money of the units not sent returns to it, so the principal keeps `sent_units`. The price of a
+/// unit is the maker's price less `advance_per_unit`, which the buyer paid when it ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeliveryPaymentReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The equipment order.
+    pub order_id: OrderId,
+    /// The maker, which is paid.
+    pub maker_site_id: SiteId,
+    /// The buyer, which pays.
+    pub buyer_site_id: SiteId,
+    /// The units the buyer's cash paid for before the makers sent.
+    pub funded_units: u64,
+    /// The units of those the maker sent: the rest were refunded.
+    pub sent_units: u64,
+    /// What the buyer reserved for one unit: the maker's price less the advance.
+    pub unit_price: Currency,
+    /// The advance of one unit, paid at the order; nothing where the order had none.
+    pub advance_per_unit: Currency,
+}
+
+/// The advance a maker paid back at one close on the units of one equipment order that were withdrawn from
+/// it or lost on the way. The money moved through the principal `equipment_advance_return_order_id` gives
+/// the order and the period: reserved from the maker's cash and settled to the buyer, the units at the
+/// advance of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdvanceReturnReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The equipment order.
+    pub order_id: OrderId,
+    /// The maker, which paid.
+    pub maker_site_id: SiteId,
+    /// The buyer, which was paid.
+    pub buyer_site_id: SiteId,
+    /// The units whose advance came back.
+    pub units: u64,
+    /// The advance of one unit.
+    pub advance_per_unit: Currency,
 }
 
 /// What one goods seller offered and sold of a product at its goods markets in the period that closed, when a
@@ -68,7 +147,8 @@ pub struct RestingPriceToCostReceipt {
     pub raised: Currency,
 }
 
-/// What the restart's test made of a workplace that employed nobody: the bench writes 0 to 3 in this order.
+/// What the restart's test made of a workplace that employed nobody, and what owners who put in wages made of a
+/// workplace without cash: the bench writes 0 to 4 in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestartTest {
     /// Not tested: it works, or it has not been quiet long enough.
@@ -80,6 +160,10 @@ pub enum RestartTest {
     NoBuyer,
     /// Its owner put money in.
     Restarted,
+    /// Not tested by the restart: it held under one dollar, held the stocked inputs of a batch and turned buyers
+    /// away, so its owner was asked for the wages its inputs on hand can use (`owners_put_in_wages`). `money` is
+    /// what the owner put in: 0 when its spare did not cover the wages.
+    WithoutCash,
 }
 
 /// The restart's test of one workplace at one close. A workplace that was not tested has no receipt.
@@ -95,9 +179,9 @@ pub struct RestartReceipt {
     pub inputs_short: bool,
     /// The owner whose money it was tested against; `None` when it did not pass.
     pub owner: Option<AccountId>,
-    /// The money the owner put in; 0 unless restarted.
+    /// The money the owner put in; 0 unless restarted or put in for wages.
     pub money: Currency,
-    /// The cost of one batch.
+    /// The cost of one batch; for a workplace without cash, the wages of one batch.
     pub batch_cost: Currency,
     /// The units its buyers could pay for at its price and were not sold.
     pub turned: u64,

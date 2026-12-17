@@ -1,7 +1,8 @@
 //! Captured productive instruments, finite installation work and purchase intent.
 use crate::InstalledProcessCapacity;
-use crate::{GoodId, ProcessId, SiteId, UnitId};
+use crate::{GoodId, IndustryFrontier, ProcessId, ProcessTechnique, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 
 crate::model::identity_type!(EquipmentDefinitionId);
 crate::model::identity_type!(EquipmentCohortId);
@@ -93,10 +94,33 @@ pub struct ProductiveEquipment {
 }
 
 /// Installed cohorts and work in progress; only these quantities change.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct EquipmentPosition {
     pub cohorts: Vec<InstalledEquipmentCohort>,
     pub pending: Vec<PendingInstallation>,
+    /// The step of each process off its catalog technique (PER-388), in process order: only a step above 0 or a
+    /// step pending. Empty without mechanization.
+    pub techniques: Vec<ProcessTechnique>,
+    /// How far each industry has opened its mechanization range (PER-388), in definition order: only an industry
+    /// with a step open or machines built toward one. Empty without mechanization.
+    pub frontiers: Vec<IndustryFrontier>,
+}
+
+/// The techniques and frontiers are shown only where there are any, so a position without mechanization reads as
+/// before.
+impl Debug for EquipmentPosition {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        let mut out = f.debug_struct("EquipmentPosition");
+        out.field("cohorts", &self.cohorts)
+            .field("pending", &self.pending);
+        if !self.techniques.is_empty() {
+            out.field("techniques", &self.techniques);
+        }
+        if !self.frontiers.is_empty() {
+            out.field("frontiers", &self.frontiers);
+        }
+        out.finish()
+    }
 }
 
 /// One explicit carrying row per physical asset, including an explicit zero cost.

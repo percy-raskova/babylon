@@ -65,17 +65,20 @@ fn payment_locations_name_foreign_and_dependency_markets() {
     assert_eq!(rail::location(None, atlas), "Location unreported");
 }
 
-use super::state::{Action, Connection, ConnectionKey, MoneyView, Page, Scope, Status, Target};
+use super::state::{
+    Action, Connection, ConnectionKey, MoneyView, Observation, Page, Scope, Status, Target,
+};
 use crate::atlas::CountyAtlas;
 use crate::map::{CountyMapScope, SelectedCounty};
 use crate::map_economy_lens::MapLens;
+use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
 use crate::observer::{ObserverSession, Perspective};
-use crate::observer_focus::ObserverKeyboardActivate;
+use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::tests as observer_io_tests;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
-use crate::production::PrimaryView;
 use babylon_persistence::identity::CampaignId;
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::system::RunSystemOnce as _;
 use bevy::picking::backend::HitData;
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::prelude::*;
@@ -112,11 +115,8 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         .insert_resource(ObserverFrame(Some(frame), None))
         .insert_resource(SelectedCounty(Some(county)))
         .init_resource::<CountyMapScope>()
-        .init_resource::<PrimaryView>()
         .insert_resource(ObserverUiState {
             lens: MapLens::Money,
-            menu_open: false,
-            splash_visible: false,
             ..default()
         })
         .insert_resource(MoneyView {
@@ -124,7 +124,9 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
             rows,
             status: Status::Ready,
             ..default()
-        });
+        })
+        .add_plugins(NavigationPlugin);
+    support::put_at(&mut app, NavigationSnapshot::in_game());
     let entity = app
         .world_mut()
         .spawn(Target {
@@ -136,6 +138,34 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         .observe(state::keyboard)
         .id();
     (app, entity, scope, chosen)
+}
+
+#[test]
+fn the_money_map_is_interactive_only_in_a_live_world_with_no_popover() {
+    for position in crate::observer_map3d::scene::projection_fixture::covered_positions()
+        .into_iter()
+        .chain([NavigationSnapshot::in_game()])
+    {
+        let (mut app, ..) = interaction_fixture();
+        support::put_at(&mut app, position);
+        let interactive = app
+            .world_mut()
+            .run_system_once(|observation: Observation| observation.interactive())
+            .expect("the observation reads the fixture");
+        assert_eq!(
+            interactive,
+            position == NavigationSnapshot::in_game(),
+            "money map at {position:?}"
+        );
+    }
+    let (mut app, ..) = interaction_fixture();
+    support::open_history(&mut app);
+    assert!(
+        !app.world_mut()
+            .run_system_once(|observation: Observation| observation.interactive())
+            .expect("the observation reads the fixture"),
+        "the history drawer still covers the live world"
+    );
 }
 
 #[test]
@@ -184,13 +214,13 @@ fn pointer_and_keyboard_select_the_same_receipt_connection_and_refuse_stale_auth
     }
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(click());
     app.world_mut().trigger(press());
     assert!(app.world().resource::<MoneyView>().selected.is_none());
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::FullObserver;
+        .key_view(Perspective::FullObserver);
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .foundation_digest = Some("other".into());
@@ -233,7 +263,7 @@ fn a_pressed_rail_row_selects_once_and_receives_keyboard_focus() {
 
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().resource_mut::<InputFocus>().clear();
     app.world_mut()
         .entity_mut(entity)
@@ -441,7 +471,7 @@ fn county_accounts_disclosure_accepts_the_current_site_page_and_refuses_stale_co
     });
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(press());
     assert_eq!(app.world().resource::<MoneyView>().books.offset, Some(0));
 }
@@ -455,15 +485,15 @@ fn frame_connections_centers_the_actual_endpoints_and_preserves_manual_reset() {
     let a = Vec3::new(-1162.0, 12.0, 1363.0);
     let b = Vec3::new(-1461.0, 12.0, 1259.0);
     geometry::frame_bounds(&mut orbit, a.min(b), a.max(b), 1.5);
-    assert_eq!(orbit.target.x.to_bits(), a.midpoint(b).x.to_bits());
-    assert_eq!(orbit.target.z.to_bits(), a.midpoint(b).z.to_bits());
-    assert!(orbit.distance < initial.distance * 0.2);
+    assert_eq!(orbit.rig.target.x.to_bits(), a.midpoint(b).x.to_bits());
+    assert_eq!(orbit.rig.target.z.to_bits(), a.midpoint(b).z.to_bits());
+    assert!(orbit.rig.distance < initial.rig.distance * 0.2);
     assert_eq!(
         orbit.fitted_distance.to_bits(),
         initial.fitted_distance.to_bits()
     );
     geometry::frame_bounds(&mut orbit, a, a, 0.55);
-    assert!(orbit.distance.is_finite() && orbit.distance >= initial.fitted_distance * 0.08);
+    assert!(orbit.rig.distance.is_finite() && orbit.rig.distance >= initial.fitted_distance * 0.08);
 }
 
 #[test]
@@ -626,12 +656,12 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
     app.world_mut().trigger(press(select));
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(press(open));
     assert!(!app.world().resource::<MoneyView>().company.is_open());
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::FullObserver;
+        .key_view(Perspective::FullObserver);
     app.world_mut().trigger(press(open));
     assert!(app.world().resource::<MoneyView>().company.is_open());
     let investment = app
@@ -648,7 +678,7 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
         .id();
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(press(investment));
     assert_eq!(
         app.world().resource::<MoneyView>().render_mode(),
@@ -656,7 +686,7 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
     );
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::FullObserver;
+        .key_view(Perspective::FullObserver);
     app.world_mut().trigger(press(investment));
     assert_eq!(
         app.world().resource::<MoneyView>().render_mode(),
@@ -1184,12 +1214,12 @@ fn household_receipt_is_bound_to_the_selected_account_and_observer_frame() {
     app.world_mut().trigger(press(select));
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(press(open));
     assert!(!app.world().resource::<MoneyView>().household.open);
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::FullObserver;
+        .key_view(Perspective::FullObserver);
     app.world_mut().trigger(press(open));
     let id = household::selected(app.world().resource::<MoneyView>())
         .expect("selected household account");
@@ -1323,5 +1353,109 @@ fn household_receipt_opens_at_top_and_returns_to_its_scrolled_account() {
             .expect("kept selected account")
             .key,
         chosen
+    );
+}
+
+/// A control of the rail: the target of `interaction_fixture` with the parts `highlight` paints.
+fn rail_control(app: &mut App, entity: Entity) {
+    app.world_mut().entity_mut(entity).insert((
+        crate::ui::Interaction::None,
+        BorderColor::default(),
+        BackgroundColor::default(),
+        Node::default(),
+        ObserverFocusTarget::action(None),
+    ));
+}
+
+fn rail_control_available(app: &App, entity: Entity) -> bool {
+    app.world()
+        .get::<ObserverFocusTarget>(entity)
+        .expect("the rail control carries a focus target")
+        .available
+}
+
+#[test]
+fn a_rail_control_follows_the_position_with_no_other_change() {
+    let (mut app, entity, ..) = interaction_fixture();
+    rail_control(&mut app, entity);
+    app.add_systems(Update, super::rail::highlight);
+    app.update();
+    app.update();
+    assert!(rail_control_available(&app, entity), "live world");
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    app.update();
+    assert!(!rail_control_available(&app, entity), "pause menu");
+    support::put_at(&mut app, NavigationSnapshot::in_game());
+    app.update();
+    assert!(rail_control_available(&app, entity), "live world again");
+}
+
+fn diagram_headline_count(app: &mut App, headline: &str) -> usize {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .filter(|text| text.0.contains(headline))
+        .count()
+}
+
+#[test]
+fn the_sankey_follows_the_position_with_no_other_change() {
+    let (mut app, ..) = interaction_fixture();
+    app.world_mut().resource_mut::<MoneyView>().diagram = state::Diagram::Sankey;
+    app.init_resource::<Assets<Image>>()
+        .add_systems(Update, super::sankey::paint);
+    app.update();
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "· Period 1"),
+        1,
+        "live world"
+    );
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "· Period 1"),
+        0,
+        "pause menu"
+    );
+    support::put_at(&mut app, NavigationSnapshot::in_game());
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "· Period 1"),
+        1,
+        "live again"
+    );
+}
+
+#[test]
+fn the_freight_network_follows_the_position_with_no_other_change() {
+    let (mut app, ..) = interaction_fixture();
+    {
+        let mut view = app.world_mut().resource_mut::<MoneyView>();
+        view.diagram = state::Diagram::Sankey;
+        view.freight.enabled = true;
+        view.freight.origin = Some("26163".parse().expect("Wayne county"));
+    }
+    app.add_systems(Update, super::freight_plot::paint);
+    app.update();
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "Terminal network"),
+        1,
+        "live world"
+    );
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "Terminal network"),
+        0,
+        "pause menu"
+    );
+    support::put_at(&mut app, NavigationSnapshot::in_game());
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "Terminal network"),
+        1,
+        "live again"
     );
 }

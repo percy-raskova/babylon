@@ -1,7 +1,8 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::{envelope, observer_actions, open, runtime_checkpoint, MaterialComponentIdentity};
-use crate::organizer_runtime::OrganizerBodyAttribution;
+use crate::causal_events::CausalEventError;
+use crate::organizer_runtime::{ClosedFundReceipts, OrganizerBodyAttribution};
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
@@ -17,11 +18,13 @@ use crate::CommittedTickReceipt;
 use crate::checkpoint::{CommittedFullCheckpoint, CommittedResolveTick};
 use crate::committed_tick_envelope::CommittedTickRowFamilies;
 use crate::foundation::{CampaignFoundation, FoundationContentBundle};
+use crate::graph_keyframe::{AdmittedGraph, GraphKeyframe};
+use crate::history_checkpoint;
 use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickAttestation, CommittedMaterialTickEnvelope};
 use crate::observer_reader::CompanyDraws;
+use crate::production_projection::history::OrderHistory;
 use crate::runtime::RustPersistenceRuntimeError;
-use crate::semantic_batches::StableGraphRowRef;
 use crate::stored_tick;
 
 use crate::material_storage;
@@ -39,6 +42,7 @@ use babylon_material_circuit::MaterialCircuitState;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerState;
+use babylon_practice_contract::StateForces;
 
 use babylon_tick::choice_receipt::ChoiceReceipt;
 
@@ -164,6 +168,9 @@ pub struct MaterialRuntimeFoundation {
     pub(super) labor: StaffingComposition,
     /// The one immutable definition set shared by every period of this campaign.
     pub(super) catalog: MaterialCatalog,
+    /// The state and federal forces, recomputed from the captured content at every admission and
+    /// never stored (ADR347 E.2).
+    pub(crate) forces: StateForces,
 }
 
 /// Precise successor refusal classes. No fallback to a graph-only campaign.
@@ -188,6 +195,8 @@ pub enum MaterialRuntimeError {
     Bounds,
     OrganizerStorage,
     OrganizerObserverProjectionRefused,
+    /// The period's causal events or decision bodies could not be stored.
+    CausalEvents(CausalEventError),
     MichiganEconomy(MichiganEconomyError),
     MichiganMaterial(MichiganMaterialError),
 }
@@ -360,6 +369,13 @@ impl MaterialRuntimeFoundation {
                 Some(graph.stable_resolver()),
             )?;
         }
+        if let Some(pay_fight) = source.initial_pay_fight() {
+            register = register.with_pay_fight(
+                &admitted.catalog,
+                pay_fight,
+                Some(graph.stable_resolver()),
+            )?;
+        }
         Self::from_parts(graph, graph_foundation, admitted, register, spec)
     }
 
@@ -390,7 +406,13 @@ impl MaterialRuntimeFoundation {
             .content_bundle()
             .economic_catalog()
             .and_then(|catalog| catalog.city_pd_config());
-        let (expected_venue, expected_city_pd, expected_county_review) =
+        let forces = match graph_foundation.content_bundle().economic_catalog() {
+            Some(source) => source.state_forces().map_err(|error| {
+                MaterialRuntimeError::Graph(RustPersistenceRuntimeError::EconomicCatalog(error))
+            })?,
+            None => StateForces::default(),
+        };
+        let (expected_venue, expected_city_pd, expected_county_review, expected_pay_fight) =
             match graph_foundation.content_bundle().economic_catalog() {
                 Some(source) => (
                     source
@@ -402,8 +424,9 @@ impl MaterialRuntimeFoundation {
                     source
                         .initial_county_review()
                         .map_err(|_| MaterialRuntimeError::FoundationMismatch)?,
+                    source.initial_pay_fight(),
                 ),
-                None => (None, None, None),
+                None => (None, None, None, None),
             };
         if register.state() != &state
             || register.catalog_digest() != catalog.catalog_digest()
@@ -413,6 +436,7 @@ impl MaterialRuntimeFoundation {
             || register.public_venue() != expected_venue.as_ref()
             || register.city_pd() != expected_city_pd.as_ref()
             || register.county_review() != expected_county_review.as_ref()
+            || register.pay_fight() != expected_pay_fight.as_ref()
         {
             return Err(MaterialRuntimeError::FoundationMismatch);
         }
@@ -432,6 +456,7 @@ impl MaterialRuntimeFoundation {
             digest,
             labor,
             catalog,
+            forces,
         })
     }
     /// Reconstruct from the exact captured components, through the same path as
@@ -540,7 +565,8 @@ impl MaterialRuntimeFoundation {
             self.digest,
             self.spec.duration,
             self.labor,
-        )?)
+        )?
+        .with_forces(self.forces)?)
     }
 }
 
@@ -555,7 +581,14 @@ pub struct DurableMaterialRuntime {
     pub(super) tail_envelope_digest: Option<[u8; 32]>,
     pub(super) last_receipt: Option<crate::CommittedTickReceipt>,
     pub(super) last_choice_receipts: Vec<babylon_tick::choice_receipt::ChoiceReceipt>,
+    /// The receipts that name a fund in the last period committed or restored (PER-403), where the campaign
+    /// keeps a strike fund. The register keeps none of them.
+    pub(crate) closed_fund: Option<ClosedFundReceipts>,
     pub(crate) body_attribution: Option<OrganizerBodyAttribution>,
+    /// The observer's order history after the completed tick, folded as its replay folds it.
+    /// Absent once unknown (a campaign stored before checkpoints, or a refused fold): the
+    /// runtime then stores periods without a history checkpoint and observers replay them.
+    pub(super) history: Option<OrderHistory>,
 }
 
 impl DurableMaterialRuntime {
@@ -648,6 +681,8 @@ impl DurableMaterialRuntime {
         let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
         let session = foundation.into_session()?;
         tx.commit()?;
+        let history =
+            OrderHistory::from_opening(session.catalog(), session.material().state()).ok();
         Ok(Self {
             config: bounded,
             campaign,
@@ -658,7 +693,9 @@ impl DurableMaterialRuntime {
             tail_envelope_digest: None,
             last_receipt: None,
             last_choice_receipts: Vec::new(),
+            closed_fund: None,
             body_attribution,
+            history,
         })
     }
     /// Reconstruct the stored foundation and hydrate the latest complete V3 checkpoint.
@@ -722,6 +759,18 @@ impl DurableMaterialRuntime {
     }
     pub(crate) const fn tail_envelope_digest(&self) -> Option<[u8; 32]> {
         self.tail_envelope_digest
+    }
+    /// Whether the next committed period stores an observer history checkpoint beside it.
+    #[must_use]
+    pub const fn stores_history_checkpoints(&self) -> bool {
+        self.history.is_some()
+    }
+    /// Store every later period without an observer history checkpoint, as a campaign saved
+    /// before checkpoints were stored does: observers replay such periods from the founding.
+    /// Nothing returns a runtime to storing them; a campaign reopened from such a save stores
+    /// none either. It writes saves of the older shape, for the tests that read them.
+    pub fn stop_storing_history_checkpoints(&mut self) {
+        self.history = None;
     }
     /// Process-local diagnostics for the last acknowledged tick.
     #[must_use]
@@ -856,6 +905,7 @@ impl DurableMaterialRuntime {
         let identity = *candidate.identity();
         let mut diagnostic = crate::CommittedTickReceipt::from_material_candidate(&candidate)?;
         let choices = candidate.graph_report().report().choice_receipts.clone();
+        let closed_fund = ClosedFundReceipts::of_close(candidate.material())?;
         let tick = CommittedResolveTick::try_from(identity.resolve_tick())
             .map_err(|_| MaterialRuntimeError::Bounds)?;
         detail.preparation.diagnostic_choices = adjudicated.elapsed();
@@ -869,18 +919,14 @@ impl DurableMaterialRuntime {
             &mut detail.preparation,
         )?;
         detail.preparation.report_families = families_started.elapsed();
+        let graph_digests = *families.graph_digests();
+        let keyframe_started = Instant::now();
+        let keyframe = GraphKeyframe::compose(candidate.graph_report().result_stable_graph())
+            .map_err(|_| MaterialRuntimeError::Bounds)?;
+        detail.preparation.graph_keyframe = keyframe_started.elapsed();
         let families_started = Instant::now();
         let families = families.into_material_families(identity.tick_content_hash())?;
         detail.preparation.envelope_families = families_started.elapsed();
-        let envelope_started = Instant::now();
-        let envelope = CommittedMaterialTickEnvelope::compose(
-            self.campaign,
-            &identity,
-            families,
-            candidate.material().register().canonical_bytes(),
-            candidate.material().receipt_bytes(),
-        )?;
-        detail.preparation.envelope = envelope_started.elapsed();
         let encode_started = Instant::now();
         let encoded = material_storage::encode(
             candidate.material().register(),
@@ -889,6 +935,34 @@ impl DurableMaterialRuntime {
             self.lookup_chain,
         )?;
         detail.preparation.material_encode = encode_started.elapsed();
+        let history_started = Instant::now();
+        let history_checkpoint::NextCheckpoint {
+            orders: history,
+            bytes: history_bytes,
+        } = history_checkpoint::next_checkpoint(
+            self.history.as_ref(),
+            self.session.catalog(),
+            self.session.material().state(),
+            candidate.material(),
+            &identity,
+            history_checkpoint::LookupChains {
+                previous: self.lookup_chain,
+                current: encoded.lookup_chain,
+            },
+        );
+        let history_digest = history_bytes.as_deref().map(history_checkpoint::digest);
+        detail.preparation.history_checkpoint = history_started.elapsed();
+        detail.preparation.history_checkpoint_bytes = history_bytes.as_ref().map(Vec::len);
+        let envelope_started = Instant::now();
+        let envelope = CommittedMaterialTickEnvelope::compose(
+            self.campaign,
+            &identity,
+            families,
+            candidate.material().register().canonical_bytes(),
+            candidate.material().receipt_bytes(),
+            history_digest,
+        )?;
+        detail.preparation.envelope = envelope_started.elapsed();
         let prepared = Instant::now();
         progress(MaterialAdvanceStage::SavingPeriod);
         let mut client = self.config.connect(NoTls)?;
@@ -944,9 +1018,11 @@ impl DurableMaterialRuntime {
             self.lookup_chain = encoded.lookup_chain;
             self.tail = Some(ack);
             self.tail_envelope_digest = Some(envelope.digest());
+            self.history = history;
             diagnostic.acknowledge(ReplayCommitDisposition::ReconciledAfterAmbiguousCommit);
             self.last_receipt = Some(diagnostic);
             self.last_choice_receipts = choices;
+            self.closed_fund = closed_fund;
             detail.publication.reconciliation = Some(schema_verified.elapsed());
             record_advance_timing(self.campaign, ack.resolve_tick(), timing, &detail);
             return Ok(ack);
@@ -969,12 +1045,20 @@ impl DurableMaterialRuntime {
             tick_sql,
             candidate.graph_report(),
             &checkpoint,
+            &runtime::PeriodGraphStorage {
+                digests: &graph_digests,
+                keyframe: &keyframe,
+            },
             identity.tick_content_hash(),
             &mut detail.publication,
         )?;
         detail.publication.typed_families = typed_started.elapsed();
         let material_started = Instant::now();
         tx.execute("INSERT INTO babylon_state.material_tick_v3 (campaign_id,resolve_tick,identity_bytes,register_storage_bytes,receipt_storage_bytes,lookup_delta_bytes) VALUES ($1::uuid,$2,$3,$4,$5,$6)",&[self.campaign.as_uuid(),&tick_sql,&identity.canonical_bytes(),&encoded.register_storage_bytes,&encoded.receipt_storage_bytes,&encoded.lookup_delta_bytes])?;
+        if let Some(bytes) = &history_bytes {
+            tx.execute("INSERT INTO babylon_state.history_checkpoint_v1 (campaign_id,resolve_tick,checkpoint_bytes) VALUES ($1::uuid,$2,$3)",&[self.campaign.as_uuid(),&tick_sql,bytes])?;
+        }
+        drop(history_bytes);
         detail.publication.material_register_receipt = material_started.elapsed();
         let organizer_started = Instant::now();
         crate::organizer_archive::insert_projection(
@@ -988,6 +1072,14 @@ impl DurableMaterialRuntime {
                 return Err(MaterialRuntimeError::TailConflict);
             }
         }
+        crate::causal_events::insert_period_events(
+            &mut tx,
+            self.campaign,
+            tick_sql,
+            identity.tick_content_hash().as_bytes(),
+            candidate.events(),
+        )
+        .map_err(MaterialRuntimeError::CausalEvents)?;
         detail.publication.organizer = organizer_started.elapsed();
         let catalog_started = Instant::now();
         crate::metadata::advance_campaign_catalog_tick(
@@ -1035,9 +1127,11 @@ impl DurableMaterialRuntime {
         self.lookup_chain = encoded.lookup_chain;
         self.tail = Some(ack);
         self.tail_envelope_digest = Some(envelope.digest());
+        self.history = history;
         diagnostic.acknowledge(disposition);
         self.last_receipt = Some(diagnostic);
         self.last_choice_receipts = choices;
+        self.closed_fund = closed_fund;
         record_advance_timing(self.campaign, ack.resolve_tick(), timing, &detail);
         Ok(ack)
     }
@@ -1116,7 +1210,7 @@ pub(crate) fn commit_material_envelope(
     tx.execute(
         "INSERT INTO babylon_state.tick_commit \
          (campaign_id,resolve_tick,envelope_layout_version,tick_content_hash,envelope_digest) \
-         VALUES ($1::uuid,$2,3,$3,$4)",
+         VALUES ($1::uuid,$2,4,$3,$4)",
         &[
             campaign.as_uuid(),
             &tick,
@@ -1266,7 +1360,7 @@ fn record_advance_detail(campaign: CampaignId, period: u64, detail: &AdvanceTimi
     let schema = &detail.schema;
     let publication = &detail.publication;
     eprintln!(
-        "babylon-timing-detail campaign={campaign} period={period} preparation_diagnostic_choices_us={} preparation_full_checkpoint_us={} preparation_report_families_us={} report_graph_event_choice_us={} report_material_state_us={} report_second_checkpoint_us={} second_checkpoint_source_us={} second_checkpoint_rows_us={} report_archive_receipt_us={} preparation_envelope_families_us={} preparation_envelope_us={} preparation_material_encode_us={} schema_settings_owner_sentinels_us={} schema_census_query_fetch_us={} schema_census_decode_us={} schema_fixture_match_us={} schema_source_identity_us={} publication_tail_admission_us={} publication_typed_families_us={} typed_full_checkpoint_us={} publication_material_register_receipt_us={} publication_organizer_us={} publication_catalog_us={} publication_marker_us={:?} publication_commit_ack_us={:?} publication_reconciliation_us={:?}",
+        "babylon-timing-detail campaign={campaign} period={period} preparation_diagnostic_choices_us={} preparation_full_checkpoint_us={} preparation_report_families_us={} report_graph_event_choice_us={} report_material_state_us={} report_second_checkpoint_us={} second_checkpoint_source_us={} second_checkpoint_rows_us={} report_archive_receipt_us={} preparation_envelope_families_us={} preparation_envelope_us={} preparation_material_encode_us={} preparation_graph_keyframe_us={} preparation_history_checkpoint_us={} preparation_history_checkpoint_bytes={:?} schema_settings_owner_sentinels_us={} schema_census_query_fetch_us={} schema_census_decode_us={} schema_fixture_match_us={} schema_source_identity_us={} publication_tail_admission_us={} publication_typed_families_us={} typed_full_checkpoint_us={} publication_material_register_receipt_us={} publication_organizer_us={} publication_catalog_us={} publication_marker_us={:?} publication_commit_ack_us={:?} publication_reconciliation_us={:?}",
         preparation.diagnostic_choices.as_micros(),
         preparation.full_checkpoint.as_micros(),
         preparation.report_families.as_micros(),
@@ -1279,6 +1373,9 @@ fn record_advance_detail(campaign: CampaignId, period: u64, detail: &AdvanceTimi
         preparation.envelope_families.as_micros(),
         preparation.envelope.as_micros(),
         preparation.material_encode.as_micros(),
+        preparation.graph_keyframe.as_micros(),
+        preparation.history_checkpoint.as_micros(),
+        preparation.history_checkpoint_bytes,
         schema.settings_owner_sentinels.as_micros(),
         schema.census.query_fetch.as_micros(),
         schema.census.decode.as_micros(),
@@ -1647,7 +1744,7 @@ pub(crate) fn read_tail_tick(
     client: &mut impl GenericClient,
     campaign: CampaignId,
 ) -> Result<u64, MaterialRuntimeError> {
-    let row=client.query_one("SELECT count(*),coalesce(max(resolve_tick),0),coalesce(bool_and(envelope_layout_version=3),true) FROM babylon_state.tick_commit WHERE campaign_id=$1::uuid",&[campaign.as_uuid()])?;
+    let row=client.query_one("SELECT count(*),coalesce(max(resolve_tick),0),coalesce(bool_and(envelope_layout_version=4),true) FROM babylon_state.tick_commit WHERE campaign_id=$1::uuid",&[campaign.as_uuid()])?;
     let count: i64 = row.try_get(0)?;
     let tick: i64 = row.try_get(1)?;
     let version: bool = row.try_get(2)?;
@@ -1686,7 +1783,7 @@ pub(crate) fn admitted_marker_matches(
     let Some(row) = row else {
         return Ok(false);
     };
-    if row.try_get::<_, i16>(0)? != 3
+    if row.try_get::<_, i16>(0)? != 4
         || row.try_get::<_, Vec<u8>>(1)? != identity.tick_content_hash().as_bytes()
         || row.try_get::<_, Vec<u8>>(2)? != envelope_digest
     {
@@ -1716,6 +1813,7 @@ impl MaterialEnvelopeRead {
         families: CommittedTickRowFamilies,
         register: &[u8],
         receipts: &[u8],
+        history_checkpoint: Option<[u8; 32]>,
     ) -> Result<StoredMaterialEnvelope, MaterialRuntimeError> {
         use crate::production_projection::diagnostics::{Stage, Timing};
         let tick = identity.resolve_tick();
@@ -1723,12 +1821,22 @@ impl MaterialEnvelopeRead {
         Ok(match self {
             Self::CanonicalBytes => {
                 StoredMaterialEnvelope::Complete(CommittedMaterialTickEnvelope::compose(
-                    campaign, identity, families, register, receipts,
+                    campaign,
+                    identity,
+                    families,
+                    register,
+                    receipts,
+                    history_checkpoint,
                 )?)
             }
             Self::AuthenticatedRead => {
                 let attested = CommittedMaterialTickEnvelope::attest(
-                    campaign, identity, families, register, receipts,
+                    campaign,
+                    identity,
+                    families,
+                    register,
+                    receipts,
+                    history_checkpoint,
                 )?;
                 if std::env::var("BABYLON_TIMINGS").as_deref() == Ok("1") {
                     eprintln!(
@@ -1762,13 +1870,20 @@ pub(crate) struct StoredMaterialTick<'w> {
     pub(crate) company_draws: CompanyDraws,
     pub(crate) identity: IdentifiedMaterialTick,
     pub(super) envelope: StoredMaterialEnvelope,
-    pub(crate) graph: babylon_graph::stable_state::StableGraphState,
+    /// The period's graph: its component digests and node rows, and the whole graph where the
+    /// period keeps its keyframe (the tail and the period before it).
+    pub(crate) graph: AdmittedGraph,
     pub(crate) material: MaterialStateRows,
     pub(crate) sections: CheckpointSections,
     pub(crate) register: Cow<'w, MaterialWorldRegister>,
     pub(crate) events: Vec<StoredEvent>,
+    /// The receipts of the tick that name a fund (PER-403), from its admitted receipt family.
+    pub(crate) closed_fund: ClosedFundReceipts,
     pub(super) lookup_identity: (usize, [u8; 32]),
     pub(crate) lookup_chain: [u8; 32],
+    /// The SHA-256 of the observer history checkpoint stored with the period, which its
+    /// authenticated envelope binds as family 9; absent where none was stored.
+    pub(crate) history_checkpoint: Option<[u8; 32]>,
 }
 
 pub(crate) type RegisterWitnesses<'w> = [Option<&'w MaterialWorldRegister>; 2];
@@ -2120,6 +2235,15 @@ pub(crate) fn read_stored_material_tick_rows<'w>(
         .read(client, source, campaign, tick, authority)
 }
 
+/// The server's SHA-256 of the period's stored history checkpoint, from the package row.
+fn history_checkpoint_digest(row: &Row) -> Result<Option<[u8; 32]>, MaterialRuntimeError> {
+    row.try_get::<_, Option<Vec<u8>>>(4)?
+        .map(|digest| {
+            <[u8; 32]>::try_from(digest).map_err(|_| MaterialRuntimeError::InvalidCheckpoint)
+        })
+        .transpose()
+}
+
 pub(crate) struct CapturedMaterialTick {
     row: Row,
     graph: CapturedGraphState,
@@ -2196,9 +2320,13 @@ impl CapturedMaterialTick {
         use crate::production_projection::diagnostics::{Stage, Timing};
         let tick_sql = i64::try_from(tick).map_err(|_| MaterialRuntimeError::Bounds)?;
         let package = format!(
-            "SELECT identity_bytes, register_storage_bytes, receipt_storage_bytes, lookup_delta_bytes
-             FROM {} WHERE campaign_id=$1::uuid AND resolve_tick=$2",
-            source.relation(StoredTickRelation::MaterialTick)
+            "SELECT state.identity_bytes, state.register_storage_bytes, state.receipt_storage_bytes,
+                    state.lookup_delta_bytes, pg_catalog.sha256(history.checkpoint_bytes)
+             FROM {} AS state LEFT JOIN {} AS history
+               ON history.campaign_id = state.campaign_id AND history.resolve_tick = state.resolve_tick
+             WHERE state.campaign_id=$1::uuid AND state.resolve_tick=$2",
+            source.relation(StoredTickRelation::MaterialTick),
+            source.relation(StoredTickRelation::HistoryCheckpoint)
         );
         let row = Timing::measure(Stage::TickPackageCapture, tick, || {
             client.query_opt(&package, &[campaign.as_uuid(), &tick_sql])
@@ -2249,6 +2377,7 @@ impl CapturedMaterialTick {
         let storage_timing = Timing::start(Stage::TickStorageAdmission, tick);
         let row = self.row;
         let identity = IdentifiedMaterialTick::decode(&row.try_get::<_, Vec<u8>>(0)?)?;
+        let history_checkpoint = history_checkpoint_digest(&row)?;
         let register_storage: Vec<u8> = row.try_get(1)?;
         let receipt_storage: Vec<u8> = row.try_get(2)?;
         // try_get owns the package copies; release the raw PostgreSQL backing row.
@@ -2274,6 +2403,7 @@ impl CapturedMaterialTick {
         let decoded_register = admitted.register;
         // Storage admission proved the immutable register, whether owned or
         // borrowed. Retain that owner while releasing the decoded receipt owners.
+        let closed_fund = ClosedFundReceipts::of(&admitted.receipts);
         drop(admitted.receipts);
         drop(admitted.receipt_witness);
         if identity.resolve_tick() != tick || decoded_register.completed_tick() != tick {
@@ -2281,7 +2411,9 @@ impl CapturedMaterialTick {
         }
         drop(storage_timing);
         let graph_timing = Timing::start(Stage::TickGraphAdmission, tick);
-        let graph = self.graph.admit(scope)?;
+        let graph = self
+            .graph
+            .admit(scope, self.checkpoint.graph_reference()?)?;
         drop(graph_timing);
         let material_timing = Timing::start(Stage::TickMaterialAdmission, tick);
         let material = self.material.admit()?;
@@ -2295,10 +2427,7 @@ impl CapturedMaterialTick {
             },
         )?;
         let families_timing = Timing::start(Stage::CheckpointFamilies, tick);
-        let (graph_rows, _) = semantic_batches::compose_graph_rows_with_encoder(
-            graph.rows(),
-            &mut |row: StableGraphRowRef<'_>| row.encode(),
-        )?;
+        let (graph_rows, _) = graph.digests().rows()?;
         let events = self.events.admit()?;
         let (choice_receipt, company_draws) = self.choices.admit()?;
         let families = CommittedTickRowFamilies {
@@ -2316,6 +2445,7 @@ impl CapturedMaterialTick {
             families,
             decoded_register.canonical_bytes(),
             &admitted.receipt_bytes,
+            history_checkpoint,
         )?;
         drop(admitted.receipt_bytes);
         if !admitted_marker_matches(self.marker.as_ref(), &identity, envelope.digest())? {
@@ -2331,7 +2461,9 @@ impl CapturedMaterialTick {
             register: decoded_register,
             lookup_identity,
             lookup_chain,
+            history_checkpoint,
             events: events.decoded,
+            closed_fund,
         })
     }
 
@@ -2368,7 +2500,9 @@ impl CapturedMaterialTick {
         {
             return Err(MaterialRuntimeError::InvalidCheckpoint);
         }
-        let graph = self.graph.admit(authority.scope)?;
+        let graph = self
+            .graph
+            .admit(authority.scope, self.checkpoint.graph_reference()?)?;
         let material = self.material.admit()?;
         let (checkpoint, sections) = self.checkpoint.admit(
             tick,
@@ -2379,10 +2513,7 @@ impl CapturedMaterialTick {
             },
         )?;
         authority.components.validate_sections(&sections)?;
-        let (graph_rows, _) = semantic_batches::compose_graph_rows_with_encoder(
-            graph.rows(),
-            &mut |row: StableGraphRowRef<'_>| row.encode(),
-        )?;
+        let (graph_rows, _) = graph.digests().rows()?;
         let events = self.events.admit()?;
         let families = CommittedTickRowFamilies {
             graph: graph_rows,
@@ -2398,6 +2529,7 @@ impl CapturedMaterialTick {
             families,
             &register_bytes,
             &receipt_bytes,
+            history_checkpoint_digest(&self.row)?,
         )?;
         if !admitted_marker_matches(self.marker.as_ref(), &identity, envelope.digest())? {
             return Err(MaterialRuntimeError::InvalidCheckpoint);

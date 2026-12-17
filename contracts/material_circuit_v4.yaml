@@ -4,6 +4,14 @@ meta:
   household_lifecycle_schema_version: 24
   public_programs_schema_version: 25
   lifecycle_public_programs_schema_version: 26
+  bills_schema_version: 27
+  lifecycle_bills_schema_version: 28
+  techniques_schema_version: 29
+  lifecycle_techniques_schema_version: 30
+  public_programs_techniques_schema_version: 31
+  lifecycle_public_programs_techniques_schema_version: 32
+  bills_techniques_schema_version: 33
+  lifecycle_bills_techniques_schema_version: 34
   evidence_class: Designed
   rust_owner: babylon-material-circuit
 
@@ -77,7 +85,12 @@ encoding:
     household wants 7 where 6 is written, and the wants tail after the market tail;
     a market policy that plans from spare money writes 8 first, then the bytes the same catalog writes without it;
     a market policy that asks for adjustments writes 9 first, then its rules, then the bytes the same catalog
-    writes without them
+    writes without them;
+    a market policy that takes service inputs from the market writes 14 first, right after the domain bytes and
+    before every other version, then the bytes the same catalog writes without it; 13 is left to rule A5;
+    a market policy that sets a rule of PER-379 writes its version right after 14's place, in rising order (15
+    equipment from free cash, 16 equipment from any maker, 17 inputs follow labour, 18 equipment paid at
+    delivery, 19 equipment without the opening's ceiling, 20 equipment from realized surplus), before every other version, then the bytes the same catalog writes without it
 
 state_field_order:
   - period
@@ -96,6 +109,12 @@ state_field_order:
   - maintenance_service
   - capacity_reservations
   - accounting
+  # Written only where a process stands off its catalog technique or an industry has built or opened a step
+  # (PER-388), after every other byte of the frame: the techniques' rows, then the frontiers' rows. The version is
+  # 29, 30, 31, 32, 33 or 34 where 22, 24, 25, 26, 27 or 28 is written without them. A state without rows writes
+  # the version and bytes it writes without mechanization.
+  - techniques
+  - frontiers
 
 accounting_field_order:
   physical_control: [accounting_mode_u8]
@@ -135,6 +154,71 @@ catalog_row_field_order:
   # catalog (catalog version 8), then the bytes the same catalog writes without it.
   # A market policy that asks for adjustments adds no tail either: it writes u16 9, the count as u16 and each
   # rule's tag as u8 (a restart then its periods of outlay as u64) before every other byte (catalog version 9).
+  # A market policy that takes service inputs from the market adds no tail: it writes u16 14 right after the
+  # domain bytes and their 0, before every other version (catalog version 14), then the bytes the same catalog
+  # writes without it. Version 13 is left to rule A5.
+  # A market policy that sets a rule of PER-379 adds no tail either: it writes u16 15 (equipment_from_free_cash),
+  # 16 (equipment_from_any_maker), 17 (inputs_follow_labour), 18 (equipment_paid_at_delivery) or 19
+  # (equipment_without_opening_ceiling) or 20 (equipment_from_realized_surplus) right after the
+  # domain bytes, their 0 and 14 where that is written, each that is set, in rising order (catalog versions 15
+  # to 20), then the bytes the same catalog writes without it.
+  # A market policy that sets public_budgets_follow_receipts (PER-380) adds no tail either: it writes u16 21
+  # after those versions and before every other version (catalog version 21), then the bytes the same catalog
+  # writes without it.
+  # A market policy that sets equipment_advance_at_order (PER-379) adds no tail either: it writes u16 22 after
+  # version 21 where that is written and before every other version (catalog version 22), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets households_budget_each_need (PER-378) adds no tail either: it writes u16 23 after
+  # version 22 where that is written and before every other version (catalog version 23), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets equipment_fund_before_payout (PER-370) adds no tail either: it writes u16 24 after
+  # version 23 where that is written and before every other version (catalog version 24), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets restock_moves_to_other_makers (PER-370) adds no tail either: it writes u16 25 after
+  # version 24 where that is written and before every other version (catalog version 25), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets public_budgets_spend_idle_cash (PER-380) adds no tail either: it writes u16 26 after
+  # version 25 where that is written and before every other version (catalog version 26), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets restart_reads_every_supplier (PER-370) adds no tail either: it writes u16 27 after
+  # version 26 where that is written and before every other version (catalog version 27), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets restart_prices_unoffered_input_free (PER-370) adds no tail either: it writes u16 28 after
+  # version 27 where that is written and before every other version (catalog version 28), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets limits_share_the_margin (PER-370) adds no tail either: it writes u16 30 after
+  # version 28 where that is written and before every other version (catalog version 30), then the bytes
+  # the same catalog writes without it.
+  # A market policy that sets owners_put_in_wages (PER-370) adds no tail either: it writes u16 32 after version 30
+  # or 28 where that is written and before every other version (catalog version 32), then the bytes the same
+  # catalog writes without it.
+  # A market policy that sets equipment_on_order_at_opening (PER-370) adds no tail either: it writes u16 33 after
+  # version 32 where that is written and before every other version (catalog version 33), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets merchants_plan_room (PER-370) adds no tail either: it writes u16 34 after version 33
+  # where that is written and before every other version (catalog version 34), then the bytes the same catalog
+  # writes without it.
+  # A market policy that sets merchants_plan_held_back (PER-370) adds no tail either: it writes u16 35 after
+  # version 34 where that is written and before every other version (catalog version 35), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets equipment_ordered_ahead (PER-370) adds no tail either: it writes u16 36 after
+  # version 35 where that is written and before every other version (catalog version 36), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets services_follow_hours_worked (PER-395) adds no tail either: it writes u16 37 after
+  # version 36 where that is written and before every other version (catalog version 37), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets bills_between_businesses (PER-393) adds no tail either: it writes u16 38 after
+  # version 37 where that is written and before every other version (catalog version 38), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets services_serve_workplaces_first (PER-395) adds no tail either: it writes u16 39 after
+  # version 38 where that is written and before every other version (catalog version 39), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets mechanize_on_reinvest (PER-388) writes u16 40 after every flag version (36 to 39)
+  # where that is written and before every other version (catalog version 40), then the bytes the same catalog
+  # writes without it, then a tail after every other tail: the count of its mechanization ranges as u32 and each
+  # range's process_id, hours_cut_bps u16, cost_cut_bps u16 and max_steps u16, in process order; then the count of
+  # its industries as u32 and each industry's definition_id, opening_units u64 and unlock_share_bps u16, in
+  # definition order.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -162,6 +246,8 @@ catalog_canonical_keys:
   service_inputs: [buyer_site_id, good_id, unit_id, provider_site_id]
   household_needs: [principal_id, good_id, unit_id]
   household_wants: [principal_id, tier_u8, good_id, unit_id]
+  mechanization: [process_id]
+  mechanization_industries: [definition_id]
 
 # Market policy (the price of a short market). A catalog carries it only by asking: the order of paying below.
 # Without it every catalog and state byte is the one of before. With it, in a period in which a private seller
@@ -210,8 +296,358 @@ market_clearing:
     a product left out of the order of paying, a catalog without an order, and a world without money share in
     proportion as before; a product in the order has no seller with a fixed price
   P13_asking: >-
-    a catalog gets the rule only by naming an order of paying, A6 only by setting plans_from_spare_money, and the
-    rules of ADR314 only by naming them in adjustments
+    a catalog gets the rule only by naming an order of paying, A6 only by setting plans_from_spare_money, the
+    rules of ADR314 only by naming them in adjustments, service inputs from the market only by setting
+    service_inputs_from_the_market, and each rule of PER-379 only by setting its own flag
+    (equipment_from_free_cash, equipment_from_any_maker, inputs_follow_labour, equipment_paid_at_delivery,
+    equipment_without_opening_ceiling, equipment_from_realized_surplus, equipment_advance_at_order), the
+    rule of PER-380 only by setting public_budgets_follow_receipts, the budget for each need of PER-378
+    only by setting households_budget_each_need, the fund for equipment of PER-370 only by setting
+    equipment_fund_before_payout, and restocking that moves to a buyer's other makers (PER-370) only by
+    setting restock_moves_to_other_makers
+  PER370_service_inputs_from_the_market: >-
+    three parts under one asking. (1) In its stage every provider of a product in the order of paying offers what
+    its plan can make, and its batches are cut to what was admitted. After the stage's markets have cleared, what
+    a business asked of its provider of a service input and was not admitted is offered to the other providers
+    of the product with units left, the lowest posted price first and the lower site id on a tie, at that
+    provider's posted price, in whole units, as far as the buyer's cash pays, buyers in the order of the
+    requests (buyer, product, provider); only where the buyer's own provider has nothing left after its market.
+    Each sale is its own funded order and receipt, asked and admitted for what was sold, and counts in the
+    provider's plan as an order funded before the stage. Households, wants and public provision are not
+    re-matched. (2) The bound on hiring reads for each service input in the order of paying what every provider
+    of the product plans for the next period within its capacity, capped by the sum of the maker's rows' caps
+    (each the lower of quantity_per_period and maximum_purchase), in place of what its own providers offer it.
+    (3) A business's request for a service input carries no cash floor. A catalog that does not set the flag
+    admits, bounds and writes as before
+  PER379_equipment_from_free_cash: >-
+    the cash that may buy equipment at a close is the site's cash, less its investment policy's cash floor, less
+    the site's need of a period, never under zero. The need of a period is the sum over the site's processes of
+    batches x (each labour coefficient x the pair's wage + each input coefficient x the input's price). Batches
+    are the planned batches of the standing plan (the decision runs before the next plan is made), no more than
+    the process's equipment can run in the next period. The wage is the one the bound on hiring reads. An
+    input's price is the quantity-weighted posted price, rounded up, over the site's rows of the input whose
+    seller posts a price: a service input's rows weighted by quantity_per_period, a goods input's restocking
+    rows by maximum_purchase; the largest price where no row has a weight; nothing where there is no row. The
+    units admitted stay whole machines, so cash under one machine's price orders none and the need is asked
+    again at the next close. free_cash of the receipt is that cash. A catalog that does not set the flag decides
+    and writes as before
+  PER379_equipment_from_any_maker: >-
+    at each close, before the equipment decisions, the units of the equipment orders of the close before
+    (equipment_purchase_order_id of the period before and each policy's process) that their makers did not send
+    are withdrawn: the order shrinks to the units sent, the money reserved for the rest returns to the buyer, and
+    an order of which nothing was sent leaves no row. Each decision then chooses its maker among the suppliers of
+    the catalog's supply ways for the buyer's site and the equipment good that post a price, the buyer itself
+    never; the policy's supplier_site_id is not read. A maker's spare stock is its stock of the good less the
+    units ordered of it and not sent, the orders of this pass in the order of the policies among them, and may be
+    under zero. The makers are tried at their posted prices, the cheapest first and the lower site id at one
+    price; the units admitted are reckoned at each maker's price, and the first maker whose spare stock covers
+    them gets the order. Where none covers them the order goes to the maker with the most spare stock, the
+    cheaper then the lower site id on a tie. A buyer with no such maker is refused (EquipmentInvariant). The
+    receipt's supplier_site_id and unit_price are the chosen maker's. A catalog that does not set the flag
+    orders from the policy's supplier and withdraws nothing, as before
+  PER379_inputs_follow_labour: >-
+    (1) A business's rows of a service input cap nothing: its requirement of the input, the need of the batches
+    of the plan read, is shared whole over its rows by their quantity_per_period as weights (floors, then one
+    unit each to the largest remainders, the lower provider id on a tie); maximum_purchase is not read. This is
+    the request made in the period for the batches committed, and the grant counted when the next plan is made.
+    (2) In the bound on hiring and in the restart test a row's quantity_per_period and maximum_purchase no longer
+    cut what a provider offers a buyer, and under service_inputs_from_the_market a maker may have what the
+    market's providers plan. (3) At each restocking the pass reads a copy of the restocking rows in which the rows
+    of a stored input of a process at the buyer are multiplied by need / opening need, rounded up, target_stock
+    and maximum_purchase alike. need is the sum over the site's processes that take labour of batches x the
+    input's coefficient. batches is the labour the standing plan asks: the plan's batches that the process's
+    capacity can run in the next period, as many of them as the site's cash at the restocking pays for at a
+    batch's wages (its labour at the mean wage of the site's terms) and stored inputs (at the price of the
+    buyer's rows weighted by their maximum_purchase), the site's processes in order of id and each after the
+    ones before it, and at least one. opening need is the sum of the
+    maximum_purchase of the buyer's rows of the good. Rows of a good no such process uses, and rows whose
+    opening need is zero, are read as stored. The stored rows do not change. A catalog that does not set the
+    flag caps, bounds and restocks as before
+  PER379_equipment_paid_at_delivery: >-
+    an equipment order reserves no money when it is made: the decision is bounded by the buyer's cash as before
+    and the order row is written with no purchase principal. In each close, before the pass that sends every
+    standing order, each delivery order whose principal holds fewer units than were ordered is funded, in order
+    of order id, for as many of the missing units as the buyer's cash pays: at the principal's unit price where
+    the order has one, else at the supplier's posted price, with which a principal is opened; an order whose
+    supplier posts no price is not funded. In that pass and in the pass of new deliveries a supplier is asked,
+    for a delivery order, only the units its principal holds that were not sent. After the first pass the money
+    of the funded units that were not sent returns to the buyer, and a principal of which no unit was ever sent
+    leaves the book. So a principal holds exactly the units sent: a local hand-over is settled in the same
+    close, and a routed lot stays in the order's reserve until it arrives or is lost, as before. A valid state
+    may hold, for a delivery order, a principal whose quantity is the units sent, or none where nothing was
+    sent. Under equipment_from_any_maker the withdrawal of unsent units returns only money that is reserved for
+    them. A catalog that does not set the flag reserves the whole order when it is made and admits no other form
+  PER379_equipment_without_opening_ceiling: >-
+    in the equipment decision the machines a process aims to hold are ceil(planned batches /
+    batches_per_unit_per_period), or replacement_target_units where that is more; maximum_installed_units is not
+    read, and neither is maximum_purchase_per_period, so one period's order may be of every machine missing.
+    What is asked stays bounded as before by the earnings budget, by the buyer's cash and, under
+    equipment_from_any_maker, by the makers' spare stock. The policy row keeps both fields and their validation.
+    A catalog that does not set the flag caps the aim at maximum_installed_units and an order at
+    maximum_purchase_per_period as before
+  PER379_equipment_from_realized_surplus: >-
+    two parts under one asking, and no stored field. (1) In the equipment decision a process aims at more
+    machines than its plan needs where, at the close, its planned batches are more than none and no fewer than
+    its installed cohorts run in a period (each cohort's units x batches_per_unit_per_period, or the service it
+    has left where that is less), and its output on hand less its accepted output orders is no more than its
+    output buffer. It then aims at floor(surplus / price) machines more: surplus is the site's net income of the
+    closed period as its income statement books it, never under zero, less what the site's processes before it
+    in the order of the policies already aimed at; price is the cheapest posted to the buyer by a maker it has a
+    way to under equipment_from_any_maker, else its dealt maker's. Machines installed, in installation, on hand
+    and coming count against the aim as before, and the earnings budget, the buyer's cash, the makers' stock and
+    the purchase limits bound the order as before. (2) In the installation decision, at a site that posts no
+    price for a machine, the units of it that may be installed and that no decision of the site asks for raise
+    the target of the site's first process, in the order of the policies, whose target follows its plan and
+    whose plan stands at that bound: its target_units is what it holds installed and in installation, or its
+    plan's target where that is more, and those units beyond. maximum_started_units_per_period, the installation
+    inputs and the hours bound the start as before. A catalog that does not set the flag keeps the plan's aim in
+    both decisions
+  PER378_households_budget_each_need: >-
+    one asking and no stored field. Where a household bids for a need, at households' goods, utilities and
+    local services alike, the rung of the need can pay at price p for min(wanted, floor(min(budget, purse -
+    spent on the rungs before it) / p)): budget is wanted x the seller's posted price, the posted cost of what
+    the need asks in that market. A bid of one rung has the purse min(purse, budget). The bid has no limit
+    price, so P3 and P4 price the market as before: in a short market the price is the lowest at which the
+    budgets and the other bids ask for no more than is on offer. The rungs of the wants, their reserves, the
+    purse they read (the household's cash, or its part of it at one seller of a shared product) and the order
+    of paying are as before; a household whose cash is under the posted cost of its needs is served in the
+    order of paying. What a need asked at the posted price and did not get is counted as before in the
+    demand at the posted price of the market's receipt and in what the seller's next posted price and plan
+    read as asked and not served. A business's bid is not changed. A catalog that does not set the flag lets
+    the need's rung spend the purse
+  PER370_equipment_fund_before_payout: >-
+    one asking and no stored field. At the close, after the taxes and the collections and before a workplace
+    pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the
+    period where that is above zero, the price of the machines its standing plans ask beyond those it holds
+    installed, in installation, on hand and on order and those its replacement asks, its cash less the highest
+    cash_floor of its equipment policies), never under zero. The machines are the expansion units of the
+    equipment decision before its budget, each at the price that decision reckons a machine at; where any
+    maker may fill an order, the units of last close's orders not yet sent are not on order, for the decision
+    withdraws them. The fund reads the period's net income and not the retained earnings, so losses carried
+    do not lower it. A workplace whose plans ask for no more machines sets nothing aside. Under the flag the
+    owners' pay of every workplace is declared by the rule as it stands with two readings changed: the
+    earnings are the period's net income where that is above zero, less the fund, never under zero, in place
+    of max(0, retained earnings + net income), so retained earnings of earlier closes are never paid out and
+    losses carried do not lower the owners' pay of a period; and the cash is the cash above the owners'
+    cash_floor less the fund, never under zero; the fraction and the cap are as before. The equipment
+    decision's budget for expansion is max(the fund, max(0, max(0, retained earnings + net income) less the
+    owners' pay of this close)), shared over the workplace's processes in the order of the policies, and
+    expansion_earnings_fraction_bps is not read: a fund under a machine's price stays in retained earnings
+    and is read again at the next close, a period's loss lowers what was saved, and under losses carried the
+    period's fund still pays. Retained earnings do not fall when a machine is bought, so what the budget
+    reads as saved can be more than the cash kept; replacement and the cash that admits an order are as
+    before and bound it. The fund is no account and moves no money: it stays in the workplace's cash and
+    retained earnings. A catalog that does not set the flag keeps the owners' pay and the budget
+  PER370_restock_moves_to_other_makers: >-
+    asked only beside restock_by_shares, one asking and no stored field. After every market of restocking has
+    cleared with the parts the shares dealt, what a buyer was not sold of its dealt order of a good (the parts
+    of its rows less what they were sold) is asked of its makers of the good whose market sold at the posted
+    price and that have units left on offer, split over them by their rows' maximum_purchase (largest
+    remainder, the earlier row on a tie) and past those maximums, and cut, every ask in the same proportion
+    and rounded down, to the buyer's cash above the rows' cash_floor at the posted prices: the asks of all the
+    goods a buyer asks for in a round are cut together against that one cash, less what the buyer spent in the
+    pass, and the floor is the largest among the rows that ask. A maker asked for
+    no more than it has left sells every ask; one asked for more sells each buyer floor(left x its ask / the
+    asks) and sells no more in the pass, so no buyer comes before another by an identifier. What a buyer is
+    still not sold is asked again of its makers that are left, until nothing moves. A purchase is at the
+    maker's posted price and is part of the buyer's one order with that maker: the units are added to the
+    order, to its principal by a second reservation of that order, and to the row's receipt, whose asked
+    quantity grows by the most the row was asked in the pass and whose admitted quantity by what it was
+    sold. The maker's market row counts the units as sold; its demand at the posted price and its bids stay
+    as they cleared. No receipt kind is added. A catalog that does not set the flag keeps the shares alone
+  PER379_equipment_advance_at_order: >-
+    asked only beside equipment_paid_at_delivery, and no stored field. (1) In the close that places an
+    equipment order its buyer pays the maker an advance: for each unit floor(price / 2) of the price the order
+    was decided at, or floor(buyer's cash / units ordered) where that is less. The advance is written as a
+    second purchase principal, buyer to maker, of the units ordered at the advance of one unit, reserved and
+    settled whole in that step, under the identity sha256("babylon.equipment-advance.v1" 0x00 order id). That
+    row holds no money; it is the record of the advance, counted beside the orders' principals, and it leaves
+    the book when its order leaves the state. An identity that is already an order's or a principal's refuses
+    the period. An advance of nothing a unit writes no record. (2) The rest of a unit, reserved when the maker
+    sends it, is the maker's posted price then less the advance of a unit, and a rest of nothing or less is
+    not sent. The buyer's cost of a delivered unit and the maker's sale are the rest and the advance together.
+    (3) When units a maker did not send are withdrawn under equipment_from_any_maker, the maker pays their
+    advance back in the same close, in whole units, as far as its cash pays, through a principal maker to
+    buyer under sha256("babylon.equipment-advance-return.v1" 0x00 order id, period as u64 big-endian) that is
+    reserved, settled and retired in that step. The units whose advance it cannot pay back are not withdrawn:
+    they stay on order with that maker. (4) The advance of a unit lost on the way is paid back whole when the
+    loss is settled; a maker whose cash does not pay it refuses the period. (5) Until a unit is delivered or
+    its advance is paid back, the advance counts in the valuation identity as the buyer's asset and the
+    maker's debt. A catalog that does not set the flag, or sets it without equipment_paid_at_delivery, moves
+    no money at the order
+  PER380_public_budgets_follow_receipts: >-
+    two parts under one asking, and no stored field. (1) At each close, after the taxes and the payouts of the
+    close, the period_cap of each public budget that spends capped in order becomes what its account received
+    in the period: the taxes collected for it, and what the workplaces and the companies it owns paid it. An
+    account that received nothing has a cap of nothing. A budget in proportion is left as it is. (2) From the
+    second period the funding at the open offers that cap whole to the account's standing rows: each row
+    floor(cap x amount_per_period / sum of the account's amount_per_period), the micro-units still left one each
+    to the rows in their order. The rows are paid in their order what the account's cash above its floor still
+    covers. amount_per_period is not rewritten. A row's receipt requests its amount_per_period, or its offer
+    where that is more, and its unfunded is requested less paid. In period 1 the funding is as without the
+    flag. No public account borrows: an account spends at most its cash. A catalog that does not set the flag
+    keeps the cap it was opened with and pays each row its amount in order up to that cap
+  PER380_public_budgets_spend_idle_cash: >-
+    one asking and no stored field. At each close, after the taxes and the payouts of the close, the period_cap
+    of each public budget that spends capped in order becomes what its account received in the period, as
+    PER380_public_budgets_follow_receipts counts it, plus floor(idle / 13), where idle is the account's cash
+    above its cash_floor less the sum of its standing rows' amount_per_period, and nothing when that is
+    negative: a year of four-week periods spends the idle cash down. Without public_budgets_follow_receipts
+    the cap is never under the sum of the rows' amount_per_period, so no row is offered less than its amount;
+    with it the cap is the receipts and the idle share alone. From the second period the funding at the open
+    offers the cap to the rows and pays them as part (2) of PER380_public_budgets_follow_receipts does, whether
+    or not that flag is set. A budget in proportion is left as it is. No public account borrows. A catalog
+    that does not set the flag keeps the budgets as they are
+  PER370_restart_reads_every_supplier: >-
+    one asking and no stored field. The restart's test of a stopped workplace's inputs, for an input that is a
+    good the workplace lacks, reads the supplier of each of the workplace's replenishment rows of that good
+    (each supplier once, in the rows' order) and sums, over them, the units the supplier holds of the good in
+    the closing inventory and, where the supplier offered hours and made the good in the closed period, what it
+    plans to make for the next period (capped at nameplate and its own bound) less what its other buyers took;
+    a supplier that neither holds nor makes the good counts for nothing and does not fail the test. For a
+    service, a provider that did not work or perform counts for nothing in the shared availability instead of
+    failing the test. The input can be had when the sum covers what one batch lacks. A catalog that does not
+    set the flag reads a good's first replenishment row alone and fails on a supplier that does not make it
+  PER370_restart_prices_unoffered_input_free: >-
+    one asking and no stored field. One batch's cost of a maker, as the restart and the raise of resting prices
+    read it, counts at price zero an input that has no service input row of the workplace, no offer of any
+    seller and no replenishment row of the workplace (a deposit drawn from the workplace's own stock). The
+    test of inputs is unchanged: the workplace must hold what one batch takes of it. A catalog that does not
+    set the flag gives such a maker no cost and so no test
+  PER370_owners_put_in_wages: >-
+    one asking and no stored field, read only where the restart is asked. At the end of the restart, after its
+    owners have put in their money, each workplace in site order that the restart did not test at this close,
+    that has a production process, that does not make a service the market shares, that holds under one dollar
+    after the restart, whose markets of the closed period turned away buyers who could pay at its quote, and
+    whose stocked inputs on hand feed at least one batch (a process with no stocked input is not limited by
+    them), asks the holder of its first ownership claim for the wages of the hours its plan asks for the next
+    period that those inputs can use: for each labour unit of its process, the lesser of the hours the bound of
+    this close was asked and the batches the inputs feed at the unit's hours a batch, at the wage the bound reads,
+    less the cash it holds. The owner pays it as capital, with a capital contribution and its cost book, out of
+    what is left of its spare after the restart, all or nothing; an owner whose spare does not cover it puts in
+    nothing. Nothing is paid back, no interest runs and no claim is made. Each workplace that asked has a restart
+    receipt of test 4 (without cash) that names the owner, the money put in (0 when the owner put in nothing),
+    the wages of one batch and the units turned away. When money went in, the bound of the next period is
+    reckoned again. A catalog that does not set the flag puts in no wages
+  PER370_equipment_on_order_at_opening: >-
+    one asking and no stored field, read once, where the opening is compiled into its first state; no close reads
+    it. Each investment policy in the catalog's order whose process's cohorts, taken in the order wear takes them
+    (a cohort usable after the first period left out), each for the lesser of its machines times the batches a
+    machine runs a period and the service it has left, are used up by the opening plan's batches, orders the
+    machines of the cohorts so used up, within the policy's units a period unless equipment_without_opening_ceiling
+    is set. The order is the one the purchase decision would place: under the identity of a purchase of period 0
+    for the process, for the units the buyer's cash above the policy's cash floor (and above the need of a period
+    where equipment_from_free_cash is set) pays for at the price, from the maker equipment_from_any_maker would
+    choose where that is set (the cheapest whose spare stock covers it, else the one with the most spare stock;
+    its spare stock taken by the units), else the policy's own maker at its posted price. A policy that pays
+    equipment at delivery reserves nothing; one that does not reserves the whole price under the order; where the
+    advance at order is asked, the buyer pays it as at any order. No order is placed for no unit. Money is
+    conserved: the advance moves from the buyer to the maker and stands as the buyer's asset and the maker's debt.
+    At the first close the order is the last close's order: it is sent and funded as any other, and its units not
+    sent are withdrawn where any maker fills an order. A catalog that does not set the flag opens with no order
+  PER370_merchants_plan_room: >-
+    one asking and no stored field. Where it is set, a merchant's plan of the next period's handling hours reads
+    each product's units (what it handled, what waits for it, what buyers were priced out of and what a price
+    that stepped down gains) raised by 3,000 parts in a million, ceil(units x 1,003,000 / 1,000,000), before
+    they are turned into the product's block hours; 3,000 is the room the national opening paces its shops with.
+    A catalog that does not set the flag plans the units themselves
+  PER370_merchants_plan_held_back: >-
+    one asking and no stored field. Where it is set, a merchant's plan of the next period's handling hours adds,
+    for each product whose handling row is a block of more than one unit, one hour for each order after the first
+    that the product's household-goods market took at the close (each rung of each bid is an order): the hours
+    the offer holds back so that orders charged their block hours apart never take more than the shop holds. A
+    product with no household-goods market adds nothing. A catalog that does not set the flag plans the units'
+    hours alone
+  PER370_equipment_ordered_ahead: >-
+    one asking and no stored field. Where it is set, a purchase decision counts as not held the machines of a
+    process whose service its plan uses up in the next two periods: each of those periods the plan's batches are
+    taken from the process's installed cohorts in the order wear takes them, each cohort for its nameplate
+    (units x batches a unit a period) or the service it has left where that is less, a cohort not yet usable
+    that period left out; a cohort whose service is all taken ends and its units are counted once. The order
+    asks for them as for any gap, bounded by its ceiling, the buyer's free cash and its budget. A catalog that
+    does not set the flag counts every installed machine as held
+  PER395_services_follow_hours_worked: >-
+    one asking and no stored field. Where it is set, a workplace whose people withheld hours at the period's
+    orders (PF2) still asks each provider of a service it uses for its whole share, but bids for, is admitted
+    and is offered elsewhere no more than its share times the hours it kept over its hours on the rolls,
+    floor(share x kept / rolls), its hours on the rolls being every member's hours as the period opens and its
+    hours kept those less the hours withheld. What it asked and did not bid for is added to the demand at the
+    quote that the provider's next plan reads. A workplace with no hours withheld, a household and a catalog
+    that does not set the flag bid for the whole share
+  PER395_services_serve_workplaces_first: >-
+    one asking and no stored field. Where it is set, in each service market with a supply that covers less than
+    half of what its bidders ask (supply x 1000000 < asks x 500000, the asks read as the stage's shortage reads
+    them), every workplace's request (a business's, not a household's need or want) is served at the posted
+    price before anyone bids:
+    each gets what it bids for, as far as its cash above its floor pays at the posted price, or where together
+    they could pay for more than the supply, floor(supply x its part / their parts), the units left over handed
+    one each to them in request order. The households then bid for what is left as before. The market's row
+    and its receipt read the whole market: its supply, sales and demand at the quote include the workplaces'.
+    A market short by less, and a catalog that does not set the flag, let every buyer bid together
+  PER393_bills_between_businesses: >-
+    one asking; its stored field is the bills (financial_institutions.bills). Where it is set, at restocking a
+    maker sells to a business buyer on terms. In a market of restocking the maker deals what it may extend over
+    its bidders in proportion to what their own purses (cash above the row's floor) fall short of their wants at
+    the quote, by largest remainder, and each bid's purse grows by its share; a row bought at a posted price adds
+    what its maker may extend to its own purse. What a maker may extend is its cash above its payroll floor (the
+    highest cash floor of its own restocking rows, nothing without one), and nothing to a buyer that owes it an
+    overdue bill. What an order costs beyond the buyer's own purse is drawn: the maker pays it to the buyer as
+    Cash(TradeCredit) before the order is funded, and the bill due of the pair grows by it. Of the units the pass
+    did not send, the buyer pays the credit back at once out of the refund as Cash(TradeCreditPayment). At the
+    next open, before the financial opening and wages, the bills of two businesses that owe each other cancel by
+    the smaller of what each owes (overdue first); then each debtor in site order pays in cash what its cash pays,
+    overdue before due, its makers in site order, as Cash(TradeCreditPayment); what is still due becomes
+    overdue and stays owed until paid (writing it off waits for its own income lines). A bill is its maker's
+    asset and its buyer's debt in the net assets the cost book reconciles. Every event writes an adjustment row
+    of kind 12. The pass that moves unmet restocking to other makers stays on cash. A catalog that does not set
+    the flag sells for cash alone
+  PER370_limits_share_the_margin: >-
+    one asking and no stored field. Where it is set, the figure a maker's process gives for one of its inputs is
+    the input's quote times the receipts of a batch at the maker's posted price less the wages of a batch, over
+    what the batch's inputs cost at their quotes (the input at its quote, each other input at its cheapest
+    seller's posted price), rounded down; where that cost is nothing, the receipts less the wages over the units
+    of input a batch takes, rounded down. The limit is still never under the quote. A catalog that does not set
+    the flag gives the receipts less the wages and the other inputs at their cheapest, over the units of the
+    input a batch takes
+  PER388_mechanize_on_reinvest: >-
+    a switch, a range for each process that may step and a row for each industry, captured Designed content. A
+    range holds the cut d of a batch's hours and the cut g of what a unit costs, in basis points with
+    0 < g < d < 10000, and the last step, 1 to 64; a range only under the switch, for a process with machines whose
+    equipment definition has an industry row, each process once. An industry row holds an equipment definition of
+    the catalog, its installed units at the opening (above 0) and its unlock share in basis points (1 to 10000),
+    each definition once. Step k has the hours factor hf_k = floor(hf_(k-1) x (10000 - d) / 10000), parts per
+    billion from 10^9 at step 0. A batch of a process at step k takes h_k = max(1, floor(h_0 x hf_k / 10^9)) hours,
+    h_0 the catalog's labour coefficient: production's labour requests and use, the wages a batch carries into its
+    output, the need of a period, the hiring bound, the restart and its owners' wages, spare money, the sizing of
+    restocking, the reach of a seller and the limit price of a maker all read h_k. A process's machines run with
+    the cumulative machine factor mf stored with its row (10^9 at step 0): cohort c of units u_c and service left
+    r_c contributes x_c = min(u_c x B0 x mf, r_c x 10^9) in u128, the process runs floor(sum x_c / 10^9), and
+    cohort c's share is cum_c - cum_(c-1), cum_c = floor(sum_(j<=c) x_j / 10^9) in cohort order, a cohort not yet
+    usable contributing nothing; capacity, wear, a process's bound and the machines ordered ahead read the shares.
+    A new cohort's service is units x max(1, floor(S0 x mf / 10^9)). The machines a plan of b batches needs are
+    ceil(b x 10^9 / (B0 x mf)) at the factor the process aims at, the pending factor while a step is pending: the
+    purchase target, the need of a plan and the installation target read them. At step 0 every reading is the
+    catalog's. Every unit of an industry's machines that finishes installation, new or a replacement, adds to its
+    built_since_open; at the close of installation each industry whose count reaches
+    ceil(unlock_share x opening_units / 10000) and that has opened fewer steps than the most last step of its
+    processes' ranges opens one step and keeps the excess. The purchase decision, before its reach past the plan,
+    considers a step for each process with a range that is not pending, short of its last step and under the
+    steps its industry has opened, whether or not it stands at its bound. With w the site's wage of an hour of the
+    process's labour and p the price the decision reckons a machine at (both above 0, else no step), its next
+    factor is m = floor(10000 x p x 10^9 x mf / A), A = w x S0 x mf x ((10000 - g) x h_k - 10000 x h_(k+1)) +
+    (10000 - g) x p x 10^9 in i128: the largest factor at which a unit's labour and wear cost at least
+    (1 - g) of today's, so the step cuts it by at most g. No step where A <= 0, m = 0, m x (10000 - d) >=
+    10000 x mf, a number overflows i128 or m overflows u64. The step pays where w x (h_k - h_(k+1)) x S_k x S_(k+1)
+    > p x (S_k - S_(k+1)), S the service of a new machine at mf and at m; its cost is max(0, units_for(plan, m) -
+    the units of the process's installed cohorts with service left) x p, at most the site's net income of the
+    period left, which it takes before the reach spends the rest. The step is recorded pending with m. At the
+    start of each later purchase decision a pending step takes effect where the process's cohorts with service
+    left, rescaled to m, run at least its standing plan: the step becomes k+1, its factor m, the mark clears, and
+    each such cohort's service becomes max(1, floor(r x m / mf)); carrying values are untouched. A cohort of u
+    units holds at most u x S0, or floor(u x S0 x mf / 10^9) where that is more at the factor its process stands
+    at: a step with m above 10^9 lengthens its service past the catalog's. So a process takes
+    at most one step a period and only forward. A catalog that does not set the switch writes no range and never
+    steps
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of
@@ -349,6 +785,16 @@ period_orders:
     wages (paying into a fund in the making and dues an employer collects; a member's own dues at the close come
     later); both are mutual aid; the orders have a digest of their own (domain babylon.period-orders.v1); the
     state's digest reads only what they change; empty orders close as the entry without orders, byte for byte
+  ADR323_withheld: >-
+    an order of hours withheld names a household's place at a workplace (its staffing member, whose terms are a
+    wage) and the share, 1 to 10000 basis points, of that member's hours on the rolls that it withholds, rounded
+    down; the hours offered are the rolls' less the withheld; withheld hours are never planned, attended, paid or
+    used, and the people stay on the rolls: the member rows keep the rolls' hours, so the resting price and the
+    restart's test do not act on withheld hours; the stop rule reads the offered hours, leaves the persons whose
+    hours were withheld (whole persons, rounded down) out of those it employs and raises its limit by them; the
+    restart does not count a workplace with hours withheld as quiet or busy in that close; its receipt has the
+    rolls' hours and the hours withheld; ordinary staffing still separates struck people as it separates anyone
+    whose workplace plans fewer hours
 
 # Households buy in tiers (O7, O8). A catalog without wants has none of this: no list, no record, today's bytes.
 household_tiers:
@@ -461,6 +907,8 @@ row_field_order:
   production_commitments: [process_id, site_id, period, planned_batches]
   final_demand_principals: [id, economic_location]
   final_demand_orders: [order_id, retailer_site_id, demand_principal_id, good_id, unit_id, ordered, fulfilled]
+  techniques: [process_id, step_u16, pending_boolean_u8, machine_factor_ppb_u64, pending_machine_factor_ppb_u64]
+  frontiers: [definition_id, open_steps_u16, built_since_open_u64]
 
 optional_field_order:
   maintenance_binding: [provider_site_id, consumer_process_id, spare_good_id, spare_unit_id, labor_unit_id,
@@ -494,6 +942,8 @@ canonical_keys:
   handling_coefficients: [site_id, good_id, unit_id]
   final_demand_principals: [id]
   final_demand_orders: [order_id]
+  techniques: [process_id]
+  frontiers: [definition_id]
 
 admission:
   - each economic site has exactly one captured logistics access point; distinct sites may share that point
@@ -1065,9 +1515,14 @@ financial_institutions:
   authority: ADR266
   evidence_class: Designed
   field_order: [locations, ownership, distributions, taxes, public_budgets, public_allocations, contributions,
-                tail_if_extended]
-  tail: Written only under schema versions 25 and 26 (a state with a budget in proportion, a program, or a payer with
-    two tax rows, or a layoff record), after the contributions. A u32 count equal to the count of
+                tail_if_extended, bills_if_billed]
+  bills: Written only under schema versions 27, 28, 33 and 34, which also always carry the tail, after it. A u32
+    count and one row a pair of maker and buyer, in (creditor, debtor) order, never empty; a state without bills is
+    written under 22 to 26 (29 to 32 with techniques) as before. Row [creditor_site_id, debtor_site_id, due_i128,
+    overdue_i128]: two distinct sites with accounts, neither part negative, not both 0. Version 27 has no lifecycle
+    book, 28 has one (PER-393); 33 and 34 are 27 and 28 with the techniques' rows after the bills (PER-388).
+  tail: Written only under schema versions 25 to 28 and 31 to 34 (a state with a budget in proportion, a program,
+    or a payer with two tax rows, or a layoff record), after the contributions. A u32 count equal to the count of
     public_budgets and one budget_rule_u8 for each budget in its order; then the programs (u32 count, rows of
     public_programs below, in key order); then a u32 count of layoff records (layoff_records below), in member
     order. A state

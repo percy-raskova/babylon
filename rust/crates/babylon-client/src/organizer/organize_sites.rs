@@ -1,0 +1,381 @@
+//! Where to organize (ADR360): each workplace of the organization's county besides its own where it
+//! may organize, what the organization knows of each, and the controls that draft an investigation
+//! of a workplace or a contact there.
+//!
+//! The reading answers its own question. Where to strike weighs a call where our members work; this
+//! page says where to win members first. It reads only the committed organizer view of the live
+//! period. The workplaces are the campaign's, captured when it opened (R2). The forecast of a call
+//! at a workplace is the world's (ADR349 R5). The known view shows it at a workplace the
+//! organization has investigated or where it already has members (R7); god mode's full view shows
+//! it at every one. A figure the view does not carry is stated as not known, with what is missing,
+//! and is never shown as zero (UI-07).
+#[cfg(test)]
+use super::ui::ActionButton;
+use super::ui::{self, DetailControls, OrganizerAction};
+use super::{OrganizerClient, OrganizerInspector};
+use crate::human_numbers;
+use crate::navigation::{GodMode, Perspective};
+use crate::observer::ObserverSession;
+use crate::observer_io::ObserverSet;
+use crate::observer_theme as theme;
+use babylon_persistence::runtime_session::OrganizerView;
+use babylon_practice_contract::{
+    OrganizerChoice, OrganizerInquiry, OrganizerRefusal, OrganizerStrikeForecast,
+    OrganizerStrikeTerms,
+};
+use bevy::prelude::*;
+use std::fmt::Write as _;
+
+/// The title of the reading, and the label of the board's control that opens it.
+pub(super) const TITLE: &str = "Where to organize";
+
+/// The decision question the reading answers (UI-10).
+pub(super) const QUESTION: &str =
+    "Where do we organize next, and what do we know of each workplace?";
+
+/// What an act at a county workplace does, as the reading states it under the list (R3, R4, R7).
+const ACTS: &str = "Investigate · the organizer alone, on the hours of a question, learns what a call there would cost the employer and the strikers. This reading shows it from then on.\nOrganize here · a contact, on the hours of a contact, invites the households paid there that are ready to act with us, as readiness stands at our workplace. Those that join are our members there, and a call may then be put there.";
+
+/// Whether the board offers the reading: the live view lists workplaces of the county where we
+/// may organize.
+pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
+    super::strike_fund::live_view(client, session)
+        .is_some_and(|view| !view.county_workplaces.is_empty())
+}
+
+/// Whether the view lists `workplace` as one of the county's where we may organize.
+fn listed(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+    view.county_workplaces
+        .iter()
+        .any(|row| row.workplace == workplace)
+}
+
+/// Why the view refuses an act at a county workplace before review, as the contract refuses it
+/// (R2): no such act where the campaign captured no county, and none at a workplace it did not
+/// capture. `None` for every other practice.
+pub(super) fn refusal(view: &OrganizerView, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
+    let workplace = babylon_practice_contract::county_act_workplace(choice)?;
+    if view.county_workplaces.is_empty() {
+        return Some(OrganizerRefusal::OrganizeAtUnavailable);
+    }
+    (!listed(view, workplace)).then_some(OrganizerRefusal::NotACountyWorkplace)
+}
+
+/// Whether one of the reading's controls is shown now, or `None` for any other control: the
+/// board's control that opens it, and, while it is open, the acts at the workplaces it lists.
+pub(super) fn control_visible(
+    action: OrganizerAction,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    open: OrganizerInspector,
+) -> Option<bool> {
+    match action {
+        OrganizerAction::Inspect(OrganizerInspector::OrganizeSites) => {
+            Some(!open.is_reading() && has_entry(client, session))
+        }
+        OrganizerAction::Choose(
+            OrganizerChoice::OrganizeAt { workplace }
+            | OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)),
+        ) if open == OrganizerInspector::OrganizeSites => Some(
+            super::strike_fund::live_view(client, session)
+                .is_some_and(|view| listed(view, workplace)),
+        ),
+        _ => None,
+    }
+}
+
+/// The words for a workplace of the county: its label as the economy's source writes it, or its
+/// site where the view lists no label for it.
+pub(super) fn workplace_name(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> String {
+    view.county_workplaces
+        .iter()
+        .find(|row| row.workplace == workplace)
+        .map_or_else(
+            || {
+                format!(
+                    "A workplace of the county (site {})",
+                    super::strike_sites::site_words(workplace)
+                )
+            },
+            |row| row.label.clone(),
+        )
+}
+
+/// How much a reading shows (R7): what the organization knows, or in god mode's full view the
+/// forecast at every workplace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    /// What the organization knows.
+    Known,
+    /// God mode's full view.
+    Full,
+}
+
+/// The last period the organization investigated `workplace`, if it has.
+fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u64> {
+    view.investigated_workplaces
+        .iter()
+        .find(|row| row.workplace == workplace)
+        .map(|row| row.period)
+}
+
+/// The households of our member shares at `workplace`, as the meeting notice lists them, or
+/// `None` where it lists none there.
+fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u128> {
+    let mut slices =
+        view.meeting.as_ref()?.slices.iter().filter(|slice| {
+            slice.site_id == workplace.site_id && slice.unit_id == workplace.unit_id
+        });
+    // A sum of at most the notice's rows of `u64` cannot leave `u128`; one that did would be no count.
+    let households = slices.try_fold(0_u128, |sum, slice| {
+        sum.checked_add(u128::from(slice.households))
+    })?;
+    (households > 0).then_some(households)
+}
+
+/// The forecast of a call at `workplace` the view carries: as a place we may call, or as another
+/// workplace of the county.
+fn forecast_at(
+    view: &OrganizerView,
+    workplace: OrganizerStrikeTerms,
+) -> Option<&OrganizerStrikeForecast> {
+    view.strike_forecast
+        .iter()
+        .chain(&view.county_forecast)
+        .find(|row| row.workplace == workplace)
+}
+
+/// What the organization knows of a call at one workplace: the forecast where the reading may
+/// show it, or why it is not known.
+fn append_forecast(
+    text: &mut String,
+    view: &OrganizerView,
+    workplace: OrganizerStrikeTerms,
+    shown: Shown,
+) {
+    let known = shown == Shown::Full
+        || investigated(view, workplace).is_some()
+        || view.other_strike_workplaces.contains(&workplace);
+    if !known {
+        text.push_str(
+            "\nThe forecast of a call there · not known. Investigate the workplace to learn it.",
+        );
+        return;
+    }
+    let Some(row) = forecast_at(view, workplace) else {
+        text.push_str("\nThe forecast of a call there · not known. The world disclosed none here: nobody there was paid a wage in the period that closed.");
+        return;
+    };
+    let _ = write!(
+        text,
+        "\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
+        human_numbers::currency_to_cent(row.strikers_pay_micros),
+        human_numbers::grouped(u128::from(row.hours)),
+        human_numbers::currency(row.rate_micros_per_hour),
+        human_numbers::currency_to_cent(row.lost_profit_micros),
+        super::strike_sites::loss_per_dollar(row),
+    );
+    for ask in &row.asks {
+        let _ = write!(
+            text,
+            "\n{} · {}",
+            super::strike_sites::ask_words(ask.asked_steps),
+            super::strike_sites::outcome_words(ask)
+        );
+    }
+}
+
+/// One workplace: its name, our members there, whether we investigated it, and what we know of a
+/// call there.
+fn append_workplace(
+    text: &mut String,
+    view: &OrganizerView,
+    workplace: OrganizerStrikeTerms,
+    shown: Shown,
+) {
+    let members = members_at(view, workplace).map_or_else(
+        || "none yet".into(),
+        |households| {
+            format!(
+                "{} {}",
+                human_numbers::grouped(households),
+                if households == 1 {
+                    "household"
+                } else {
+                    "households"
+                }
+            )
+        },
+    );
+    let investigation = investigated(view, workplace)
+        .map_or_else(|| "not yet".into(), |period| format!("in period {period}"));
+    let _ = write!(
+        text,
+        "\n\n{}\nOur members there · {members}\nInvestigated · {investigation}",
+        workplace_name(view, workplace)
+    );
+    let _ = write!(
+        text,
+        "\n{}",
+        super::organizing_demand::line(view, workplace)
+    );
+    append_forecast(text, view, workplace, shown);
+}
+
+/// The body of the reading.
+pub(super) fn reading(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    view_shown: Perspective,
+    god_mode: GodMode,
+) -> String {
+    let Some(view) = client
+        .view
+        .as_ref()
+        .filter(|_| client.campaign == Some(*session.campaign.as_uuid()))
+    else {
+        return "No workplace of the county is available.".into();
+    };
+    if view.county_workplaces.is_empty() {
+        return "This campaign keeps no workplaces of the county besides our own, so there is nowhere else to organize.".into();
+    }
+    let Some(view) = super::strike_fund::live_view(client, session) else {
+        return "Where to organize is read at the live period. Return Live to read it.".into();
+    };
+    let shown = if god_mode == GodMode::On && view_shown == Perspective::FullObserver {
+        Shown::Full
+    } else {
+        Shown::Known
+    };
+    let mut text = format!(
+        "{QUESTION}\n\nRead at period {} · the workplaces of the county besides our own",
+        view.period
+    );
+    for row in &view.county_workplaces {
+        append_workplace(&mut text, view, row.workplace, shown);
+    }
+    let _ = write!(text, "\n\n{ACTS}\n{}", super::organizing_demand::MEMBERS);
+    if shown == Shown::Full {
+        text.push_str(
+            "\n\nFULL VIEW · the forecast is shown at every workplace, investigated or not.",
+        );
+    }
+    text.push_str("\n\nThe forecast is a reading: it changes nothing the world keeps.");
+    text
+}
+
+/// The workplaces the rows on screen were built for, and the hours each act takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ShownPlaces {
+    period: u64,
+    places: Vec<OrganizerStrikeTerms>,
+    hours: (u64, u64),
+}
+
+/// The panel that holds one row of acts for each workplace the reading lists.
+#[derive(Component, Default)]
+pub(super) struct OrganizeSiteRows {
+    shown: Option<ShownPlaces>,
+}
+
+/// The panel of rows, empty until a view lists the county's workplaces.
+pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
+    body.spawn((
+        ui::column(),
+        DetailControls(OrganizerInspector::OrganizeSites),
+        OrganizeSiteRows::default(),
+    ));
+}
+
+/// Rebuilds the rows when the view lists other workplaces or other hours. Drafting an act changes
+/// the draft and not the view, so it rebuilds nothing and the pressed control keeps focus.
+pub(super) fn sync_rows(
+    client: Res<OrganizerClient>,
+    mut panels: Query<(Entity, &mut OrganizeSiteRows)>,
+    mut commands: Commands,
+) {
+    let shown = client.view.as_ref().map(|view| ShownPlaces {
+        period: view.period,
+        places: view
+            .county_workplaces
+            .iter()
+            .map(|row| row.workplace)
+            .collect(),
+        hours: (view.inquiry_hours, view.contact_hours),
+    });
+    for (panel, mut rows) in &mut panels {
+        if rows.shown == shown {
+            continue;
+        }
+        rows.shown.clone_from(&shown);
+        let Some(view) = client.view.as_ref() else {
+            commands.entity(panel).despawn_related::<Children>();
+            continue;
+        };
+        let names: Vec<(OrganizerStrikeTerms, String)> = view
+            .county_workplaces
+            .iter()
+            .map(|row| (row.workplace, row.label.clone()))
+            .collect();
+        let hours = (view.inquiry_hours, view.contact_hours);
+        commands
+            .entity(panel)
+            .despawn_related::<Children>()
+            .with_children(|panel| {
+                for (workplace, name) in names {
+                    spawn_row(panel, workplace, &name, hours);
+                }
+            });
+    }
+}
+
+fn spawn_row(
+    panel: &mut ChildSpawnerCommands,
+    workplace: OrganizerStrikeTerms,
+    name: &str,
+    (inquiry_hours, contact_hours): (u64, u64),
+) {
+    panel.spawn(ui::column()).with_children(|entry| {
+        entry.spawn(ui::text(name.to_owned(), 15.0, theme::PAPER));
+        entry.spawn(ui::row()).with_children(|acts| {
+            ui::button(
+                acts,
+                &format!("Investigate · {inquiry_hours} hours"),
+                OrganizerAction::Choose(OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(
+                    workplace,
+                ))),
+            );
+            ui::button(
+                acts,
+                &format!("Organize here · {contact_hours} hours"),
+                OrganizerAction::Choose(OrganizerChoice::OrganizeAt { workplace }),
+            );
+        });
+    });
+}
+
+/// Registers the rows' rebuild.
+pub(super) fn install(app: &mut App) {
+    app.add_systems(Update, sync_rows.in_set(ObserverSet::Paint));
+}
+
+/// The acts the reading's rows hold, for a test to press.
+#[cfg(test)]
+pub(super) fn shown_acts(world: &mut World) -> Vec<OrganizerChoice> {
+    let mut stack: Vec<Entity> = world
+        .query_filtered::<Entity, With<OrganizeSiteRows>>()
+        .iter(world)
+        .collect();
+    let mut acts = Vec::new();
+    while let Some(entity) = stack.pop() {
+        if let Some(ActionButton(OrganizerAction::Choose(choice))) =
+            world.get::<ActionButton>(entity)
+        {
+            acts.push(*choice);
+        }
+        if let Some(children) = world.get::<Children>(entity) {
+            stack.extend(children.iter());
+        }
+    }
+    acts
+}

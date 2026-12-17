@@ -12,6 +12,7 @@ use babylon_material_circuit::{
     ProcessId, ProcurementReceipt, ProductionPlanReceipt, SiteId, UnitId,
 };
 
+use super::adjustment_receipt::Rests;
 use super::MaterialWorldError;
 use super::ReceiptCursor;
 
@@ -59,19 +60,16 @@ pub(super) fn validate_order(
     }
     let demand_ids: BTreeSet<_> = demand.iter().map(|row| row.order_id).collect();
     let procurement_ids: BTreeSet<_> = procurement.iter().map(|row| row.order_id).collect();
-    if !ordered(demand, |row| (row.principal_id, row.good_id, row.unit_id))
-        || !ordered(consumption, |row| {
-            (row.principal_id, row.good_id, row.unit_id)
-        })
-        || !ordered(procurement, |row| {
-            (
-                row.buyer_site_id,
-                row.supplier_site_id,
-                row.good_id,
-                row.unit_id,
-            )
-        })
-        || !ordered(plans, |row| row.process_id)
+    if !ordered(consumption, |row| {
+        (row.principal_id, row.good_id, row.unit_id)
+    }) || !ordered(procurement, |row| {
+        (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+        )
+    }) || !ordered(plans, |row| row.process_id)
         || !ordered(prices, |row| (row.site_id, row.good_id, row.unit_id))
         || demand_ids.len() != demand.len()
         || procurement_ids.len() != procurement.len()
@@ -79,6 +77,34 @@ pub(super) fn validate_order(
         return Err(MaterialWorldError::Wire);
     }
     Ok(())
+}
+
+/// The demand rows in key order: one row a product of an account, or one row a seller of it where an
+/// account's product has several sellers (the opening's shares).
+///
+/// # Errors
+/// `Wire` for rows out of order or a repeated key.
+pub(super) fn validate_demand_order(
+    demand: &[HouseholdDemandReceipt],
+    several_sellers: bool,
+) -> Result<(), MaterialWorldError> {
+    let in_order = if several_sellers {
+        ordered(demand, |row| {
+            (
+                row.principal_id,
+                row.good_id,
+                row.unit_id,
+                row.retailer_site_id,
+            )
+        })
+    } else {
+        ordered(demand, |row| (row.principal_id, row.good_id, row.unit_id))
+    };
+    if in_order {
+        Ok(())
+    } else {
+        Err(MaterialWorldError::Wire)
+    }
 }
 
 fn funded_price(price: Currency, quantity: u64) -> bool {
@@ -158,7 +184,9 @@ fn validate_price(row: &PriceReceipt, period: u64) -> Result<(), MaterialWorldEr
     let cost_pressure = unit_cost.is_some_and(|cost| cost > row.old_price);
     let justified = match row.reason {
         PriceDecision::Fixed => next == old,
-        PriceDecision::Hold => next == old && !cost_pressure,
+        // A held price that moved, or held under cost, is a resting seller's: `validate_held` asks the
+        // period's adjustment rows for it.
+        PriceDecision::Hold => next >= old,
         PriceDecision::CostPressure => cost_pressure && next >= old,
         PriceDecision::UnservedDemand => row.unserved_quantity > 0 && next >= old,
         PriceDecision::ExcessStock => {
@@ -167,6 +195,36 @@ fn validate_price(row: &PriceReceipt, period: u64) -> Result<(), MaterialWorldEr
     };
     if row.period != period || old <= 0 || next <= 0 || !justified {
         return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+
+/// Whether a held price needs the adjustment rules to explain it: it moved, or it held under its cost.
+fn held_by_rule(row: &PriceReceipt) -> Result<bool, MaterialWorldError> {
+    let unit_cost = row.cost.unit_cost().map_err(|_| MaterialWorldError::Wire)?;
+    Ok(row.reason == PriceDecision::Hold
+        && (row.next_price != row.old_price || unit_cost.is_some_and(|cost| cost > row.old_price)))
+}
+
+/// Every held price that moved or held under its cost is a resting seller's, at the price its rest or its
+/// raise to cost names. Without adjustment rows this is the rule of a held price as it always was.
+///
+/// # Errors
+/// `Wire` for a held price the period's adjustment rows do not explain.
+pub(super) fn validate_held(
+    prices: &[PriceReceipt],
+    rests: &Rests,
+) -> Result<(), MaterialWorldError> {
+    for row in prices {
+        if held_by_rule(row)?
+            && !rests.explains(
+                (row.site_id, row.good_id, row.unit_id),
+                row.old_price,
+                row.next_price,
+            )
+        {
+            return Err(MaterialWorldError::Wire);
+        }
     }
     Ok(())
 }

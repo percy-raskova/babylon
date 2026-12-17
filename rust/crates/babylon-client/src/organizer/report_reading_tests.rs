@@ -1,4 +1,5 @@
 //! Selected report identity, real glyphs and reading continuity.
+use super::OrganizerInspectorRoot;
 use super::Scope;
 use super::{
     tests, ActionButton, Destination, DispatchDestination, OrganizerAction,
@@ -6,11 +7,19 @@ use super::{
 };
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
+use crate::navigation::support;
+use crate::navigation::Navigate;
+use crate::navigation::NavigationSnapshot;
+use crate::navigation::Place;
+use crate::navigation::PopoverKind;
+use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFrame};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
-use crate::production::PrimaryView;
+use crate::visit_history::NavigationAction;
+use crate::visit_history::NavigationButton;
+use crate::wiki::nav::WikiPageRequested;
 use babylon_persistence::runtime_session::{OrganizerObservation, OrganizerReport};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
@@ -128,17 +137,29 @@ fn inquiry_dispatch_opens_its_exact_answer_beside_a_newer_automatic_report() {
 }
 
 fn assert_return_visible(app: &mut App, bounds: Rect) {
-    let label = {
-        let world = app.world_mut();
-        world
-            .query::<(&ActionButton, &Children)>()
-            .iter(world)
-            .find_map(|(button, children)| {
-                (button.0 == OrganizerAction::CloseInspector).then_some(children[0])
-            })
-            .expect("fixed Return control")
-    };
-    tests::assert_glyphs_in(app, label, bounds);
+    for action in [NavigationAction::Back, NavigationAction::Home] {
+        let label = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &NavigationButton, &Children)>()
+                .iter(world)
+                .find_map(|(entity, button, children)| {
+                    if button.0 != action {
+                        return None;
+                    }
+                    let mut cursor = Some(entity);
+                    while let Some(current) = cursor {
+                        if world.get::<OrganizerInspectorRoot>(current).is_some() {
+                            return Some(children[0]);
+                        }
+                        cursor = world.get::<ChildOf>(current).map(ChildOf::parent);
+                    }
+                    None
+                })
+                .expect("fixed native inspector navigation control")
+        };
+        tests::assert_glyphs_in(app, label, bounds);
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -158,6 +179,8 @@ fn measured_report(viewport: UVec2, size: InterfaceSize) -> App {
         );
     crate::observer_ui::tests::install_resource_header_fixture(&mut app, viewport);
     app.add_message::<OrganizerAction>()
+        .add_message::<Navigate>()
+        .add_message::<WikiPageRequested>()
         .add_message::<ObserverCommand>()
         .add_systems(Update, super::actions.in_set(ObserverSet::Input))
         .configure_sets(Update, (ObserverSet::Input, ObserverSet::Paint).chain());
@@ -263,7 +286,7 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     crate::observer_ui::tests::install_world_report_fixture(&mut app, UVec2::new(1366, 768));
     app.add_observer(super::open_evidence);
     reports(&mut app.world_mut().resource_mut::<OrganizerClient>());
-    *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
+    support::show(&mut app, Place::entering(Workspace::Map));
     let county = app.world().resource::<CountyAtlas>().index_of_fips("26163");
     app.world_mut().resource_mut::<SelectedCounty>().0 = county;
     settle(&mut app);
@@ -286,11 +309,21 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     );
     let draft = app.world().resource::<OrganizerClient>().draft.clone();
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
+    // The reader closes the lens picker: the real reducer takes the intent at the picker's position.
+    crate::navigation::support::put_at_keeping_place(
+        &mut app,
+        NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+    );
     app.world_mut().trigger(OrganizerEvidenceRequested);
     settle(&mut app);
+    assert_eq!(
+        crate::navigation::support::position(&app),
+        NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Evidence))
+    );
+    assert_eq!(crate::navigation::support::refusals(&app), 0);
     assert!(!app.world().resource::<ObserverSession>().playing);
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Evidence
     );
     assert_eq!(app.world().resource::<OrganizerClient>().draft, draft);
@@ -357,8 +390,8 @@ fn disclosed_partner_report_routes_to_that_organization_and_withholding_keeps_sc
         view.observations.push(report.clone());
         assert!(client.lawful_evidence(report.observation_id, 0).is_none());
         assert!(client.open_evidence_report(report.observation_id, 3));
-        client.inspector = OrganizerInspector::Evidence;
     }
+    support::show(&mut app, Place::Organizer(OrganizerInspector::Evidence));
     app.world_mut()
         .write_message(OrganizerAction::ArchiveReport);
     settle(&mut app);
@@ -444,12 +477,15 @@ fn scoped_opening_dossier_selects_only_the_known_subject_and_world_names_its_sco
             .world_mut()
             .run_system_once(|scope: Scope| super::board::subject_reading(&scope))
             .expect("visible subject reading");
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = OrganizerInspector::Closed;
+        support::show(&mut app, Place::Organizer(OrganizerInspector::Closed));
         app.world_mut()
             .write_message(OrganizerAction::InspectSubjectEvidence);
         app.update();
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Evidence);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Evidence
+        );
         let visible = client.evidence_ids(0);
         if let OrganizerSubject::AidPartner(id) = subject {
             let expected = partners
@@ -487,4 +523,65 @@ fn scoped_opening_dossier_selects_only_the_known_subject_and_world_names_its_sco
     .expect("earned World summary");
     assert!(partners.iter().all(|p| world.contains(&p.label)));
     assert!(!world.contains("This is workplace report scope"));
+}
+
+#[test]
+fn the_report_view_offers_the_organization_wiki_way_in() {
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    let offered = {
+        let world = app.world_mut();
+        world
+            .query::<&ActionButton>()
+            .iter(world)
+            .any(|button| button.0 == OrganizerAction::OpenOrganizationWiki)
+    };
+    assert!(
+        offered,
+        "the report view offers the organization wiki way-in"
+    );
+}
+
+/// Every organization page request, copied in the frame that wrote it. How long a message
+/// survives depends on the wall clock, so the test reads this record and not the queue.
+#[derive(Resource, Default)]
+struct RecordedPageRequests(Vec<(String, String, Option<String>)>);
+
+fn record_page_requests(
+    mut requests: MessageReader<WikiPageRequested>,
+    mut recorded: ResMut<RecordedPageRequests>,
+) {
+    for request in requests.read() {
+        let subject = request.target.subject();
+        recorded.0.push((
+            subject.kind().as_str().to_owned(),
+            subject.id().to_string(),
+            request.target.label().map(str::to_owned),
+        ));
+    }
+}
+
+#[test]
+fn opening_the_organization_wiki_lands_on_the_collective_page() {
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    app.init_resource::<RecordedPageRequests>()
+        .add_systems(Update, record_page_requests);
+    let view = app
+        .world()
+        .resource::<OrganizerClient>()
+        .view
+        .clone()
+        .expect("admitted view");
+    app.world_mut()
+        .write_message(OrganizerAction::OpenOrganizationWiki);
+    settle(&mut app);
+    assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
+    assert!(support::position(&app).shows_dossier());
+    let requested = &app.world().resource::<RecordedPageRequests>().0;
+    assert_eq!(requested.len(), 1, "one organization page request");
+    assert_eq!(requested[0].0, "organization");
+    assert_eq!(requested[0].1, view.actor_id.to_string());
+    assert_eq!(
+        requested[0].2.as_deref(),
+        Some(view.organization_label.as_str())
+    );
 }

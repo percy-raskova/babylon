@@ -18,9 +18,11 @@ fn main() {
         CliRequest::Windowed {
             initial_target,
             qualification_control,
+            god_mode,
         } => AppMode::Windowed {
             initial_target,
             qualification_control,
+            god_mode,
         },
         CliRequest::SmallWorld { script } => AppMode::SmallWorld { script },
         CliRequest::Headless {

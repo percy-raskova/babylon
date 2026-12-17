@@ -65,7 +65,7 @@ impl InstalledKnown {
     fn matches(&self, audit: &NativeAudit, session: &ObserverSession) -> bool {
         audit.scope.as_ref() == Some(&self.scope)
             && session.accepts(&self.context)
-            && session.perspective == Perspective::PlayerKnowledge
+            && session.context().perspective == Perspective::PlayerKnowledge
             && !session.playing
             && !session.quit_requested
             && !session.lifecycle_pending()
@@ -474,7 +474,7 @@ pub(in crate::observer_io) mod tests {
     pub(in crate::observer_io) fn installed_close(
     ) -> (Directory, NativeAudit, ObserverSession, ObserverFrame) {
         let (directory, mut audit, mut session, _status) = recovery::tests::source();
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         let request_id = session.begin_advance().expect("admitted ordinary close");
         let request = RuntimeSessionRequest::Advance {
             protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
@@ -595,7 +595,7 @@ pub(in crate::observer_io) mod tests {
     #[test]
     fn unbounded_player_play_keeps_the_existing_qualified_read_path() {
         let (_directory, mut audit, mut session, _status) = recovery::tests::source();
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         assert!(session.start_playback());
         let request_id = session.begin_advance().expect("ordinary unbounded Play");
         let request = RuntimeSessionRequest::Advance {

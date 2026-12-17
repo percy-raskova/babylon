@@ -120,14 +120,23 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
         OrganizerAction::Choose(OrganizerChoice::RemoteAid),
     );
     assert!(panel_has_visible_text(&mut app, false,
-        "Cook Independent Solidarity Partners · freight · delay and loss possible\nP0 pantry report · 0 parcels on hand, 4 needed\n1 parcel + $0.00"));
+        "Partner: Cook Independent Solidarity Partners\nP0 pantry report · 0 parcels on hand, 4 needed\nTiming: P1 · freight · delay and loss possible"));
+    // The card states its cost in a span of its own, beside the title.
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&TextSpan>()
+            .iter(world)
+            .any(|span| span.0.starts_with("1 parcel + $0.00")),
+        "the selected aid card states its parcels and cash"
+    );
 
     let (local, remote) = install_dated_food_reports(&mut app);
     app.update();
     assert!(panel_has_visible_text(&mut app, false,
-        "Wayne Local Aid Partners · local handoff\nP2 food report (received P3) · ate 0 of 4 parcels needed"));
+        "Partner: Wayne Local Aid Partners\nP2 food report (received P3) · ate 0 of 4 parcels needed\nTiming: P4 · local handoff"));
     assert!(panel_has_visible_text(&mut app, false,
-        "Cook Independent Solidarity Partners · freight · delay and loss possible\nP3 food report · ate 4 of 4 parcels needed"));
+        "Partner: Cook Independent Solidarity Partners\nP3 food report · ate 4 of 4 parcels needed\nTiming: P4 · freight · delay and loss possible"));
 
     let mut client = app.world_mut().resource_mut::<OrganizerClient>();
     let view = client.view.as_mut().expect("admitted view");
@@ -153,7 +162,7 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
     }
     app.update();
     assert!(panel_has_visible_text(&mut app, false,
-        "Cook Independent Solidarity Partners · freight · delay and loss possible\nNo food report available."));
+        "Partner: Cook Independent Solidarity Partners\nNo food report available.\nTiming: P4 · freight · delay and loss possible"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .viewed_tick = 1;
@@ -237,7 +246,7 @@ fn aid_cards_wait_for_current_terms_after_advancing_past_the_installed_view() {
     assert!(panel_has_visible_text(
         &mut app,
         true,
-        "Recipient: Wayne Local Aid Partners\nP2 food report"
+        "Partner: Wayne Local Aid Partners\nP2 food report"
     ));
 
     let mut session = app.world_mut().resource_mut::<ObserverSession>();
@@ -247,7 +256,7 @@ fn aid_cards_wait_for_current_terms_after_advancing_past_the_installed_view() {
     assert!(!panel_has_visible_text(
         &mut app,
         true,
-        "Recipient: Wayne Local Aid Partners"
+        "Partner: Wayne Local Aid Partners"
     ));
     assert!(panel_has_visible_text(
         &mut app,
@@ -377,13 +386,13 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             OrganizerChoice::LocalAid,
             OrganizerAidKind::Local,
             "Fixture local recipient",
-            "Organize local aid",
+            "Mutual aid · Manage resources / Population\nOrganize local aid",
         ),
         (
             OrganizerChoice::RemoteAid,
             OrganizerAidKind::Remote,
             "Fixture remote recipient",
-            "Organize remote solidarity",
+            "Mutual aid · Manage resources / Population\nOrganize remote solidarity",
         ),
     ] {
         for active in [true, false] {
@@ -466,7 +475,7 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
                 organization_cash_micros: 1_000_000,
             });
         }
-        press_named(&mut app, "Collect a voluntary contribution");
+        press_named(&mut app, "Mutual aid · Manage resources / Population\nCollect a voluntary contribution");
         review_selected(&mut app);
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -570,10 +579,10 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
     app.update();
     press_named(&mut app, "All practices");
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Practices
     );
-    press_named(&mut app, "Collect a voluntary contribution");
+    press_named(&mut app, "Mutual aid · Manage resources / Population\nCollect a voluntary contribution");
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
         OrganizerChoice::Collect
@@ -604,7 +613,7 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
     press_named(&mut app, "Practice history");
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Receipts
     );
     press_named(&mut app, "Our practice Archive");
@@ -645,7 +654,7 @@ fn pending_route_navigation_keeps_the_draft_and_pause_needs_its_own_review() {
     }
     press_named(&mut app, "Direction / routine");
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Direction
     );
     assert_eq!(

@@ -28,6 +28,8 @@ pub(crate) struct Quantities<'a> {
     stocks: BTreeMap<SiteId, Vec<&'a InventoryRow>>,
     inputs: BTreeMap<ProcessId, BTreeMap<(GoodId, UnitId), u64>>,
     labor_requirements: BTreeMap<ProcessId, BTreeMap<UnitId, u64>>,
+    /// A batch's hours at the step each process stands at in the state (PER-388).
+    labor_at_step: BTreeMap<(ProcessId, UnitId), u64>,
     outputs: BTreeMap<ProcessId, &'a ProcessOutput>,
     capacity: BTreeMap<ProcessId, u64>,
     labor: BTreeMap<(SiteId, UnitId), u64>,
@@ -36,11 +38,13 @@ pub(crate) struct Quantities<'a> {
     receipts: Option<BTreeMap<ProcessId, &'a ProductionReceipt>>,
 }
 impl<'a> Quantities<'a> {
+    /// # Errors
+    /// A step the state does not stand on, or an overflow.
     pub(crate) fn new(
         catalog: &'a MaterialCatalog,
         state: &'a MaterialCircuitState,
         receipt: Option<&'a MaterialTickReceipts>,
-    ) -> Self {
+    ) -> Result<Self> {
         let mut inputs = BTreeMap::<_, BTreeMap<_, _>>::new();
         for row in &catalog.input_coefficients {
             inputs
@@ -78,9 +82,15 @@ impl<'a> Quantities<'a> {
             rows.sort_unstable();
             rows.dedup();
         }
-        Self {
+        let labor_at_step = babylon_material_circuit::technique::labour_rows(catalog, state)
+            .map_err(ProductionProjectionError::of_technique)?
+            .iter()
+            .map(|row| ((row.process_id, row.unit_id), row.quantity_per_batch))
+            .collect();
+        Ok(Self {
             inputs,
             labor_requirements,
+            labor_at_step,
             stocks,
             suppliers,
             inventory: state
@@ -111,7 +121,7 @@ impl<'a> Quantities<'a> {
                 .map(|r| ((r.good_id, r.unit_id), r.kind))
                 .collect(),
             receipts: receipt.map(|r| r.production.iter().map(|r| (r.process_id, r)).collect()),
-        }
+        })
     }
 }
 
@@ -121,7 +131,7 @@ pub(super) fn project(
     state: &MaterialCircuitState,
     receipt: Option<&MaterialTickReceipts>,
 ) -> Result<Vec<ProductionSite>> {
-    let q = Quantities::new(catalog, state, receipt);
+    let q = Quantities::new(catalog, state, receipt)?;
     let merchants: BTreeMap<_, _> = catalog.merchants.iter().map(|r| (r.site_id, r)).collect();
     if merchants.len()
         != metadata
@@ -299,16 +309,22 @@ pub(crate) fn project_process(
     let labor = recipe
         .labor
         .iter()
-        .map(|r| ProductionLabor {
-            unit: "labor-hours".to_owned(),
-            available: q
-                .labor
-                .get(&(site.site_id, r.unit_id))
-                .copied()
-                .unwrap_or(0),
-            quantity_per_batch: r.hours_per_batch,
+        .map(|r| {
+            Ok(ProductionLabor {
+                unit: "labor-hours".to_owned(),
+                available: q
+                    .labor
+                    .get(&(site.site_id, r.unit_id))
+                    .copied()
+                    .unwrap_or(0),
+                quantity_per_batch: q
+                    .labor_at_step
+                    .get(&(id, r.unit_id))
+                    .copied()
+                    .ok_or(ProductionProjectionError::Content)?,
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     Ok(ProductionProcess {
         id: michigan_economy::digest_hex(&id.as_bytes()),
         name: format!("{}: {}", site.label, good.label),

@@ -29,8 +29,8 @@ use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_graph::working_copy::DetachedCopy;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, HouseholdLifecycleReceipt, ProcessId, ResidentAges, SiteId,
-    StaffingError, StaffingMemberBinding, StaffingMemberId, StaffingPolicy, StaffingPoolBinding,
-    StaffingPoolId, StaffingWorkRequest, StaffingWorkSource, UnitId,
+    StaffingError, StaffingMemberBinding, StaffingMemberId, StaffingPlace, StaffingPolicy,
+    StaffingPoolBinding, StaffingPoolId, StaffingWorkRequest, StaffingWorkSource, StopHold, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -940,4 +940,163 @@ fn one_workplace_updates_two_resident_partitions_and_memory_without_duplicate_pe
         [2, 1]
     );
     assert_eq!(recovered.next_labor()[0].available, 960);
+}
+
+/// A fixture whose two workplaces declare what the stop rule remembers (PER-371). Workplace `a` is held, with
+/// three periods since it worked and two quiet ones; member `a` holds five people where four were captured.
+fn standing_fixture() -> Fixture {
+    let source = "(scenario staffing/fixture
+          (deffield social-class/employed-population int extensive)
+          (deffield social-class/reserve-population int extensive)
+          (deffield business/previous-unretained-labor-hours int extensive)
+          (deffield business/stop-hold int extensive)
+          (deffield business/periods-since-work int extensive)
+          (deffield business/quiet-periods int extensive)
+          (node a NodeType/SOCIAL_CLASS (social-class/employed-population 3) (social-class/reserve-population 2))
+          (node a-workplace NodeType/BUSINESS (business/previous-unretained-labor-hours 480)
+            (business/stop-hold 1) (business/periods-since-work 3) (business/quiet-periods 2))
+          (node b NodeType/SOCIAL_CLASS (social-class/employed-population 1) (social-class/reserve-population 1))
+          (node b-workplace NodeType/BUSINESS (business/previous-unretained-labor-hours 160)
+            (business/stop-hold 0) (business/periods-since-work 0) (business/quiet-periods 0))
+          (node land NodeType/TERRITORY))";
+    let mut graph = HypergraphStore::new();
+    let scenario =
+        scenario::load_scenario(source, &mut graph).expect("the authored scenario compiles");
+    let resolver = StableElementResolver::seal(
+        &graph,
+        &scenario.id,
+        &scenario.node_content_ids,
+        &scenario.hyperedge_content_ids,
+    )
+    .expect("the fixture seals the prepared period");
+    Fixture {
+        graph,
+        types: TypeEnv {
+            membership_fields: BTreeMap::new(),
+            fields: scenario.fields,
+            exemptions: &[],
+        },
+        enums: scenario.enums,
+        resolver,
+    }
+}
+
+/// Workplaces `a` (pool 1) and `b` (pool 2), one member each.
+fn two_pools() -> StaffingComposition {
+    StaffingComposition::try_new(vec![
+        binding("a", pool(1, 4, 160, &[1])),
+        binding("b", pool(2, 2, 160, &[2])),
+    ])
+    .expect("the authored fixture satisfies the constructor invariants")
+}
+
+fn one_place() -> Vec<StaffingPlace> {
+    vec![StaffingPlace {
+        pools: vec![
+            StaffingPoolId::from_bytes([1; 32]),
+            StaffingPoolId::from_bytes([2; 32]),
+        ],
+    }]
+}
+
+#[test]
+fn places_need_every_pool_exactly_once() {
+    let placed = two_pools()
+        .with_places(one_place())
+        .expect("one place of both pools");
+    assert!(placed.seeks_in_place() && !two_pools().seeks_in_place());
+    assert_eq!(placed.places(), one_place());
+    let half = vec![StaffingPlace {
+        pools: vec![StaffingPoolId::from_bytes([1; 32])],
+    }];
+    assert!(two_pools().with_places(half).is_err());
+    let mut twice = one_place();
+    twice.push(one_place().remove(0));
+    assert_eq!(
+        two_pools().with_places(twice).err(),
+        Some(MaterialStaffingError::Core(StaffingError::DuplicatePool))
+    );
+    let foreign = vec![StaffingPlace {
+        pools: vec![
+            StaffingPoolId::from_bytes([1; 32]),
+            StaffingPoolId::from_bytes([7; 32]),
+        ],
+    }];
+    assert!(two_pools().with_places(foreign).is_err());
+}
+
+#[test]
+fn the_stop_rule_s_memory_is_read_from_the_workplace_nodes() {
+    let fixture = standing_fixture();
+    let context = StaffingEffectContext {
+        types: &fixture.types,
+        enums: &fixture.enums,
+        resolver: &fixture.resolver,
+    };
+    let standing =
+        super::read_standing(&fixture.graph, context, &two_pools()).expect("the standing reads");
+    let rows = standing.rows();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        (
+            rows[0].site_id,
+            rows[0].hold,
+            rows[0].periods_since_work,
+            rows[0].quiet_periods
+        ),
+        (SiteId::from_bytes([1; 32]), StopHold::Held, 3, 2)
+    );
+    assert_eq!(
+        (
+            rows[1].hold,
+            rows[1].periods_since_work,
+            rows[1].quiet_periods
+        ),
+        (StopHold::Free, 0, 0)
+    );
+    // A graph that does not declare the fields refuses: the memory is never assumed empty.
+    let plain = Fixture::new(false);
+    let context = StaffingEffectContext {
+        types: &plain.types,
+        enums: &plain.enums,
+        resolver: &plain.resolver,
+    };
+    assert_eq!(
+        super::read_standing(&plain.graph, context, &two_pools()).err(),
+        Some(MaterialStaffingError::FieldDeclaration(super::STOP_HOLD))
+    );
+}
+
+#[test]
+fn a_composition_with_places_reads_each_member_s_living_force() {
+    let fixture = standing_fixture();
+    let context = StaffingEffectContext {
+        types: &fixture.types,
+        enums: &fixture.enums,
+        resolver: &fixture.resolver,
+    };
+    // Member `a` holds five people on its node; its captured force is four.
+    let captured =
+        super::composition::read_opening(&fixture.graph, context, &two_pools(), 2, |_| false);
+    assert!(matches!(
+        captured.err(),
+        Some(MaterialStaffingError::Core(
+            StaffingError::PopulationInvariant
+        ))
+    ));
+    let placed = two_pools()
+        .with_places(one_place())
+        .expect("one place of both pools");
+    let living = super::composition::read_opening(&fixture.graph, context, &placed, 2, |_| false)
+        .expect("a moved person is read");
+    let pool = &living.state.pools()[0];
+    assert_eq!(
+        (
+            pool.employed(),
+            pool.reserve(),
+            pool.binding().labor_force()
+        ),
+        (3, 2, 5)
+    );
+    assert_eq!(living.members[0][0].binding().labor_force(), 5);
 }

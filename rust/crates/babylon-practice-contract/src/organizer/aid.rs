@@ -911,33 +911,58 @@ pub(super) fn validate_period_allocations(
 ) -> Result<(), OrganizerError> {
     let mut promised = BTreeMap::<(u64, u64), u64>::new();
     let mut total = BTreeMap::<u64, u64>::new();
-    let uses = entries
+    // A declaration and the held line's upkeep draw on the organizer's own standing hours, as the
+    // meeting's struggle does, so they count against the body's available hours alone.
+    let declares = |receipt: &&OrganizerReceipt| {
+        super::time_resources::paid_from_standing_hours(receipt.choice)
+    };
+    let practice = entries
         .receipts()
+        .filter(|receipt| !declares(receipt))
         .flat_map(|receipt| &receipt.time_use)
-        .chain(entries.hearing.iter().flat_map(|hearing| &hearing.time_use));
-    for row in uses {
+        .chain(entries.hearing.iter().flat_map(|hearing| &hearing.time_use))
+        .map(|row| (row, true));
+    let doctrine = entries
+        .receipts()
+        .filter(declares)
+        .flat_map(|receipt| &receipt.time_use)
+        .chain(entries.doctrine.iter().flat_map(|upkeep| &upkeep.time_use))
+        .map(|row| (row, false));
+    // The meeting's struggle draws on the organizer's own standing hours, not on a promise to a
+    // practice, so it counts against the body's available hours alone.
+    let meeting = entries
+        .meeting
+        .iter()
+        .flat_map(|meeting| &meeting.time_use)
+        .map(|row| (row, false));
+    for (row, against_promise) in practice.chain(doctrine).chain(meeting) {
         let p = config
             .participants
             .iter()
             .find(|p| p.contributor_id == row.contributor_id)
             .ok_or(OrganizerError::InvalidState)?;
-        let bound = p
-            .commitments
-            .iter()
-            .find(|p| p.actor_id == row.actor_id)
-            .ok_or(OrganizerError::InvalidState)?
-            .hours;
-        let spent = promised
-            .entry((row.contributor_id, row.actor_id))
-            .or_default();
-        *spent = spent
-            .checked_add(row.hours)
-            .ok_or(OrganizerError::Arithmetic)?;
+        if against_promise {
+            let bound = p
+                .commitments
+                .iter()
+                .find(|p| p.actor_id == row.actor_id)
+                .ok_or(OrganizerError::InvalidState)?
+                .hours;
+            let spent = promised
+                .entry((row.contributor_id, row.actor_id))
+                .or_default();
+            *spent = spent
+                .checked_add(row.hours)
+                .ok_or(OrganizerError::Arithmetic)?;
+            if *spent > bound {
+                return Err(OrganizerError::InvalidState);
+            }
+        }
         let all = total.entry(row.contributor_id).or_default();
         *all = all
             .checked_add(row.hours)
             .ok_or(OrganizerError::Arithmetic)?;
-        if *spent > bound || *all > p.available_hours {
+        if *all > p.available_hours {
             return Err(OrganizerError::InvalidState);
         }
     }

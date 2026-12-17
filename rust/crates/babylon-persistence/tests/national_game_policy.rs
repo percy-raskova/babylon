@@ -1,13 +1,14 @@
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, QcewOwnership, TradeSet};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::H3CellId;
 use babylon_material_circuit::WantTier;
 use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage};
 use babylon_persistence::national_economy;
 use babylon_persistence::national_economy::{
-    GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GamePlaceGrant, GameProcurement,
-    GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages, NationalGamePolicy,
-    NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GameMechanization, GamePlaceGrant,
+    GameProcurement, GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages,
+    NationalGamePolicy, NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use std::collections::{BTreeMap, BTreeSet};
@@ -421,6 +422,31 @@ fn city_pd_terms_are_designed_sourced_and_required_from_schema_7() {
     assert_eq!(terms.visits_per_period, 1);
     assert_eq!(terms.visit_hours, 1);
     assert!(terms.positions_source.starts_with("City of Detroit"));
+    // The detention act's two Designed numbers, approved by the Director's card of 2026-12-10.
+    let detention = terms.detention.expect("the shipped policy authors the act");
+    assert_eq!(
+        (detention.force_hours, detention.support_periods),
+        (
+            babylon_practice_contract::RECOMMENDED_DETENTION_HOURS,
+            babylon_practice_contract::RECOMMENDED_SUPPORT_PERIODS
+        )
+    );
+    // A policy that authors neither parses and plays no detention; one alone is refused. City
+    // PD's terms come first; the forces above it (ADR347) author their own.
+    let neither = SOURCE.replacen("detention_hours = 8\n", "", 1).replacen(
+        "detention_support_periods = 1\n",
+        "",
+        1,
+    );
+    assert_ne!(neither, SOURCE);
+    assert_eq!(
+        NationalGamePolicy::parse(&neither)
+            .expect("a policy with no detention terms")
+            .city_pd
+            .expect("its City PD")
+            .detention,
+        None
+    );
     // The wage is still the shipped wage; only its three jobs are separate.
     assert_eq!(
         policy.wages.single().map(Currency::micro_units),
@@ -443,6 +469,13 @@ fn city_pd_terms_are_designed_sourced_and_required_from_schema_7() {
         SOURCE.replace("positions = 3529", "positions = 0"),
         SOURCE.replace("visits_per_period = 1", "visits_per_period = 0"),
         SOURCE.replace("visit_hours = 1\n", "visit_hours = 0\n"),
+        SOURCE.replace("detention_hours = 8\n", "detention_hours = 0\n"),
+        SOURCE.replace("detention_hours = 8\n", ""),
+        SOURCE.replace("detention_support_periods = 1\n", ""),
+        SOURCE.replace(
+            "detention_support_periods = 1\n",
+            "detention_support_periods = 0\n",
+        ),
         SOURCE.replace(
             "[city_pd]\nevidence_class = \"Designed\"",
             "[city_pd]\nevidence_class = \"Observed\"",
@@ -1684,6 +1717,11 @@ fn the_side_file_switches_shared_custom_on() {
         (table.room_ppm, table.country_pace),
         (Some(3000), Some(true))
     );
+    // Merchants that plan with room (PER-370) plan with the room the opening paces its shops with.
+    assert_eq!(
+        table.room_ppm.map(u64::from),
+        Some(babylon_material_circuit::MERCHANTS_PLAN_ROOM_PPM)
+    );
     // The recorder's table: eight products for each place, each pair once, rows sorted by place then product.
     assert!(
         !table.demand.is_empty(),
@@ -1850,5 +1888,356 @@ fn the_cash_table_is_admitted_sorted_and_whole_on_its_own() {
         format!("{TWELVE}{head}[[opening_custom.cash]]\nhousehold = \"a\"\n"),
     ] {
         expect_error_on(&text, NationalGamePolicyError::Syntax);
+    }
+}
+
+/// PER-371: the adjusted economy is one campaign setting of the rebuilt country, off unless the defines turn
+/// it on, and no setting of an older schema.
+#[test]
+fn the_economy_adjustment_setting_is_off_unless_the_defines_turn_it_on() {
+    for shipped in [SOURCE, TWELVE] {
+        assert!(
+            !NationalGamePolicy::parse(shipped)
+                .expect("national policy")
+                .economy_adjustment,
+            "a shipped world must not ask for the adjusted economy"
+        );
+    }
+    let on = format!("{TWELVE}\n[economy_adjustment]\nenabled = true\n");
+    assert!(
+        NationalGamePolicy::parse(&on)
+            .expect("the setting parses")
+            .economy_adjustment
+    );
+    let off = format!("{TWELVE}\n[economy_adjustment]\nenabled = false\n");
+    assert!(
+        !NationalGamePolicy::parse(&off)
+            .expect("the setting parses")
+            .economy_adjustment
+    );
+    let unknown = format!("{TWELVE}\n[economy_adjustment]\nenabled = true\nrules = 7\n");
+    assert!(
+        NationalGamePolicy::parse(&unknown).is_err(),
+        "an unknown key in the setting refuses"
+    );
+    for written in ["true", "false"] {
+        expect_error_on(
+            &format!("{SOURCE}\n[economy_adjustment]\nenabled = {written}\n"),
+            NationalGamePolicyError::Profile("economy_adjustment".to_owned()),
+        );
+    }
+}
+
+const MECHANIZATION: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../content/scenarios/national-rebuilt/mechanization.toml"
+));
+
+/// PER-388: mechanization on reinvestment is admitted only with its switch and its table together, the switch
+/// under `[economy_adjustment]` and the table the side file `mechanization.toml`, both of the rebuilt country.
+#[test]
+fn mechanization_is_admitted_only_with_the_switch() {
+    let adjusted =
+        |switch: &str| format!("{TWELVE}\n[economy_adjustment]\nenabled = true\n{switch}");
+    let designed = GameMechanization {
+        hours_cut_bps: 1_000,
+        cost_cut_bps: 200,
+        unlock_share_bps: 1_000,
+        floor_hours_bps: 2_500,
+    };
+    let on = format!(
+        "{}\n{MECHANIZATION}",
+        adjusted("mechanize_on_reinvest = true\n")
+    );
+    assert_eq!(
+        NationalGamePolicy::parse(&on)
+            .expect("the switch and its table parse")
+            .mechanization,
+        Some(designed)
+    );
+    for shipped in [SOURCE, TWELVE] {
+        assert_eq!(
+            NationalGamePolicy::parse(shipped)
+                .expect("national policy")
+                .mechanization,
+            None
+        );
+    }
+    let off = adjusted("mechanize_on_reinvest = false\n");
+    assert_eq!(
+        NationalGamePolicy::parse(&off)
+            .expect("the switch off parses")
+            .mechanization,
+        None
+    );
+    let refused = NationalGamePolicyError::Profile("mechanization".to_owned());
+    // The switch without its table, and the table without the switch, absent or off.
+    expect_error_on(&adjusted("mechanize_on_reinvest = true\n"), refused.clone());
+    expect_error_on(
+        &format!("{}\n{MECHANIZATION}", adjusted("")),
+        refused.clone(),
+    );
+    expect_error_on(&format!("{off}\n{MECHANIZATION}"), refused.clone());
+    expect_error_on(&format!("{TWELVE}\n{MECHANIZATION}"), refused.clone());
+    // A table that is not Designed, or whose terms leave their bounds.
+    let table = |old: &str, new: &str| {
+        format!(
+            "{}\n{}",
+            adjusted("mechanize_on_reinvest = true\n"),
+            replace_once(MECHANIZATION, old, new)
+        )
+    };
+    expect_error_on(
+        &table(
+            "evidence_class = \"Designed\"",
+            "evidence_class = \"Observed\"",
+        ),
+        NationalGamePolicyError::Evidence,
+    );
+    for (key, written) in [
+        ("hours_cut_bps = 1000", "hours_cut_bps = 0"),
+        ("hours_cut_bps = 1000", "hours_cut_bps = 10000"),
+        ("floor_hours_bps = 2500", "floor_hours_bps = 0"),
+        ("floor_hours_bps = 2500", "floor_hours_bps = 10000"),
+        ("cost_cut_bps = 200", "cost_cut_bps = 0"),
+        ("cost_cut_bps = 200", "cost_cut_bps = 1000"),
+        ("unlock_share_bps = 1000", "unlock_share_bps = 0"),
+        ("unlock_share_bps = 1000", "unlock_share_bps = 10001"),
+    ] {
+        expect_error_on(&table(key, written), refused.clone());
+    }
+    assert!(
+        NationalGamePolicy::parse(&format!("{on}cut = 1\n")).is_err(),
+        "an unknown key in the table refuses"
+    );
+}
+
+/// ADR342: the class hypergraph is one campaign setting, off unless the defines turn it on.
+#[test]
+fn the_class_hypergraph_setting_is_off_unless_the_defines_turn_it_on() {
+    let shipped = NationalGamePolicy::parse(SOURCE).expect("national policy");
+    assert!(
+        !shipped.class_hypergraph,
+        "the shipped world must not seed class hyperedges"
+    );
+    let on = format!("{SOURCE}\n[class_hypergraph]\nenabled = true\n");
+    assert!(
+        NationalGamePolicy::parse(&on)
+            .expect("the setting parses")
+            .class_hypergraph
+    );
+    let off = format!("{SOURCE}\n[class_hypergraph]\nenabled = false\n");
+    assert!(
+        !NationalGamePolicy::parse(&off)
+            .expect("the setting parses")
+            .class_hypergraph
+    );
+    let unknown = format!("{SOURCE}\n[class_hypergraph]\nenabled = true\nlumpen = true\n");
+    assert!(
+        NationalGamePolicy::parse(&unknown).is_err(),
+        "an unknown key in the setting refuses"
+    );
+}
+
+#[test]
+fn organization_terms_are_designed_bounded_and_absent_from_an_earlier_text() {
+    let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");
+    let terms = policy
+        .organizer
+        .organization
+        .as_ref()
+        .expect("the shipped policy writes the organization's terms");
+    assert_eq!(
+        (
+            terms.member_assignment_hours,
+            terms.struggle_hours_per_item,
+            terms.split_threshold,
+        ),
+        (2, 2, 3)
+    );
+    let section = SOURCE
+        .find("[organizer.organization]")
+        .expect("the shipped policy holds the section");
+    let earlier = NationalGamePolicy::parse(&SOURCE[..section])
+        .expect("a text written before the section still parses");
+    assert!(earlier.organizer.organization.is_none());
+    let (before, written) = SOURCE.split_at(section);
+    for (from, to) in [
+        (
+            "evidence_class = \"Designed\"",
+            "evidence_class = \"Observed\"",
+        ),
+        ("member_assignment_hours = 2", "member_assignment_hours = 0"),
+        ("member_assignment_hours = 2", "member_assignment_hours = 9"),
+        ("struggle_hours_per_item = 2", "struggle_hours_per_item = 0"),
+        ("struggle_hours_per_item = 2", "struggle_hours_per_item = 9"),
+        ("split_threshold = 3", "split_threshold = 0"),
+        ("split_threshold = 3", "split_threshold = 3\nunknown = 1"),
+    ] {
+        let changed = written.replacen(from, to, 1);
+        assert_ne!(changed, written, "{from} is written");
+        assert!(
+            NationalGamePolicy::parse(&format!("{before}{changed}")).is_err(),
+            "{to} is refused"
+        );
+    }
+}
+
+/// ADR363 R2 (the Director's ruling of 2026-12-15, "members organize members"): the rebuilt scenario
+/// writes two Designed numbers, and a text that writes one without the other is refused.
+#[test]
+fn members_contact_hours_are_designed_written_together_and_within_the_household_cap() {
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the rebuilt scenario parses");
+    let terms = policy
+        .organizer
+        .organization
+        .as_ref()
+        .expect("the rebuilt scenario writes the organization's terms");
+    assert_eq!(
+        (terms.member_contact_hours, terms.member_contact_cost_hours),
+        (1, 2)
+    );
+    let earlier = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");
+    let earlier = earlier.organizer.organization.expect("its terms");
+    assert_eq!(
+        (
+            earlier.member_contact_hours,
+            earlier.member_contact_cost_hours
+        ),
+        (0, 0),
+        "a text that writes neither number gives no contact hours"
+    );
+    for (from, to) in [
+        ("member_contact_hours = 1", "member_contact_hours = 0"),
+        (
+            "member_contact_cost_hours = 2",
+            "member_contact_cost_hours = 0",
+        ),
+        ("member_contact_hours = 1", "member_contact_hours = 9999"),
+    ] {
+        let changed = TWELVE.replacen(from, to, 1);
+        assert_ne!(changed, TWELVE, "{from} is written");
+        assert!(
+            NationalGamePolicy::parse(&changed).is_err(),
+            "{to} is refused"
+        );
+    }
+}
+
+#[test]
+fn agitation_terms_are_designed_two_hexes_of_detroit_and_absent_from_an_earlier_text() {
+    let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");
+    let terms = policy
+        .organizer
+        .agitation
+        .as_ref()
+        .expect("the shipped policy writes agitation's terms");
+    // Designed: two real resolution-7 cells on the east side of Detroit, Wayne County, next to each other.
+    assert_eq!(
+        terms.cells(),
+        Some((0x0872_ab2c_45ff_ffff, 0x0872_ab2c_44ff_ffff))
+    );
+    let (workplace, neighbourhood) = terms.cells().expect("two cells");
+    let cell = |raw: u64| H3CellId::try_from(raw).expect("an H3 cell");
+    assert_eq!(cell(workplace).resolution(), 7);
+    assert!(cell(workplace).is_immediate_neighbour(cell(neighbourhood)));
+    assert_eq!(
+        terms.agitation_hours, policy.organizer.contact_hours,
+        "an act of agitation costs the organizer what a contact costs"
+    );
+    let section = SOURCE
+        .find("[organizer.agitation]")
+        .expect("the shipped policy holds the section");
+    let earlier = NationalGamePolicy::parse(&SOURCE[..section])
+        .expect("a text written before the section still parses");
+    assert!(earlier.organizer.agitation.is_none());
+    let (before, written) = SOURCE.split_at(section);
+    for (from, to) in [
+        (
+            "evidence_class = \"Designed\"",
+            "evidence_class = \"Observed\"",
+        ),
+        // A resolution-6 cell, a cell that is not one, and the workplace's own cell twice.
+        ("\"872ab2c45ffffff\"", "\"862ab2c47ffffff\""),
+        ("\"872ab2c45ffffff\"", "\"872ab2c45fffffg\""),
+        ("\"872ab2c44ffffff\"", "\"872ab2c45ffffff\""),
+        ("agitation_hours = 2", "agitation_hours = 0"),
+        ("agitation_hours = 2", "agitation_hours = 9"),
+        ("agitation_hours = 2", "agitation_hours = 2\nunknown = 1"),
+    ] {
+        let changed = written.replacen(from, to, 1);
+        assert_ne!(changed, written, "{from} is written");
+        assert!(
+            NationalGamePolicy::parse(&format!("{before}{changed}")).is_err(),
+            "{to} is refused"
+        );
+    }
+}
+
+#[test]
+fn the_state_and_federal_forces_are_sourced_and_optional() {
+    let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped national policy");
+    let state = policy
+        .forces
+        .state_police
+        .expect("the shipped policy authors the state force");
+    assert_eq!(state.positions, 3_856, "Observed: the MSP's FY2024-25 FTE");
+    assert!(state.positions_source.contains("House Fiscal Agency"));
+    assert_eq!(
+        (state.detention_hours, state.detention_support_periods),
+        (8, Some(1))
+    );
+    let federal = policy
+        .forces
+        .federal_force
+        .expect("the shipped policy authors the federal force");
+    assert_eq!(
+        federal.positions, 37_083,
+        "the FBI's FY2025 national positions"
+    );
+    assert!(federal
+        .positions_source
+        .contains("Federal Bureau of Investigation"));
+    assert_eq!(
+        (federal.detention_hours, federal.detention_support_periods),
+        (8, None),
+        "the federal force allows no support"
+    );
+    // A policy without the tables carries neither force.
+    let start = SOURCE
+        .find("\n[state_police]\n")
+        .expect("the shipped policy holds [state_police]");
+    let end = SOURCE
+        .find("\n[county_review]\n")
+        .expect("the county review follows the forces");
+    let without = format!("{}{}", &SOURCE[..start], &SOURCE[end..]);
+    let bare = NationalGamePolicy::parse(&without).expect("the forces are optional");
+    assert_eq!(bare.forces, national_economy::GameForces::default());
+    for changed in [
+        SOURCE.replace("positions = 3856", "positions = 0"),
+        SOURCE.replace("national_positions = 37083", "national_positions = 0"),
+        SOURCE.replace(
+            "[state_police]\nevidence_class = \"Observed\"",
+            "[state_police]\nevidence_class = \"Designed\"",
+        ),
+        SOURCE.replace(
+            "[federal_force]\nevidence_class = \"Derived\"",
+            "[federal_force]\nevidence_class = \"Observed\"",
+        ),
+        SOURCE.replace(
+            "national_positions_source = \"Federal",
+            "national_positions_source = \"\"\n# Federal",
+        ),
+        SOURCE.replace(
+            "[federal_force]\n",
+            "[federal_force]\ndetention_support_periods = 1\n",
+        ),
+        SOURCE.replace(
+            "[state_police]\n",
+            "[state_police]\nnational_positions = 1\nnational_positions_source = \"x\"\n",
+        ),
+    ] {
+        assert_ne!(changed, SOURCE, "the mutation must change the input");
+        assert!(NationalGamePolicy::parse(&changed).is_err());
     }
 }

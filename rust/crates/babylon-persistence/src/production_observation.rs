@@ -14,6 +14,10 @@ pub use physical_routes::{PhysicalRouteError, PhysicalRouteIndex};
 #[path = "production_observation/snapshot.rs"]
 mod snapshot;
 
+mod work_change;
+
+pub use work_change::{work_change_lines, WorkChangeScope};
+
 pub use snapshot::{
     CompletedProductionFinalDemand, CompletedProductionFreightCapacity, CompletedProductionLabor,
     CompletedProductionMaintenance, CompletedProductionMerchantHandling,

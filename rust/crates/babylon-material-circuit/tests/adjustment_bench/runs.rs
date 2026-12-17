@@ -1,6 +1,8 @@
 //! The 25 runs of a set: the doubled worlds of the restoring-forces rounds, each pushed one way.
 
-use babylon_circuit_worlds::{Economy, Lasts, OpeningPush, Places, Pushed, Scale, Shock, World};
+use babylon_circuit_worlds::{
+    Economy, Fight, Lasts, OpeningPush, Places, Pushed, Scale, Shock, World,
+};
 use babylon_material_circuit::AdjustmentRule;
 
 /// The rules a set runs with. Task 1b has one; each rule task adds the next.
@@ -90,6 +92,7 @@ fn run(
             scale,
             pushed,
             rules: rules.to_vec(),
+            fight: Fight::Absent,
         },
         strikes,
     }

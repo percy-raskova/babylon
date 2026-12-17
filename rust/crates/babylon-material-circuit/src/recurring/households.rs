@@ -415,6 +415,7 @@ pub(crate) fn sell_household_goods(
         markets,
         lists,
         custom,
+        need_budget: clearing::budget::asked_for(catalog),
     };
     let mut at = 0;
     while at < walk.len() {
@@ -748,6 +749,8 @@ struct Selling<'a, 'c> {
     lists: &'a mut HouseholdLists,
     /// What each seller of a shared product sees of an account's money (C5).
     custom: &'a mut SharedCustom,
+    /// Whether a bid for a need spends at most the posted cost of what it asks (PER-378).
+    need_budget: bool,
 }
 
 /// What a household's bid at one seller can spend: its cash, or for a product with several sellers the
@@ -987,6 +990,12 @@ fn price_needs(
             intent,
             household_cash(state, intent.principal_id)?,
         )?;
+        let purse = clearing::budget::purse_of_need(
+            selling.need_budget,
+            purse,
+            intent.requested_quantity,
+            first.quote,
+        )?;
         if intent.requested_quantity > 0 && purse.micro_units() > 0 {
             bids.push(MarketBid {
                 wanted: intent.requested_quantity,
@@ -1054,10 +1063,19 @@ fn price_rungs(
             .try_fold(0_u64, |sum, r| sum.checked_add(r.rung.wanted))
             .ok_or(MaterialCircuitError::Arithmetic)?;
         if wanted > 0 && purse.micro_units() > 0 {
+            let need_budget = if selling.need_budget {
+                Some(clearing::budget::of_need(
+                    intent.requested_quantity,
+                    first.quote,
+                )?)
+            } else {
+                None
+            };
             bids.push(LadderBid {
                 rungs: rungs.iter().map(|r| r.rung).collect(),
                 purse,
                 limit: None,
+                need_budget,
             });
             bidders.push((index, rungs));
         }
@@ -1678,7 +1696,36 @@ mod open_want_order_tests {
             }],
             market_clearing: Some(MarketClearingPolicy {
                 plans_from_spare_money: false,
+                service_inputs_from_the_market: false,
+                equipment_from_free_cash: false,
+                equipment_from_any_maker: false,
+                inputs_follow_labour: false,
+                equipment_paid_at_delivery: false,
+                equipment_without_opening_ceiling: false,
+                equipment_from_realized_surplus: false,
+                public_budgets_follow_receipts: false,
+                equipment_advance_at_order: false,
+                households_budget_each_need: false,
+                equipment_fund_before_payout: false,
+                restock_moves_to_other_makers: false,
+                public_budgets_spend_idle_cash: false,
+                restart_reads_every_supplier: false,
+                restart_prices_unoffered_input_free: false,
+                owners_put_in_wages: false,
+                equipment_on_order_at_opening: false,
+                merchants_plan_room: false,
+                merchants_plan_held_back: false,
+                equipment_ordered_ahead: false,
+                mechanize_on_reinvest: false,
+                mechanization: Vec::new(),
+                mechanization_industries: Vec::new(),
+                services_follow_hours_worked: false,
+                services_serve_workplaces_first: false,
+                bills_between_businesses: false,
+                limits_share_the_margin: false,
                 restock_by_shares: false,
+                employers_move_pay: false,
+                public_debt: None,
                 household_shares: Vec::new(),
                 seller_reaches: Vec::new(),
                 adjustments: Vec::new(),

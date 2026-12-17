@@ -1,7 +1,6 @@
 //! The seekers' member rows of the country bench: so that people looking for work can move to any
 //! workplace of their place, each household holds one member at each pool of its place.
 use super::country_bench::{BenchError, BenchStage};
-use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
@@ -11,6 +10,7 @@ use babylon_material_circuit::{
 use babylon_persistence::economic_catalog::{
     EconomicCatalogError, EconomicOpening, ResidentStaffingPoolSeed,
 };
+use babylon_persistence::national_economy;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The wage of a pool that has no wage term: the policy's default, $24 an hour, in millionths.
@@ -24,18 +24,6 @@ pub enum Wages {
     /// The average wage of the place's members paid a wage: the sum of wage times employed persons
     /// over the sum of those persons, rounded down.
     PlaceAverage,
-}
-
-/// The id of the member a household holds at a pool it has none at: the first 32 bytes of
-/// `sha256_of(b"CountryBenchSeekerMemberV1\0" ++ pool_id bytes ++ household_id bytes)`.
-pub fn seeker_member_id(
-    pool: StaffingPoolId,
-    household: FinalDemandPrincipalId,
-) -> StaffingMemberId {
-    let mut bytes = b"CountryBenchSeekerMemberV1\0".to_vec();
-    bytes.extend_from_slice(&pool.as_bytes());
-    bytes.extend_from_slice(&household.as_bytes());
-    StaffingMemberId::from_bytes(content_digest::sha256_of(&bytes))
 }
 
 /// What the opening gains: for each place, each household of the place at each pool of the place where it
@@ -148,7 +136,7 @@ fn pool_rows(
         if held.contains(household) {
             continue;
         }
-        let member_id = seeker_member_id(pool, *household);
+        let member_id = national_economy::seeker_member_id(pool, *household);
         let binding =
             StaffingMemberBinding::from_living_force(member_id, *household, *residence, 0);
         let state =

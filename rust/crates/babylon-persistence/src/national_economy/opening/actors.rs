@@ -1,5 +1,5 @@
 //! Aggregate resident/workplace opening assignments, not simulated individuals.
-use super::{templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{technique, ActorContext, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::{
     CommodityAmount, EconomicHouseholdSeed, EconomicSiteSeed, EconomicSiteSource,
     HouseholdTemplateId, MerchantSeed, OpeningCommodityStock, ProcessInstallation,
@@ -221,18 +221,17 @@ pub(super) fn household_identity(
     let mut stock = vec![];
     let mut period_needs_cost = Currency::from_micro_units(0);
     for need in &builder.policy.household_needs {
-        if kind == HouseholdKind::CollectiveResidence
-            && need.basis == HouseholdNeedBasis::Households
-        {
+        let (basis, per) = super::technique::need_row(builder, location, kind, need)?;
+        if kind == HouseholdKind::CollectiveResidence && basis == HouseholdNeedBasis::Households {
             continue;
         }
         let good = builder.commodity(&need.key)?;
         let units = super::quantity(
-            match need.basis {
+            match basis {
                 HouseholdNeedBasis::Persons => persons,
                 HouseholdNeedBasis::Households => households,
             },
-            need.units_per_basis,
+            per,
         )?;
         let price = good
             .price
@@ -257,6 +256,16 @@ pub(super) fn household_identity(
         }
     }
     let (principal_id, subject) = identity;
+    let template = super::technique::template_at(
+        builder,
+        location,
+        kind,
+        HouseholdTemplateId(if kind == HouseholdKind::CollectiveResidence {
+            2
+        } else {
+            1
+        }),
+    );
     if builder
         .household_keys
         .insert(principal_id, budget)
@@ -271,11 +280,7 @@ pub(super) fn household_identity(
         location,
         persons,
         households,
-        template: HouseholdTemplateId(if kind == HouseholdKind::CollectiveResidence {
-            2
-        } else {
-            1
-        }),
+        template,
         opening_stock: stock,
         opening_cash: super::amount(builder.policy.working_capital_periods, period_needs_cost)?,
     });
@@ -423,14 +428,11 @@ fn process(
         .recipes
         .get(&context.function)
         .ok_or(NationalOpeningError::Policy)?;
-    if recipe.labor_hours_per_batch == 0 {
-        return Err(NationalOpeningError::Policy);
-    }
+    let hours = technique::hours(builder, context.function, context.location)?;
     context.planned_batches = if let Some(endowment) = builder.endowments.get(&context.site_id) {
         endowment.batches
     } else {
-        super::quantity(context.employed, builder.policy.work_hours_per_person)?
-            / recipe.labor_hours_per_batch
+        super::quantity(context.employed, builder.policy.work_hours_per_person)? / hours
     };
     let mut identity = b"NationalProcessV1\0".to_vec();
     identity.extend_from_slice(&context.site_id.as_bytes());
@@ -441,7 +443,7 @@ fn process(
     let stored_output = matches!(output.kind, CommodityKind::Storable { .. });
     let installation = ProcessInstallation {
         process_id,
-        recipe: templates::recipe_id(builder.policy.trades, context.function)?,
+        recipe: technique::recipe_id(builder.policy, context.function, context.location)?,
         planned_batches: context.planned_batches,
         output_buffer: if stored_output { output_units } else { 0 },
     };

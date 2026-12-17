@@ -21,6 +21,7 @@ use babylon_bsl::reader;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::state_hash::CanonicalState;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_tick::class_reading;
 use babylon_tick::company_graph;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
 use babylon_tick::ContentRuleSource;
@@ -532,6 +533,10 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
     assert!(
         production_ids.insert(company_graph::EVIDENCE_RULE.to_owned()),
         "native company evidence duplicates a production BSL rule ID"
+    );
+    assert!(
+        production_ids.insert(class_reading::CLASS_READING_ID.to_owned()),
+        "the native class reading duplicates a production BSL rule ID"
     );
     assert_eq!(production_ids, governed_ids);
     let mut governed_effect_sets = governed_restricted_effects();

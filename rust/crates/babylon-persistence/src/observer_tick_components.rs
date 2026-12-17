@@ -1,15 +1,10 @@
 //! Exact current full-observer component views.
 
-pub(crate) const OBSERVER_TICK_COMPONENT_VIEWS: [&str; 25] = [
+pub(crate) const OBSERVER_TICK_COMPONENT_VIEWS: [&str; 21] = [
     "public.v_observer_graph_node_v1",
     "public.v_observer_graph_node_f64_v1",
-    "public.v_observer_graph_edge_v1",
-    "public.v_observer_graph_hyperedge_v1",
-    "public.v_observer_graph_hyperedge_member_v1",
-    "public.v_observer_graph_edge_f64_v1",
-    "public.v_observer_graph_node_currency_v1",
-    "public.v_observer_graph_hyperedge_f64_v1",
-    "public.v_observer_graph_hyperedge_member_f64_v1",
+    "public.v_observer_graph_component_digest_v1",
+    "public.v_observer_graph_keyframe_v1",
     "public.v_observer_world_register_v1",
     "public.v_observer_hex_state_delta_v1",
     "public.v_observer_territory_state_v1",
@@ -26,4 +21,5 @@ pub(crate) const OBSERVER_TICK_COMPONENT_VIEWS: [&str; 25] = [
     "public.v_observer_checkpoint_section_v1",
     "public.v_observer_archive_dirty_receipt_v1",
     "public.v_observer_tick_action_batch_v1",
+    "public.v_observer_history_checkpoint_v1",
 ];

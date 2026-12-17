@@ -4,14 +4,25 @@
 //! rises to the first level at which the two are equal, every buyer pays that price, and the seller
 //! keeps the difference. The rule is one pure function over exact integers.
 
+use crate::PublicDebtTerms;
 use crate::{
     AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
-    MaterialCircuitError, SellerOpeningReach, SiteId, UnitId,
+    MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach, SiteId,
+    UnitId,
 };
 use babylon_kernel::currency::Currency;
 
+/// The room a merchant plans its handling with where `merchants_plan_room` is asked, in parts in a million of the
+/// units it plans for: the room the national opening paces its shops with (`room_ppm` of the scenario's opening
+/// side file, which a test of the opening holds equal to it).
+pub const MERCHANTS_PLAN_ROOM_PPM: u64 = 3_000;
+
 /// The products that clear by price, in the order in which a buyer's purse reaches them.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one rule a world may ask for alone, and each writes its own catalog version"
+)]
 pub struct MarketClearingPolicy {
     pub paying_order: Vec<(GoodId, UnitId)>,
     /// What household accounts buy after their needs, in canonical order (empty without wants).
@@ -19,10 +30,168 @@ pub struct MarketClearingPolicy {
     /// Rule A6 (ADR314): a workplace with more money than one period of what it pays out plans for
     /// what was asked of it, as far as that money carries. `false` keeps today's plans and bytes.
     pub plans_from_spare_money: bool,
+    /// Service inputs from the market (PER-370): what a business asked of its provider of a service input and
+    /// was not admitted is offered to the other providers of the product that have units left; the bound on
+    /// hiring reads what every provider of the product plans; and the row's cash floor is not applied.
+    /// `false` keeps today's admission, bound and bytes.
+    pub service_inputs_from_the_market: bool,
+    /// Equipment from free cash (PER-379, part 3): the cash that may buy equipment is the site's cash above its
+    /// floor and above its need of a period, the wages and inputs of its standing plan. `false` keeps today's
+    /// decision and bytes.
+    pub equipment_from_free_cash: bool,
+    /// Equipment from any maker (PER-379, part 1): at each close the unsent units of standing equipment orders
+    /// are withdrawn, and the buyer places its order with the cheapest maker it has a way to whose spare stock
+    /// covers it, else with the maker with the most spare stock. `false` keeps the dealt maker and bytes.
+    pub equipment_from_any_maker: bool,
+    /// Inputs follow the labour employed (PER-379, part 4): a service input's rows cap no request, and the
+    /// restocking rows of a goods input are sized at each restocking to the labour the buyer's standing plan asks,
+    /// as far as its cash pays the wages and the inputs.
+    /// `false` keeps the opening's ceilings and bytes.
+    pub inputs_follow_labour: bool,
+    /// Equipment paid at delivery (PER-379, part 2): an equipment order reserves no money; the units a maker
+    /// sends are funded when they are sent, as far as the buyer's cash pays. `false` keeps the reserve at the
+    /// order and bytes.
+    pub equipment_paid_at_delivery: bool,
+    /// Equipment without the opening's ceiling (PER-379, growth): the machines a business aims to hold are those
+    /// its standing plan needs, or its replacement target where that is more; the policy's
+    /// `maximum_installed_units` and `maximum_purchase_per_period` are not read. `false` keeps both and bytes.
+    pub equipment_without_opening_ceiling: bool,
+    /// Equipment from realized surplus (PER-379, accumulation): a process whose standing plan stands at what
+    /// its installed equipment runs, and whose output on hand above its accepted orders is within its buffer,
+    /// aims at as many machines more as its site's net income of the closed period pays for; and a site that
+    /// does not sell a machine installs the units of it that it holds. `false` keeps the plan's aim and bytes.
+    pub equipment_from_realized_surplus: bool,
+    /// Public budgets follow receipts (PER-380): from its second period a public account that spends in order
+    /// up to a cap offers its standing rows what it received in the closed period before (taxes and the payouts
+    /// of what it owns), each row its share of the rows' amounts, as far as its cash pays; the close writes
+    /// those receipts as the budget's `period_cap`. `false` keeps the opening's cap and bytes.
+    pub public_budgets_follow_receipts: bool,
+    /// An advance on equipment at the order (PER-379): with `equipment_paid_at_delivery`, the buyer of an
+    /// equipment order pays its maker half the order's price when the order is placed and the rest when the
+    /// maker sends; a maker returns the advance of the units withdrawn from it unsent as far as its cash pays,
+    /// and the units whose advance it cannot return stay on order with it. `false` keeps part 2's payment and
+    /// bytes.
+    pub equipment_advance_at_order: bool,
+    /// A budget for each need (PER-378): where a household bids for a need, in goods, utilities and local
+    /// services alike, the most that bid spends is the posted cost of what it asks there (the quantity at the
+    /// seller's posted price), or its cash where that is less, instead of its whole cash. The bid has no limit
+    /// price; the rungs of its wants and their reserves are as before. `false` keeps the whole purse and bytes.
+    pub households_budget_each_need: bool,
+    /// A fund for equipment before the owners are paid (PER-370): at the close, before a workplace pays its
+    /// owners, it sets aside the least of its net income of the period where that is above zero, the price of
+    /// the machines its standing plan asks beyond those it holds, has on order and replaces, and its cash above
+    /// the cash floor of its equipment policy. Its owners are paid, by the fraction, cap and floor as they stand, of
+    /// the period's net income less the fund, from its cash above their floor less the fund; what was retained
+    /// before is not paid out. The equipment decision expands from the fund, or from the retained earnings
+    /// after the owners were paid where those are more, and does not read `expansion_earnings_fraction_bps`.
+    /// `false` keeps the payout, the budget and bytes.
+    pub equipment_fund_before_payout: bool,
+    /// Restocking moves to a buyer's other makers (PER-370): with `restock_by_shares`, after every market of
+    /// restocking has cleared by the shares, what a buyer was not sold of its dealt order of a good is asked of
+    /// its other makers of that good that have units left and sold at their posted price, split over them by
+    /// their rows' caps, as far as the buyer's cash above the rows' floor pays. A maker asked for more than it
+    /// has left divides it among the buyers in proportion to what each asked. Each purchase is part of the
+    /// buyer's one order with that maker. `false` keeps the shares alone and bytes.
+    pub restock_moves_to_other_makers: bool,
+    /// Public accounts spend their idle cash (PER-380): at each close a public account that spends in order up to a
+    /// cap is given, as its budget for the next period, what it received in the closed period (as
+    /// `public_budgets_follow_receipts` counts it) and a thirteenth of its cash above its floor and one period of
+    /// its standing rows. Without `public_budgets_follow_receipts` the budget is never under the rows' amounts,
+    /// so no row is offered less than its amount. The funding offers the budget to the rows in their proportions,
+    /// as far as the account's cash pays. No stored field is added. `false` keeps the budgets and bytes.
+    pub public_budgets_spend_idle_cash: bool,
+    /// The restart's test of inputs reads every supplier (PER-370): a stopped workplace's input can be had from any
+    /// of the suppliers its restocking rows name, each counted for the stock it holds and for what it plans to make
+    /// less what its other buyers took, and a supplier that neither holds nor makes it counts for nothing instead
+    /// of failing the test; a service's idle provider likewise counts for nothing. `false` reads a good's first
+    /// restocking row alone, fails on an idle supplier, and keeps bytes.
+    pub restart_reads_every_supplier: bool,
+    /// The restart prices an input nobody offers at nothing (PER-370): a batch's cost counts an input that has no
+    /// restocking row and no offer anywhere (a resource deposit) as free, so a maker that draws on one is tested
+    /// for restart like every other. `false` leaves such a maker untested and keeps bytes.
+    pub restart_prices_unoffered_input_free: bool,
+    /// Owners put in the wages of a workplace without cash (PER-370), where the restart is asked: at the close, a
+    /// maker that holds under one dollar, holds the stocked inputs of at least one batch and turned buyers away at
+    /// its quote, and that the restart did not test, gets from the holder of its ownership claim, out of what is
+    /// left of the owner's spare after the restart, the wages of the hours its plan asks for the next period that
+    /// its inputs on hand can use, less its cash. It is capital put in, as the restart's is: never paid back,
+    /// never earnings, no new claim. An owner whose spare does not cover it puts in nothing. `false` keeps bytes.
+    pub owners_put_in_wages: bool,
+    /// The opening has machines on order (PER-370): each process that buys machines opens with the order the
+    /// purchase decision would place before the first period for the machines whose service its opening plan
+    /// uses up in that period, under the identity of period 0, on the terms the policy asks of every equipment
+    /// order (its ceiling, the buyer's free cash, its maker, and the money at the order). Read only when the
+    /// opening is compiled. `false` opens with no order and keeps bytes.
+    pub equipment_on_order_at_opening: bool,
+    /// A merchant plans its next period's handling with room (PER-370): each product's units, what it handled
+    /// and what buyers were priced out of, are raised by `MERCHANTS_PLAN_ROOM_PPM` parts in a million, rounded up,
+    /// before they are turned into hours, as the national opening paces its shops. `false` plans the units
+    /// themselves and keeps bytes.
+    pub merchants_plan_room: bool,
+    /// A merchant plans the hours its offer holds back (PER-370): beside the hours of a product handled in blocks
+    /// of more than one unit, one hour for each order after the first that the product's household-goods market
+    /// of the closed period took (a rung of a bid is an order), since the offer holds those hours back so that
+    /// orders charged apart never take more than the shop holds. `false` plans the units' hours alone and keeps
+    /// bytes.
+    pub merchants_plan_held_back: bool,
+    /// Machines are ordered ahead (PER-370): a purchase decision counts the machines whose service the process's
+    /// plan uses up within the next two periods, its cohorts taken in the order wear takes them, as not held, so
+    /// it orders them before they end, on the terms of any order (its ceiling, the buyer's free cash and its
+    /// budget). `false` orders a machine once it has ended and keeps bytes.
+    pub equipment_ordered_ahead: bool,
+    /// Mechanization on reinvestment (PER-388): a business that reinvests realized surplus may take one step along
+    /// its process's range in `mechanization`, which cuts the hours of a batch and is set when decided to cut what a
+    /// unit costs at the business's own prices by the range's cost cut, once its industry has opened the step by
+    /// building machines. It is its own reinvestment act and does not ask for `equipment_from_realized_surplus`. `false` has no
+    /// ranges, never steps and keeps bytes.
+    pub mechanize_on_reinvest: bool,
+    /// The mechanization range of each process that may step, in process order, each process once and each with
+    /// machines. Empty without `mechanize_on_reinvest`.
+    pub mechanization: Vec<MechanizationRange>,
+    /// The industry of each equipment definition a range's process is bound to, in definition order: the machines
+    /// it held at the opening and the share of them it must build to open each next step. Empty without
+    /// `mechanize_on_reinvest`.
+    pub mechanization_industries: Vec<MechanizationIndustry>,
+    /// Services follow the hours worked (PER-395): a workplace whose people withheld hours this period (PF2) bids
+    /// to its service providers only for the share of its requirement that the hours it kept can use, its
+    /// requirement times its hours kept over its hours on the rolls, rounded down, so it does not pay for services
+    /// that no one is at work to use. It still asks the whole, and each provider plans for what it held back, so
+    /// the provider keeps its people for the workplace's return. A workplace with no hours withheld bids for its
+    /// whole requirement. `false` bids for the whole requirement and keeps bytes.
+    pub services_follow_hours_worked: bool,
+    /// Workplaces' standing orders first (PER-395): in a service market whose supply covers less than half of what
+    /// its buyers ask, each workplace's request for a service it uses is served at the posted price before anyone
+    /// bids, as far as its cash above its floor pays; where they ask for more than is on offer, each gets its
+    /// share of the supply by what it asked. The households and their wants then bid for what is left as before,
+    /// and can still be gouged on it. So a workplace is not outbid for its inputs when little is made, and a cycle
+    /// of makers that ran dry can restart on whatever little is made. A market short by less, and `false`, let
+    /// every buyer bid together; `false` keeps bytes.
+    pub services_serve_workplaces_first: bool,
+    /// Bills between businesses (PER-393, credit step 1): at restocking a maker sells to a business buyer on terms
+    /// out of its cash above its payroll floor, and the bill falls due at the next close's open, before wages.
+    /// `false` sells for cash alone and keeps bytes.
+    pub bills_between_businesses: bool,
+    /// A maker's limits share one batch's margin (PER-370): the highest price a maker pays for an input is the
+    /// input's quote times what a batch earns at its posted price less its wages, over what the batch's inputs cost
+    /// at their quotes (the input at the quote it is bid at, each other input at its cheapest seller's), rounded
+    /// down, so its limits for all the inputs of a batch together never pass what the batch earns less its wages;
+    /// where the inputs all cost nothing, what the batch earns less its wages over its units of input. A limit is
+    /// still never under the quote. `false` leaves each input the whole margin the other inputs leave at their
+    /// quotes and keeps bytes.
+    pub limits_share_the_margin: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.
     pub restock_by_shares: bool,
+    /// Employers move pay by A15 (ADR323, PF4): at a close staffed in place, a workplace that could not fill the
+    /// hours it asked for raises its rate one step, and a workplace that lost money in the closed period and whose
+    /// place has as many people looking for work who would take its pay above their benefit as it keeps at work
+    /// cuts its rate one step. Needs `SeekingInPlace`. `false` moves no pay and keeps bytes.
+    pub employers_move_pay: bool,
+    /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
+    /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
+    /// budgets that follow receipts or spend idle cash. `None` keeps bytes.
+    pub public_debt: Option<PublicDebtTerms>,
     /// The rules of ADR314 this policy asks for, in the order of `AdjustmentRule`, each once.
     /// Empty keeps today's behaviour and bytes.
     pub adjustments: Vec<AdjustmentRule>,

@@ -426,6 +426,8 @@ fn check_organizer(
         national.support_claimant.as_ref(),
         input,
     )?;
+    // The strike terms stay as the policy derives them: a campaign that weighs the pay fight holds
+    // them, and its stored bytes must reopen.
     let expected_config = OrganizerConfig {
         review: input
             .county_review
@@ -505,7 +507,7 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
         CatalogGeography::NationalCounties
         | CatalogGeography::NationalCountiesWithMichiganDetail
             if input.scenario_id == crate::national_economy::NATIONAL_SCENARIO_ID
-                && input.duration == CampaignDuration::Continuous =>
+                && national_duration(input.duration) =>
         {
             let kind = SourceArtifactKind::NationalGamePolicy;
             let policy = NationalGamePolicy::from_captured_bytes(source(input, kind)?)
@@ -573,6 +575,17 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
         }
         _ => Err(EconomicCatalogError::Identity),
     }
+}
+/// A national world runs on, or ends after the game's final period (ADR341 D3). No other horizon
+/// admits.
+fn national_duration(duration: CampaignDuration) -> bool {
+    matches!(
+        duration,
+        CampaignDuration::Continuous
+            | CampaignDuration::Finite {
+                final_period: super::preset::NATIONAL_GAME_FINAL_PERIOD
+            }
+    )
 }
 pub(super) fn source(input: &EconomicCatalogInput, kind: SourceArtifactKind) -> Result<&[u8]> {
     input
@@ -705,6 +718,8 @@ impl CapturedEconomicCatalog {
 mod tests {
     use super::*;
     use crate::michigan_material::MichiganMaterialCatalog;
+    use babylon_material_circuit::LaborCompensation;
+    use uuid::Uuid;
 
     #[test]
     fn missing_or_changed_captured_detail_cannot_reload_the_embedded_fixture() {
@@ -761,6 +776,250 @@ mod tests {
             compiler_for(&super::super::preset::national_catalog_input()),
             Ok("national-world-v12")
         );
+    }
+    /// The game's input is the rebuilt country with the economy abroad's tables and the adjusted economy asked
+    /// for, assembled by hand: defines, side file, abroad's tables and setting, a line apart. It
+    /// ends after period 260. The best stack holds the periphery technique, with its cap and
+    /// tribute, the ownership claims across a border and the pay fight's weighings.
+    #[test]
+    fn the_game_s_input_is_the_adjusted_country_on_twelve_trades() {
+        let game = super::super::preset::national_game_catalog_input();
+        assert_eq!(compiler_for(&game), Ok("national-world-v13"));
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let defines = source(&game, kind).expect("the game's defines");
+        let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert!(policy.economy_adjustment);
+        let technique = policy
+            .periphery_technique
+            .as_ref()
+            .expect("the periphery technique");
+        assert_eq!(technique.factor_cap, Some(80_000));
+        assert!(technique.tribute_follows_factor);
+        assert!(policy.abroad_ownership.is_some());
+        assert_eq!(
+            policy.pay_fight_weighings,
+            babylon_material_circuit::PayFightWeighings::On
+        );
+        let mut by_hand =
+            include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml")
+                .to_vec();
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/opening-custom.toml"
+        ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/abroad.toml"
+        ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/game.toml"
+        ));
+        assert_eq!(defines, by_hand);
+        let mut country = super::super::preset::national_catalog_input_for(&by_hand)
+            .expect("the defines by hand parse");
+        country.duration = CampaignDuration::Finite { final_period: 260 };
+        assert_eq!(game, country);
+    }
+    /// ADR341 D3 (ruled 2026-12-03): a national game runs 260 periods from founding, then ends.
+    /// Period 260 can close and no period 261 runs. The observer-only national economy stays
+    /// continuous.
+    #[test]
+    fn the_national_game_ends_after_period_260() {
+        let game = super::super::preset::national_game_catalog_input();
+        assert_eq!(
+            game.duration,
+            CampaignDuration::Finite { final_period: 260 }
+        );
+        assert_eq!(compiler_for(&game), Ok("national-world-v13"));
+        assert!(game.duration.can_advance(259));
+        assert!(game.duration.complete(260));
+        assert!(!game.duration.can_advance(260));
+        assert_eq!(
+            super::super::preset::national_catalog_input().duration,
+            CampaignDuration::Continuous
+        );
+    }
+    /// PER-388: the game's captured input does not read the mechanization side file; its bytes and digest are
+    /// today's. The experiment's input is the game's with the switch and the side file appended, and only it asks
+    /// for mechanization.
+    #[test]
+    fn the_national_game_captures_todays_bytes() {
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        assert_eq!(
+            crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
+            "1cd5f82c41f070ab8f4d3d7936c854a5e2b654a263c8615a7b168ca5030efd20"
+        );
+        let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert_eq!(policy.mechanization, None);
+        let mechanized = super::super::preset::national_mechanized_game_catalog_input()
+            .expect("the experiment's input");
+        let with = source(&mechanized, kind).expect("the experiment's defines");
+        let mut by_hand = defines.to_vec();
+        by_hand.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
+        ));
+        assert_eq!(with, by_hand);
+        let policy = NationalGamePolicy::from_captured_bytes(with).expect("the experiment parses");
+        assert!(policy.economy_adjustment);
+        assert!(policy.mechanization.is_some());
+        for (shipped, experiment) in game.sources.iter().zip(&mechanized.sources) {
+            if shipped.kind() != kind {
+                assert_eq!(shipped, experiment, "{:?}", shipped.kind());
+            }
+        }
+    }
+    /// ADR342, the Director's card of 2026-12-12: the game switches the class hypergraph on, so the class
+    /// game's input is the game's, byte for byte, and its graph declarations are the ones with the class layer.
+    #[test]
+    fn the_class_game_is_the_game() {
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert!(policy.class_hypergraph);
+        let classes = super::super::preset::national_class_game_catalog_input()
+            .expect("the class game's input");
+        assert_eq!(classes, game);
+        assert_eq!(compiler_for(&classes), Ok("national-world-v13"));
+    }
+    /// PER-371: the pay fight's weighings (ADR323, PF5 and PF7) are an experiment switch of `[economy_adjustment]`.
+    /// The Director ruled (2026-12-08) that a strike in the Wayne campaign can win a raise, so the shipped game
+    /// writes `pay_fight_weighings = true` and weighs; the shipped ten-trade world, which stored games open as,
+    /// does not. The switch writes nothing into the opening: the weighings run between periods, outside the close.
+    #[test]
+    fn the_shipped_game_weighs_the_pay_fight_and_the_ten_trade_world_does_not() {
+        use babylon_material_circuit::PayFightWeighings;
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        let shipped = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert_eq!(shipped.pay_fight_weighings, PayFightWeighings::On);
+        let world = super::super::preset::national_catalog_input();
+        let world = NationalGamePolicy::from_captured_bytes(
+            source(&world, kind).expect("the ten-trade world's defines"),
+        )
+        .expect("the ten-trade world's defines parse");
+        assert_eq!(world.pay_fight_weighings, PayFightWeighings::Off);
+        let line: &[u8] = b"pay_fight_weighings = true\n";
+        let at = defines
+            .windows(line.len())
+            .position(|window| window == line)
+            .expect("the game writes the switch");
+        let mut unasked = defines[..at].to_vec();
+        unasked.extend_from_slice(&defines[at + line.len()..]);
+        let policy =
+            NationalGamePolicy::from_captured_bytes(&unasked).expect("the game without it parses");
+        assert_eq!(policy.pay_fight_weighings, PayFightWeighings::Off);
+        assert_eq!(
+            policy.member_dues_bps, None,
+            "a world that does not weigh takes no dues, whatever it writes: the weighings order them"
+        );
+        assert_eq!(
+            NationalGamePolicy {
+                pay_fight_weighings: PayFightWeighings::On,
+                member_dues_bps: shipped.member_dues_bps,
+                source_digest: shipped.source_digest,
+                ..policy
+            },
+            shipped,
+            "the switch changes nothing else of the policy"
+        );
+    }
+    /// PER-371: members' dues (ADR323 PF3) are an experiment switch of `[economy_adjustment]`. The Director ruled
+    /// (2026-12-10) that members pay dues, so the shipped game writes `member_dues = true`; the shipped ten-trade
+    /// world does not. The switch writes nothing into the opening but the organizer's captured terms: the
+    /// weighings order the dues between periods.
+    #[test]
+    fn the_shipped_game_s_members_pay_dues_and_the_ten_trade_world_s_do_not() {
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        let shipped = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert_eq!(shipped.member_dues_bps, Some(200));
+        let world = super::super::preset::national_catalog_input();
+        let world = NationalGamePolicy::from_captured_bytes(
+            source(&world, kind).expect("the ten-trade world's defines"),
+        )
+        .expect("the ten-trade world's defines parse");
+        assert_eq!(world.member_dues_bps, None);
+        let line: &[u8] = b"member_dues = true\n";
+        let at = defines
+            .windows(line.len())
+            .position(|window| window == line)
+            .expect("the game writes the switch");
+        let mut unasked = defines[..at].to_vec();
+        unasked.extend_from_slice(&defines[at + line.len()..]);
+        let policy =
+            NationalGamePolicy::from_captured_bytes(&unasked).expect("the game without it parses");
+        assert_eq!(policy.member_dues_bps, None);
+        assert_eq!(
+            NationalGamePolicy {
+                member_dues_bps: Some(200),
+                source_digest: shipped.source_digest,
+                ..policy
+            },
+            shipped,
+            "the switch changes nothing else of the policy"
+        );
+    }
+    /// PER-388: the experiment's country opens with the switch, a range for every process of a private trade
+    /// with machines, each a tenth of the hours and 2% of a unit's cost a step, to a quarter of the hours in
+    /// thirteen steps, and a row for each of their industries holding its fleet at the opening. No industry has
+    /// opened a step and no process stands off its catalog technique.
+    #[test]
+    fn the_mechanized_country_opens_with_a_range_for_each_trade_with_machines() {
+        use crate::economic_catalog::CatalogCapacity;
+        use babylon_material_circuit::RollingProcessSupply;
+        let input = super::super::preset::national_mechanized_game_catalog_input()
+            .expect("the experiment's input");
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+        let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+            .expect("the mechanized country captures");
+        let opening = captured.view().opening;
+        let policy = opening.market_clearing.as_ref().expect("the market policy");
+        assert!(policy.mechanize_on_reinvest);
+        assert_ne!(policy.mechanization.len(), 0);
+        let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(content)) = &opening.capacity
+        else {
+            panic!("the national opening's machines");
+        };
+        let definition_of = |process| {
+            content
+                .bindings
+                .iter()
+                .find(|row| row.process_id == process)
+                .expect("a ranged process has machines")
+                .definition_id
+        };
+        for row in &policy.mechanization {
+            assert_eq!(
+                (row.hours_cut_bps, row.cost_cut_bps, row.max_steps),
+                (1_000, 200, 13)
+            );
+            let definition = definition_of(row.process_id);
+            assert!(policy
+                .mechanization_industries
+                .iter()
+                .any(|industry| industry.definition_id == definition));
+        }
+        for industry in &policy.mechanization_industries {
+            let fleet: u64 = opening
+                .equipment_position
+                .cohorts
+                .iter()
+                .filter(|cohort| definition_of(cohort.process_id) == industry.definition_id)
+                .map(|cohort| cohort.units)
+                .sum();
+            assert_eq!(industry.opening_units, fleet);
+            assert!(fleet > 0);
+            assert_eq!(industry.unlock_share_bps, 1_000);
+        }
+        assert_eq!(opening.equipment_position.techniques, []);
+        assert_eq!(opening.equipment_position.frontiers, []);
     }
     #[test]
     fn previous_national_world_compiler_is_refused() {
@@ -827,6 +1086,118 @@ mod tests {
                 Some(child.budget)
             );
         }
+    }
+    /// A campaign that weighs the pay fight reopens: the game's capture, whose organizer holds the
+    /// strike terms its policy derives, decodes from its own bytes to the same catalog. Every reader
+    /// of a stored game admits its foundation through this decode. Terms the sources do not derive
+    /// are still refused.
+    #[test]
+    fn a_campaign_that_weighs_the_pay_fight_decodes_from_its_captured_bytes() {
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+        let game = super::super::preset::national_game_catalog_input();
+        let captured = CapturedEconomicCatalog::capture_national_campaign(game, campaign)
+            .expect("the game captures");
+        let organizer = captured.organizer_config().expect("the organizer");
+        let strike = organizer.strike.expect("the game weighs the pay fight");
+        let decoded =
+            CapturedEconomicCatalog::decode(captured.canonical_bytes(), captured.digest())
+                .expect("the game's captured bytes decode");
+        assert_eq!(decoded.canonical_bytes(), captured.canonical_bytes());
+        assert_eq!(decoded.digest(), captured.digest());
+        assert_eq!(decoded.organizer_config(), Some(organizer));
+        let mut elsewhere = captured.input.clone();
+        let mut site_id = strike.site_id;
+        site_id[0] ^= 1;
+        elsewhere.organizer.as_mut().expect("the organizer").strike =
+            Some(babylon_practice_contract::OrganizerStrikeTerms { site_id, ..strike });
+        assert_eq!(
+            CapturedEconomicCatalog::capture(elsewhere, None).err(),
+            Some(EconomicCatalogError::Identity),
+            "a stoppage at a workplace the sources do not derive is not the campaign's"
+        );
+        let mut without = captured.input.clone();
+        without.organizer.as_mut().expect("the organizer").strike = None;
+        assert_eq!(
+            CapturedEconomicCatalog::capture(without, None).err(),
+            Some(EconomicCatalogError::Identity),
+            "the pay fight's terms are the campaign's, not an option of its bytes"
+        );
+    }
+    /// The game's campaign captures, once, the workplaces of its county where it may organize (ADR360 R2 as
+    /// ADR363 R3 amends it, the Director's ruling of 2026-12-15): each other workplace and unit of hours in the
+    /// county of its own where a row pays a wage, with people employed at the opening or not, labelled as the
+    /// source labels its site, in site and unit order. The helpers an owner-run business hires may be organized
+    /// once it has them on the rolls. A list the sources do not derive is refused.
+    #[test]
+    fn a_campaign_captures_the_waged_workplaces_of_its_county_besides_its_own() {
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+        let game = super::super::preset::national_game_catalog_input();
+        let captured = CapturedEconomicCatalog::capture_national_campaign(game, campaign)
+            .expect("the game captures");
+        let organizer = captured.organizer_config().expect("the organizer");
+        let strike = organizer.strike.expect("the game weighs the pay fight");
+        let opening = &captured.opening;
+        let site_of = |site_id: [u8; 32]| {
+            opening
+                .sites
+                .iter()
+                .find(|site| site.site_id.as_bytes() == site_id)
+                .expect("a captured workplace is a site of the opening")
+        };
+        let own = site_of(strike.site_id);
+        let waged: BTreeSet<_> = opening
+            .employment
+            .iter()
+            .filter(|term| {
+                matches!(term.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
+            })
+            .map(|term| (term.site_id.as_bytes(), term.unit_id.as_bytes()))
+            .collect();
+        let expected: Vec<_> = waged
+            .into_iter()
+            .filter(|(site, unit)| {
+                site_of(*site).location == own.location
+                    && (*site, *unit) != (strike.site_id, strike.unit_id)
+            })
+            .collect();
+        let rows: Vec<_> = organizer
+            .county_workplaces
+            .iter()
+            .map(|row| (row.workplace.site_id, row.workplace.unit_id))
+            .collect();
+        assert_eq!(
+            rows, expected,
+            "every waged workplace of the county but ours, in order"
+        );
+        for row in &organizer.county_workplaces {
+            assert_eq!(row.label, site_of(row.workplace.site_id).label);
+        }
+        // Wayne's, as the shipped source writes it: 25 workplaces besides the organization's food store, among
+        // them the business-services and energy sites the strike forecast reads (ADR349), and the
+        // household-services enterprise whose owner and family do its work: its wage rows employ no one at the
+        // opening and take on helpers in play.
+        assert_eq!(own.label, "Wayne County: food (5)");
+        assert_eq!(organizer.county_workplaces.len(), 25);
+        let named = |prefix: [u8; 4]| {
+            organizer
+                .county_workplaces
+                .iter()
+                .any(|row| row.workplace.site_id[..4] == prefix)
+        };
+        assert!(named([0x89, 0x55, 0x6f, 0x7b]) && named([0x67, 0x7b, 0x2c, 0xf2]));
+        assert!(named([0x5a, 0x0e, 0x90, 0x63]));
+        let mut forged = captured.input.clone();
+        forged
+            .organizer
+            .as_mut()
+            .expect("the organizer")
+            .county_workplaces
+            .pop();
+        assert_eq!(
+            CapturedEconomicCatalog::capture(forged, None).err(),
+            Some(EconomicCatalogError::Identity),
+            "a county the sources do not derive is not the campaign's"
+        );
     }
     #[test]
     fn previous_michigan_control_v1_compiler_is_refused() {

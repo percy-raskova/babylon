@@ -64,12 +64,13 @@ pub(crate) fn process_output(
         .map(|index| &catalog.process_outputs[index])
 }
 
-fn labor_coefficient(catalog: &MaterialCatalog, process: ProcessId) -> Option<&LaborCoefficient> {
-    catalog
-        .labor_coefficients
-        .binary_search_by_key(&process, |row| row.process_id)
-        .ok()
-        .map(|index| &catalog.labor_coefficients[index])
+/// The labour of a batch of a process at the step it stands at (PER-388).
+fn labor_coefficient(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    process: ProcessId,
+) -> Result<LaborCoefficient, MaterialCircuitError> {
+    crate::technique::labour(catalog, state, process)?.ok_or(MaterialCircuitError::ProcessInvariant)
 }
 
 fn input_coefficients(catalog: &MaterialCatalog, process: ProcessId) -> &[InputOutputCoefficient] {
@@ -266,6 +267,7 @@ fn add_production_request(
 
 fn production_resource_groups(
     catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
     commitments: &[ProductionCommitment],
     allocations: &[u64],
     resources: ProductionResources,
@@ -276,8 +278,7 @@ fn production_resource_groups(
         .enumerate()
         .take(MAX_MATERIAL_CIRCUIT_ROWS + 1);
     for (index, commitment) in bounded_commitments {
-        let labor = labor_coefficient(catalog, commitment.process_id)
-            .ok_or(MaterialCircuitError::ProcessInvariant)?;
+        let labor = labor_coefficient(catalog, state, commitment.process_id)?;
         if matches!(resources, ProductionResources::InputsAndLabor) {
             add_production_request(
                 &mut groups,
@@ -395,7 +396,7 @@ fn allocate_production_batches(
 ) -> Result<Vec<u64>, MaterialCircuitError> {
     let mut allocations =
         initial_production_allocations(catalog, state, commitments, period, resources, funded)?;
-    let groups = production_resource_groups(catalog, commitments, &allocations, resources)?;
+    let groups = production_resource_groups(catalog, state, commitments, &allocations, resources)?;
     apply_production_resource_limits(state, inventory, period, &groups, &mut allocations)?;
     Ok(allocations)
 }
@@ -564,11 +565,12 @@ fn credit_production_allocations(
             .quantity_per_batch
             .checked_mul(batches)
             .ok_or(MaterialCircuitError::Arithmetic)?;
+        let labor = labor_coefficient(catalog, state, output.process_id)?;
         let wear = costs.wear(catalog, state, output.process_id, batches)?;
         let inputs = inputs[index]
             .checked_add(wear)
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
-        costs.output(catalog, &output, batches, inputs)?;
+        costs.output(&labor, &output, batches, inputs)?;
         inventory::credit_inventory(
             inventory,
             (output.site_id, output.good_id, output.unit_id),
@@ -622,9 +624,7 @@ fn consume_production_inputs(
             MaterialCircuitError::ProcessInvariant,
         )?;
     }
-    let labor = labor_coefficient(catalog, process)
-        .cloned()
-        .ok_or(MaterialCircuitError::ProcessInvariant)?;
+    let labor = labor_coefficient(catalog, state, process)?;
     let labor_used = labor
         .quantity_per_batch
         .checked_mul(batches)
@@ -782,8 +782,7 @@ pub(crate) fn derive_shared_labor_requests(
         .iter()
         .zip(allocations)
         .map(|(candidate, batches)| {
-            let coefficient = labor_coefficient(catalog, candidate.process_id)
-                .ok_or(MaterialCircuitError::ProcessInvariant)?;
+            let coefficient = labor_coefficient(catalog, state, candidate.process_id)?;
             Ok(ProcessLaborRequest {
                 process_id: candidate.process_id,
                 site_id: candidate.site_id,

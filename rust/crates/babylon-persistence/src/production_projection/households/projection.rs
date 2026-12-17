@@ -505,10 +505,17 @@ pub(in crate::production_projection) fn received_stock(
     receipt: &MaterialTickReceipts,
     opening: &BTreeMap<Key, u64>,
 ) -> Result<BTreeMap<Key, u64>> {
+    // A want's goods are handed over and used at the sale: they never enter the account's stock. Its orders are
+    // the stored want rows'.
+    let wants: BTreeSet<_> = receipt
+        .household_wants
+        .iter()
+        .map(|want| want.order_id)
+        .collect();
     let mut received = BTreeMap::<Key, u64>::new();
     for row in &receipt.local_fulfillments {
         let key = (row.demand_principal_id, row.good_id, row.unit_id);
-        if opening.contains_key(&key) {
+        if opening.contains_key(&key) && !wants.contains(&row.order_id) {
             let sum = received.entry(key).or_default();
             *sum = sum
                 .checked_add(row.quantity)

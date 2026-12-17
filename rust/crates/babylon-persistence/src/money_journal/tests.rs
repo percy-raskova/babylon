@@ -1,11 +1,13 @@
 //! Transfer classification retains exact postings without inventing reserve counterparties.
 use super::{model, JournalError, MoneyLocationKind, MoneyPurpose};
+use crate::current_schema::CURRENT_SCHEMA_SQL;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, FinalDemandPrincipalId, MoneyLocation, MoneyPosting,
     MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OrganizationAccountId, OutboundOrderId,
     PublicAccountId, ShiftId, SiteId,
 };
+use std::collections::BTreeSet;
 
 fn transfer(
     purpose: MoneyTransferPurpose,
@@ -24,6 +26,32 @@ fn transfer(
             delta: Currency::from_micro_units(amount),
         },
     }
+}
+/// The cash purpose after this one in wire order. The match is exhaustive, so a purpose added to the
+/// circuit is a compile error here until this fixture and the stored journal's checks name it.
+fn next_cash_purpose(purpose: CashTransferPurpose) -> Option<CashTransferPurpose> {
+    use CashTransferPurpose as C;
+    Some(match purpose {
+        C::Tax => C::PublicTransfer,
+        C::PublicTransfer => C::HouseholdTransfer,
+        C::HouseholdTransfer => C::OwnershipDistribution,
+        C::OwnershipDistribution => C::CapitalContribution,
+        C::CapitalContribution => C::TransportService,
+        C::TransportService => C::MutualAid,
+        C::MutualAid => C::TradeCredit,
+        C::TradeCredit => C::TradeCreditPayment,
+        C::TradeCreditPayment => C::OrganizationPayment,
+        C::OrganizationPayment => C::PublicDebtSale,
+        C::PublicDebtSale => C::PublicDebtInterest,
+        C::PublicDebtInterest => C::PublicDebtRepayment,
+        C::PublicDebtRepayment => return None,
+    })
+}
+fn every_cash_purpose() -> Vec<CashTransferPurpose> {
+    std::iter::successors(Some(CashTransferPurpose::Tax), |purpose| {
+        next_cash_purpose(*purpose)
+    })
+    .collect()
 }
 fn purpose_and_namespace_transfers() -> Vec<MoneyTransferReceipt> {
     let site = MoneyLocation::Cash(AccountId::Site(SiteId::from_bytes([1; 32])));
@@ -79,15 +107,7 @@ fn purpose_and_namespace_transfers() -> Vec<MoneyTransferReceipt> {
         site,
         7,
     ));
-    for purpose in [
-        CashTransferPurpose::Tax,
-        CashTransferPurpose::PublicTransfer,
-        CashTransferPurpose::HouseholdTransfer,
-        CashTransferPurpose::OwnershipDistribution,
-        CashTransferPurpose::CapitalContribution,
-        CashTransferPurpose::TransportService,
-        CashTransferPurpose::MutualAid,
-    ] {
+    for purpose in every_cash_purpose() {
         source.push(transfer(
             MoneyTransferPurpose::Cash(purpose),
             organization,
@@ -102,7 +122,7 @@ fn purpose_and_namespace_transfers() -> Vec<MoneyTransferReceipt> {
 fn every_purpose_and_location_namespace_preserves_source_identity_and_amount() {
     let source = purpose_and_namespace_transfers();
     let rows = model::movements(&source).expect("balanced exact transfers derive facts");
-    assert_eq!(rows.len(), 19, "every source movement has one journal row");
+    assert_eq!(rows.len(), 25, "every source movement has one journal row");
     assert_eq!(
         rows[0].purpose,
         MoneyPurpose::PurchaseReservation,
@@ -184,5 +204,83 @@ fn nonpositive_or_unbalanced_postings_refuse_projection() {
         model::movements(&[broken]),
         Err(JournalError::Projection),
         "a mismatched debit cannot produce a fact"
+    );
+}
+
+/// The text between single quotes: the names a SQL fragment lists.
+fn quoted_names(sql: &str) -> BTreeSet<&str> {
+    sql.split('\'').skip(1).step_by(2).collect()
+}
+fn between<'a>(text: &'a str, start: &str, end: &str) -> &'a str {
+    text.split_once(start)
+        .expect("the schema holds the start of the fragment")
+        .1
+        .split_once(end)
+        .expect("the schema holds the end of the fragment")
+        .0
+}
+
+/// The stored journal is checked twice by name: each movement by `money_movement_values_v1`, each
+/// period total by the CHECK on `money_movement_total_v1.purpose`. A purpose the journal writes and
+/// either check does not name is refused by PostgreSQL when its first period is published.
+#[test]
+fn the_stored_journal_admits_every_purpose_the_journal_writes() {
+    let rows = model::movements(&purpose_and_namespace_transfers())
+        .expect("balanced exact transfers derive facts");
+    let purposes: BTreeSet<&str> = rows.iter().map(|row| row.purpose.as_str()).collect();
+    let cash: BTreeSet<&str> = rows
+        .iter()
+        .filter(|row| row.reference.is_none())
+        .map(|row| row.purpose.as_str())
+        .collect();
+    let references: BTreeSet<&str> = rows
+        .iter()
+        .filter_map(|row| row.reference.as_ref())
+        .map(|reference| reference.kind.as_str())
+        .collect();
+    assert_eq!((purposes.len(), cash.len(), references.len()), (19, 13, 4));
+
+    let values = between(
+        CURRENT_SCHEMA_SQL,
+        "CREATE FUNCTION babylon_state.money_movement_values_v1(",
+        "$$;",
+    );
+    // The first CASE admits a purpose with the reference it must carry; the second its endpoints.
+    let shapes = between(values, "AND CASE", "AND CASE");
+    let (referenced_arms, cash_arm) = shapes
+        .rsplit_once("WHEN r.purpose IN (")
+        .expect("the cash purposes are the last arm");
+    let (cash_names, cash_shape) = cash_arm
+        .split_once(") THEN")
+        .expect("the cash arm states its reference shape");
+    assert_eq!(
+        cash_shape.split_whitespace().collect::<Vec<_>>().join(" "),
+        "r.reference_kind IS NULL AND r.reference_id IS NULL ELSE false END",
+        "a cash movement carries no reference"
+    );
+    assert_eq!(
+        quoted_names(cash_names),
+        cash,
+        "money_movement_values_v1 admits exactly the cash purposes"
+    );
+    assert_eq!(
+        quoted_names(referenced_arms),
+        purposes
+            .difference(&cash)
+            .chain(&references)
+            .copied()
+            .collect(),
+        "money_movement_values_v1 admits exactly the purposes that carry a reference"
+    );
+
+    let totals = between(
+        CURRENT_SCHEMA_SQL,
+        "CREATE TABLE babylon_state.money_movement_total_v1 (",
+        "movement_count bigint",
+    );
+    assert_eq!(
+        quoted_names(totals),
+        purposes,
+        "money_movement_total_v1 admits exactly the purposes"
     );
 }

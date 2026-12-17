@@ -11,6 +11,40 @@ use babylon_practice_contract::{
 use serde_json::Value;
 use uuid::Uuid;
 
+/// The aid preview of the reply: the amounts under test in its money fields.
+fn aid_preview(payer: i128, gift: i128, price: i128) -> OrganizerMaterialAidPreview {
+    OrganizerMaterialAidPreview {
+        initial_food_quantity: 1,
+        initial_cash_micros: 0,
+        cash_receiving_consent: OrganizerGiftConsent::Accept,
+        kind: OrganizerAidKind::Local,
+        mandate_id: [1; 32],
+        period: 0,
+        donor_id: [2; 32],
+        recipient_actor_id: 3,
+        good_id: [4; 32],
+        unit_id: [5; 32],
+        food: Some(crate::runtime_session::OrganizerAidFoodPreview {
+            donor_stock: 10,
+            own_need: 2,
+            grams_per_unit: 100,
+            ordinary_offer: Some(OrganizerAidOrdinaryOffer {
+                seller_id: [6; 32],
+                unit_price: price,
+            }),
+            labor_unit_id: [7; 32],
+            fulfillment_hours_per_unit: 1,
+            time: None,
+            transport: OrganizerAidTransportPreview::Local,
+        }),
+        funding: OrganizerAidFunding::Organization { cash_micros: payer },
+        maximum_quantity: 3,
+        maximum_cash_micros: gift,
+        coordination_hours: 1,
+        receiving_consent: OrganizerGiftConsent::Accept,
+    }
+}
+
 fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
     RuntimeSessionResponse::OrganizerStatus {
         request_id: 2,
@@ -30,9 +64,15 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             },
             city_pd_encounters: Vec::new(),
             view: OrganizerView {
+                doctrine: None,
+                meeting: None,
+                agitation: None,
+                agitation_readiness: Vec::new(),
+                state_nodes_used: Vec::new(),
                 hearing: None,
                 hearing_receipt: None,
                 hearing_review: None,
+                strike: None,
                 period: 0,
                 actor_id: 1,
                 authority_id: [1; 16],
@@ -62,39 +102,16 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 positions: vec![],
                 aid_partners: vec![],
                 aid_options: vec![],
+                other_strike_workplaces: Vec::new(),
+                strike_forecast: Vec::new(),
+                county_workplaces: Vec::new(),
+                investigated_workplaces: Vec::new(),
+                organizing_demands: Vec::new(),
+                county_forecast: Vec::new(),
             },
             pending: None,
             duration: CampaignDuration::Continuous,
-            aid: vec![OrganizerMaterialAidPreview {
-                initial_food_quantity: 1,
-                initial_cash_micros: 0,
-                cash_receiving_consent: OrganizerGiftConsent::Accept,
-                kind: OrganizerAidKind::Local,
-                mandate_id: [1; 32],
-                period: 0,
-                donor_id: [2; 32],
-                recipient_actor_id: 3,
-                good_id: [4; 32],
-                unit_id: [5; 32],
-                food: Some(crate::runtime_session::OrganizerAidFoodPreview {
-                    donor_stock: 10,
-                    own_need: 2,
-                    grams_per_unit: 100,
-                    ordinary_offer: Some(OrganizerAidOrdinaryOffer {
-                        seller_id: [6; 32],
-                        unit_price: price,
-                    }),
-                    labor_unit_id: [7; 32],
-                    fulfillment_hours_per_unit: 1,
-                    time: None,
-                    transport: OrganizerAidTransportPreview::Local,
-                }),
-                funding: OrganizerAidFunding::Organization { cash_micros: payer },
-                maximum_quantity: 3,
-                maximum_cash_micros: gift,
-                coordination_hours: 1,
-                receiving_consent: OrganizerGiftConsent::Accept,
-            }],
+            aid: vec![aid_preview(payer, gift, price)],
             pending_aid: vec![],
             aid_resolutions: vec![],
             collection: None,

@@ -6,6 +6,9 @@
 //! filled in only for a position in `contacted`.
 use serde::{Deserialize, Serialize};
 
+use crate::CountyDebtLedger;
+
+use super::away;
 use super::codec;
 use super::codec::CountyReviewState;
 use super::place;
@@ -199,6 +202,9 @@ pub struct CountyReviewProjection {
     pub contact: Option<(PositionKey, ContactOutcome)>,
     /// The roster's positions, in the order of the list and then by key.
     pub positions: Vec<PositionView>,
+    /// The county's debt ledger, where its account keeps a debt book (ADR362 R8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt: Option<CountyDebtLedger>,
 }
 
 fn checked_total(mut amounts: impl Iterator<Item = i128>) -> Result<i128, CountyReviewError> {
@@ -294,11 +300,15 @@ fn earned_for(
                 .crews
                 .get(index(crew)?)
                 .ok_or(CountyReviewError::UnknownCrew)?;
-            let people = crew_facts.opening_at_work;
-            let wage = wage_per_household(key.at_work, crew_facts.accrued_wages_micros, people)?;
+            // A crew with people away or guests: its households' wages are not the crew's own.
+            let (wages, people) = match away::home_wages(&state.roster, facts)?.get(&crew) {
+                Some(home) => *home,
+                None => (crew_facts.accrued_wages_micros, crew_facts.opening_at_work),
+            };
+            let wage = wage_per_household(key.at_work, wages, people)?;
             let tax = place::place(
                 key.at_work,
-                crew_facts.accrued_wages_micros,
+                wages,
                 people,
                 group.wage_tax_collected_micros,
                 group.taxed_wages_micros,
@@ -541,5 +551,6 @@ pub fn project(
         aid_roll_households: session.map(|s| s.aid_roll_households),
         contact: session.and_then(|s| s.contact),
         positions,
+        debt: None,
     })
 }

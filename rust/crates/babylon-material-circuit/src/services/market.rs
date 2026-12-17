@@ -260,8 +260,7 @@ fn people_can_make(
     next_period: u64,
 ) -> Result<Option<u64>> {
     let mut per_batch: BTreeMap<UnitId, u64> = BTreeMap::new();
-    for row in catalog
-        .labor_coefficients
+    for row in crate::technique::labour_rows(catalog, state)?
         .iter()
         .filter(|row| row.process_id == market.process_id)
     {
@@ -325,8 +324,11 @@ fn planned_quantity(
     let funded = priced
         .demand_at_quote(moment, key.0, key.1, key.2)
         .unwrap_or(0);
+    // What a struck workplace held back is planned for: it comes back to the same provider (PER-395).
+    let held = priced.held(moment, key.0, key.1, key.2);
     let wanted = owed
         .checked_add(funded)
+        .and_then(|wanted| wanted.checked_add(held))
         .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(wanted.max(future))
 }

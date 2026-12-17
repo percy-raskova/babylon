@@ -1,6 +1,8 @@
 //! Observer navigation, scoped command admission, and production selection.
 
 use super::ProductionReadingSection;
+use crate::navigation::Workspace;
+use crate::visit_history::NavigationHistory;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
 
@@ -9,13 +11,13 @@ use bevy::prelude::*;
 
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
+use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place, ProductionRail, Reach};
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusWorld;
-use crate::observer_ui::{ObserverFrame, ObserverUiState};
+use crate::observer_ui::ObserverFrame;
 
 use super::{
-    PrimaryView, ProductionCommand, ProductionNavigation, ProductionObservation, ProductionPage,
-    ProductionUi,
+    ProductionCommand, ProductionNavigation, ProductionObservation, ProductionPage, ProductionUi,
 };
 use crate::observer::Perspective;
 use crate::production_brief;
@@ -29,6 +31,7 @@ impl ProductionNavigation {
         &mut self,
         county_geoid: &str,
         snapshot: Option<&ProductionSnapshot>,
+        reach: &mut Reach,
     ) {
         self.county_geoid = Some(county_geoid.to_owned());
         let resume = snapshot.is_some_and(|snapshot| {
@@ -38,7 +41,7 @@ impl ProductionNavigation {
         });
         if !resume {
             self.county_open = true;
-            self.details_open = false;
+            reach.close_readings();
             self.cohort_page = 0;
             self.selected_site = None;
             self.household = None;
@@ -50,15 +53,14 @@ impl ProductionNavigation {
         &mut self,
         site: &str,
         principal: FinalDemandPrincipalId,
-        ui: &mut ObserverUiState,
+        reach: &mut Reach,
+        intents: &mut MessageWriter<Navigate>,
     ) {
         self.select_site(site);
-        self.details_open = true;
+        reach.show(Place::Production(ProductionRail::Readings));
         self.reading_section = ProductionReadingSection::Flow;
         self.household = Some(principal);
-        ui.archive_open = false;
-        ui.disclosure = None;
-        ui.history_open = false;
+        intents.write(Navigate::ClosePopover);
     }
 
     fn set_page(&mut self, kind: ProductionPage, page: usize) {
@@ -130,7 +132,7 @@ impl ProductionNavigation {
     }
 
     /// Return whether the primary view and selected county should follow a previous site.
-    fn back(&mut self, available: &ProductionControlAvailability) -> bool {
+    fn back(&mut self, available: &ProductionControlAvailability, reach: &mut Reach) -> bool {
         if self.household.take().is_some() {
             return false;
         }
@@ -140,7 +142,7 @@ impl ProductionNavigation {
         } else if available.county_back {
             self.county_open = true;
             self.selected_site = None;
-            self.details_open = false;
+            reach.close_readings();
         }
         self.relationship_page = 0;
         self.competitor_page = 0;
@@ -213,6 +215,7 @@ impl ProductionControlAvailability {
         snapshot: Option<&ProductionSnapshot>,
         navigation: &ProductionNavigation,
         state: &ObserverSession,
+        readings: bool,
     ) -> Option<&'static str> {
         match command {
             ProductionCommand::Reading(
@@ -233,11 +236,11 @@ impl ProductionControlAvailability {
                 Some("Display controls need disclosed production relationships.")
             }
             ProductionCommand::Details | ProductionCommand::Reading(_)
-                if navigation.county_open && !navigation.details_open =>
+                if navigation.county_open && !readings =>
             {
                 Some("Choose a county cohort before opening its readings.")
             }
-            ProductionCommand::Details if !self.scene && !navigation.details_open => {
+            ProductionCommand::Details if !self.scene && !readings => {
                 Some("Exact readings need disclosed production relationships.")
             }
             ProductionCommand::Reading(_) if !self.scene => {
@@ -262,7 +265,7 @@ impl ProductionControlAvailability {
                 context,
             } if !state.accepts(context)
                 || !super::accounting::authorized(state)
-                || !navigation.details_open
+                || !readings
                 || navigation.reading_section != ProductionReadingSection::Flow
                 || navigation.selected_site.as_ref() != Some(site_id)
                 || !snapshot.is_some_and(|s| {
@@ -316,65 +319,83 @@ pub(crate) fn command_enabled(
     snapshot: Option<&ProductionSnapshot>,
     navigation: &ProductionNavigation,
     state: &ObserverSession,
+    readings: bool,
 ) -> bool {
     ProductionControlAvailability::for_snapshot(snapshot, navigation)
-        .refusal(command, snapshot, navigation, state)
+        .refusal(command, snapshot, navigation, state, readings)
         .is_none()
 }
 
 /// A disclosed inspector temporarily occupies the log's shared side panel.
 pub(crate) fn readings_panel_visible(
-    view: PrimaryView,
     navigation: &ProductionNavigation,
-    ui: &ObserverUiState,
+    position: NavigationSnapshot,
     snapshot: Option<&ProductionSnapshot>,
 ) -> bool {
-    view == PrimaryView::Production
-        && navigation.details_open
-        && !ui.history_open
+    position.shows_readings()
         && ProductionControlAvailability::for_snapshot(snapshot, navigation).scene
-        && !ui.archive_open
-        && !ui.menu_open
-        && !ui.comparison_open
-        && !ui.splash_visible
+        && position.world_live()
 }
 
 #[derive(SystemParam)]
 pub(crate) struct NavigationScene<'w> {
     atlas: Res<'w, CountyAtlas>,
     selected: ResMut<'w, SelectedCounty>,
+    intents: MessageWriter<'w, Navigate>,
+    position: Navigation<'w>,
 }
 
 impl NavigationScene<'_> {
     fn resident_county_refusal(
         &self,
         command: &ProductionCommand,
-        view: PrimaryView,
+        view: Option<Workspace>,
     ) -> Option<&'static str> {
         let ProductionCommand::ResidentReceipt { county, .. } = command else {
             return None;
         };
         let selected = self.selected.0.and_then(|index| self.atlas.county(index));
-        (view != PrimaryView::Map || selected.is_none_or(|place| place.fips != county))
+        (view != Some(Workspace::Map) || selected.is_none_or(|place| place.fips != county))
             .then_some("Select this resident county on the map first.")
     }
+}
+
+/// The workspace a site command opens: the map for a focus and production for a selection.
+fn site_workspace(event: &ProductionCommand) -> Workspace {
+    if matches!(event, ProductionCommand::Focus { .. }) {
+        Workspace::Map
+    } else {
+        Workspace::Production
+    }
+}
+
+#[derive(SystemParam)]
+pub(crate) struct NavigationOwners<'w> {
+    navigation: ResMut<'w, ProductionNavigation>,
+    shared_history: Option<ResMut<'w, NavigationHistory>>,
 }
 
 pub(crate) fn navigate(
     mut commands: Commands,
     mut events: MessageReader<ProductionCommand>,
-    mut view: ResMut<PrimaryView>,
-    mut navigation: ResMut<ProductionNavigation>,
+    owners: NavigationOwners,
     observation: ProductionObservation,
     mut scene: NavigationScene,
     mut ui: ProductionUi,
 ) {
+    let NavigationOwners {
+        mut navigation,
+        mut shared_history,
+    } = owners;
+    // The reducer applies an intent after this system, so the commands of one frame follow
+    // the place in this value, and the last one is asked for once.
+    let mut reach = Reach::from(&scene.position);
     let snapshot = observation
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
     for event in events.read() {
-        if ui.state.menu_open || ui.state.splash_visible || ui.state.comparison_open {
+        if !scene.position.world_takes_input() {
             continue;
         }
         if observation.state.organizer_enabled && matches!(event, ProductionCommand::Open) {
@@ -383,8 +404,14 @@ pub(crate) fn navigate(
         }
         let available = ProductionControlAvailability::for_snapshot(snapshot, &navigation);
         if let Some(reason) = available
-            .refusal(event, snapshot, &navigation, &observation.state)
-            .or_else(|| scene.resident_county_refusal(event, *view))
+            .refusal(
+                event,
+                snapshot,
+                &navigation,
+                &observation.state,
+                reach.shows_readings(),
+            )
+            .or_else(|| scene.resident_county_refusal(event, reach.workspace()))
         {
             ui.feedback.reject(reason, ui.time.elapsed_secs_f64());
             continue;
@@ -393,36 +420,39 @@ pub(crate) fn navigate(
         match event {
             ProductionCommand::Open => {
                 sync_county = true;
-                *view = PrimaryView::Production;
-                ui.state.archive_open = false;
-                ui.state.disclosure = None;
+                reach.enter(Workspace::Production);
+                scene.intents.write(Navigate::ClosePopover);
                 if let Some(county) = scene.selected.0.and_then(|index| scene.atlas.county(index)) {
-                    navigation.open_county(county.fips, snapshot);
+                    navigation.open_county(county.fips, snapshot, &mut reach);
                 }
             }
             ProductionCommand::Map => {
-                *view = PrimaryView::Map;
-                ui.state.disclosure = None;
+                reach.enter(Workspace::Map);
+                scene.intents.write(Navigate::ClosePopover);
             }
-            ProductionCommand::Flat => {
-                navigation.flat = !navigation.flat;
-            }
+            ProductionCommand::Flat => navigation.flat = !navigation.flat,
             ProductionCommand::Details => {
-                navigation.details_open = !navigation.details_open;
-                if !navigation.details_open {
+                if reach.shows_readings() {
+                    reach.close_readings();
                     navigation.household = None;
+                } else {
+                    reach.open_readings();
                 }
             }
             ProductionCommand::Reading(section) => {
                 navigation.household = None;
                 navigation.reading_section = *section;
-                navigation.details_open = true;
+                reach.open_readings();
             }
             ProductionCommand::ResidentReceipt {
                 site_id, principal, ..
             } => {
-                navigation.open_resident_receipt(site_id, *principal, &mut ui.state);
-                *view = PrimaryView::Production;
+                navigation.open_resident_receipt(
+                    site_id,
+                    *principal,
+                    &mut reach,
+                    &mut scene.intents,
+                );
                 sync_county = true;
             }
             ProductionCommand::Household { principal, .. } => {
@@ -431,37 +461,46 @@ pub(crate) fn navigate(
             ProductionCommand::Page { kind, page, .. } => navigation.set_page(*kind, *page),
             ProductionCommand::Process { process_id, .. } => {
                 navigation.selected_process = Some(process_id.clone());
-                ui.state.history_open = true;
-                navigation.details_open = false;
+                reach.open_history();
             }
             ProductionCommand::Back => {
-                sync_county = navigation.back(&available);
+                sync_county = navigation.back(&available, &mut reach);
                 if sync_county {
-                    *view = PrimaryView::Production;
-                    ui.state.archive_open = false;
-                    ui.state.disclosure = None;
+                    reach.enter(Workspace::Production);
+                    scene.intents.write(Navigate::ClosePopover);
                 }
             }
             ProductionCommand::Select { site_id: id, .. }
             | ProductionCommand::Focus { site_id: id, .. } => {
                 navigation.select_site(id);
                 sync_county = true;
-                *view = if matches!(event, ProductionCommand::Focus { .. }) {
-                    PrimaryView::Map
-                } else {
-                    PrimaryView::Production
-                };
-                ui.state.archive_open = false;
-                ui.state.disclosure = None;
+                reach.enter(site_workspace(event));
+                reach.close_dossier();
+                scene.intents.write(Navigate::ClosePopover);
             }
         }
-        if matches!(event, ProductionCommand::Open | ProductionCommand::Map) {
-            commands.trigger(ObserverFocusWorld);
+        accepted_navigation(event, &mut commands, shared_history.as_deref_mut());
+        if sync_county {
+            sync_selected_county(&navigation, snapshot, &scene.atlas, &mut scene.selected);
         }
-        if !sync_county {
-            continue;
+    }
+    reach.ask(&mut scene.intents);
+}
+
+fn accepted_navigation(
+    event: &ProductionCommand,
+    commands: &mut Commands,
+    history: Option<&mut NavigationHistory>,
+) {
+    if matches!(event, ProductionCommand::Open | ProductionCommand::Map) {
+        commands.trigger(ObserverFocusWorld);
+    }
+    if let Some(history) = history {
+        match event {
+            ProductionCommand::Flat => {}
+            ProductionCommand::Back => history.closed_detail(),
+            _ => history.accepted(),
         }
-        sync_selected_county(&navigation, snapshot, &scene.atlas, &mut scene.selected);
     }
 }
 
@@ -487,12 +526,12 @@ pub(super) fn sync_selected_county(
 
 pub(super) fn sync_world_county(
     observation: ProductionObservation,
-    view: Res<PrimaryView>,
+    view: Navigation,
     atlas: Res<CountyAtlas>,
     selected: Res<SelectedCounty>,
     mut navigation: ResMut<ProductionNavigation>,
 ) {
-    if *view != PrimaryView::Map {
+    if view.workspace() != Some(Workspace::Map) {
         return;
     }
     let snapshot = observation
@@ -502,7 +541,8 @@ pub(super) fn sync_world_county(
     let county = selected.0.and_then(|index| atlas.county(index));
     if let (Some(snapshot), Some(county)) = (snapshot, county) {
         if navigation.county_geoid.as_deref() != Some(county.fips) {
-            navigation.open_county(county.fips, Some(snapshot));
+            // On the map no readings show, so the reach has nothing to ask for.
+            navigation.open_county(county.fips, Some(snapshot), &mut Reach::at(view.place()));
         }
     }
 }
@@ -511,9 +551,15 @@ pub(super) fn invalidate_navigation(
     state: Res<ObserverSession>,
     frame: Res<ObserverFrame>,
     mut navigation: ResMut<ProductionNavigation>,
+    position: Navigation,
+    mut navigate: MessageWriter<Navigate>,
     mut scope: Local<Option<(CampaignId, Perspective, Option<u64>)>>,
 ) {
-    let current = (state.campaign, state.perspective, state.lifecycle_epoch());
+    let current = (
+        state.campaign,
+        state.context().perspective,
+        state.lifecycle_epoch(),
+    );
     if scope.as_ref() != Some(&current) {
         navigation.selected_site = None;
         navigation.selected_process = None;
@@ -523,7 +569,9 @@ pub(super) fn invalidate_navigation(
         navigation.relationship_page = 0;
         navigation.competitor_page = 0;
         navigation.cohort_page = 0;
-        navigation.details_open = false;
+        let mut reach = Reach::from(&position);
+        reach.close_readings();
+        reach.ask(&mut navigate);
         navigation.history.clear();
         *scope = Some(current);
     }
@@ -558,12 +606,12 @@ pub(super) fn invalidate_navigation(
 pub(super) fn focus_opening(
     state: Res<ObserverSession>,
     frame: Res<ObserverFrame>,
-    view: Res<PrimaryView>,
+    view: Navigation,
     mut navigation: ResMut<ProductionNavigation>,
     atlas: Res<CountyAtlas>,
     mut selected: ResMut<SelectedCounty>,
 ) {
-    if *view != PrimaryView::Production
+    if view.workspace() != Some(Workspace::Production)
         || navigation.selected_site.is_some()
         || navigation.county_open
     {

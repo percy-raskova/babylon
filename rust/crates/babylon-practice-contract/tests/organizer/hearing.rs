@@ -17,7 +17,7 @@ const PARTNER: u64 = 105;
 const CLAIMANT_CONTRIBUTOR: u64 = 206;
 const PARTNER_CONTRIBUTOR: u64 = 204;
 
-fn config(
+pub(super) fn config(
     claimant_mandate: OrganizerHearingMandate,
     partner_mandate: OrganizerHearingMandate,
 ) -> OrganizerConfig {
@@ -88,6 +88,7 @@ fn resolve(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("hearing resolves")
@@ -326,6 +327,7 @@ fn review_period_uses_the_prior_settlement_once_even_across_reopen() {
                 OrganizerMaterialSupport {
                     aid: &[],
                     collection: None,
+                    funds_micros: 0,
                 },
             )
             .expect("later period advances");

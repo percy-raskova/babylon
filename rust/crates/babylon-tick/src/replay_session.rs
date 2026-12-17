@@ -918,7 +918,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         use crate::company_graph::{FIELDS, SELECTED_PORTFOLIO, SELECTION_PERIOD};
         use crate::material_replay::portfolios::DECISION_RULE;
         use crate::material_replay::MaterialBaseError;
-        use crate::material_staffing::STAFFING_FIELDS;
+        use crate::material_staffing::{STAFFING_FIELDS, STANDING_FIELDS};
         use babylon_bsl::causal_contract::EffectSignature;
         let draw = self
             .prepared
@@ -958,7 +958,9 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                             },
                         ));
                     }
-                    if STAFFING_FIELDS.contains(&field.as_str()) {
+                    if STAFFING_FIELDS.contains(&field.as_str())
+                        || STANDING_FIELDS.contains(&field.as_str())
+                    {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::StaffingFieldOwner {
                                 rule_id: rule_id.clone(),

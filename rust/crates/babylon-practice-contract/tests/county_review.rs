@@ -1,6 +1,9 @@
 #[path = "county_review/codec.rs"]
 mod codec;
 
+#[path = "county_review/moves.rs"]
+mod moves;
+
 #[path = "county_review/projection.rs"]
 mod projection;
 

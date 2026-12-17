@@ -1,6 +1,7 @@
 //! What one closed period returns.
 
 use crate::doubled::Figures;
+use crate::fight::PeriodFight;
 use crate::runner::hours::PeriodHours;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
@@ -8,10 +9,10 @@ use babylon_material_circuit::{
     HouseholdCohort, HouseholdConsumptionReceipt, HouseholdDemandReceipt, HouseholdServiceReceipt,
     HouseholdTierReceipt, HouseholdWantReceipt, IncomeReceipt, LaborUseReceipt,
     LocalRetailFulfillmentReceipt, LocalTransferReceipt, MarketClearingReceipt,
-    MemberLaborUseReceipt, MerchantHandlingReceipt, MoneyTransferReceipt, OwnershipClaim,
-    PriceReceipt, ProcurementReceipt, ProductionReceipt, PublicBudgetReceipt, PublicProgramReceipt,
-    ServiceMarketReceipt, ServiceOutputReceipt, ServicePerformanceReceipt, SiteId,
-    StaffingMemberReceipt, TaxReceipt, WageAccrualReceipt,
+    MemberLaborUseReceipt, MerchantHandlingReceipt, MoneyTransferReceipt, OrderReceipt,
+    OwnershipClaim, PriceReceipt, ProcurementReceipt, ProductionReceipt, PublicBudgetReceipt,
+    PublicProgramReceipt, ServiceMarketReceipt, ServiceOutputReceipt, ServicePerformanceReceipt,
+    SiteId, StaffingMemberReceipt, TaxReceipt, WageAccrualReceipt,
 };
 
 /// One closed period.
@@ -38,6 +39,8 @@ pub struct PeriodResult {
     pub state_digest: [u8; 32],
     /// The hours of the period; `None` for a runner opened without hours.
     pub hours: Option<PeriodHours>,
+    /// What the fight did; `None` for a world that does not ask for it.
+    pub fight: Option<PeriodFight>,
 }
 
 /// The receipts the scene reads, moved out of the engine's transition.
@@ -69,6 +72,8 @@ pub struct PeriodReceipts {
     pub market_clearings: Vec<MarketClearingReceipt>,
     /// What the rules of ADR314 did at the close, in the order they acted. Empty unless a rule acted.
     pub adjustments: Vec<AdjustmentReceipt>,
+    /// What the period's orders did, in the order the engine applied them. Empty unless the period had orders.
+    pub orders: Vec<OrderReceipt>,
 }
 
 /// Read from the next state before it is carried on.

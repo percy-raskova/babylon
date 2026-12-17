@@ -824,18 +824,41 @@ fn authored_time_policy_permutation_preserves_paid_result() {
     );
 }
 
-/// The second period of the attendance control with a want of the recipient's, a wage tax on the
-/// recipient and a shelf price that a small wage reaches.
-fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
-    let (catalog, opening) = control::opening();
-    let first = control::close(&catalog, &opening, &[], &[control::collection(1)])
-        .expect("the authored attendance scenario is valid");
-    let (catalog, mut second) = control::controlled_opening(catalog, first.state);
-    let cheap = Currency::from_micro_units(50_000);
-    let mut definition = catalog.into_definition();
-    definition.market_clearing = Some(MarketClearingPolicy {
+/// The market policy of `taxed_opening_with_a_want`: no switch, materials then food in the order of paying, and the
+/// recipient's want of materials.
+fn want_policy() -> MarketClearingPolicy {
+    MarketClearingPolicy {
         plans_from_spare_money: false,
+        service_inputs_from_the_market: false,
+        equipment_from_free_cash: false,
+        equipment_from_any_maker: false,
+        inputs_follow_labour: false,
+        equipment_paid_at_delivery: false,
+        equipment_without_opening_ceiling: false,
+        equipment_from_realized_surplus: false,
+        public_budgets_follow_receipts: false,
+        equipment_advance_at_order: false,
+        households_budget_each_need: false,
+        equipment_fund_before_payout: false,
+        restock_moves_to_other_makers: false,
+        public_budgets_spend_idle_cash: false,
+        restart_reads_every_supplier: false,
+        restart_prices_unoffered_input_free: false,
+        owners_put_in_wages: false,
+        equipment_on_order_at_opening: false,
+        merchants_plan_room: false,
+        merchants_plan_held_back: false,
+        equipment_ordered_ahead: false,
+        mechanize_on_reinvest: false,
+        mechanization: Vec::new(),
+        mechanization_industries: Vec::new(),
+        services_follow_hours_worked: false,
+        services_serve_workplaces_first: false,
+        bills_between_businesses: false,
+        limits_share_the_margin: false,
         restock_by_shares: false,
+        employers_move_pay: false,
+        public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),
@@ -855,9 +878,20 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
             units_per_basis: 1,
             scale_bps: babylon_material_circuit::WANT_SCALE_ONE_BPS,
         }],
-    });
+    }
+}
+
+/// The second period of the attendance control with a want of the recipient's, a wage tax on the
+/// recipient and a shelf price that a small wage reaches.
+fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, opening) = control::opening();
+    let first = control::close(&catalog, &opening, &[], &[control::collection(1)])
+        .expect("the authored attendance scenario is valid");
+    let (catalog, mut second) = control::controlled_opening(catalog, first.state);
+    let cheap = Currency::from_micro_units(50_000);
+    let mut definition = catalog.into_definition();
+    definition.market_clearing = Some(want_policy());
     let catalog = MaterialCatalog::try_new(definition).expect("the fixture catalog is valid");
-    let recipient = control::recipient();
     let CircuitAccounting::Monetary(economy) = &mut second.accounting else {
         panic!("the control is monetary")
     };
@@ -885,7 +919,7 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         .expect("the control has households")
         .household_purchases
         .push(HouseholdPurchasePolicy {
-            principal_id: recipient,
+            principal_id: control::recipient(),
             retailer_site_id: control::site(control::RETAILER),
             good_id: control::good(control::MATERIALS),
             unit_id: control::unit(control::MATERIALS),
@@ -894,7 +928,7 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
             enabled: true,
         });
     economy.financial.taxes.push(TaxPolicy {
-        payer: AccountId::Household(recipient),
+        payer: AccountId::Household(control::recipient()),
         public_recipient: match control::public() {
             AccountId::Public(id) => id,
             _ => unreachable!(),

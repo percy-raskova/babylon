@@ -9,6 +9,8 @@
 //! the dual-tick pending state (a committed tick 3 the Archive has not
 //! materialized leaves the scoped read honestly `pending`).
 
+mod support;
+
 use std::io::Write;
 use std::process::Command;
 
@@ -571,12 +573,15 @@ fn held_county_app(target: &ReaderTarget) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()));
     app.add_plugins(babylon_client::map::MapPlugin);
+    // The card reads where the player is: the live world.
+    app.add_plugins(babylon_client::navigation::NavigationPlugin);
     app.add_plugins(DossierCardPlugin);
     app.insert_resource(DossierCampaignId(campaign));
     app.insert_resource(babylon_client::observer::ObserverSession::new(campaign));
     install_held_observation(&mut app, target, 2);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update();
+    support::open_the_live_world(&mut app);
     let index = app
         .world()
         .resource::<CountyAtlas>()

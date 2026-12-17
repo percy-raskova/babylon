@@ -101,7 +101,7 @@ pub(super) fn decode(cursor: &mut Cursor<'_>) -> Result<HistoricalCostBook, Mate
         })
     })?;
     let count = usize::try_from(cursor.u32()?).map_err(|_| MaterialCircuitError::WireLimit)?;
-    if count > 2 * crate::MAX_MATERIAL_CIRCUIT_ROWS {
+    if count > crate::MAX_EQUIPMENT_CARRYING_ROWS {
         return Err(MaterialCircuitError::WireLimit);
     }
     let mut equipment = Vec::with_capacity(count);

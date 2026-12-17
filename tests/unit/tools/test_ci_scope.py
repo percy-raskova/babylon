@@ -152,7 +152,7 @@ def test_weekly_database_matrix_admits_focused_dispatch_and_session_smoke() -> N
         "fresh_bootstrap": 180,
         "session_client_build": 600,
         "session_progress": 600,
-        "session_progress_national": 600,
+        "session_progress_national": 1200,
     }
     # Reserve 600 seconds for bounded container/SQL probes and cleanup.
     assert sum(phase_limits.values()) + 600 <= step["timeout-minutes"] * 60

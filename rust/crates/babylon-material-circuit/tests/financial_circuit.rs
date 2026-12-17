@@ -88,6 +88,8 @@ fn financial() -> FinancialInstitutions {
         contributions: vec![],
         programs: vec![],
         layoffs: vec![],
+        bills: vec![],
+        debt_books: vec![],
     }
 }
 fn opening(cash: [i128; 5]) -> (MaterialCatalog, MaterialCircuitState) {
@@ -376,6 +378,10 @@ mod operations;
 
 #[path = "support/household_policy_bounds.rs"]
 mod household_policy_bounds;
+#[path = "support/public_budgets_follow.rs"]
+mod public_budgets_follow;
+#[path = "support/public_debt.rs"]
+mod public_debt;
 
 fn appropriation_state(
     cash: i128,
@@ -850,7 +856,36 @@ fn company_world(rules: Vec<AdjustmentRule>) -> (MaterialCatalog, MaterialCircui
             paying_order: vec![(good, unit)],
             household_wants: Vec::new(),
             plans_from_spare_money: false,
+            service_inputs_from_the_market: false,
+            equipment_from_free_cash: false,
+            equipment_from_any_maker: false,
+            inputs_follow_labour: false,
+            equipment_paid_at_delivery: false,
+            equipment_without_opening_ceiling: false,
+            equipment_from_realized_surplus: false,
+            public_budgets_follow_receipts: false,
+            equipment_advance_at_order: false,
+            households_budget_each_need: false,
+            equipment_fund_before_payout: false,
+            restock_moves_to_other_makers: false,
+            public_budgets_spend_idle_cash: false,
+            restart_reads_every_supplier: false,
+            restart_prices_unoffered_input_free: false,
+            owners_put_in_wages: false,
+            equipment_on_order_at_opening: false,
+            merchants_plan_room: false,
+            merchants_plan_held_back: false,
+            equipment_ordered_ahead: false,
+            mechanize_on_reinvest: false,
+            mechanization: Vec::new(),
+            mechanization_industries: Vec::new(),
+            services_follow_hours_worked: false,
+            services_serve_workplaces_first: false,
+            bills_between_businesses: false,
+            limits_share_the_margin: false,
             restock_by_shares: false,
+            employers_move_pay: false,
+            public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: rules,

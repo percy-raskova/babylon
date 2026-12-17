@@ -66,8 +66,8 @@ pub fn preview_contact(
     };
     let mut facts = last.clone();
     for crew in &mut facts.crews {
-        crew.opening_at_work = state.roster.crew_at_work(crew.crew);
-        crew.opening_seeking = state.roster.crew_seeking(crew.crew);
+        crew.opening_at_work = state.roster.engine_at_work(crew.crew);
+        crew.opening_seeking = state.roster.engine_seeking(crew.crew);
     }
     let without = session::hold_session(config, &state.roster, &facts, None)?;
     let with = session::hold_session(config, &state.roster, &facts, Some(key))?;

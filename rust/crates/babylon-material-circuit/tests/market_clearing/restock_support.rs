@@ -5,17 +5,18 @@ use super::support::{self, FixedPrice, Product};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, AidBook, AttendancePlan, CapacityReservations, CapacitySupply, CashAccount,
-    CircuitAccounting, CommodityDefinition, CommodityKind, CorridorCapacity, CorridorId,
-    EmploymentTerms, FinalDemandPrincipal, FinalDemandPrincipalId, FinancialInstitutions, GoodId,
-    HistoricalCostBook, HouseholdTimeAccounting, InputOutputCoefficient, InventoryRow,
-    LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId, MarketClearingPolicy,
-    MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState, MemberLaborCapacityRow,
-    MerchantHandling, MerchantHandlingCoefficient, MerchantRole, MonetaryBook, MonetaryCircuit,
-    OrderAccessMode, OrderId, OrderRow, OutboundOrderId, PricePolicy, ProcessId, ProcessOutput,
-    ProductionDemandPolicy, PurchaseEscrow, RecurringEconomy, ReplenishmentPolicy, RouteId,
-    RouteStage, RouteStageCapacity, SellerOffer, SiteId, SiteLogisticsNode, StaffingMemberId,
-    StockCarryingValue, SupplierRoute, SupplierTransport,
+    AccountId, AidBook, AttendancePlan, CapacityReservations, CapacityRow, CapacitySupply,
+    CashAccount, CircuitAccounting, CommodityDefinition, CommodityKind, CorridorCapacity,
+    CorridorId, EmploymentTerms, FinalDemandPrincipal, FinalDemandPrincipalId,
+    FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdTimeAccounting,
+    InputOutputCoefficient, InventoryRow, LaborCapacityRow, LaborCoefficient, LaborCompensation,
+    LogisticsNodeId, MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition,
+    MaterialCircuitState, MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient,
+    MerchantRole, MonetaryBook, MonetaryCircuit, OrderAccessMode, OrderId, OrderRow,
+    OutboundOrderId, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy, PurchaseEscrow,
+    RecurringEconomy, ReplenishmentPolicy, RouteId, RouteStage, RouteStageCapacity, SellerOffer,
+    SiteId, SiteLogisticsNode, StaffingMemberId, StockCarryingValue, SupplierRoute,
+    SupplierTransport,
 };
 
 /// The input everyone bargains over.
@@ -57,6 +58,8 @@ pub(crate) struct Buyer {
     pub hours: u64,
     /// What its routes carry in a period, in units.
     pub route_units: u64,
+    /// The batches of a maker's standing plan, which its capacity runs in every period; 0 for no plan.
+    pub plan: u64,
 }
 
 impl Buyer {
@@ -67,10 +70,15 @@ impl Buyer {
             wanted,
             hours: 10,
             route_units: 1_000_000,
+            plan: 0,
         }
     }
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one policy switch a case sets"
+)]
 #[derive(Clone)]
 pub(crate) struct Restock {
     pub suppliers: Vec<Supplier>,
@@ -80,8 +88,16 @@ pub(crate) struct Restock {
     pub paying_order: Option<Vec<u8>>,
     /// The policy's switch: a buyer's order is shared over its makers.
     pub by_shares: bool,
+    /// The policy's switch: what a short maker did not sell moves to the buyer's other makers (PER-370).
+    pub moves: bool,
     /// Each supplier's cap in every buyer's rows; empty keeps the buyer's `wanted` for all.
     pub caps: Vec<u64>,
+    /// The policy's switch: inputs follow the labour employed (PER-379).
+    pub follow_labour: bool,
+    /// The policy's switch: bills between businesses (PER-393).
+    pub bills: bool,
+    /// Each supplier's cash at the opening.
+    pub supplier_cash: Currency,
 }
 
 pub(crate) fn supplier_site(index: usize) -> SiteId {
@@ -140,7 +156,11 @@ impl Restock {
             owed: 0,
             paying_order: Some(vec![INPUT]),
             by_shares: false,
+            moves: false,
             caps: vec![],
+            follow_labour: false,
+            bills: false,
+            supplier_cash: support::dollars(1_000),
         }
     }
 
@@ -272,7 +292,36 @@ impl Restock {
                 .as_ref()
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
+                    service_inputs_from_the_market: false,
+                    equipment_from_free_cash: false,
+                    equipment_from_any_maker: false,
+                    inputs_follow_labour: self.follow_labour,
+                    equipment_paid_at_delivery: false,
+                    equipment_without_opening_ceiling: false,
+                    equipment_from_realized_surplus: false,
+                    public_budgets_follow_receipts: false,
+                    equipment_advance_at_order: false,
+                    households_budget_each_need: false,
+                    equipment_fund_before_payout: false,
+                    restock_moves_to_other_makers: self.moves,
+                    public_budgets_spend_idle_cash: false,
+                    restart_reads_every_supplier: false,
+                    restart_prices_unoffered_input_free: false,
+                    owners_put_in_wages: false,
+                    equipment_on_order_at_opening: false,
+                    merchants_plan_room: false,
+                    merchants_plan_held_back: false,
+                    equipment_ordered_ahead: false,
+                    mechanize_on_reinvest: false,
+                    mechanization: Vec::new(),
+                    mechanization_industries: Vec::new(),
+                    services_follow_hours_worked: false,
+                    services_serve_workplaces_first: false,
+                    bills_between_businesses: self.bills,
+                    limits_share_the_margin: false,
                     restock_by_shares: self.by_shares,
+                    employers_move_pay: false,
+                    public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
                     adjustments: Vec::new(),
@@ -335,7 +384,7 @@ impl Restock {
                     process_id: process(index),
                     site_id: buyer_site(index),
                     output_buffer: 0,
-                    planned_batches: 0,
+                    planned_batches: buyer.plan,
                 });
             }
             let (good_id, price, good_number) = match buyer.uses {
@@ -406,7 +455,7 @@ impl Restock {
         for index in 0..self.suppliers.len() {
             accounts.push(CashAccount {
                 id: AccountId::Site(supplier_site(index)),
-                cash: support::dollars(1_000),
+                cash: self.supplier_cash,
             });
         }
         for (index, buyer) in self.buyers.iter().enumerate() {
@@ -569,7 +618,20 @@ impl Restock {
             orders,
             freight: vec![],
             corridor_capacities,
-            capacities: vec![],
+            capacities: self
+                .buyers
+                .iter()
+                .enumerate()
+                .filter(|(_, buyer)| buyer.plan > 0)
+                .flat_map(|(index, buyer)| {
+                    (1..=9).map(move |period| CapacityRow {
+                        process_id: process(index),
+                        site_id: buyer_site(index),
+                        period,
+                        available_batches: buyer.plan,
+                    })
+                })
+                .collect(),
             labor: staffed
                 .iter()
                 .flat_map(|&(index, available)| {

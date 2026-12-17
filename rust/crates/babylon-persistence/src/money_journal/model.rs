@@ -48,6 +48,12 @@ pub enum MoneyPurpose {
     CapitalContribution,
     TransportService,
     MutualAid,
+    TradeCredit,
+    TradeCreditPayment,
+    OrganizationPayment,
+    PublicDebtSale,
+    PublicDebtInterest,
+    PublicDebtRepayment,
 }
 impl MoneyPurpose {
     #[must_use]
@@ -66,6 +72,12 @@ impl MoneyPurpose {
             Self::CapitalContribution => "capital_contribution",
             Self::TransportService => "transport_service",
             Self::MutualAid => "mutual_aid",
+            Self::TradeCredit => "trade_credit",
+            Self::TradeCreditPayment => "trade_credit_payment",
+            Self::OrganizationPayment => "organization_payment",
+            Self::PublicDebtSale => "public_debt_sale",
+            Self::PublicDebtInterest => "public_debt_interest",
+            Self::PublicDebtRepayment => "public_debt_repayment",
         }
     }
     pub(super) fn parse(value: &str) -> Result<Self, JournalError> {
@@ -83,6 +95,12 @@ impl MoneyPurpose {
             "capital_contribution" => Ok(Self::CapitalContribution),
             "transport_service" => Ok(Self::TransportService),
             "mutual_aid" => Ok(Self::MutualAid),
+            "trade_credit" => Ok(Self::TradeCredit),
+            "trade_credit_payment" => Ok(Self::TradeCreditPayment),
+            "organization_payment" => Ok(Self::OrganizationPayment),
+            "public_debt_sale" => Ok(Self::PublicDebtSale),
+            "public_debt_interest" => Ok(Self::PublicDebtInterest),
+            "public_debt_repayment" => Ok(Self::PublicDebtRepayment),
             _ => Err(JournalError::Projection),
         }
     }
@@ -273,6 +291,12 @@ fn purpose(value: MoneyTransferPurpose) -> (MoneyPurpose, Option<MoneyReference>
                 CashTransferPurpose::CapitalContribution => P::CapitalContribution,
                 CashTransferPurpose::TransportService => P::TransportService,
                 CashTransferPurpose::MutualAid => P::MutualAid,
+                CashTransferPurpose::TradeCredit => P::TradeCredit,
+                CashTransferPurpose::TradeCreditPayment => P::TradeCreditPayment,
+                CashTransferPurpose::OrganizationPayment => P::OrganizationPayment,
+                CashTransferPurpose::PublicDebtSale => P::PublicDebtSale,
+                CashTransferPurpose::PublicDebtInterest => P::PublicDebtInterest,
+                CashTransferPurpose::PublicDebtRepayment => P::PublicDebtRepayment,
             },
             None,
         ),

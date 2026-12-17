@@ -6,7 +6,11 @@ pub(crate) mod households;
 
 mod model;
 
+mod moved;
+
 pub(crate) mod prices;
+
+mod sizing;
 
 pub(crate) mod spare_money;
 

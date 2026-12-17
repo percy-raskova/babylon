@@ -225,6 +225,19 @@ pub enum CashTransferPurpose {
     CapitalContribution,
     TransportService,
     MutualAid,
+    /// A maker advances a business buyer the price of goods it buys of the maker, on a bill (PER-393).
+    TradeCredit,
+    /// A buyer pays a maker on a bill (PER-393).
+    TradeCreditPayment,
+    /// An organization pays an account that is not a household's, by order: bail to the county, a purchase
+    /// from a business (PER-385). What the payment is for lives in the event that cites its receipt.
+    OrganizationPayment,
+    /// A business buys a public account's bonds out of its idle cash (ADR362 R1, PER-393 step 2).
+    PublicDebtSale,
+    /// A public account pays a holder of its bonds interest and arrears (ADR362 R4).
+    PublicDebtInterest,
+    /// A public account repays a holder principal out of its idle cash (ADR362 R3).
+    PublicDebtRepayment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -477,6 +490,37 @@ impl MonetaryBook {
         )?;
         self.accounts.insert(row.buyer, cash);
         self.purchases.insert(row.order, row);
+        Ok(receipt)
+    }
+
+    /// Add units to a standing principal at its price: their money leaves the buyer's cash for the order's
+    /// reserve. For an order paid at delivery, whose principal holds the units funded so far.
+    /// # Errors
+    /// Refuses unknown orders, zero units, insufficient cash or overflow.
+    pub fn add_purchase_units(
+        &mut self,
+        order: OutboundOrderId,
+        units: u64,
+    ) -> Result<MoneyTransferReceipt, MonetaryError> {
+        let mut row = self.purchase(order)?.clone();
+        if units == 0 {
+            return Err(MonetaryError::ZeroQuantity);
+        }
+        row.quantity = row
+            .quantity
+            .checked_add(units)
+            .ok_or(MonetaryError::Arithmetic)?;
+        row.validate()?;
+        let amount = quantity_amount(units, row.unit_price)?;
+        let cash = self.cash_after_debit(row.buyer, amount)?;
+        let receipt = transfer_receipt(
+            MoneyTransferPurpose::PurchaseReservation(order),
+            MoneyLocation::Cash(row.buyer),
+            MoneyLocation::PurchaseReserve(order),
+            amount,
+        )?;
+        self.accounts.insert(row.buyer, cash);
+        self.purchases.insert(order, row);
         Ok(receipt)
     }
 

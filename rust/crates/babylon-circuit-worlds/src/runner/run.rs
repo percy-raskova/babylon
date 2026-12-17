@@ -3,6 +3,7 @@
 use std::mem;
 
 use crate::doubled::{self, Figures, World, HORIZON};
+use crate::fight::{self, ClosedView, DecideView, Decided, FightBook};
 use crate::runner::error::{RunnerError, Stage};
 use crate::runner::hours::{HoursLedger, PeriodHours};
 use crate::runner::result::{Closing, PeriodReceipts, PeriodResult, PeriodSummary};
@@ -10,11 +11,11 @@ use crate::runner::rules::{RuleError, RuleOn, Switch};
 use crate::shocks::{Lasts, Places, Shock, ShockBook, ShockError};
 use crate::{Kind, OpeningPush, Place, Pushed, Workplace, WorldError};
 use babylon_material_circuit::{
-    self as engine, AdjustmentRule, CircuitAccounting, LaborCapacityRow, MaterialCatalog,
-    MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition, MemberLaborCapacityRow,
-    MonetaryCircuit, PlaceStaffing, PlaceStaffingError, PoolMembers, SiteId, StaffingError,
-    StaffingMemberReceipt, StaffingMemberState, StaffingPoolBinding, StaffingState,
-    StaffingWorkRequest, WorkplaceStanding,
+    self as engine, AdjustmentRule, CircuitAccounting, ClosedMaterialPeriod, LaborCapacityRow,
+    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition,
+    MemberLaborCapacityRow, MonetaryCircuit, OrderedCloseError, PlaceStaffing, PlaceStaffingError,
+    PoolMembers, SiteId, StaffingError, StaffingMemberReceipt, StaffingMemberState,
+    StaffingPoolBinding, StaffingState, StaffingWorkRequest, WorkplaceStanding,
 };
 
 /// What one successful period hands back to the runner.
@@ -25,6 +26,7 @@ struct Stepped {
     members: Vec<PoolMembers>,
     standing: WorkplaceStanding,
     hours: Option<HoursLedger>,
+    fight: Option<FightBook>,
 }
 
 /// What the staffing of one period decided.
@@ -73,6 +75,8 @@ pub struct Runner {
     stopped: Option<RunnerError>,
     /// The hours ledger, when the runner was opened with hours.
     hours: Option<HoursLedger>,
+    /// The fight's book, when the world asks for it.
+    fight: Option<FightBook>,
 }
 
 impl Runner {
@@ -95,6 +99,7 @@ impl Runner {
         let (bindings, staffing) = doubled::staffing_of(world)?;
         let members = doubled::pool_members_of(world)?;
         let opening = measure(world, &state)?;
+        let fight = fight::open(world)?;
         let mut book = ShockBook::default();
         if let Some(Pushed {
             push: OpeningPush::PowerCut,
@@ -117,6 +122,7 @@ impl Runner {
             history: Vec::new(),
             stopped: None,
             hours: None,
+            fight,
         };
         let figures = runner.book.figures(runner.state.period);
         runner.ensure_catalog(&figures, &[])?;
@@ -231,6 +237,7 @@ impl Runner {
                 self.members = stepped.members;
                 self.standing = stepped.standing;
                 self.hours = stepped.hours;
+                self.fight = stepped.fight;
                 self.history.push(stepped.result);
                 self.history.last().ok_or(RunnerError::Stopped)
             }
@@ -397,12 +404,11 @@ impl Runner {
             .find(|(known, _)| *known == key)
             .map(|(_, catalog)| catalog)
             .ok_or(RunnerError::World(WorldError::Arithmetic))?;
-        let closed = if rules.contains(&AdjustmentRule::StopWithoutPay) {
-            engine::close_material_period_with_standing(catalog, &self.state, &self.standing)
-        } else {
-            engine::close_material_period(catalog, &self.state)
-        }
-        .map_err(|error| engine_error(period, Stage::Close, error))?;
+        let decided = self.decide_fight(period)?;
+        let standing = rules
+            .contains(&AdjustmentRule::StopWithoutPay)
+            .then_some(&self.standing);
+        let closed = self.close_period(catalog, period, standing, decided.as_ref())?;
         let requests = closed
             .staffing_requests(catalog, &self.bindings)
             .map_err(|error| engine_error(period, Stage::StaffingRequests, error))?;
@@ -450,7 +456,7 @@ impl Runner {
             staffed.employed,
             staffed.reserve,
         )?;
-        let result = PeriodResult {
+        let mut result = PeriodResult {
             period,
             figures,
             rules,
@@ -461,7 +467,9 @@ impl Runner {
             asked: staffed.asked,
             receipts: take_receipts(&transition),
             hours: record,
+            fight: None,
         };
+        let book = self.close_fight(decided, &mut result, &transition.state)?;
         Ok(Stepped {
             result,
             state: transition.state,
@@ -469,13 +477,89 @@ impl Runner {
             members: staffed.kept,
             standing: staffed.standing,
             hours,
+            fight: book,
         })
+    }
+
+    /// The fight's decisions for `period`, made before its close; `None` for a world that does not ask.
+    fn decide_fight(&self, period: u64) -> Result<Option<Decided>, RunnerError> {
+        let Some(book) = &self.fight else {
+            return Ok(None);
+        };
+        let view = DecideView {
+            world: &self.world,
+            period,
+            state: &self.state,
+            members: &self.members,
+            last: self.history.last(),
+            history: &self.history,
+        };
+        fight::decide(book, &view)
+            .map(Some)
+            .map_err(|error| RunnerError::Fight { period, error })
+    }
+
+    /// The close of `period`: the older entries when the fight decided nothing, the orders' entry when it did.
+    /// `standing` is `Some` exactly when the catalog asks for the stop rule.
+    fn close_period(
+        &self,
+        catalog: &MaterialCatalog,
+        period: u64,
+        standing: Option<&WorkplaceStanding>,
+        decided: Option<&Decided>,
+    ) -> Result<ClosedMaterialPeriod, RunnerError> {
+        match (decided, standing) {
+            (None, Some(standing)) => {
+                engine::close_material_period_with_standing(catalog, &self.state, standing)
+                    .map_err(|error| engine_error(period, Stage::Close, error))
+            }
+            (None, None) => engine::close_material_period(catalog, &self.state)
+                .map_err(|error| engine_error(period, Stage::Close, error)),
+            (Some(decided), standing) => engine::close_material_period_with_orders(
+                catalog,
+                &self.state,
+                standing,
+                &decided.orders,
+            )
+            .map_err(|error| ordered_error(period, error)),
+        }
+    }
+
+    /// The fight's record of the closed period, set on `result`, and the book after it.
+    fn close_fight(
+        &self,
+        decided: Option<Decided>,
+        result: &mut PeriodResult,
+        state: &MaterialCircuitState,
+    ) -> Result<Option<FightBook>, RunnerError> {
+        let Some(decided) = decided else {
+            return Ok(None);
+        };
+        let period = result.period;
+        let view = ClosedView {
+            period,
+            result,
+            history: &self.history,
+            state,
+        };
+        let (book, fought) =
+            fight::close(decided, &view).map_err(|error| RunnerError::Fight { period, error })?;
+        result.fight = Some(fought);
+        Ok(Some(book))
     }
 }
 
 /// Whether two rules are of one kind: the restart with any periods of outlay is one kind.
 fn same_kind(a: AdjustmentRule, b: AdjustmentRule) -> bool {
     mem::discriminant(&a) == mem::discriminant(&b)
+}
+
+/// A refusal of the close with orders, as the runner says it.
+fn ordered_error(period: u64, error: OrderedCloseError) -> RunnerError {
+    match error {
+        OrderedCloseError::Circuit(error) => engine_error(period, Stage::Orders, error),
+        OrderedCloseError::Order(error) => RunnerError::Orders { period, error },
+    }
 }
 
 fn engine_error(period: u64, stage: Stage, error: MaterialCircuitError) -> RunnerError {
@@ -591,12 +675,10 @@ fn place_error(period: u64, error: &PlaceStaffingError) -> RunnerError {
             stage: Stage::StaffInPlaces,
             error: *error,
         },
-        // The runner gives no orders before Task 2 of the pay fight, which gives this arm `RunnerError::Orders`.
-        PlaceStaffingError::Order(_) => engine_error(
+        PlaceStaffingError::Order(error) => RunnerError::Orders {
             period,
-            Stage::StaffInPlaces,
-            MaterialCircuitError::MarketClearingInvariant,
-        ),
+            error: *error,
+        },
     }
 }
 
@@ -903,5 +985,6 @@ fn take_receipts(transition: &MaterialCircuitTransition) -> PeriodReceipts {
         service_markets: transition.service_markets.clone(),
         market_clearings: transition.market_clearings.clone(),
         adjustments: transition.adjustments.clone(),
+        orders: transition.orders.clone(),
     }
 }

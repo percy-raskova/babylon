@@ -4,6 +4,7 @@
 use crate::doubled::catalog::{FARM_BATCH_INPUT, FARM_OPENING_BATCHES};
 use crate::doubled::figures::{self, HORIZON};
 use crate::doubled::world::{Economy, OpeningPush, Scale, World};
+use crate::fight::world as fight_world;
 use crate::ids;
 use crate::{Good, Household, Kind, Place, Places, Workplace, WorldError};
 use babylon_kernel::currency::Currency;
@@ -136,7 +137,7 @@ fn site_cash(world: &World, workplace: Workplace) -> Result<Currency, WorldError
 }
 
 /// The wage of a workplace, dollars an hour: the clinic's is higher under P4.
-fn wage(world: &World, workplace: Workplace) -> Currency {
+pub(crate) fn wage(world: &World, workplace: Workplace) -> Currency {
     if workplace.kind == Kind::Clinic && world.is_pushed(OpeningPush::HigherPay, workplace.place) {
         dollars(HIGHER_WAGE)
     } else {
@@ -177,6 +178,14 @@ fn cash_accounts(world: &World) -> Result<Vec<CashAccount>, WorldError> {
             cash: worth(dollars(FUND_OPENING_CASH).micro_units(), 2)?,
         });
     }
+    accounts.extend(
+        fight_world::organization_accounts(world)?
+            .into_iter()
+            .map(|(id, cash)| CashAccount {
+                id: AccountId::Organization(id),
+                cash,
+            }),
+    );
     Ok(accounts)
 }
 
@@ -489,6 +498,12 @@ fn fund_rate(world: &World) -> u16 {
 /// Ownership and distributions of every world; the plain world has nothing else.
 fn financial(world: &World) -> Result<FinancialInstitutions, WorldError> {
     let mut f = FinancialInstitutions::empty();
+    for (id, _) in fight_world::organization_accounts(world)? {
+        f.locations.push(InstitutionLocation {
+            account: AccountId::Organization(id),
+            location: ids::location()?,
+        });
+    }
     for wp in Workplace::ALL {
         f.ownership.push(OwnershipClaim {
             issuer_site_id: wp.site_id(),

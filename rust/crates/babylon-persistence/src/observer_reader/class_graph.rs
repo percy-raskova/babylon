@@ -1,0 +1,1007 @@
+//! One county's class hypergraph of ADR342 for one committed period, in aggregate.
+//!
+//! The reading is a view of the stored graph, never a new measure. A campaign keeps the whole
+//! graph for its last two periods alone (`committed_material_tick_v4`), so an older period has
+//! no class reading. A class node sums the six
+//! `CLASS` hyperedges of the county over its households. A workforce group sums the `WORKFORCE`
+//! memberships of the county's households alone, by the workplace's function and by whether
+//! the workplace stands in the county. An owner node sums one company's `OWNERS` memberships of
+//! the county's households alone. A link counts the households two nodes share and apportions
+//! no person, hour or money amount between them.
+//!
+//! Every amount is the exact integer the class reading stored. Persons and hours on the clock
+//! are whole; income, wages, distributions, hours brought back through wages, hours of unknown
+//! kind and units never measured are millionths. An amount that is not a nonnegative integer
+//! refuses the whole reading instead of rounding.
+
+use super::{ObserverEconomyError, ObserverEconomyReader};
+use crate::economic_catalog::EconomicProjectionView;
+use crate::graph_keyframe::{GraphSectionReference, StoredKeyframe};
+use crate::identity::CampaignId;
+use crate::michigan_economy;
+use crate::national_economy::companies::CompanyKey;
+use crate::stored_tick::{self, StoredTickReadSource, StoredTickRelation};
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::stable_state::StableGraphState;
+use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::geography::CountyGeoid;
+use babylon_tick::company_graph;
+use postgres::{Row, Transaction};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The companies a county's graph names one by one; the others stand in one aggregate.
+pub const NAMED_OWNERS: usize = 8;
+
+/// The six relations of `ClassRelation`, in the declaration order the graph stores.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ClassRelation {
+    Proletariat,
+    LabourAristocracy,
+    LabourReserve,
+    Lumpen,
+    Ownership,
+    PublicRevenue,
+}
+
+impl ClassRelation {
+    /// Every relation in declaration order.
+    pub const ALL: [Self; 6] = [
+        Self::Proletariat,
+        Self::LabourAristocracy,
+        Self::LabourReserve,
+        Self::Lumpen,
+        Self::Ownership,
+        Self::PublicRevenue,
+    ];
+
+    /// The member name of the graph's `ClassRelation` enum.
+    #[must_use]
+    pub const fn member(self) -> &'static str {
+        match self {
+            Self::Proletariat => "PROLETARIAT",
+            Self::LabourAristocracy => "LABOUR_ARISTOCRACY",
+            Self::LabourReserve => "LABOUR_RESERVE",
+            Self::Lumpen => "LUMPEN",
+            Self::Ownership => "OWNERSHIP",
+            Self::PublicRevenue => "PUBLIC_REVENUE",
+        }
+    }
+
+    /// The tag that ends the local name of this relation's `CLASS` hyperedge.
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Proletariat => "proletariat",
+            Self::LabourAristocracy => "labour-aristocracy",
+            Self::LabourReserve => "labour-reserve",
+            Self::Lumpen => "lumpen",
+            Self::Ownership => "ownership",
+            Self::PublicRevenue => "public-revenue",
+        }
+    }
+
+    /// The declaration ordinal the graph stores for this relation.
+    const fn ordinal(self) -> u64 {
+        match self {
+            Self::Proletariat => 0,
+            Self::LabourAristocracy => 1,
+            Self::LabourReserve => 2,
+            Self::Lumpen => 3,
+            Self::Ownership => 4,
+            Self::PublicRevenue => 5,
+        }
+    }
+}
+
+/// One relation of the county, summed over the households that stand in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassNode {
+    pub relation: ClassRelation,
+    /// The households with any nonzero amount in this relation.
+    pub households: u64,
+    pub persons: u64,
+    /// Hours on the clock, whole.
+    pub hours: u64,
+    /// Income in millionths of the currency unit.
+    pub income_micros: u64,
+    /// Hours brought back through wages, in millionths of an hour.
+    pub hours_commanded_micros: u64,
+    /// Hours of unknown kind, in millionths of an hour.
+    pub hours_unknown_micros: u64,
+    /// Units never measured, in millionths of a unit.
+    pub units_unmeasured_micros: u64,
+    /// Whether the place was banded this period; only `Lumpen` carries it.
+    pub banded: Option<bool>,
+}
+
+/// Where a workplace stands against the county whose households work there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WorkplacePlacement {
+    InCounty,
+    OutsideCounty,
+    /// The admitted opening names no site for the workplace.
+    Unknown,
+}
+
+/// The key of one workforce group; `function` is absent only for an unknown workplace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WorkforceGroupKey {
+    pub function: Option<EconomicFunction>,
+    pub placement: WorkplacePlacement,
+}
+
+/// The workforce relations of the county's households with the workplaces of one key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkforceGroup {
+    pub key: WorkforceGroupKey,
+    /// The workplaces with a nonzero membership of a household of this county.
+    pub workplaces: u64,
+    /// The county's households with a nonzero membership in one of those workplaces.
+    pub households: u64,
+    pub employed: u64,
+    pub reserve: u64,
+    /// Hours on the clock, whole.
+    pub hours: u64,
+    /// Wages in millionths of the currency unit.
+    pub wages_micros: u64,
+}
+
+/// One company and its distributions to the county's households.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnerNode {
+    /// The local name of the company's graph node.
+    pub company: String,
+    /// The function and the scope of the company, as the roster of the foundation names it;
+    /// `None` where the foundation holds no roster, or its roster does not hold the company.
+    pub label: Option<String>,
+    /// The county's households with a claim on the company.
+    pub households: u64,
+    /// Distributions in millionths of the currency unit.
+    pub distributions_micros: u64,
+}
+
+/// Every company outside the named owners, as one node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OtherOwners {
+    pub companies: u64,
+    /// The county's households with a claim on any of those companies, each counted once.
+    pub households: u64,
+    /// Distributions in millionths of the currency unit.
+    pub distributions_micros: u64,
+}
+
+/// The far end of a link from a class node.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ClassLinkTarget {
+    Workforce(WorkforceGroupKey),
+    /// A named owner, by the local name of the company's graph node.
+    Owner(String),
+    OtherOwners,
+}
+
+/// The households a class node shares with a workforce group or an owner node.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClassLink {
+    pub class: ClassRelation,
+    pub target: ClassLinkTarget,
+    /// Never zero: a pair that shares no household has no link.
+    pub households: u64,
+}
+
+/// One county's class hypergraph for one committed period.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CountyClassGraph {
+    pub county: CountyGeoid,
+    /// The county's households in its `CLASS` hyperedges, whatever their amounts.
+    pub households: u64,
+    /// The six relations in declaration order.
+    pub classes: [ClassNode; 6],
+    /// In key order.
+    pub workforces: Vec<WorkforceGroup>,
+    /// At most `NAMED_OWNERS` companies, the largest distributions first, then by name.
+    pub owners: Vec<OwnerNode>,
+    pub other_owners: Option<OtherOwners>,
+    /// In class order, then in target order.
+    pub links: Vec<ClassLink>,
+}
+
+/// One stored membership: the member's local name, its `f64` fields as stored bits, and its
+/// money fields in micro-units as its exact lane stores them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredMember {
+    pub name: String,
+    pub values: BTreeMap<String, u64>,
+    pub money: BTreeMap<String, i128>,
+}
+
+/// One stored hyperedge: its `f64` fields as stored bits and its members in position order.
+///
+/// The stable graph state stores a hyperedge's members in the byte order of their local
+/// names, so a position says nothing about a member's part in the relation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoredHyperedge {
+    pub local_name: String,
+    pub values: BTreeMap<String, u64>,
+    pub members: Vec<StoredMember>,
+}
+
+/// The stored rows one county's reading needs.
+///
+/// The anchor of a `WORKFORCE` or `OWNERS` hyperedge is its one member without a membership
+/// amount: the opening seeds the workplace or the company bare and every household with its
+/// amounts. The hyperedge can omit the members that are not households of the county.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StoredClassGraph {
+    pub classes: Vec<StoredHyperedge>,
+    pub workforces: Vec<StoredHyperedge>,
+    pub owners: Vec<StoredHyperedge>,
+}
+
+type Reading<T> = Result<T, ObserverEconomyError>;
+
+const REFUSED: ObserverEconomyError = ObserverEconomyError::InvalidProjection;
+
+const RELATION: &str = "class/relation";
+const COUNTY_FIPS: &str = "class/county-fips";
+const BANDED: &str = "class/banded";
+const PERSONS: &str = "class/persons";
+const CLASS_HOURS: &str = "class/hours";
+const INCOME: &str = "class/income";
+const COMMANDED: &str = "class/hours-commanded";
+const UNKNOWN: &str = "class/hours-unknown";
+const UNMEASURED: &str = "class/units-unmeasured";
+const EMPLOYED: &str = "workforce/employed";
+const RESERVE: &str = "workforce/reserve";
+const WORKFORCE_HOURS: &str = "workforce/hours";
+const WAGES: &str = "workforce/wages";
+const DISTRIBUTIONS: &str = "owners/distributions";
+
+/// The bits below the exponent of a binary64.
+const FRACTION_BITS: u64 = 52;
+/// The stored exponent at which the 53-bit significand is the value itself.
+const UNIT_EXPONENT: u64 = 1075;
+
+/// The nonnegative integer a binary64 of these bits holds, or a refusal: never a rounded amount.
+///
+/// The integer is rebuilt from the significand and the exponent, so no float is cast. A sign
+/// bit, a fraction, a subnormal, an infinity, a `NaN` and a value of 2^64 or more are refused.
+fn exact_integer(bits: u64) -> Reading<u64> {
+    let exponent = (bits >> FRACTION_BITS) & 0x7ff;
+    let fraction = bits & ((1 << FRACTION_BITS) - 1);
+    if bits >> 63 != 0 || exponent == 0x7ff {
+        return Err(REFUSED);
+    }
+    if exponent == 0 {
+        return if fraction == 0 { Ok(0) } else { Err(REFUSED) };
+    }
+    let significand = fraction | (1 << FRACTION_BITS);
+    if exponent >= UNIT_EXPONENT {
+        let shift = exponent - UNIT_EXPONENT;
+        // The significand fills 53 bits, so 11 more are all a `u64` has.
+        if shift > 11 {
+            return Err(REFUSED);
+        }
+        return Ok(significand << shift);
+    }
+    let shift = UNIT_EXPONENT - exponent;
+    if shift > FRACTION_BITS || significand & ((1 << shift) - 1) != 0 {
+        return Err(REFUSED);
+    }
+    Ok(significand >> shift)
+}
+
+fn amount(values: &BTreeMap<String, u64>, field: &str) -> Reading<u64> {
+    exact_integer(*values.get(field).ok_or(REFUSED)?)
+}
+
+/// A membership's money from its exact lane, or a refusal: absent, negative or past `u64`.
+fn money(member: &StoredMember, field: &str) -> Reading<u64> {
+    u64::try_from(*member.money.get(field).ok_or(REFUSED)?).map_err(|_| REFUSED)
+}
+
+fn add(total: &mut u64, value: u64) -> Reading<()> {
+    *total = total.checked_add(value).ok_or(REFUSED)?;
+    Ok(())
+}
+
+fn count(length: usize) -> Reading<u64> {
+    u64::try_from(length).map_err(|_| REFUSED)
+}
+
+/// The six class nodes, the county's households, and the households that stand in each class.
+struct ClassReading<'a> {
+    nodes: [ClassNode; 6],
+    homes: BTreeSet<&'a str>,
+    standing: [BTreeSet<&'a str>; 6],
+}
+
+fn read_class<'a>(
+    relation: ClassRelation,
+    fips: u64,
+    edge: &'a StoredHyperedge,
+    homes: &mut BTreeSet<&'a str>,
+) -> Reading<(ClassNode, BTreeSet<&'a str>)> {
+    if amount(&edge.values, RELATION)? != relation.ordinal()
+        || amount(&edge.values, COUNTY_FIPS)? != fips
+    {
+        return Err(REFUSED);
+    }
+    let banded = if relation == ClassRelation::Lumpen {
+        match amount(&edge.values, BANDED)? {
+            0 => Some(false),
+            1 => Some(true),
+            _ => return Err(REFUSED),
+        }
+    } else {
+        None
+    };
+    let mut node = ClassNode {
+        banded,
+        ..empty_class(relation)
+    };
+    let mut standing = BTreeSet::new();
+    let mut members = BTreeSet::new();
+    for member in &edge.members {
+        let home = member.name.as_str();
+        if !members.insert(home) {
+            return Err(REFUSED);
+        }
+        homes.insert(home);
+        let mut any = false;
+        for (field, total) in [
+            (PERSONS, &mut node.persons),
+            (CLASS_HOURS, &mut node.hours),
+            (INCOME, &mut node.income_micros),
+            (COMMANDED, &mut node.hours_commanded_micros),
+            (UNKNOWN, &mut node.hours_unknown_micros),
+            (UNMEASURED, &mut node.units_unmeasured_micros),
+        ] {
+            let value = if field == INCOME {
+                money(member, field)?
+            } else {
+                amount(&member.values, field)?
+            };
+            add(total, value)?;
+            any |= value != 0;
+        }
+        if any {
+            standing.insert(home);
+        }
+    }
+    node.households = count(standing.len())?;
+    Ok((node, standing))
+}
+
+const fn empty_class(relation: ClassRelation) -> ClassNode {
+    ClassNode {
+        relation,
+        households: 0,
+        persons: 0,
+        hours: 0,
+        income_micros: 0,
+        hours_commanded_micros: 0,
+        hours_unknown_micros: 0,
+        units_unmeasured_micros: 0,
+        banded: None,
+    }
+}
+
+fn read_classes(county: CountyGeoid, edges: &[StoredHyperedge]) -> Reading<ClassReading<'_>> {
+    let mut reading = ClassReading {
+        nodes: ClassRelation::ALL.map(empty_class),
+        homes: BTreeSet::new(),
+        standing: ClassRelation::ALL.map(|_| BTreeSet::new()),
+    };
+    if edges.is_empty() {
+        return Ok(reading);
+    }
+    // Six hyperedges that hold the six distinct names hold each exactly once.
+    if edges.len() != ClassRelation::ALL.len() {
+        return Err(REFUSED);
+    }
+    let fips: u64 = county.as_str().parse().map_err(|_| REFUSED)?;
+    for (index, relation) in ClassRelation::ALL.into_iter().enumerate() {
+        let name = format!("class-{}-{}", county.as_str(), relation.tag());
+        let edge = edges
+            .iter()
+            .find(|edge| edge.local_name == name)
+            .ok_or(REFUSED)?;
+        let (node, standing) = read_class(relation, fips, edge, &mut reading.homes)?;
+        reading.nodes[index] = node;
+        reading.standing[index] = standing;
+    }
+    Ok(reading)
+}
+
+/// The anchor of a relation hyperedge and its memberships of the county's households.
+///
+/// The anchor is the one member that is no household of the county and carries no membership
+/// amount, at whatever position its name sorts. None or a second one refuses the reading.
+fn county_members<'a>(
+    edge: &'a StoredHyperedge,
+    homes: &BTreeSet<&str>,
+) -> Reading<(&'a str, Vec<&'a StoredMember>)> {
+    let mut anchor = None;
+    let mut members = Vec::new();
+    for member in &edge.members {
+        if homes.contains(member.name.as_str()) {
+            members.push(member);
+        } else if member.values.is_empty()
+            && member.money.is_empty()
+            && anchor.replace(member.name.as_str()).is_some()
+        {
+            return Err(REFUSED);
+        }
+    }
+    Ok((anchor.ok_or(REFUSED)?, members))
+}
+
+#[derive(Default)]
+struct GroupSum<'a> {
+    workplaces: u64,
+    homes: BTreeSet<&'a str>,
+    employed: u64,
+    reserve: u64,
+    hours: u64,
+    wages: u64,
+}
+
+fn read_workforces<'a>(
+    edges: &'a [StoredHyperedge],
+    homes: &BTreeSet<&str>,
+    workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
+) -> Reading<BTreeMap<WorkforceGroupKey, GroupSum<'a>>> {
+    let mut groups: BTreeMap<WorkforceGroupKey, GroupSum<'a>> = BTreeMap::new();
+    for edge in edges {
+        let (anchor, members) = county_members(edge, homes)?;
+        let key = workplaces.get(anchor).map_or(
+            WorkforceGroupKey {
+                function: None,
+                placement: WorkplacePlacement::Unknown,
+            },
+            |(function, placement)| WorkforceGroupKey {
+                function: Some(*function),
+                placement: *placement,
+            },
+        );
+        let mut staffed = false;
+        for member in members {
+            let employed = amount(&member.values, EMPLOYED)?;
+            let reserve = amount(&member.values, RESERVE)?;
+            let hours = amount(&member.values, WORKFORCE_HOURS)?;
+            let wages = money(member, WAGES)?;
+            if employed == 0 && reserve == 0 && hours == 0 && wages == 0 {
+                continue;
+            }
+            let sum = groups.entry(key).or_default();
+            add(&mut sum.employed, employed)?;
+            add(&mut sum.reserve, reserve)?;
+            add(&mut sum.hours, hours)?;
+            add(&mut sum.wages, wages)?;
+            sum.homes.insert(member.name.as_str());
+            if !staffed {
+                add(&mut sum.workplaces, 1)?;
+                staffed = true;
+            }
+        }
+    }
+    Ok(groups)
+}
+
+struct OwnerSum<'a> {
+    company: &'a str,
+    homes: BTreeSet<&'a str>,
+    distributions: u64,
+}
+
+/// Every company with a claimant in the county, the largest distributions first, then by name.
+fn read_owners<'a>(
+    edges: &'a [StoredHyperedge],
+    homes: &BTreeSet<&str>,
+) -> Reading<Vec<OwnerSum<'a>>> {
+    let mut owners = Vec::new();
+    for edge in edges {
+        let (company, members) = county_members(edge, homes)?;
+        if members.is_empty() {
+            continue;
+        }
+        let mut sum = OwnerSum {
+            company,
+            homes: BTreeSet::new(),
+            distributions: 0,
+        };
+        for member in members {
+            add(&mut sum.distributions, money(member, DISTRIBUTIONS)?)?;
+            sum.homes.insert(member.name.as_str());
+        }
+        owners.push(sum);
+    }
+    owners.sort_by(|a, b| {
+        b.distributions
+            .cmp(&a.distributions)
+            .then(a.company.cmp(b.company))
+    });
+    Ok(owners)
+}
+
+/// Aggregate one county's stored class hypergraph.
+///
+/// `workplaces` gives the function and placement of each workplace the opening admits, by the
+/// local name of its graph node. With no `CLASS` hyperedge the county has no household, and
+/// every node is empty.
+///
+/// A household stands in a class, or in a workforce, when any of its amounts there is not zero:
+/// the opening seeds every household of a place into all six classes. A claim on a company
+/// stands whatever it paid this period.
+///
+/// # Errors
+/// `InvalidProjection` when a hyperedge has another shape than the seeded one, an amount is not
+/// a nonnegative integer, or a sum leaves its range.
+pub fn aggregate(
+    county: CountyGeoid,
+    stored: &StoredClassGraph,
+    workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
+) -> Result<CountyClassGraph, ObserverEconomyError> {
+    let classes = read_classes(county, &stored.classes)?;
+    let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
+    let mut named = read_owners(&stored.owners, &classes.homes)?;
+    let others = named.split_off(named.len().min(NAMED_OWNERS));
+    let mut other_homes = BTreeSet::new();
+    let mut other_distributions = 0;
+    for owner in &others {
+        add(&mut other_distributions, owner.distributions)?;
+        other_homes.extend(owner.homes.iter().copied());
+    }
+    let mut targets: Vec<(ClassLinkTarget, &BTreeSet<&str>)> = groups
+        .iter()
+        .map(|(key, sum)| (ClassLinkTarget::Workforce(*key), &sum.homes))
+        .collect();
+    targets.extend(named.iter().map(|owner| {
+        (
+            ClassLinkTarget::Owner(owner.company.to_owned()),
+            &owner.homes,
+        )
+    }));
+    if !others.is_empty() {
+        targets.push((ClassLinkTarget::OtherOwners, &other_homes));
+    }
+    targets.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut links = Vec::new();
+    for (class, standing) in ClassRelation::ALL.into_iter().zip(&classes.standing) {
+        for (target, homes) in &targets {
+            let households = count(standing.intersection(homes).count())?;
+            if households != 0 {
+                links.push(ClassLink {
+                    class,
+                    target: target.clone(),
+                    households,
+                });
+            }
+        }
+    }
+    Ok(CountyClassGraph {
+        county,
+        households: count(classes.homes.len())?,
+        classes: classes.nodes,
+        workforces: groups
+            .iter()
+            .map(|(key, sum)| {
+                Ok(WorkforceGroup {
+                    key: *key,
+                    workplaces: sum.workplaces,
+                    households: count(sum.homes.len())?,
+                    employed: sum.employed,
+                    reserve: sum.reserve,
+                    hours: sum.hours,
+                    wages_micros: sum.wages,
+                })
+            })
+            .collect::<Reading<_>>()?,
+        owners: named
+            .iter()
+            .map(|owner| {
+                Ok(OwnerNode {
+                    company: owner.company.to_owned(),
+                    label: None,
+                    households: count(owner.homes.len())?,
+                    distributions_micros: owner.distributions,
+                })
+            })
+            .collect::<Reading<_>>()?,
+        other_owners: if others.is_empty() {
+            None
+        } else {
+            Some(OtherOwners {
+                companies: count(others.len())?,
+                households: count(other_homes.len())?,
+                distributions_micros: other_distributions,
+            })
+        },
+        links,
+    })
+}
+
+const CLASS: &str = "CLASS";
+const WORKFORCE: &str = "WORKFORCE";
+const OWNERS: &str = "OWNERS";
+
+/// Whether a local name starts with `kind` and a hyphen: the seeded name of each relation kind.
+fn named(local_name: &str, kind: &str) -> bool {
+    local_name
+        .strip_prefix(kind)
+        .is_some_and(|rest| rest.starts_with('-'))
+}
+
+/// One hyperedge of the kept graph: its type and its members in position order.
+struct KeptHyperedge<'g> {
+    kind: &'g str,
+    members: &'g [String],
+}
+
+/// One period's whole stable graph, indexed for the class reading.
+struct KeptGraph<'g> {
+    graph: &'g StableGraphState,
+    hyperedges: BTreeMap<&'g str, KeptHyperedge<'g>>,
+}
+
+impl<'g> KeptGraph<'g> {
+    fn new(graph: &'g StableGraphState) -> Self {
+        let hyperedges = graph
+            .rows()
+            .hyperedges()
+            .iter()
+            .map(|(local_name, kind, members)| {
+                (
+                    local_name.as_str(),
+                    KeptHyperedge {
+                        kind: kind.as_str(),
+                        members,
+                    },
+                )
+            })
+            .collect();
+        Self { graph, hyperedges }
+    }
+
+    /// Whether this period holds any `CLASS` hyperedge at all.
+    fn has_classes(&self) -> bool {
+        self.hyperedges
+            .iter()
+            .any(|(name, edge)| named(name, "class") && edge.kind == CLASS)
+    }
+
+    /// The names among `names` that are hyperedges, refused unless each is of `kind`.
+    fn typed(&self, names: &[String], kind: &str) -> Reading<Vec<String>> {
+        let mut found = Vec::new();
+        for name in names.iter().collect::<BTreeSet<_>>() {
+            if let Some(edge) = self.hyperedges.get(name.as_str()) {
+                if edge.kind != kind {
+                    return Err(REFUSED);
+                }
+                found.push(name.clone());
+            }
+        }
+        Ok(found)
+    }
+
+    /// The hyperedges of `kind` whose seeded name starts with `prefix` and that hold any of
+    /// `homes`, in name order.
+    fn holding(&self, prefix: &str, kind: &str, homes: &BTreeSet<&str>) -> Vec<String> {
+        self.hyperedges
+            .iter()
+            .filter(|(name, edge)| {
+                named(name, prefix)
+                    && edge.kind == kind
+                    && edge
+                        .members
+                        .iter()
+                        .any(|member| homes.contains(member.as_str()))
+            })
+            .map(|(name, _)| (*name).to_owned())
+            .collect()
+    }
+
+    /// The named hyperedges with their members in position order; a hyperedge with no member
+    /// is left out.
+    ///
+    /// With `homes`, a hyperedge keeps those members and the members without any membership
+    /// amount, and no hyperedge value. Without, it keeps every member and its values.
+    fn hyperedges(
+        &self,
+        names: &[String],
+        homes: Option<&BTreeSet<&str>>,
+    ) -> Reading<Vec<StoredHyperedge>> {
+        let mut edges: BTreeMap<&str, StoredHyperedge> = BTreeMap::new();
+        let mut places: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+        for name in names {
+            let Some(edge) = self.hyperedges.get(name.as_str()) else {
+                continue;
+            };
+            if edge.members.is_empty() {
+                continue;
+            }
+            let stored = edges
+                .entry(name.as_str())
+                .or_insert_with(|| StoredHyperedge {
+                    local_name: name.clone(),
+                    values: BTreeMap::new(),
+                    members: Vec::new(),
+                });
+            for member in edge.members {
+                places.insert((name.as_str(), member.as_str()), stored.members.len());
+                stored.members.push(StoredMember {
+                    name: member.clone(),
+                    values: BTreeMap::new(),
+                    money: BTreeMap::new(),
+                });
+            }
+        }
+        let rows = self.graph.rows();
+        for (local_name, member, qname, bits) in rows.membership_f64() {
+            if let Some(edge) = edges.get_mut(local_name.as_str()) {
+                let place = *places
+                    .get(&(local_name.as_str(), member.as_str()))
+                    .ok_or(REFUSED)?;
+                edge.members[place].values.insert(qname.clone(), *bits);
+            }
+        }
+        for (local_name, member, qname, micros) in rows.membership_currency() {
+            if let Some(edge) = edges.get_mut(local_name.as_str()) {
+                let place = *places
+                    .get(&(local_name.as_str(), member.as_str()))
+                    .ok_or(REFUSED)?;
+                edge.members[place].money.insert(qname.clone(), *micros);
+            }
+        }
+        if let Some(homes) = homes {
+            for edge in edges.values_mut() {
+                edge.members.retain(|member| {
+                    homes.contains(member.name.as_str())
+                        || (member.values.is_empty() && member.money.is_empty())
+                });
+                for member in &mut edge.members {
+                    if !homes.contains(member.name.as_str()) {
+                        member.values.clear();
+                        member.money.clear();
+                    }
+                }
+            }
+        } else {
+            for (local_name, qname, bits) in rows.hyperedge_f64() {
+                if let Some(edge) = edges.get_mut(local_name.as_str()) {
+                    edge.values.insert(qname.clone(), *bits);
+                }
+            }
+        }
+        Ok(edges.into_values().collect())
+    }
+
+    /// The rows of one county: its six classes, then the relations its households stand in.
+    fn county(&self, county: CountyGeoid) -> Reading<StoredClassGraph> {
+        let names: Vec<String> = ClassRelation::ALL
+            .iter()
+            .map(|relation| format!("class-{}-{}", county.as_str(), relation.tag()))
+            .collect();
+        let found = self.typed(&names, CLASS)?;
+        if found.is_empty() {
+            return if self.has_classes() {
+                Ok(StoredClassGraph::default())
+            } else {
+                Err(ObserverEconomyError::ClassHypergraphNotCaptured)
+            };
+        }
+        let classes = self.hyperedges(&found, None)?;
+        let homes: BTreeSet<&str> = classes
+            .iter()
+            .flat_map(|edge| edge.members.iter().map(|member| member.name.as_str()))
+            .collect();
+        let workforces = self.holding("workforce", WORKFORCE, &homes);
+        let owners = self.holding("owners", OWNERS, &homes);
+        let workforces = self.hyperedges(&workforces, Some(&homes))?;
+        let owners = self.hyperedges(&owners, Some(&homes))?;
+        Ok(StoredClassGraph {
+            classes,
+            workforces,
+            owners,
+        })
+    }
+}
+
+/// One county's stored rows from a period's whole stable graph.
+///
+/// # Errors
+/// `ClassHypergraphNotCaptured` when the graph holds no `CLASS` hyperedge, and
+/// `InvalidProjection` when a county's class hyperedge has another type or a membership amount
+/// names no member.
+pub(crate) fn county_rows(
+    graph: &StableGraphState,
+    county: CountyGeoid,
+) -> Result<StoredClassGraph, ObserverEconomyError> {
+    KeptGraph::new(graph).county(county)
+}
+
+/// The whole stable graph of a period that keeps its keyframe: the tail and the period before
+/// it. The keyframe is authenticated against the stable graph section the period's checkpoint
+/// names and against the period's nine component digests.
+fn kept_graph(
+    transaction: &mut Transaction<'_>,
+    campaign: CampaignId,
+    period: i64,
+    scope: &str,
+) -> Reading<StableGraphState> {
+    let observer = StoredTickReadSource::FullObserver;
+    let keyframe = transaction
+        .query_opt(
+            &format!(
+                "SELECT codec, decoded_length, decoded_sha256, frame FROM {keyframe} \
+                 WHERE campaign_id = $1::uuid AND resolve_tick = $2",
+                keyframe = observer.relation(StoredTickRelation::GraphKeyframe)
+            ),
+            &[campaign.as_uuid(), &period],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?
+        .ok_or(ObserverEconomyError::ClassHypergraphPeriodNotKept)?;
+    let section = transaction
+        .query_one(
+            &format!(
+                "SELECT decoded_length, decoded_sha256 FROM {section} \
+                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
+                 AND section_tag = 1 AND ordinal = 0 AND source_tag = 1",
+                section = observer.relation(StoredTickRelation::CheckpointSection)
+            ),
+            &[campaign.as_uuid(), &period],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?;
+    let digests = transaction
+        .query(
+            &format!(
+                "SELECT component_tag, row_count, body_bytes, component_sha256 FROM {digest} \
+                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 ORDER BY component_tag",
+                digest = observer.relation(StoredTickRelation::GraphComponentDigest)
+            ),
+            &[campaign.as_uuid(), &period],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?;
+    let digests = stored_tick::decode_graph_component_digests(&digests).map_err(|_| REFUSED)?;
+    let reference = GraphSectionReference {
+        decoded_length: usize::try_from(section.try_get::<_, i64>(0).map_err(|_| REFUSED)?)
+            .map_err(|_| REFUSED)?,
+        sha256: digest32(&section, 1)?,
+    };
+    StoredKeyframe {
+        codec: keyframe.try_get(0).map_err(|_| REFUSED)?,
+        decoded_length: keyframe.try_get(1).map_err(|_| REFUSED)?,
+        decoded_sha256: digest32(&keyframe, 2)?,
+        frame: keyframe.try_get(3).map_err(|_| REFUSED)?,
+    }
+    .admit(scope, reference, &digests)
+    .map_err(|_| REFUSED)
+}
+
+fn digest32(row: &Row, column: usize) -> Reading<[u8; 32]> {
+    row.try_get::<_, Vec<u8>>(column)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or(REFUSED)
+}
+
+/// The function and placement of every workplace the opening admits, by graph local name.
+fn admitted_workplaces<'a>(
+    view: &EconomicProjectionView<'a>,
+    county: CountyGeoid,
+) -> BTreeMap<&'a str, (EconomicFunction, WorkplacePlacement)> {
+    view.opening
+        .sites
+        .iter()
+        .filter_map(|site| match &site.subject {
+            StableElementKey::Node {
+                scenario,
+                local_name,
+            } if scenario == view.scenario_id => Some((
+                local_name.as_str(),
+                (
+                    site.function,
+                    match site.location {
+                        EconomicLocation::County(place) if place.geoid() == county => {
+                            WorkplacePlacement::InCounty
+                        }
+                        _ => WorkplacePlacement::OutsideCounty,
+                    },
+                ),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The label of each company of `roster`, by the local name of its graph node in `scope`.
+fn company_labels(
+    scope: &str,
+    roster: impl IntoIterator<Item = CompanyKey>,
+) -> BTreeMap<String, String> {
+    roster
+        .into_iter()
+        .filter_map(|key| match company_graph::company_key(scope, key.id()) {
+            StableElementKey::Node { local_name, .. } => Some((local_name, key.label())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Gives each named owner the label of its company. An owner that `labels` does not hold
+/// keeps none, and shows under the local name of its graph node.
+fn label_owners(graph: &mut CountyClassGraph, labels: &BTreeMap<String, String>) {
+    for owner in &mut graph.owners {
+        owner.label = labels.get(&owner.company).cloned();
+    }
+}
+
+impl ObserverEconomyReader {
+    /// Read one county's class hypergraph at an exact committed period of an observed frame.
+    ///
+    /// `foundation` and `tick_hash` are the lowercase hexadecimal foundation digest and tick
+    /// content hash of the frame the caller shows.
+    ///
+    /// # Errors
+    /// Refuses restricted credentials and the founding boundary (`TickAbsent`), a frame that
+    /// is no longer the committed one (`SourceChanged`), a campaign without the class
+    /// hypergraph (`ClassHypergraphNotCaptured`), a period older than the two the campaign
+    /// keeps whole (`ClassHypergraphPeriodNotKept`), and stored amounts that are not exact
+    /// integers or a kept graph that fails its digests (`InvalidProjection`).
+    pub fn county_class_graph_for_frame(
+        &self,
+        campaign: CampaignId,
+        tick: u64,
+        county: CountyGeoid,
+        foundation: &str,
+        tick_hash: &str,
+    ) -> Result<CountyClassGraph, ObserverEconomyError> {
+        self.with_statement_source(campaign, tick, |transaction, expected| {
+            let period = i64::try_from(tick).map_err(|_| ObserverEconomyError::TickAbsent)?;
+            if period == 0 {
+                return Err(ObserverEconomyError::TickAbsent);
+            }
+            let committed = transaction
+                .query_opt(
+                    "SELECT tick_content_hash FROM public.v_committed_tick_status_v1 \
+                     WHERE campaign_id = $1 AND resolve_tick = $2",
+                    &[campaign.as_uuid(), &period],
+                )
+                .map_err(|_| ObserverEconomyError::Database)?
+                .ok_or(ObserverEconomyError::TickAbsent)?;
+            let hash: [u8; 32] = committed
+                .try_get::<_, Vec<u8>>(0)
+                .ok()
+                .and_then(|bytes| bytes.try_into().ok())
+                .ok_or(REFUSED)?;
+            if michigan_economy::digest_hex(&expected.digest()) != foundation
+                || michigan_economy::digest_hex(&hash) != tick_hash
+            {
+                return Err(ObserverEconomyError::SourceChanged);
+            }
+            let scope = expected.foundation_graph().scenario_scope();
+            let graph = kept_graph(transaction, campaign, period, scope)?;
+            let stored = county_rows(&graph, county)?;
+            drop(graph);
+            let view = expected.view();
+            let mut graph = aggregate(county, &stored, &admitted_workplaces(&view, county))?;
+            // A foundation without a roster of companies names none: the owners keep the
+            // local names of their graph nodes.
+            let roster = expected
+                .foundation()
+                .graph_foundation()
+                .content_bundle()
+                .economic_catalog()
+                .and_then(|catalog| catalog.national_companies())
+                .into_iter()
+                .flat_map(|roster| roster.companies.iter().map(|company| company.key));
+            label_owners(&mut graph, &company_labels(scope, roster));
+            Ok((graph, Some(hash)))
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "class_graph_tests.rs"]
+mod tests;

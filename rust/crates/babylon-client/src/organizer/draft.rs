@@ -1,12 +1,15 @@
 //! Personal presentation drafts. No saved value is an accepted command.
 
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use babylon_persistence::runtime_session::{
-    OrganizerAllocation, OrganizerChoice, OrganizerSnapshot,
+    AgendaItemId, MeetingChoice, OrganizationMemberId, OrganizerAllocation, OrganizerChoice,
+    OrganizerSnapshot,
 };
+use babylon_practice_contract::DetentionAnswer;
 use serde_json::json;
 
 use super::editor::NoteEditor;
@@ -26,6 +29,14 @@ pub(super) struct OrganizerDraft {
     pub notes: NoteEditor,
     pub references: Vec<[u8; 32]>,
     pub selected_reference: Option<[u8; 32]>,
+    /// The agenda items the organizer answered with struggle. Every other item slides, as it
+    /// does when the period resolves. An item's name holds for one meeting, so the answers stay
+    /// in this window and the personal draft file does not keep them.
+    pub meeting_struggle: BTreeSet<AgendaItemId>,
+    /// The detained members the organizer answered with paid support. Every other detention is
+    /// absorbed, as it is when the period resolves. Like the struggled items, the answers stay
+    /// in this window and the personal draft file does not keep them.
+    pub meeting_support: BTreeSet<OrganizationMemberId>,
 }
 
 impl OrganizerDraft {
@@ -62,6 +73,54 @@ impl OrganizerDraft {
             notes: NoteEditor::default(),
             references: Vec::new(),
             selected_reference: None,
+            meeting_struggle: BTreeSet::new(),
+            meeting_support: BTreeSet::new(),
+        }
+    }
+
+    /// Records the organizer's answer to one agenda item.
+    pub(super) fn answer_meeting(&mut self, item: AgendaItemId, choice: MeetingChoice) {
+        match choice {
+            MeetingChoice::Struggle => {
+                self.meeting_struggle.insert(item);
+            }
+            MeetingChoice::LetSlide => {
+                self.meeting_struggle.remove(&item);
+            }
+        }
+    }
+
+    /// Records the organizer's answer to one member's detention.
+    pub(super) fn answer_detention(
+        &mut self,
+        member: OrganizationMemberId,
+        answer: DetentionAnswer,
+    ) {
+        match answer {
+            DetentionAnswer::PaySupport => {
+                self.meeting_support.insert(member);
+            }
+            DetentionAnswer::Absorb => {
+                self.meeting_support.remove(&member);
+            }
+        }
+    }
+
+    /// The answer the draft holds for one member's detention: absorb until the organizer answers.
+    pub(super) fn detention_answer(&self, member: OrganizationMemberId) -> DetentionAnswer {
+        if self.meeting_support.contains(&member) {
+            DetentionAnswer::PaySupport
+        } else {
+            DetentionAnswer::Absorb
+        }
+    }
+
+    /// The answer the draft holds for one agenda item: let slide until the organizer answers.
+    pub(super) fn meeting_answer(&self, item: AgendaItemId) -> MeetingChoice {
+        if self.meeting_struggle.contains(&item) {
+            MeetingChoice::Struggle
+        } else {
+            MeetingChoice::LetSlide
         }
     }
 }
@@ -159,6 +218,8 @@ fn read_at(
         notes: NoteEditor::from_text(notes.to_owned()).map_err(str::to_owned)?,
         references,
         selected_reference,
+        meeting_struggle: BTreeSet::new(),
+        meeting_support: BTreeSet::new(),
     })
 }
 

@@ -4,6 +4,7 @@
 //! are named here, so the bench has no world of its own and the scene's world is one of them.
 
 use crate::doubled::figures::Figures;
+use crate::fight::{Employers, Fight, FightOpening};
 use crate::{Household, Kind, Place, Places};
 use babylon_material_circuit::AdjustmentRule;
 
@@ -64,6 +65,8 @@ pub struct World {
     pub pushed: Option<Pushed>,
     /// The rules the world opens with: `Runner::open_world` turns each on, in order, before the first step.
     pub rules: Vec<AdjustmentRule>,
+    /// Whether the world asks for the pay fight, and the organizations it opens with.
+    pub fight: Fight,
 }
 
 /// Whether a choice of places includes the place.
@@ -83,6 +86,20 @@ impl World {
             scale: Scale::Small,
             pushed: None,
             rules: Vec::new(),
+            fight: Fight::Absent,
+        }
+    }
+
+    /// The scene's world with the seekers on and the fight asked for, with no organization (Part One).
+    #[must_use]
+    pub fn scene_with_fight() -> Self {
+        Self {
+            rules: vec![AdjustmentRule::SeekingInPlace],
+            fight: Fight::Asked(FightOpening {
+                organizations: Vec::new(),
+                employers: Employers::ByTheirCount,
+            }),
+            ..Self::scene()
         }
     }
 

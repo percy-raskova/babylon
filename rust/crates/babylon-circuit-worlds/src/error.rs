@@ -19,6 +19,10 @@ pub enum WorldError {
     PushNotInThisWorld,
     /// The fund's taxes struck in one place: there is one fund.
     PushOnOnePlace,
+    /// A world asked for the pay fight without people who look for work in their place.
+    FightNeedsSeekers,
+    /// A world asked for more organization accounts than it can name.
+    TooManyOrganizations,
 }
 
 impl Display for WorldError {
@@ -33,6 +37,13 @@ impl Display for WorldError {
             }
             Self::PushOnOnePlace => {
                 write!(f, "there is one fund: its taxes are lowered in both places")
+            }
+            Self::FightNeedsSeekers => write!(
+                f,
+                "the pay fight needs people who look for work in their place: open the world with the seekers"
+            ),
+            Self::TooManyOrganizations => {
+                write!(f, "a world keeps at most 88 organization accounts")
             }
         }
     }

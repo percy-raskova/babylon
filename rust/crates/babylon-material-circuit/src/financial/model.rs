@@ -1,4 +1,6 @@
 //! Captured claims and budgets; identity does not infer class or jurisdiction.
+use super::Bill;
+use super::DebtBook;
 use crate::{
     AccountId, CompanyId, FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId, SiteId,
     StaffingMemberId,
@@ -87,6 +89,8 @@ pub enum PublicTransferTreatment {
     HouseholdIncomeSupport = 1,
     ProviderOperatingGrant = 2,
     AgencyAppropriation = 3,
+    /// The payroll of a public agency's force, paid to the site that employs it (ADR362 R7).
+    AgencyPayroll = 4,
 }
 /// Lower captured priority numbers are funded first. Identity breaks ties.
 /// Capital support instead uses a finite `CapitalContributionOrder`; spending a
@@ -122,6 +126,12 @@ pub struct FinancialInstitutions {
     /// The people laid off in play and still looking, one record for each staffing member that has
     /// any, in member order.
     pub layoffs: Vec<LayoffRecord>,
+    /// Bills between businesses (PER-393): one record a pair of maker and buyer, in their order. Empty unless the
+    /// market policy asks for bills.
+    pub bills: Vec<Bill>,
+    /// Public debt books (ADR362), one for each borrower the market policy names, in account order. Empty unless
+    /// the market policy carries `public_debt`.
+    pub debt_books: Vec<DebtBook>,
 }
 /// The most half periods an after-layoff program may pay for.
 pub const MAX_LAYOFF_HALF_PERIODS: u16 = 26;
@@ -163,7 +173,19 @@ impl FinancialInstitutions {
             contributions: vec![],
             programs: vec![],
             layoffs: vec![],
+            bills: vec![],
+            debt_books: vec![],
         }
+    }
+    /// Whether the state carries bills (state version 27 or 28).
+    #[must_use]
+    pub(crate) fn has_bills(&self) -> bool {
+        !self.bills.is_empty()
+    }
+    /// Whether the state carries debt books (state versions 35 to 46).
+    #[must_use]
+    pub(crate) fn has_debt(&self) -> bool {
+        !self.debt_books.is_empty()
     }
 }
 /// A short name that politics refers to: 1 to 32 bytes of `a-z`, `0-9` and `_`, a letter first.

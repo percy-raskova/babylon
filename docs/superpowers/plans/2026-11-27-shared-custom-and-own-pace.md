@@ -2195,6 +2195,21 @@ the probes' logs. Their reports are kept with the lead's notes; what binds is he
   4 (R37) is tightened where the three country services are closed, which is the world outside's Task 13,
   decision 5, not Task 14f.
 
+- **R40. R34 read again by an independent reader (30 November): it holds in part.** The ratchet is real, and it
+  sits in the provider's plan, not in the share inside the bound. A private provider of a service plans only from
+  the period that closed (`services/market.rs`, `planned_quantity`: what was owed and funded, or orders already
+  placed, and a business places none), and inside the next period its batches are capped by that plan. Where the
+  plan covers last period's custom the bound gives a buyer all the headroom, which is what it took. So a buyer is
+  held at what it took, and any dip sticks. That is what ADR314's rule A5 was written against ("plans are made
+  through the whole chain of supply, by orders placed at the close"); A5 is planned
+  (`2026-11-21-adjust-1b-plans-through-the-chain.md`) and not built, held by the lead on 22 November because its
+  prototype gained nothing on the small test world without credit. A result of the small world is no fact about
+  the country (ADR335, T2). Two things R34 does not explain: from the third close the makers of goods are allowed
+  fewer hours than they used, and inside every period the run falls under what the last close allowed (the makers
+  of machines, period 2: allowed 83.9 million hours, used 6.8). So the next step is a count, not a mend: the stage
+  5 plan's Task 14r counts what stops work inside a period. The reading of which term of the bound made each cut
+  is designed and waits for that print. No rule is touched before the Director hears the proposal.
+
 ## The rules and proofs, task by task
 
 | Rule or proof | Task |

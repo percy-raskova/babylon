@@ -1,7 +1,8 @@
 //! Canonical domain-framed City PD identities.
 use crate::state_opponent;
 use crate::state_opponent::{
-    CityPdCase, CityPdConfig, CityPdDecisionReceipt, CityPdError, CityPdIntent, CityPdReceipt,
+    CityPdCase, CityPdConfig, CityPdDecisionReceipt, CityPdDetentionIntent, CityPdError,
+    CityPdIntent, CityPdReceipt,
 };
 use babylon_kernel::content_digest;
 use serde::de::DeserializeOwned;
@@ -10,6 +11,7 @@ const MAX_BYTES: usize = 1024 * 1024;
 const CONFIG: &[u8] = b"babylon.city-pd-config.v2";
 const CASE: &[u8] = b"babylon.city-pd-case.v1";
 const INTENT: &[u8] = b"babylon.city-pd-intent.v1";
+const DETENTION_INTENT: &[u8] = b"babylon.city-pd-detention-intent.v1";
 const DECISION: &[u8] = b"babylon.city-pd-decision.v1";
 const RECEIPT: &[u8] = b"babylon.city-pd-receipt.v1";
 fn canonical<T: Serialize>(domain: &[u8], value: &T) -> Result<Vec<u8>, CityPdError> {
@@ -82,6 +84,13 @@ pub fn city_pd_case_id(c: &CityPdCase) -> Result<[u8; 32], CityPdError> {
 /// Returns an error if the value cannot be canonically encoded within its bound.
 pub fn city_pd_intent_id(i: &CityPdIntent) -> Result<[u8; 32], CityPdError> {
     identity(INTENT, i, "intent_id", false)
+}
+/// Derive the canonical identity.
+///
+/// # Errors
+/// Returns an error if the value cannot be canonically encoded within its bound.
+pub fn city_pd_detention_intent_id(i: &CityPdDetentionIntent) -> Result<[u8; 32], CityPdError> {
+    identity(DETENTION_INTENT, i, "intent_id", false)
 }
 /// Derive the canonical identity.
 ///

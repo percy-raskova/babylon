@@ -98,6 +98,15 @@ impl MaterialCatalog {
         self.definition
     }
 
+    /// Whether the catalog's people look for work in their place: its market policy asks for
+    /// `SeekingInPlace`, so a period is staffed with `staff_in_places` and no other way (PER-371).
+    #[must_use]
+    pub fn seeks_in_place(&self) -> bool {
+        self.market_clearing.as_ref().is_some_and(|policy| {
+            crate::adjustment::asks(&policy.adjustments, crate::AdjustmentRule::SeekingInPlace)
+        })
+    }
+
     /// Digest of the canonical admitted definitions.
     #[must_use]
     pub const fn catalog_digest(&self) -> [u8; 32] {
@@ -382,6 +391,34 @@ impl MaterialCatalogDefinition {
             return Ok(());
         };
         crate::adjustment::admit(&policy.adjustments)?;
+        // PF4 reads the people looking for work in a workplace's place: it needs them.
+        if policy.employers_move_pay
+            && !crate::adjustment::asks(&policy.adjustments, crate::AdjustmentRule::SeekingInPlace)
+        {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
+        // Public debt (ADR362) is paid from budgets that follow receipts or spend idle cash.
+        if let Some(terms) = &policy.public_debt {
+            let funded =
+                policy.public_budgets_follow_receipts || policy.public_budgets_spend_idle_cash;
+            let ordered = |ids: &mut dyn Iterator<Item = [u8; 32]>| {
+                let ids: Vec<_> = ids.collect();
+                ids.len() <= crate::MAX_MATERIAL_CIRCUIT_ROWS && ids.windows(2).all(|w| w[0] < w[1])
+            };
+            if !funded
+                || terms.base_rate_bps > terms.highest_rate_bps
+                || terms.highest_rate_bps > 10_000
+                || terms.bound_periods == 0
+                || terms.opening_debt.micro_units() < 0
+                || !ordered(&mut terms.borrowers.iter().map(|b| b.account.as_bytes()))
+                || terms
+                    .borrowers
+                    .iter()
+                    .any(|b| !ordered(&mut b.lenders.iter().map(|l| l.as_bytes())))
+            {
+                return Err(MaterialCircuitError::MarketClearingInvariant);
+            }
+        }
         let declared: BTreeMap<(GoodId, UnitId), bool> = self
             .commodities
             .iter()
@@ -418,6 +455,7 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
+        crate::technique::validate_ranges(policy, self.equipment_content())?;
         validate_shares(policy, &named)
     }
 
@@ -527,6 +565,10 @@ impl MaterialCatalogDefinition {
             policy
                 .seller_reaches
                 .sort_by_key(|row| (row.site_id, row.good_id, row.unit_id));
+            policy.mechanization.sort_by_key(|row| row.process_id);
+            policy
+                .mechanization_industries
+                .sort_by_key(|row| row.definition_id);
         }
         crate::capacity::canonicalize_policy(&mut self.capacity_policy);
     }
@@ -536,8 +578,9 @@ impl MaterialCatalogDefinition {
 mod tests {
     use super::*;
     use crate::{
-        adjustment, AdjustmentRule, FinalDemandPrincipalId, HouseholdNeedBasis, HouseholdWant,
-        MarketClearingPolicy, SellerOpeningReach, WantTier,
+        adjustment, AdjustmentRule, EquipmentDefinitionId, FinalDemandPrincipalId,
+        HouseholdNeedBasis, HouseholdWant, MarketClearingPolicy, MechanizationIndustry,
+        MechanizationRange, ProcessId, SellerOpeningReach, WantTier,
     };
     use babylon_kernel::currency::Currency;
 
@@ -609,7 +652,36 @@ mod tests {
             paying_order: order.iter().map(|&n| (good(n), unit(n))).collect(),
             household_wants: vec![],
             plans_from_spare_money: false,
+            service_inputs_from_the_market: false,
+            equipment_from_free_cash: false,
+            equipment_from_any_maker: false,
+            inputs_follow_labour: false,
+            equipment_paid_at_delivery: false,
+            equipment_without_opening_ceiling: false,
+            equipment_from_realized_surplus: false,
+            public_budgets_follow_receipts: false,
+            equipment_advance_at_order: false,
+            households_budget_each_need: false,
+            equipment_fund_before_payout: false,
+            restock_moves_to_other_makers: false,
+            public_budgets_spend_idle_cash: false,
+            restart_reads_every_supplier: false,
+            restart_prices_unoffered_input_free: false,
+            owners_put_in_wages: false,
+            equipment_on_order_at_opening: false,
+            merchants_plan_room: false,
+            merchants_plan_held_back: false,
+            equipment_ordered_ahead: false,
+            mechanize_on_reinvest: false,
+            mechanization: Vec::new(),
+            mechanization_industries: Vec::new(),
+            services_follow_hours_worked: false,
+            services_serve_workplaces_first: false,
+            bills_between_businesses: false,
+            limits_share_the_margin: false,
             restock_by_shares: false,
+            employers_move_pay: false,
+            public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: Vec::new(),
@@ -919,6 +991,36 @@ mod tests {
         order.adjustments = rules.to_vec();
         definition.market_clearing = Some(order);
         definition
+    }
+
+    #[test]
+    fn employers_move_pay_needs_the_seekers_and_writes_version_forty_one() {
+        use crate::AdjustmentRule::{HiringWithinMeans, SeekingInPlace};
+        let moving = |rules: &[AdjustmentRule]| {
+            let mut definition = asking(rules);
+            definition
+                .market_clearing
+                .as_mut()
+                .expect("a policy")
+                .employers_move_pay = true;
+            definition
+        };
+        assert_eq!(
+            MaterialCatalog::try_new(moving(&[HiringWithinMeans])).map(|_| ()),
+            Err(MaterialCircuitError::MarketClearingInvariant),
+            "PF4 reads the people looking for work in a place: it needs them"
+        );
+        let quiet = MaterialCatalog::try_new(asking(&[SeekingInPlace])).expect("valid");
+        let moved = MaterialCatalog::try_new(moving(&[SeekingInPlace])).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&moved).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 41_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 2..],
+            &plain[head..],
+            "the switch adds its version and changes no other byte"
+        );
     }
 
     #[test]
@@ -1304,6 +1406,408 @@ mod tests {
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 8_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &plain_bytes[head..]);
+    }
+
+    fn asking_market_inputs(
+        mut definition: MaterialCatalogDefinition,
+    ) -> MaterialCatalogDefinition {
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a market policy")
+            .service_inputs_from_the_market = true;
+        definition
+    }
+
+    #[test]
+    fn market_inputs_write_version_fourteen_before_the_bytes_without_them() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let asking = asking_market_inputs(quiet.clone());
+        let plain = MaterialCatalog::try_new(quiet).expect("valid");
+        let asking = MaterialCatalog::try_new(asking).expect("valid");
+        let plain_bytes = crate::wire::catalog_bytes(&plain).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&asking).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 14_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain_bytes[head..]);
+    }
+
+    #[test]
+    fn market_inputs_and_spare_money_write_fourteen_then_eight() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let spare = asking_spare_money(quiet);
+        let both = asking_market_inputs(spare.clone());
+        let spare = MaterialCatalog::try_new(spare).expect("valid");
+        let both = MaterialCatalog::try_new(both).expect("valid");
+        let spare_bytes = crate::wire::catalog_bytes(&spare).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&both).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 14_u16.to_be_bytes());
+        assert_eq!(bytes[head + 2..head + 4], 8_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &spare_bytes[head..]);
+    }
+
+    /// Sets one flag of a market policy.
+    type SetFlag = fn(&mut crate::MarketClearingPolicy);
+
+    /// The six flags of PER-379, the flag of PER-380, the advance on equipment, the budget for each need and the
+    /// fund before the owners are paid, restocking that moves to other makers, and public accounts that spend their
+    /// idle cash, the two rules of the restart, owners who put in wages, machines on order at the opening, and the
+    /// merchants' plan with room and with the hours their offer holds back, machines ordered ahead, services
+    /// that follow the hours worked, bills between businesses, and workplaces' standing orders first, with the
+    /// version each writes.
+    fn equipment_and_growth_flags() -> [(SetFlag, u16); 23] {
+        [
+            (|policy| policy.equipment_from_free_cash = true, 15),
+            (|policy| policy.equipment_from_any_maker = true, 16),
+            (|policy| policy.inputs_follow_labour = true, 17),
+            (|policy| policy.equipment_paid_at_delivery = true, 18),
+            (|policy| policy.equipment_without_opening_ceiling = true, 19),
+            (|policy| policy.equipment_from_realized_surplus = true, 20),
+            (|policy| policy.public_budgets_follow_receipts = true, 21),
+            (|policy| policy.equipment_advance_at_order = true, 22),
+            (|policy| policy.households_budget_each_need = true, 23),
+            (|policy| policy.equipment_fund_before_payout = true, 24),
+            (|policy| policy.restock_moves_to_other_makers = true, 25),
+            (|policy| policy.public_budgets_spend_idle_cash = true, 26),
+            (|policy| policy.restart_reads_every_supplier = true, 27),
+            (
+                |policy| policy.restart_prices_unoffered_input_free = true,
+                28,
+            ),
+            (|policy| policy.limits_share_the_margin = true, 30),
+            (|policy| policy.owners_put_in_wages = true, 32),
+            (|policy| policy.equipment_on_order_at_opening = true, 33),
+            (|policy| policy.merchants_plan_room = true, 34),
+            (|policy| policy.merchants_plan_held_back = true, 35),
+            (|policy| policy.equipment_ordered_ahead = true, 36),
+            (|policy| policy.services_follow_hours_worked = true, 37),
+            (|policy| policy.bills_between_businesses = true, 38),
+            (|policy| policy.services_serve_workplaces_first = true, 39),
+        ]
+    }
+
+    #[test]
+    fn each_equipment_and_growth_flag_writes_its_version_before_the_bytes_without_it() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let plain = MaterialCatalog::try_new(quiet.clone()).expect("valid");
+        let plain_bytes = crate::wire::catalog_bytes(&plain).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        let mut digests = vec![plain.catalog_digest()];
+        for (set, version) in equipment_and_growth_flags() {
+            let mut asking = quiet.clone();
+            set(asking.market_clearing.as_mut().expect("a market policy"));
+            let asking = MaterialCatalog::try_new(asking).expect("valid");
+            let bytes = crate::wire::catalog_bytes(&asking).expect("bytes");
+            assert_eq!(bytes[head..head + 2], version.to_be_bytes());
+            assert_eq!(&bytes[head + 2..], &plain_bytes[head..]);
+            digests.push(asking.catalog_digest());
+        }
+        digests.sort_unstable();
+        digests.dedup();
+        assert_eq!(digests.len(), 24, "no flag and each flag give 24 digests");
+    }
+
+    #[test]
+    fn the_equipment_and_growth_versions_follow_fourteen_in_rising_order() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let spare = asking_spare_money(quiet);
+        let mut all = asking_market_inputs(spare.clone());
+        for (set, _) in equipment_and_growth_flags() {
+            set(all.market_clearing.as_mut().expect("a market policy"));
+        }
+        let spare = MaterialCatalog::try_new(spare).expect("valid");
+        let all = MaterialCatalog::try_new(all).expect("valid");
+        let spare_bytes = crate::wire::catalog_bytes(&spare).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&all).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        for (slot, version) in [
+            14_u16, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 32, 33, 34, 35, 36,
+            37, 38, 39, 8,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = head + 2 * slot;
+            assert_eq!(bytes[at..at + 2], version.to_be_bytes());
+        }
+        assert_eq!(&bytes[head + 48..], &spare_bytes[head..]);
+    }
+
+    fn process(n: u8) -> ProcessId {
+        ProcessId::from_bytes([n; 32])
+    }
+
+    /// A market policy over two goods and a process 3 that runs on machines of good 2.
+    fn with_machines() -> MaterialCatalogDefinition {
+        let mut definition = base();
+        definition.market_clearing = Some(policy(&[1, 2]));
+        let machine = EquipmentDefinitionId::from_bytes([6; 32]);
+        definition.capacity_policy =
+            CapacitySupply::Rolling(Box::new(crate::RollingCapacitySupply {
+                processes: RollingProcessSupply::Equipment(Box::new(ProductiveEquipment {
+                    definitions: vec![crate::EquipmentDefinition {
+                        id: machine,
+                        equipment_good_id: good(2),
+                        equipment_unit_id: unit(2),
+                        batches_per_unit_per_period: 1,
+                        service_batches_per_unit: 10,
+                        installation_labor_unit_id: unit(7),
+                        installation_hours_per_unit: 1,
+                    }],
+                    bindings: vec![crate::EquipmentBinding {
+                        process_id: process(3),
+                        site_id: SiteId::from_bytes([5; 32]),
+                        definition_id: machine,
+                    }],
+                    installation_inputs: vec![],
+                    installation_policies: vec![],
+                    investment_policies: vec![],
+                })),
+                shared: vec![],
+            }));
+        definition
+    }
+
+    fn range(n: u8, d: u16, g: u16, max_steps: u16) -> MechanizationRange {
+        MechanizationRange {
+            process_id: process(n),
+            hours_cut_bps: d,
+            cost_cut_bps: g,
+            max_steps,
+        }
+    }
+
+    /// The industry of the machines of `with_machines`: ten at the opening, a tenth to open each step.
+    fn industry(opening_units: u64, unlock_share_bps: u16) -> MechanizationIndustry {
+        MechanizationIndustry {
+            definition_id: EquipmentDefinitionId::from_bytes([6; 32]),
+            opening_units,
+            unlock_share_bps,
+        }
+    }
+
+    /// `definition` with the switch set, these ranges, and the industry of its machines where there are ranges.
+    fn mechanizing(
+        definition: MaterialCatalogDefinition,
+        ranges: Vec<MechanizationRange>,
+    ) -> MaterialCatalogDefinition {
+        let industries = if ranges.is_empty() {
+            vec![]
+        } else {
+            vec![industry(10, 1_000)]
+        };
+        with_industries(definition, ranges, industries)
+    }
+
+    fn with_industries(
+        mut definition: MaterialCatalogDefinition,
+        ranges: Vec<MechanizationRange>,
+        industries: Vec<MechanizationIndustry>,
+    ) -> MaterialCatalogDefinition {
+        let policy = definition
+            .market_clearing
+            .as_mut()
+            .expect("a market policy");
+        policy.mechanize_on_reinvest = true;
+        policy.mechanization = ranges;
+        policy.mechanization_industries = industries;
+        definition
+    }
+
+    /// The tail of one range of process 3 (d 1,000, g 200, 13 steps) and the industry of `industry(10, 1_000)`.
+    fn mechanization_tail() -> Vec<u8> {
+        let mut tail = 1_u32.to_be_bytes().to_vec();
+        tail.extend_from_slice(&process(3).as_bytes());
+        tail.extend_from_slice(&1_000_u16.to_be_bytes());
+        tail.extend_from_slice(&200_u16.to_be_bytes());
+        tail.extend_from_slice(&13_u16.to_be_bytes());
+        tail.extend_from_slice(&1_u32.to_be_bytes());
+        tail.extend_from_slice(&[6; 32]);
+        tail.extend_from_slice(&10_u64.to_be_bytes());
+        tail.extend_from_slice(&1_000_u16.to_be_bytes());
+        tail
+    }
+
+    #[test]
+    fn the_mechanization_version_follows_every_flag_version_and_its_ranges_end_the_bytes() {
+        let plain = MaterialCatalog::try_new(with_machines()).expect("valid");
+        let plain_bytes = crate::wire::catalog_bytes(&plain).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        let tail = mechanization_tail();
+        let asking = mechanizing(with_machines(), vec![range(3, 1_000, 200, 13)]);
+        let asking = MaterialCatalog::try_new(asking).expect("valid");
+        let bytes = crate::wire::catalog_bytes(&asking).expect("bytes");
+        assert_eq!(bytes[head..head + 2], 40_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 2..bytes.len() - tail.len()],
+            &plain_bytes[head..]
+        );
+        assert_eq!(&bytes[bytes.len() - tail.len()..], &tail[..]);
+        let mut both = mechanizing(with_machines(), vec![range(3, 1_000, 200, 13)]);
+        let policy = both.market_clearing.as_mut().expect("a market policy");
+        policy.equipment_ordered_ahead = true;
+        policy.services_serve_workplaces_first = true;
+        let both = MaterialCatalog::try_new(both).expect("valid");
+        let both_bytes = crate::wire::catalog_bytes(&both).expect("bytes");
+        assert_eq!(both_bytes[head..head + 2], 36_u16.to_be_bytes());
+        assert_eq!(both_bytes[head + 2..head + 4], 39_u16.to_be_bytes());
+        assert_eq!(&both_bytes[head + 4..], &bytes[head..]);
+        let switch = MaterialCatalog::try_new(mechanizing(with_machines(), vec![])).expect("valid");
+        let switch_bytes = crate::wire::catalog_bytes(&switch).expect("bytes");
+        assert_eq!(switch_bytes[head..head + 2], 40_u16.to_be_bytes());
+        assert_eq!(
+            &switch_bytes[head + 2..switch_bytes.len() - 8],
+            &plain_bytes[head..]
+        );
+        assert_eq!(&switch_bytes[switch_bytes.len() - 8..], &[0; 8]);
+        let mut digests = vec![
+            plain.catalog_digest(),
+            asking.catalog_digest(),
+            both.catalog_digest(),
+            switch.catalog_digest(),
+        ];
+        digests.sort_unstable();
+        digests.dedup();
+        assert_eq!(digests.len(), 4);
+    }
+
+    #[test]
+    fn with_bills_the_mechanization_version_follows_thirty_eight_and_its_ranges_stay_last() {
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        let mut billing = with_machines();
+        billing
+            .market_clearing
+            .as_mut()
+            .expect("a market policy")
+            .bills_between_businesses = true;
+        let billing_only = MaterialCatalog::try_new(billing.clone()).expect("valid");
+        let billing_bytes = crate::wire::catalog_bytes(&billing_only).expect("bytes");
+        assert_eq!(billing_bytes[head..head + 2], 38_u16.to_be_bytes());
+        let tail = mechanization_tail();
+        let both = mechanizing(billing, vec![range(3, 1_000, 200, 13)]);
+        let both = MaterialCatalog::try_new(both).expect("valid");
+        let bytes = crate::wire::catalog_bytes(&both).expect("bytes");
+        // 38 then 40, in rising version order, then the bytes the billing catalog writes after its 38.
+        assert_eq!(bytes[head..head + 2], 38_u16.to_be_bytes());
+        assert_eq!(bytes[head + 2..head + 4], 40_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 4..bytes.len() - tail.len()],
+            &billing_bytes[head + 2..]
+        );
+        // The mechanization ranges and industries stay the very last bytes.
+        assert_eq!(&bytes[bytes.len() - tail.len()..], &tail[..]);
+        assert_ne!(both.catalog_digest(), billing_only.catalog_digest());
+    }
+
+    #[test]
+    fn ranges_without_the_switch_are_refused() {
+        for (ranges, industries) in [
+            (vec![range(3, 1_000, 200, 13)], vec![industry(10, 1_000)]),
+            (vec![], vec![industry(10, 1_000)]),
+        ] {
+            let mut definition = with_industries(with_machines(), ranges, industries);
+            definition
+                .market_clearing
+                .as_mut()
+                .expect("a market policy")
+                .mechanize_on_reinvest = false;
+            assert!(refused(definition));
+        }
+    }
+
+    #[test]
+    fn a_range_for_a_process_without_machines_is_refused() {
+        assert!(refused(mechanizing(
+            with_machines(),
+            vec![range(4, 1_000, 200, 13)]
+        )));
+        let mut nameplate = base();
+        nameplate.market_clearing = Some(policy(&[1, 2]));
+        assert!(refused(mechanizing(
+            nameplate,
+            vec![range(3, 1_000, 200, 13)]
+        )));
+        // A range whose machines have no industry row.
+        assert!(refused(with_industries(
+            with_machines(),
+            vec![range(3, 1_000, 200, 13)],
+            vec![]
+        )));
+    }
+
+    #[test]
+    fn a_range_outside_its_bounds_is_refused() {
+        for (d, g, max_steps) in [
+            (0, 200, 13),
+            (10_000, 200, 13),
+            (1_000, 0, 13),
+            (1_000, 1_000, 13),
+            (1_000, 1_500, 13),
+            (1_000, 200, 0),
+            (1_000, 200, crate::technique::MAX_MECHANIZATION_STEPS + 1),
+        ] {
+            assert!(refused(mechanizing(
+                with_machines(),
+                vec![range(3, d, g, max_steps)]
+            )));
+        }
+        assert!(refused(mechanizing(
+            with_machines(),
+            vec![range(3, 1_000, 200, 13), range(3, 1_000, 200, 13)]
+        )));
+        assert!(refused(mechanizing(
+            with_machines(),
+            vec![range(3, 1_000, 200, 13), range(3, 2_000, 500, 5)]
+        )));
+        for admitted in [
+            range(3, 9_999, 9_998, crate::technique::MAX_MECHANIZATION_STEPS),
+            range(3, 2, 1, 1),
+        ] {
+            assert!(MaterialCatalog::try_new(mechanizing(with_machines(), vec![admitted])).is_ok());
+        }
+    }
+
+    #[test]
+    fn an_industry_outside_its_bounds_is_refused() {
+        let ranges = || vec![range(3, 1_000, 200, 13)];
+        for industries in [
+            vec![industry(0, 1_000)],
+            vec![industry(10, 0)],
+            vec![industry(10, 10_001)],
+            vec![industry(10, 1_000), industry(10, 1_000)],
+            vec![MechanizationIndustry {
+                definition_id: EquipmentDefinitionId::from_bytes([9; 32]),
+                ..industry(10, 1_000)
+            }],
+        ] {
+            assert!(refused(with_industries(
+                with_machines(),
+                ranges(),
+                industries
+            )));
+        }
+        for admitted in [industry(1, 1), industry(u64::MAX, 10_000)] {
+            assert!(MaterialCatalog::try_new(with_industries(
+                with_machines(),
+                ranges(),
+                vec![admitted]
+            ))
+            .is_ok());
+        }
+    }
+
+    #[test]
+    fn market_inputs_change_the_digest() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let plain = MaterialCatalog::try_new(quiet.clone()).expect("valid");
+        let asking = MaterialCatalog::try_new(asking_market_inputs(quiet)).expect("valid");
+        assert_ne!(plain.catalog_digest(), asking.catalog_digest());
     }
 
     #[test]

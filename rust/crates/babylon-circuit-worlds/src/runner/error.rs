@@ -1,9 +1,10 @@
 //! What a step of the runner refuses with, in words a person can read.
 
+use crate::fight::FightError;
 use crate::runner::rules::RuleError;
 use crate::Household;
 use crate::{ShockError, WorldError};
-use babylon_material_circuit::{MaterialCircuitError, StaffingError};
+use babylon_material_circuit::{MaterialCircuitError, PeriodOrderError, StaffingError};
 use babylon_recorded_labor::{ClaimError, RecordedLaborError};
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -27,6 +28,8 @@ pub enum Stage {
     Digest,
     /// Reading the closed period.
     Read,
+    /// `close_material_period_with_orders`.
+    Orders,
 }
 
 impl Stage {
@@ -42,6 +45,7 @@ impl Stage {
             Self::Finish => "the finish",
             Self::Digest => "the digest",
             Self::Read => "the reading",
+            Self::Orders => "the close with its orders",
         }
     }
 }
@@ -146,6 +150,20 @@ pub enum RunnerError {
         /// Micro-hours in the four claims.
         claims: u128,
     },
+    /// The engine refused the period's orders.
+    Orders {
+        /// The period being closed.
+        period: u64,
+        /// The orders' refusal.
+        error: PeriodOrderError,
+    },
+    /// The pay fight refused.
+    Fight {
+        /// The period being closed.
+        period: u64,
+        /// The fight's refusal.
+        error: FightError,
+    },
     /// The test economy has no rows past its horizon.
     PastHorizon {
         /// The period that was asked for.
@@ -218,6 +236,12 @@ impl Display for RunnerError {
                 f,
                 "Period {period}: {household:?}'s back is {back} micro-hours, its claims add up to {claims}"
             ),
+            Self::Orders { period, error } => {
+                write!(f, "Period {period}: the engine refused the period's orders: {error}")
+            }
+            Self::Fight { period, error } => {
+                write!(f, "Period {period}: the pay fight refused: {error}")
+            }
             Self::PastHorizon { period } => {
                 write!(f, "Period {period}: this test economy is built for 998 periods")
             }

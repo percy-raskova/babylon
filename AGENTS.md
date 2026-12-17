@@ -12,21 +12,40 @@ or scientific reproduction. Theory constrains causes but does not predetermine
 results. Determinism proves computational identity, not scientific truth.
 Historical cases test causal signatures and counterfactual behavior. Bevy offers observer campaigns and a bounded native Wayne organizer loop.
 
-This checkout implements Gate 2. These four executable gates follow:
+Linear project P-PER-1 tracks the v1 goal, a playable country, in four
+milestones (the Director's ruling of 2026-12-03):
 
-<!-- Vale: each protected item is a governed gate name. -->
-<!-- vale ste.UnapprovedWords = NO -->
-<!-- vale Vale.Terms = NO -->
-<!-- vale ste.NounClusters = NO -->
-1. **PostgreSQL/H3/Archive decision-loop slice**
-1. **Productive & distributive circuit**
-1. **Player agency**
-1. **COVID emergence benchmark**
-<!-- vale Vale.Terms = YES -->
-<!-- vale ste.UnapprovedWords = YES -->
-<!-- vale ste.NounClusters = YES -->
+1. **The country holds.** The economy is good enough for a game: six
+   criteria pass over 52 periods on the real tick (ADR343, PER-370). The
+   260-period proof stays as the later proof, not the gate. Then the circuit
+   becomes composable BSL phases (PER-377, ADR339).
+1. **Interface stage 3** (PER-372).
+1. **The pay fight** (PER-371, PER-375, PER-376).
+1. **A Wayne organizer campaign on the country** (PER-366, PER-369).
 
-Read `CONSTITUTION.md` v4.5.0 before a change to game law. ADR221 maps its predecessors and preserves history. `ai/mantras.yaml` is the canonical machine-readable orientation.
+ADR250's gate list stays as history in Linear's "Old plan" milestones. File new
+work under milestones 1 to 4.
+
+## Rulings of 2026-12-03
+
+- A v1 game runs 260 periods (20 years) from founding. Then it ends and returns
+  the world state. The Party clock in `docs/gameplay/2026-10-25-porch-02.md` §6
+  stays the long-term plan.
+- Development runs in god mode. A global debug setting shows everything. Add
+  player-knowledge filters one at a time later, not first.
+- The hex is where an action happens, not what the player aims at (Amendment U
+  in ADR091, ADR317). An action aims at a typed target.
+- Non-player actors act through the same act schema as the player. "Event"
+  names that schema. ADR340 (PR #1102) records the events design.
+- The 3x3 of ADR177 and ADR187 is the player-facing grammar (proposed in the
+  2026-12-03 interview, welcomed by the Director). The nine Rust
+  practices file into its cells. The demo makes six work: investigate, agitate,
+  organize, strike, mutual aid, and capital strike played by the business, plus
+  state repression. Blockade, occupation, and damage wait.
+- Still open: the doctrine and chronology structure, the State's tech tree, and
+  the economy design issues PER-378, PER-379, and PER-380.
+
+Read `CONSTITUTION.md` v4.6.0 before a change to game law. ADR221 maps its predecessors and preserves history. `ai/mantras.yaml` is the canonical machine-readable orientation.
 
 ## Constitutional compact
 
@@ -42,6 +61,9 @@ Read `CONSTITUTION.md` v4.5.0 before a change to game law. ADR221 maps its prede
 - An external-event rule can add only an allowed pressure, burden, or capacity effect.
   It cannot write downstream results.
 - No functional form — sigmoid included — may be imposed on mechanics. A response shape must emerge.
+  Amendment AO: a Designed number may stand in its place only if it passes the play test: it
+  facilitates interesting gameplay, does not detract from the realism, and making a principled
+  simulation-grade number would be way more effort than the reward. Name AO and state all three.
 - Each game display must answer a decision question. An administrative display
   cannot pass a game milestone.
 
@@ -52,6 +74,15 @@ Stop and ask the Director before a new primitive, weaker prohibition, or change 
 Run implementation work through Subagent-Driven Development in the Superpowers package (`superpowers:subagent-driven-development`). Use `superpowers:executing-plans` only when no subagent tool exists. Inline work without dispatch breaks this rule.
 
 Rust follows the Google Rust Style Guide, summarized with the EXC-01 to EXC-05 register in `docs/agents/rust-style.md`. Only that register allows an exception.
+
+<!-- Vale: this paragraph preserves literal file, task, and rule identifiers. -->
+<!-- vale Vale.Spelling = NO -->
+<!-- vale ste.UnapprovedWords = NO -->
+<!-- vale ste.NounClusters = NO -->
+Client interface work follows `docs/agents/client-interface.md` (ADR350). Read it before you add a screen, mode, panel, control, colour, or read to `babylon-client`, or a widget or token to `babylon-interface`. Do not add an open, visible, or hidden flag: until stage 2 lands, add a value to the existing mode enum, and from stage 2 a mode is a Bevy state in `navigation/`. Colour comes from `palette.rs` or `observer_theme.rs`. `mise run check:client-interface` holds the old patterns at ceilings in `interface_gate.toml`. An enforced count must equal its ceiling. Lower a ceiling in the commit that lowers its count. Raise one only with an allowance row and its PER issue.
+<!-- vale ste.NounClusters = YES -->
+<!-- vale ste.UnapprovedWords = YES -->
+<!-- vale Vale.Spelling = YES -->
 
 ## Live architecture
 

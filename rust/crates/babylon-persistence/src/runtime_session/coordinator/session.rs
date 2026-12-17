@@ -250,6 +250,9 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
             RuntimeSessionRequest::ConfigureOrganizerStanding { command, .. } => {
                 self.submit_organizer(request_id, &command, true)?;
             }
+            RuntimeSessionRequest::WithdrawOrganizer { commitment_id, .. } => {
+                self.withdraw_organizer(request_id, &commitment_id)?;
+            }
             RuntimeSessionRequest::OrganizerStatus { .. } => {
                 let result = self
                     .active
@@ -358,6 +361,29 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
             Ok(commitment) => super::super::emit(
                 self.output,
                 &RuntimeSessionResponse::OrganizerAccepted {
+                    request_id,
+                    scope: self.scope.clone(),
+                    commitment,
+                },
+            ),
+            Err(code) => self.refuse(Some(request_id), code),
+        }
+    }
+
+    fn withdraw_organizer(
+        &mut self,
+        request_id: u64,
+        commitment_id: &[u8; 32],
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let result = self
+            .active
+            .as_ref()
+            .ok_or(RuntimeSessionErrorCode::CampaignAbsent)
+            .and_then(|active| active.backend.organizer_withdraw(commitment_id));
+        match result {
+            Ok(commitment) => super::super::emit(
+                self.output,
+                &RuntimeSessionResponse::OrganizerWithdrawn {
                     request_id,
                     scope: self.scope.clone(),
                     commitment,

@@ -8,12 +8,14 @@ mod game;
 
 pub use game::{
     CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy,
-    GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy, GameFundPolicy, GameHandling,
+    GameCreditPolicy, GameDependencyProfile, GameDetentionPolicy, GameEquipmentPolicy,
+    GameFinancialPolicy, GameForcePolicy, GameForces, GameFundPolicy, GameHandling,
     GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
     GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
-    GameMarketPolicy, GameNeed, GameOrganizerPolicy, GamePlaceGrant, GamePrice, GameProcurement,
-    GameProfile, GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GameRecipe,
-    GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, OpeningCustom, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
-    MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameMarketPolicy, GameMechanization, GameNeed, GameOrganizerPolicy, GameOwnershipClaim,
+    GamePeripheryTechnique, GamePlaceGrant, GamePrice, GameProcurement, GameProfile,
+    GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GamePublicDebt,
+    GameRecipe, GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
+    NationalGamePolicyError, OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader,
+    DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

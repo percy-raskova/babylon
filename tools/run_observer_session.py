@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -30,7 +30,7 @@ OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 # The runtime's database statement timeout is 120 seconds. EOF/Stop gets time
 # to finish a transaction before any exact-child termination is attempted.
 RUNTIME_SHUTDOWN_GRACE_SECONDS = 150
-RUNTIME_SESSION_PROTOCOL_VERSION: int = 22
+RUNTIME_SESSION_PROTOCOL_VERSION: int = 23
 ADVANCE_STAGES = (
     "preparing_commitments",
     "resolving_economy",
@@ -159,6 +159,19 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
     return common
 
 
+# The last lines of a refused economy status that a launch error carries.
+STATUS_STDERR_LINES = 20
+# Where each national preset's households live, as (domestic locations, one in every county). The
+# shipped ten-trade world keeps a location in every county; a new national game opens the rebuilt
+# country, whose households live in the map's 187 pooled places, each at its hub county (opening
+# stage 5, O15; PER-371).
+HOUSEHOLD_LOCATIONS: Final[Mapping[str, tuple[int, bool]]] = {
+    "national-economy": (3144, True),
+    "national-world": (187, False),
+    "national-world-classes": (187, False),
+}
+
+
 class ObserverLaunchError(ValueError):
     """A launcher refusal safe to display without credentials."""
 
@@ -210,6 +223,7 @@ class NewCampaignTarget:
         "statewide-maintenance-both",
         "organize-in-wayne",
         "national-world",
+        "national-world-classes",
         "national-economy",
     ]
 
@@ -228,6 +242,8 @@ def _new_target(campaign: UUID, preset: str | None) -> NewCampaignTarget:
         return NewCampaignTarget(campaign, "national-economy")
     if preset == "national-world":
         return NewCampaignTarget(campaign, "national-world")
+    if preset == "national-world-classes":
+        return NewCampaignTarget(campaign, "national-world-classes")
     if preset == "delayed":
         return NewCampaignTarget(campaign, "delayed")
     if preset == "shared-freight-ample":
@@ -496,7 +512,7 @@ def _start_projections(
     }
     if isinstance(target, OpenCampaignTarget):
         environment["BABYLON_REOPEN_CAMPAIGN"] = str(target.campaign)
-    elif target.preset in {"national-world", "national-economy"}:
+    elif target.preset in HOUSEHOLD_LOCATIONS:
         environment["BABYLON_NEW_CAMPAIGN"] = str(target.campaign)
     try:
         return subprocess.Popen(
@@ -753,6 +769,7 @@ def _national_economy_status(
     reader: Mapping[str, str],
     campaign: UUID,
     expected: tuple[str, dict[str, object]],
+    preset: str = "national-world",
 ) -> dict[str, object]:
     """Read the authenticated economic consumer after a real process restart."""
     result = subprocess.run(
@@ -762,9 +779,18 @@ def _national_economy_status(
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=RUNTIME_SHUTDOWN_GRACE_SECONDS,
     )
+    if result.returncode != 0:
+        said = " | ".join(result.stderr.strip().splitlines()[-STATUS_STDERR_LINES:])
+        for key, secret in reader.items():
+            if key.endswith("_DSN") and secret:
+                said = said.replace(secret, "<reader setting>")
+        said = re.sub(r"(password\s*=\s*)\S+", r"\1<redacted>", said)
+        raise ObserverLaunchError(
+            f"national economy status refused (exit {result.returncode}): {said or 'no stderr'}"
+        )
     status = json.loads(result.stdout)
     exact = {
         "record": "economy-status",
@@ -777,16 +803,24 @@ def _national_economy_status(
         "duration": {"kind": "continuous"},
         "county_count": 3144,
         "exact_national_roster": True,
-        "domestic_household_locations": 3144,
-        "households_cover_national_roster": True,
+        "domestic_household_locations": HOUSEHOLD_LOCATIONS[preset][0],
+        "households_cover_national_roster": HOUSEHOLD_LOCATIONS[preset][1],
         "completed_material_balance": True,
     }
-    if not isinstance(status, dict) or any(
-        type(status.get(key)) is not type(value) or status[key] != value
-        for key, value in exact.items()
-    ):
+    if not isinstance(status, dict):
         raise ObserverLaunchError(
-            "national economic snapshot has incomplete scope or mismatched identity"
+            "national economic snapshot has incomplete scope or mismatched identity: "
+            "the status is not an object"
+        )
+    wrong = [
+        key
+        for key, value in exact.items()
+        if type(status.get(key)) is not type(value) or status[key] != value
+    ]
+    if wrong:
+        shown = "; ".join(f"{key} is {status.get(key)!r}, expected {exact[key]!r}" for key in wrong)
+        raise ObserverLaunchError(
+            f"national economic snapshot has incomplete scope or mismatched identity: {shown}"
         )
     positive = (
         "household_cohorts",
@@ -808,7 +842,9 @@ def _national_economy_status(
         raise ObserverLaunchError("national economic snapshot lacks authenticated hash evidence")
     if status["nominal_world_hash"] != expected[1]["world_hash"]:
         raise ObserverLaunchError(
-            "national economic snapshot has incomplete scope or mismatched identity"
+            "national economic snapshot has incomplete scope or mismatched identity: "
+            f"nominal_world_hash is {status['nominal_world_hash']}, "
+            f"tick 1 recorded {expected[1]['world_hash']}"
         )
     if type(status.get("read_elapsed_us")) is not int or status["read_elapsed_us"] < 0:
         raise ObserverLaunchError("national economic snapshot has invalid read timing")
@@ -865,8 +901,8 @@ def check_installation(
             "installation check native reader disagrees with the committed period"
         )
     economy_snapshot = (
-        _national_economy_status(client, root, reader, campaign, first)
-        if target.preset in ("national-world", "national-economy")
+        _national_economy_status(client, root, reader, campaign, first, target.preset)
+        if target.preset in HOUSEHOLD_LOCATIONS
         else None
     )
     print(
@@ -1050,6 +1086,7 @@ def main(argv: list[str] | None = None) -> int:
             "statewide-maintenance-both",
             "organize-in-wayne",
             "national-world",
+            "national-world-classes",
             "national-economy",
         ),
         help="choose a new world's material preset; requires New rather than Open",

@@ -1,8 +1,8 @@
 //! Why orders are refused. A typed enum of its own: `MaterialCircuitError`'s code table is not touched.
 
 use crate::{
-    FinalDemandPrincipalId, MaterialCircuitError, OrganizationAccountId, SiteId, StaffingMemberId,
-    StaffingPoolId, UnitId,
+    AccountId, FinalDemandPrincipalId, MaterialCircuitError, OrganizationAccountId, SiteId,
+    StaffingMemberId, StaffingPoolId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -24,6 +24,8 @@ pub enum OrderKind {
     FundPayment,
     /// `WageShareOrder`.
     WageShare,
+    /// `OrganizationPaymentOrder`.
+    OrganizationPayment,
 }
 
 /// Why the orders of a period are refused. Nothing is changed when one is.
@@ -70,6 +72,18 @@ pub enum PeriodOrderError {
         /// The member.
         member_id: StaffingMemberId,
     },
+    /// Hours withheld exactly, or a member share's dues, of no hour (ADR348).
+    NoHours {
+        /// The member.
+        member_id: StaffingMemberId,
+    },
+    /// A member share's dues through a member that is not the payer's (ADR348).
+    NotThePayers {
+        /// The member.
+        member_id: StaffingMemberId,
+        /// The payer named.
+        payer: FinalDemandPrincipalId,
+    },
     /// Struck work at a workplace nobody stopped.
     StruckWorkWithoutStoppage {
         /// The workplace.
@@ -97,6 +111,9 @@ pub enum PeriodOrderError {
     UnknownHousehold(FinalDemandPrincipalId),
     /// A payment that is not positive.
     PaymentNotPositive,
+    /// An organization's payment to an account that is a household's or an organization's, or that the book
+    /// does not hold.
+    PayeeNotPayable(AccountId),
     /// An organization ordered to pay more than it holds.
     FundShort {
         /// The organization.
@@ -187,6 +204,12 @@ impl Display for PeriodOrderError {
                     "the share {share_bps} of {member_id:?} is not within 0 to 10000"
                 )
             }
+            Self::NoHours { member_id } => {
+                write!(f, "an order through {member_id:?} names no hour")
+            }
+            Self::NotThePayers { member_id, payer } => {
+                write!(f, "{member_id:?} is not a member of {payer:?}")
+            }
             Self::NotAWage { member_id } => {
                 write!(f, "the member {member_id:?} is not paid a wage")
             }
@@ -221,6 +244,9 @@ impl Display for PeriodOrderError {
             }
             Self::UnknownHousehold(household) => write!(f, "no household {household:?}"),
             Self::PaymentNotPositive => write!(f, "a payment ordered is not positive"),
+            Self::PayeeNotPayable(payee) => {
+                write!(f, "an organization may not be ordered to pay {payee:?}")
+            }
             Self::FundShort {
                 organization,
                 cash,

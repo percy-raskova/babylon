@@ -11,14 +11,15 @@ use std::fmt::{Formatter, Result as FmtResult};
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, HouseholdContributionUse, HouseholdKind,
-    HouseholdTimeAccounting, LaborCompensation, MaterialCircuitState, MaterialCircuitTransition,
-    MonetaryCircuit, PublicAccountId, PublicAllocation, PublicTransferTreatment, SiteId,
+    AccountId, AdjustmentReceipt, CircuitAccounting, FinalDemandPrincipalId,
+    HouseholdContributionUse, HouseholdKind, HouseholdTimeAccounting, LaborCompensation,
+    MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition, MonetaryCircuit,
+    PublicAccountId, PublicAllocation, PublicSpendingRule, PublicTransferTreatment, SiteId,
     StaffingMemberId, TaxBasis, UnitId,
 };
 use babylon_practice_contract::{
-    CountyReviewConfig, CountyReviewError, CountyReviewGroup, CountyReviewState, CrewPeriodFacts,
-    GroupKind, HourCharge, PayMode, SupportLine,
+    CountyReviewConfig, CountyReviewError, CountyReviewGroup, CountyReviewState, CrewMove,
+    CrewPeriodFacts, GroupKind, HourCharge, PayMode, PerceivedThreat, SupportLine,
 };
 
 use super::register;
@@ -142,6 +143,11 @@ pub struct CountyLaborFacts {
     pub crews: Vec<CrewPeriodFacts>,
     /// One entry for each configured group.
     pub groups: Vec<CountyGroupLabor>,
+    /// The close's moves between configured crews, sorted by the crew left and the host.
+    pub moves: Vec<CrewMove>,
+    /// The county account's spending cap as the close left it. The session reads it here, not from
+    /// the register's state, because the county's own write holds the cap to its lines (`hold_cap_to_lines`).
+    pub spending_limit_micros: i128,
 }
 
 fn index(value: usize) -> Result<u32, CountyReviewRegisterError> {
@@ -405,7 +411,75 @@ fn only<'a, T>(
     Ok(first)
 }
 
-/// One crew's facts. The engine removes people before it hires or lays off, so a staffing
+/// The close's moves between the county's crews, summed by the crew left and the host. A move between
+/// two members that are not the county's is another county's.
+///
+/// # Errors
+///
+/// `Receipt` for a move with one end in the county and the other outside it.
+fn crew_moves(
+    config: &CountyReviewConfig,
+    transition: &MaterialCircuitTransition,
+) -> Result<Vec<CrewMove>, CountyReviewRegisterError> {
+    use CountyReviewRegisterError as E;
+    let mut sums: BTreeMap<(u32, u32), u64> = BTreeMap::new();
+    if transition
+        .adjustments
+        .iter()
+        .all(|row| !matches!(row, AdjustmentReceipt::PlaceMove(_)))
+    {
+        return Ok(Vec::new());
+    }
+    let mut crews = BTreeMap::new();
+    for (position, crew) in config.crews.iter().enumerate() {
+        crews.insert(crew.crew_id, index(position)?);
+    }
+    for row in &transition.adjustments {
+        let AdjustmentReceipt::PlaceMove(moved) = row else {
+            continue;
+        };
+        let from = crews.get(&moved.from_member.as_bytes()).copied();
+        let host = crews.get(&moved.host_member.as_bytes()).copied();
+        match (from, host) {
+            (None, None) => {}
+            (Some(from), Some(host)) => {
+                let sum = sums.entry((from, host)).or_default();
+                *sum = checked_add(*sum, moved.persons)?;
+            }
+            _ => return Err(E::Receipt),
+        }
+    }
+    Ok(sums
+        .into_iter()
+        .map(|((from, host), persons)| CrewMove {
+            from,
+            host,
+            persons,
+        })
+        .collect())
+}
+
+/// A crew's closing counts after the close's moves: less those who left its people looking for work,
+/// plus those it took on.
+fn after_moves(
+    mut facts: CrewPeriodFacts,
+    moves: &[CrewMove],
+) -> Result<CrewPeriodFacts, CountyReviewRegisterError> {
+    for moved in moves {
+        if moved.from == facts.crew {
+            facts.closing_seeking = facts
+                .closing_seeking
+                .checked_sub(moved.persons)
+                .ok_or(CountyReviewRegisterError::Receipt)?;
+        }
+        if moved.host == facts.crew {
+            facts.closing_at_work = checked_add(facts.closing_at_work, moved.persons)?;
+        }
+    }
+    Ok(facts)
+}
+
+/// One crew's facts, before the close's moves. The engine removes people before it hires or lays off, so a staffing
 /// receipt's opening counts are the counts after the removal: the kernel's opening counts are
 /// those plus the people removed. A crew with no staffing receipt in the period keeps the roster's
 /// counts; its wages are still read from its labor-use receipt (zero when it has none).
@@ -471,8 +545,8 @@ fn crew_facts(
             })
         }
         (None, None) => {
-            let at_work = register.state.roster.crew_at_work(at);
-            let seeking = register.state.roster.crew_seeking(at);
+            let at_work = register.state.roster.engine_at_work(at);
+            let seeking = register.state.roster.engine_seeking(at);
             Ok(CrewPeriodFacts {
                 crew: at,
                 accrued_wages_micros: wages,
@@ -565,13 +639,114 @@ pub(super) fn labor_facts(
             .collect(),
         CircuitAccounting::PhysicalControl => return Err(CountyReviewRegisterError::Economy.into()),
     };
+    let moves = crew_moves(&register.config, transition)?;
+    let spending_limit_micros = closed_cap(&register.config, &transition.state)?;
     let crews = (0..register.config.crews.len())
-        .map(|position| crew_facts(register, transition, position))
-        .collect::<Result<_, _>>()?;
+        .map(|position| {
+            let facts = crew_facts(register, transition, position)?;
+            if moves.is_empty() {
+                Ok(facts)
+            } else {
+                after_moves(facts, &moves)
+            }
+        })
+        .collect::<Result<_, CountyReviewRegisterError>>()?;
     let groups = (0..register.config.groups.len())
         .map(|position| group_facts(&register.config, transition, &cohorts, position))
         .collect::<Result<_, _>>()?;
-    Ok(CountyLaborFacts { crews, groups })
+    Ok(CountyLaborFacts {
+        crews,
+        groups,
+        moves,
+        spending_limit_micros,
+    })
+}
+
+/// The county account's budget cap in `state`.
+fn closed_cap(
+    config: &CountyReviewConfig,
+    state: &MaterialCircuitState,
+) -> Result<i128, MaterialWorldError> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(CountyReviewRegisterError::Economy.into());
+    };
+    let account = PublicAccountId::from_bytes(config.public_account_id);
+    let budget = economy
+        .financial
+        .public_budgets
+        .iter()
+        .find(|budget| budget.public_account == account)
+        .ok_or(CountyReviewRegisterError::PublicAccount)?;
+    Ok(budget.period_cap.micro_units())
+}
+
+/// The county keeps its word where public budgets follow receipts or spend idle cash (PER-380): the funding
+/// that opens the next period offers a capped account its whole cap, shared over its rows, so the cap the
+/// close wrote would pay the session's lines more than it announced. The county's capped budget is held to
+/// the sum of its rows, so each row is offered its own amount. The session still reads the cap the close
+/// wrote as its spending limit (`CountyLaborFacts::spending_limit_micros`); spending the county's idle cash
+/// is the session's choice. Without either rule nothing changes.
+pub(super) fn hold_cap_to_lines(
+    config: &CountyReviewConfig,
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+) -> Result<(), MaterialWorldError> {
+    let follows = catalog.market_clearing.as_ref().is_some_and(|policy| {
+        policy.public_budgets_follow_receipts || policy.public_budgets_spend_idle_cash
+    });
+    if !follows {
+        return Ok(());
+    }
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        return Err(CountyReviewRegisterError::Economy.into());
+    };
+    let account = PublicAccountId::from_bytes(config.public_account_id);
+    let rows = economy
+        .financial
+        .public_allocations
+        .iter()
+        .filter(|row| row.public_account == account)
+        .try_fold(0_i128, |sum, row| {
+            sum.checked_add(row.amount_per_period.micro_units())
+        })
+        .ok_or(CountyReviewRegisterError::Arithmetic)?;
+    let budget = economy
+        .financial
+        .public_budgets
+        .iter_mut()
+        .find(|budget| budget.public_account == account)
+        .ok_or(CountyReviewRegisterError::PublicAccount)?;
+    if budget.rule == PublicSpendingRule::CappedInOrder {
+        budget.period_cap = Currency::from_micro_units(rows);
+    }
+    Ok(())
+}
+
+/// The county's choice between its creditors and City PD's force (ADR362 R6), where `account` keeps a debt book:
+/// the book compares City PD's documented `threat` and its creditors' pressure with its memory. Without a book
+/// nothing changes.
+pub(super) fn choose_debt_order(
+    account: PublicAccountId,
+    threat: PerceivedThreat,
+    state: &mut MaterialCircuitState,
+) -> Result<(), MaterialWorldError> {
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        return Err(CountyReviewRegisterError::Economy.into());
+    };
+    let Some(book) = economy
+        .financial
+        .debt_books
+        .iter_mut()
+        .find(|book| book.account == account)
+    else {
+        return Ok(());
+    };
+    book.choose([
+        threat.open_cases,
+        threat.known_members,
+        threat.public_acts_last_13,
+    ])
+    .map_err(|_| CountyReviewRegisterError::Arithmetic.into())
 }
 
 /// Replaces the household support rows of the configured groups with the session's lines, at

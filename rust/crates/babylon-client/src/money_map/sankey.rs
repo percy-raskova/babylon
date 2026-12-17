@@ -42,6 +42,7 @@ pub(super) fn paint(
 ) {
     if !view.is_changed()
         && !obs.ui.is_changed()
+        && !obs.position.is_changed()
         && !obs.primary.is_changed()
         && !obs.session.is_changed()
     {

@@ -6,9 +6,10 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    self as engine, AccountId, AdjustmentReceipt, FinalDemandPrincipalId, GoodId,
-    LaborCompensation, MaterialCircuitState, PublicSpendingRule, RestartTest, SiteId,
-    StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId,
+    self as engine, AccountId, AdjustmentReceipt, CircuitAccounting, EmploymentTerms,
+    FinalDemandPrincipalId, GoodId, LaborCompensation, MaterialCircuitState,
+    MemberLaborCapacityRow, OutboundOrderId, PoolMembers, PublicSpendingRule, RestartTest, SiteId,
+    StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId, MAX_STAFFING_MEMBERS,
 };
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
@@ -29,8 +30,11 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use strike_reading::StrikeReading;
 use uuid::Uuid;
 
+#[path = "support/capacity_chain.rs"]
+mod capacity_chain;
 #[path = "support/country_bands.rs"]
 mod country_bands;
 #[path = "support/country_bench.rs"]
@@ -45,28 +49,66 @@ mod country_seekers;
 mod country_sizes;
 #[path = "support/demand_record.rs"]
 mod demand_record;
+#[path = "support/earnings.rs"]
+mod earnings;
 #[path = "support/economy_health.rs"]
 mod economy_health;
+#[path = "support/equipment_count.rs"]
+mod equipment_count;
 #[path = "support/first_periods.rs"]
 mod first_periods;
 #[path = "support/household_accounts.rs"]
 mod household_accounts;
+#[path = "support/household_services.rs"]
+mod household_services;
+#[path = "support/money_by_holder.rs"]
+mod money_by_holder;
+#[path = "support/money_circuit.rs"]
+mod money_circuit;
+#[path = "support/plan_terms.rs"]
+mod plan_terms;
+#[path = "support/provider_plans.rs"]
+mod provider_plans;
+#[path = "support/public_accounts.rs"]
+mod public_accounts;
+#[path = "support/reproduction.rs"]
+mod reproduction;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
 mod shared_custom_rows;
+#[path = "support/site_money.rs"]
+mod site_money;
+#[path = "support/strike_reading.rs"]
+mod strike_reading;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
+#[path = "support/tick_reading.rs"]
+mod tick_reading;
+#[path = "support/where_it_stops.rs"]
+mod where_it_stops;
+#[path = "support/work_limits.rs"]
+mod work_limits;
 
+use capacity_chain::{ChainCarried, ChainFacts, ChainOpen};
 use country_bands::{Bands, Held};
-use country_bench::{BenchError, BenchPeriod, CountryBench, RuleSet};
+use country_bench::{BenchError, BenchPeriod, CountryBench, Parts, RuleSet};
 use country_seekers::Wages;
 use country_sizes::{CountrySizes, PlaceKey, PlaceSizes, SEEKER_BOUND};
 use demand_record::{Counties, Moving, Reading, Table};
 use economy_health::{BenchReceipts, Census, Opening};
+use equipment_count::{EquipmentClose, EquipmentFacts};
 use first_periods::{Close, Facts};
 use household_accounts::{AccountReading, AccountSpec, PeriodReading, Session, TopTenth};
+use household_services::{AccountCarried, AccountFacts, AccountOpen};
+use money_by_holder::{HolderCarried, HolderFacts, HolderOpen};
+use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
+use plan_terms::{PlanFacts, PlanOpen, PriceBase};
+use reproduction::ReproductionRun;
 use supply_chain::{ChainSite, Names};
+use tick_reading::TickReaders;
+use where_it_stops::{StopsCarried, StopsOpen};
+use work_limits::{Customers, LimitFacts, RunOpen};
 
 /// The County Review's recorded campaign; no organizer commitment is made, so the run matches its
 /// `no-contact` line.
@@ -1616,6 +1658,12 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             AdjustmentReceipt::Restart(_) => 5,
             AdjustmentReceipt::OwnerSpare(_) => 6,
             AdjustmentReceipt::GoodsOffer(_) => 7,
+            // An advance paid back, a delivery paid and a restocking row sized are no rule's row: the `rules` column has no key for it.
+            AdjustmentReceipt::AdvanceReturn(_)
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => continue,
         };
         counts[at] += 1;
     }
@@ -1830,6 +1878,7 @@ fn one_period_with_all_six_rules_closes() {
                 RestartTest::Failed => restarts[1] += 1,
                 RestartTest::NoBuyer => restarts[2] += 1,
                 RestartTest::Restarted => restarts[3] += 1,
+                RestartTest::WithoutCash => {}
             },
             _ => {}
         }
@@ -3005,6 +3054,12 @@ const DAY_ONE_SHORT_CEILING_PPM: u128 = 80_000;
 /// The rebuilt opening plays its first eight periods under the country's rules and the committed side file. No
 /// period is refused and money is equal in every row; after each close the tables of `first_periods` are printed,
 /// and the lead's bands (each a floor under what the probe of 29 November gave) are asserted after the print.
+fn print_lines(lines: &[String]) {
+    for line in lines {
+        println!("{line}");
+    }
+}
+
 #[test]
 #[ignore = "eight periods of the rebuilt country"]
 fn the_rebuilt_opening_closes_its_first_periods() {
@@ -3014,11 +3069,38 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         .expect("the bench opens");
     let bands = Bands::read(&catalog).expect("the bands of the opening are read");
     let facts = Facts::read(catalog.opening(), bench.catalog());
+    let limits = LimitFacts::read(catalog.opening(), bench.catalog());
     println!("{}", first_periods::header());
+    println!("{}", work_limits::header());
+    let circuit = CircuitFacts::read(catalog.opening(), bench.catalog());
+    println!("{}", money_circuit::header());
+    println!("{}", circuit.rules());
+    let mut carried = Carried::default();
+    let plan_facts = PlanFacts::read(bench.catalog());
+    println!("{}", plan_terms::header());
+    let chain = ChainFacts::read(&facts, bench.catalog());
+    println!("{}", capacity_chain::header());
+    let mut chain_carried = ChainCarried::default();
+    let account = AccountFacts::read(catalog.opening());
+    println!("{}", household_services::header());
+    let mut account_carried = AccountCarried::default();
+    let mut price_base = PriceBase::default();
+    let mut nameplates = BTreeMap::new();
+    for line in
+        work_limits::opening_nameplate_lines(&facts, &limits, bench.state(), &mut nameplates)
+    {
+        println!("{line}");
+    }
+    let mut customers = Customers::default();
     let mut rows: Vec<Value> = Vec::new();
     let mut closes: Vec<Close> = Vec::new();
     for period in 1..=8_u64 {
         let open = Opening::read(&census, bench.catalog(), bench.state());
+        let run_open = RunOpen::read(bench.state());
+        let circuit_open = CircuitOpen::read(&circuit, bench.state());
+        let plan_open = PlanOpen::read(bench.state());
+        let chain_open = ChainOpen::read(bench.state());
+        let account_open = AccountOpen::read(bench.state());
         let cash_open = facts.household_cash(bench.state());
         let stepped = bench.step().unwrap_or_else(|error| {
             panic!("period {period} of the rebuilt opening is refused: {error:?}")
@@ -3036,19 +3118,810 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         let cash = (cash_open, facts.household_cash(state));
         let close = first_periods::close(&facts, &stepped, &row, cash, freight)
             .unwrap_or_else(|error| panic!("period {period}'s tables are refused: {error}"));
-        for line in &close.lines {
-            println!("{line}");
-        }
+        print_lines(&close.lines);
+        let limit_lines = work_limits::close(
+            &facts,
+            &limits,
+            &run_open,
+            &stepped,
+            state,
+            &mut nameplates,
+            &mut customers,
+        )
+        .unwrap_or_else(|error| panic!("period {period}'s work limits are refused: {error}"));
+        print_lines(&limit_lines);
+        let circuit_lines =
+            money_circuit::close(&circuit, &circuit_open, &stepped, state, &mut carried)
+                .unwrap_or_else(|error| {
+                    panic!("period {period}'s money circuit is refused: {error}")
+                });
+        print_lines(&circuit_lines);
+        let plan_lines = plan_terms::close(
+            (&facts, &circuit, &plan_facts),
+            &plan_open,
+            &stepped,
+            state,
+            &mut price_base,
+        )
+        .unwrap_or_else(|error| panic!("period {period}'s plan terms are refused: {error}"));
+        print_lines(&plan_lines);
+        capacity_chain::print_close(&chain, &chain_open, &stepped, state, &mut chain_carried);
+        print_lines(&household_services::close(
+            (&facts, &account),
+            &account_open,
+            &stepped,
+            state,
+            &mut account_carried,
+        ));
         closes.push(close);
         rows.push(row);
     }
+    println!("{}", work_limits::customers_total_line(&customers));
     assert_money_totals_equal(&json!({ "periods": rows }));
     assert_eq!(rows.len(), 8);
     assert_first_period_bands(&closes);
 }
 
+/// One close of the thirteen-period count: the bands' close, the row's money total, and goods and services made.
+struct CountedClose {
+    close: Close,
+    money: Value,
+    made: Made,
+    equipment: EquipmentClose,
+}
+
+fn print_machines_at_the_open(set: RuleSet, bench: &CountryBench) {
+    println!(
+        "COUNT {} OPEN: machines installed {}",
+        set.name(),
+        EquipmentFacts::installed(bench.state()),
+    );
+}
+
+/// The rebuilt opening played `periods` periods under `set`. No period is refused and no account is left under
+/// zero. One line a close is printed: people at work, goods made, services made (by every seller, and by the
+/// private service providers alone), the money total, the purchase reserve and the equipment orders.
+fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
+    let scenario = Scenario::TwelveTrades;
+    let (catalog, census) = match makers_of(set) {
+        Some(makers) => captured_with_ways(makers),
+        None => scenario.captured(),
+    };
+    let mut bench =
+        CountryBench::open_with(catalog.opening(), set, scenario.wages()).expect("the bench opens");
+    let bands = Bands::read(&catalog).expect("the bands of the opening are read");
+    let facts = Facts::read(catalog.opening(), bench.catalog());
+    let circuit = CircuitFacts::read(catalog.opening(), bench.catalog());
+    let mut equipment_facts = EquipmentFacts::read(bench.catalog());
+    print_machines_at_the_open(set, &bench);
+    // `COUNT_HOLDERS` asks for the tables of the money by kind of holder (PER-378) after each close.
+    let holders = std::env::var_os("COUNT_HOLDERS")
+        .map(|_| HolderFacts::read(catalog.opening(), bench.catalog()));
+    let mut holders_carried = HolderCarried::default();
+    let mut stops_carried = StopsCarried::default();
+    if let Some(facts) = &holders {
+        print_lines(&money_by_holder::opening_lines(
+            facts,
+            &mut holders_carried,
+            bench.state(),
+        ));
+    }
+    let mut reproduction = ReproductionRun::asked(catalog.opening(), bench.catalog());
+    let mut counted = Vec::new();
+    for period in 1..=periods {
+        let open = Opening::read(&census, bench.catalog(), bench.state());
+        reproduction.open(bench.state());
+        let circuit_open = CircuitOpen::read(&circuit, bench.state());
+        let holders_open = holders
+            .as_ref()
+            .map(|facts| HolderOpen::read(facts, &mut holders_carried, bench.state()));
+        let stops_open = holders.as_ref().map(|_| StopsOpen::read(bench.state()));
+        let cash_open = facts.household_cash(bench.state());
+        let stepped = bench.step().unwrap_or_else(|error| {
+            panic!("period {period} under {} is refused: {error:?}", set.name())
+        });
+        let mut row = bench_row(&census, &open, &stepped, &bench);
+        add_earners(&mut row, &bands, &stepped, &bench)
+            .unwrap_or_else(|error| panic!("period {period}'s earners are refused: {error:?}"));
+        let state = bench.state();
+        for (account, cash) in economy_health::economy(state).book.cash_accounts() {
+            assert!(
+                cash.micro_units() >= 0,
+                "period {period} under {} leaves {account:?} under zero",
+                set.name()
+            );
+        }
+        let freight = (
+            state.freight.len(),
+            economy_health::economy(state).aid.freight.len(),
+        );
+        let cash = (cash_open, facts.household_cash(state));
+        let close = first_periods::close(&facts, &stepped, &row, cash, freight)
+            .unwrap_or_else(|error| panic!("period {period}'s tables are refused: {error}"));
+        let made = money_circuit::made(&circuit, &circuit_open, &stepped);
+        let equipment = equipment_facts.close(state, &stepped);
+        println!(
+            "COUNT {} CLOSE {period}: people at work (thousands) {}; goods made {}, services made {} and of them by private service providers {} (thousand millions of dollars at the prices posted at the open); money total {}; {}",
+            set.name(),
+            first_periods::people(close.at_work),
+            money_circuit::bn(made.goods),
+            money_circuit::bn(made.services),
+            money_circuit::bn(made.private_services),
+            row["money"]["total"],
+            equipment.line(),
+        );
+        println!(
+            "COUNT {} PUBLIC {period}: {}",
+            set.name(),
+            public_accounts::line(state, &stepped),
+        );
+        if let (Some(facts), Some(open)) = (&holders, &holders_open) {
+            print_lines(&money_by_holder::close(
+                facts,
+                open,
+                &stepped,
+                state,
+                &mut holders_carried,
+            ));
+        }
+        print_lines(&reproduction.close(&stepped, state));
+        if let (Some(facts), Some(open)) = (&holders, &stops_open) {
+            print_lines(&where_it_stops::close(
+                facts,
+                open,
+                &stepped,
+                state,
+                &mut stops_carried,
+            ));
+        }
+        counted.push(CountedClose {
+            close,
+            money: row["money"]["total"].clone(),
+            made,
+            equipment,
+        });
+    }
+    counted
+}
+
+/// The count of thirteen periods with service inputs from the market (PER-370) beside the country's set
+/// without. It asserts invariants only: no period refused, no account under zero, money equal at every close of
+/// both runs, no band of the first closes failed, and people at work at close 13 at least twice the figure
+/// without the flag. It does not assert that the country holds: the probes of 3 December gave a fall of about
+/// 2% a period under the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: with service inputs from the market and without"]
+fn the_service_market_mend_counts_thirteen_periods() {
+    let without = count_closes(RuleSet::Country, 13);
+    let with = count_closes(RuleSet::CountryMarketInputs, 13);
+    for (name, run) in [("without", &without), ("with", &with)] {
+        assert_eq!(run.len(), 13, "{name} the flag, thirteen closes");
+        assert!(
+            run.iter().all(|row| row.money == without[0].money),
+            "{name} the flag, the money total of every close is equal"
+        );
+    }
+    let closes = |run: Vec<CountedClose>| run.into_iter().map(|row| row.close).collect::<Vec<_>>();
+    let (last_without, last_with) = (&without[12], &with[12]);
+    println!(
+        "COUNT CLOSE 13: people at work (thousands) without {} with {}; goods made without {} with {}; services made without {} with {}; of them by private service providers without {} with {}",
+        first_periods::people(last_without.close.at_work),
+        first_periods::people(last_with.close.at_work),
+        money_circuit::bn(last_without.made.goods),
+        money_circuit::bn(last_with.made.goods),
+        money_circuit::bn(last_without.made.services),
+        money_circuit::bn(last_with.made.services),
+        money_circuit::bn(last_without.made.private_services),
+        money_circuit::bn(last_with.made.private_services),
+    );
+    assert!(
+        last_with.close.at_work >= 2 * last_without.close.at_work,
+        "people at work at close 13 with the flag are at least twice those without"
+    );
+    assert_first_period_bands(&closes(with));
+}
+
 /// The lead's four bands over the tables of the first closes. Each miss is printed before the assertion fails.
 fn assert_first_period_bands(closes: &[Close]) {
+    let misses = missed_first_period_bands(closes);
+    assert!(
+        misses.is_empty(),
+        "a band is missed (a finding): {misses:?}"
+    );
+}
+
+/// The makers of machines a home process has a way to in the count of a set: three (`COUNT_MAKERS` names
+/// another number, 1 for the dealt maker alone) where the set lets any maker fill an order, else the opening as
+/// the scenario gives it.
+fn makers_of(set: RuleSet) -> Option<u8> {
+    let RuleSet::CountryMended(parts) = set else {
+        return None;
+    };
+    if !parts.has(Parts::ANY_MAKER) {
+        return None;
+    }
+    let makers = std::env::var("COUNT_MAKERS").map_or(3, |text| {
+        text.parse::<u8>()
+            .expect("COUNT_MAKERS is a small whole number")
+    });
+    (makers > 1).then_some(makers)
+}
+
+/// The rebuilt country read with its side file and an `[equipment_ways]` table after it: each home process
+/// that buys its machines at home has a way to its `makers` nearest makers (PER-379).
+fn captured_with_ways(makers: u8) -> (CapturedEconomicCatalog, Census) {
+    let mut side = OPENING_CUSTOM.to_vec();
+    side.extend_from_slice(format!("\n[equipment_ways]\nmakers = {makers}\n").as_bytes());
+    let input = economic_catalog::national_catalog_input_for(&joined_with(&side))
+        .expect("the defines, the side file and the ways parse");
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .expect("the national campaign");
+    let census = Census::observed(catalog.opening()).expect("the opening pays some member a wage");
+    let ways = catalog.opening().logistics.supplier_routes.len();
+    println!("COUNT WAYS: {makers} makers a home process; {ways} supply ways in the opening");
+    (catalog, census)
+}
+
+/// The adjusted country on the real tick for `BABYLON_TICK_PERIODS` periods (thirteen unless set), with the
+/// bench's tables printed of each close (PER-370). Nothing is asserted but that no period is refused.
+#[test]
+#[ignore = "PER-370: the adjusted country on the tick with the bench's readers, about a minute a period"]
+fn the_adjusted_country_is_read_on_the_tick() {
+    let periods = std::env::var("BABYLON_TICK_PERIODS").map_or(13, |text| {
+        text.parse()
+            .expect("BABYLON_TICK_PERIODS is a count of periods")
+    });
+    let opening = captured_with_adjustment(Adjustment::On);
+    // The session's name seeds what the tick draws, and the run's course follows it from the third period:
+    // the default is the name of the plain run of `national_adjusted_tick`, whose course this then repeats.
+    let name = std::env::var("BABYLON_TICK_SESSION")
+        .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
+    let mut live = opened_session(captured_with_adjustment(Adjustment::On), &name);
+    let mut readers = TickReaders::read(opening.opening(), live.catalog());
+    drop(opening);
+    readers.open(&live);
+    for period in 1..=periods {
+        if let Err(error) = readers.close(&mut live, period) {
+            println!("TICK REFUSED period {period} {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// A stoppage at one workplace of the adjusted country on the real tick (ADR343, criterion 4; PER-395). The
+/// workplace's people withhold every hour from `BABYLON_STRIKE_FROM` (period 6 unless set) for
+/// `BABYLON_STRIKE_PERIODS` periods (three unless set); `BABYLON_STRIKE=off` runs the same periods without it,
+/// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
+/// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
+/// buyers. Nothing is asserted but that no period is refused and a workplace is found.
+#[test]
+#[ignore = "PER-395: a strike on the tick, about a minute a period; run twice, with and without the strike"]
+fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
+    let number = |name: &str, default: u64| {
+        std::env::var(name).map_or(default, |text| {
+            text.parse()
+                .unwrap_or_else(|_| panic!("{name} is a count of periods"))
+        })
+    };
+    let periods = number("BABYLON_TICK_PERIODS", 20);
+    let from = number("BABYLON_STRIKE_FROM", 6);
+    let length = number("BABYLON_STRIKE_PERIODS", 3);
+    let striking = std::env::var("BABYLON_STRIKE").map_or(true, |text| text != "off");
+    let name = std::env::var("BABYLON_TICK_SESSION")
+        .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
+    let opening = captured_with_adjustment(Adjustment::On);
+    let mut live = opened_session(captured_with_adjustment(Adjustment::On), &name);
+    let mut readers = TickReaders::read(opening.opening(), live.catalog());
+    drop(opening);
+    readers.open(&live);
+    let mut strike = StrikeReading::default();
+    for period in 1..=periods {
+        strike.open(&live);
+        if period == from {
+            strike
+                .choose(&live)
+                .expect("a workplace that pays wages buys from and sells to other workplaces");
+        }
+        strike.at_open(period, &live);
+        let struck_now = striking && period >= from && period < from + length;
+        let orders = struck_now.then(|| strike.orders(&live, period)).flatten();
+        if let Err(error) =
+            readers.close_with_orders(&mut live, period, orders.as_ref(), |receipts| {
+                strike.read(period, receipts, struck_now);
+            })
+        {
+            println!("TICK REFUSED period {period} {error}");
+            std::process::exit(1);
+        }
+        strike.cash(period, &live);
+    }
+}
+
+/// What a side file writes in its `[economy_adjustment]` table (PER-371).
+#[derive(Clone, Copy)]
+enum Adjustment {
+    On,
+    Off,
+}
+
+/// The rebuilt country read with its side file and an `[economy_adjustment]` table after it (PER-371).
+fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
+    let enabled = matches!(written, Adjustment::On);
+    let mut side = OPENING_CUSTOM.to_vec();
+    side.extend_from_slice(format!("\n[economy_adjustment]\nenabled = {enabled}\n").as_bytes());
+    // Bills between businesses (PER-393) for a measuring run: `BABYLON_TICK_BILLS=on`.
+    if std::env::var("BABYLON_TICK_BILLS").is_ok_and(|text| text == "on") {
+        side.extend_from_slice(b"\n[credit]\nbills = true\n");
+    }
+    let input = economic_catalog::national_catalog_input_for(&joined_with(&side))
+        .expect("the defines, the side file and the setting parse");
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .expect("the national campaign")
+}
+
+/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14,
+/// 15, 16, 17, 18, 19, 20, 21, 22 and 23.
+fn adjusted_parts() -> Parts {
+    Parts::ANY_MAKER
+        .and(Parts::PAID_AT_DELIVERY)
+        .and(Parts::FREE_CASH)
+        .and(Parts::FOLLOW_LABOUR)
+        .and(Parts::NO_CEILING)
+        .and(Parts::EQUIPMENT_ADVANCE)
+        .and(Parts::NEED_BUDGET)
+        .and(Parts::EQUIPMENT_FUND)
+        .and(Parts::RESTOCK_MOVES)
+        .and(Parts::IDLE_PUBLIC_CASH)
+        .and(Parts::RESTART_SUPPLIERS)
+        .and(Parts::RESTART_UNOFFERED)
+        .and(Parts::OWNER_WAGES)
+        .and(Parts::ON_ORDER_AT_OPENING)
+        .and(Parts::PLAN_ROOM)
+        .and(Parts::PLAN_HELD_BACK)
+        .and(Parts::EQUIPMENT_AHEAD)
+        .and(Parts::SHARED_MARGIN)
+        .and(Parts::HOURS_WORKED)
+        .and(Parts::WORKPLACES_FIRST)
+        .and(Parts::EMPLOYERS_MOVE_PAY)
+}
+
+/// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
+/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 and 23, and its supply ways are those of
+/// `[equipment_ways] makers = 3`.
+#[test]
+fn the_setting_asks_what_the_mended_bench_asks() {
+    let (ways, _census) = captured_with_ways(3);
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let (ways, adjusted) = (ways.opening(), adjusted.opening());
+    let set = RuleSet::CountryMended(adjusted_parts());
+    assert_eq!(
+        set.name(),
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay"
+    );
+    let bench = country_rules::market_policy(ways, set)
+        .expect("the bench builds its policy")
+        .expect("the rebuilt country clears by price");
+    assert!(
+        !bench.equipment_from_realized_surplus && !bench.public_budgets_follow_receipts,
+        "parts 6 and 7 are not asked for"
+    );
+    assert_eq!(bench.adjustments.len(), 7, "the seven rules of ADR314");
+    assert!(
+        adjusted.market_clearing.as_ref() == Some(&bench),
+        "the setting's policy is the bench's"
+    );
+    assert!(
+        adjusted.logistics.supplier_routes == ways.logistics.supplier_routes,
+        "the setting's supply ways are those of three makers"
+    );
+}
+
+/// The money of a compiled opening: every account's cash and every reserve.
+fn compiled_money(compiled: &CompiledEconomicOpening) -> i128 {
+    let CircuitAccounting::Monetary(economy) = &compiled.state.accounting else {
+        panic!("the country is monetary");
+    };
+    economy
+        .book
+        .total_cash_and_reserves()
+        .expect("the book totals")
+        .micro_units()
+}
+
+/// PER-370: under the setting the opening has machines on order. Each is the purchase of period 0 of a process
+/// with an investment policy, paid at delivery with its advance on record; the same opening without the flag has
+/// no order, and the advances move no money out of the opening's total.
+#[test]
+fn the_setting_opens_with_machines_on_order() {
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let with = adjusted.opening().compile().expect("the opening compiles");
+    let mut quiet = adjusted.opening().clone();
+    quiet
+        .market_clearing
+        .as_mut()
+        .expect("the setting writes a market policy")
+        .equipment_on_order_at_opening = false;
+    let without = quiet
+        .compile()
+        .expect("the opening compiles without the flag");
+    assert_eq!(without.state.orders.len(), 0, "no order without the flag");
+    assert_eq!(
+        compiled_money(&with),
+        compiled_money(&without),
+        "money is conserved"
+    );
+    let policies = &with
+        .catalog
+        .equipment_content()
+        .expect("the country has machines")
+        .investment_policies;
+    let ids: BTreeSet<_> = policies
+        .iter()
+        .map(|policy| engine::equipment_purchase_order_id(0, policy.process_id))
+        .collect();
+    let CircuitAccounting::Monetary(economy) = &with.state.accounting else {
+        panic!("the country is monetary");
+    };
+    let mut advance = 0_i128;
+    for order in &with.state.orders {
+        assert!(ids.contains(&order.order_id), "a purchase of period 0");
+        assert_eq!((order.shipped, order.delivered), (0, 0));
+        let record = economy
+            .book
+            .purchase(OutboundOrderId::Delivery(
+                engine::equipment_advance_order_id(order.order_id),
+            ))
+            .map_or(0, |row| row.unit_price.micro_units());
+        advance += record * i128::from(order.ordered);
+    }
+    let units: u64 = with.state.orders.iter().map(|order| order.ordered).sum();
+    println!(
+        "OPENING-ORDERS {} orders of {} buying processes for {units} machines; advances {} micro-dollars",
+        with.state.orders.len(),
+        policies.len(),
+        advance
+    );
+    assert!(units > 0, "the opening has machines on order");
+}
+
+/// The wage terms and the member hours of a bench's state.
+fn terms_and_hours(bench: &CountryBench) -> (&[EmploymentTerms], &[MemberLaborCapacityRow]) {
+    match &bench.state().accounting {
+        CircuitAccounting::Monetary(economy) => (&economy.employment, &economy.member_labor),
+        CircuitAccounting::PhysicalControl => panic!("the country is monetary"),
+    }
+}
+
+/// The members of every pool, counted.
+fn members_of(pools: &[PoolMembers]) -> usize {
+    pools.iter().map(|pool| pool.members.len()).sum()
+}
+
+/// PER-371: under the setting the opening itself holds the seekers' rows and the places. They are the rows the
+/// bench makes in memory for the rebuilt country (the place's average wage where a pool pays none), in the
+/// bench's order, so the bench finds nothing to add: 94,416 members against 23,283, under the engine's limit.
+#[test]
+fn the_setting_writes_the_seekers_the_bench_makes() {
+    let (ways, _census) = captured_with_ways(3);
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let (ways, adjusted) = (ways.opening(), adjusted.opening());
+    let set = RuleSet::CountryMended(adjusted_parts());
+    let wages = Scenario::TwelveTrades.wages();
+    let bench =
+        CountryBench::open_with(ways, set, wages).expect("the bench opens with its own rows");
+    let own =
+        CountryBench::open_with(adjusted, set, wages).expect("the bench opens on the opening");
+    let added = country_seekers::seeker_rows(adjusted, own.places(), wages)
+        .expect("the bench reads the opening's seekers");
+    assert!(
+        added.members.is_empty() && added.terms.is_empty() && added.hours.is_empty(),
+        "the opening holds every seeker: the bench adds none"
+    );
+    assert!(own.places() == bench.places(), "the places are the bench's");
+    assert!(
+        adjusted.staffing_places().expect("the opening's places") == bench.places(),
+        "the opening derives the places the bench runs"
+    );
+    assert!(
+        own.members() == bench.members(),
+        "the members are the bench's, in its order"
+    );
+    assert!(
+        own.staffing() == bench.staffing(),
+        "the pools are the bench's"
+    );
+    assert!(
+        terms_and_hours(&own) == terms_and_hours(&bench),
+        "the wage terms and the hours of period 1 are the bench's"
+    );
+    let without: usize = ways.staffing.iter().map(|pool| pool.members.len()).sum();
+    let with: usize = adjusted
+        .staffing
+        .iter()
+        .map(|pool| pool.members.len())
+        .sum();
+    println!("SEEKERS members without {without}, with {with}");
+    assert_eq!((without, with), (23_283, 94_416));
+    assert_eq!(members_of(own.members()), with);
+    assert_eq!(
+        adjusted.employment.len(),
+        with,
+        "a wage term for each member"
+    );
+    assert!(with <= MAX_STAFFING_MEMBERS, "under the engine's limit");
+    // Each pool keeps its own members first, as the scenario gives them, and nothing else of the opening moves.
+    for (seed, plain) in adjusted.staffing.iter().zip(&ways.staffing) {
+        assert!(seed.pool == plain.pool && seed.workplace == plain.workplace);
+        assert_eq!(seed.members[..plain.members.len()], plain.members[..]);
+        assert!(seed.members[plain.members.len()..]
+            .iter()
+            .all(|member| member.employed == 0
+                && member.reserve == 0
+                && member.member.labor_force() == 0));
+    }
+    assert!(adjusted.sites == ways.sites, "the sites are the same");
+    assert!(
+        adjusted.households == ways.households,
+        "the households are the same"
+    );
+    assert!(
+        adjusted
+            .employment
+            .windows(2)
+            .all(|pair| pair[0].member_id < pair[1].member_id),
+        "the wage terms stay in member order"
+    );
+}
+
+/// PER-371: the country with the seekers in its opening builds its foundation: the graph takes a node for each
+/// seeker and the staffing composition takes each member.
+#[test]
+fn the_opening_with_seekers_builds_its_foundation() {
+    let started = Instant::now();
+    let catalog = captured_with_adjustment(Adjustment::On);
+    catalog
+        .create_foundation(
+            ReplaySessionId::try_from("adjusted-opening").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the adjusted country builds the foundation");
+    println!("SEEKERS foundation built in {:?}", started.elapsed());
+}
+
+/// PER-371: with the setting written off, the opening asks for no rule and has the ways the scenario gives it.
+#[test]
+fn the_setting_written_off_asks_for_nothing() {
+    let (plain, _census) = Scenario::TwelveTrades.captured();
+    let off = captured_with_adjustment(Adjustment::Off);
+    let (plain, off) = (plain.opening(), off.opening());
+    assert!(
+        off.market_clearing == plain.market_clearing,
+        "no rule is asked for"
+    );
+    let clearing = off
+        .market_clearing
+        .as_ref()
+        .expect("the rebuilt country clears by price");
+    assert!(clearing.adjustments.is_empty() && !clearing.plans_from_spare_money);
+    assert!(
+        off.logistics.supplier_routes == plain.logistics.supplier_routes,
+        "no supply way is added"
+    );
+    assert!(off.staffing == plain.staffing, "no member is added");
+    assert!(off.employment == plain.employment, "no term is added");
+}
+
+/// The count of thirteen periods under the mend with some of the four rules of PER-379 beside the mend alone.
+/// It asserts invariants only: no period refused, no account under zero (both in `count_closes`), money equal
+/// at every close of both runs, and no band of the first closes missed with the rules that is passed without
+/// them. It does not assert that the country holds.
+fn count_parts_beside_the_mend(parts: Parts) {
+    let without = count_closes(RuleSet::CountryMended(Parts::NONE), 13);
+    let with = count_closes(RuleSet::CountryMended(parts), 13);
+    for (name, run) in [("without", &without), ("with", &with)] {
+        assert_eq!(run.len(), 13, "{name} the rules, thirteen closes");
+        assert!(
+            run.iter().all(|row| row.money == without[0].money),
+            "{name} the rules, the money total of every close is equal"
+        );
+    }
+    let (last_without, last_with) = (&without[12], &with[12]);
+    println!(
+        "COUNT CLOSE 13: people at work (thousands) without {} with {}; goods made without {} with {}; services made without {} with {}; purchase reserve without {} with {}; equipment units waiting unsent without {} with {}",
+        first_periods::people(last_without.close.at_work),
+        first_periods::people(last_with.close.at_work),
+        money_circuit::bn(last_without.made.goods),
+        money_circuit::bn(last_with.made.goods),
+        money_circuit::bn(last_without.made.services),
+        money_circuit::bn(last_with.made.services),
+        money_circuit::bn(last_without.equipment.reserve),
+        money_circuit::bn(last_with.equipment.reserve),
+        last_without.equipment.waiting_units,
+        last_with.equipment.waiting_units,
+    );
+    let closes = |run: Vec<CountedClose>| run.into_iter().map(|row| row.close).collect::<Vec<_>>();
+    let missed_without = missed_first_period_bands(&closes(without));
+    let missed_with = missed_first_period_bands(&closes(with));
+    let new: Vec<&String> = missed_with
+        .iter()
+        .filter(|miss| !missed_without.contains(miss))
+        .collect();
+    assert!(
+        new.is_empty(),
+        "a band passed without the rules is missed with them: {new:?}"
+    );
+}
+
+/// One run of the count under `COUNT_PARTS`, a list of the numbers of the rules asked for ("" for the mend
+/// alone, "3" for the cash rule, "1,3" for two, "5" for equipment without the opening's ceiling,
+/// "6" for equipment from realized surplus, "7" for public budgets that follow receipts, "8" for an advance on
+/// equipment at the order, "9" for a budget for each need of a household, "10" for a fund for
+/// equipment before the owners are paid, "11" for restocking that moves to a buyer's other makers, "12" for public accounts that spend their idle
+/// cash), for `COUNT_PERIODS` periods (13 when absent). It asserts what
+/// `count_closes` asserts and that the money total of every close is equal.
+#[test]
+#[ignore = "one run of the rebuilt country under the mend and the rules COUNT_PARTS names"]
+fn the_mended_country_counts_the_parts_asked_for() {
+    let named = std::env::var("COUNT_PARTS").unwrap_or_default();
+    let mut parts = Parts::NONE;
+    for number in named
+        .split(',')
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+    {
+        parts = parts.and(match number {
+            "1" => Parts::ANY_MAKER,
+            "2" => Parts::PAID_AT_DELIVERY,
+            "3" => Parts::FREE_CASH,
+            "4" => Parts::FOLLOW_LABOUR,
+            "5" => Parts::NO_CEILING,
+            "6" => Parts::FROM_SURPLUS,
+            "7" => Parts::BUDGETS_FOLLOW_RECEIPTS,
+            "8" => Parts::EQUIPMENT_ADVANCE,
+            "9" => Parts::NEED_BUDGET,
+            "10" => Parts::EQUIPMENT_FUND,
+            "11" => Parts::RESTOCK_MOVES,
+            "12" => Parts::IDLE_PUBLIC_CASH,
+            "13" => Parts::RESTART_SUPPLIERS,
+            "14" => Parts::RESTART_UNOFFERED,
+            "15" => Parts::OWNER_WAGES,
+            "16" => Parts::ON_ORDER_AT_OPENING,
+            "17" => Parts::PLAN_ROOM,
+            "18" => Parts::PLAN_HELD_BACK,
+            "19" => Parts::EQUIPMENT_AHEAD,
+            "20" => Parts::SHARED_MARGIN,
+            "21" => Parts::HOURS_WORKED,
+            "22" => Parts::WORKPLACES_FIRST,
+            "23" => Parts::EMPLOYERS_MOVE_PAY,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 23"),
+        });
+    }
+    let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {
+        text.parse::<u64>()
+            .expect("COUNT_PERIODS is a whole number")
+    });
+    let run = count_closes(RuleSet::CountryMended(parts), periods);
+    assert!(
+        run.iter().all(|row| row.money == run[0].money),
+        "the money total of every close is equal"
+    );
+}
+
+/// The country's set with no flag of PER-370 or PER-379, eight periods: the figures the flags must leave as
+/// they are. It asserts what `count_closes` asserts and that the money total of every close is equal.
+#[test]
+#[ignore = "eight periods of the rebuilt country under the country's set, no flag asked for"]
+fn the_country_without_a_flag_counts_eight_periods() {
+    let run = count_closes(RuleSet::Country, 8);
+    assert!(
+        run.iter().all(|row| row.money == run[0].money),
+        "the money total of every close is equal"
+    );
+}
+
+/// Any maker with stock fills an equipment order (PER-379), in a country whose processes have ways to three
+/// makers, beside the mend in the country as the scenario gives it.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with equipment from any maker"]
+fn equipment_from_any_maker_counts_thirteen_periods() {
+    count_parts_beside_the_mend(Parts::ANY_MAKER);
+}
+
+/// The scenario's opening is the same with and without an `[equipment_ways]` table but for its supply ways:
+/// the table adds ways for machines and changes no machine, no price and no buying policy.
+#[test]
+#[ignore = "compiles the rebuilt country twice: as the scenario gives it and with ways to three makers"]
+fn equipment_ways_add_supply_ways_and_nothing_else() {
+    let (plain, _census) = Scenario::TwelveTrades.captured();
+    let (with, _census) = captured_with_ways(3);
+    let (plain, with) = (plain.opening(), with.opening());
+    let before: BTreeSet<_> = plain.logistics.supplier_routes.iter().collect();
+    let after: BTreeSet<_> = with.logistics.supplier_routes.iter().collect();
+    assert!(before.is_subset(&after), "no way of the scenario is lost");
+    let added: Vec<_> = after.difference(&before).collect();
+    assert!(!added.is_empty(), "the table adds ways");
+    let machine = plain
+        .commodity_labels
+        .iter()
+        .find(|row| row.key == "equipment")
+        .expect("the opening names equipment");
+    assert!(
+        added
+            .iter()
+            .all(|way| way.good_id == machine.good_id && way.buyer_site_id != way.supplier_site_id),
+        "every added way carries machines to another site"
+    );
+    let mut most = BTreeMap::<_, usize>::new();
+    for way in after.iter().filter(|way| way.good_id == machine.good_id) {
+        *most.entry(way.buyer_site_id).or_default() += 1;
+    }
+    assert!(
+        most.values().all(|&ways| ways <= 3),
+        "at most three makers a buyer"
+    );
+    assert!(
+        plain.equipment_position == with.equipment_position,
+        "the machines are the same"
+    );
+    assert!(
+        plain.capacity == with.capacity,
+        "their policies are the same"
+    );
+    // The aid mandates carry the digest of the scenario's text, which the table changes; no other policy does.
+    let (before_policies, after_policies) = (&plain.policies, &with.policies);
+    assert!(
+        before_policies.offers == after_policies.offers
+            && before_policies.replenishment == after_policies.replenishment
+            && before_policies.service_inputs == after_policies.service_inputs
+            && before_policies.service_connections == after_policies.service_connections
+            && before_policies.household_purchases == after_policies.household_purchases
+            && before_policies.company_payouts == after_policies.company_payouts,
+        "the prices and the buying policies are the same"
+    );
+    assert!(plain.sites == with.sites, "the sites are the same");
+    println!(
+        "EQUIPMENT WAYS: {} ways as the scenario gives it, {} added; buyers with three makers {}",
+        before.len(),
+        added.len(),
+        most.values().filter(|&&ways| ways == 3).count(),
+    );
+}
+
+/// Equipment paid at delivery (PER-379) beside the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with equipment paid at delivery"]
+fn equipment_paid_at_delivery_counts_thirteen_periods() {
+    count_parts_beside_the_mend(Parts::PAID_AT_DELIVERY);
+}
+
+/// The four rules of PER-379 together, in a country whose processes have ways to three makers, beside the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with the four rules of PER-379"]
+fn the_four_rules_count_thirteen_periods() {
+    count_parts_beside_the_mend(
+        Parts::ANY_MAKER
+            .and(Parts::PAID_AT_DELIVERY)
+            .and(Parts::FREE_CASH)
+            .and(Parts::FOLLOW_LABOUR),
+    );
+}
+
+/// Inputs follow the labour employed (PER-379) beside the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with inputs that follow labour"]
+fn inputs_that_follow_labour_count_thirteen_periods() {
+    count_parts_beside_the_mend(Parts::FOLLOW_LABOUR);
+}
+
+/// The cash rule of PER-379 (an equipment order from the cash above the need of a period) beside the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with equipment from free cash"]
+fn equipment_from_free_cash_counts_thirteen_periods() {
+    count_parts_beside_the_mend(Parts::FREE_CASH);
+}
+
+/// The bands the tables of the first closes miss, each printed.
+fn missed_first_period_bands(closes: &[Close]) -> Vec<String> {
     let (first, second) = (&closes[0], &closes[1]);
     let mut misses: Vec<String> = Vec::new();
     for (trade, (used, offered)) in &first.private_use {
@@ -3143,10 +4016,7 @@ fn assert_first_period_bands(closes: &[Close]) {
     for miss in &misses {
         println!("FIRST-PERIODS BAND MISSED: {miss}");
     }
-    assert!(
-        misses.is_empty(),
-        "a band is missed (a finding): {misses:?}"
-    );
+    misses
 }
 
 /// Counts and tries shared custom on the rebuilt country (Task 1 of the shared custom plan): rows, markets,
@@ -3574,10 +4444,17 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// sources. Both were taken at the commit before Task 13 (81d4f9323) and held at the commit after it; Task 14 writes
 /// the table and may move the foundation's once. Stage 5's Task 14p moved both once, with the defines the builder
 /// wrote again (the side file `SHARED_ONLY_SIDE` joins them).
+/// Commit 9be7b61d5 (a county relief session takes one hour in the rebuilt defines, PER-371) moved both once more;
+/// the digests are those of the commit just after it. Commit b42e7af22 (City PD opens holding the State's tree,
+/// ADR344 R3) then moved the foundation's alone.
+/// The organization terms in `[organizer.organization]` (PER-401) then moved both.
+/// Agitation's terms in `[organizer.agitation]` (PER-56) then moved both.
+/// The detention act's terms in `[city_pd]` (PER-385) then moved both.
+/// The doctrine tree's section `[organizer.doctrine]` (PER-403, #1210) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "501323a68c713edb2c41c232c727dc77a9418e13ed536a32bce6b5f0e8694dc5";
+    "3edefb92dbaf6183fb5b417bf4660667668c90d9205f0a4d1334bff9692b4a18";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "342b36394b0cc291ea31234aa45c2098cc4eee1dd3c6a732294ada134cc18197";
+    "b5fbe1ec6fabb27dde2a419f7a40b0c6932bfc1c6c6697fdd2f05542dd5d90a4";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

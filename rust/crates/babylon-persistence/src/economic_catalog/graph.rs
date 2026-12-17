@@ -5,12 +5,13 @@ use super::{EconomicCatalogError, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use babylon_bsl::scenario_seed::{
-    EdgeSeed, GraphSeed, HyperedgeSeed, NodeSeed, SeedAttribute, SeedValue,
+    EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::stable_element::StableElementKey;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
+use babylon_tick::material_staffing::STANDING_FIELDS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -23,7 +24,7 @@ fn attribute(field: &str, value: u64) -> Result<SeedAttribute> {
         ),
     })
 }
-fn local<'a>(scope: &str, key: &'a StableElementKey) -> Result<&'a str> {
+pub(super) fn local<'a>(scope: &str, key: &'a StableElementKey) -> Result<&'a str> {
     key.canonical_bytes()
         .map_err(|_| EconomicCatalogError::Identity)?;
     match key {
@@ -90,6 +91,7 @@ pub(super) fn national_seed(
             )?],
         });
     }
+    let seeks_in_place = opening.seeks_in_place();
     let pools: BTreeMap<_, _> = opening.staffing.iter().map(|r| (&r.workplace, r)).collect();
     if pools.len() != opening.staffing.len() {
         return Err(EconomicCatalogError::Opening("duplicate workplace memory"));
@@ -102,15 +104,17 @@ pub(super) fn national_seed(
         let pool = pools
             .get(&site.subject)
             .ok_or(EconomicCatalogError::Opening("absent workplace memory"))?;
-        nodes.push(node(
-            scope,
-            &site.subject,
-            "BUSINESS",
-            vec![attribute(
-                "business/previous-unretained-labor-hours",
-                pool.previous_unretained_hours,
-            )?],
-        )?);
+        let mut fields = vec![attribute(
+            "business/previous-unretained-labor-hours",
+            pool.previous_unretained_hours,
+        )?];
+        if seeks_in_place {
+            // What the stop rule remembers of a workplace (PER-371): free, with nothing counted.
+            for field in STANDING_FIELDS {
+                fields.push(attribute(field, 0)?);
+            }
+        }
+        nodes.push(node(scope, &site.subject, "BUSINESS", fields)?);
     }
     if sites != pools.keys().copied().collect() {
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
@@ -147,6 +151,11 @@ pub(super) fn national_seed(
         nodes.extend(organizer.nodes);
         edges = organizer.edges;
         hyperedges = organizer.hyperedges;
+    }
+    if sources.class_hypergraph {
+        hyperedges.extend(super::class_graph::class_hyperedges(
+            scope, opening, sources,
+        )?);
     }
     if city_pd.is_some() {
         nodes.push(node(
@@ -398,15 +407,14 @@ fn participant_bodies(
 ) -> Result<Vec<HyperedgeSeed>> {
     let mut hyperedges = Vec::new();
     for (actor, name, _) in actors {
-        let mut members = vec![(*name).to_owned()];
+        let mut members = vec![MemberSeed::bare(name)];
         for participant in &config.participants {
             if participant.commitments.iter().any(|c| c.actor_id == *actor) {
-                members.push(
+                members.push(MemberSeed::bare(
                     participant_names
                         .get(&participant.contributor_id)
-                        .ok_or(EconomicCatalogError::Identity)?
-                        .clone(),
-                );
+                        .ok_or(EconomicCatalogError::Identity)?,
+                ));
             }
         }
         if members.len() < 2 {
@@ -497,7 +505,7 @@ mod organizer_seed_tests {
             .map(|name| {
                 bodies
                     .iter()
-                    .filter(|body| body.members.contains(name))
+                    .filter(|body| body.members.iter().any(|m| &m.local_name == name))
                     .count()
             })
             .collect::<Vec<_>>();

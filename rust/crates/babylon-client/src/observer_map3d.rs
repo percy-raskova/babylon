@@ -7,27 +7,32 @@ use babylon_kernel::geography::CountyGeoid;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::Viewport;
 use bevy::ecs::system::SystemParam;
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::mesh::PrimitiveTopology;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::atlas::CountyAtlas;
+use crate::county_palette;
 use crate::map::{HoveredCounty, SelectedCounty};
 use crate::map_economy_lens::MapLens;
+use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::{grouped, ObserverFrame, ObserverUiState, ObserverViewport};
-use crate::organizer::{OrganizerClient, OrganizerInspector, OrganizerOverlay};
-use crate::production::PrimaryView;
+use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
+use crate::organizer::{OrganizerInspector, OrganizerOverlay};
 
 #[path = "money_map.rs"]
 pub(crate) mod money_map;
 use self::money_map::MoneyView;
 
+#[path = "map_readiness.rs"]
+pub(crate) mod readiness;
 #[path = "map_relationships.rs"]
 mod relationships;
 #[path = "map_scene.rs"]
@@ -43,6 +48,9 @@ pub(crate) mod symbols;
 use symbols::MapLabelExclusions;
 
 const MAP_LAYER: usize = 2;
+/// The render layer of the class hypergraph's scene. The production view draws on layer 1,
+/// the map on layer 2 and the interface on layer 31.
+pub(crate) const CLASSES_LAYER: usize = 3;
 const METRES_TO_SCENE: f32 = 0.001;
 const BASE_HEIGHT: f32 = 3.0;
 const DATA_HEIGHT: f32 = 125.0;
@@ -72,11 +80,8 @@ struct MapGeometry {
 /// Camera motion is direct, without inertia or automatic drift. This also
 /// keeps reduced-motion mode free of incidental movement.
 #[derive(Resource, Clone, PartialEq)]
-struct MapOrbit {
-    target: Vec3,
-    yaw: f32,
-    pitch: f32,
-    distance: f32,
+pub(crate) struct MapOrbit {
+    rig: OrbitRig,
     fitted_distance: f32,
     organizer_extent: Option<Vec2>,
 }
@@ -91,22 +96,19 @@ impl MapOrbit {
     fn new(span: f32) -> Self {
         let distance = span * 1.7;
         Self {
-            target: Vec3::new(0.0, DATA_HEIGHT * 0.25, 0.0),
-            yaw: -0.2,
-            pitch: 0.88,
-            distance,
+            rig: OrbitRig::new(
+                Vec3::new(0.0, DATA_HEIGHT * 0.25, 0.0),
+                -0.2,
+                0.88,
+                distance,
+            ),
             fitted_distance: distance,
             organizer_extent: None,
         }
     }
 
     fn transform(&self) -> Transform {
-        let offset = Vec3::new(
-            self.yaw.sin() * self.pitch.cos(),
-            self.pitch.sin(),
-            self.yaw.cos() * self.pitch.cos(),
-        ) * self.distance;
-        Transform::from_translation(self.target + offset).looking_at(self.target, Vec3::Y)
+        self.rig.transform()
     }
 }
 
@@ -115,7 +117,7 @@ struct MapObservation<'w> {
     frame: Res<'w, ObserverFrame>,
     session: Res<'w, ObserverSession>,
     ui: Res<'w, ObserverUiState>,
-    view: Res<'w, PrimaryView>,
+    view: Navigation<'w>,
     selected: Res<'w, SelectedCounty>,
     hovered: Res<'w, HoveredCounty>,
 }
@@ -222,25 +224,28 @@ fn county_prism(
     (body, outline)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Bevy injects each independent resource the observer reads"
+)]
 fn hover_county(
     over: On<PointerOver>,
     overlays: OrganizerOverlays,
     windows: Query<&Window, With<PrimaryWindow>>,
     counties: Query<&CountySlab>,
-    view: Res<PrimaryView>,
-    ui: Res<ObserverUiState>,
+    navigation: Navigation,
     mut hovered: ResMut<HoveredCounty>,
 ) {
-    if !matches!(*view, PrimaryView::Map | PrimaryView::Organizer)
-        || ui.menu_open
-        || ui.splash_visible
-        || ui.comparison_open
+    if !matches!(
+        navigation.workspace(),
+        Some(Workspace::Map | Workspace::Organizer)
+    ) || !navigation.world_takes_input()
     {
         return;
     }
-    if *view == PrimaryView::Organizer
-        && (ui.history_open
-            || ui.disclosure.is_some()
+    if navigation.workspace() == Some(Workspace::Organizer)
+        && (navigation.shows_history()
+            || !navigation.world_clear()
             || windows.single().is_ok_and(|window| {
                 overlay_contains(&overlays, over.pointer.position * window.scale_factor())
             }))
@@ -268,15 +273,12 @@ fn leave_county(
 fn select_county(
     click: On<PointerClick>,
     counties: Query<&CountySlab>,
-    view: Res<PrimaryView>,
-    ui: Res<ObserverUiState>,
+    navigation: Navigation,
     mut selected: ResMut<SelectedCounty>,
 ) {
     if click.button != PointerButton::Primary
-        || *view != PrimaryView::Map
-        || ui.menu_open
-        || ui.splash_visible
-        || ui.comparison_open
+        || navigation.workspace() != Some(Workspace::Map)
+        || !navigation.world_takes_input()
     {
         return;
     }
@@ -315,9 +317,11 @@ fn update_observation(
     let frame = input.frame.for_session(&input.session);
     let projection = map_economy_lens::project_map_lens(frame, &input.ui.lens);
     let maximum = projection.maximum();
+    // Outside a game the slabs keep the look of the workspace the campaign opens in.
+    let scene = input.view.scene(input.session.organizer_enabled);
     for (county, mut transform, material) in &mut counties {
         let value = projection.county(&county.fips).value();
-        let target_height = if *input.view == PrimaryView::Organizer {
+        let target_height = if scene == Workspace::Organizer {
             BASE_HEIGHT
         } else {
             height(value, maximum)
@@ -325,25 +329,21 @@ fn update_observation(
         if (data_changed || input.view.is_changed()) && transform.scale.y.ne(&target_height) {
             transform.scale.y = target_height;
         }
-        let color = if *input.view == PrimaryView::Organizer {
-            // Ink and ochre distinguish the geographic focus, independent of economic readings.
-            if county.fips == "26163" {
-                Color::srgb_u8(133, 105, 67)
+        let color =
+            if scene == Workspace::Organizer || matches!(input.ui.lens, MapLens::Relationships) {
+                county_palette::color(&county.fips)
+            } else if matches!(input.ui.lens, MapLens::Money | MapLens::Readiness) {
+                theme::LAND
             } else {
-                Color::srgb_u8(60, 69, 63)
-            }
-        } else if matches!(input.ui.lens, MapLens::Money | MapLens::Relationships) {
-            theme::LAND
-        } else {
-            value.map_or(theme::GRAY, |value| {
-                let weight = maximum
-                    .filter(|maximum| *maximum > 0)
-                    .map_or(0.0, |maximum| {
-                        (value as f64 / maximum as f64).clamp(0.0, 1.0) as f32
-                    });
-                theme::BLUE.mix(&theme::YELLOW, weight)
-            })
-        };
+                value.map_or(theme::GRAY, |value| {
+                    let weight = maximum
+                        .filter(|maximum| *maximum > 0)
+                        .map_or(0.0, |maximum| {
+                            (value as f64 / maximum as f64).clamp(0.0, 1.0) as f32
+                        });
+                    theme::BLUE.mix(&theme::YELLOW, weight)
+                })
+            };
         if data_changed || input.view.is_changed() {
             if let Some(mut material) = materials.get_mut(&material.0) {
                 material.base_color = color;
@@ -354,12 +354,18 @@ fn update_observation(
                 theme::PAPER
             } else if input.hovered.0 == Some(county.atlas_index) {
                 theme::BLUE
+            } else if county.fips == "26163" {
+                county_palette::WAYNE_OUTLINE
             } else {
                 theme::INK
             };
         }
     }
     for mut text in &mut legend {
+        if input.ui.lens == MapLens::Readiness {
+            // The readiness lens writes its own legend.
+            continue;
+        }
         if matches!(input.ui.lens, MapLens::Money | MapLens::Relationships) {
             text.set_if_neq(Text::new(
                 "County geography | schematic supply relationships",
@@ -387,18 +393,15 @@ fn legend_rect(world: Rect, measured: Vec2) -> Option<Rect> {
 }
 
 fn place_legend(
-    view: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
+    navigation: Navigation,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut legends: Query<(&ComputedNode, &mut Node, &mut Visibility), With<MapLegend>>,
 ) {
-    let active = *view == PrimaryView::Map
-        && !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && ui.disclosure.is_none()
+    let active = navigation.workspace() == Some(Workspace::Map)
+        && navigation.world_clear()
         && !matches!(ui.lens, MapLens::Money | MapLens::Relationships);
     for (computed, mut node, mut visibility) in &mut legends {
         let placement = viewport
@@ -464,14 +467,7 @@ pub(crate) fn assert_paper_blocks_navigation(app: &mut App, point: Vec2) {
             ..default()
         })
         .insert_resource(MapOrbit::new(200.0));
-    {
-        let world = app.world_mut();
-        let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
-        windows
-            .single_mut(world)
-            .expect("native window")
-            .set_cursor_position(Some(point));
-    }
+    set_cursor(app, point);
     for button in [MouseButton::Right, MouseButton::Middle] {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
@@ -482,17 +478,87 @@ pub(crate) fn assert_paper_blocks_navigation(app: &mut App, point: Vec2) {
         .run_system_once(navigate)
         .expect("ordinary camera input");
     assert_eq!(app.world().resource::<MapOrbit>().transform(), before);
+    // The control: the same gesture over a point the paper does not cover moves the camera, so
+    // the refusal above is the paper's and not an absent viewport or a position that blocks all.
+    let free = app
+        .world_mut()
+        .run_system_once(|input: NavigationInput| {
+            let window = input.windows.single().ok()?;
+            let rect = input.viewport.0?;
+            let scale = window.scale_factor();
+            let mut y = rect.min.y;
+            while y < rect.max.y {
+                let mut x = rect.min.x;
+                while x < rect.max.x {
+                    let point = Vec2::new(x, y);
+                    if !overlay_contains(&input.overlays, point * scale) {
+                        return Some(point);
+                    }
+                    x += 8.0;
+                }
+                y += 8.0;
+            }
+            None
+        })
+        .expect("the free point search runs")
+        .expect("the map has a point the paper does not cover");
+    set_cursor(app, free);
+    app.world_mut()
+        .run_system_once(navigate)
+        .expect("ordinary camera input");
+    assert_ne!(
+        app.world().resource::<MapOrbit>().transform(),
+        before,
+        "the same gesture must move the camera where no paper is"
+    );
+}
+
+#[cfg(test)]
+fn set_cursor(app: &mut App, point: Vec2) {
+    let world = app.world_mut();
+    let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
+    windows
+        .single_mut(world)
+        .expect("native window")
+        .set_cursor_position(Some(point));
+}
+
+#[cfg(test)]
+pub(crate) fn install_pointer_navigation_fixture(app: &mut App) -> Entity {
+    app.insert_resource(MapGeometry {
+        extent: Vec2::splat(200.0),
+        ..default()
+    })
+    .insert_resource(MapOrbit::new(200.0))
+    .insert_resource(ObserverViewport(Some(Rect::from_corners(
+        Vec2::ZERO,
+        Vec2::splat(500.0),
+    ))))
+    .add_systems(
+        Update,
+        navigate
+            .after(ObserverSet::Input)
+            .before(ObserverSet::Paint),
+    )
+    .add_systems(Update, sync_camera.after(ObserverSet::Paint));
+    app.world_mut()
+        .spawn((
+            ObserverMapCamera,
+            Camera::default(),
+            Transform::default(),
+            Projection::default(),
+        ))
+        .id()
 }
 
 #[derive(SystemParam)]
 struct NavigationInput<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     overlays: OrganizerOverlays<'w, 's>,
-    organizer: Option<Res<'w, OrganizerClient>>,
     money: Option<Res<'w, MoneyView>>,
     viewport: Res<'w, ObserverViewport>,
     ui: Res<'w, ObserverUiState>,
-    view: Res<'w, PrimaryView>,
+    position: Navigation<'w>,
     mouse: Res<'w, ButtonInput<MouseButton>>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     keyboard_claim: Option<Res<'w, ObserverKeyboardClaim>>,
@@ -516,20 +582,16 @@ fn navigate(
     mut orbit: ResMut<MapOrbit>,
     mut drag: Local<OrganizerDrag>,
 ) {
-    if (*input.view == PrimaryView::Map
+    if (input.position.workspace() == Some(Workspace::Map)
         && input.ui.lens == MapLens::Money
         && input.money.as_deref().is_some_and(MoneyView::shows_sankey))
-        || !matches!(*input.view, PrimaryView::Map | PrimaryView::Organizer)
-        || input.ui.menu_open
-        || input.ui.splash_visible
-        || input.ui.comparison_open
-        || input.ui.disclosure.is_some()
-        || (*input.view == PrimaryView::Organizer
-            && (input.ui.history_open
-                || input
-                    .organizer
-                    .as_ref()
-                    .is_some_and(|client| client.inspector != OrganizerInspector::Closed)))
+        || !matches!(
+            input.position.workspace(),
+            Some(Workspace::Map | Workspace::Organizer)
+        )
+        || !input.position.world_clear()
+        || (input.position.workspace() == Some(Workspace::Organizer)
+            && input.position.inspector() != OrganizerInspector::Closed)
     {
         *drag = OrganizerDrag::default();
         return;
@@ -543,7 +605,7 @@ fn navigate(
         .zip(input.viewport.0)
         .is_some_and(|(cursor, rect)| {
             rect.contains(cursor)
-                && (*input.view != PrimaryView::Organizer
+                && (input.position.workspace() != Some(Workspace::Organizer)
                     || !overlay_contains(&input.overlays, cursor * window.scale_factor()))
         })
         && !input
@@ -552,7 +614,7 @@ fn navigate(
             .any(|interaction| *interaction != Interaction::None);
     // A held gesture keeps the permission granted at its origin. Leaving a
     // paper panel cannot turn its gesture into a camera gesture.
-    if *input.view == PrimaryView::Organizer {
+    if input.position.workspace() == Some(Workspace::Organizer) {
         let OrganizerDrag { orbit, pan } = &mut *drag;
         for (button, allowed) in [(MouseButton::Right, orbit), (MouseButton::Middle, pan)] {
             if !input.mouse.pressed(button) {
@@ -581,11 +643,13 @@ fn navigate(
             .iter()
             .any(|key| input.keys.pressed(*key)))
     {
-        if *input.view == PrimaryView::Organizer && input.keys.just_pressed(KeyCode::Home) {
+        if input.position.workspace() == Some(Workspace::Organizer)
+            && input.keys.just_pressed(KeyCode::Home)
+        {
             if let (Some(atlas), Some(scope)) = (input.atlas.as_ref(), input.scope.as_ref()) {
                 if let Some((target, extent, _)) = wayne_focus(atlas, scope, &geometry) {
                     *orbit = MapOrbit::new(extent.max_element());
-                    orbit.target = target;
+                    orbit.rig.target = target;
                     orbit.organizer_extent = Some(extent);
                 }
             }
@@ -598,46 +662,31 @@ fn navigate(
     }
     let min_distance = orbit.fitted_distance * 0.08;
     let max_distance = orbit.fitted_distance * 3.0;
-    let bounded_distance = orbit.distance.clamp(min_distance, max_distance);
-    let bounded_target = Vec3::new(
-        orbit.target.x.clamp(-geometry.extent.x, geometry.extent.x),
-        orbit.target.y,
-        orbit.target.z.clamp(-geometry.extent.y, geometry.extent.y),
-    );
-    if orbit.distance.ne(&bounded_distance) {
-        orbit.distance = bounded_distance;
+    let mut bounded = orbit.rig;
+    bounded.clamp_distance(min_distance, max_distance);
+    bounded.clamp_target(geometry.extent);
+    // A write marks the resource changed, so each bound is written only when it moves.
+    if orbit.rig.distance.ne(&bounded.distance) {
+        orbit.rig.distance = bounded.distance;
     }
-    if orbit.target != bounded_target {
-        orbit.target = bounded_target;
+    if orbit.rig.target != bounded.target {
+        orbit.rig.target = bounded.target;
     }
 }
 
 fn pointer_orbit(input: &NavigationInput, drag: &OrganizerDrag, orbit: &mut ResMut<MapOrbit>) {
-    if input.mouse.pressed(MouseButton::Right)
-        && (*input.view != PrimaryView::Organizer || drag.orbit)
-        && input.motion.delta != Vec2::ZERO
-    {
-        orbit.yaw -= input.motion.delta.x * 0.004;
-        orbit.pitch = (orbit.pitch + input.motion.delta.y * 0.004).clamp(0.25, 1.45);
-    }
-    if input.mouse.pressed(MouseButton::Middle)
-        && (*input.view != PrimaryView::Organizer || drag.pan)
-        && input.motion.delta != Vec2::ZERO
-    {
-        let right = Vec3::new(orbit.yaw.cos(), 0.0, -orbit.yaw.sin());
-        let north = Vec3::new(-orbit.yaw.sin(), 0.0, -orbit.yaw.cos());
-        let movement = (right * -input.motion.delta.x + north * input.motion.delta.y)
-            * orbit.distance
-            * 0.0008;
-        orbit.target += movement;
-    }
-    if input.scroll.delta.y != 0.0 {
-        let unit = if input.scroll.unit == MouseScrollUnit::Line {
-            0.12
-        } else {
-            0.002
-        };
-        orbit.distance *= (-input.scroll.delta.y * unit).exp();
+    let organizer = input.position.workspace() == Some(Workspace::Organizer);
+    let next = orbit.rig.with_pointer(PointerGesture {
+        drag: PointerDrag {
+            turns: input.mouse.pressed(MouseButton::Right) && (!organizer || drag.orbit),
+            pans: input.mouse.pressed(MouseButton::Middle) && (!organizer || drag.pan),
+        },
+        motion: input.motion.delta,
+        wheel: orbit::wheel_zoom(&input.scroll),
+    });
+    // A write marks the resource changed, so the rig is written only when it moves.
+    if orbit.rig != next {
+        orbit.rig = next;
     }
 }
 
@@ -647,37 +696,10 @@ fn keyboard_orbit(
     geometry: &MapGeometry,
     orbit: &mut MapOrbit,
 ) {
-    let yaw_key = if keys.pressed(KeyCode::KeyD) {
-        1.0
-    } else {
-        0.0
-    } - if keys.pressed(KeyCode::KeyA) {
-        1.0
-    } else {
-        0.0
-    };
-    let pitch_key = if keys.pressed(KeyCode::KeyW) {
-        1.0
-    } else {
-        0.0
-    } - if keys.pressed(KeyCode::KeyS) {
-        1.0
-    } else {
-        0.0
-    };
-    if yaw_key != 0.0 || pitch_key != 0.0 {
-        orbit.yaw += yaw_key * dt;
-        orbit.pitch = (orbit.pitch + pitch_key * dt).clamp(0.25, 1.45);
-    }
     if keys.just_pressed(KeyCode::Home) {
         *orbit = MapOrbit::new(geometry.extent.max_element());
     }
-    if keys.pressed(KeyCode::Equal) {
-        orbit.distance *= (-dt).exp();
-    }
-    if keys.pressed(KeyCode::Minus) {
-        orbit.distance *= dt.exp();
-    }
+    orbit.rig = orbit.rig.with_keys(keys, dt);
 }
 
 fn wayne_focus(
@@ -700,13 +722,13 @@ pub(crate) struct FrameOrganizerCounties(pub(crate) Vec<CountyGeoid>);
 
 fn frame_organizer_counties(
     event: On<FrameOrganizerCounties>,
-    view: Res<PrimaryView>,
+    view: Navigation,
     atlas: Res<CountyAtlas>,
     scope: Res<CountyMapScope>,
     geometry: Res<MapGeometry>,
     mut orbit: ResMut<MapOrbit>,
 ) {
-    if *view != PrimaryView::Organizer {
+    if view.workspace() != Some(Workspace::Organizer) {
         return;
     }
     let mut bounds: Option<Rect> = None;
@@ -726,15 +748,16 @@ fn frame_organizer_counties(
     let Some(bounds) = bounds else { return };
     let margin = if event.0.len() == 1 { 4.0 } else { 1.5 };
     let extent = bounds.size() * METRES_TO_SCENE * margin;
-    orbit.target = scene_point(bounds.center(), geometry.origin, 0.0);
-    orbit.distance = orbit.fitted_distance;
+    orbit.rig.target = scene_point(bounds.center(), geometry.origin, 0.0);
+    orbit.rig.distance = orbit.fitted_distance;
     orbit.organizer_extent = Some(extent);
 }
 
 #[derive(SystemParam)]
 struct CameraView<'w> {
     geometry: Res<'w, MapGeometry>,
-    view: Res<'w, PrimaryView>,
+    view: Navigation<'w>,
+    session: Option<Res<'w, ObserverSession>>,
     viewport: Res<'w, ObserverViewport>,
     atlas: Option<Res<'w, CountyAtlas>>,
     scope: Option<Res<'w, CountyMapScope>>,
@@ -756,25 +779,28 @@ fn sync_camera(
     let CameraView {
         geometry,
         view,
+        session,
         viewport,
         atlas,
         scope,
         mut selected,
     } = input;
-    if *view == PrimaryView::Organizer && saved.is_none() {
+    // Outside a game the camera keeps the scene of the workspace the campaign opens in.
+    let scene = view.scene(session.is_some_and(|session| session.organizer_enabled));
+    if scene == Workspace::Organizer && saved.is_none() {
         if let (Some(atlas), Some(scope)) = (atlas.as_ref(), scope.as_ref()) {
             if let Some((target, extent, index)) = wayne_focus(atlas, scope, &geometry) {
                 *saved = Some(orbit.clone());
                 orbit.organizer_extent = Some(extent);
-                orbit.target = target;
-                orbit.distance = extent.max_element() * 1.7;
-                orbit.fitted_distance = orbit.distance;
+                orbit.rig.target = target;
+                orbit.rig.distance = extent.max_element() * 1.7;
+                orbit.fitted_distance = orbit.rig.distance;
                 if let Some(selected) = selected.as_deref_mut() {
                     selected.0 = Some(index);
                 }
             }
         }
-    } else if *view != PrimaryView::Organizer {
+    } else if scene != Workspace::Organizer {
         if let Some(old) = saved.take() {
             *orbit = old;
         }
@@ -782,7 +808,12 @@ fn sync_camera(
     let Ok((mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    let active = matches!(*view, PrimaryView::Map | PrimaryView::Organizer);
+    // The production view and the class hypergraph have scenes of their own. The comparison
+    // page shows the world around its panel.
+    let active = match scene {
+        Workspace::Map | Workspace::Organizer => true,
+        Workspace::Production | Workspace::Classes => false,
+    };
     if camera.is_active != active {
         camera.is_active = active;
     }
@@ -846,6 +877,7 @@ impl Plugin for ObserverMap3dPlugin {
                 .after(sync_camera),
         );
         relationships::install(app);
+        readiness::install(app);
         money_map::install(app);
     }
 }
@@ -853,17 +885,19 @@ impl Plugin for ObserverMap3dPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::Place;
     use crate::observer::Perspective;
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusTarget, ObserverFocusWorld};
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 
     use crate::map_economy_lens::EconomyMetric;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot, PopoverKind};
     use crate::observer_layout::{HistoryDrawerState, ObserverLayout};
-    use crate::observer_ui::ObserverDisclosure;
     use babylon_persistence::identity::CampaignId;
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+    use bevy::input::mouse::MouseScrollUnit;
     use bevy::input::{ButtonState, InputPlugin};
     use bevy::input_focus::tab_navigation::TabGroup;
     use bevy::input_focus::InputFocus;
@@ -883,12 +917,8 @@ mod tests {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             16,
         )))
-        .insert_resource(PrimaryView::Map)
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
+        .add_plugins(NavigationPlugin)
         .insert_resource(ObserverViewport(Some(Rect::from_corners(
             Vec2::ZERO,
             Vec2::splat(500.0),
@@ -899,6 +929,7 @@ mod tests {
         })
         .insert_resource(MapOrbit::new(200.0))
         .add_systems(Update, navigate);
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
         let mut window = Window::default();
         window.set_cursor_position(Some(Vec2::splat(100.0)));
         let window = app.world_mut().spawn((window, PrimaryWindow)).id();
@@ -946,7 +977,7 @@ mod tests {
             KeyCode::Minus,
         ] {
             let (mut app, window, reading) = focused_navigation_app();
-            app.world_mut().resource_mut::<MapOrbit>().yaw = 0.4;
+            app.world_mut().resource_mut::<MapOrbit>().rig.yaw = 0.4;
             let before = app.world().resource::<MapOrbit>().transform();
             queue_camera_key(&mut app, window, key, ButtonState::Pressed);
             app.update();
@@ -976,7 +1007,7 @@ mod tests {
         let (mut app, window, reading) = focused_navigation_app();
         app.world_mut().trigger(ObserverFocusWorld);
         app.update();
-        app.world_mut().resource_mut::<MapOrbit>().yaw = 0.4;
+        app.world_mut().resource_mut::<MapOrbit>().rig.yaw = 0.4;
         let before = app.world().resource::<MapOrbit>().transform();
         for key in [KeyCode::Tab, KeyCode::Home, KeyCode::KeyD] {
             queue_camera_key(&mut app, window, key, ButtonState::Pressed);
@@ -1020,7 +1051,7 @@ mod tests {
     #[test]
     fn organizer_paper_blocks_orbit_pan_and_wheel_beneath_nonbutton_content() {
         let (mut app, _, _) = focused_navigation_app();
-        app.insert_resource(PrimaryView::Organizer);
+        support::show(&mut app, Place::entering(Workspace::Organizer));
         let panel = app
             .world_mut()
             .spawn((
@@ -1079,14 +1110,61 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .clear();
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Time);
+        support::put_at_keeping_place(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        );
         app.world_mut()
             .run_system(navigate)
             .expect("drawer opens midgesture");
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
         app.world_mut().run_system(navigate).expect("drawer closes");
         assert_eq!(app.world().resource::<MapOrbit>().transform(), started);
+    }
+
+    #[test]
+    fn raw_map_tour_resets_held_orbit_and_pan_until_a_new_gesture() {
+        for button in [MouseButton::Right, MouseButton::Middle] {
+            let (mut app, _, _) = focused_navigation_app();
+            support::show(&mut app, Place::entering(Workspace::Organizer));
+            let navigate = app.world_mut().register_system(navigate);
+            let before = app.world().resource::<MapOrbit>().transform();
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(button);
+            app.world_mut()
+                .resource_mut::<AccumulatedMouseMotion>()
+                .delta = Vec2::new(40.0, 10.0);
+            app.world_mut()
+                .run_system(navigate)
+                .expect("normal map drag");
+            let started = app.world().resource::<MapOrbit>().transform();
+            assert_ne!(started, before, "positive control: a map drag starts");
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .clear();
+            support::put_at_keeping_place(&mut app, NavigationSnapshot::interface_tour());
+            app.world_mut()
+                .run_system(navigate)
+                .expect("tour interrupts map drag");
+            assert_eq!(app.world().resource::<MapOrbit>().transform(), started);
+            support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
+            app.world_mut()
+                .run_system(navigate)
+                .expect("held drag after tour");
+            assert_eq!(
+                app.world().resource::<MapOrbit>().transform(),
+                started,
+                "a pre-tour held gesture cannot resume after closing"
+            );
+            {
+                let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+                mouse.release(button);
+                mouse.press(button);
+            }
+            app.world_mut().run_system(navigate).expect("new map drag");
+            assert_ne!(app.world().resource::<MapOrbit>().transform(), started);
+        }
     }
 
     #[derive(Resource, Default)]
@@ -1117,16 +1195,15 @@ mod tests {
             MinimalPlugins,
             crate::test_support::HeadlessVisibilityPlugin,
         ))
-        .insert_resource(PrimaryView::Map)
         .insert_resource(ObserverUiState {
-            splash_visible: false,
-            menu_open: false,
             lens: MapLens::Qcew(EconomyMetric::Employment),
             ..default()
         })
+        .add_plugins(NavigationPlugin)
         .init_resource::<ObserverViewport>()
         .init_resource::<UiScale>()
         .add_systems(Update, place_legend);
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         let legend = app
             .world_mut()
@@ -1153,9 +1230,11 @@ mod tests {
                         Rect::from_corners(layout.world.min * scale, layout.world.max * scale);
                     app.world_mut().resource_mut::<ObserverViewport>().0 = Some(world);
                     app.world_mut().resource_mut::<UiScale>().0 = scale;
-                    app.world_mut()
-                        .resource_mut::<ObserverUiState>()
-                        .history_open = history_open;
+                    if history_open {
+                        support::open_history(&mut app);
+                    } else {
+                        support::close_history(&mut app);
+                    }
                     let measured = Vec2::new(500.0, 36.0) * scale;
                     app.world_mut()
                         .get_mut::<ComputedNode>(legend)
@@ -1191,7 +1270,7 @@ mod tests {
         );
         app.world_mut().resource_mut::<ObserverUiState>().lens =
             MapLens::Qcew(EconomyMetric::Employment);
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Production;
+        support::show(&mut app, Place::entering(Workspace::Production));
         app.update();
         assert_eq!(
             *app.world()
@@ -1199,9 +1278,11 @@ mod tests {
                 .expect("the fixture world holds the addressed component"),
             Visibility::Hidden
         );
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Lens);
+        support::show(&mut app, Place::entering(Workspace::Map));
+        support::put_at_keeping_place(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        );
         app.update();
         assert_eq!(
             *app.world()
@@ -1209,6 +1290,59 @@ mod tests {
                 .expect("the fixture world holds the addressed component"),
             Visibility::Hidden
         );
+    }
+
+    fn positions_with_the_world_covered() -> Vec<NavigationSnapshot> {
+        scene::projection_fixture::covered_positions()
+    }
+
+    #[test]
+    fn legend_is_placed_only_in_a_live_world_with_no_popover() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            crate::test_support::HeadlessVisibilityPlugin,
+        ))
+        .insert_resource(ObserverUiState {
+            lens: MapLens::Qcew(EconomyMetric::Employment),
+            ..default()
+        })
+        .add_plugins(NavigationPlugin)
+        .insert_resource(ObserverViewport(Some(Rect::new(16.0, 100.0, 620.0, 300.0))))
+        .insert_resource(UiScale(1.0))
+        .add_systems(Update, place_legend);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let legend = app
+            .world_mut()
+            .spawn((
+                MapLegend,
+                ComputedNode {
+                    size: Vec2::new(500.0, 36.0),
+                    ..default()
+                },
+                Node::default(),
+                Visibility::Hidden,
+            ))
+            .id();
+        for position in positions_with_the_world_covered()
+            .into_iter()
+            .chain([NavigationSnapshot::in_game()])
+        {
+            support::put_at_keeping_place(&mut app, position);
+            app.update();
+            let expected = if position == NavigationSnapshot::in_game() {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+            assert_eq!(
+                *app.world()
+                    .get::<Visibility>(legend)
+                    .expect("the legend keeps its visibility"),
+                expected,
+                "legend at {position:?}"
+            );
+        }
     }
 
     #[test]
@@ -1235,6 +1369,116 @@ mod tests {
             height(Some(u64::MAX), Some(u64::MAX)).to_bits(),
             (BASE_HEIGHT + DATA_HEIGHT).to_bits()
         );
+    }
+
+    fn geographic_observation() -> (ObserverSession, ObserverEconomySnapshot) {
+        use babylon_persistence::observer_reader::ObserverCountyEconomy;
+
+        let campaign = CampaignId::from_uuid(Uuid::nil());
+        let mut session = ObserverSession::new(campaign);
+        session.ready(4, Some("a".repeat(64)));
+        let snapshot = ObserverEconomySnapshot {
+            campaign_id: campaign.as_uuid().to_string(),
+            resolve_tick: 4,
+            foundation_digest: "f".repeat(64),
+            tick_content_hash: Some("a".repeat(64)),
+            nominal_world_hash: None,
+            envelope_digest: None,
+            visibility: ObserverVisibility::FullObserver,
+            counties: vec![ObserverCountyEconomy {
+                county_geoid: "26163".into(),
+                annual_avg_estabs_count: None,
+                annual_avg_emplvl: Some(10),
+                total_annual_wages: None,
+                annual_avg_wkly_wage: None,
+            }],
+            production: None,
+        };
+        (session, snapshot)
+    }
+
+    #[test]
+    fn geographic_fills_survive_context_changes_without_replacing_metric_colors_or_outlines() {
+        let (session, snapshot) = geographic_observation();
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(session)
+            .insert_resource(ObserverFrame(Some(snapshot), None))
+            .init_resource::<ObserverUiState>()
+            .init_resource::<SelectedCounty>()
+            .init_resource::<HoveredCounty>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_systems(Update, update_observation);
+        support::open(&mut app, Place::entering(Workspace::Organizer));
+        let mut handles = Vec::new();
+        for (atlas_index, fips) in ["26163", "26099"].into_iter().enumerate() {
+            let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+            let fill = materials.add(StandardMaterial::default());
+            let outline = materials.add(StandardMaterial::default());
+            app.world_mut().spawn((
+                CountySlab {
+                    atlas_index,
+                    fips: fips.into(),
+                    outline: outline.clone(),
+                },
+                Transform::default(),
+                MeshMaterial3d(fill.clone()),
+            ));
+            handles.push((fill, outline));
+        }
+        let material_color = |app: &App, handle: &Handle<StandardMaterial>| {
+            app.world()
+                .resource::<Assets<StandardMaterial>>()
+                .get(handle)
+                .expect("fixture material")
+                .base_color
+        };
+        app.update();
+        let geographic = [
+            county_palette::color("26163"),
+            county_palette::color("26099"),
+        ];
+        assert_ne!(geographic[0], geographic[1]);
+        for ((fill, _), color) in handles.iter().zip(geographic) {
+            assert_eq!(material_color(&app, fill), color);
+        }
+        assert_eq!(
+            material_color(&app, &handles[0].1),
+            county_palette::WAYNE_OUTLINE
+        );
+        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(0);
+        app.update();
+        assert_eq!(material_color(&app, &handles[0].0), geographic[0]);
+        assert_eq!(material_color(&app, &handles[0].1), theme::PAPER);
+        app.world_mut().resource_mut::<SelectedCounty>().0 = None;
+        app.world_mut().resource_mut::<HoveredCounty>().0 = Some(0);
+        app.update();
+        assert_eq!(material_color(&app, &handles[0].1), theme::BLUE);
+        support::show(&mut app, Place::entering(Workspace::Map));
+        app.world_mut().resource_mut::<ObserverUiState>().lens = MapLens::Relationships;
+        app.update();
+        assert_eq!(material_color(&app, &handles[0].0), geographic[0]);
+        app.world_mut().resource_mut::<ObserverUiState>().lens =
+            MapLens::Qcew(EconomyMetric::Employment);
+        app.update();
+        assert_eq!(material_color(&app, &handles[0].0), theme::YELLOW);
+        assert_eq!(material_color(&app, &handles[1].0), theme::GRAY);
+        let world = app.world_mut();
+        for (county, transform) in world.query::<(&CountySlab, &Transform)>().iter(world) {
+            let expected = if county.fips == "26163" {
+                BASE_HEIGHT + DATA_HEIGHT
+            } else {
+                BASE_HEIGHT
+            };
+            assert_eq!(transform.scale.y.to_bits(), expected.to_bits());
+        }
+        app.world_mut().resource_mut::<ObserverUiState>().lens = MapLens::Relationships;
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .viewed_tick = 9;
+        app.update();
+        assert_eq!(material_color(&app, &handles[0].0), geographic[0]);
+        assert_eq!(material_color(&app, &handles[1].0), geographic[1]);
     }
 
     #[test]
@@ -1265,7 +1509,7 @@ mod tests {
         assert!(ObserverFrame(Some(snapshot.clone()), None)
             .for_session(&session)
             .is_none());
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         assert!(ObserverFrame(Some(snapshot.clone()), None)
             .for_session(&session)
             .is_some());
@@ -1291,17 +1535,58 @@ mod tests {
 
     #[test]
     fn open_drawers_block_raw_orbit_and_wheel_until_closed() {
+        let mut app = orbit_app();
+        let original = app.world().resource::<MapOrbit>().transform();
+        let distance = app.world().resource::<MapOrbit>().rig.distance.to_bits();
+        for drawer in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
+            support::put_at_keeping_place(
+                &mut app,
+                NavigationSnapshot::in_game_with_popover(drawer),
+            );
+            app.update();
+            assert_eq!(app.world().resource::<MapOrbit>().transform(), original);
+            assert_eq!(
+                app.world().resource::<MapOrbit>().rig.distance.to_bits(),
+                distance
+            );
+        }
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
+        app.update();
+        assert_ne!(app.world().resource::<MapOrbit>().transform(), original);
+        assert_ne!(
+            app.world().resource::<MapOrbit>().rig.distance.to_bits(),
+            distance
+        );
+    }
+
+    #[test]
+    fn the_camera_moves_only_in_a_live_world_with_no_popover() {
+        for position in positions_with_the_world_covered() {
+            let mut app = orbit_app();
+            let original = app.world().resource::<MapOrbit>().transform();
+            support::put_at_keeping_place(&mut app, position);
+            app.update();
+            assert_eq!(
+                app.world().resource::<MapOrbit>().transform(),
+                original,
+                "camera at {position:?}"
+            );
+        }
+        let mut app = orbit_app();
+        let original = app.world().resource::<MapOrbit>().transform();
+        app.update();
+        assert_ne!(app.world().resource::<MapOrbit>().transform(), original);
+    }
+
+    /// A map at the live world with the right button held and the cursor over it.
+    fn orbit_app() -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
             crate::test_support::HeadlessVisibilityPlugin,
         ))
-        .insert_resource(PrimaryView::Map)
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
+        .add_plugins(NavigationPlugin)
         .insert_resource(ObserverViewport(Some(Rect::from_corners(
             Vec2::ZERO,
             Vec2::splat(500.0),
@@ -1321,30 +1606,14 @@ mod tests {
             delta: Vec2::Y,
         })
         .add_systems(Update, navigate);
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
         let mut window = Window::default();
         window.set_cursor_position(Some(Vec2::splat(100.0)));
         app.world_mut().spawn((window, PrimaryWindow));
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Right);
-        let original = app.world().resource::<MapOrbit>().transform();
-        let distance = app.world().resource::<MapOrbit>().distance.to_bits();
-        for drawer in [ObserverDisclosure::Time, ObserverDisclosure::Lens] {
-            app.world_mut().resource_mut::<ObserverUiState>().disclosure = Some(drawer);
-            app.update();
-            assert_eq!(app.world().resource::<MapOrbit>().transform(), original);
-            assert_eq!(
-                app.world().resource::<MapOrbit>().distance.to_bits(),
-                distance
-            );
-        }
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
-        app.update();
-        assert_ne!(app.world().resource::<MapOrbit>().transform(), original);
-        assert_ne!(
-            app.world().resource::<MapOrbit>().distance.to_bits(),
-            distance
-        );
+        app
     }
 
     #[test]
@@ -1357,8 +1626,8 @@ mod tests {
             crate::test_support::HeadlessVisibilityPlugin,
         ));
         app.init_resource::<SelectedCounty>();
-        app.init_resource::<PrimaryView>();
-        app.init_resource::<ObserverUiState>();
+        app.init_resource::<ObserverUiState>()
+            .add_plugins(NavigationPlugin);
         let entity = app
             .world_mut()
             .spawn(CountySlab {
@@ -1385,36 +1654,119 @@ mod tests {
             duration: Duration::ZERO,
             count: 1,
         };
-        app.world_mut().trigger(click());
-        assert_eq!(app.world().resource::<SelectedCounty>().0, None);
-        app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
-        app.world_mut().trigger(click());
-        assert_eq!(
-            app.world().resource::<SelectedCounty>().0,
-            None,
-            "splash blocks the world"
-        );
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .splash_visible = false;
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .comparison_open = true;
-        app.world_mut().trigger(click());
-        assert_eq!(
-            app.world().resource::<SelectedCounty>().0,
-            None,
-            "comparison blocks the world"
-        );
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .comparison_open = false;
-        app.world_mut().trigger(click());
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(42));
+        for position in positions_with_the_world_covered()
+            .into_iter()
+            .filter(|position| !position.world_live())
+        {
+            support::put_at_keeping_place(&mut app, position);
+            app.world_mut().trigger(click());
+            assert_eq!(
+                app.world().resource::<SelectedCounty>().0,
+                None,
+                "{position:?} blocks the world"
+            );
+        }
+        assert_tour_blocks_county_pointer_events(&mut app, click());
+        for position in [
+            NavigationSnapshot::in_game(),
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        ] {
+            support::put_at_keeping_place(&mut app, position);
+            app.world_mut().resource_mut::<SelectedCounty>().0 = None;
+            app.world_mut().trigger(click());
+            assert_eq!(
+                app.world().resource::<SelectedCounty>().0,
+                Some(42),
+                "{position:?} leaves the world live"
+            );
+        }
         app.world_mut().resource_mut::<SelectedCounty>().0 = None;
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Production;
+        support::show(&mut app, Place::entering(Workspace::Production));
         app.world_mut().trigger(click());
         assert_eq!(app.world().resource::<SelectedCounty>().0, None);
+    }
+
+    fn assert_tour_blocks_county_pointer_events(app: &mut App, click: PointerClick) {
+        app.init_resource::<HoveredCounty>();
+        app.world_mut()
+            .entity_mut(click.entity)
+            .observe(hover_county);
+        let over = PointerOver {
+            entity: click.entity,
+            pointer: click.pointer.clone(),
+            hit: click.hit.clone(),
+        };
+        support::put_at_keeping_place(app, NavigationSnapshot::interface_tour());
+        app.world_mut().trigger(over.clone());
+        app.world_mut().trigger(click);
+        assert_eq!(app.world().resource::<SelectedCounty>().0, None);
+        assert_eq!(app.world().resource::<HoveredCounty>().0, None);
+        support::put_at_keeping_place(app, NavigationSnapshot::in_game());
+        app.world_mut().trigger(over);
+        assert_eq!(app.world().resource::<HoveredCounty>().0, Some(42));
+    }
+
+    #[test]
+    fn hovering_a_county_follows_the_live_world_and_the_organizer_popover() {
+        use bevy::picking::backend::HitData;
+        use bevy::picking::pointer::{Location, PointerId};
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            crate::test_support::HeadlessVisibilityPlugin,
+        ));
+        app.init_resource::<HoveredCounty>()
+            .init_resource::<ObserverUiState>()
+            .add_plugins(NavigationPlugin);
+        let entity = app
+            .world_mut()
+            .spawn(CountySlab {
+                atlas_index: 42,
+                fips: "26163".into(),
+                outline: Handle::default(),
+            })
+            .observe(hover_county)
+            .id();
+        let over = || PointerOver {
+            entity,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 0,
+                        height: 0,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            hit: HitData::new(Entity::PLACEHOLDER, 1.0, Some(Vec3::ZERO), Some(Vec3::Y)),
+        };
+        for (view, position, hovered) in [
+            (Place::MAP, NavigationSnapshot::warning(), false),
+            (Place::MAP, NavigationSnapshot::title_home(), false),
+            (Place::MAP, NavigationSnapshot::pause_menu(), false),
+            (Place::MAP, NavigationSnapshot::in_game(), true),
+            (
+                Place::MAP,
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                true,
+            ),
+            (Place::ORGANIZER, NavigationSnapshot::in_game(), true),
+            (
+                Place::ORGANIZER,
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                false,
+            ),
+        ] {
+            support::put_at(&mut app, position.at(view));
+            app.world_mut().resource_mut::<HoveredCounty>().0 = None;
+            app.world_mut().trigger(over());
+            assert_eq!(
+                app.world().resource::<HoveredCounty>().0,
+                hovered.then_some(42),
+                "{view:?} hover at {position:?}"
+            );
+        }
     }
 
     #[test]

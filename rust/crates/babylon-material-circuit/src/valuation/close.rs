@@ -15,6 +15,7 @@ use crate::AidMandate;
 use crate::EquipmentWearReceipt;
 use crate::GoodId;
 use crate::HouseholdConsumptionReceipt;
+use crate::LaborCoefficient;
 use crate::LaborUseReceipt;
 use crate::LocalTransferReceipt;
 use crate::MaintenanceReceipt;
@@ -46,6 +47,9 @@ pub(super) struct ActiveCosts {
     pub(super) income: BTreeMap<AccountId, IncomeStatement>,
     pub(super) contributions: BTreeMap<AccountId, Currency>,
     pub(super) distributions: BTreeMap<AccountId, Currency>,
+    /// What each workplace set aside for equipment at this close before its owners were paid (PER-370). It is
+    /// a part of the workplace's earnings and of its cash, and no account of its own.
+    pub(super) funds: BTreeMap<AccountId, Currency>,
 }
 
 impl CostClose {
@@ -89,6 +93,7 @@ impl CostClose {
                 company_basis: (!catalog.company_payouts.is_empty()).then(Vec::new),
                 contributions: BTreeMap::new(),
                 distributions: BTreeMap::new(),
+                funds: BTreeMap::new(),
                 income: economy
                     .costs
                     .accounts
@@ -141,9 +146,10 @@ impl CostClose {
         })
     }
 
+    /// A batch's output at cost: its inputs and the wages of `labor`, the batch's labour at its process's step.
     pub(crate) fn output(
         &mut self,
-        catalog: &MaterialCatalog,
+        labor: &LaborCoefficient,
         output: &ProcessOutput,
         batches: u64,
         inputs: Currency,
@@ -154,11 +160,9 @@ impl CostClose {
         let Some(active) = &mut self.active else {
             return Ok(());
         };
-        let labor_index = catalog
-            .labor_coefficients
-            .binary_search_by_key(&output.process_id, |r| r.process_id)
-            .map_err(|_| MaterialCircuitError::ProcessInvariant)?;
-        let labor = &catalog.labor_coefficients[labor_index];
+        if labor.process_id != output.process_id {
+            return Err(MaterialCircuitError::ProcessInvariant);
+        }
         let hours = labor
             .quantity_per_batch
             .checked_mul(batches)
@@ -869,7 +873,19 @@ fn purchase_amount(
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(super::zero());
     };
-    super::amount(quantity, economy.book.purchase(order)?.unit_price)
+    // A unit of an equipment order with an advance cost its buyer the advance and the rest (PER-379).
+    let advance = match order {
+        OutboundOrderId::Delivery(id) => crate::equipment::advance::of_a_unit(&economy.book, id),
+        _ => 0,
+    };
+    let unit_price = economy
+        .book
+        .purchase(order)?
+        .unit_price
+        .micro_units()
+        .checked_add(advance)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    super::amount(quantity, Currency::from_micro_units(unit_price))
 }
 
 #[cfg(test)]

@@ -524,6 +524,11 @@ enum AttributeRecipe {
         full_length: usize,
         final_length: usize,
     },
+    /// `count` rows whose qualified names are each `length` bytes long.
+    Full {
+        count: usize,
+        length: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -550,7 +555,7 @@ impl GeneratedState {
 
     fn f64_rows(recipe: AttributeRecipe) -> Vec<(NodeId, String, f64)> {
         match recipe {
-            AttributeRecipe::None => Vec::new(),
+            AttributeRecipe::None | AttributeRecipe::Full { .. } => Vec::new(),
             AttributeRecipe::Indexed { count, pattern } => (0..=524_288)
                 .take(count)
                 .map(|index| (NodeId(0), patterned_symbol(&pattern, index), 0.0))
@@ -602,6 +607,16 @@ impl CanonicalState for GeneratedState {
     fn all_currency_attributes(&self) -> Vec<(NodeId, String, Currency)> {
         match &self.node_currency {
             AttributeRecipe::None | AttributeRecipe::ByteBoundary { .. } => Vec::new(),
+            AttributeRecipe::Full { count, length } => (0..524_288)
+                .take(*count)
+                .map(|index| {
+                    (
+                        NodeId(0),
+                        fixed_qname('c', index, *length),
+                        Currency::from_micro_units(0),
+                    )
+                })
+                .collect(),
             AttributeRecipe::Indexed { count, pattern } => (0..=524_288)
                 .take(*count)
                 .map(|index| {
@@ -619,6 +634,9 @@ impl CanonicalState for GeneratedState {
         Vec::new()
     }
     fn all_membership_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, f64)> {
+        Vec::new()
+    }
+    fn all_membership_currency_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, Currency)> {
         Vec::new()
     }
 }
@@ -736,7 +754,10 @@ fn stable_graph_bytes(recipe: &Value) -> Result<(), StableIdentityError> {
             full_length: count(recipe, "full_qname_bytes"),
             final_length: count(recipe, "final_qname_bytes"),
         },
-        node_currency: AttributeRecipe::None,
+        node_currency: AttributeRecipe::Full {
+            count: count(recipe, "full_node_currency_rows"),
+            length: count(recipe, "full_qname_bytes"),
+        },
         hyperedge_members: None,
     };
     stable_state::encode_stable_graph_state(&state, &resolver).map(|_| ())
@@ -1170,6 +1191,7 @@ fn stable_graph_hyperedge_rows(recipe: &Value) -> Result<(), StableIdentityError
             node_currency: vec![],
             hyperedge_f64: vec![],
             membership_f64: Vec::new(),
+            membership_currency: Vec::new(),
             hyperedges: (0..count)
                 .map(|index| {
                     (

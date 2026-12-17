@@ -20,9 +20,12 @@ use crate::map_economy_lens::WorkforceMetric;
 use crate::map_economy_lens::{
     CountyLensReading, EconomyMetric, MapLens, MaterialLensKind, ScopeTransition,
 };
+use crate::navigation::Workspace;
+use crate::navigation::{
+    Navigation, NavigationSnapshot, Overlay, Place, Popover, PopoverKind, Screen, TitleMenu,
+};
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
-use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
 use crate::observer_controls::ControlAvailability;
 use crate::observer_focus::{
@@ -31,21 +34,21 @@ use crate::observer_focus::{
 };
 use crate::observer_layout::{HistoryDrawerState, ObserverLayout, ObserverRegion};
 use crate::observer_opening::ProductionRoot;
-use crate::observer_opening::{MenuPage, OpeningPresentation, OpeningStage};
 use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
-use crate::observer_title::TitleMenuRoot;
 use crate::observer_warning::ObserverWarningRoot;
+use crate::organizer::interface_tour::TourRoot;
 use crate::organizer::ui::OrganizerAction;
 use crate::organizer::ui::OrganizerInspectorRoot;
 use crate::organizer::OrganizerClient;
 use crate::organizer::OrganizerInspector;
 use crate::organizer::OrganizerSceneRegion;
-use crate::production::PrimaryView;
 use crate::production::ProductionCommand;
 use crate::ui;
 use crate::ui::dossier_card::{ActiveCountyDossier, DossierFetchState, DossierRefresh};
 use crate::ui::Interaction;
+use crate::visit_history::position::NavigationFocus;
+use crate::visit_history::position::ReadingRegion;
 use crate::visual_assets::ObserverFonts;
 use babylon_persistence::observer_reader::ObserverVisibility;
 use babylon_persistence::production_observation::ProductionSnapshot;
@@ -78,7 +81,7 @@ impl ObserverFrame {
             frame.campaign_id == session.campaign.as_uuid().to_string()
                 && frame.resolve_tick == session.viewed_tick
                 && matches!(
-                    (session.perspective, frame.visibility),
+                    (session.context().perspective, frame.visibility),
                     (Perspective::FullObserver, ObserverVisibility::FullObserver)
                         | (
                             Perspective::PlayerKnowledge,
@@ -135,7 +138,7 @@ impl NetworkSector {
             Self::Agriculture => "Agriculture / forestry",
             Self::Mining => "Extraction",
             Self::Manufacturing => "Manufacturing",
-            Self::Production => "Goods / service producers",
+            Self::Production => "Commodity / service producers",
             Self::Maintenance => "Maintenance",
             Self::Wholesale => "Wholesale",
             Self::Retail => "Retail",
@@ -154,15 +157,9 @@ pub struct ObserverUiState {
     pub lens: MapLens,
     pub road_layer: RoadLayer,
     pub network_sector: NetworkSector,
-    pub archive_open: bool,
     pub reduced_motion: bool,
     pub larger_interface: bool,
-    pub menu_open: bool,
-    pub splash_visible: bool,
-    pub history_open: bool,
     pub stop_on_delivery: bool,
-    pub comparison_open: bool,
-    pub disclosure: Option<ObserverDisclosure>,
     pub evidence_open: bool,
     pub economic_details_open: bool,
 }
@@ -172,15 +169,9 @@ impl Default for ObserverUiState {
             lens: MapLens::Relationships,
             road_layer: RoadLayer::default(),
             network_sector: NetworkSector::default(),
-            archive_open: false,
             reduced_motion: false,
             larger_interface: false,
-            menu_open: true,
-            splash_visible: true,
-            history_open: false,
             stop_on_delivery: false,
-            comparison_open: false,
-            disclosure: None,
             evidence_open: false,
             economic_details_open: false,
         }
@@ -189,12 +180,6 @@ impl Default for ObserverUiState {
 
 #[derive(Resource, Default)]
 pub struct ObserverViewport(pub Option<Rect>);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObserverDisclosure {
-    Time,
-    Lens,
-}
 
 /// Short, non-sensitive explanations for declined controls.
 #[derive(Resource, Default)]
@@ -252,11 +237,13 @@ pub enum ObserverCommand {
     MusicTrack,
     History,
     StopOnDelivery,
-    Disclosure(ObserverDisclosure),
+    Disclosure(PopoverKind),
     Evidence,
     EconomicDetails,
     Money,
     Relationships,
+    /// Choose the agitation readiness lens of the World map.
+    Readiness,
     RoadLayer(RoadLayer),
     NetworkSector(NetworkSector),
 }
@@ -270,7 +257,7 @@ struct ObserverButton {
 #[derive(Component)]
 struct ObserverButtonCaption(ObserverCommand);
 #[derive(Component)]
-struct ControlDrawer(ObserverDisclosure);
+struct ControlDrawer(PopoverKind);
 #[derive(Component)]
 struct HistoryControls;
 #[derive(Component)]
@@ -291,7 +278,6 @@ enum ObserverText {
     County,
     Measures,
     Hover,
-    Audio,
     Evidence,
     EvidenceDetails,
     Production,
@@ -310,8 +296,20 @@ struct CircuitGuide;
 
 #[derive(Component)]
 pub struct ObserverMenu;
+/// One of the three columns the menu spawns. The home page and the pause menu have none: the
+/// title and the pause dialog draw them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuColumn {
+    /// The saved games.
+    SavedGames,
+    /// The observer campaigns.
+    Campaigns,
+    /// The settings.
+    Settings,
+}
+
 #[derive(Component)]
-struct MenuSection(MenuPage);
+struct MenuSection(MenuColumn);
 #[derive(Component)]
 struct MenuHeading;
 /// The saved-campaign browser occupies its own bounded menu column.
@@ -416,7 +414,7 @@ fn scoped_button(
                     _ => Val::Auto,
                 },
                 justify_content: JustifyContent::Center,
-                padding: UiRect::axes(px(12), px(8)),
+                padding: UiRect::axes(px(12), px(6)),
                 border: match command {
                     ObserverCommand::TogglePlay | ObserverCommand::Step => UiRect {
                         left: px(1),
@@ -434,12 +432,18 @@ fn scoped_button(
             BackgroundColor(theme::PANEL),
             BorderColor::all(theme::GRAY),
             ObserverButton { command, in_menu },
+            NavigationFocus::Observer(command),
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ))
         .with_child((
             label(text, 15.0, theme::PAPER),
             ObserverButtonCaption(command),
-        ));
+        ))
+        .insert(Name::new(if matches!(command, ObserverCommand::Step) {
+            "wayne.advance"
+        } else {
+            "observer.action"
+        }));
 }
 
 fn row() -> Node {
@@ -464,7 +468,7 @@ fn spawn_hud(commands: &mut Commands) {
                 left: px(16),
                 right: px(16),
                 top: px(8),
-                height: px(88),
+                height: px(98),
                 padding: UiRect::axes(px(8), px(2)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(0),
@@ -479,36 +483,43 @@ fn spawn_hud(commands: &mut Commands) {
         .with_children(|hud| {
             hud.spawn(Node {
                 width: percent(100),
-                height: px(48),
+                height: px(34),
                 flex_shrink: 0.0,
                 ..row()
             })
             .with_children(|bar| {
+                crate::visit_history::spawn(bar);
                 bar.spawn(role_label(
                     "BABYLON",
                     26.0,
                     theme::PAPER,
                     ObserverFontRole::Display,
+                ))
+                .insert((
+                    crate::organizer::processing_feedback::IdleHeading,
+                    Node::default(),
                 ));
                 bar.spawn((
-                    label("Opening campaign", 16.0, theme::PAPER),
+                    label("Opening campaign", 13.0, theme::PAPER),
                     Node {
                         width: px(160),
                         flex_shrink: 0.0,
                         ..default()
                     },
+                    crate::organizer::processing_feedback::IdleHeading,
                     ObserverText::Clock,
                     ObserverFocusTarget::reading(None),
                 ));
+                crate::organizer::processing_feedback::spawn(bar);
                 bar.spawn(Node {
                     flex_grow: 1.0,
                     ..default()
-                });
-                button(bar, "Advance period", ObserverCommand::Step);
+                })
+                .insert(crate::organizer::processing_feedback::IdleHeading);
                 button(
                     bar,
                     "Time +",
-                    ObserverCommand::Disclosure(ObserverDisclosure::Time),
+                    ObserverCommand::Disclosure(PopoverKind::TimeControls),
                 );
                 bar.spawn(Node {
                     width: px(12),
@@ -518,30 +529,44 @@ fn spawn_hud(commands: &mut Commands) {
                     crate::production::button(bar, "Circuit [P]", ProductionCommand::Open);
                 bar.commands().entity(circuit).insert(CircuitNavigation);
                 crate::production::button(bar, "World [M]", ProductionCommand::Map);
-                crate::organizer::ui::button(bar, "Organize", OrganizerAction::Open);
                 button(bar, "Menu [Esc]", ObserverCommand::Menu);
+                button(bar, "Advance one period", ObserverCommand::Step);
             });
             hud.spawn(Node {
                 width: percent(100),
-                height: px(32),
+                height: px(60),
                 flex_shrink: 0.0,
                 ..row()
             })
-            .with_children(|bar| {
-                bar.spawn((
-                    label("", 13.0, theme::PAPER),
-                    ObserverText::CampaignMeans,
-                    Node {
-                        flex_grow: 1.0,
-                        flex_basis: px(0),
-                        min_width: px(0),
-                        ..default()
-                    },
-                ));
-                bar.spawn((label("", 14.0, theme::YELLOW), ObserverText::Status));
-                bar.spawn((label("", 13.0, theme::GRAY), ObserverText::Identity));
-            });
+            .with_children(spawn_hud_readings);
         });
+}
+
+fn spawn_hud_readings(bar: &mut ChildSpawnerCommands) {
+    let resources = crate::organizer::resource_hud::spawn(bar);
+    bar.commands().entity(resources).insert((
+        ObserverText::CampaignMeans,
+        Node {
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            height: px(60),
+            column_gap: px(8),
+            min_width: px(0),
+            ..default()
+        },
+    ));
+    bar.spawn((
+        label("", 12.0, theme::YELLOW),
+        ObserverText::Status,
+        Node {
+            width: px(190),
+            max_width: px(190),
+            min_width: px(0),
+            flex_shrink: 0.0,
+            ..default()
+        },
+    ));
+    bar.spawn((label("", 13.0, theme::GRAY), ObserverText::Identity));
 }
 
 fn spawn_inspector(commands: &mut Commands) {
@@ -561,6 +586,7 @@ fn spawn_inspector(commands: &mut Commands) {
             BorderColor::all(theme::GRAY.with_alpha(0.35)),
             ZIndex(6),
             ObserverInspector,
+            ReadingRegion::ObserverInspector,
             TabGroup::new(10),
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ))
@@ -609,7 +635,7 @@ fn spawn_inspector(commands: &mut Commands) {
                     button(
                         detail,
                         "Choose a map lens",
-                        ObserverCommand::Disclosure(ObserverDisclosure::Lens),
+                        ObserverCommand::Disclosure(PopoverKind::LensPicker),
                     );
                 });
             button(
@@ -679,10 +705,10 @@ fn spawn_footer(commands: &mut Commands) {
                     button(
                         controls,
                         "Map lens +",
-                        ObserverCommand::Disclosure(ObserverDisclosure::Lens),
+                        ObserverCommand::Disclosure(PopoverKind::LensPicker),
                     );
-                    button(controls, "< Good", ObserverCommand::CycleGood(true));
-                    button(controls, "Good >", ObserverCommand::CycleGood(false));
+                    button(controls, "< Commodity", ObserverCommand::CycleGood(true));
+                    button(controls, "Commodity >", ObserverCommand::CycleGood(false));
                     controls.spawn((label("", 12.0, theme::PAPER), ObserverText::Legend));
                 });
             bar.spawn((
@@ -697,17 +723,17 @@ fn spawn_footer(commands: &mut Commands) {
 }
 
 fn spawn_drawers(commands: &mut Commands) {
-    for disclosure in [ObserverDisclosure::Time, ObserverDisclosure::Lens] {
+    for disclosure in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
         let node = Node {
             position_type: PositionType::Absolute,
             left: px(16),
             width: px(720),
-            top: if disclosure == ObserverDisclosure::Time {
+            top: if disclosure == PopoverKind::TimeControls {
                 px(112)
             } else {
                 Val::Auto
             },
-            bottom: if disclosure == ObserverDisclosure::Lens {
+            bottom: if disclosure == PopoverKind::LensPicker {
                 px(OBSERVER_PANEL_BOTTOM)
             } else {
                 Val::Auto
@@ -732,7 +758,7 @@ fn spawn_drawers(commands: &mut Commands) {
             .with_children(|panel| {
                 panel.spawn(row()).with_children(|bar| {
                     bar.spawn(label(
-                        if disclosure == ObserverDisclosure::Time {
+                        if disclosure == PopoverKind::TimeControls {
                             "CAMPAIGN TIME"
                         } else {
                             "MAP LENS"
@@ -746,7 +772,7 @@ fn spawn_drawers(commands: &mut Commands) {
                     });
                     button(bar, "Close", ObserverCommand::Disclosure(disclosure));
                 });
-                if disclosure == ObserverDisclosure::Time {
+                if disclosure == PopoverKind::TimeControls {
                     panel.spawn(block_label(
                         crate::observer_controls::period_advance_help(),
                         14.0,
@@ -812,6 +838,11 @@ fn spawn_lens_controls(panel: &mut ChildSpawnerCommands) {
         );
         button(bar, "Money flows", ObserverCommand::Money);
         button(bar, "Level geography", ObserverCommand::Relationships);
+        button(
+            bar,
+            crate::observer_map3d::readiness::KEY_LABEL,
+            ObserverCommand::Readiness,
+        );
     });
     spawn_observer_campaign_route(panel);
     panel.spawn(block_label(
@@ -912,16 +943,13 @@ fn spawn_menu(commands: &mut Commands) {
             crate::observer_title::spawn_back_button(panel);
             panel.spawn((block_label("CAMPAIGNS", 32.0, theme::PAPER), MenuHeading));
             panel
-                .spawn((menu_column(), MenuSection(MenuPage::InGame)))
-                .with_children(crate::observer_title::spawn_game_menu);
-            panel
-                .spawn((menu_column(), MenuSection(MenuPage::SavedGames)))
+                .spawn((menu_column(), MenuSection(MenuColumn::SavedGames)))
                 .with_children(menu_saved_games);
             panel
-                .spawn((menu_column(), MenuSection(MenuPage::Campaigns)))
+                .spawn((menu_column(), MenuSection(MenuColumn::Campaigns)))
                 .with_children(menu_campaign);
             panel
-                .spawn((menu_column(), MenuSection(MenuPage::Settings)))
+                .spawn((menu_column(), MenuSection(MenuColumn::Settings)))
                 .with_children(menu_settings);
             panel.spawn(label(
                 "Completed periods are saved automatically.",
@@ -1059,23 +1087,14 @@ fn preset_grid(panel: &mut ChildSpawnerCommands, presets: &[(&str, ObserverComma
 }
 
 fn menu_settings(panel: &mut ChildSpawnerCommands) {
-    panel.spawn(block_label("Presentation and sound", 17.0, theme::YELLOW));
     panel.spawn(block_label(
-        "Tab / Shift+Tab: select controls. Enter: activate. Page Up / Down: read. Escape: back.",
+        "Tab / Shift+Tab: select a setting. Left / Right: change it. Enter: next value. Page Up / Down: read. Escape: back.",
         12.0,
         theme::GRAY,
     ));
-    for (title, command) in [
-        ("Observer perspective [K]", ObserverCommand::Perspective),
-        ("Interface size [U]", ObserverCommand::UiScale),
-        ("Reduced motion [M]", ObserverCommand::ReducedMotion),
-        ("Music volume / mute [B]", ObserverCommand::MusicVolume),
-        ("Sound effects / mute [F]", ObserverCommand::EffectsVolume),
-        ("Next in-game track [J]", ObserverCommand::MusicTrack),
-    ] {
-        scoped_button(panel, title, command, true);
-    }
-    panel.spawn((block_label("", 13.0, theme::YELLOW), ObserverText::Audio));
+    // The settings module fills this list with its sections and rows (`crate::settings`).
+    panel.spawn(crate::settings::page_slot());
+    crate::organizer::interface_tour::settings_button(panel);
     scoped_button(
         panel,
         "Verification details +",
@@ -1206,71 +1225,138 @@ fn pointer_buttons(
     }
 }
 
+/// The warning and the introduction cover everything beneath them.
+fn covered_by_splash(at: NavigationSnapshot) -> bool {
+    matches!(at.screen(), Screen::Warning | Screen::Intro)
+}
+
+/// A menu stands in front of the world: everywhere but the live world and the comparison page.
+fn menu_in_front(at: NavigationSnapshot) -> bool {
+    !at.world_live() && !at.comparing()
+}
+
+/// The menu column a position shows; `None` where the title's home page or a cover shows none.
+///
+/// The comparison page keeps the saved-games column it covers. The game shows a column only
+/// under the in-game settings: the pause menu is a dialog of its own.
+fn menu_column_at(at: NavigationSnapshot) -> Option<MenuColumn> {
+    match at.screen() {
+        Screen::Warning | Screen::Intro => None,
+        Screen::Title => match at.title_page() {
+            Some(TitleMenu::SavedGames | TitleMenu::Comparison) => Some(MenuColumn::SavedGames),
+            Some(TitleMenu::Campaigns) => Some(MenuColumn::Campaigns),
+            Some(TitleMenu::Settings) => Some(MenuColumn::Settings),
+            Some(TitleMenu::Home) | None => None,
+        },
+        Screen::InGame => (at.overlay() == Some(Overlay::Settings)).then_some(MenuColumn::Settings),
+    }
+}
+
+/// Whether the settings page is in front: the title's settings page or the in-game settings.
+pub(crate) fn settings_page_shows(at: NavigationSnapshot) -> bool {
+    menu_in_front(at) && menu_column_at(at) == Some(MenuColumn::Settings)
+}
+
+/// What the menu shows at a position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MenuPresentation {
+    /// The menu root.
+    root: Visibility,
+    /// The one column that has `Display::Flex`, even while the root is hidden.
+    column: Option<MenuColumn>,
+    /// The heading's caption.
+    caption: &'static str,
+}
+
+/// The menu root, its column and its heading at a position.
+fn menu_presentation(at: NavigationSnapshot) -> MenuPresentation {
+    let column = menu_column_at(at);
+    MenuPresentation {
+        root: if menu_in_front(at) && column.is_some() {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        },
+        column,
+        caption: match column {
+            None => "",
+            Some(MenuColumn::SavedGames) => "LOAD GAME",
+            Some(MenuColumn::Campaigns) => "OBSERVER CAMPAIGNS",
+            Some(MenuColumn::Settings) => "SETTINGS",
+        },
+    }
+}
+
+/// Whether a button's own scope is the one in front: a menu button in a menu, a world button in
+/// the live world. Nothing is in scope under the splash or the comparison page.
+fn button_scope_active(button: ObserverButton, at: NavigationSnapshot) -> bool {
+    !covered_by_splash(at) && !at.comparing() && button.in_menu == menu_in_front(at)
+}
+
 fn button_visible(
     button: ObserverButton,
+    at: NavigationSnapshot,
     ui: &ObserverUiState,
     session: &ObserverSession,
-    view: PrimaryView,
+    view: Option<Workspace>,
     lens_row: Visibility,
 ) -> bool {
-    if ui.splash_visible || ui.comparison_open || button.in_menu != ui.menu_open {
+    if !button_scope_active(button, at) {
         return false;
     }
     if button.in_menu {
         return true;
     }
-    let map = view == PrimaryView::Map;
+    let map = view == Some(Workspace::Map);
     let map_lenses = lens_row == Visibility::Visible;
     match button.command {
         ObserverCommand::TogglePlay | ObserverCommand::Speed | ObserverCommand::StopOnDelivery => {
-            ui.disclosure == Some(ObserverDisclosure::Time)
+            at.popover() == Some(Popover::TimeControls)
         }
         ObserverCommand::Money
         | ObserverCommand::Relationships
+        | ObserverCommand::Readiness
         | ObserverCommand::RoadLayer(_)
         | ObserverCommand::NetworkSector(_)
         | ObserverCommand::Workforce(_)
         | ObserverCommand::Lens(_)
         | ObserverCommand::MaterialLens(_)
         | ObserverCommand::ObserverCampaigns => {
-            map_lenses && ui.disclosure == Some(ObserverDisclosure::Lens)
+            map_lenses && at.popover() == Some(Popover::LensPicker)
         }
         ObserverCommand::CycleGood(_) => map_lenses && matches!(ui.lens, MapLens::Material { .. }),
         ObserverCommand::PreviousPeriod | ObserverCommand::NextPeriod | ObserverCommand::Live => {
-            ui.history_open
+            at.shows_history()
                 || session.viewed_tick < session.durable_tick
-                || (view == PrimaryView::Organizer
-                    && ui.disclosure == Some(ObserverDisclosure::Time))
+                || (view == Some(Workspace::Organizer)
+                    && at.popover() == Some(Popover::TimeControls))
         }
         ObserverCommand::EconomicDetails | ObserverCommand::Archive => {
-            map && !ui.archive_open && !ui.history_open
+            map && !at.shows_dossier() && !at.shows_history()
         }
-        ObserverCommand::Disclosure(ObserverDisclosure::Lens) => map_lenses,
+        ObserverCommand::Disclosure(PopoverKind::LensPicker) => map_lenses,
         _ => true,
     }
 }
 
-fn menu_scope_visible(button: ObserverButton, opening: Option<&OpeningPresentation>) -> bool {
+fn menu_scope_visible(button: ObserverButton, at: NavigationSnapshot) -> bool {
     if !button.in_menu {
         return true;
     }
-    let Some(opening) = opening else {
-        return true;
-    };
-    let page = match button.command {
+    let column = match button.command {
         ObserverCommand::Perspective
         | ObserverCommand::UiScale
         | ObserverCommand::ReducedMotion
         | ObserverCommand::MusicVolume
         | ObserverCommand::EffectsVolume
         | ObserverCommand::MusicTrack
-        | ObserverCommand::Evidence => MenuPage::Settings,
-        ObserverCommand::ReopenCampaign => MenuPage::SavedGames,
-        _ => MenuPage::Campaigns,
+        | ObserverCommand::Evidence => MenuColumn::Settings,
+        ObserverCommand::ReopenCampaign => MenuColumn::SavedGames,
+        _ => MenuColumn::Campaigns,
     };
-    (opening.stage == OpeningStage::Title
-        || (opening.stage == OpeningStage::Game && page == MenuPage::Settings))
-        && opening.menu_page == page
+    (at.screen() == Screen::Title
+        || (at.screen() == Screen::InGame && column == MenuColumn::Settings))
+        && menu_column_at(at) == Some(column)
 }
 
 fn dispatch_button(
@@ -1278,13 +1364,17 @@ fn dispatch_button(
     state: &ShellControls,
     commands: &mut MessageWriter<ObserverCommand>,
 ) {
-    if button_visible(
-        button,
-        &state.ui,
-        &state.session,
-        *state.view,
-        state.lens_row_visibility(),
-    ) && menu_scope_visible(button, state.opening.as_deref())
+    let at = state.position.snapshot();
+    if !at.touring()
+        && button_visible(
+            button,
+            at,
+            &state.ui,
+            &state.session,
+            state.position.workspace(),
+            state.lens_row_visibility(),
+        )
+        && menu_scope_visible(button, at)
     {
         // The canonical observer command handler still admits or refuses the request.
         commands.write(button.command);
@@ -1309,25 +1399,21 @@ fn keyboard_button(
 struct ShellControls<'w, 's> {
     ui: Res<'w, ObserverUiState>,
     session: Res<'w, ObserverSession>,
-    view: Res<'w, PrimaryView>,
     frame: Res<'w, ObserverFrame>,
-    opening: Option<Res<'w, OpeningPresentation>>,
+    position: Navigation<'w>,
     productions: Query<'w, 's, Entity, With<ProductionRoot>>,
-    titles: Query<'w, 's, Entity, With<TitleMenuRoot>>,
+    tours: Query<'w, 's, Entity, With<TourRoot>>,
 }
 
 impl ShellControls<'_, '_> {
     fn lens_row_visibility(&self) -> Visibility {
-        if *self.view == PrimaryView::Map
-            && !self.ui.history_open
-            && !self.ui.archive_open
-            && !self.ui.splash_visible
-            && !self.ui.menu_open
-            && !self.ui.comparison_open
+        if self.position.workspace() == Some(Workspace::Map)
+            && !self.position.shows_history()
+            && !self.position.shows_dossier()
+            && self.position.world_live()
             && (self.session.viewed_tick == self.session.durable_tick
                 || (self.session.viewed_tick < self.session.durable_tick
-                    && self.session.perspective == Perspective::FullObserver
-                    && !self.session.organizer_enabled
+                    && self.position.perspective() == Perspective::FullObserver
                     && self.frame.for_session(&self.session).is_some()))
         {
             Visibility::Visible
@@ -1342,34 +1428,32 @@ fn sync_focus_policy(
     menus: Query<Entity, With<ObserverMenu>>,
     warnings: Query<Entity, With<ObserverWarningRoot>>,
     comparisons: Query<Entity, With<ComparisonPanel>>,
-    organizer: Option<Res<OrganizerClient>>,
     organizer_inspectors: Query<Entity, With<OrganizerInspectorRoot>>,
     mut policy: ResMut<ObserverFocusPolicy>,
 ) {
+    let at = state.position.snapshot();
     policy.set_if_neq(ObserverFocusPolicy {
         context: Some(state.session.context()),
-        modal: if state
-            .opening
-            .as_deref()
-            .is_some_and(|opening| opening.stage == OpeningStage::Production)
-        {
+        // The intro is tested first, so the warning is the only splash left for the second arm.
+        modal: if at.screen() == Screen::Intro {
             state.productions.single().ok()
-        } else if state.ui.splash_visible {
+        } else if at.screen() == Screen::Warning {
             warnings.single().ok()
-        } else if state.ui.comparison_open {
+        } else if at.comparing() {
             comparisons.single().ok()
-        } else if state.ui.menu_open && !state.ui.splash_visible {
-            if state.opening.as_deref().is_some_and(|opening| {
-                opening.stage == OpeningStage::Title && opening.menu_page == MenuPage::Home
-            }) {
-                state.titles.single().ok()
+        } else if menu_in_front(at) {
+            // The home page's plate and the pause dialog own their keys; the client names no
+            // modal root for them.
+            if at.title_page() == Some(TitleMenu::Home) || at.overlay() == Some(Overlay::PauseMenu)
+            {
+                None
             } else {
                 menus.single().ok()
             }
-        } else if *state.view == PrimaryView::Organizer
-            && organizer
-                .as_ref()
-                .is_some_and(|client| client.inspector != OrganizerInspector::Closed)
+        } else if at.touring() {
+            state.tours.single().ok()
+        } else if state.position.workspace() == Some(Workspace::Organizer)
+            && state.position.inspector().is_reading()
         {
             organizer_inspectors.single().ok()
         } else {
@@ -1395,29 +1479,37 @@ fn sync_focus_targets(
     )>,
 ) {
     let map_lenses = state.lens_row_visibility();
+    let at = state.position.snapshot();
     for (mut target, button, reading) in &mut targets {
         let mut next = target.clone();
         if let Some(button) = button {
-            next.available =
-                button_visible(*button, &state.ui, &state.session, *state.view, map_lenses)
-                    && menu_scope_visible(*button, state.opening.as_deref())
-                    && observer_controls::availability(button.command, &state.session)
-                        == ControlAvailability::Enabled;
+            next.available = !at.touring()
+                && button_visible(
+                    *button,
+                    at,
+                    &state.ui,
+                    &state.session,
+                    state.position.workspace(),
+                    map_lenses,
+                )
+                && menu_scope_visible(*button, at)
+                && observer_controls::availability(
+                    button.command,
+                    &state.session,
+                    state.position.god_mode(),
+                ) == ControlAvailability::Enabled;
         } else if let Some(reading) = reading {
-            let scope_visible = !state.ui.splash_visible && !state.ui.comparison_open;
+            let scope_visible = !covered_by_splash(at) && !at.comparing() && !at.touring();
             next.available = scope_visible
                 && match reading {
-                    ObserverText::Clock => !state.ui.menu_open,
+                    // Past the scope test the menu is in front exactly when the world is not live.
+                    ObserverText::Clock => at.world_live(),
+                    // The settings column exists only under a menu, so no menu test is left.
                     ObserverText::EvidenceDetails => {
-                        state.ui.menu_open
-                            && state.ui.evidence_open
-                            && state
-                                .opening
-                                .as_deref()
-                                .is_none_or(|opening| opening.menu_page == MenuPage::Settings)
+                        state.ui.evidence_open && menu_column_at(at) == Some(MenuColumn::Settings)
                     }
                     ObserverText::Production | ObserverText::Measures => {
-                        inspector_visibility(&state.ui, *state.view) == Visibility::Visible
+                        inspector_visibility(at) == Visibility::Visible
                             && (!matches!(reading, ObserverText::Measures)
                                 || state.ui.economic_details_open)
                             && state.frame.for_session(&state.session).is_some()
@@ -1474,6 +1566,7 @@ struct ButtonPaint<'w, 's> {
 fn caption(
     command: ObserverCommand,
     state: &ObserverSession,
+    at: NavigationSnapshot,
     ui: &ObserverUiState,
 ) -> Option<String> {
     Some(match command {
@@ -1489,22 +1582,13 @@ fn caption(
         }
         .to_owned(),
         ObserverCommand::Speed => format!("Speed: {}s delay", state.periods_per_second.recip()),
-        ObserverCommand::UiScale => format!(
-            "Interface size: {} [U]",
-            if ui.larger_interface {
-                "Larger"
-            } else {
-                "Automatic"
-            }
-        ),
         ObserverCommand::StopOnDelivery => format!(
             "Stop on delivery: {}",
             if ui.stop_on_delivery { "ON" } else { "OFF" }
         ),
         ObserverCommand::History => {
-            format!("History {} [H]", if ui.history_open { "-" } else { "+" })
+            format!("History {} [H]", if at.shows_history() { "-" } else { "+" })
         }
-        ObserverCommand::Perspective => state.perspective.label().to_owned(),
         ObserverCommand::EconomicDetails => format!(
             "Economic readings {}",
             if ui.economic_details_open { "-" } else { "+" }
@@ -1519,27 +1603,29 @@ fn caption(
 
 fn paint_buttons(
     ui: Res<ObserverUiState>,
+    position: Navigation,
     state: Res<ObserverSession>,
-    view: Res<PrimaryView>,
     feedback: Res<ObserverFeedback>,
     mut paint: ButtonPaint,
 ) {
     let mut hint = feedback.message;
+    let at = position.snapshot();
     for (interaction, button, mut background, mut border, mut node) in &mut paint.buttons {
         if matches!(button.command, ObserverCommand::CycleGood(_)) {
-            let display =
-                if *view == PrimaryView::Map && matches!(&ui.lens, MapLens::Material { .. }) {
-                    Display::Flex
-                } else {
-                    Display::None
-                };
+            let display = if position.workspace() == Some(Workspace::Map)
+                && matches!(&ui.lens, MapLens::Material { .. })
+            {
+                Display::Flex
+            } else {
+                Display::None
+            };
             if node.display != display {
                 node.display = display;
             }
         }
-        let available = observer_controls::availability(button.command, &state);
-        let active_scope =
-            !ui.splash_visible && !ui.comparison_open && button.in_menu == ui.menu_open;
+        let available =
+            observer_controls::availability(button.command, &state, position.god_mode());
+        let active_scope = button_scope_active(*button, at);
         if active_scope && *interaction != Interaction::None {
             if let ControlAvailability::Disabled(reason) = available {
                 hint = Some(reason);
@@ -1547,6 +1633,7 @@ fn paint_buttons(
         }
         let selected = match (button.command, &ui.lens) {
             (ObserverCommand::Money, MapLens::Money)
+            | (ObserverCommand::Readiness, MapLens::Readiness)
             | (ObserverCommand::Relationships, MapLens::Relationships) => true,
             (ObserverCommand::RoadLayer(layer), _) => layer == ui.road_layer,
             (ObserverCommand::NetworkSector(sector), _) => sector == ui.network_sector,
@@ -1556,37 +1643,43 @@ fn paint_buttons(
             (ObserverCommand::MaterialLens(kind), MapLens::Material { kind: current, .. }) => {
                 kind == *current
             }
-            (ObserverCommand::Disclosure(value), _) => ui.disclosure == Some(value),
-            (ObserverCommand::History, _) => ui.history_open,
-            (ObserverCommand::Archive, _) => ui.archive_open,
-            (ObserverCommand::UiScale, _) => ui.larger_interface,
+            (ObserverCommand::Disclosure(value), _) => at.popover() == Some(Popover::from(value)),
+            (ObserverCommand::History, _) => at.shows_history(),
+            (ObserverCommand::Archive, _) => at.shows_dossier(),
             _ => false,
         };
         let enabled = active_scope && available == ControlAvailability::Enabled;
+        let accent = if matches!(button.command, ObserverCommand::Step) {
+            theme::YELLOW
+        } else {
+            theme::GRAY
+        };
         let next = match interaction {
             _ if !enabled => theme::INK,
-            Interaction::Pressed => theme::RED.with_alpha(0.5),
-            Interaction::Hovered => theme::YELLOW.with_alpha(0.25),
-            Interaction::None if selected => theme::YELLOW.with_alpha(0.2),
+            Interaction::Pressed => accent.with_alpha(0.5),
+            Interaction::Hovered => accent.with_alpha(0.25),
+            Interaction::None if selected => accent.with_alpha(0.2),
             Interaction::None => theme::PANEL,
         };
         background.set_if_neq(BackgroundColor(next));
         border.set_if_neq(BorderColor::all(if !enabled {
             theme::GRAY.with_alpha(0.3)
-        } else if selected {
-            theme::YELLOW
+        } else if selected || matches!(button.command, ObserverCommand::Step) {
+            accent
         } else {
             theme::GRAY
         }));
     }
     for (marker, mut text, mut color) in &mut paint.captions {
-        if state.is_changed() || ui.is_changed() || text.is_added() {
-            if let Some(value) = caption(marker.0, &state, &ui) {
+        if state.is_changed() || ui.is_changed() || position.is_changed() || text.is_added() {
+            if let Some(value) = caption(marker.0, &state, at, &ui) {
                 text.set_if_neq(Text::new(value));
             }
         }
         color.set_if_neq(TextColor(
-            if observer_controls::availability(marker.0, &state) == ControlAvailability::Enabled {
+            if observer_controls::availability(marker.0, &state, position.god_mode())
+                == ControlAvailability::Enabled
+            {
                 theme::PAPER
             } else {
                 theme::GRAY.with_alpha(0.65)
@@ -1595,7 +1688,7 @@ fn paint_buttons(
     }
     for (mut text, mut node) in &mut paint.hints {
         text.set_if_neq(Text::new(hint.unwrap_or_default()));
-        let display = if hint.is_some() && !ui.splash_visible {
+        let display = if hint.is_some() && !covered_by_splash(at) {
             Display::Flex
         } else {
             Display::None
@@ -1628,31 +1721,35 @@ type DisclosureRows<'w, 's> = Query<
 
 fn paint_view_controls(state: ShellControls, mut rows: DisclosureRows) {
     let ShellControls {
-        view,
         ui,
         session,
         frame,
+        position,
         ..
     } = &state;
-    if !(view.is_changed() || ui.is_changed() || session.is_changed() || frame.is_changed()) {
+    // The drawers follow the popover, so a move in the tree repaints them as `ui` once did.
+    if !(position.is_changed()
+        || ui.is_changed()
+        || session.is_changed()
+        || frame.is_changed()
+        || position.is_changed())
+    {
         return;
     }
     let map_lenses = state.lens_row_visibility() == Visibility::Visible;
     for (mut node, map, circuit, drawer, history, evidence) in &mut rows {
         let visible = if let Some(drawer) = drawer {
-            ui.disclosure == Some(drawer.0)
-                && !ui.menu_open
-                && !ui.splash_visible
-                && !ui.comparison_open
-                && (drawer.0 != ObserverDisclosure::Lens || map_lenses)
+            // A popover exists only over the live world, so no menu or cover test is left.
+            position.popover() == Some(Popover::from(drawer.0))
+                && (drawer.0 != PopoverKind::LensPicker || map_lenses)
         } else if map.is_some() {
             map_lenses
         } else if circuit.is_some() {
-            **view == PrimaryView::Production
-                && !ui.history_open
+            position.workspace() == Some(Workspace::Production)
+                && !position.shows_history()
                 && session.viewed_tick == session.durable_tick
         } else if history.is_some() {
-            ui.history_open || session.viewed_tick < session.durable_tick
+            position.shows_history() || session.viewed_tick < session.durable_tick
         } else {
             evidence.is_some() && ui.evidence_open
         };
@@ -1673,7 +1770,7 @@ fn expire_feedback(time: Res<Time>, mut feedback: ResMut<ObserverFeedback>) {
 fn menu_shortcuts(
     keys: &ButtonInput<KeyCode>,
     claimed: &ObserverKeyboardClaim,
-    opening: Option<&OpeningPresentation>,
+    at: NavigationSnapshot,
     commands: &mut MessageWriter<ObserverCommand>,
 ) {
     for (key, command) in [
@@ -1693,13 +1790,13 @@ fn menu_shortcuts(
     ] {
         if keys.just_pressed(key)
             && !claimed.claimed(key)
-            && opening.is_none_or(|_| command != ObserverCommand::Menu)
+            && command != ObserverCommand::Menu
             && menu_scope_visible(
                 ObserverButton {
                     command,
                     in_menu: true,
                 },
-                opening,
+                at,
             )
         {
             commands.write(command);
@@ -1729,6 +1826,7 @@ fn world_shortcuts(keys: &ButtonInput<KeyCode>, commands: &mut MessageWriter<Obs
             KeyCode::Digit7,
             ObserverCommand::MaterialLens(MaterialLensKind::InboundInTransit),
         ),
+        (KeyCode::Digit8, ObserverCommand::Readiness),
         (KeyCode::Comma, ObserverCommand::CycleGood(true)),
         (KeyCode::Period, ObserverCommand::CycleGood(false)),
         (
@@ -1756,12 +1854,9 @@ fn world_shortcuts(keys: &ButtonInput<KeyCode>, commands: &mut MessageWriter<Obs
 
 #[derive(SystemParam)]
 pub(crate) struct KeyboardContext<'w> {
-    opening: Option<Res<'w, OpeningPresentation>>,
-    organizer: Option<Res<'w, OrganizerClient>>,
+    position: Navigation<'w>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     claimed: Res<'w, ObserverKeyboardClaim>,
-    ui: Res<'w, ObserverUiState>,
-    view: Res<'w, PrimaryView>,
     scope: Option<Res<'w, CountyMapScope>>,
     selected: ResMut<'w, SelectedCounty>,
 }
@@ -1772,38 +1867,37 @@ pub(crate) fn keyboard(
     mut navigation: Commands,
 ) {
     let KeyboardContext {
-        opening,
-        organizer,
+        position,
         keys,
         claimed,
-        ui,
-        view,
         scope,
         mut selected,
     } = context;
-    if ui.splash_visible || ui.comparison_open {
+    if covered_by_splash(position.snapshot()) || position.comparing() || position.touring() {
         return;
     }
-    if !ui.menu_open
-        && *view == PrimaryView::Organizer
-        && organizer
-            .as_ref()
-            .is_some_and(|client| client.inspector != OrganizerInspector::Closed)
+    // Past the cover and comparison test the menu is in front exactly when the world is not live.
+    let world_live = position.world_live();
+    if world_live
+        && position.workspace() == Some(Workspace::Organizer)
+        && position.inspector().is_reading()
     {
         return;
     }
-    if !ui.menu_open && keys.just_pressed(KeyCode::Escape) && !claimed.claimed(KeyCode::Escape) {
+    if world_live && keys.just_pressed(KeyCode::Escape) && !claimed.claimed(KeyCode::Escape) {
         commands.write(
-            ui.disclosure
+            position
+                .popover()
+                .and_then(PopoverKind::of)
                 .map_or(ObserverCommand::Menu, ObserverCommand::Disclosure),
         );
         return;
     }
-    if ui.menu_open {
-        menu_shortcuts(&keys, &claimed, opening.as_deref(), &mut commands);
+    if !world_live {
+        menu_shortcuts(&keys, &claimed, position.snapshot(), &mut commands);
         return;
     }
-    if *view == PrimaryView::Organizer {
+    if position.workspace() == Some(Workspace::Organizer) {
         for (key, action) in [
             (
                 KeyCode::KeyP,
@@ -1822,7 +1916,8 @@ pub(crate) fn keyboard(
         return;
     }
     world_shortcuts(&keys, &mut commands);
-    if *view == PrimaryView::Map
+    if position.workspace() == Some(Workspace::Map)
+        && !claimed.claimed(KeyCode::ArrowLeft)
         && (keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::ArrowRight))
     {
         if let Some(next) = scope
@@ -1888,7 +1983,10 @@ fn county_developments(snapshot: Option<&ObserverEconomySnapshot>, county: &str)
         .map(|event| event.description.as_str())
         .collect();
     if developments.is_empty() {
-        return format!("Period {}: no production developments are disclosed for this county in this observation. This does not establish that nothing changed. Open History or the cited Archive.", snapshot.resolve_tick);
+        return format!(
+            "Period {}: no production developments are disclosed for this county in this observation. This does not establish that nothing changed. Open History or the cited Archive.",
+            snapshot.resolve_tick
+        );
     }
     let mut text = format!("Period {} · reported developments", snapshot.resolve_tick);
     for description in developments.iter().take(4) {
@@ -1927,8 +2025,7 @@ struct ShellState<'w> {
     frame: Res<'w, ObserverFrame>,
     organizer: Option<Res<'w, OrganizerClient>>,
     ui: Res<'w, ObserverUiState>,
-    view: Res<'w, PrimaryView>,
-    audio: Res<'w, ObserverAudioSettings>,
+    position: Navigation<'w>,
     atlas: Res<'w, CountyAtlas>,
     selected: Res<'w, SelectedCounty>,
     hovered: Res<'w, HoveredCounty>,
@@ -1946,10 +2043,10 @@ impl ShellState<'_> {
                 .as_ref()
                 .is_some_and(DetectChanges::is_changed)
             || self.ui.is_changed()
+            || self.position.is_changed()
             || self.selected.is_changed()
             || self.hovered.is_changed()
-            || self.view.is_changed()
-            || self.audio.is_changed()
+            || self.position.is_changed()
             || self.dossier.as_ref().is_some_and(DetectChanges::is_changed)
             || self
                 .dossier_refresh
@@ -2012,9 +2109,10 @@ fn lens_source(selected: &MapLens, lens: &MapLensProjection) -> String {
     match selected {
                 MapLens::Workforce(_) => format!("{}\nPeople are counted once per owner workforce pool. Select a county, then a cohort to follow its circuit. Reference sectors have no modeled workforce account.", lens.evidence),
                 MapLens::Money => "Each ribbon joins the recorded origin and destination. A county anchor represents the account location or catchment hub.".into(),
+                MapLens::Readiness => crate::observer_map3d::readiness::help(),
                 MapLens::Relationships => "County geography anchors aggregate owners. Solid lines follow captured physical roads; dashed lines identify schematic supply relations. County terminals do not locate factories.".into(),
                 MapLens::Qcew(_) => "OBSERVED | BLS QCEW | 2024 annual\nJobs are annual averages; weekly wages are means. Monetary values are dollars, not physical output.".into(),
-                MapLens::Material {kind, ..} => format!("{}\n{}\nZero is a measured account; unavailable and unmodeled counties have no numeric reading.", lens.evidence, match kind {MaterialLensKind::ProducedThisPeriod => "Output in the selected period; foundation has no production receipt.",MaterialLensKind::OnHand => "Stock held at the end of the selected period. Goods remain with the disclosed owner until transfer or final-demand fulfillment.",MaterialLensKind::InboundInTransit => "Actual lots destined for disclosed accounts at this hub, counted once. This is not traffic passing through the county."}),
+                MapLens::Material {kind, ..} => format!("{}\n{}\nZero is a measured account; unavailable and unmodeled counties have no numeric reading.", lens.evidence, match kind {MaterialLensKind::ProducedThisPeriod => "Output in the selected period; foundation has no production receipt.",MaterialLensKind::OnHand => "Stock held at the end of the selected period. Commodities remain with the disclosed owner until transfer or final-demand fulfillment.",MaterialLensKind::InboundInTransit => "Actual lots destined for disclosed accounts at this hub, counted once. This is not traffic passing through the county."}),
             }
 }
 
@@ -2031,8 +2129,7 @@ fn repaint(
         frame,
         organizer,
         ui,
-        view,
-        audio,
+        position,
         atlas,
         selected,
         hovered,
@@ -2075,28 +2172,23 @@ fn repaint(
         }
         let value = match kind {
             ObserverText::Clock => turn.period.clone(),
-            ObserverText::CampaignMeans => if state.organizer_enabled {
-                organizer.as_deref().map_or_else(
-                    || "Collective cash unavailable · Organizer-hours unavailable · Shared household time unavailable".into(),
-                    |client| crate::organizer::workspace_copy::resource_masthead(client, &state),
-                )
-            } else { String::new() },
+            ObserverText::CampaignMeans => continue,
             ObserverText::Identity if state.organizer_enabled => String::new(),
-            ObserverText::Identity => format!("{} | {}", state.perspective.label(), archive_status),
+            ObserverText::Identity => format!("{} | {}", position.perspective().label(), archive_status),
             ObserverText::Status => status_with_organizer_message(&turn.status, organizer.as_deref(), &state),
             ObserverText::Legend => match &ui.lens {
-                MapLens::Money | MapLens::Relationships => String::new(),
+                MapLens::Money | MapLens::Relationships | MapLens::Readiness => String::new(),
                 MapLens::Workforce(_) | MapLens::Qcew(_) => format!("0..{} {}", lens.maximum().map_or_else(|| "-".into(), grouped), lens.unit),
                 MapLens::Material {..} => lens.good_label.as_ref().map_or_else(|| "Material unavailable".into(), |good|format!("{good} ({})", lens.unit)),
             },
             ObserverText::County => county.as_ref().map_or_else(|| "Select a county".into(), |county| county.name.to_owned()),
             ObserverText::Measures if matches!(ui.lens, MapLens::Money) => "Inspect settled payments or recorded labor transfers for the viewed period.".into(),
+            ObserverText::Measures if matches!(ui.lens, MapLens::Readiness) => "Agitation readiness is read by H3 cell, not by county. Point at a hexagon or click it; the map legend reads it.".into(),
             ObserverText::Measures if matches!(ui.lens, MapLens::Relationships) => "Choose an economic lens to inspect exact county readings.".into(),
             ObserverText::Measures => county.as_ref().map_or_else(|| "Select a county to inspect this lens.".into(), |county| format!("{}\n{}", lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
-            ObserverText::Hover if *view != PrimaryView::Map => String::new(),
-            ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships) => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| county.name.to_owned()),
+            ObserverText::Hover if position.workspace() != Some(Workspace::Map) => String::new(),
+            ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships | MapLens::Readiness) => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| county.name.to_owned()),
             ObserverText::Hover => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| format!("{}\n{}\n{}", county.name, lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
-            ObserverText::Audio => format!("Title theme: The Purge\nIn-game soundtrack: {} ({}/{})\nMusic {:.0}% | effects {:.0}%\nReduced motion: {} | Stop on delivery: {}", audio.track_title(),audio.track+1,ObserverAudioSettings::track_count(),audio.music_volume*100.0,audio.effects_volume*100.0,if ui.reduced_motion {"ON"}else{"OFF"},if ui.stop_on_delivery {"ON"}else{"OFF"}),
             ObserverText::Evidence => format!("Viewing period {} / Archive processed through {}\n{}", state.viewed_tick, state.archive_verified_tick, archive_detail),
             ObserverText::EvidenceDetails => installed.map_or_else(String::new, |snapshot| {
                 let mut evidence = format!("CAMPAIGN\n{}\n\nCOMMITTED EVIDENCE / PERIOD {}\n{}\n\nWORLD IDENTITY\n{}", wrapped_identity(&snapshot.campaign_id), snapshot.resolve_tick, wrapped_identity(snapshot.tick_content_hash.as_deref().unwrap_or(&snapshot.foundation_digest)), snapshot.nominal_world_hash.as_deref().map_or_else(|| "Unavailable in this observation".to_owned(), wrapped_identity));
@@ -2117,31 +2209,22 @@ fn repaint(
         text.set_if_neq(Text::new(value));
     }
     for mut visibility in &mut inspectors {
-        visibility.set_if_neq(inspector_visibility(&ui, *view));
+        visibility.set_if_neq(inspector_visibility(position.snapshot()));
     }
 }
 
 fn paint_menu_pages(
-    ui: Res<ObserverUiState>,
-    opening: Option<Res<OpeningPresentation>>,
+    position: Navigation,
     mut menus: Query<&mut Visibility, With<ObserverMenu>>,
     mut sections: Query<(&MenuSection, &mut Node)>,
     mut heading: Query<&mut Text, With<MenuHeading>>,
 ) {
-    let page = opening
-        .as_deref()
-        .map_or(MenuPage::Campaigns, |opening| opening.menu_page);
+    let presentation = menu_presentation(position.snapshot());
     for mut visibility in &mut menus {
-        visibility.set_if_neq(
-            if ui.menu_open && !ui.splash_visible && !ui.comparison_open && page != MenuPage::Home {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            },
-        );
+        visibility.set_if_neq(presentation.root);
     }
     for (section, mut node) in &mut sections {
-        let display = if section.0 == page {
+        let display = if Some(section.0) == presentation.column {
             Display::Flex
         } else {
             Display::None
@@ -2150,15 +2233,8 @@ fn paint_menu_pages(
             node.display = display;
         }
     }
-    let caption = match page {
-        MenuPage::Home => "",
-        MenuPage::InGame => "CAMPAIGN MENU",
-        MenuPage::SavedGames => "LOAD GAME",
-        MenuPage::Campaigns => "OBSERVER CAMPAIGNS",
-        MenuPage::Settings => "SETTINGS",
-    };
     for mut text in &mut heading {
-        text.set_if_neq(Text::new(caption));
+        text.set_if_neq(Text::new(presentation.caption));
     }
 }
 
@@ -2182,11 +2258,7 @@ fn paint_circuit_navigation(
 }
 
 /// Preserve the world beneath the UI camera across views.
-pub(crate) fn clear_ui_camera(
-    view: Res<PrimaryView>,
-    mut cameras: Query<&mut Camera, With<ObserverUiCamera>>,
-) {
-    let _ = view;
+pub(crate) fn clear_ui_camera(mut cameras: Query<&mut Camera, With<ObserverUiCamera>>) {
     for mut camera in &mut cameras {
         if !matches!(camera.clear_color, ClearColorConfig::None) {
             camera.clear_color = ClearColorConfig::None;
@@ -2198,26 +2270,27 @@ pub(crate) fn install_ui_camera_clear(app: &mut App) {
     app.add_systems(PostUpdate, clear_ui_camera);
 }
 
-fn inspector_visibility(ui: &ObserverUiState, view: PrimaryView) -> Visibility {
-    if ui.archive_open
-        || ui.history_open
-        || ui.menu_open
-        || ui.splash_visible
-        || ui.comparison_open
-        || view != PrimaryView::Map
-    {
+fn inspector_visibility(at: NavigationSnapshot) -> Visibility {
+    // A menu, a cover or the comparison page is in front of every position but the live world.
+    if at.place() != Some(Place::MAP) || !at.world_live() {
         Visibility::Hidden
     } else {
         Visibility::Visible
     }
 }
 
-fn show_observer_chrome(view: Res<PrimaryView>, mut chrome: Query<(&ObserverChrome, &mut Node)>) {
-    if !view.is_changed() {
+fn show_observer_chrome(
+    view: Navigation,
+    session: Option<Res<ObserverSession>>,
+    mut chrome: Query<(&ObserverChrome, &mut Node)>,
+) {
+    if !view.is_changed() && !session.as_ref().is_some_and(DetectChanges::is_changed) {
         return;
     }
+    // Outside a game the chrome is that of the workspace the campaign opens in.
+    let scene = view.scene(session.is_some_and(|session| session.organizer_enabled));
     for (region, mut node) in &mut chrome {
-        let display = if region.organizer == (*view == PrimaryView::Organizer) {
+        let display = if region.organizer == (scene == Workspace::Organizer) {
             Display::Flex
         } else {
             Display::None
@@ -2228,8 +2301,26 @@ fn show_observer_chrome(view: Res<PrimaryView>, mut chrome: Query<(&ObserverChro
     }
 }
 
+/// The position with the session, for a system that lays out the scene.
+#[derive(SystemParam)]
+struct SceneView<'w> {
+    position: Navigation<'w>,
+    session: Option<Res<'w, ObserverSession>>,
+}
+
+impl SceneView<'_> {
+    /// The workspace whose scene shows: outside a game, the one the campaign opens in.
+    fn scene(&self) -> Workspace {
+        self.position.scene(
+            self.session
+                .as_ref()
+                .is_some_and(|session| session.organizer_enabled),
+        )
+    }
+}
+
 fn fit_viewport(
-    view: Res<PrimaryView>,
+    view: SceneView,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut scale: ResMut<UiScale>,
     ui: Res<ObserverUiState>,
@@ -2240,6 +2331,7 @@ fn fit_viewport(
     let Ok(window) = windows.single() else {
         return;
     };
+    let scene = view.scene();
     // Use logical window dimensions so platform DPI is not counted twice.
     // Keep the compact layout intact and enlarge the whole interface at Full HD.
     let fitted = (window.width() / 1366.0)
@@ -2252,7 +2344,7 @@ fn fit_viewport(
     let layout = ObserverLayout::new(
         Vec2::new(window.width(), window.height()),
         scale.0,
-        if ui.history_open {
+        if view.position.shows_history() {
             HistoryDrawerState::Open
         } else {
             HistoryDrawerState::Closed
@@ -2270,7 +2362,7 @@ fn fit_viewport(
         })
     });
     for (region, mut node) in &mut regions {
-        let rect = if *view == PrimaryView::Organizer && matches!(region, ObserverRegion::History) {
+        let rect = if scene == Workspace::Organizer && matches!(region, ObserverRegion::History) {
             scene_rect.map_or(layout.world, |rect| {
                 Rect::from_corners(rect.min / scale.0, rect.max / scale.0)
             })
@@ -2290,7 +2382,7 @@ fn fit_viewport(
             node.height = height;
         }
     }
-    let rect = if *view == PrimaryView::Organizer {
+    let rect = if scene == Workspace::Organizer {
         scene_rect.unwrap_or_else(|| {
             Rect::from_corners(layout.world.min * scale.0, layout.world.max * scale.0)
         })
@@ -2312,17 +2404,14 @@ fn reconcile_lens(
 ) {
     let scope = (
         session.campaign,
-        session.perspective,
+        session.context().perspective,
         session.organizer_enabled,
     );
     let changed = previous_scope.as_ref() != Some(&scope);
     if !(changed || frame.is_changed() || session.is_changed() || ui.is_changed()) {
         return;
     }
-    let mut lens = if changed
-        && session.perspective == Perspective::FullObserver
-        && !session.organizer_enabled
-    {
+    let mut lens = if changed && session.context().perspective == Perspective::FullObserver {
         MapLens::Money
     } else if changed && ui.lens == MapLens::Money {
         MapLens::Relationships
@@ -2400,6 +2489,11 @@ impl Plugin for ObserverShellPlugin {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::MenuColumn::{Campaigns, SavedGames, Settings};
+    use crate::navigation::support;
+    use crate::navigation::{Launch, MapRail, NavigationSnapshot, Place, PopoverKind, TitleMenu};
+    use bevy::ecs::system::RunSystemOnce as _;
+    use bevy::prelude::Visibility::{Hidden, Visible};
     pub(crate) fn focus_clock(app: &mut App) -> Entity {
         let world = app.world_mut();
         let entity = world
@@ -2411,8 +2505,16 @@ pub(crate) mod tests {
         entity
     }
 
+    pub(crate) fn resource_header_status(app: &mut App) -> Entity {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &ObserverText)>()
+            .iter(world)
+            .find_map(|(entity, kind)| matches!(kind, ObserverText::Status).then_some(entity))
+            .expect("the actual shared header includes the complete period status")
+    }
+
     pub(crate) fn install_resource_header_fixture(app: &mut App, viewport: UVec2) -> Entity {
-        use bevy::ecs::system::RunSystemOnce as _;
         app.insert_resource(
             CountyAtlas::parse(include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -2421,7 +2523,6 @@ pub(crate) mod tests {
             .expect("captured county atlas"),
         )
         .init_resource::<ObserverFrame>()
-        .init_resource::<ObserverAudioSettings>()
         .init_resource::<SelectedCounty>()
         .init_resource::<HoveredCounty>()
         .init_resource::<ObserverViewport>()
@@ -2450,7 +2551,6 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn install_world_report_fixture(app: &mut App, viewport: UVec2) {
-        use bevy::ecs::system::RunSystemOnce as _;
         install_resource_header_fixture(app, viewport);
         app.world_mut()
             .run_system_once(|mut commands: Commands| spawn_inspector(&mut commands))
@@ -2473,14 +2573,10 @@ pub(crate) mod tests {
         app.add_plugins(MinimalPlugins)
             .insert_resource(client)
             .insert_resource(session)
-            .insert_resource(PrimaryView::Map)
-            .insert_resource(ObserverUiState {
-                splash_visible: false,
-                menu_open: false,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .init_resource::<UiScale>();
         install_resource_header_fixture(&mut app, UVec2::new(1920, 1080));
+        crate::navigation::support::place_at(&mut app, NavigationSnapshot::in_game());
         app.update();
         let status = {
             let world = app.world_mut();
@@ -2708,9 +2804,9 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(labels, ["Evidence [P]"]);
     }
+    use crate::navigation::Workspace;
     use crate::observer::SessionPhase;
     use crate::observer_progress::OperationProgress;
-    use crate::production::PrimaryView;
     use crate::visual_assets::ObserverFonts;
     use babylon_persistence::observer_reader::ObserverVisibility;
     use bevy::asset::AssetPlugin;
@@ -2721,13 +2817,46 @@ pub(crate) mod tests {
     use uuid::Uuid;
 
     #[test]
+    fn the_chrome_behind_the_comparison_page_is_that_of_the_campaigns_workspace() {
+        for organizer in [false, true] {
+            let mut app = App::new();
+            let mut session = support::continuable_session();
+            session.organizer_enabled = organizer;
+            app.insert_resource(session)
+                .add_systems(Update, show_observer_chrome);
+            let map = app
+                .world_mut()
+                .spawn((Node::default(), ObserverChrome { organizer: false }))
+                .id();
+            let board = app
+                .world_mut()
+                .spawn((Node::default(), ObserverChrome { organizer: true }))
+                .id();
+            support::place_at(
+                &mut app,
+                NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+            );
+            app.update();
+            let shown = |app: &App, entity| {
+                app.world()
+                    .get::<Node>(entity)
+                    .expect("the chrome node")
+                    .display
+                    == Display::Flex
+            };
+            assert_eq!(shown(&app, map), !organizer, "the map's chrome");
+            assert_eq!(shown(&app, board), organizer, "the organizer's chrome");
+        }
+    }
+
+    #[test]
     fn interface_scale_follows_window_resize_for_readable_full_hd() {
         let mut app = App::new();
-        app.insert_resource(PrimaryView::Map)
-            .init_resource::<ObserverUiState>()
+        app.init_resource::<ObserverUiState>()
             .init_resource::<ObserverViewport>()
             .init_resource::<UiScale>()
             .add_systems(Update, fit_viewport);
+        support::open(&mut app, Place::MAP);
         let window = app
             .world_mut()
             .spawn((
@@ -2919,26 +3048,23 @@ pub(crate) mod tests {
         let session = ObserverSession::new(babylon_persistence::identity::CampaignId::from_uuid(
             Uuid::from_u128(1),
         ));
-        for hidden in 0..3 {
-            let ui = ObserverUiState {
-                menu_open: false,
-                splash_visible: hidden == 0,
-                archive_open: hidden == 1,
-                history_open: hidden == 2,
-                ..default()
+        for yielding in 0..3 {
+            let at = match yielding {
+                0 => NavigationSnapshot::warning(),
+                1 => NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+                _ => NavigationSnapshot::in_game_at(Place::Map(MapRail::History)),
             };
-            assert_eq!(
-                inspector_visibility(&ui, PrimaryView::Map),
-                Visibility::Hidden
-            );
+            let ui = ObserverUiState::default();
+            assert_eq!(inspector_visibility(at), Visibility::Hidden);
             assert!(!button_visible(
                 ObserverButton {
                     command: ObserverCommand::EconomicDetails,
                     in_menu: false
                 },
+                at,
                 &ui,
                 &session,
-                PrimaryView::Map,
+                Some(Workspace::Map),
                 Visibility::Hidden
             ));
             assert!(!button_visible(
@@ -2946,9 +3072,10 @@ pub(crate) mod tests {
                     command: ObserverCommand::Archive,
                     in_menu: false
                 },
+                at,
                 &ui,
                 &session,
-                PrimaryView::Map,
+                Some(Workspace::Map),
                 Visibility::Hidden
             ));
         }
@@ -3020,7 +3147,7 @@ pub(crate) mod tests {
         assert_eq!(archive_page_status(None, true, true), "Archive read failed");
     }
 
-    fn focused_shell(menu_open: bool, command: ObserverCommand) -> (App, Entity, Entity) {
+    fn focused_shell(menu: bool, command: ObserverCommand) -> (App, Entity, Entity) {
         use crate::observer_io::ObserverSet;
         let mut session = ObserverSession::new(
             babylon_persistence::identity::CampaignId::from_uuid(Uuid::from_u128(1)),
@@ -3032,6 +3159,7 @@ pub(crate) mod tests {
             InputPlugin,
             ObserverFocusPlugin,
             crate::campaign_browser::CampaignBrowserPlugin,
+            crate::navigation::NavigationPlugin,
         ))
         .insert_resource(session)
         .insert_resource(
@@ -3041,14 +3169,8 @@ pub(crate) mod tests {
             )))
             .expect("the authored literal parses as the declared type"),
         )
-        .insert_resource(ObserverUiState {
-            menu_open,
-            splash_visible: false,
-            disclosure: Some(ObserverDisclosure::Time),
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .init_resource::<ObserverFrame>()
-        .init_resource::<PrimaryView>()
         .init_resource::<SelectedCounty>()
         .add_message::<ObserverCommand>()
         .configure_sets(Update, ObserverSet::Install.run_if(|| false))
@@ -3062,6 +3184,16 @@ pub(crate) mod tests {
             (keyboard, pointer_buttons).in_set(ObserverSet::Input),
         )
         .add_observer(keyboard_button);
+        // The campaign browser reads the state tree: the saved games show with the menu, and the
+        // live world carries the time drawer without it.
+        crate::navigation::support::place_at(
+            &mut app,
+            if menu {
+                NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle)
+            } else {
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls)
+            },
+        );
         let window = app
             .world_mut()
             .spawn((Window::default(), PrimaryWindow))
@@ -3070,14 +3202,14 @@ pub(crate) mod tests {
             .world_mut()
             .spawn((
                 Node::default(),
-                if menu_open {
+                if menu {
                     TabGroup::modal()
                 } else {
                     TabGroup::new(0)
                 },
             ))
             .id();
-        if menu_open {
+        if menu {
             app.world_mut().entity_mut(root).insert(ObserverMenu);
         }
         let target = app
@@ -3087,7 +3219,7 @@ pub(crate) mod tests {
                 Node::default(),
                 ObserverButton {
                     command,
-                    in_menu: menu_open,
+                    in_menu: menu,
                 },
                 ObserverFocusTarget::action(None),
             ))
@@ -3114,7 +3246,7 @@ pub(crate) mod tests {
 
     #[test]
     fn focused_menu_enter_does_not_also_open_a_saved_campaign_or_advance() {
-        let (mut app, window, target) = focused_shell(true, ObserverCommand::Menu);
+        let (mut app, window, target) = focused_shell(true, ObserverCommand::ReopenCampaign);
         assert!(
             app.world()
                 .get::<ObserverFocusTarget>(target)
@@ -3127,7 +3259,7 @@ pub(crate) mod tests {
                 .resource_mut::<Messages<ObserverCommand>>()
                 .drain()
                 .collect::<Vec<_>>(),
-            [ObserverCommand::Menu]
+            [ObserverCommand::ReopenCampaign]
         );
         assert!(app
             .world()
@@ -3138,7 +3270,7 @@ pub(crate) mod tests {
 
     #[test]
     fn focused_drawer_space_only_activates_its_control() {
-        let command = ObserverCommand::Disclosure(ObserverDisclosure::Time);
+        let command = ObserverCommand::Disclosure(PopoverKind::TimeControls);
         let (mut app, window, _) = focused_shell(false, command);
         focus_key(&mut app, window, KeyCode::Space);
         assert_eq!(
@@ -3154,7 +3286,7 @@ pub(crate) mod tests {
     #[test]
     fn dismissed_time_drawer_refuses_both_late_pointer_and_keyboard_requests() {
         let (mut app, _, target) = focused_shell(false, ObserverCommand::TogglePlay);
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut().trigger(ObserverKeyboardActivate {
             entity: target,
             context: None,
@@ -3176,8 +3308,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn key_eight_asks_for_the_readiness_lens_and_its_control_names_the_key() {
+        let mut app = App::new();
+        app.add_message::<ObserverCommand>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(
+                Update,
+                |keys: Res<ButtonInput<KeyCode>>, mut commands: MessageWriter<ObserverCommand>| {
+                    world_shortcuts(&keys, &mut commands);
+                },
+            );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit8);
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<ObserverCommand>>()
+                .drain()
+                .collect::<Vec<_>>(),
+            [ObserverCommand::Readiness]
+        );
+        assert_eq!(crate::observer_map3d::readiness::KEY_LABEL, "Readiness [8]");
+        assert!(crate::observer_map3d::readiness::help().contains("key 8"));
+        app.world_mut()
+            .run_system_once(|mut commands: Commands| {
+                commands
+                    .spawn(Node::default())
+                    .with_children(spawn_lens_controls);
+            })
+            .expect("the lens controls are spawned");
+        let world = app.world_mut();
+        assert!(world
+            .query::<&ObserverButton>()
+            .iter(world)
+            .any(|button| button.command == ObserverCommand::Readiness));
+    }
+
+    #[test]
     fn historical_full_observer_map_keeps_the_lens_row_and_money_keyboard_dispatch() {
-        use bevy::ecs::system::RunSystemOnce;
         let (mut app, window, _) = focused_shell(false, ObserverCommand::History);
         app.world_mut()
             .run_system_once(|mut commands: Commands| {
@@ -3189,7 +3358,7 @@ pub(crate) mod tests {
         session.viewed_tick = 4;
         session.durable_tick = 5;
         let historical = crate::observer_io::tests::snapshot_with_event(&session, "delivery", 4);
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
         app.add_systems(Update, paint_view_controls);
         app.update();
         let row = app
@@ -3215,8 +3384,10 @@ pub(crate) mod tests {
                 (button.command == ObserverCommand::Money).then_some(entity)
             })
             .expect("the drawer offers Money");
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Lens);
+        crate::navigation::support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        );
         app.update();
         app.update();
         app.world_mut()
@@ -3230,9 +3401,7 @@ pub(crate) mod tests {
                 .collect::<Vec<_>>(),
             [ObserverCommand::Money]
         );
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = true;
+        support::open_history(&mut app);
         app.update();
         assert_eq!(
             app.world().get::<Node>(row).expect("lens row").display,
@@ -3242,14 +3411,15 @@ pub(crate) mod tests {
 
     #[test]
     fn road_layer_controls_are_discoverable_and_keyboard_owned() {
-        use bevy::ecs::system::RunSystemOnce;
         use bevy::input_focus::tab_navigation::TabIndex;
         let (mut app, window, _) = focused_shell(false, ObserverCommand::Relationships);
         app.world_mut()
             .run_system_once(|mut commands: Commands| spawn_drawers(&mut commands))
             .expect("the Bevy system completes one run");
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Lens);
+        crate::navigation::support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        );
         // The minimal shell disables Paint. Run the real drawer painter so
         // focus admission sees the same displayed ancestry as the native UI.
         app.add_systems(Update, paint_view_controls);
@@ -3259,7 +3429,7 @@ pub(crate) mod tests {
             app.world_mut()
                 .query::<(&ControlDrawer, &Node)>()
                 .iter(app.world())
-                .find(|(drawer, _)| drawer.0 == ObserverDisclosure::Lens)
+                .find(|(drawer, _)| drawer.0 == PopoverKind::LensPicker)
                 .expect("the fixture holds the searched element")
                 .1
                 .display,
@@ -3306,7 +3476,7 @@ pub(crate) mod tests {
             [command]
         );
         assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 0);
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut().trigger(ObserverKeyboardActivate {
             entity: target,
             context: None,
@@ -3376,8 +3546,8 @@ pub(crate) mod tests {
     #[test]
     fn ui_camera_preserves_world_under_organizer_and_overlays() {
         let mut app = App::new();
-        app.insert_resource(PrimaryView::Organizer)
-            .add_systems(Update, clear_ui_camera);
+        app.add_systems(Update, clear_ui_camera);
+        support::open(&mut app, Place::ORGANIZER);
         let camera = app
             .world_mut()
             .spawn((
@@ -3396,8 +3566,11 @@ pub(crate) mod tests {
                 .clear_color,
             ClearColorConfig::None
         ));
-        for view in [PrimaryView::Map, PrimaryView::Production] {
-            *app.world_mut().resource_mut::<PrimaryView>() = view;
+        for view in [Some(Workspace::Map), Some(Workspace::Production)] {
+            support::show(
+                &mut app,
+                Place::entering(view.expect("the case names a workspace")),
+            );
             app.update();
             assert!(matches!(
                 app.world()
@@ -3407,7 +3580,7 @@ pub(crate) mod tests {
                 ClearColorConfig::None
             ));
         }
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Organizer;
+        support::show(&mut app, Place::entering(Workspace::Organizer));
         app.update();
         assert!(matches!(
             app.world()
@@ -3427,15 +3600,10 @@ pub(crate) mod tests {
             MinimalPlugins,
             crate::test_support::HeadlessVisibilityPlugin,
         ))
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .insert_resource(ObserverSession::new(
             babylon_persistence::identity::CampaignId::from_uuid(Uuid::from_u128(1)),
         ))
-        .insert_resource(PrimaryView::Map)
         .init_resource::<ObserverFeedback>()
         .init_resource::<ChangedButtonNodes>()
         .add_systems(
@@ -3448,6 +3616,7 @@ pub(crate) mod tests {
             )
                 .chain(),
         );
+        crate::navigation::support::place_at(&mut app, NavigationSnapshot::in_game());
         let buttons = [false, true].map(|previous| {
             app.world_mut()
                 .spawn((
@@ -3534,14 +3703,15 @@ pub(crate) mod tests {
         .insert_resource(ObserverSession::new(
             babylon_persistence::identity::CampaignId::from_uuid(Uuid::nil()),
         ))
-        .init_resource::<PrimaryView>()
-        .insert_resource(ObserverUiState {
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         .add_systems(Update, pointer_buttons);
+        // The campaigns page is where a menu button of the campaigns column is in scope.
+        crate::navigation::support::place_at(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::Campaigns, Launch::Idle),
+        );
         app.world_mut().spawn((
             Interaction::Pressed,
             ObserverButton {
@@ -3566,7 +3736,7 @@ pub(crate) mod tests {
             .drain()
             .collect();
         assert_eq!(received, [ObserverCommand::Menu]);
-        app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut()
             .entity_mut(menu)
             .insert(Interaction::Hovered);
@@ -3591,12 +3761,7 @@ pub(crate) mod tests {
             MinimalPlugins,
             crate::test_support::HeadlessVisibilityPlugin,
         ))
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
-        .insert_resource(PrimaryView::Map)
+        .init_resource::<ObserverUiState>()
         .init_resource::<ObserverFrame>()
         .insert_resource(ObserverSession::new(
             babylon_persistence::identity::CampaignId::from_uuid(Uuid::from_u128(1)),
@@ -3607,6 +3772,7 @@ pub(crate) mod tests {
             spawn_footer(&mut commands);
         })
         .add_systems(Update, paint_view_controls);
+        crate::navigation::support::place_at(&mut app, NavigationSnapshot::in_game());
         app.update();
         let world = app.world_mut();
         assert!(world
@@ -3617,17 +3783,21 @@ pub(crate) mod tests {
             .query_filtered::<&Node, With<VerificationDetails>>()
             .iter(world)
             .all(|node| node.display == Display::None));
-        world.resource_mut::<ObserverUiState>().disclosure = Some(ObserverDisclosure::Lens);
+        crate::navigation::support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        );
         app.update();
         let world = app.world_mut();
         for (drawer, node) in world.query::<(&ControlDrawer, &Node)>().iter(world) {
             assert_eq!(
                 node.display == Display::Flex,
-                drawer.0 == ObserverDisclosure::Lens
+                drawer.0 == PopoverKind::LensPicker
             );
         }
-        // A modal menu suppresses an open drawer and its buttons as one subtree.
-        world.resource_mut::<ObserverUiState>().menu_open = true;
+        // A modal menu suppresses an open drawer and its buttons as one subtree: opening the
+        // pause menu leaves the popover.
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::pause_menu());
         app.update();
         let world = app.world_mut();
         assert!(world
@@ -3651,12 +3821,11 @@ pub(crate) mod tests {
             MinimalPlugins,
             InputPlugin,
             CampaignBrowserPlugin,
+            crate::navigation::NavigationPlugin,
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(atlas)
         .init_resource::<SelectedCounty>()
-        .init_resource::<PrimaryView>()
-        .init_resource::<ObserverUiState>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         // Exercise the actual input systems without launching catalog reads or applying
@@ -3666,18 +3835,28 @@ pub(crate) mod tests {
         .add_systems(Update, keyboard.in_set(ObserverSet::Input));
         app.world_mut().spawn(ObserverCampaignCatalog);
 
-        for (menu_open, splash_visible, comparison_open) in [
-            (true, false, false),
-            (false, false, false),
-            (true, true, false),
-            (false, false, true),
+        // Each position, whether K reaches the observer (the settings page and the live world
+        // answer it) and whether X reaches the browser (the saved games answer it).
+        for (at, perspective, compare) in [
+            (
+                NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+                false,
+                true,
+            ),
+            (
+                NavigationSnapshot::title(TitleMenu::Settings, Launch::Idle),
+                true,
+                false,
+            ),
+            (NavigationSnapshot::in_game(), true, false),
+            (NavigationSnapshot::warning(), false, false),
+            (
+                NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+                false,
+                false,
+            ),
         ] {
-            *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState {
-                menu_open,
-                splash_visible,
-                comparison_open,
-                ..default()
-            };
+            crate::navigation::support::place_at(&mut app, at);
             for key_code in [KeyCode::KeyK, KeyCode::KeyX] {
                 app.world_mut()
                     .resource_mut::<Messages<KeyboardInput>>()
@@ -3700,16 +3879,15 @@ pub(crate) mod tests {
                     .resource_mut::<Messages<CampaignBrowserCommand>>()
                     .drain()
                     .collect();
-                let unobscured = !splash_visible && !comparison_open;
                 assert_eq!(
                     observer,
-                    if unobscured && key_code == KeyCode::KeyK {
+                    if perspective && key_code == KeyCode::KeyK {
                         vec![ObserverCommand::Perspective]
                     } else {
                         Vec::new()
                     }
                 );
-                if unobscured && menu_open && key_code == KeyCode::KeyX {
+                if compare && key_code == KeyCode::KeyX {
                     assert!(matches!(
                         browser.as_slice(),
                         [CampaignBrowserCommand::Compare]
@@ -3749,18 +3927,20 @@ pub(crate) mod tests {
         ))
         .insert_resource(atlas)
         .init_resource::<SelectedCounty>()
-        .init_resource::<PrimaryView>()
         .init_resource::<ButtonInput<KeyCode>>()
-        .insert_resource(ObserverUiState {
-            splash_visible: false,
-            menu_open: false,
-            ..default()
-        })
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         .add_systems(Update, keyboard);
-        for menu_open in [false, true] {
-            app.world_mut().resource_mut::<ObserverUiState>().menu_open = menu_open;
+        // The campaigns page is the one menu position where the campaigns column is in scope.
+        for menu in [false, true] {
+            crate::navigation::support::place_at(
+                &mut app,
+                if menu {
+                    NavigationSnapshot::title(TitleMenu::Campaigns, Launch::Idle)
+                } else {
+                    NavigationSnapshot::in_game()
+                },
+            );
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .press(KeyCode::KeyQ);
@@ -3772,7 +3952,7 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(
                 commands,
-                if menu_open {
+                if menu {
                     vec![ObserverCommand::Quit]
                 } else {
                     Vec::new()
@@ -3801,12 +3981,7 @@ pub(crate) mod tests {
         ))
         .insert_resource(atlas)
         .insert_resource(SelectedCounty(Some(county)))
-        .insert_resource(PrimaryView::Production)
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         .add_systems(Update, keyboard);
@@ -3839,6 +4014,10 @@ pub(crate) mod tests {
             }),
             None,
         ));
+        crate::navigation::support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::entering(Workspace::Production)),
+        );
         app.update();
         (app, county)
     }
@@ -3846,8 +4025,11 @@ pub(crate) mod tests {
     #[test]
     fn county_arrow_shortcuts_only_change_selection_on_geography() {
         let (mut app, county) = county_arrow_app();
-        for view in [PrimaryView::Production, PrimaryView::Map] {
-            *app.world_mut().resource_mut::<PrimaryView>() = view;
+        for view in [Some(Workspace::Production), Some(Workspace::Map)] {
+            support::show(
+                &mut app,
+                Place::entering(view.expect("the case names a workspace")),
+            );
             for key in [KeyCode::ArrowLeft, KeyCode::ArrowRight] {
                 app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
                 app.world_mut()
@@ -3862,7 +4044,7 @@ pub(crate) mod tests {
                     });
                 app.update();
                 let after = app.world().resource::<SelectedCounty>().0;
-                if view == PrimaryView::Production {
+                if view == Some(Workspace::Production) {
                     assert_eq!(after, Some(county));
                 } else {
                     assert_ne!(after, Some(county));
@@ -3920,5 +4102,521 @@ pub(crate) mod tests {
                 "two-column menu titles must fit the 1366 layout: {text}"
             );
         }
+    }
+
+    /// One position and what the shell shows there, typed by hand from the old flags: the menu
+    /// root, the column that has `Display::Flex`, and the heading.
+    struct MenuRow {
+        label: &'static str,
+        at: NavigationSnapshot,
+        root: Visibility,
+        column: Option<MenuColumn>,
+        caption: &'static str,
+    }
+
+    fn menu_row(
+        label: &'static str,
+        at: NavigationSnapshot,
+        root: Visibility,
+        column: Option<MenuColumn>,
+        caption: &'static str,
+    ) -> MenuRow {
+        MenuRow {
+            label,
+            at,
+            root,
+            column,
+            caption,
+        }
+    }
+
+    /// The eighteen positions in the order of `support::positions`. A title page that is not
+    /// the home page shows its column; the comparison keeps the saved games under it, with the
+    /// root hidden; the live world and the pause menu show no column.
+    fn menu_rows() -> Vec<MenuRow> {
+        let mut rows = vec![
+            menu_row("warning", NavigationSnapshot::warning(), Hidden, None, ""),
+            menu_row("intro", NavigationSnapshot::intro(), Hidden, None, ""),
+        ];
+        for launch in [Launch::Idle, Launch::Pending] {
+            rows.extend([
+                menu_row(
+                    "title home",
+                    NavigationSnapshot::title(TitleMenu::Home, launch),
+                    Hidden,
+                    None,
+                    "",
+                ),
+                menu_row(
+                    "saved games",
+                    NavigationSnapshot::title(TitleMenu::SavedGames, launch),
+                    Visible,
+                    Some(SavedGames),
+                    "LOAD GAME",
+                ),
+                menu_row(
+                    "campaigns",
+                    NavigationSnapshot::title(TitleMenu::Campaigns, launch),
+                    Visible,
+                    Some(Campaigns),
+                    "OBSERVER CAMPAIGNS",
+                ),
+                menu_row(
+                    "settings",
+                    NavigationSnapshot::title(TitleMenu::Settings, launch),
+                    Visible,
+                    Some(Settings),
+                    "SETTINGS",
+                ),
+                menu_row(
+                    "comparison",
+                    NavigationSnapshot::title(TitleMenu::Comparison, launch),
+                    Hidden,
+                    Some(SavedGames),
+                    "LOAD GAME",
+                ),
+            ]);
+        }
+        rows.extend([
+            menu_row("live game", NavigationSnapshot::in_game(), Hidden, None, ""),
+            menu_row(
+                "time popover",
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                Hidden,
+                None,
+                "",
+            ),
+            menu_row(
+                "lens popover",
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                Hidden,
+                None,
+                "",
+            ),
+            menu_row(
+                "interface tour",
+                NavigationSnapshot::interface_tour(),
+                Hidden,
+                None,
+                "",
+            ),
+            menu_row(
+                "pause menu",
+                NavigationSnapshot::pause_menu(),
+                Hidden,
+                None,
+                "",
+            ),
+            menu_row(
+                "game settings",
+                NavigationSnapshot::game_settings(),
+                Visible,
+                Some(Settings),
+                "SETTINGS",
+            ),
+        ]);
+        rows
+    }
+
+    #[test]
+    fn the_menu_shows_its_root_column_and_heading_at_each_position() {
+        let rows = menu_rows();
+        assert_eq!(
+            rows.iter().map(|row| row.at).collect::<Vec<_>>(),
+            crate::navigation::support::positions()
+        );
+        for row in rows {
+            assert_eq!(
+                menu_presentation(row.at),
+                MenuPresentation {
+                    root: row.root,
+                    column: row.column,
+                    caption: row.caption,
+                },
+                "the pure function at {}",
+                row.label
+            );
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins);
+            crate::navigation::support::place_at(&mut app, row.at);
+            app.world_mut()
+                .run_system_once(|mut commands: Commands| spawn_menu(&mut commands))
+                .expect("the menu spawns");
+            app.world_mut()
+                .run_system_once(paint_menu_pages)
+                .expect("the menu paints");
+            let world = app.world_mut();
+            let root = world
+                .query_filtered::<&Visibility, With<ObserverMenu>>()
+                .single(world)
+                .expect("one menu root");
+            assert_eq!(*root, row.root, "the root at {}", row.label);
+            let flexing: Vec<_> = world
+                .query::<(&MenuSection, &Node)>()
+                .iter(world)
+                .filter(|(_, node)| node.display == Display::Flex)
+                .map(|(section, _)| section.0)
+                .collect();
+            assert_eq!(
+                flexing,
+                row.column.into_iter().collect::<Vec<_>>(),
+                "the column at {}",
+                row.label
+            );
+            let caption = world
+                .query_filtered::<&Text, With<MenuHeading>>()
+                .single(world)
+                .expect("one heading");
+            assert_eq!(caption.0, row.caption, "the heading at {}", row.label);
+        }
+    }
+
+    #[test]
+    fn the_shell_menu_does_not_show_at_the_pause_menu() {
+        assert_eq!(
+            menu_presentation(NavigationSnapshot::pause_menu()),
+            MenuPresentation {
+                root: Hidden,
+                column: None,
+                caption: "",
+            }
+        );
+    }
+
+    /// One position and which buttons the shell lets through there, typed by hand: a settings
+    /// button of the menu, the reopen button, a campaigns button, then the world's Step, the
+    /// time drawer's play button and the lens drawer's Money button.
+    struct ButtonRow {
+        label: &'static str,
+        at: NavigationSnapshot,
+        menu: [bool; 3],
+        world: [bool; 3],
+    }
+
+    fn button_row(
+        label: &'static str,
+        at: NavigationSnapshot,
+        menu: [bool; 3],
+        world: [bool; 3],
+    ) -> ButtonRow {
+        ButtonRow {
+            label,
+            at,
+            menu,
+            world,
+        }
+    }
+
+    fn button_rows() -> Vec<ButtonRow> {
+        const NONE: [bool; 3] = [false; 3];
+        let mut rows = vec![
+            button_row("warning", NavigationSnapshot::warning(), NONE, NONE),
+            button_row("intro", NavigationSnapshot::intro(), NONE, NONE),
+        ];
+        for launch in [Launch::Idle, Launch::Pending] {
+            rows.extend([
+                button_row(
+                    "title home",
+                    NavigationSnapshot::title(TitleMenu::Home, launch),
+                    NONE,
+                    NONE,
+                ),
+                button_row(
+                    "saved games",
+                    NavigationSnapshot::title(TitleMenu::SavedGames, launch),
+                    [false, true, false],
+                    NONE,
+                ),
+                button_row(
+                    "campaigns",
+                    NavigationSnapshot::title(TitleMenu::Campaigns, launch),
+                    [false, false, true],
+                    NONE,
+                ),
+                button_row(
+                    "settings",
+                    NavigationSnapshot::title(TitleMenu::Settings, launch),
+                    [true, false, false],
+                    NONE,
+                ),
+                button_row(
+                    "comparison",
+                    NavigationSnapshot::title(TitleMenu::Comparison, launch),
+                    NONE,
+                    NONE,
+                ),
+            ]);
+        }
+        rows.extend([
+            button_row(
+                "live game",
+                NavigationSnapshot::in_game(),
+                NONE,
+                [true, false, false],
+            ),
+            button_row(
+                "time popover",
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                NONE,
+                [true, true, false],
+            ),
+            button_row(
+                "lens popover",
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                NONE,
+                [true, false, true],
+            ),
+            // The tour shows the world's controls; the shell admits none of them while it is up.
+            button_row(
+                "interface tour",
+                NavigationSnapshot::interface_tour(),
+                NONE,
+                [true, false, false],
+            ),
+            button_row("pause menu", NavigationSnapshot::pause_menu(), NONE, NONE),
+            button_row(
+                "game settings",
+                NavigationSnapshot::game_settings(),
+                [true, false, false],
+                NONE,
+            ),
+        ]);
+        rows
+    }
+
+    #[test]
+    fn each_shell_button_is_let_through_where_the_old_flags_let_it_through() {
+        let session = ObserverSession::new(babylon_persistence::identity::CampaignId::from_uuid(
+            Uuid::from_u128(1),
+        ));
+        let ui = ObserverUiState::default();
+        let button = |command, in_menu| ObserverButton { command, in_menu };
+        let through = |button: ObserverButton, at: NavigationSnapshot| {
+            button_visible(
+                button,
+                at,
+                &ui,
+                &session,
+                Some(Workspace::Map),
+                Visibility::Visible,
+            ) && menu_scope_visible(button, at)
+        };
+        let rows = button_rows();
+        assert_eq!(
+            rows.iter().map(|row| row.at).collect::<Vec<_>>(),
+            crate::navigation::support::positions()
+        );
+        for row in rows {
+            let at = row.at;
+            for (name, expected, found) in [
+                (
+                    "settings",
+                    row.menu[0],
+                    through(button(ObserverCommand::UiScale, true), at),
+                ),
+                (
+                    "reopen",
+                    row.menu[1],
+                    through(button(ObserverCommand::ReopenCampaign, true), at),
+                ),
+                (
+                    "campaigns",
+                    row.menu[2],
+                    through(button(ObserverCommand::NewCampaign, true), at),
+                ),
+                (
+                    "step",
+                    row.world[0],
+                    through(button(ObserverCommand::Step, false), at),
+                ),
+                (
+                    "play",
+                    row.world[1],
+                    through(button(ObserverCommand::TogglePlay, false), at),
+                ),
+                (
+                    "money",
+                    row.world[2],
+                    through(button(ObserverCommand::Money, false), at),
+                ),
+            ] {
+                assert_eq!(found, expected, "the {name} button at {}", row.label);
+            }
+        }
+    }
+
+    #[test]
+    fn the_inspector_shows_over_the_live_world_alone() {
+        for at in crate::navigation::support::positions() {
+            let live = [
+                NavigationSnapshot::in_game(),
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                NavigationSnapshot::interface_tour(),
+            ]
+            .contains(&at);
+            assert_eq!(
+                inspector_visibility(at),
+                if live {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                },
+                "the inspector at {at:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_drawer_shows_at_its_own_popover_alone() {
+        for at in crate::navigation::support::positions() {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<ObserverUiState>()
+                .init_resource::<ObserverFrame>()
+                .insert_resource(ObserverSession::new(
+                    babylon_persistence::identity::CampaignId::from_uuid(Uuid::from_u128(1)),
+                ));
+            crate::navigation::support::place_at(&mut app, at);
+            app.world_mut()
+                .run_system_once(|mut commands: Commands| spawn_drawers(&mut commands))
+                .expect("the drawers spawn");
+            app.add_systems(Update, paint_view_controls);
+            app.update();
+            let world = app.world_mut();
+            for (drawer, node) in world.query::<(&ControlDrawer, &Node)>().iter(world) {
+                let expected = match drawer.0 {
+                    PopoverKind::TimeControls => {
+                        at == NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls)
+                    }
+                    PopoverKind::LensPicker => {
+                        at == NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker)
+                    }
+                };
+                assert_eq!(
+                    node.display == Display::Flex,
+                    expected,
+                    "the {:?} drawer at {at:?}",
+                    drawer.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn escape_sends_what_the_old_keyboard_sent_at_each_position() {
+        let atlas = CountyAtlas::parse(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../assets/map/county_atlas.bin"
+        )))
+        .expect("atlas");
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            crate::test_support::HeadlessVisibilityPlugin,
+        ))
+        .insert_resource(atlas)
+        .init_resource::<SelectedCounty>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ObserverKeyboardClaim>()
+        .add_message::<ObserverCommand>()
+        .add_systems(Update, keyboard);
+        for at in crate::navigation::support::positions() {
+            crate::navigation::support::place_at(&mut app, at);
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::Escape);
+            app.update();
+            let sent: Vec<_> = app
+                .world_mut()
+                .resource_mut::<Messages<ObserverCommand>>()
+                .drain()
+                .collect();
+            // Only the live world answers Escape here: the pause menu is its own handler, and
+            // every cover and menu is a position where this keyboard says nothing.
+            let expected = if at == NavigationSnapshot::in_game() {
+                vec![ObserverCommand::Menu]
+            } else if at == NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls) {
+                vec![ObserverCommand::Disclosure(PopoverKind::TimeControls)]
+            } else if at == NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker) {
+                vec![ObserverCommand::Disclosure(PopoverKind::LensPicker)]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(sent, expected, "Escape at {at:?}");
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .reset_all();
+        }
+    }
+
+    #[test]
+    fn a_move_in_the_tree_repaints_the_drawers_with_no_other_change() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ObserverUiState>()
+            .init_resource::<ObserverFrame>()
+            .insert_resource(ObserverSession::new(
+                babylon_persistence::identity::CampaignId::from_uuid(Uuid::from_u128(1)),
+            ));
+        crate::navigation::support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        );
+        app.world_mut()
+            .run_system_once(|mut commands: Commands| spawn_drawers(&mut commands))
+            .expect("the drawers spawn");
+        app.add_systems(Update, paint_view_controls);
+        let time_drawer = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<(&ControlDrawer, &Node)>()
+                .iter(world)
+                .find(|(drawer, _)| drawer.0 == PopoverKind::TimeControls)
+                .map(|(_, node)| node.display)
+                .expect("the time drawer")
+        };
+        app.update();
+        app.update();
+        assert_eq!(time_drawer(&mut app), Display::Flex);
+        // Nothing but the position moves: the pause menu leaves the popover.
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        app.update();
+        assert_eq!(time_drawer(&mut app), Display::None);
+        crate::navigation::support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        );
+        app.update();
+        assert_eq!(time_drawer(&mut app), Display::Flex);
+    }
+
+    #[test]
+    fn a_move_in_the_tree_repaints_the_inspector_with_no_other_change() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ObserverUiState>()
+            .insert_resource(ObserverSession::new(
+                babylon_persistence::identity::CampaignId::from_uuid(Uuid::from_u128(1)),
+            ))
+            .init_resource::<UiScale>();
+        install_world_report_fixture(&mut app, UVec2::new(1366, 768));
+        crate::navigation::support::place_at(&mut app, NavigationSnapshot::in_game());
+        let inspector = |app: &mut App| {
+            let world = app.world_mut();
+            *world
+                .query_filtered::<&Visibility, With<ObserverInspector>>()
+                .single(world)
+                .expect("the one inspector")
+        };
+        app.update();
+        app.update();
+        assert_eq!(inspector(&mut app), Visibility::Visible);
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        app.update();
+        assert_eq!(inspector(&mut app), Visibility::Hidden);
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
+        app.update();
+        assert_eq!(inspector(&mut app), Visibility::Visible);
     }
 }

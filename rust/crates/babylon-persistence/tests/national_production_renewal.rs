@@ -86,6 +86,16 @@ fn receipts(period: u64) -> MaterialTickReceipts {
         local_fulfillments: vec![],
         local_transfers: vec![],
         maintenance: None,
+        market_clearings: Vec::new(),
+        household_wants: Vec::new(),
+        household_tiers: Vec::new(),
+        public_programs: Vec::new(),
+        adjustments: Vec::new(),
+        withheld: Vec::new(),
+        rates: Vec::new(),
+        fund_payments: Vec::new(),
+        wage_shares: Vec::new(),
+        organization_payments: Vec::new(),
     }
 }
 fn recurring(retailer: u8) -> RecurringEconomy {

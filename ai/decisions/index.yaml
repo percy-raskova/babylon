@@ -1,6 +1,6 @@
 meta:
-  version: 1.126.0
-  updated: '2026-11-29'
+  version: 1.131.0
+  updated: '2026-12-17'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -24,7 +24,117 @@ meta:
   # Next mainline free >= 154;
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
+  # ADR350-359 = client interface architecture lane block (PER-372), claimed
+  # 2026-11-29 at its charter (ADR350). The client interface lane claims the block 350 to 359;
+  # numbers below it are taken on dev.
+  # RENUMBER 2026-11-29 (Director ruling): two lanes minted ADR300. The in-game
+  # wiki card contract, here through the merge of feat/in-game-wiki-foundations,
+  # is now ADR352 in this block. Amendment AM keeps ADR300 on
+  # codex/households-and-homes. ADR353-359 stay free for this lane.
+  # ADR360 = organize at a county workplace (mainline, next free slot above
+  # the client interface block; ADR347 is taken on a lane branch).
+  # ADR361 = oppositions read from measured sides (PER-408; minted on a lane
+  # branch 2026-12-14 with ADR339's revision R1).
+  # ADR362 = a short county chooses creditors or City PD (mainline, next free
+  # slot above ADR361, which is taken on a lane branch).
+  # ADR363 = the organization grows before a call (mainline, next free slot
+  # above ADR362).
 decisions:
+  ADR363_the_organization_grows_before_a_call:
+    title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
+    status: accepted
+    date: '2026-12-15'
+    file: ADR363_the_organization_grows_before_a_call.yaml
+  ADR362_a_short_county_chooses_creditors_or_city_pd:
+    title: A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays
+    status: accepted
+    date: '2026-12-14'
+    file: ADR362_a_short_county_chooses_creditors_or_city_pd.yaml
+  ADR361_oppositions_read_from_measured_sides:
+    title: The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule
+    status: proposed
+    date: '2026-12-14'
+    file: ADR361_oppositions_read_from_measured_sides.yaml
+  ADR360_organize_at_a_county_workplace:
+    title: The organizer may organize at any waged workplace of its county; its contact there invites slices of the workplace's household groups, so the organization can grow members where a call could win
+    status: proposed
+    date: '2026-12-13'
+    file: ADR360_organize_at_a_county_workplace.yaml
+  ADR349_a_call_where_the_organization_has_members:
+    title: The organization may call a stoppage at any workplace where it has members, and before it calls it sees a forecast of what a stoppage there costs the employer against what it costs the strikers
+    status: proposed
+    date: '2026-12-13'
+    file: ADR349_a_call_where_the_organization_has_members.yaml
+  ADR348_an_invitation_reaches_a_slice_of_a_pool:
+    title: An invitation reaches a few households of a workplace's household group; they join as a member share of the group, pay dues and are paid strike pay at that scale
+    status: proposed
+    date: '2026-12-12'
+    file: ADR348_an_invitation_reaches_a_slice_of_a_pool.yaml
+  ADR347_state_and_federal_forces_escalate:
+    title: A state force and a federal force join City PD through State tree nodes 5 and 6, and god mode shows tier pages from county to nation
+    status: accepted
+    date: '2026-12-12'
+    file: ADR347_state_and_federal_forces_escalate.yaml
+  ADR346_observer_history_checkpoints:
+    title: Each committed period stores the observer's folded order history, bound into its envelope, so a cold read starts from it
+    status: accepted
+    date: '2026-12-12'
+    file: ADR346_observer_history_checkpoints.yaml
+  ADR345_amendment_ao_designed_numbers_for_play:
+    title: Amendment AO admits Designed numbers that pass the play test where Amendment AM would otherwise require an emergent response
+    status: accepted
+    date: '2026-12-10'
+    file: ADR345_amendment_ao_designed_numbers_for_play.yaml
+  ADR344_city_pd_detains_known_organizers:
+    title: City PD may detain the best-documented participant of a known organization, and the State's tree advances by budget and documented threat
+    status: accepted
+    date: '2026-12-09'
+    file: ADR344_city_pd_detains_known_organizers.yaml
+  ADR343_the_economy_is_good_enough_for_a_game:
+    title: The economy is good enough for a game when six criteria pass over 52 periods; then the Wayne organizer campaign becomes the main line
+    status: accepted
+    date: '2026-12-05'
+    file: ADR343_the_economy_is_good_enough_for_a_game.yaml
+  ADR342_class_as_a_hypergraph:
+    title: Class is a hypergraph of relations to revenue, read each period from the households' own relations
+    status: proposed
+    date: '2026-12-04'
+    file: ADR342_class_as_a_hypergraph.yaml
+  ADR340_events_are_the_schema_agenda_items_god_mode_pages:
+    title: Every record is an event and acts are events; the design's events are agenda items; god mode shows everything on a page
+    status: accepted
+    date: '2026-12-03'
+    file: ADR340_events_are_the_schema_agenda_items_god_mode_pages.yaml
+  ADR339_material_circuit_as_composable_phases:
+    title: BSL presents the material circuit as a composite of typed phases over conserved places
+    status: proposed
+    date: '2026-12-03'
+    file: ADR339_material_circuit_as_composable_phases.yaml
+  ADR341_a_playable_country_for_v1:
+    title: What "playable" means for v1, as a testable finish line, and milestone 4 cut into buildable pieces
+    status: accepted
+    date: '2026-12-03'
+    file: ADR341_a_playable_country_for_v1.yaml
+  ADR352_in_game_wiki_card_contract:
+    title: The in-game wiki extends Archive pages with typed composed cards
+    status: accepted
+    date: '2026-11-28'
+    file: ADR352_in_game_wiki_card_contract.yaml
+  ADR351_campaign_workspace_in_database:
+    title: Save the player's campaign workspace in the database
+    status: accepted
+    date: '2026-11-29'
+    file: ADR351_campaign_workspace_in_database.yaml
+  ADR350_client_interface_architecture:
+    title: The Bevy client follows one interface architecture with a state tree, theme, kit and gate
+    status: accepted
+    date: '2026-11-29'
+    file: ADR350_client_interface_architecture.yaml
+  ADR338_the_big_pull_request_is_cut_and_merged:
+    title: Pull request 1074 is cut after the country's count and merged to dev; the work goes on in smaller pull requests
+    status: accepted
+    date: '2026-11-29'
+    file: ADR338_the_big_pull_request_is_cut_and_merged.yaml
   ADR337_a_fund_is_raised_among_the_people:
     title: What moves a household to give when an organization asks the people for money; a fund is raised, and how is not yet worked out
     status: accepted

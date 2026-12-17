@@ -16,8 +16,8 @@ use crate::michigan_economy;
 #[cfg(test)]
 use crate::michigan_material::MichiganMaterialCatalog;
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitState, OrderId,
-    OutboundOrderId, SiteId, UnitId,
+    FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitState,
+    MerchantHandlingCoefficient, OrderId, OutboundOrderId, SiteId, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::{BTreeMap, BTreeSet};
@@ -173,6 +173,18 @@ fn handling_accounts(
         .collect()
 }
 
+/// The hours `quantity` units of one order take, as the writer reckons them: `ceil(quantity x hours_per_unit /
+/// units)`, where a row handles `units` units in `hours_per_unit` hours. A row of one unit is `quantity x
+/// hours_per_unit`. `None` for a row of no units or on overflow.
+fn block_hours(coefficient: &MerchantHandlingCoefficient, quantity: u64) -> Option<u64> {
+    let total = u128::from(quantity).checked_mul(u128::from(coefficient.hours_per_unit))?;
+    let units = u128::from(coefficient.units);
+    if units == 0 {
+        return None;
+    }
+    u64::try_from(total.div_ceil(units)).ok()
+}
+
 fn handling_rows(
     catalog: &MaterialCatalog,
     receipt: &MaterialTickReceipts,
@@ -206,11 +218,8 @@ fn handling_rows(
             || row.handled_quantity != fact.quantity
             || row.handled_quantity > row.feasible_quantity
             || row.feasible_quantity > fact.requested
-            || row
-                .feasible_quantity
-                .checked_mul(coefficient.hours_per_unit)
-                != Some(row.needed_hours)
-            || row.handled_quantity.checked_mul(coefficient.hours_per_unit) != Some(row.used_hours)
+            || block_hours(coefficient, row.feasible_quantity) != Some(row.needed_hours)
+            || block_hours(coefficient, row.handled_quantity) != Some(row.used_hours)
         {
             return Err(ProductionProjectionError::State);
         }
@@ -433,4 +442,32 @@ fn sum(values: impl IntoIterator<Item = u64>) -> Result<u64> {
         sum.checked_add(value)
             .ok_or(ProductionProjectionError::Arithmetic)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::block_hours;
+    use babylon_material_circuit::{GoodId, MerchantHandlingCoefficient, SiteId, UnitId};
+
+    fn row(hours_per_unit: u64, units: u64) -> MerchantHandlingCoefficient {
+        MerchantHandlingCoefficient {
+            site_id: SiteId::from_bytes([1; 32]),
+            good_id: GoodId::from_bytes([2; 32]),
+            unit_id: UnitId::from_bytes([3; 32]),
+            hours_per_unit,
+            units,
+        }
+    }
+
+    #[test]
+    fn an_order_takes_the_hours_of_its_blocks_rounded_up() {
+        // A row of one unit: three hours a unit.
+        assert_eq!(block_hours(&row(3, 1), 7), Some(21));
+        // Five hours handle 52 units: 52 units take 5 hours, 53 take 6, none take none.
+        assert_eq!(block_hours(&row(5, 52), 52), Some(5));
+        assert_eq!(block_hours(&row(5, 52), 53), Some(6));
+        assert_eq!(block_hours(&row(5, 52), 0), Some(0));
+        // A row of no units is refused.
+        assert_eq!(block_hours(&row(5, 0), 1), None);
+    }
 }

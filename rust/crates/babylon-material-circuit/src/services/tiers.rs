@@ -78,10 +78,13 @@ struct Seat {
     orders: Vec<OrderId>,
 }
 
+/// A household's seat. `budget_at` is the provider's posted price where the policy gives each need a budget
+/// (PER-378): the need's rung then spends at most the posted cost of what it asks.
 fn household_seat(
     books: (&HouseholdLists, &mut SharedCustom),
     buyer: &Buyer<'_>,
     cash: i128,
+    budget_at: Option<Currency>,
 ) -> Result<Option<Seat>> {
     let (lists, custom) = books;
     let AccountId::Household(principal) = buyer.account else {
@@ -105,11 +108,16 @@ fn household_seat(
         }
         purse = custom.purse(&key, buyer.first.provider, purse)?;
     }
+    let need_budget = match (budget_at, rungs.first()) {
+        (Some(posted), Some(need)) => Some(clearing::budget::of_need(need.rung.wanted, posted)?),
+        _ => None,
+    };
     Ok(Some(Seat {
         bid: LadderBid {
             rungs: rungs.iter().map(|r| r.rung).collect(),
             purse,
             limit: None,
+            need_budget,
         },
         orders: rungs.iter().map(|r| r.order_id).collect(),
     }))
@@ -119,13 +127,14 @@ fn business_seat(request: &Request, cash: i128, limit: Option<Currency>) -> Seat
     Seat {
         bid: LadderBid {
             rungs: vec![BidRung {
-                wanted: request.requested,
+                wanted: request.capped(request.requested),
                 reserve: Currency::from_micro_units(0),
             }],
             purse: Currency::from_micro_units(
                 cash.saturating_sub(request.floor.micro_units()).max(0),
             ),
             limit,
+            need_budget: None,
         },
         orders: vec![request.order_id],
     }
@@ -177,7 +186,8 @@ fn seat_of(
         return Err(MaterialCircuitError::MonetaryInvariant);
     };
     let cash = e.book.cash(buyer.account)?.micro_units();
-    if let Some(seat) = household_seat(tables, buyer, cash)? {
+    let budget_at = clearing::budget::asked_for(catalog).then_some(posted);
+    if let Some(seat) = household_seat(tables, buyer, cash, budget_at)? {
         return Ok(seat);
     }
     let AccountId::Site(site) = buyer.account else {
@@ -377,7 +387,11 @@ pub(super) fn market_asks(
         } else {
             let request = buyer.need.ok_or(MaterialCircuitError::ServiceInvariant)?;
             let money = cash.saturating_sub(request.floor.micro_units()).max(0);
-            (request.requested, Currency::from_micro_units(money), None)
+            (
+                request.capped(request.requested),
+                Currency::from_micro_units(money),
+                None,
+            )
         };
         if wanted > 0 && purse.micro_units() > 0 {
             asked.asks = asked
@@ -430,7 +444,8 @@ pub(super) fn fund_market(
             Some(&cash) => cash,
             None => e.book.cash(buyer.account)?.micro_units(),
         };
-        let seat = if let Some(seat) = household_seat((&*lists, &mut *custom), buyer, cash)? {
+        // At the posted price a need's budget is its cost, so it bounds nothing here.
+        let seat = if let Some(seat) = household_seat((&*lists, &mut *custom), buyer, cash, None)? {
             seat
         } else {
             business_seat(
@@ -493,13 +508,14 @@ mod tests {
             requested,
             floor: Currency::from_micro_units(0),
             tier: None,
+            most: None,
         }
     }
 
     fn seat(requested: u64) -> Result<Seat> {
         let (catalog, state) = unlimited_world();
         let costs = CostClose::new(&state, &catalog);
-        let index = LimitIndex::of_state(&catalog, &state);
+        let index = LimitIndex::of_state(&catalog, &state)?;
         let request = request(requested);
         let buyer = Buyer {
             key: request.order_id,

@@ -6,6 +6,7 @@ use super::{
 };
 use crate::observer::ObservationContext;
 use crate::organizer::ui;
+use crate::visit_history::position::ReadingRegion;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
@@ -24,7 +25,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 position_type: PositionType::Absolute,
                 left: percent(14),
                 right: percent(14),
-                top: px(98),
+                top: px(106),
                 bottom: px(48),
                 padding: UiRect::all(px(20)),
                 border: UiRect::all(px(2)),
@@ -41,11 +42,7 @@ pub(super) fn spawn(commands: &mut Commands) {
         ))
         .with_children(|panel| {
             panel.spawn(ui::row()).with_children(|bar| {
-                ui::button(
-                    bar,
-                    "Return to decision [Esc]",
-                    OrganizerAction::CloseInspector,
-                );
+                crate::visit_history::spawn(bar);
                 bar.spawn((
                     ui::text("Evidence", 22.0, theme::YELLOW),
                     TextPart::InspectorTitle,
@@ -56,7 +53,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 .with_children(|controls| {
                     ui::button(controls, "Confirm ruling", OrganizerAction::Confirm);
                 });
-            ui::spawn_scrolling_reading(panel, |body| {
+            ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerInspector, |body| {
                 board::all_practices(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Review)))
                     .with_children(|review| {
@@ -70,13 +67,18 @@ pub(super) fn spawn(commands: &mut Commands) {
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Receipts)))
                     .with_children(board::history_links);
                 ui::spawn_notes(body);
+                crate::organizer::closing_report::spawn_head(body);
                 body.spawn((
                     ui::text("", 17.0, theme::PAPER),
                     TextPart::InspectorBody,
                     ObserverFocusTarget::reading(None),
                 ));
                 crate::organizer::hearing::spawn_choices(body);
+                crate::organizer::meeting::spawn_rows(body);
                 crate::organizer::county::spawn_roster(body);
+                crate::organizer::doctrine::spawn_choices(body);
+                crate::organizer::strike_sites::spawn_rows(body);
+                crate::organizer::organize_sites::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {
                         ui::button(controls, "Report Archive", OrganizerAction::ArchiveReport);
@@ -100,22 +102,32 @@ pub(super) fn spawn(commands: &mut Commands) {
                             );
                         });
                     });
-                body.spawn(ui::row()).with_children(|controls| {
-                    ui::button(
-                        controls,
-                        "Cited workplace Archive",
-                        OrganizerAction::ArchiveWorkplace,
-                    );
-                    ui::button(
-                        controls,
-                        "Our practice Archive",
-                        OrganizerAction::ArchiveOrganization,
-                    );
-                });
+                archive_links(body);
                 body.spawn((ui::text("", 12.0, theme::GRAY), TextPart::DraftStatus));
                 body.spawn((ui::text("", 13.0, theme::YELLOW), TextPart::Message));
             });
         });
+}
+
+/// The report's archive destinations and the organization wiki way-in.
+fn archive_links(body: &mut ChildSpawnerCommands) {
+    body.spawn(ui::row()).with_children(|controls| {
+        ui::button(
+            controls,
+            "Cited workplace Archive",
+            OrganizerAction::ArchiveWorkplace,
+        );
+        ui::button(
+            controls,
+            "Our practice Archive",
+            OrganizerAction::ArchiveOrganization,
+        );
+        ui::button(
+            controls,
+            "Our organization in the wiki",
+            OrganizerAction::OpenOrganizationWiki,
+        );
+    });
 }
 
 fn direction(body: &mut ChildSpawnerCommands) {
@@ -158,8 +170,8 @@ pub(super) fn reset_reading(
 ) {
     let next = ReadingIdentity {
         context: Some(scope.session.context()),
-        inspector: Some(scope.client.inspector),
-        report: (scope.client.inspector == OrganizerInspector::Evidence)
+        inspector: Some(scope.position.inspector()),
+        report: (scope.position.inspector() == OrganizerInspector::Evidence)
             .then(|| scope.client.selected_evidence_id(scope.session.viewed_tick))
             .flatten(),
     };
@@ -167,7 +179,7 @@ pub(super) fn reset_reading(
         return;
     }
     *prior = next;
-    if scope.client.inspector != OrganizerInspector::Evidence {
+    if scope.position.inspector() != OrganizerInspector::Evidence {
         return;
     }
     for (entity, part, parent) in &texts {

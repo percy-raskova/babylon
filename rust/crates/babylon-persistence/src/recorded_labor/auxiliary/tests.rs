@@ -130,7 +130,8 @@ fn installation_keeps_materials_and_actual_work_in_wip_until_the_cohort_exists()
     use babylon_material_circuit::{
         InstallationReceipt, InstalledEquipmentCohort, PendingInstallation,
     };
-    let (_, mut after) = recurring_fixture::materials();
+    let (catalog, mut after) = recurring_fixture::materials();
+    let before = after.clone();
     let site = SiteId::from_bytes([3; 32]);
     let process = ProcessId::from_bytes([4; 32]);
     let content = equipment_case(process, site);
@@ -164,8 +165,9 @@ fn installation_keeps_materials_and_actual_work_in_wip_until_the_cohort_exists()
     }];
     assets::installation(
         &mut frame,
+        &catalog,
         &content,
-        &after,
+        (&before, &after),
         &row,
         ReceiptRef::new(LaborReceiptFamily::Installation, 0),
     )
@@ -191,8 +193,9 @@ fn installation_keeps_materials_and_actual_work_in_wip_until_the_cohort_exists()
     }];
     assets::installation(
         &mut frame,
+        &catalog,
         &content,
-        &after,
+        (&before, &after),
         &row,
         ReceiptRef::new(LaborReceiptFamily::Installation, 1),
     )

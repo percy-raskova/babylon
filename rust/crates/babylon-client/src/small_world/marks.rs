@@ -85,7 +85,7 @@ pub fn rule_rows(history: &[PeriodResult], index: usize, pick: &Pick) -> Result<
     Ok(rows)
 }
 
-/// "not tested", "tested, failed", "tested, no owner's money", "restarted".
+/// "not tested", "tested, failed", "tested, no owner's money", "restarted", "owner asked for wages".
 #[must_use]
 pub const fn test_words(test: RestartTest) -> &'static str {
     match test {
@@ -93,6 +93,7 @@ pub const fn test_words(test: RestartTest) -> &'static str {
         RestartTest::Failed => "tested, failed",
         RestartTest::NoBuyer => "tested, no owner's money",
         RestartTest::Restarted => "restarted",
+        RestartTest::WithoutCash => "owner asked for wages",
     }
 }
 
@@ -121,7 +122,12 @@ fn restart_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) {
             | AdjustmentReceipt::Stop(_)
             | AdjustmentReceipt::RestingPrice(_)
             | AdjustmentReceipt::OwnerSpare(_)
-            | AdjustmentReceipt::GoodsOffer(_) => {}
+            | AdjustmentReceipt::GoodsOffer(_)
+            | AdjustmentReceipt::AdvanceReturn(_)
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => {}
         }
     }
     rows.push((
@@ -142,7 +148,10 @@ fn restart_receipt_rows(restart: &RestartReceipt, rows: &mut Rows) {
             human_numbers::currency(restart.batch_cost.micro_units()),
         ));
     }
-    if restart.test == RestartTest::Restarted {
+    if matches!(
+        restart.test,
+        RestartTest::Restarted | RestartTest::WithoutCash
+    ) {
         rows.push((
             "Owner put in".to_owned(),
             human_numbers::currency(restart.money.micro_units()),
@@ -246,7 +255,12 @@ pub fn moves(result: &PeriodResult) -> impl Iterator<Item = &PlaceMoveReceipt> {
             | AdjustmentReceipt::RestingPriceToCost(_)
             | AdjustmentReceipt::Restart(_)
             | AdjustmentReceipt::OwnerSpare(_)
-            | AdjustmentReceipt::GoodsOffer(_) => None,
+            | AdjustmentReceipt::GoodsOffer(_)
+            | AdjustmentReceipt::AdvanceReturn(_)
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => None,
         })
 }
 
@@ -265,7 +279,12 @@ fn stop_of(result: &PeriodResult, w: Workplace) -> Option<&StopReceipt> {
             | AdjustmentReceipt::RestingPriceToCost(_)
             | AdjustmentReceipt::Restart(_)
             | AdjustmentReceipt::OwnerSpare(_)
-            | AdjustmentReceipt::GoodsOffer(_) => None,
+            | AdjustmentReceipt::GoodsOffer(_)
+            | AdjustmentReceipt::AdvanceReturn(_)
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => None,
         })
 }
 
@@ -337,7 +356,12 @@ fn bounds_of(result: &PeriodResult, w: Workplace) -> impl Iterator<Item = &Hirin
             | AdjustmentReceipt::RestingPriceToCost(_)
             | AdjustmentReceipt::Restart(_)
             | AdjustmentReceipt::OwnerSpare(_)
-            | AdjustmentReceipt::GoodsOffer(_) => None,
+            | AdjustmentReceipt::GoodsOffer(_)
+            | AdjustmentReceipt::AdvanceReturn(_)
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => None,
         })
 }
 
@@ -882,7 +906,12 @@ mod tests {
                     | AdjustmentReceipt::RestingPriceToCost(_)
                     | AdjustmentReceipt::Restart(_)
                     | AdjustmentReceipt::OwnerSpare(_)
-                    | AdjustmentReceipt::GoodsOffer(_) => None,
+                    | AdjustmentReceipt::GoodsOffer(_)
+                    | AdjustmentReceipt::AdvanceReturn(_)
+                    | AdjustmentReceipt::DeliveryPayment(_)
+                    | AdjustmentReceipt::RestockSizing(_)
+                    | AdjustmentReceipt::Bill(_)
+                    | AdjustmentReceipt::PublicDebt(_) => None,
                 })
                 .collect();
             assert_eq!(stops.len(), 8, "period {}", result.period);
@@ -1057,6 +1086,7 @@ mod tests {
             (RestartTest::Failed, "tested, failed"),
             (RestartTest::NoBuyer, "tested, no owner's money"),
             (RestartTest::Restarted, "restarted"),
+            (RestartTest::WithoutCash, "owner asked for wages"),
         ];
         for (test, said) in words {
             assert_eq!(test_words(test), said);
@@ -1070,7 +1100,7 @@ mod tests {
             );
             assert_eq!(
                 row_of(&rows, "Owner put in").is_some(),
-                test == RestartTest::Restarted
+                matches!(test, RestartTest::Restarted | RestartTest::WithoutCash)
             );
         }
         let mut failed = restart_of(1, RestartTest::Failed);

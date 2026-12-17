@@ -211,6 +211,37 @@ const FIELDS_37: &[Field] = &[
     f(128, K::Unit),
 ];
 
+// Format 23. A market clearing: the seller and its product, after the period and the moment.
+const FIELDS_42: &[Field] = &[f(9, K::Site), f(41, K::Good), f(73, K::Unit)];
+// A household want: the household, then after the tier the seller, the product and the order.
+const FIELDS_43: &[Field] = &[
+    f(8, K::FinalDemandPrincipal),
+    f(41, K::Site),
+    f(73, K::Good),
+    f(105, K::Unit),
+    f(137, K::Order),
+];
+// A household tier: the household.
+const FIELDS_44: &[Field] = &[f(8, K::FinalDemandPrincipal)];
+// A public program: the paying account, and after the key the household paid. The key is kept raw.
+const FIELDS_45: &[Field] = &[f(8, K::PublicAccount), f(73, K::FinalDemandPrincipal)];
+/// Hours withheld (format 24): the member, its workplace and its payee.
+const FIELDS_47: &[Field] = &[
+    f(0, K::StaffingMember),
+    f(32, K::Site),
+    f(64, K::FinalDemandPrincipal),
+];
+/// A rate set by order (format 24): the workplace and its unit; the rates and the rows are kept raw.
+const FIELDS_48: &[Field] = &[f(0, K::Site), f(32, K::Unit)];
+/// A payment from a fund (format 24): the organization and the household; the amount and the index of its
+/// transfer are kept raw.
+const FIELDS_49: &[Field] = &[f(0, K::OrganizationAccount), f(32, K::FinalDemandPrincipal)];
+/// A share of wages (format 24): the household and the organization; the share, the pay, the amount and the
+/// index of its transfer are kept raw.
+const FIELDS_50: &[Field] = &[f(0, K::FinalDemandPrincipal), f(32, K::OrganizationAccount)];
+/// An organization payment (format 24, PER-385): the organization and the payee's account; the amount and the
+/// index of its transfer are kept raw.
+const FIELDS_51: &[Field] = &[f(0, K::OrganizationAccount), a(33, 32)];
 pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
     Ok(match tag {
         1 | 17 => FIELDS_1,
@@ -249,6 +280,17 @@ pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
         39 => FIELDS_39,
         40 => FIELDS_40,
         41 => FIELDS_41,
+        42 => FIELDS_42,
+        43 => FIELDS_43,
+        44 => FIELDS_44,
+        45 => FIELDS_45,
+        // An adjustment's identities depend on its kind: the row is kept whole.
+        46 => &[],
+        47 => FIELDS_47,
+        48 => FIELDS_48,
+        49 => FIELDS_49,
+        50 => FIELDS_50,
+        51 => FIELDS_51,
         _ => return Err(Error::Family),
     })
 }

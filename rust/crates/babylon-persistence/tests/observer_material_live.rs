@@ -3,6 +3,12 @@
 // Every deliberate metadata fault in these tests is confined to DisposableTarget's
 // freshly created clone. Neither the template nor an existing user campaign is altered.
 
+#[path = "observer_material_live/causal_events.rs"]
+mod causal_events;
+
+#[path = "observer_material_live/class_graph.rs"]
+mod class_graph;
+
 #[path = "observer_material_live/inspection_copy.rs"]
 mod inspection_copy;
 
@@ -65,6 +71,12 @@ mod organizer;
 
 #[path = "observer_material_live/county_review_playthroughs.rs"]
 mod county_review_playthroughs;
+
+#[path = "observer_material_live/adjusted_country.rs"]
+mod adjusted_country;
+
+#[path = "observer_material_live/county_debt.rs"]
+mod county_debt;
 
 #[path = "observer_material_live/support.rs"]
 mod support;

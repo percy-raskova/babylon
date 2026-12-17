@@ -33,7 +33,7 @@ pub(crate) const PUBLIC_PROVIDER: u8 = 6;
 /// The payee of every wage.
 const PAYEE: u8 = 99;
 /// The second provider of the utility, when a fixture has one.
-const SECOND: u8 = 7;
+pub(crate) const SECOND: u8 = 7;
 
 /// The posted price of the second provider's utility.
 pub(crate) fn second_posted() -> Currency {
@@ -70,7 +70,20 @@ pub(crate) struct Funded {
     pub order: u8,
 }
 
+/// Where a market policy takes a business's service inputs from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ServiceInputs {
+    /// From the providers its rows name, as every shipped world does.
+    FromOwnProviders,
+    /// From every provider of the product (PER-370).
+    FromTheMarket,
+}
+
 #[derive(Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is one independent setting of the fixture that a test turns on alone"
+)]
 pub(crate) struct ServiceFixture {
     pub utility_capacity: u64,
     pub local_capacity: u64,
@@ -100,7 +113,8 @@ pub(crate) struct ServiceFixture {
     pub business_batches: u64,
     /// A second provider of the utility with this capacity: the business then holds a row at each provider.
     pub second_utility: Option<u64>,
-    /// The caps of the business's rows at the first and the second provider.
+    /// The caps of the business's rows at the first and the second provider. A cap of 0 at the second is no row
+    /// there: the business is tied to the first alone, with a row of 100.
     pub business_caps: (u64, u64),
     /// The adjustments the catalog's policy asks for.
     pub adjustments: Vec<AdjustmentRule>,
@@ -118,6 +132,16 @@ pub(crate) struct ServiceFixture {
     pub utility_later_capacity: Option<u64>,
     /// The cash the public provider holds once its payroll is paid, in place of one thousand dollars.
     pub public_cash: Option<Currency>,
+    /// Where the policy takes a business's service inputs from (PER-370).
+    pub service_inputs: ServiceInputs,
+    /// The cash floor of the business's rows of the utility.
+    pub business_floor: Currency,
+    /// The posted price of the second provider's utility.
+    pub second_price: Currency,
+    /// Whether the policy lets inputs follow the labour employed (PER-379).
+    pub inputs_follow_labour: bool,
+    /// Whether the policy serves workplaces' standing orders first (PER-395).
+    pub workplaces_first: bool,
 }
 
 impl ServiceFixture {
@@ -146,7 +170,17 @@ impl ServiceFixture {
             public_utility_a_batch: 0,
             utility_later_capacity: None,
             public_cash: None,
+            service_inputs: ServiceInputs::FromOwnProviders,
+            business_floor: support::money(0),
+            second_price: second_posted(),
+            inputs_follow_labour: false,
+            workplaces_first: false,
         }
+    }
+
+    /// Whether the business holds a row at each of two providers of the utility.
+    fn two_rows(&self) -> bool {
+        self.second_utility.is_some() && self.business_caps.1 > 0
     }
 
     /// The hours a producer's people give: its nameplate batches at their hours, but for a utility with fewer hands.
@@ -347,19 +381,19 @@ impl ServiceFixture {
                     provider_site_id: support::site(UTILITY),
                     good_id: support::good(UTILITY),
                     unit_id: support::units(),
-                    quantity_per_period: if self.second_utility.is_some() {
+                    quantity_per_period: if self.two_rows() {
                         self.business_caps.0
                     } else {
                         100
                     },
-                    maximum_purchase: if self.second_utility.is_some() {
+                    maximum_purchase: if self.two_rows() {
                         self.business_caps.0
                     } else {
                         100
                     },
-                    cash_floor: support::money(0),
+                    cash_floor: self.business_floor,
                 });
-                if self.second_utility.is_some() {
+                if self.two_rows() {
                     service_inputs.push(ServiceInputPolicy {
                         buyer_site_id: support::site(BUSINESS),
                         provider_site_id: support::site(SECOND),
@@ -367,7 +401,7 @@ impl ServiceFixture {
                         unit_id: support::units(),
                         quantity_per_period: self.business_caps.1,
                         maximum_purchase: self.business_caps.1,
-                        cash_floor: support::money(0),
+                        cash_floor: self.business_floor,
                     });
                 }
             }
@@ -408,7 +442,37 @@ impl ServiceFixture {
                 .as_ref()
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
+                    service_inputs_from_the_market: self.service_inputs
+                        == ServiceInputs::FromTheMarket,
+                    equipment_from_free_cash: false,
+                    equipment_from_any_maker: false,
+                    inputs_follow_labour: self.inputs_follow_labour,
+                    equipment_paid_at_delivery: false,
+                    equipment_without_opening_ceiling: false,
+                    equipment_from_realized_surplus: false,
+                    public_budgets_follow_receipts: false,
+                    equipment_advance_at_order: false,
+                    households_budget_each_need: false,
+                    equipment_fund_before_payout: false,
+                    restock_moves_to_other_makers: false,
+                    public_budgets_spend_idle_cash: false,
+                    restart_reads_every_supplier: false,
+                    restart_prices_unoffered_input_free: false,
+                    owners_put_in_wages: false,
+                    equipment_on_order_at_opening: false,
+                    merchants_plan_room: false,
+                    merchants_plan_held_back: false,
+                    equipment_ordered_ahead: false,
+                    mechanize_on_reinvest: false,
+                    mechanization: Vec::new(),
+                    mechanization_industries: Vec::new(),
+                    services_follow_hours_worked: false,
+                    services_serve_workplaces_first: self.workplaces_first,
+                    bills_between_businesses: false,
+                    limits_share_the_margin: false,
                     restock_by_shares: false,
+                    employers_move_pay: false,
+                    public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
                     adjustments: self.adjustments.clone(),
@@ -519,13 +583,13 @@ impl ServiceFixture {
                 site_id: support::site(SECOND),
                 good_id: support::good(UTILITY),
                 unit_id: support::units(),
-                unit_price: second_posted(),
+                unit_price: self.second_price,
                 pricing: support::held(
                     &PricePolicy::Fixed,
                     self.paying_order.as_deref(),
                     self.keep_fixed.into(),
                     UTILITY,
-                    second_posted(),
+                    self.second_price,
                     Product::Service,
                 ),
             });
@@ -615,7 +679,7 @@ impl ServiceFixture {
                 good_id: support::good(UTILITY),
                 unit_id: support::units(),
             });
-            if self.second_utility.is_some() {
+            if self.two_rows() {
                 rows.push(ServiceConnection {
                     provider_site_id: support::site(SECOND),
                     buyer: AccountId::Site(support::site(BUSINESS)),

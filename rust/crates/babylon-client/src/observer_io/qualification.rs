@@ -237,12 +237,12 @@ mod tests {
             .expect("the fixture begins the authored transaction")
             .is_none());
         session.viewed_tick = 1;
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         assert!(audit
             .begin(&session)
             .expect("the fixture begins the authored transaction")
             .is_some());
-        session.perspective = Perspective::FullObserver;
+        session.key_view(Perspective::FullObserver);
         session.foundation_digest = Some("0b".repeat(32));
         assert!(audit.begin(&session).is_err());
         session.foundation_digest = Some("0a".repeat(32));
@@ -347,12 +347,12 @@ mod tests {
     fn native_wayne_knowledge_view_keeps_its_visibility_during_private_audit() {
         let directory = Directory::new();
         let (mut audit, mut session) = fixture(&directory);
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         assert!(audit
             .begin(&session)
             .expect("the fixture begins the authored transaction")
             .is_some());
-        assert_eq!(session.perspective, Perspective::PlayerKnowledge);
+        assert_eq!(session.context().perspective, Perspective::PlayerKnowledge);
         assert!(audit.audit.is_none());
     }
 
@@ -376,7 +376,7 @@ mod tests {
         use bevy::prelude::*;
 
         let (_directory, mut audit, mut session, _status) = recovery::tests::source();
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         let request = session.begin_advance().expect("admitted close");
         let wire = babylon_persistence::runtime_session::RuntimeSessionRequest::Advance {
             protocol_version:

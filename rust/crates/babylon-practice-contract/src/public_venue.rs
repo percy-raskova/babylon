@@ -2,7 +2,7 @@
 //!
 //! These wire contracts validate identity and syntax, not whether an occurrence
 //! happened. The tick host must authenticate occurrence-specific material proof.
-use babylon_kernel::content_digest;
+use babylon_kernel::{content_digest, H3CellId};
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
@@ -150,6 +150,57 @@ pub enum PublicVenueRecordKind {
     },
     /// Public check-in publication for an independently authenticated paid visit.
     PaidVisit { visit_core_id: [u8; 32] },
+    /// An act of agitation the organizer held in public at the hex `site`, an H3 cell index.
+    /// Agitation addresses a class in the open, so the record names the organizer's receipt
+    /// and the hex and nothing else.
+    AgitationHeld {
+        organizer_receipt_id: [u8; 32],
+        site: u64,
+    },
+    /// A strike the organization called at the workplace. A call is public from the period it is
+    /// put, whatever the State holds, so the record names the organizer's receipt and nothing
+    /// else: what the call asks stays the organization's own record (ADR234).
+    StrikeCalled { organizer_receipt_id: [u8; 32] },
+    /// A contact the organizer made at another workplace of its county (ADR360 R8). It is public
+    /// as a workplace contact is, so the record names the organizer's receipt and nothing else:
+    /// which workplace stays the organization's own record.
+    WorkplaceContactMade { organizer_receipt_id: [u8; 32] },
+    /// The contacts the organization's member households made with their fellow workers at their
+    /// own workplaces in a period (ADR363 R2). Organizing in the open, so it is public as the
+    /// organizer's own workplace contact is: the record names the receipt of the meeting that
+    /// reports them and nothing else; who gave the hours and where stays the organization's own
+    /// record.
+    MemberContactsMade { organizer_receipt_id: [u8; 32] },
+}
+
+impl PublicVenueRecordKind {
+    /// The organizer's receipt for the act this record publishes: a completed contact, a held
+    /// agitation, a called strike or a contact made at another workplace; for the members' own
+    /// contacts, the receipt of the meeting that reports them. None for the desk's own notice and
+    /// for City PD's check-in.
+    #[must_use]
+    pub const fn organizer_receipt_id(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::ContactCompleted {
+                organizer_receipt_id,
+                ..
+            }
+            | Self::AgitationHeld {
+                organizer_receipt_id,
+                ..
+            }
+            | Self::StrikeCalled {
+                organizer_receipt_id,
+            }
+            | Self::WorkplaceContactMade {
+                organizer_receipt_id,
+            }
+            | Self::MemberContactsMade {
+                organizer_receipt_id,
+            } => Some(*organizer_receipt_id),
+            Self::AuthoredInitialNotice | Self::PaidVisit { .. } => None,
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -230,6 +281,24 @@ impl PublicVenueRecord {
             {
                 Ok(())
             }
+            PublicVenueRecordKind::AgitationHeld {
+                organizer_receipt_id,
+                site,
+            } if self.period > 0
+                && *organizer_receipt_id != [0; 32]
+                && H3CellId::try_from(*site).is_ok() =>
+            {
+                Ok(())
+            }
+            PublicVenueRecordKind::StrikeCalled {
+                organizer_receipt_id,
+            }
+            | PublicVenueRecordKind::WorkplaceContactMade {
+                organizer_receipt_id,
+            }
+            | PublicVenueRecordKind::MemberContactsMade {
+                organizer_receipt_id,
+            } if self.period > 0 && *organizer_receipt_id != [0; 32] => Ok(()),
             _ => Err(PublicVenueError::InvalidRecord),
         }
     }

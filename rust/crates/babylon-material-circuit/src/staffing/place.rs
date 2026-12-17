@@ -9,8 +9,8 @@ use super::{
 use crate::financial::LayoffRecord;
 use crate::{
     FinalDemandPrincipalId, LaborCapacityRow, MaterialCircuitError, MemberLaborCapacityRow,
-    PeriodOrderError, PlaceMoveReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt,
-    StaffingWorkRequest, StopReceipt, WorkplaceStanding,
+    PayStepReceipt, PeriodOrderError, PlaceMoveReceipt, SiteId, StaffingMemberId,
+    StaffingMemberReceipt, StaffingWorkRequest, StopReceipt, WorkplaceStanding,
 };
 
 /// The pools whose people look for work at one another: one place.
@@ -57,6 +57,35 @@ pub struct PlaceStaffing {
     /// The record of layoffs each member must hold after the close (the non-empty ones), when a program
     /// that pays after a layoff has recipients.
     pub(crate) records: Option<Vec<(StaffingMemberId, Vec<u64>)>>,
+    /// The persons each pool still lacks for the hours it asked for, after the moves (A15, PF4). Built and used
+    /// inside the close; not published.
+    pub(crate) short: BTreeMap<StaffingPoolId, u64>,
+    /// What employers decided of their pay at this close (PF4), in site and unit order; empty unless the catalog
+    /// asks for `employers_move_pay`. `finish_with_place_staffing` applies them.
+    pub(crate) pay_steps: Vec<PayStepReceipt>,
+}
+
+impl PlaceStaffing {
+    /// The receipts the record of layoffs advances from, one for each member in the order of
+    /// `member_receipts`: the engine's decision with each move written as the hire or departure it amounts
+    /// to (PER-371).
+    ///
+    /// A member that took persons on, and a member no move touched, closes here with the persons it has
+    /// after the moves. A member that lost persons does not: those of its people who left are written as
+    /// hired back (or as having left its opening reserve), so its `closing_employed` counts people who now
+    /// work at their host. `members` holds every member's persons after the moves.
+    #[must_use]
+    pub fn record_receipts(&self) -> &[StaffingMemberReceipt] {
+        &self.record_receipts
+    }
+
+    /// What employers decided of their pay at this close by A15 (ADR323, PF4), in site and unit order: each
+    /// workplace's old rate, its new rate and why. `finish_with_place_staffing` sets the new rates in the next
+    /// state. Empty unless the catalog asks for `employers_move_pay`.
+    #[must_use]
+    pub fn pay_steps(&self) -> &[PayStepReceipt] {
+        &self.pay_steps
+    }
 }
 
 /// Why `staff_in_places` refused: the circuit's own refusal or the staffing's.
@@ -519,8 +548,10 @@ fn conclude(
     let mut member_receipts = Vec::new();
     let mut record_receipts = Vec::new();
     let mut records = Vec::new();
+    let mut short = BTreeMap::new();
     for (work, closing) in pools.iter().zip(decided.state().pools()) {
         let binding = work.receipt.binding();
+        short.insert(binding.pool_id(), work.need);
         let hours = binding.policy().hours_per_person();
         let mut rows = Vec::with_capacity(work.slots.len());
         for slot in &work.slots {
@@ -596,6 +627,8 @@ fn conclude(
         stops: Vec::new(),
         record_receipts,
         records: (rules.window > 0 && !rules.recipients.is_empty()).then_some(records),
+        short,
+        pay_steps: Vec::new(),
     })
 }
 
@@ -828,6 +861,78 @@ mod tests {
         assert_kept(&case, &placed);
     }
 
+    /// PER-371: the receipts of the record are the persons after the moves for a member that took people on
+    /// and for a member no move touched; a member whose people left is written with them hired back.
+    #[test]
+    fn the_receipts_of_the_record_close_after_the_moves_except_where_people_left() {
+        let placed = run(&takes_case()).expect("the place staffs");
+        let after: BTreeMap<StaffingMemberId, (u64, u64)> = placed
+            .members
+            .iter()
+            .flat_map(|pool| pool.members.iter())
+            .map(|m| (m.binding().member_id(), (m.employed(), m.reserve())))
+            .collect();
+        let record: BTreeMap<StaffingMemberId, (u64, u64)> = placed
+            .record_receipts()
+            .iter()
+            .map(|row| {
+                (
+                    row.member.member_id(),
+                    (row.closing_employed, row.closing_reserve),
+                )
+            })
+            .collect();
+        assert_eq!(record.len(), placed.member_receipts.len());
+        // The host's two members took people on: the record closes with the persons they have.
+        for host in [member_id(1, 1), member_id(1, 2)] {
+            assert_eq!(record[&host], after[&host]);
+        }
+        assert_eq!(after[&member_id(1, 2)], (2, 0));
+        // Household 2's two people left pool 2's opening reserve: the record shows them gone.
+        assert_eq!(record[&member_id(2, 2)], after[&member_id(2, 2)]);
+        // One of household 1's four, just let go and covered, left pool 2: the record writes that person as
+        // hired back, so it counts one at work where nobody works.
+        assert_eq!(after[&member_id(2, 1)], (0, 3));
+        assert_eq!(record[&member_id(2, 1)], (1, 3));
+    }
+
+    /// PER-371: the order in which a caller gives a pool's members decides nothing. The engine reads them in
+    /// member order, so the tick (which keeps them by member id) and the country bench (which keeps a pool's
+    /// own members first) staff alike.
+    #[test]
+    fn the_order_a_pool_s_members_are_given_in_decides_nothing() {
+        let staffed = |source: &[(u8, u64, u64)]| {
+            let case = case(
+                &[(1, &[(1, 7, 0), (2, 0, 0)], 100, 100), (2, source, 0, 0)],
+                &[&[1, 2]],
+            );
+            let placed = run(&case).expect("the place staffs");
+            assert_kept(&case, &placed);
+            placed
+        };
+        // The host lacks three; each household has two people looking for work at pool 2.
+        let one = staffed(&[(1, 0, 2), (2, 0, 2)]);
+        let other = staffed(&[(2, 0, 2), (1, 0, 2)]);
+        assert_eq!(one, other);
+        // The member with the lower id is read first: household 2's member at pool 2.
+        let moved: Vec<_> = one
+            .moves
+            .iter()
+            .map(|m| (m.household_id, m.persons))
+            .collect();
+        assert_eq!(moved, [(household(2), 2), (household(1), 1)]);
+        let ids: Vec<_> = one.members[1]
+            .members
+            .iter()
+            .map(|m| m.binding().member_id())
+            .collect();
+        assert_eq!(
+            ids,
+            [member_id(2, 2), member_id(2, 1)],
+            "rows in member order"
+        );
+    }
+
     #[test]
     fn the_highest_wage_is_served_first() {
         let mut case = case(
@@ -990,6 +1095,56 @@ mod tests {
         };
         let verdict = adjustment::judge(StopHold::Held, &test).expect("a verdict");
         assert_eq!(verdict.limit, Some(5));
+    }
+
+    #[test]
+    fn the_stop_rule_neither_frees_nor_holds_on_struck_hours() {
+        let test = |employed, available, attended, unattended| SiteTest {
+            available,
+            attended,
+            unattended,
+            bill: 0,
+            cash: 0,
+            employed,
+            hours_per_person: 10,
+            rate: 10_000_000,
+        };
+        // Two of four struck; of the other twenty hours ten were paid: the two it paid and the two struck.
+        let partly =
+            adjustment::judge_struck(StopHold::Free, &test(4, 20, 10, 10), 2).expect("a verdict");
+        assert_eq!(
+            (partly.could_not_pay, partly.hold, partly.limit),
+            (true, StopHold::Held, Some(3))
+        );
+        assert_eq!(
+            adjustment::judge(StopHold::Free, &test(4, 20, 10, 10))
+                .expect("a verdict")
+                .limit,
+            Some(1)
+        );
+        // All struck, free before: still free and not limited.
+        let all =
+            adjustment::judge_struck(StopHold::Free, &test(4, 0, 0, 0), 4).expect("a verdict");
+        assert_eq!(
+            (all.could_not_pay, all.hold, all.limit),
+            (false, StopHold::Free, None)
+        );
+        // All struck, held before: still held, and its money's hires come on top of the four struck.
+        let held = adjustment::judge_struck(
+            StopHold::Held,
+            &SiteTest {
+                cash: 500_000_000,
+                ..test(4, 0, 0, 0)
+            },
+            4,
+        )
+        .expect("a verdict");
+        assert_eq!(
+            (held.could_not_pay, held.hold, held.limit),
+            (false, StopHold::Held, Some(9))
+        );
+        // More struck than employed is refused.
+        assert!(adjustment::judge_struck(StopHold::Free, &test(4, 0, 0, 0), 5).is_err());
     }
 
     /// The size test of the staffing in places. Its pools and members are numbered from a `u32`.

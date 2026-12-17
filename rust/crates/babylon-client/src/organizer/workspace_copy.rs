@@ -1,4 +1,5 @@
 //! Short card copy and dated navigation derived from the admitted view.
+use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::{OrganizerReport, OrganizerView};
 use std::fmt::Write as _;
 
@@ -15,38 +16,7 @@ use crate::organizer::workspace::{
     ChoiceAvailability, ChoiceComparison, DispatchCoverage, DispatchDestination, DispatchRows,
     HourUse, PossibleBenefit, PracticeChoice, RoutineEffect,
 };
-use babylon_kernel::clock::CampaignDuration;
-use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerGiftConsent};
-
-/// One current resource reading shared by Organizer, World and Evidence headers.
-pub(crate) fn resource_masthead(client: &OrganizerClient, session: &ObserverSession) -> String {
-    let Some(means) = workspace::resources(client, session) else {
-        return format!("P{} · Resources unavailable for this inspected context\nCollective cash unavailable · Organizer-hours unavailable · Shared household time unavailable", session.viewed_tick);
-    };
-    let cash = means
-        .cash_micros
-        .map_or_else(|| "unavailable".into(), crate::human_numbers::currency);
-    let shared = means.shared_time.map_or_else(
-        || "unavailable · next period unknown".into(),
-        |(period, hours)| {
-            format!(
-                "{} h left in closed P{period} · next period unknown",
-                crate::observer_ui::grouped(hours)
-            )
-        },
-    );
-    let endpoint = session
-        .duration
-        .and_then(CampaignDuration::final_period)
-        .map_or_else(String::new, |period| format!(" / P{period}"));
-    let routine = if means.standing_authorized {
-        "authorized"
-    } else {
-        "paused"
-    };
-    format!("P{}{endpoint} committed · Collective cash {cash} · Organizer-hours pledged {}\nShared household time {shared} · Neighborhood {routine}", means.period, crate::observer_ui::grouped(means.organizer_hours))
-}
 
 /// Current earned subject knowledge for World; broad production remains undisclosed.
 pub(crate) fn world_reports(client: &OrganizerClient, session: &ObserverSession) -> Option<String> {
@@ -135,7 +105,11 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
         });
     let parcels = super::partner_copy::parcel_label(food_quantity);
     if matches!(choice.availability, ChoiceAvailability::PendingAid { .. }) {
-        return Some(format!("{name} · {route}\nUnsubmitted draft: {food_quantity} {parcels} + {}.\nEarlier support is still open on this route.", crate::human_numbers::currency(cash_micros)));
+        return Some(format!(
+            "Cost: {} {parcels} + {} · unsubmitted draft\nPartner: {name}\nTiming: {route} · earlier support still open\nRoutine: current authorization retained\nOutcome: review blocked until the earlier route closes",
+            crate::observer_ui::grouped(food_quantity),
+            crate::human_numbers::currency(cash_micros)
+        ));
     }
     let cash = if aid.cash_receiving_consent == OrganizerGiftConsent::Refuse {
         "cash receiving refused"
@@ -147,20 +121,32 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
     } else {
         "Displaces routine once."
     };
-    let mut text = format!("{name} · {route}");
-    if presentation::aid_recipient(view, aid).is_some_and(|option| {
-        choice
-            .partner
-            .is_some_and(|partner| partner.actor_id == option.partner_actor_id)
-    }) {
-        let _ = write!(
-            text,
-            "\n{}",
-            super::partner_copy::aid_food_report(view, aid)
-        );
+    let timing = choice
+        .resolves_period
+        .map_or_else(|| "unknown".into(), |period| format!("P{period}"));
+    let mut partner = format!("Partner: {name}");
+    if let Some(report) = aid_food_report(view, choice) {
+        let _ = write!(partner, "\n{report}");
     }
-    let _ = write!(text, "\n{food_quantity} {parcels} + {} · {cash}\nUp to {} fulfillment h · {} possible coordination h\n{routine}",crate::human_numbers::currency(cash_micros),hours.map_or_else(||"unknown".into(),|h|h.to_string()),aid.coordination_hours);
-    Some(text)
+    Some(format!(
+        "Cost: {} {parcels} + {}; up to {} fulfillment h + {} possible coordination h\n{partner}\nTiming: {timing} · {route}\nRoutine: {routine}\nOutcome: {cash}; delivery and participation remain independent",
+        crate::observer_ui::grouped(food_quantity),
+        crate::human_numbers::currency(cash_micros),
+        hours.map_or_else(|| "unknown".into(), crate::observer_ui::grouped),
+        crate::observer_ui::grouped(aid.coordination_hours)
+    ))
+}
+
+/// What the recipient of an aid choice last shared about its food, when the choice names it.
+fn aid_food_report(view: &OrganizerView, choice: &PracticeChoice) -> Option<String> {
+    let aid = choice.aid?;
+    presentation::aid_recipient(view, aid)
+        .is_some_and(|option| {
+            choice
+                .partner
+                .is_some_and(|partner| partner.actor_id == option.partner_actor_id)
+        })
+        .then(|| super::partner_copy::aid_food_report(view, aid))
 }
 
 /// Explain a blocked selected route beside its Review control.
@@ -186,17 +172,31 @@ pub(super) fn review_reason(
         "Amounts are a saved, unsubmitted draft."
     };
     match selected.availability {
-        ChoiceAvailability::PendingAid { admitted_period, dispatch_period } => format!("Review blocked on this route: earlier support is open (admitted P{admitted_period}, dispatch P{dispatch_period}). {saving}"),
-        _ => String::new(),
+        ChoiceAvailability::PendingAid {
+            admitted_period,
+            dispatch_period,
+        } => format!(
+            "Review blocked on this route: earlier support is open (admitted P{admitted_period}, dispatch P{dispatch_period}). {saving}"
+        ),
+        ChoiceAvailability::Reviewable => super::amount_editor::allocation(client)
+            .err()
+            .unwrap_or_default(),
+        blocked => format!("Review unavailable: {}. {saving}", availability(blocked)),
     }
 }
 
+/// What a declaration that only studies its node next period gains.
+const DOCTRINE_STUDY_BENEFIT: &str =
+    "The hours go toward the node and are kept; we hold it once they are all paid.";
+
 pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
-    use babylon_persistence::runtime_session::OrganizerAllocation;
     if let Some(terms) = aid_card_terms(view, choice) {
         return terms;
     }
     let parties = match (choice.target, choice.partner, &choice.contact) {
+        _ if choice.benefit == PossibleBenefit::Agitation => {
+            "No named party; the act addresses a hex".into()
+        }
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
         (Some(target), Some(partner), None) if partner.subject != Some(target.subject) => {
             format!("At {} · with {}", target.label, partner.label)
@@ -227,19 +227,30 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         RoutineEffect::Pauses => "Pauses neighborhood work",
         RoutineEffect::Resumes => "Resumes neighborhood work",
     };
-    let benefit = match choice.benefit {
+    let benefit = benefit_text(view, choice);
+    let resolution = choice.resolves_period.map_or_else(
+        || "Resolution unknown".into(),
+        |period| format!("Resolves P{period}"),
+    );
+    format!(
+        "Cost: {cost}\nPartner: {parties}\nTiming: {resolution}\nRoutine: {routine}\nOutcome: {benefit}"
+    )
+}
+
+/// What the act may bring about, as the card's outcome line states it.
+fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
+    use babylon_persistence::runtime_session::OrganizerAllocation;
+    match choice.benefit {
         PossibleBenefit::Report {
             observed_period: Some(period),
-        } => format!("Request the P{period} report if the partner participates."),
+        } => format!("P{period} report if the partner participates."),
         PossibleBenefit::Report {
             observed_period: None,
-        } => "No completed-period report exists yet.".into(),
+        } => "No completed-period report yet.".into(),
         PossibleBenefit::WorkplaceContact => {
-            "If the committee participates, contact can renew report sharing.".into()
+            "May renew report sharing if the committee participates.".into()
         }
-        PossibleBenefit::NeighborhoodContact => {
-            "Attempt contact if the neighborhood group participates.".into()
-        }
+        PossibleBenefit::NeighborhoodContact => "Contact if the group participates.".into(),
         PossibleBenefit::Collection => choice.collection.map_or_else(
             || "Collection terms unknown.".into(),
             |row| {
@@ -268,17 +279,68 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::ReviewContact => {
             "One household in the named position hears from you; the county's session records who was reached.".into()
         }
-        PossibleBenefit::PauseRoutine => "Suspend the routine until explicitly resumed.".into(),
+        PossibleBenefit::StrikeCall => {
+            "Each household there decides whether to stop; the owners give way once a stoppage costs them more than a year of what is asked.".into()
+        }
+        PossibleBenefit::StrikeWithdrawal => "The call ends; whoever stopped goes back.".into(),
+        PossibleBenefit::WorkplaceInvestigation => {
+            "What a call there would cost the employer and the strikers becomes known to us.".into()
+        }
+        PossibleBenefit::CountyContact => {
+            "The households there ready to act with us are invited; those that join make it a place to call.".into()
+        }
+        PossibleBenefit::Doctrine => {
+            "We hold the node from next period; it opens what it grants and takes its upkeep."
+                .into()
+        }
+        PossibleBenefit::DoctrineStudy => DOCTRINE_STUDY_BENEFIT.into(),
+        PossibleBenefit::Agitation => format!(
+            "{}. It rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.",
+            readiness(view, choice.choice)
+        ),
+        PossibleBenefit::PauseRoutine => "Paused until explicitly resumed.".into(),
         PossibleBenefit::NoPractice => "No neighborhood practice will run.".into(),
+    }
+}
+
+/// The readiness an act of agitation would add to, as its card states it (PER-56): the stock at the act's
+/// own place, and the workplace's too where the act is in the neighbourhood, each out of the most a hex holds.
+fn readiness(view: &OrganizerView, choice: OrganizerChoice) -> String {
+    let (OrganizerChoice::Agitate { site }, Some(notice)) = (choice, view.agitation) else {
+        return "Readiness unknown".into();
     };
-    let resolution = choice.resolves_period.map_or_else(
-        || "Resolution unknown".into(),
-        |period| format!("Resolves P{period}"),
+    let cap = babylon_practice_contract::AGITATION_READINESS_CAP;
+    let workplace = format!("workplace {} of {cap}", notice.workplace_readiness);
+    if site == notice.neighbourhood_cell {
+        format!(
+            "Readiness: neighbourhood {} of {cap} · {workplace}",
+            notice.neighbourhood_readiness
+        )
+    } else {
+        format!("Readiness: {workplace}")
+    }
+}
+
+/// A collapsed choice keeps its captured parties and cost readable.
+pub(super) fn compact_terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
+    let terms = terms(view, choice);
+    let cost = terms.lines().next().unwrap_or("Cost: unavailable");
+    // An act of agitation addresses a hex, not a party: its card states the readiness there.
+    if choice.benefit == PossibleBenefit::Agitation {
+        return format!("{cost}\n{}", readiness(view, choice.choice));
+    }
+    let mut compact = format!(
+        "{cost}\nTarget: {} · Partner: {}",
+        choice.target.map_or("unavailable", |target| target.label),
+        choice
+            .partner
+            .map_or("unavailable", |partner| partner.label)
     );
-    format!(
-        "{}\n{parties}\n{cost}   ·   {resolution}\n{routine}. {benefit}",
-        choice.intent
-    )
+    // An aid choice shows what its recipient shared before the player selects it.
+    if let Some(report) = aid_food_report(view, choice) {
+        let _ = write!(compact, "\n{report}");
+    }
+    compact
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,7 +471,11 @@ impl Bulletin {
             );
         }
         for row in &rows.encounters {
-            let _ = writeln!(self.copy, "CITY PD VISIT · PERIOD {}\nA public venue check-in records City PD visiting {}. Organizer presence and police knowledge remain unknown.", row.encounter.resolve_period, row.subject.label);
+            let _ = writeln!(
+                self.copy,
+                "CITY PD VISIT · PERIOD {}\nA public venue check-in records City PD visiting {}. Organizer presence and police knowledge remain unknown.",
+                row.encounter.resolve_period, row.subject.label
+            );
             self.link(
                 session,
                 period,
@@ -456,7 +522,10 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
         || "Arrival period unknown.".into(),
         |at| format!("Earliest possible arrival P{at}. Delay or loss can change the outcome."),
     );
-    Some(format!("Food is in transit from P{}. {window} Coordination on arrival can compete with routine hours. Open Direction / routine to review Pause.",pending.dispatch_period))
+    Some(format!(
+        "Food is in transit from P{}. {window} Coordination on arrival can compete with routine hours. Open Direction / routine to review Pause.",
+        pending.dispatch_period
+    ))
 }
 
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
@@ -533,7 +602,7 @@ pub(super) fn unavailable_message(
     match action {
         OrganizerAction::Advance => {
             if let ControlAvailability::Disabled(reason) =
-                crate::observer_controls::availability(ObserverCommand::Step, session)
+                crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
             {
                 return reason;
             }

@@ -34,6 +34,12 @@ impl NationalGraph {
     }
 }
 
+/// The last period a national game runs: 260 four-week periods, 20 years, from founding. The
+/// campaign then ends and returns the world state, and no later period runs. Designed: the
+/// Director's ruling of 2026-12-03, ADR341 D3. Only the game takes it; the observer-only national
+/// economy stays continuous.
+pub const NATIONAL_GAME_FINAL_PERIOD: u64 = 260;
+
 /// Capture the committed source artifacts and Designed policy.
 /// No live dataset or caller-provided Michigan defines file participates.
 #[must_use]
@@ -55,13 +61,72 @@ pub fn national_catalog_input_for(
     Ok(national_input(Some(defines), policy.trades))
 }
 
+/// The country a new national game plays: the rebuilt country's defines, the opening's side file, the economy
+/// abroad's tables (`abroad.toml`, PER-378) and the setting that asks for the adjusted economy, joined a line
+/// apart, on the twelve trades.
+/// `national_catalog_input()` stays the shipped ten-trade world, which stored games still open as.
+/// The game ends after `NATIONAL_GAME_FINAL_PERIOD`.
+#[must_use]
+pub fn national_game_catalog_input() -> EconomicCatalogInput {
+    // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
+    // shape too: the four `include_bytes!` rows of the game's defines, one a line. Keep it.
+    let rows: &[&[u8]] = &[
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/opening-custom.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/abroad.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
+    ];
+    let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve);
+    input.duration = CampaignDuration::Finite {
+        final_period: NATIONAL_GAME_FINAL_PERIOD,
+    };
+    input
+}
+
+/// The game's country with mechanization on reinvestment turned on (PER-388), an experiment's input: the
+/// game's defines with `mechanize_on_reinvest = true` added to their last table, `[economy_adjustment]`, and
+/// the side file `mechanization.toml` after it. The game never reads the side file, so its captured input and
+/// its digest stay as shipped.
+///
+/// # Errors
+/// `Source(NationalGamePolicy)` for defines that do not parse, or a game input without them.
+pub fn national_mechanized_game_catalog_input() -> Result<EconomicCatalogInput, EconomicCatalogError>
+{
+    let game = national_game_catalog_input();
+    let mut defines = game
+        .sources
+        .iter()
+        .find(|source| source.kind() == Kind::NationalGamePolicy)
+        .ok_or(EconomicCatalogError::Source(Kind::NationalGamePolicy))?
+        .bytes()
+        .to_vec();
+    defines.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
+    defines.extend_from_slice(include_bytes!(
+        "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
+    ));
+    national_catalog_input_for(&defines)
+}
+
+/// The class game: since the Director's card of 2026-12-12 07:50Z the game itself switches the class
+/// hypergraph of ADR342 on (`[class_hypergraph]` closes `game.toml`), so the class game is the game. The
+/// preset `national-world-classes` stays as a name for it, for the campaigns and tools that name it.
+///
+/// The input captures and founds: with the class layer the country's stable graph state is 111 MB, under
+/// the 128 MiB of `MAX_STABLE_GRAPH_STATE_BYTES` (`the_class_game_founds`).
+///
+/// # Errors
+/// None today; the signature is kept for its callers.
+pub fn national_class_game_catalog_input() -> Result<EconomicCatalogInput, EconomicCatalogError> {
+    Ok(national_game_catalog_input())
+}
+
 /// The shipped sources in the catalog's order, with the caller's defines in place of the shipped
 /// ones when it gives any, and for the twelve trades the version 2 cohort table and mapping and,
 /// last, the pay table.
 fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
     // shape: the fifteen `include_bytes!` rows of the shipped world, one a line, between
-    // `let rows` and its closing line. Keep it.
+    // `let rows` and its closing line. Keep it. (The game's four are the block above.)
     let rows: &[(Kind, &[u8])] = &[
         (Kind::GraphDeclarations, include_bytes!("../../../../../content/scenarios/national/structure.bscn")),
         (Kind::Rules, include_bytes!("../../../../../content/scenarios/national/material-cycle.bsl")),
@@ -144,6 +209,33 @@ pub(super) fn national_county_review_rules(graph: NationalGraph) -> Vec<u8> {
 
 pub(super) const COMPANY_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-companies.bscn");
+/// The company declarations with the class hypergraph's types and fields (ADR342).
+pub(super) const CLASS_STRUCTURE: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-companies-class.bscn");
+/// The fields of the adjusted economy (PER-371): what the stop rule remembers of a workplace, on its node.
+/// They are lines of a scenario form, added inside whichever company declarations the campaign uses, so the
+/// two settings need no file for each pair.
+const ADJUSTMENT_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-adjustment-fields.bscn");
+/// The company graph's declarations: with the class hypergraph's exactly when that setting is on, and with
+/// the adjusted economy's fields exactly when that one is. `None` reads as a policy with both off.
+pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> {
+    let base = if policy.is_some_and(|policy| policy.class_hypergraph) {
+        CLASS_STRUCTURE
+    } else {
+        COMPANY_STRUCTURE
+    };
+    if !policy.is_some_and(|policy| policy.economy_adjustment) {
+        return base.to_vec();
+    }
+    // A declarations file is one scenario form that ends ")\n": the fields go before that last parenthesis.
+    let body = base.strip_suffix(b")\n").unwrap_or(base);
+    let mut text = body.to_vec();
+    text.push(b'\n');
+    text.extend_from_slice(ADJUSTMENT_FIELDS.trim_ascii_end());
+    text.extend_from_slice(b")\n");
+    text
+}
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
 pub(super) fn national_material_rules(graph: NationalGraph) -> Vec<u8> {
@@ -170,6 +262,12 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
             .iter()
             .any(|r| r.kind() == kind && r.bytes() == expected)
     };
+    // The settings live in the policy; an unreadable policy is refused at admission.
+    let policy = input
+        .sources
+        .iter()
+        .find(|r| r.kind() == Kind::NationalGamePolicy)
+        .and_then(|r| NationalGamePolicy::from_captured_bytes(r.bytes()).ok());
     if matches(Kind::GraphDeclarations, NATIONAL_STRUCTURE)
         && matches(
             Kind::Rules,
@@ -181,7 +279,7 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
                 Kind::GraphDeclarations => {
                     *source = SourceArtifact::capture(
                         Kind::GraphDeclarations,
-                        COMPANY_STRUCTURE.to_vec(),
+                        company_structure(policy.as_ref()),
                     );
                 }
                 Kind::Rules => {
@@ -201,7 +299,8 @@ mod tests {
     /// `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this file by its
     /// shape: every block from a line that opens `let rows` as a borrowed array, at the indentation
     /// of a function's body, to that block's closing line, and in it one path for each
-    /// `include_bytes!` row. It expects fifteen. Python tests of the PostgreSQL lane check the
+    /// `include_bytes!` row. It expects nineteen: the fifteen of the shipped world and the four
+    /// of the game's defines. Python tests of the PostgreSQL lane check the
     /// tool; this test lets a Rust gate see a change of the shape first.
     #[test]
     fn the_release_tool_can_read_the_national_rows() {
@@ -217,6 +316,6 @@ mod tests {
                 inside = opens(line);
             }
         }
-        assert_eq!(rows, 15, "the rows that `national_input_paths` reads");
+        assert_eq!(rows, 19, "the rows that `national_input_paths` reads");
     }
 }

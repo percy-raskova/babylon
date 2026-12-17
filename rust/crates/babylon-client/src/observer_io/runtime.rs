@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::qualification;
+use crate::visit_history::NavigationHistory;
 
 use std::io::{BufRead, Read, Write};
 
@@ -25,6 +26,7 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionP
 
 use crate::observer_controls::ControlAvailability;
 
+use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
@@ -32,13 +34,11 @@ use crate::map::SelectedCounty;
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
-use crate::observer_opening::{MenuPage, OpeningPresentation, OpeningStage};
 use crate::observer_progress::OperationProgress;
 use crate::observer_ui::ProductionEvidenceOutcome;
 use crate::observer_ui::RoadLayer;
 use crate::organizer::qualification_input::{HandlerReceipt, PlayInterlock};
 use crate::organizer::{OrganizerClient, StatusDisposition};
-use crate::production::PrimaryView;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
 };
@@ -184,7 +184,7 @@ impl ObservationCacheKey {
         Self {
             campaign: session.campaign,
             epoch: session.runtime_scope().map(|scope| scope.epoch),
-            perspective: session.perspective,
+            perspective: session.context().perspective,
             foundation: session.foundation_digest.clone(),
             qualification: qualification.map(NativeAudit::key),
         }
@@ -207,6 +207,9 @@ impl ObservationCache {
     }
 
     /// Borrow the installed full-observer evidence only for this exact live request.
+    ///
+    /// The view decides, not the kind of campaign: an organizer campaign reaches the full view
+    /// only in god mode, which the navigation table and `observer_controls` enforce.
     pub(crate) fn full_cursor_for_frame(
         &self,
         session: &ObserverSession,
@@ -215,8 +218,7 @@ impl ObservationCache {
         foundation: [u8; 32],
         tick_hash: [u8; 32],
     ) -> Result<&ObserverMaterialCursor, ObserverEconomyError> {
-        if session.organizer_enabled
-            || session.perspective != Perspective::FullObserver
+        if session.context().perspective != Perspective::FullObserver
             || request.perspective != Perspective::FullObserver
         {
             return Err(ObserverEconomyError::Authority);
@@ -452,7 +454,6 @@ pub(crate) fn next_response(
 pub(crate) struct CampaignReset<'w> {
     preference: Option<Res<'w, ContinuationPreference>>,
     organizer: Option<ResMut<'w, OrganizerClient>>,
-    primary: Option<ResMut<'w, PrimaryView>>,
     atlas: Option<Res<'w, CountyAtlas>>,
     selected: Option<ResMut<'w, SelectedCounty>>,
     frame: Option<ResMut<'w, ObserverFrame>>,
@@ -461,8 +462,9 @@ pub(crate) struct CampaignReset<'w> {
     dossier: Option<ResMut<'w, ActiveCountyDossier>>,
     fetch: Option<ResMut<'w, DossierFetchState>>,
     view: Option<ResMut<'w, DossierPageView>>,
-    ui: Option<ResMut<'w, ObserverUiState>>,
     qualification: Option<ResMut<'w, NativeAudit>>,
+    navigate: MessageWriter<'w, Navigate>,
+    position: Navigation<'w>,
 }
 
 impl CampaignReset<'_> {
@@ -531,13 +533,29 @@ impl CampaignReset<'_> {
         Ok(())
     }
 
+    /// Install the runtime's withdrawal of the accepted organizer ruling.
+    fn organizer_withdrawn(
+        &mut self,
+        state: &mut ObserverSession,
+        request_id: u64,
+        commitment: &OrganizerCommitment,
+    ) -> Result<(), String> {
+        self.organizer()?.withdrawn(request_id, commitment, state)
+    }
+
+    /// Asks for the place a campaign opens in. Only a game has a place: a campaign admitted
+    /// from the title takes its place when the game is entered.
+    fn show(&mut self, place: Place) {
+        if self.position.screen() == Screen::InGame {
+            self.navigate.write(Navigate::Show(place));
+        }
+    }
+
     fn clear(&mut self, state: &ObserverSession) {
         if let Some(organizer) = &mut self.organizer {
             organizer.reset();
         }
-        if let Some(primary) = &mut self.primary {
-            **primary = PrimaryView::Map;
-        }
+        self.show(Place::MAP);
         if let Some(frame) = &mut self.frame {
             **frame = ObserverFrame::default();
         }
@@ -556,8 +574,10 @@ impl CampaignReset<'_> {
         if let Some(view) = &mut self.view {
             **view = DossierPageView::Card;
         }
-        if let Some(ui) = &mut self.ui {
-            ui.comparison_open = false;
+        // A campaign switch closes the comparison. The comparison page falls through to the game,
+        // as the opening's `advance` did when the flag cleared with the menu closed.
+        if self.position.comparing() {
+            self.navigate.write(Navigate::ComparisonInvalidated);
         }
     }
 }
@@ -633,6 +653,7 @@ pub(crate) fn response_scope(response: &RuntimeSessionResponse) -> &RuntimeSessi
         | RuntimeSessionResponse::Stopped { scope, .. }
         | RuntimeSessionResponse::OrganizerPreview { scope, .. }
         | RuntimeSessionResponse::OrganizerAccepted { scope, .. }
+        | RuntimeSessionResponse::OrganizerWithdrawn { scope, .. }
         | RuntimeSessionResponse::OrganizerStatus { scope, .. } => scope,
     }
 }
@@ -691,13 +712,7 @@ pub(crate) fn admit_campaign(
             selected.0 = atlas.index_of_fips("26163");
         }
         reset.organizer()?.admitted(*state.campaign.as_uuid());
-        if let Some(primary) = &mut reset.primary {
-            **primary = PrimaryView::Organizer;
-        }
-        if let Some(ui) = &mut reset.ui {
-            ui.archive_open = false;
-            ui.history_open = false;
-        }
+        reset.show(Place::ORGANIZER);
     }
     if let Some(audit) = &mut reset.qualification {
         audit.reopened_ready(state, request_id)?;
@@ -857,6 +872,11 @@ pub(crate) fn apply_response(
         } => {
             reset.organizer_accepted(state, request_id, commitment)?;
         }
+        RuntimeSessionResponse::OrganizerWithdrawn {
+            request_id,
+            commitment,
+            ..
+        } => reset.organizer_withdrawn(state, request_id, &commitment)?,
         RuntimeSessionResponse::ArchiveProgress {
             durable_tick,
             verified_tick,
@@ -909,7 +929,7 @@ pub(crate) fn apply_committed_response(
 #[derive(SystemParam)]
 pub(crate) struct CommandContext<'w> {
     qualification: Option<ResMut<'w, NativeAudit>>,
-    opening: Option<ResMut<'w, OpeningPresentation>>,
+    position: Navigation<'w>,
     state: ResMut<'w, ObserverSession>,
     ui: ResMut<'w, ObserverUiState>,
     pipe: Option<Res<'w, RuntimePipe>>,
@@ -918,6 +938,7 @@ pub(crate) struct CommandContext<'w> {
     audio: ResMut<'w, ObserverAudioSettings>,
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
+    navigate: MessageWriter<'w, Navigate>,
 }
 
 pub(crate) fn handle_commands(
@@ -925,10 +946,15 @@ pub(crate) fn handle_commands(
     mut context: CommandContext,
     mut interlock: Option<ResMut<PlayInterlock>>,
     mut qualification: Option<ResMut<HandlerReceipt>>,
+    mut navigation: Option<ResMut<NavigationHistory>>,
+    mut organizer: Option<ResMut<OrganizerClient>>,
 ) {
+    // The reducer applies an intent after this system, so the commands of one frame follow
+    // the place in this value.
+    let mut reach = Reach::from(&context.position);
     for (command, message_id) in commands.read_with_id() {
         let command = *command;
-        if context.ui.splash_visible {
+        if matches!(context.position.screen(), Screen::Warning | Screen::Intro) {
             if command != ObserverCommand::Quit {
                 if let Some(receipt) = qualification.as_deref_mut() {
                     receipt.observer_finished(
@@ -940,7 +966,7 @@ pub(crate) fn handle_commands(
                 }
                 continue;
             }
-        } else if context.ui.comparison_open {
+        } else if context.position.comparing() || context.position.touring() {
             if let Some(receipt) = qualification.as_deref_mut() {
                 receipt.observer_finished(
                     message_id,
@@ -952,7 +978,7 @@ pub(crate) fn handle_commands(
             continue;
         }
         if let ControlAvailability::Disabled(reason) =
-            observer_controls::availability(command, &context.state)
+            observer_controls::availability(command, &context.state, context.position.god_mode())
         {
             if let Some(receipt) = qualification.as_deref_mut() {
                 receipt.observer_finished(
@@ -987,7 +1013,32 @@ pub(crate) fn handle_commands(
         }
         context.feedback.message = None;
         let before = context.state.pending_advance_request();
-        apply_command(command, &mut context);
+        if matches!(
+            command,
+            ObserverCommand::PreviousPeriod | ObserverCommand::NextPeriod | ObserverCommand::Live
+        ) {
+            if let Some(organizer) = organizer.as_deref_mut() {
+                // A change of period closes a review the organizer has open.
+                organizer.navigation_context_changed(&mut reach);
+            }
+        }
+        apply_command(command, &mut context, &mut reach);
+        reach.ask(&mut context.navigate);
+        if matches!(
+            command,
+            ObserverCommand::PreviousPeriod
+                | ObserverCommand::NextPeriod
+                | ObserverCommand::Live
+                | ObserverCommand::Archive
+                | ObserverCommand::History
+                | ObserverCommand::Disclosure(_)
+                | ObserverCommand::Evidence
+                | ObserverCommand::EconomicDetails
+        ) {
+            if let Some(navigation) = navigation.as_deref_mut() {
+                navigation.accepted();
+            }
+        }
         if command == ObserverCommand::TogglePlay {
             if let Some(lock) = interlock.as_deref_mut() {
                 lock.toggle_handled(message_id.id, &context.state);
@@ -999,7 +1050,11 @@ pub(crate) fn handle_commands(
     }
 }
 
-pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandContext) {
+pub(crate) fn apply_command(
+    command: ObserverCommand,
+    context: &mut CommandContext,
+    reach: &mut Reach,
+) {
     let CommandContext {
         qualification,
         state,
@@ -1008,25 +1063,21 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
         refresh,
         feedback,
         time,
-        opening,
+        position,
+        navigate,
         ..
     } = context;
     match command {
         ObserverCommand::ObserverCampaigns => {
-            if let Some(opening) = opening {
-                opening.stage = OpeningStage::Title;
-                opening.menu_page = MenuPage::Campaigns;
-                ui.menu_open = true;
-                ui.disclosure = None;
-                state.pause_playback();
-            }
+            // Leaving the game closes its popover with it.
+            navigate.write(Navigate::ObserverCampaigns);
+            state.pause_playback();
         }
 
         ObserverCommand::Quit => {
             state.pause_playback();
             state.quit_requested = true;
-            ui.menu_open = true;
-            ui.disclosure = None;
+            navigate.write(Navigate::Quit);
         }
         ObserverCommand::TogglePlay => {
             if state.playing {
@@ -1057,12 +1108,9 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
             }
         }
         ObserverCommand::Perspective => {
-            let perspective = match state.perspective {
-                Perspective::FullObserver => Perspective::PlayerKnowledge,
-                Perspective::PlayerKnowledge => Perspective::FullObserver,
-            };
-            state.set_perspective(perspective);
-            ui.disclosure = None;
+            // The reducer re-keys the session to the other view at its next point.
+            navigate.write(Navigate::SwitchPerspective);
+            close_popover(navigate, position);
             ui.evidence_open = false;
             refresh.bump();
         }
@@ -1080,7 +1128,7 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
         {
             queue_menu_campaign(command, context);
         }
-        _ => apply_presentation_command(command, context),
+        _ => apply_presentation_command(command, context, reach),
     }
 }
 
@@ -1090,7 +1138,8 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
         pipe,
         feedback,
         time,
-        opening,
+        position,
+        navigate,
         ..
     } = context;
     if pipe.is_none() {
@@ -1117,8 +1166,10 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
     };
     if let Err(error) = state.queue_campaign(target) {
         state.fail(error);
-    } else if let Some(opening) = opening {
-        opening.launch_pending = true;
+    } else if position.screen() == Screen::Title {
+        // `Launch` is a state of the title alone. A reopen queued in a game, which only the
+        // control protocol can make, sends no intent.
+        navigate.write(Navigate::BeginLaunch);
     }
 }
 
@@ -1163,40 +1214,87 @@ fn show_road_layer(ui: &mut ObserverUiState, layer: RoadLayer) {
     if ui.lens == MapLens::Money {
         ui.lens = MapLens::Relationships;
     }
-    ui.disclosure = None;
 }
 
-pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut CommandContext) {
+/// Closes the popover where one can be open. Elsewhere no popover exists, so nothing is sent.
+fn close_popover(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
+    if position.world_live() {
+        navigate.write(Navigate::ClosePopover);
+    }
+}
+
+fn toggle_history(
+    state: &mut ObserverSession,
+    reach: &mut Reach,
+    navigate: &mut MessageWriter<Navigate>,
+    position: &Navigation,
+) {
+    if reach.shows_history() {
+        reach.close_history();
+    } else {
+        // History takes the place of the rail that shows, in any workspace.
+        reach.open_history();
+        close_popover(navigate, position);
+        state.pause_playback();
+    }
+}
+
+/// A title with a loaded game continues to it; a game opens or closes its pause menu.
+/// Opening the pause menu closes the popover with no intent.
+fn toggle_menu(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
+    navigate.write(if position.screen() == Screen::Title {
+        Navigate::ContinueGame
+    } else {
+        Navigate::TogglePause
+    });
+}
+
+/// The lens a command with no metric chooses; the level geography for any other command.
+fn plain_lens(command: ObserverCommand) -> MapLens {
+    match command {
+        ObserverCommand::Money => MapLens::Money,
+        ObserverCommand::Readiness => MapLens::Readiness,
+        _ => MapLens::Relationships,
+    }
+}
+
+pub(crate) fn apply_presentation_command(
+    command: ObserverCommand,
+    context: &mut CommandContext,
+    reach: &mut Reach,
+) {
     let CommandContext {
         state,
         ui,
         frame,
         audio,
+        position,
+        navigate,
         ..
     } = context;
     match command {
-        ObserverCommand::Money => {
-            ui.lens = MapLens::Money;
-            ui.disclosure = None;
-        }
-        ObserverCommand::Relationships => {
-            ui.lens = MapLens::Relationships;
-            ui.disclosure = None;
+        ObserverCommand::Money | ObserverCommand::Relationships | ObserverCommand::Readiness => {
+            ui.lens = plain_lens(command);
+            close_popover(navigate, position);
         }
         ObserverCommand::NetworkSector(sector) => {
             ui.network_sector = sector;
             show_road_layer(ui, RoadLayer::EconomyNetwork);
+            close_popover(navigate, position);
         }
-        ObserverCommand::RoadLayer(layer) => show_road_layer(ui, layer),
+        ObserverCommand::RoadLayer(layer) => {
+            show_road_layer(ui, layer);
+            close_popover(navigate, position);
+        }
         ObserverCommand::EconomicDetails => ui.economic_details_open = !ui.economic_details_open,
         ObserverCommand::Workforce(metric) => {
             ui.lens = MapLens::Workforce(metric);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::Lens(metric) => {
             ui.economic_details_open = true;
             ui.lens = MapLens::Qcew(metric);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
@@ -1204,13 +1302,14 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
                 MapLens::Material { good, .. } => good.clone(),
                 MapLens::Money
                 | MapLens::Relationships
+                | MapLens::Readiness
                 | MapLens::Qcew(_)
                 | MapLens::Workforce(_) => None,
             };
             ui.lens = MapLens::Material { kind, good };
             ui.lens
                 .reconcile(frame.for_session(state), ScopeTransition::Unchanged);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::CycleGood(backwards) => {
             let direction = if backwards {
@@ -1220,13 +1319,21 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             };
             ui.lens.cycle_good(frame.for_session(state), direction);
         }
-        ObserverCommand::Archive => ui.archive_open = !ui.archive_open,
+        ObserverCommand::Archive => {
+            // The dossier is a rail of the map: the command does nothing in another workspace.
+            if reach.shows_dossier() {
+                reach.close_dossier();
+            } else {
+                reach.open_dossier();
+            }
+        }
         ObserverCommand::Menu => {
-            if ui.menu_open && !crate::observer_title::can_continue(state) {
+            // The command gate has dropped every command on the warning, the intro and the
+            // comparison page, so the menu covers the world exactly when the world is not live.
+            if !position.world_live() && !crate::observer_title::can_continue(state) {
                 return;
             }
-            ui.menu_open = !ui.menu_open;
-            ui.disclosure = None;
+            toggle_menu(navigate, position);
             state.pause_playback();
         }
         ObserverCommand::UiScale => ui.larger_interface = !ui.larger_interface,
@@ -1248,21 +1355,10 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             }
         }
         ObserverCommand::MusicTrack => audio.next_track(),
-        ObserverCommand::History => {
-            ui.history_open = !ui.history_open;
-            if ui.history_open {
-                ui.archive_open = false;
-                ui.disclosure = None;
-                state.pause_playback();
-            }
-        }
+        ObserverCommand::History => toggle_history(state, reach, navigate, position),
         ObserverCommand::StopOnDelivery => ui.stop_on_delivery = !ui.stop_on_delivery,
         ObserverCommand::Disclosure(disclosure) => {
-            ui.disclosure = if ui.disclosure == Some(disclosure) {
-                None
-            } else {
-                Some(disclosure)
-            }
+            navigate.write(Navigate::TogglePopover(disclosure));
         }
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
         _ => unreachable!("transport commands are applied before presentation dispatch"),
@@ -1677,7 +1773,7 @@ pub(crate) fn install_observation(
 
 pub(crate) fn playback(
     time: Res<Time>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     pipe: Option<Res<RuntimePipe>>,
     mut clock: ResMut<PlaybackClock>,
     mut state: ResMut<ObserverSession>,
@@ -1690,13 +1786,14 @@ pub(crate) fn playback(
     let Some(pipe) = pipe else {
         return;
     };
-    if ui.splash_visible {
+    let covered = matches!(position.screen(), Screen::Warning | Screen::Intro);
+    if covered {
         if state.playing {
             state.pause_playback();
         }
         clock.elapsed = 0.0;
     }
-    if !ui.splash_visible && state.playback_due() {
+    if !covered && state.playback_due() {
         clock.elapsed += time.delta_secs_f64();
         if clock.elapsed >= state.periods_per_second.recip() {
             clock.elapsed = 0.0;
@@ -1879,7 +1976,7 @@ mod proof_tests {
     fn known_preview_read_disposition_survives_actual_error_and_stale_collection() {
         for stale in [false, true] {
             qualification::with_source_fixture(|audit, mut session, _status| {
-                session.perspective = Perspective::PlayerKnowledge;
+                session.key_view(Perspective::PlayerKnowledge);
                 let context = session.context();
                 let result = read_frame(
                     Err(ObserverEconomyError::MissingDsn),
@@ -2103,7 +2200,7 @@ mod proof_tests {
                     "perspective" => {
                         app.world_mut()
                             .resource_mut::<ObserverSession>()
-                            .perspective = Perspective::FullObserver;
+                            .key_view(Perspective::FullObserver);
                     }
                     "private_refusal" => {}
                     _ => unreachable!(),

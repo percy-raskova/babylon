@@ -208,6 +208,7 @@ pub(crate) fn diagnostic_cardinalities(rows: &ProductionSnapshot) {
             rows.national_observed_contexts.len(),
         ),
         ("process_attributions", rows.process_attributions.len()),
+        ("workplace_causes", rows.workplace_causes.len()),
         ("physical_edges", rows.physical_edges.len()),
         ("events", rows.events.len()),
         ("provenance", rows.provenance.len()),
@@ -300,7 +301,14 @@ pub(crate) fn diagnostic_field_sizes(
     scope: &EvidenceScope<'_>,
     expected_body: usize,
 ) -> io::Result<()> {
-    let production_fields = diagnostic_production_fields(scope.production)?;
+    let mut production_fields = diagnostic_production_fields(scope.production)?.to_vec();
+    // The causes are written only when a workplace has one, so they are counted only then.
+    if !scope.production.workplace_causes.is_empty() {
+        production_fields.push((
+            "workplace_causes",
+            diagnostic_value_bytes(&scope.production.workplace_causes)?,
+        ));
+    }
     let scope_fields = [
         ("campaign_id", diagnostic_value_bytes(&scope.campaign_id)?),
         ("resolve_tick", diagnostic_value_bytes(&scope.resolve_tick)?),
@@ -552,6 +560,7 @@ pub(crate) enum BoundReason {
     ObservedContexts,
     NationalObservedContexts,
     ProcessAttributions,
+    WorkplaceCauses,
     PhysicalEdges,
     Events,
     SiteProcesses,
@@ -716,6 +725,7 @@ pub(crate) fn validate_collection_bounds(rows: &ProductionSnapshot) -> Result<()
             BoundReason::ProcessAttributions,
             rows.process_attributions.len(),
         ),
+        (BoundReason::WorkplaceCauses, rows.workplace_causes.len()),
     ] {
         let maximum = match reason {
             BoundReason::Routes | BoundReason::PhysicalRoutes => {
@@ -942,7 +952,10 @@ pub(crate) fn validate_households(rows: &ProductionSnapshot, period: u64) -> Res
                     && done.fulfilled.checked_add(done.expired) == Some(done.admitted)
                     && done.fulfilled <= done.received
                     && done.admitted <= done.requested
-                    && done.requested <= done.desired => {}
+                    // A unit a short seller could not sell is asked again of the household's next seller (the
+                    // writer's carry in `recurring::households`), so it stands in both asks and the summed ask
+                    // can pass the need; each unit is admitted once, so what was admitted cannot.
+                    && done.admitted <= done.desired => {}
             _ => return Err(ProductionEvidenceError::InvalidIdentity),
         }
     }
@@ -1135,6 +1148,13 @@ pub(crate) fn canonicalize_production(rows: &mut ProductionSnapshot) {
     rows.observed_contexts.sort_unstable();
     rows.national_observed_contexts.sort_unstable();
     rows.process_attributions.sort_unstable();
+    for cause in &mut rows.workplace_causes {
+        cause.hiring_cuts.sort_unstable();
+        cause.inputs_short.sort_unstable();
+        cause.plans_fell.sort_unstable();
+        cause.services_fell.sort_unstable();
+    }
+    rows.workplace_causes.sort_unstable();
     rows.physical_edges.sort_unstable();
     for route in &mut rows.physical_routes {
         for stage in &mut route.stages {

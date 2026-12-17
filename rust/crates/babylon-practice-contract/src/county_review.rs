@@ -5,6 +5,7 @@
 //! settles a tie. Appendix D of the County Review design is the source of every
 //! split.
 
+mod away;
 mod codec;
 mod decimal;
 mod place;

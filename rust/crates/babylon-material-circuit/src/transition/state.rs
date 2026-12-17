@@ -12,6 +12,7 @@ pub(crate) struct MaterialContext<'a> {
 use super::merchant_admission;
 use super::outbound;
 use crate::portfolio::CompanyInvestment;
+use crate::BillReceipt;
 use crate::CompanyBasisMovement;
 use crate::CompanyPortfolioRegister;
 use crate::CompanyPortfolioSelection;
@@ -475,6 +476,7 @@ pub(crate) fn canonical_state(
     crate::maintenance::validate(catalog, &canonical)?;
     crate::payments::validate(catalog, &canonical)?;
     crate::capacity::validate(catalog, &canonical)?;
+    crate::technique::validate_techniques(catalog, &canonical)?;
     crate::aid::validate(catalog, &canonical)?;
     crate::valuation::validate(catalog, &canonical)?;
     if canonical.period == 0
@@ -904,6 +906,20 @@ impl ClosedMaterialPeriod {
         };
         let mut staffed =
             crate::staffing::staff_places(opening, &requests, members, places, &rules)?;
+        if employers_move_pay(catalog) {
+            let CircuitAccounting::Monetary(economy) = &self.transition.state.accounting else {
+                return Err(MaterialCircuitError::MarketClearingInvariant.into());
+            };
+            let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
+            staffed.pay_steps = crate::adjustment::employers_decide(
+                economy,
+                self.closing_period(),
+                &self.transition.income,
+                &withheld,
+                &staffed,
+                places,
+            )?;
+        }
         match stop {
             Some(round) => {
                 staffed.standing = round.standing;
@@ -931,6 +947,7 @@ impl ClosedMaterialPeriod {
         else {
             return Err(MaterialCircuitError::MarketClearingInvariant.into());
         };
+        let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
         let round = crate::adjustment::test_workplaces(
             economy,
             &self.transition.member_labor_use,
@@ -938,6 +955,7 @@ impl ClosedMaterialPeriod {
             opening,
             wages,
             standing,
+            &withheld,
         )?;
         Ok(Some(round))
     }
@@ -972,6 +990,18 @@ impl ClosedMaterialPeriod {
                     return Err(MaterialCircuitError::PublicProgramInvariant);
                 }
             }
+        }
+        // PF4: the employers' steps of pay, at the boundary, from the first hour of the next period.
+        if !staffing.pay_steps.is_empty() {
+            let CircuitAccounting::Monetary(economy) = &mut self.transition.state.accounting else {
+                return Err(MaterialCircuitError::MarketClearingInvariant);
+            };
+            if !employers_move_pay(catalog)
+                || staffing.pay_steps.iter().any(|step| step.period != closing)
+            {
+                return Err(MaterialCircuitError::MarketClearingInvariant);
+            }
+            crate::adjustment::apply_pay_steps(economy, &staffing.pay_steps)?;
         }
         self.transition
             .adjustments
@@ -1079,6 +1109,14 @@ fn asks_for(catalog: &MaterialCatalog, rule: AdjustmentRule) -> bool {
         .market_clearing
         .as_ref()
         .is_some_and(|policy| crate::adjustment::asks(&policy.adjustments, rule))
+}
+
+/// Whether the catalog's market policy asks employers to move pay by A15 (PF4).
+fn employers_move_pay(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.employers_move_pay)
 }
 
 fn refuse_unless_seeking(
@@ -1248,6 +1286,14 @@ pub(crate) fn dispatch_and_replenish(
         receipts: aid_receipts,
         agency,
     } = aid;
+    // Equipment paid at delivery (PER-379): the units a buyer's cash pays are funded before the pass, and the
+    // money of those the makers did not send returns after it.
+    let at_delivery = crate::equipment::delivery::asked_for(catalog);
+    let mut funded = if at_delivery {
+        crate::equipment::delivery::fund_sendable(state, money_transfers)?
+    } else {
+        Vec::new()
+    };
     let mut inventory = inventory::take_inventory(state);
     let mut outbound = outbound::dispatch_orders(
         catalog,
@@ -1258,6 +1304,10 @@ pub(crate) fn dispatch_and_replenish(
         costs,
     )?;
     inventory::publish_inventory(state, inventory);
+    if at_delivery {
+        crate::equipment::delivery::release_unsent(state, &mut funded, money_transfers)?;
+    }
+    outbound.delivery_payments = funded;
     // With a market policy households were handed their goods when they bought them.
     if catalog.market_clearing.is_none() {
         crate::recurring::complete_household_orders(
@@ -1269,7 +1319,7 @@ pub(crate) fn dispatch_and_replenish(
         )?;
     }
     crate::payments::settle_deliveries(state, money_transfers)?;
-    let (new_orders, procurement) = crate::recurring::firms::replenish(
+    let (new_orders, procurement, sizings, mut terms) = crate::recurring::firms::replenish(
         catalog,
         state,
         &outbound.local_transfers,
@@ -1277,6 +1327,7 @@ pub(crate) fn dispatch_and_replenish(
         costs,
         markets,
     )?;
+    outbound.restock_sizings = sizings;
     let mut aid = crate::aid::prepare(
         catalog,
         state,
@@ -1326,8 +1377,9 @@ pub(crate) fn dispatch_and_replenish(
     // With a market policy, a buyer paid the price of the market for goods the pass could not
     // carry: those are cancelled and refunded, so that only goods in transit count as arriving.
     if catalog.market_clearing.is_some() {
-        crate::recurring::firms::cancel_unsent(state, &new_orders, money_transfers)?;
+        crate::recurring::firms::cancel_unsent(state, &new_orders, &mut terms, money_transfers)?;
     }
+    outbound.bills = terms.bills;
     crate::payments::settle_deliveries(state, money_transfers)?;
     Ok((outbound, procurement))
 }
@@ -1661,6 +1713,8 @@ pub(crate) struct FundedProductionReceipts {
     markets: MarketTable,
     /// What the orders of the period did in this part of the close.
     orders: Vec<OrderReceipt>,
+    /// What the open did to bills between businesses (PER-393).
+    bills: Vec<BillReceipt>,
 }
 
 #[allow(
@@ -1678,12 +1732,22 @@ pub(crate) fn close_funded_production(
     orders: Option<&PeriodOrders>,
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
+    // Rates (PF1) hold from the first hour of the period: set before anything of the period reads one.
+    let mut ordered = match orders {
+        Some(orders) => crate::orders::set_rates(state, orders)?,
+        None => Vec::new(),
+    };
     crate::payments::settle_deliveries(state, money_transfers)?;
     crate::recurring::firms::retire_resolved_purchases(state)?;
-    let finance = FinancialClose::opening(state, costs, money_transfers)?;
-    let mut ordered = Vec::new();
+    // Bills between businesses fall due at the open, before wages (PER-393).
+    let bills = if state.has_bills() {
+        crate::financial::credit::settle(state, money_transfers)?
+    } else {
+        Vec::new()
+    };
+    let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
     if let Some(orders) = orders {
-        ordered.extend(crate::orders::pay_funds(
+        ordered.extend(crate::orders::pay_at_opening(
             state,
             costs,
             orders,
@@ -1694,18 +1758,26 @@ pub(crate) fn close_funded_production(
     // a labor row to the hours attended, which follow the seller's plan, and the plan follows last period's custom.
     // The same reaches serve every household's goods, services and list.
     let mut custom = SharedCustom::open(catalog, state)?;
-    let attendance = crate::payments::fund_attendance(
-        state,
-        money_transfers,
-        wage_accruals,
-        &OrderedHours::none(),
-    )?;
+    // Hours withheld (PF2): read from the member rows of the period before anything changes them, then kept off
+    // the clock. Without orders every member offers its capacity.
+    let hours = match orders {
+        Some(orders) => {
+            ordered.extend(crate::orders::withheld_receipts(state, orders)?);
+            OrderedHours::of(orders)
+        }
+        None => OrderedHours::none(),
+    };
+    // What each struck workplace kept of its hours, read before attendance changes the member rows (PER-395).
+    let kept = crate::orders::kept_hours_by_site(state, &ordered)?;
+    let attendance =
+        crate::payments::fund_attendance(state, money_transfers, wage_accruals, &hours)?;
     costs.admit_attendance(attendance);
     if let Some(orders) = orders {
         ordered.extend(crate::orders::take_wage_shares(
             state,
             costs,
             orders,
+            &hours,
             wage_accruals,
             money_transfers,
         )?);
@@ -1743,6 +1815,7 @@ pub(crate) fn close_funded_production(
         collection_donor,
         lists,
         custom,
+        &kept,
     )?;
     let productive = execute_production_stages(
         catalog,
@@ -1762,6 +1835,7 @@ pub(crate) fn close_funded_production(
         household_sale,
         markets,
         orders: ordered,
+        bills,
     })
 }
 
@@ -1810,7 +1884,10 @@ pub(crate) fn close_household_finance(
             aid: support.aid,
         },
     )?;
+    // Where the market policy asks, each workplace sets its fund for equipment aside before its owners are paid.
+    crate::equipment::fund::set_aside(catalog, state, costs)?;
     finance.distribute(catalog, state, costs, money_transfers)?;
+    finance.follow_receipts(catalog, state)?;
     Ok((households, collections))
 }
 
@@ -2003,6 +2080,95 @@ pub fn close_material_period_with_orders(
     Ok(closed)
 }
 
+/// What a close is given beside the catalog and the opening state, when one period has all of it: the
+/// support inputs, the companies' portfolio evidence and choices, and the stop rule's memory (PER-371).
+#[derive(Clone, Copy, Debug)]
+pub struct PeriodCloseInputs<'a> {
+    /// The authenticated household gifts of the previous period.
+    pub aid: &'a [AidResolveInput],
+    /// The voluntary collections of the previous period.
+    pub collections: &'a [CollectionResolveInput],
+    /// The agency attendance of the period.
+    pub agency: &'a [AgencyAttendanceInput],
+    /// The companies' evidence of the previous period; `None` at the first period.
+    pub previous: Option<&'a CompanyPortfolioRegister>,
+    /// Each company's choice among its portfolios.
+    pub selections: &'a [CompanyPortfolioSelection],
+    /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
+    pub standing: Option<&'a WorkplaceStanding>,
+}
+
+impl PeriodCloseInputs<'_> {
+    /// No support input, no company evidence or choice, and no memory: the inputs of `close_material_period`.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self {
+            aid: &[],
+            collections: &[],
+            agency: &[],
+            previous: None,
+            selections: &[],
+            standing: None,
+        }
+    }
+}
+
+/// The close with support, company portfolios and the stop rule's memory together (PER-371): the one entry
+/// for a world that has all three. With `standing: None` it is `close_material_period_with_portfolios`, byte
+/// for byte; with no support and no company input and `Some(standing)` it is
+/// `close_material_period_with_standing`.
+///
+/// `close_material_period_with_portfolios` refuses the stop rule only because it has no memory to give it;
+/// this entry gives one, so it refuses only a catalog that asks for the rule with `standing: None`.
+///
+/// # Errors
+/// `MarketClearingInvariant` when the catalog asks for the stop rule and no standing is given, else as
+/// `close_material_period_with_portfolios`.
+pub fn close_material_period_with_inputs(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    inputs: &PeriodCloseInputs<'_>,
+) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
+    if inputs.standing.is_none() && asks_for(catalog, AdjustmentRule::StopWithoutPay) {
+        return Err(MaterialCircuitError::MarketClearingInvariant);
+    }
+    close_with_rules(
+        catalog,
+        opening,
+        (inputs.aid, inputs.collections, inputs.agency),
+        (inputs.previous, inputs.selections),
+        inputs.standing,
+        None,
+    )
+}
+
+/// `close_material_period_with_inputs` with the orders of the period (ADR323): the close a tick makes when its
+/// period has orders. With `PeriodOrders::none(opening.period)` it is that entry, byte for byte.
+///
+/// # Errors
+/// `Order(..)` for an order the opening refuses (`orders::validate`), else as `close_material_period_with_inputs`.
+pub fn close_material_period_with_ordered_inputs(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    inputs: &PeriodCloseInputs<'_>,
+    orders: &PeriodOrders,
+) -> Result<ClosedMaterialPeriod, OrderedCloseError> {
+    if inputs.standing.is_none() && asks_for(catalog, AdjustmentRule::StopWithoutPay) {
+        return Err(MaterialCircuitError::MarketClearingInvariant.into());
+    }
+    crate::orders::validate(catalog, opening, orders)?;
+    let mut closed = close_with_rules(
+        catalog,
+        opening,
+        (inputs.aid, inputs.collections, inputs.agency),
+        (inputs.previous, inputs.selections),
+        inputs.standing,
+        Some(orders),
+    )?;
+    closed.orders = (!orders.is_empty()).then(|| orders.clone());
+    Ok(closed)
+}
+
 /// The inputs of the support closes: aid, collections and agency attendance.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
@@ -2111,6 +2277,50 @@ fn close_with_rules(
                 .map(AdjustmentReceipt::HiringBound),
         );
     }
+    // The advances makers paid back on equipment withdrawn or lost, after the rules' own rows.
+    adjustments.extend(
+        crate::equipment::advance::returned(opening, &close.money_transfers)?
+            .into_iter()
+            .map(AdjustmentReceipt::AdvanceReturn),
+    );
+    // What buyers funded of equipment paid at delivery, in the order of the orders.
+    adjustments.extend(
+        close
+            .outbound
+            .delivery_payments
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::DeliveryPayment),
+    );
+    // What restocking decided beyond the rows' stored figures, in the order of the rows.
+    adjustments.extend(
+        close
+            .outbound
+            .restock_sizings
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::RestockSizing),
+    );
+    // What the open and restocking did to bills between businesses, in that order (PER-393).
+    adjustments.extend(
+        close
+            .funded
+            .bills
+            .iter()
+            .chain(&close.outbound.bills)
+            .copied()
+            .map(AdjustmentReceipt::Bill),
+    );
+    // What the opening did to the public debt books, in account order (ADR362).
+    adjustments.extend(
+        close
+            .funded
+            .finance
+            .debt
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::PublicDebt),
+    );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),

@@ -470,7 +470,7 @@ CREATE TABLE babylon_state.checkpoint_section_v1 (
     section_tag smallint NOT NULL,
     ordinal bigint NOT NULL,
     source_tag smallint NOT NULL,
-    decoded_length bigint NOT NULL CHECK(decoded_length BETWEEN 0 AND 67108864),
+    decoded_length bigint NOT NULL CHECK(decoded_length BETWEEN 0 AND 134217728),
     decoded_sha256 bytea NOT NULL CHECK(octet_length(decoded_sha256)=32),
     inline_section_bytes bytea,
     CONSTRAINT checkpoint_section_v1_source_shape CHECK (
@@ -481,73 +481,6 @@ CREATE TABLE babylon_state.checkpoint_section_v1 (
     CONSTRAINT checkpoint_section_v1_ordinal_check CHECK (ordinal=0),
     CONSTRAINT checkpoint_section_v1_resolve_tick_check CHECK ((resolve_tick >= 1)),
     CONSTRAINT checkpoint_section_v1_section_tag_check CHECK (((section_tag >= 1) AND (section_tag <= 9)))
-);
-
-CREATE TABLE babylon_state.graph_edge_f64_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    edge_type text NOT NULL COLLATE pg_catalog."C",
-    source_local_name text NOT NULL COLLATE pg_catalog."C",
-    target_local_name text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    value_bits bigint NOT NULL,
-    CONSTRAINT graph_edge_f64_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_edge_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    edge_type text NOT NULL COLLATE pg_catalog."C",
-    source_local_name text NOT NULL COLLATE pg_catalog."C",
-    target_local_name text NOT NULL COLLATE pg_catalog."C",
-    strength_bits bigint NOT NULL,
-    CONSTRAINT graph_edge_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_f64_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    value_bits bigint NOT NULL,
-    CONSTRAINT graph_hyperedge_f64_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_member_f64_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    member text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    value_bits bigint NOT NULL,
-    CONSTRAINT graph_hyperedge_member_f64_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_member_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    "position" integer NOT NULL,
-    member text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT graph_hyperedge_member_v1_position_check CHECK (("position" >= 0)),
-    CONSTRAINT graph_hyperedge_member_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    hyperedge_type text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT graph_hyperedge_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_node_currency_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    micro_units numeric(39,0) NOT NULL,
-    CONSTRAINT graph_node_currency_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
 );
 
 CREATE TABLE babylon_state.hex_state_delta_v1 (
@@ -745,7 +678,7 @@ CREATE TABLE babylon_state.tick_commit (
     envelope_digest bytea NOT NULL,
     CONSTRAINT tick_commit_content_hash_length CHECK ((octet_length(tick_content_hash) = 32)),
     CONSTRAINT tick_commit_envelope_digest_length CHECK ((octet_length(envelope_digest) = 32)),
-    CONSTRAINT tick_commit_envelope_layout_v3 CHECK ((envelope_layout_version = 3)),
+    CONSTRAINT tick_commit_envelope_layout_v4 CHECK ((envelope_layout_version = 4)),
     CONSTRAINT tick_commit_resolve_tick_sql_range CHECK ((resolve_tick >= 1))
 );
 
@@ -842,30 +775,6 @@ ALTER TABLE ONLY babylon_state.checkpoint_manifest
 
 ALTER TABLE ONLY babylon_state.checkpoint_section_v1
     ADD CONSTRAINT checkpoint_section_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, section_tag, ordinal);
-
-ALTER TABLE ONLY babylon_state.graph_edge_f64_v1
-    ADD CONSTRAINT graph_edge_f64_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name, qname);
-
-ALTER TABLE ONLY babylon_state.graph_edge_v1
-    ADD CONSTRAINT graph_edge_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_f64_v1
-    ADD CONSTRAINT graph_hyperedge_f64_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, qname);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_f64_v1
-    ADD CONSTRAINT graph_hyperedge_member_f64_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, member, qname);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_v1
-    ADD CONSTRAINT graph_hyperedge_member_v1_campaign_id_resolve_tick_local_na_key UNIQUE (campaign_id, resolve_tick, local_name, member);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_v1
-    ADD CONSTRAINT graph_hyperedge_member_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, "position");
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_v1
-    ADD CONSTRAINT graph_hyperedge_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name);
-
-ALTER TABLE ONLY babylon_state.graph_node_currency_v1
-    ADD CONSTRAINT graph_node_currency_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, qname);
 
 ALTER TABLE ONLY babylon_state.hex_state_delta_v1
     ADD CONSTRAINT hex_state_delta_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, cell_id);
@@ -1011,12 +920,6 @@ ALTER TABLE ONLY babylon_state.campaign_foundation
 ALTER TABLE ONLY babylon_state.campaign
     ADD CONSTRAINT campaign_local_h3_reference_fkey FOREIGN KEY (local_h3_ref_digest) REFERENCES babylon_ref.h3_reference_cohort(ref_digest) DEFERRABLE INITIALLY DEFERRED;
 
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_f64_v1
-    ADD CONSTRAINT graph_hyperedge_member_f64_v1_member_fkey FOREIGN KEY (campaign_id, resolve_tick, local_name, member) REFERENCES babylon_state.graph_hyperedge_member_v1(campaign_id, resolve_tick, local_name, member) ON DELETE CASCADE;
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_v1
-    ADD CONSTRAINT graph_hyperedge_member_v1_campaign_id_resolve_tick_local_n_fkey FOREIGN KEY (campaign_id, resolve_tick, local_name) REFERENCES babylon_state.graph_hyperedge_v1(campaign_id, resolve_tick, local_name) ON DELETE CASCADE;
-
 ALTER TABLE ONLY babylon_state.organization_state_field_v1
     ADD CONSTRAINT organization_state_field_v1_campaign_id_resolve_tick_organ_fkey FOREIGN KEY (campaign_id, resolve_tick, organization_id) REFERENCES babylon_state.organization_state_v1(campaign_id, resolve_tick, organization_id) ON DELETE CASCADE;
 
@@ -1091,14 +994,14 @@ CREATE TABLE babylon_state.material_tick_v3 (
     resolve_tick bigint NOT NULL CHECK (resolve_tick > 0),
     identity_bytes bytea NOT NULL CHECK (octet_length(identity_bytes) <= 1024),
     register_storage_bytes bytea NOT NULL CHECK (octet_length(register_storage_bytes) <= 1003922634),
-    receipt_storage_bytes bytea NOT NULL CHECK (octet_length(receipt_storage_bytes) <= 947588276),
+    receipt_storage_bytes bytea NOT NULL CHECK (octet_length(receipt_storage_bytes) <= 1028328628),
     lookup_delta_bytes bytea NOT NULL CHECK (octet_length(lookup_delta_bytes) <= 1003907274),
     PRIMARY KEY (campaign_id, resolve_tick)
 );
 CREATE FUNCTION babylon_state.require_material_tick_v3() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
-    IF NEW.envelope_layout_version <> 3 THEN
+    IF NEW.envelope_layout_version <> 4 THEN
         RAISE EXCEPTION 'material campaign version mismatch';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM babylon_state.material_tick_v3 t WHERE t.campaign_id = NEW.campaign_id AND t.resolve_tick = NEW.resolve_tick) THEN
@@ -1109,6 +1012,18 @@ END $$;
 CREATE TRIGGER material_tick_marker_v3 BEFORE INSERT ON babylon_state.tick_commit FOR EACH ROW EXECUTE FUNCTION babylon_state.require_material_tick_v3();
 REVOKE ALL ON FUNCTION babylon_state.require_material_tick_v3() FROM PUBLIC;
 REVOKE ALL ON babylon_state.material_campaign_foundation_v3, babylon_state.material_tick_v3 FROM PUBLIC;
+
+-- The observer's order history after one committed period (history_checkpoint.rs). The
+-- period's committed material envelope binds the SHA-256 of these bytes as its family 9, so the
+-- row is optional: a period stored without one keeps an envelope without that family.
+CREATE TABLE babylon_state.history_checkpoint_v1 (
+    campaign_id uuid NOT NULL,
+    resolve_tick bigint NOT NULL CHECK (resolve_tick > 0),
+    checkpoint_bytes bytea NOT NULL CHECK (octet_length(checkpoint_bytes) <= 268435456),
+    PRIMARY KEY (campaign_id, resolve_tick),
+    FOREIGN KEY (campaign_id, resolve_tick) REFERENCES babylon_state.material_tick_v3(campaign_id, resolve_tick)
+);
+REVOKE ALL ON babylon_state.history_checkpoint_v1 FROM PUBLIC;
 
 CREATE TABLE babylon_meta.territory_county_map_v1 (
     campaign_id UUID NOT NULL,
@@ -1181,6 +1096,33 @@ CREATE TABLE babylon_state.organizer_encounter_v1 (
 REVOKE ALL ON babylon_state.organizer_command_v1, babylon_state.organizer_subject_v1,
     babylon_state.organizer_observation_v1, babylon_state.organizer_receipt_v1,
     babylon_state.organizer_encounter_v1 FROM PUBLIC;
+
+-- One committed period's causal events (ADR340) in append order. event_json keeps the
+-- event's canonical JSON exactly: event_id is its digest under babylon.causal-event.v1,
+-- and the reader recomputes it. The marker transaction writes every row.
+CREATE TABLE babylon_state.causal_event_v1 (
+    campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
+    resolve_tick BIGINT NOT NULL CHECK (resolve_tick >= 1),
+    ordinal BIGINT NOT NULL CHECK (ordinal BETWEEN 0 AND 4294967295),
+    event_id BYTEA NOT NULL CHECK (octet_length(event_id)=32),
+    tick_content_hash BYTEA NOT NULL CHECK (octet_length(tick_content_hash)=32),
+    event_json BYTEA NOT NULL CHECK (octet_length(event_json) BETWEEN 2 AND 65536),
+    PRIMARY KEY (campaign_id,resolve_tick,ordinal),
+    UNIQUE (campaign_id,event_id),
+    FOREIGN KEY (campaign_id,resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id,resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+-- The body of each decision a causal event's cause names, by its digest, first stored
+-- by the period whose event named it.
+CREATE TABLE babylon_state.event_decision_v1 (
+    campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
+    decision_digest BYTEA NOT NULL CHECK (octet_length(decision_digest)=32),
+    resolve_tick BIGINT NOT NULL CHECK (resolve_tick >= 1),
+    decision_kind TEXT NOT NULL CHECK (decision_kind ~ '^[a-z][a-z_]{0,62}$'),
+    body_json BYTEA NOT NULL CHECK (octet_length(body_json) BETWEEN 1 AND 1048576),
+    PRIMARY KEY (campaign_id,decision_digest),
+    FOREIGN KEY (campaign_id,resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id,resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+REVOKE ALL ON babylon_state.causal_event_v1, babylon_state.event_decision_v1 FROM PUBLIC;
 
 REVOKE ALL ON FUNCTION babylon_state.lock_tick_event_marker_v2() FROM PUBLIC;
 REVOKE ALL ON FUNCTION babylon_state.guard_tick_event_v2_history() FROM PUBLIC;
@@ -1411,6 +1353,59 @@ BEGIN
  RETURN NEW;
 END $$;
 CREATE CONSTRAINT TRIGGER graph_node_marker_complete_v1 AFTER INSERT ON babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_node_marker_complete_v1();
+-- committed_material_tick_v4: every period keeps the nine component digests of its stable
+-- graph (row count, body bytes and SHA-256 of the v1 graph rows of each kind); only the tail
+-- and the period before it keep the whole graph, as one zstd keyframe of its canonical bytes.
+-- Committing period T deletes the keyframes older than T-1 in the marker's transaction.
+CREATE TABLE babylon_state.graph_component_digest_v1 (
+    campaign_id uuid NOT NULL,
+    resolve_tick bigint NOT NULL CHECK (resolve_tick >= 1),
+    component_tag smallint NOT NULL CHECK (component_tag BETWEEN 1 AND 9),
+    row_count bigint NOT NULL CHECK (row_count >= 0),
+    body_bytes bigint NOT NULL CHECK (body_bytes >= 0),
+    component_sha256 bytea NOT NULL CHECK (octet_length(component_sha256) = 32),
+    PRIMARY KEY (campaign_id, resolve_tick, component_tag),
+    FOREIGN KEY (campaign_id, resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id, resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE TABLE babylon_state.graph_keyframe_v1 (
+    campaign_id uuid NOT NULL,
+    resolve_tick bigint NOT NULL CHECK (resolve_tick >= 1),
+    codec smallint NOT NULL CHECK (codec = 1),
+    decoded_length bigint NOT NULL CHECK (decoded_length BETWEEN 0 AND 134217728),
+    decoded_sha256 bytea NOT NULL CHECK (octet_length(decoded_sha256) = 32),
+    frame bytea NOT NULL CHECK (octet_length(frame) BETWEEN 1 AND 135266304),
+    PRIMARY KEY (campaign_id, resolve_tick),
+    FOREIGN KEY (campaign_id, resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id, resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+-- The frame is already compressed: store it out of line without a second compression.
+ALTER TABLE babylon_state.graph_keyframe_v1 ALTER COLUMN frame SET STORAGE EXTERNAL;
+REVOKE ALL ON babylon_state.graph_component_digest_v1, babylon_state.graph_keyframe_v1 FROM PUBLIC;
+CREATE TRIGGER graph_component_digest_insert_guard_v1 AFTER INSERT ON babylon_state.graph_component_digest_v1 REFERENCING NEW TABLE AS graph_new_rows FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_chunk_insert_guard_v1();
+CREATE TRIGGER graph_keyframe_insert_guard_v1 AFTER INSERT ON babylon_state.graph_keyframe_v1 REFERENCING NEW TABLE AS graph_new_rows FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_chunk_insert_guard_v1();
+CREATE TRIGGER graph_component_digest_immutable_v1 BEFORE UPDATE OR DELETE ON babylon_state.graph_component_digest_v1 FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_lookup_immutable_v1();
+CREATE TRIGGER graph_keyframe_immutable_v1 BEFORE UPDATE ON babylon_state.graph_keyframe_v1 FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_lookup_immutable_v1();
+-- A keyframe may be deleted only once a later period is committed: the committed tail, and
+-- any period not yet committed, keep theirs.
+CREATE FUNCTION babylon_state.graph_keyframe_delete_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF OLD.resolve_tick >= coalesce((SELECT max(resolve_tick) FROM babylon_state.tick_commit WHERE campaign_id=OLD.campaign_id),0) THEN
+  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='graph_keyframe_tail_delete';
+ END IF;
+ RETURN OLD;
+END $$;
+CREATE TRIGGER graph_keyframe_delete_guard_v1 BEFORE DELETE ON babylon_state.graph_keyframe_v1 FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_keyframe_delete_guard_v1();
+CREATE FUNCTION babylon_state.graph_component_marker_complete_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF (SELECT count(*) FROM babylon_state.graph_component_digest_v1 WHERE campaign_id=NEW.campaign_id AND resolve_tick=NEW.resolve_tick)<>9 THEN
+  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='graph_component_digest_missing';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM babylon_state.graph_keyframe_v1 WHERE campaign_id=NEW.campaign_id AND resolve_tick=NEW.resolve_tick) THEN
+  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='graph_keyframe_missing';
+ END IF;
+ RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER graph_component_marker_complete_v1 AFTER INSERT ON babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_component_marker_complete_v1();
+REVOKE ALL ON FUNCTION babylon_state.graph_keyframe_delete_guard_v1(),babylon_state.graph_component_marker_complete_v1() FROM PUBLIC;
 CREATE FUNCTION babylon_state.graph_lookup_insert_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
 DECLARE a RECORD;
 BEGIN
@@ -1821,7 +1816,9 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg
                 WHEN r.purpose IN ('shift_reservation','wage_payment','shift_cancellation') THEN
                     r.reference_kind='shift' AND octet_length(r.reference_id)=32
                 WHEN r.purpose IN ('tax','public_transfer','household_transfer','ownership_distribution',
-                        'capital_contribution','transport_service','mutual_aid') THEN
+                        'capital_contribution','transport_service','mutual_aid','trade_credit',
+                        'trade_credit_payment','organization_payment','public_debt_sale',
+                        'public_debt_interest','public_debt_repayment') THEN
                     r.reference_kind IS NULL AND r.reference_id IS NULL
                 ELSE false END
             AND CASE
@@ -1849,7 +1846,9 @@ CREATE TABLE babylon_state.money_movement_total_v1 (
     resolve_tick bigint NOT NULL,
     purpose text NOT NULL CHECK (purpose IN ('purchase_reservation','delivery_settlement','purchase_refund',
         'shift_reservation','wage_payment','shift_cancellation','tax','public_transfer',
-        'household_transfer','ownership_distribution','capital_contribution','transport_service','mutual_aid')),
+        'household_transfer','ownership_distribution','capital_contribution','transport_service','mutual_aid',
+        'trade_credit','trade_credit_payment','organization_payment','public_debt_sale',
+        'public_debt_interest','public_debt_repayment')),
     movement_count bigint NOT NULL CHECK (movement_count > 0),
     amount_micros numeric NOT NULL CHECK (scale(amount_micros) = 0 AND amount_micros > 0
         AND amount_micros <= movement_count::numeric * 170141183460469231731687303715884105727),
@@ -2117,31 +2116,31 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path TO pg_catalog AS $$
         AND NOT EXISTS(SELECT FROM unnest(ordinals) WITH ORDINALITY e(v,i) WHERE v IS NOT NULL AND
             (get_bit(present,(i-1)::integer)=0 OR v=block_key::bigint*32+i-1 OR v NOT BETWEEN 0 AND 16777214)))
 $$;
--- Each contiguous slice has the same sixty fixed-point fields and equations as the native journal.
+-- Each contiguous slice has the same seventy fixed-point fields and equations as the native journal.
 -- Internal NULL cells represent zero in monetary books. The books mask preserves physical-only sites.
 CREATE FUNCTION babylon_state.site_postings_valid_v1(books bit,lines numeric[])
 RETURNS boolean LANGUAGE sql IMMUTABLE STRICT SET search_path TO pg_catalog AS $$
     SELECT NOT EXISTS(SELECT FROM generate_series(0,31) AS s(slot)
-        CROSS JOIN LATERAL (SELECT lines[slot*60+1:(slot+1)*60] AS line OFFSET 0) AS r
+        CROSS JOIN LATERAL (SELECT lines[slot*70+1:(slot+1)*70] AS line OFFSET 0) AS r
         WHERE CASE WHEN get_bit(books,slot)=0 THEN EXISTS(SELECT FROM unnest(r.line) v WHERE v IS NOT NULL)
             ELSE
                 -- closing total assets
-                coalesce(r.line[24],0) <> coalesce(r.line[26],0) + coalesce(r.line[30],0)
+                coalesce(r.line[32],0) <> coalesce(r.line[36],0) + coalesce(r.line[40],0)
                 -- opening total assets
-                OR coalesce(r.line[9],0) <> coalesce(r.line[11],0) + coalesce(r.line[15],0)
+                OR coalesce(r.line[12],0) <> coalesce(r.line[16],0) + coalesce(r.line[20],0)
                 -- closing total equity
-                OR coalesce(r.line[30],0) <> coalesce(r.line[60],0) + coalesce(r.line[15],0)
+                OR coalesce(r.line[40],0) <> coalesce(r.line[70],0) + coalesce(r.line[20],0)
                 -- net income
-                OR coalesce(r.line[57],0) <> coalesce(r.line[60],0) + coalesce(r.line[59],0) - coalesce(r.line[58],0)
+                OR coalesce(r.line[67],0) <> coalesce(r.line[70],0) + coalesce(r.line[69],0) - coalesce(r.line[68],0)
                 -- closing cash
-                OR coalesce(r.line[16],0) <> coalesce(r.line[1],0) + coalesce(r.line[53],0) + coalesce(r.line[54],0) + coalesce(r.line[55],0) + coalesce(r.line[56],0)
+                OR coalesce(r.line[21],0) <> coalesce(r.line[1],0) + coalesce(r.line[63],0) + coalesce(r.line[64],0) + coalesce(r.line[65],0) + coalesce(r.line[66],0)
         END)
 $$;
 CREATE TABLE babylon_state.site_statement_block_v1 (
     campaign_id uuid NOT NULL,resolve_tick bigint NOT NULL,block_key integer NOT NULL,
     present bit(32) NOT NULL CHECK(present<>0::bit(32)),books bit(32) NOT NULL CHECK((present & books)=books),
     lines numeric(39,0)[] COMPRESSION lz4 NOT NULL CHECK(array_ndims(lines)=1 AND array_lower(lines,1)=1
-        AND cardinality(lines)=1920 AND array_position(lines,0::numeric) IS NULL
+        AND cardinality(lines)=2240 AND array_position(lines,0::numeric) IS NULL
         AND babylon_state.site_postings_valid_v1(books,lines)),
     roster_members bit(32) NOT NULL CHECK((present & roster_members)=present),
     roster_sha256 bytea NOT NULL,ordinal_exceptions integer[],
@@ -2163,61 +2162,71 @@ SELECT b.campaign_id,coalesce(b.ordinal_exceptions[k.site_key%32+1],k.site_key) 
     (CASE WHEN r.monetary THEN coalesce(r.line[6],0) END)::numeric(39,0) AS opening_freight_micros,
     (CASE WHEN r.monetary THEN coalesce(r.line[7],0) END)::numeric(39,0) AS opening_equity_investments_micros,
     (CASE WHEN r.monetary THEN coalesce(r.line[8],0) END)::numeric(39,0) AS opening_equipment_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[9],0) END)::numeric(39,0) AS opening_total_assets_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[10],0) END)::numeric(39,0) AS opening_wage_payables_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[11],0) END)::numeric(39,0) AS opening_total_liabilities_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[12],0) END)::numeric(39,0) AS opening_opening_capital_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[13],0) END)::numeric(39,0) AS opening_contributed_capital_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[14],0) END)::numeric(39,0) AS opening_retained_earnings_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[15],0) END)::numeric(39,0) AS opening_total_equity_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[16],0) END)::numeric(39,0) AS closing_cash_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[17],0) END)::numeric(39,0) AS closing_purchase_reserves_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[18],0) END)::numeric(39,0) AS closing_payroll_reserves_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[19],0) END)::numeric(39,0) AS closing_wage_receivables_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[20],0) END)::numeric(39,0) AS closing_inventory_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[21],0) END)::numeric(39,0) AS closing_freight_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[22],0) END)::numeric(39,0) AS closing_equity_investments_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[23],0) END)::numeric(39,0) AS closing_equipment_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[24],0) END)::numeric(39,0) AS closing_total_assets_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[25],0) END)::numeric(39,0) AS closing_wage_payables_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[26],0) END)::numeric(39,0) AS closing_total_liabilities_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[27],0) END)::numeric(39,0) AS closing_opening_capital_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[28],0) END)::numeric(39,0) AS closing_contributed_capital_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[29],0) END)::numeric(39,0) AS closing_retained_earnings_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[30],0) END)::numeric(39,0) AS closing_total_equity_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[31],0) END)::numeric(39,0) AS income_sales_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[32],0) END)::numeric(39,0) AS income_wage_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[33],0) END)::numeric(39,0) AS income_cost_of_goods_sold_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[34],0) END)::numeric(39,0) AS income_productive_labor_capitalized_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[35],0) END)::numeric(39,0) AS income_installation_labor_capitalized_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[36],0) END)::numeric(39,0) AS income_equipment_wear_capitalized_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[37],0) END)::numeric(39,0) AS income_idle_labor_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[38],0) END)::numeric(39,0) AS income_handling_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[39],0) END)::numeric(39,0) AS income_maintenance_labor_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[40],0) END)::numeric(39,0) AS income_maintenance_material_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[41],0) END)::numeric(39,0) AS income_freight_loss_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[42],0) END)::numeric(39,0) AS income_consumption_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[43],0) END)::numeric(39,0) AS income_final_demand_outlay_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[44],0) END)::numeric(39,0) AS income_unused_service_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[45],0) END)::numeric(39,0) AS income_tax_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[46],0) END)::numeric(39,0) AS income_tax_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[47],0) END)::numeric(39,0) AS income_public_transfer_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[48],0) END)::numeric(39,0) AS income_public_transfer_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[49],0) END)::numeric(39,0) AS income_distribution_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[50],0) END)::numeric(39,0) AS income_gift_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[51],0) END)::numeric(39,0) AS income_gift_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[52],0) END)::numeric(39,0) AS income_agency_observation_labor_expense_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[53],0) END)::numeric(39,0) AS cash_flow_operating_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[54],0) END)::numeric(39,0) AS cash_flow_investing_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[55],0) END)::numeric(39,0) AS cash_flow_financing_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[56],0) END)::numeric(39,0) AS cash_flow_reserve_reclassification_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[57],0) END)::numeric(39,0) AS net_income_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[58],0) END)::numeric(39,0) AS contributions_received_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[59],0) END)::numeric(39,0) AS distributions_paid_micros,
-    (CASE WHEN r.monetary THEN coalesce(r.line[60],0) END)::numeric(39,0) AS change_in_equity_micros
+    (CASE WHEN r.monetary THEN coalesce(r.line[9],0) END)::numeric(39,0) AS opening_equipment_advances_paid_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[10],0) END)::numeric(39,0) AS opening_bills_receivable_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[11],0) END)::numeric(39,0) AS opening_public_debt_held_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[12],0) END)::numeric(39,0) AS opening_total_assets_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[13],0) END)::numeric(39,0) AS opening_wage_payables_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[14],0) END)::numeric(39,0) AS opening_equipment_advances_received_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[15],0) END)::numeric(39,0) AS opening_bills_payable_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[16],0) END)::numeric(39,0) AS opening_total_liabilities_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[17],0) END)::numeric(39,0) AS opening_opening_capital_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[18],0) END)::numeric(39,0) AS opening_contributed_capital_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[19],0) END)::numeric(39,0) AS opening_retained_earnings_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[20],0) END)::numeric(39,0) AS opening_total_equity_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[21],0) END)::numeric(39,0) AS closing_cash_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[22],0) END)::numeric(39,0) AS closing_purchase_reserves_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[23],0) END)::numeric(39,0) AS closing_payroll_reserves_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[24],0) END)::numeric(39,0) AS closing_wage_receivables_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[25],0) END)::numeric(39,0) AS closing_inventory_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[26],0) END)::numeric(39,0) AS closing_freight_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[27],0) END)::numeric(39,0) AS closing_equity_investments_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[28],0) END)::numeric(39,0) AS closing_equipment_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[29],0) END)::numeric(39,0) AS closing_equipment_advances_paid_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[30],0) END)::numeric(39,0) AS closing_bills_receivable_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[31],0) END)::numeric(39,0) AS closing_public_debt_held_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[32],0) END)::numeric(39,0) AS closing_total_assets_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[33],0) END)::numeric(39,0) AS closing_wage_payables_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[34],0) END)::numeric(39,0) AS closing_equipment_advances_received_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[35],0) END)::numeric(39,0) AS closing_bills_payable_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[36],0) END)::numeric(39,0) AS closing_total_liabilities_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[37],0) END)::numeric(39,0) AS closing_opening_capital_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[38],0) END)::numeric(39,0) AS closing_contributed_capital_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[39],0) END)::numeric(39,0) AS closing_retained_earnings_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[40],0) END)::numeric(39,0) AS closing_total_equity_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[41],0) END)::numeric(39,0) AS income_sales_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[42],0) END)::numeric(39,0) AS income_wage_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[43],0) END)::numeric(39,0) AS income_cost_of_goods_sold_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[44],0) END)::numeric(39,0) AS income_productive_labor_capitalized_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[45],0) END)::numeric(39,0) AS income_installation_labor_capitalized_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[46],0) END)::numeric(39,0) AS income_equipment_wear_capitalized_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[47],0) END)::numeric(39,0) AS income_idle_labor_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[48],0) END)::numeric(39,0) AS income_handling_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[49],0) END)::numeric(39,0) AS income_maintenance_labor_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[50],0) END)::numeric(39,0) AS income_maintenance_material_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[51],0) END)::numeric(39,0) AS income_freight_loss_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[52],0) END)::numeric(39,0) AS income_consumption_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[53],0) END)::numeric(39,0) AS income_final_demand_outlay_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[54],0) END)::numeric(39,0) AS income_unused_service_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[55],0) END)::numeric(39,0) AS income_tax_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[56],0) END)::numeric(39,0) AS income_tax_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[57],0) END)::numeric(39,0) AS income_public_transfer_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[58],0) END)::numeric(39,0) AS income_public_transfer_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[59],0) END)::numeric(39,0) AS income_distribution_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[60],0) END)::numeric(39,0) AS income_gift_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[61],0) END)::numeric(39,0) AS income_gift_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[62],0) END)::numeric(39,0) AS income_agency_observation_labor_expense_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[63],0) END)::numeric(39,0) AS cash_flow_operating_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[64],0) END)::numeric(39,0) AS cash_flow_investing_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[65],0) END)::numeric(39,0) AS cash_flow_financing_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[66],0) END)::numeric(39,0) AS cash_flow_reserve_reclassification_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[67],0) END)::numeric(39,0) AS net_income_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[68],0) END)::numeric(39,0) AS contributions_received_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[69],0) END)::numeric(39,0) AS distributions_paid_micros,
+    (CASE WHEN r.monetary THEN coalesce(r.line[70],0) END)::numeric(39,0) AS change_in_equity_micros
 FROM babylon_state.site_principal_v1 k JOIN babylon_state.site_statement_block_v1 b
     ON b.campaign_id=k.campaign_id AND b.block_key=k.site_key/32 AND get_bit(b.present,k.site_key%32)=1
-CROSS JOIN LATERAL (SELECT b.lines[(k.site_key%32)*60+1:(k.site_key%32+1)*60] AS line,
+CROSS JOIN LATERAL (SELECT b.lines[(k.site_key%32)*70+1:(k.site_key%32+1)*70] AS line,
     get_bit(b.books,k.site_key%32)=1 AS monetary OFFSET 0) r;
 
 -- Per-period commodity identities come from the actual opening/closing stock union.
@@ -2759,10 +2768,12 @@ CREATE TABLE babylon_state.company_statement_balance_v1 (
     cash_micros numeric(39,0) NOT NULL,
     reserves_micros numeric(39,0) NOT NULL,
     receivables_micros numeric(39,0) NOT NULL,
+    advances_micros numeric(39,0) NOT NULL,
     inventory_micros numeric(39,0) NOT NULL,
     freight_micros numeric(39,0) NOT NULL,
     equipment_micros numeric(39,0) NOT NULL,
     investments_micros numeric(39,0) NOT NULL,
+    public_debt_micros numeric(39,0) NOT NULL,
     assets_micros numeric(39,0) NOT NULL,
     liabilities_micros numeric(39,0) NOT NULL,
     equity_micros numeric(39,0) NOT NULL,

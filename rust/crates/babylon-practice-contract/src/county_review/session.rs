@@ -7,6 +7,7 @@
 //! order of the answers and by `apportion`.
 use serde::{Deserialize, Serialize};
 
+use super::away;
 use super::place;
 use super::place::Place;
 use super::roster;
@@ -198,8 +199,8 @@ fn check_inputs(
     roster::validate_roster(config, roster)?;
     roster::check_facts_shape(config, facts)?;
     for crew in &facts.crews {
-        if roster.crew_at_work(crew.crew) != crew.opening_at_work
-            || roster.crew_seeking(crew.crew) != crew.opening_seeking
+        if roster.engine_at_work(crew.crew) != crew.opening_at_work
+            || roster.engine_seeking(crew.crew) != crew.opening_seeking
         {
             return Err(CountyReviewError::RosterEngineMismatch);
         }
@@ -321,6 +322,8 @@ fn rank_positions(
     roster: &Roster,
 ) -> Result<Vec<Work>, CountyReviewError> {
     let mut work = Vec::with_capacity(roster.rows.len());
+    // A crew with people away or guests: its households' wages are not the crew's own.
+    let homes = away::home_wages(roster, facts)?;
     for row in &roster.rows {
         let position = match row.key.crew {
             None => Place::ZERO,
@@ -333,10 +336,14 @@ fn rank_positions(
                     .groups
                     .get(to_index(row.key.group)?)
                     .ok_or(CountyReviewError::UnknownGroup)?;
+                let (wages, people) = match homes.get(&crew) {
+                    Some(home) => *home,
+                    None => (crew_facts.accrued_wages_micros, roster.crew_at_work(crew)),
+                };
                 place::place(
                     row.key.at_work,
-                    crew_facts.accrued_wages_micros,
-                    roster.crew_at_work(crew),
+                    wages,
+                    people,
                     group_facts.wage_tax_collected_micros,
                     group_facts.taxed_wages_micros,
                 )?

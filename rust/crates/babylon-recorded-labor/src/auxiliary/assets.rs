@@ -1,4 +1,5 @@
-//! Installation work in progress, maintenance service and equipment wear.
+//! Installation work in progress, maintenance service and equipment wear, and the remeasure of a process's
+//! machines where a mechanization step takes effect at the close (PER-388).
 use crate::book::{Frame, Result};
 use crate::model::{
     LaborBasis, LaborDisposition, LaborNode, LaborReceiptFamily, ReceiptRef, RecordedLaborError,
@@ -6,9 +7,92 @@ use crate::model::{
 use crate::view::PeriodView;
 
 use babylon_material_circuit::{
-    EquipmentCohortId, EquipmentDefinition, EquipmentWearReceipt, InstallationReceipt,
-    MaintenanceReceipt, MaterialCatalog, MaterialCircuitState, ProcessId, ProductiveEquipment,
+    technique, EquipmentCohortId, EquipmentDefinition, EquipmentWearReceipt, InstallationReceipt,
+    MaintenanceReceipt, MaterialCatalog, MaterialCircuitError, MaterialCircuitState, ProcessId,
+    ProductiveEquipment,
 };
+
+/// A refusal of the mechanization arithmetic as the fold's: an overflow is the fold's own, any other a step
+/// the period's states do not stand on.
+pub(crate) fn refused(error: MaterialCircuitError) -> RecordedLaborError {
+    match error {
+        MaterialCircuitError::Arithmetic => RecordedLaborError::Arithmetic,
+        _ => RecordedLaborError::ReceiptMismatch("mechanization"),
+    }
+}
+
+/// The step a process stood at before the period and stands at after it, each with its stored machine factor.
+fn steps(
+    before: &MaterialCircuitState,
+    after: &MaterialCircuitState,
+    process: ProcessId,
+) -> [(u16, u64); 2] {
+    let step = |state: &MaterialCircuitState| {
+        let row = technique::standing(&state.capacity_reservations.equipment, process);
+        (row.step, row.machine_factor_ppb)
+    };
+    [step(before), step(after)]
+}
+
+/// The service a process's machine holds after the close where `quantity` stood before it: unchanged where its
+/// step did not change, else rescaled from the factor it stood at to the factor of the step taken, keeping at least
+/// one batch.
+///
+/// # Errors
+/// A step without a range, or an overflow: `RecordedLaborError`.
+fn remeasured(
+    catalog: &MaterialCatalog,
+    [(from, from_factor), (to, to_factor)]: [(u16, u64); 2],
+    process: ProcessId,
+    quantity: u64,
+) -> Result<u64> {
+    if from == to {
+        return Ok(quantity);
+    }
+    technique::range_of(catalog, process)
+        .ok_or(RecordedLaborError::ReceiptMismatch("mechanization"))?;
+    Ok(technique::rescale(quantity, from_factor, to_factor)
+        .map_err(refused)?
+        .max(1))
+}
+
+/// Where a process's step took effect at the close, each of its machines' service is remeasured at the step:
+/// the whole of the cohort is taken and credited back at the rescaled quantity with the same basis, so no hour
+/// is added or released.
+///
+/// # Errors
+/// A step without a range, a receipt that does not match the stock, or an overflow: `RecordedLaborError`.
+pub fn remeasure_stepped(
+    frame: &mut Frame,
+    catalog: &MaterialCatalog,
+    view: &PeriodView<'_>,
+) -> Result<()> {
+    let assets = &view.after.capacity_reservations.equipment;
+    for row in &assets.techniques {
+        let steps = steps(view.before, view.after, row.process_id);
+        if steps[0].0 == steps[1].0 {
+            continue;
+        }
+        for cohort in assets
+            .cohorts
+            .iter()
+            .filter(|c| c.process_id == row.process_id)
+        {
+            let node = LaborNode::equipment(cohort.id);
+            let quantity = frame.quantity(node);
+            if quantity == 0 {
+                continue;
+            }
+            let basis = frame.take(node, quantity)?;
+            frame.credit(
+                node,
+                remeasured(catalog, steps, row.process_id, quantity)?,
+                basis,
+            )?;
+        }
+    }
+    Ok(())
+}
 
 /// The service of maintenance and equipment that one process uses up.
 ///
@@ -93,8 +177,9 @@ pub fn maintenance_and_installation(
         for (ordinal, row) in view.receipts.installation.iter().enumerate() {
             installation(
                 frame,
+                catalog,
                 content,
-                after,
+                (view.before, after),
                 row,
                 ReceiptRef::new(LaborReceiptFamily::Installation, ordinal),
             )?;
@@ -153,14 +238,17 @@ pub fn maintenance_close(frame: &mut Frame, row: &MaintenanceReceipt) -> Result<
     frame.credit(node, row.next_service.available_batches, basis.add(work)?)
 }
 
-/// One installation project: its materials and its work, to a project or to installed equipment.
+/// One installation project: its materials and its work, to a project or to installed equipment. A finished
+/// project's machines get a new machine's service at the step their process stood at through the period, and
+/// stand in the state after it remeasured where a step took effect at the close (PER-388).
 ///
 /// # Errors
 /// A receipt that does not match the stock, or an arithmetic overflow: `RecordedLaborError`.
 pub fn installation(
     frame: &mut Frame,
+    catalog: &MaterialCatalog,
     content: &ProductiveEquipment,
-    after: &MaterialCircuitState,
+    (before, after): (&MaterialCircuitState, &MaterialCircuitState),
     row: &InstallationReceipt,
     receipt: ReceiptRef,
 ) -> Result<()> {
@@ -226,12 +314,20 @@ pub fn installation(
         .binary_search_by_key(&(row.process_id, id), |p| (p.process_id, p.id))
         .map_err(|_| mismatch)?;
     let cohort = &assets.cohorts[index];
+    let rate = technique::rate(
+        catalog,
+        &before.capacity_reservations.equipment,
+        row.process_id,
+        definition,
+    )
+    .map_err(refused)?;
     let batches = row
         .units
-        .checked_mul(definition.service_batches_per_unit)
+        .checked_mul(rate.service_per_unit().map_err(refused)?)
         .ok_or(RecordedLaborError::Arithmetic)?;
+    let steps = steps(before, after, row.process_id);
     if cohort.units != row.units
-        || cohort.remaining_service_batches != batches
+        || cohort.remaining_service_batches != remeasured(catalog, steps, row.process_id, batches)?
         || cohort.usable_from_period != after.period
         || row.usable_from_period != after.period
     {

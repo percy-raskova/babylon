@@ -4,13 +4,15 @@ use super::super::board::DecisionDeck;
 use super::super::scene::OrganizerSubject;
 use super::SceneDetail;
 use super::TextPart;
+use crate::navigation::support;
+use crate::navigation::Place;
 use bevy::prelude::*;
 
 use super::super::board::{ChoicePair, ComparisonCard};
 use super::super::OrganizerClient;
 use super::{tests, SceneRoot};
+use crate::navigation::Workspace;
 use crate::observer_ui::{ObserverFontRole, ObserverViewport};
-use crate::production::PrimaryView;
 
 const FITS: [(UVec2, bool, f32); 4] = [
     (UVec2::new(1366, 768), false, 1.0),
@@ -155,8 +157,8 @@ fn rendered_choices_expose_both_actual_terms_at_all_native_fits() {
                 let visible = bounds.intersect(tests::workspace_rect(&app, card));
                 assert_eq!(
                     lines.len(),
-                    3,
-                    "status, actual heading and complete factual terms"
+                    4,
+                    "status, actual heading, bold cost and remaining factual terms"
                 );
                 for line in lines {
                     tests::assert_glyphs_in(&app, line, visible);
@@ -171,7 +173,7 @@ fn rendered_choices_expose_both_actual_terms_at_all_native_fits() {
 fn rendered_focused_period_stays_clear_of_resources_at_all_native_fits() {
     for (viewport, larger, scale) in FITS {
         let (mut app, means) = measured(viewport, larger, false);
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
+        support::show(&mut app, Place::entering(Workspace::Map));
         let clock = crate::observer_ui::tests::focus_clock(&mut app);
         for _ in 0..4 {
             app.update();
@@ -185,7 +187,10 @@ fn rendered_focused_period_stays_clear_of_resources_at_all_native_fits() {
         };
         let clock_bounds = tests::workspace_rect(&app, clock).inflate((width + offset) * scale);
         tests::assert_glyphs_in(&app, clock, tests::workspace_rect(&app, clock));
-        let resources = tests::glyph_rects(&app, means);
+        let resources: Vec<_> = super::resource_header_tests::chip_entities(&app, means)
+            .into_iter()
+            .flat_map(|chip| tests::glyph_rects(&app, chip))
+            .collect();
         assert_ne!(resources, []);
         assert!(
             resources
@@ -281,12 +286,11 @@ fn national_allocation_fields_and_choices_leave_the_subject_visible_at_all_four_
                     "selected group must remain visible in its scrolling dossier"
                 );
             }
-            tests::assert_glyphs_in(&app, means, viewport_bounds);
-            assert!(app
-                .world()
-                .get::<Text>(means)
-                .expect("treasury")
-                .contains("$1.00"));
+            super::resource_header_tests::assert_chip_glyphs_in(&app, means, viewport_bounds);
+            assert!(
+                super::resource_header_tests::resource_text(&app, means).contains("$1.00"),
+                "treasury remains exact"
+            );
             for (e, field, text) in fields {
                 let bounds = tests::workspace_rect(&app, e).intersect(deck_bounds);
                 assert!(field.applies(choice));

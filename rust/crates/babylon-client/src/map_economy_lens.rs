@@ -108,6 +108,8 @@ pub enum MapLens {
         kind: MaterialLensKind,
         good: Option<MaterialGoodKey>,
     },
+    /// Our organization's agitation readiness by H3 cell, without a county encoding.
+    Readiness,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +158,7 @@ impl MapLens {
         match self {
             Self::Money => "Settled payments".to_owned(),
             Self::Relationships => "Supply relationships".to_owned(),
+            Self::Readiness => "Agitation readiness".to_owned(),
             Self::Workforce(metric) => metric.label().to_owned(),
             Self::Qcew(metric) => metric.label().to_owned(),
             Self::Material { kind, good } => snapshot
@@ -243,8 +246,8 @@ impl LensUnavailable {
             Self::Loading => "Loading committed observation",
             Self::NotKnown => "Not known in this observation",
             Self::CapabilityUnavailable => "Material evidence unavailable in this perspective",
-            Self::NoGoodSelected => "Choose an available good",
-            Self::NotModeled => "Not modeled for this good and lens",
+            Self::NoGoodSelected => "Choose an available commodity",
+            Self::NotModeled => "Not modeled for this commodity and lens",
             Self::NoProductionPeriod => "Foundation: no committed production period",
             Self::InvalidObservation => "Observation refused: inconsistent material identity",
             Self::Arithmetic => "Observation refused: quantity overflow",
@@ -404,6 +407,12 @@ pub fn project_map_lens(
     if let MapLens::Qcew(metric) = lens {
         metric.unit().clone_into(&mut result.unit);
         result.evidence = "OBSERVED | BLS QCEW | 2024 annual baseline";
+    }
+    if matches!(lens, MapLens::Readiness) {
+        // The lens reads H3 cells of the organizer's view, so no county has a reading.
+        result.evidence = "OUR ORGANIZATION'S VIEW | agitation readiness by H3 cell";
+        result.unavailable = LensUnavailable::NotModeled;
+        return result;
     }
     if matches!(lens, MapLens::Money | MapLens::Relationships) {
         result.evidence = "SCHEMATIC | county aggregates; no physical route geometry";
@@ -832,6 +841,7 @@ freight_order_definitions: Vec::new(),
                 observed_contexts: Vec::new(),
                 national_observed_contexts: Vec::new(),
                 process_attributions: Vec::new(),
+                workplace_causes: Vec::new(),
                 provenance: vec![],
             }),
         }

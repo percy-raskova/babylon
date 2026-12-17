@@ -6,15 +6,14 @@ use super::country_fund;
 use super::country_rules;
 use super::country_seekers::{self, SeekerRows, Wages};
 use babylon_kernel::currency::Currency;
-use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     self as engine, AdjustmentReceipt, CircuitAccounting, ClosedMaterialPeriod,
     FinalDemandPrincipalId, HouseholdLifecycleReceipt, LaborCapacityRow, MarketClearingReceipt,
     MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition,
     MemberLaborCapacityRow, MonetaryCircuit, PlaceStaffingError, PoolMembers, ProcessId,
-    PublicProgramReceipt, RecurringEconomy, ResidentWorkforceAttrition, SiteId, StaffingError,
-    StaffingMemberId, StaffingMemberReceipt, StaffingMemberState, StaffingPlace, StaffingPoolId,
-    StaffingPoolState, StaffingState, StaffingWorkRequest, WorkplaceStanding,
+    PublicProgramReceipt, RecurringEconomy, ResidentWorkforceAttrition, StaffingError,
+    StaffingMemberId, StaffingMemberReceipt, StaffingMemberState, StaffingPlace, StaffingPoolState,
+    StaffingState, StaffingWorkRequest, WorkplaceStanding,
 };
 use babylon_persistence::economic_catalog::{EconomicCatalogError, EconomicOpening};
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -39,11 +38,275 @@ pub enum RuleSet {
     /// (v) The country's set: all six rules, the national fund and its programs, and the seventh rule, a
     /// company pays on at the same close what its workplaces paid it (R25).
     Country,
+    /// (vi) The country's set with service inputs from the market (PER-370): a flag no world asks for.
+    CountryMarketInputs,
+    /// (vii) The country's set with service inputs from the market and some of the four rules of PER-379,
+    /// each a flag no world asks for.
+    CountryMended(Parts),
+}
+
+/// Which of the rules of PER-379 a set asks for, one bit each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parts(u32);
+
+macro_rules! names {
+    ($suffix:literal, $moves:literal) => {
+        [
+            concat!("country-mended", $suffix, $moves),
+            concat!("country-mended-part-1", $suffix, $moves),
+            concat!("country-mended-part-2", $suffix, $moves),
+            concat!("country-mended-parts-1-2", $suffix, $moves),
+            concat!("country-mended-part-3", $suffix, $moves),
+            concat!("country-mended-parts-1-3", $suffix, $moves),
+            concat!("country-mended-parts-2-3", $suffix, $moves),
+            concat!("country-mended-parts-1-2-3", $suffix, $moves),
+            concat!("country-mended-part-4", $suffix, $moves),
+            concat!("country-mended-parts-1-4", $suffix, $moves),
+            concat!("country-mended-parts-2-4", $suffix, $moves),
+            concat!("country-mended-parts-1-2-4", $suffix, $moves),
+            concat!("country-mended-parts-3-4", $suffix, $moves),
+            concat!("country-mended-parts-1-3-4", $suffix, $moves),
+            concat!("country-mended-parts-2-3-4", $suffix, $moves),
+            concat!("country-mended-parts-1-2-3-4", $suffix, $moves),
+            concat!("country-mended-no-ceiling", $suffix, $moves),
+            concat!("country-mended-part-1-no-ceiling", $suffix, $moves),
+            concat!("country-mended-part-2-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-1-2-no-ceiling", $suffix, $moves),
+            concat!("country-mended-part-3-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-1-3-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-2-3-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-1-2-3-no-ceiling", $suffix, $moves),
+            concat!("country-mended-part-4-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-1-4-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-2-4-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-1-2-4-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-3-4-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-1-3-4-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-2-3-4-no-ceiling", $suffix, $moves),
+            concat!("country-mended-parts-1-2-3-4-no-ceiling", $suffix, $moves),
+            concat!("country-mended-surplus", $suffix, $moves),
+            concat!("country-mended-part-1-surplus", $suffix, $moves),
+            concat!("country-mended-part-2-surplus", $suffix, $moves),
+            concat!("country-mended-parts-1-2-surplus", $suffix, $moves),
+            concat!("country-mended-part-3-surplus", $suffix, $moves),
+            concat!("country-mended-parts-1-3-surplus", $suffix, $moves),
+            concat!("country-mended-parts-2-3-surplus", $suffix, $moves),
+            concat!("country-mended-parts-1-2-3-surplus", $suffix, $moves),
+            concat!("country-mended-part-4-surplus", $suffix, $moves),
+            concat!("country-mended-parts-1-4-surplus", $suffix, $moves),
+            concat!("country-mended-parts-2-4-surplus", $suffix, $moves),
+            concat!("country-mended-parts-1-2-4-surplus", $suffix, $moves),
+            concat!("country-mended-parts-3-4-surplus", $suffix, $moves),
+            concat!("country-mended-parts-1-3-4-surplus", $suffix, $moves),
+            concat!("country-mended-parts-2-3-4-surplus", $suffix, $moves),
+            concat!("country-mended-parts-1-2-3-4-surplus", $suffix, $moves),
+            concat!("country-mended-no-ceiling-surplus", $suffix, $moves),
+            concat!("country-mended-part-1-no-ceiling-surplus", $suffix, $moves),
+            concat!("country-mended-part-2-no-ceiling-surplus", $suffix, $moves),
+            concat!(
+                "country-mended-parts-1-2-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!("country-mended-part-3-no-ceiling-surplus", $suffix, $moves),
+            concat!(
+                "country-mended-parts-1-3-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!(
+                "country-mended-parts-2-3-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!(
+                "country-mended-parts-1-2-3-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!("country-mended-part-4-no-ceiling-surplus", $suffix, $moves),
+            concat!(
+                "country-mended-parts-1-4-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!(
+                "country-mended-parts-2-4-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!(
+                "country-mended-parts-1-2-4-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!(
+                "country-mended-parts-3-4-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!(
+                "country-mended-parts-1-3-4-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!(
+                "country-mended-parts-2-3-4-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+            concat!(
+                "country-mended-parts-1-2-3-4-no-ceiling-surplus",
+                $suffix,
+                $moves
+            ),
+        ]
+    };
+}
+/// The sixteen sets of the later rules, plain or with the suffix of the rules after them (restocking that moves,
+/// public accounts that spend their idle cash).
+macro_rules! later {
+    ($moves:literal) => {
+        [
+            names!("", $moves),
+            names!("-budgets", $moves),
+            names!("-advance", $moves),
+            names!("-budgets-advance", $moves),
+            names!("-need-budget", $moves),
+            names!("-budgets-need-budget", $moves),
+            names!("-advance-need-budget", $moves),
+            names!("-budgets-advance-need-budget", $moves),
+            names!("-fund", $moves),
+            names!("-budgets-fund", $moves),
+            names!("-advance-fund", $moves),
+            names!("-budgets-advance-fund", $moves),
+            names!("-need-budget-fund", $moves),
+            names!("-budgets-need-budget-fund", $moves),
+            names!("-advance-need-budget-fund", $moves),
+            names!("-budgets-advance-need-budget-fund", $moves),
+        ]
+    };
+}
+
+impl Parts {
+    /// None of the four: the mend alone.
+    pub const NONE: Self = Self(0);
+    /// Any maker with stock fills an equipment order.
+    pub const ANY_MAKER: Self = Self(1);
+    /// The buyer's money leaves at delivery.
+    pub const PAID_AT_DELIVERY: Self = Self(2);
+    /// An order is bounded by the cash above the need of a period.
+    pub const FREE_CASH: Self = Self(4);
+    /// Inputs follow the labour employed.
+    pub const FOLLOW_LABOUR: Self = Self(8);
+    /// The opening's most machines is not read (asked as "5").
+    pub const NO_CEILING: Self = Self(16);
+    /// A process at its bound that sold what it made aims past its plan (asked as "6").
+    pub const FROM_SURPLUS: Self = Self(32);
+    /// Public budgets follow receipts (PER-380, asked as "7").
+    pub const BUDGETS_FOLLOW_RECEIPTS: Self = Self(64);
+    /// The buyer of equipment advances half the price at the order (PER-379, asked as "8").
+    pub const EQUIPMENT_ADVANCE: Self = Self(128);
+    /// A household's bid for a need spends at most the posted cost of what it asks (PER-378, asked as "9").
+    pub const NEED_BUDGET: Self = Self(256);
+    /// A workplace sets a fund for equipment aside before its owners are paid (PER-370, asked as "10").
+    pub const EQUIPMENT_FUND: Self = Self(512);
+    /// Restocking a short maker did not sell moves to the buyer's other makers (PER-370, asked as "11").
+    pub const RESTOCK_MOVES: Self = Self(1024);
+    /// Public accounts spend their idle cash (PER-380, asked as "12").
+    pub const IDLE_PUBLIC_CASH: Self = Self(2048);
+    /// The restart's test of inputs reads every supplier (PER-370, asked as "13").
+    pub const RESTART_SUPPLIERS: Self = Self(4096);
+    /// The restart prices an input nobody offers at nothing (PER-370, asked as "14").
+    pub const RESTART_UNOFFERED: Self = Self(8192);
+    /// Owners put in the wages of a workplace without cash (PER-370, asked as "15").
+    pub const OWNER_WAGES: Self = Self(16384);
+    /// The opening has machines on order (PER-370, asked as "16").
+    pub const ON_ORDER_AT_OPENING: Self = Self(32768);
+    /// Merchants plan their handling with room (PER-370, asked as "17").
+    pub const PLAN_ROOM: Self = Self(65536);
+    /// Merchants plan the hours their offer holds back (PER-370, asked as "18").
+    pub const PLAN_HELD_BACK: Self = Self(131_072);
+    /// Machines are ordered ahead of their end (PER-370, asked as "19").
+    pub const EQUIPMENT_AHEAD: Self = Self(262_144);
+    /// A maker's limits share one batch's margin (PER-370, asked as "20").
+    pub const SHARED_MARGIN: Self = Self(524_288);
+    /// Services follow the hours a strike keeps (PER-395, asked as "21").
+    pub const HOURS_WORKED: Self = Self(1_048_576);
+    /// Workplaces' standing orders for services are served first (PER-395, asked as "22").
+    pub const WORKPLACES_FIRST: Self = Self(2_097_152);
+    /// Employers move pay by a step (ADR323 PF4, PER-385, asked as "23").
+    pub const EMPLOYERS_MOVE_PAY: Self = Self(4_194_304);
+    /// The rules after the twelfth, each with the suffix it adds to a set's name.
+    const LATEST: [(Self, &'static str); 11] = [
+        (Self::RESTART_SUPPLIERS, "-every-supplier"),
+        (Self::RESTART_UNOFFERED, "-unoffered-free"),
+        (Self::OWNER_WAGES, "-owner-wages"),
+        (Self::ON_ORDER_AT_OPENING, "-on-order"),
+        (Self::PLAN_ROOM, "-plan-room"),
+        (Self::PLAN_HELD_BACK, "-held-back"),
+        (Self::EQUIPMENT_AHEAD, "-ahead"),
+        (Self::SHARED_MARGIN, "-shared-margin"),
+        (Self::HOURS_WORKED, "-hours-worked"),
+        (Self::WORKPLACES_FIRST, "-workplaces-first"),
+        (Self::EMPLOYERS_MOVE_PAY, "-employers-move-pay"),
+    ];
+
+    /// Both sets of rules.
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Whether every rule of `other` is asked for.
+    pub const fn has(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// The set's name: the parts by number, in rising order, then whether the ceiling is set aside, then whether
+    /// surplus buys machines, then whether public budgets follow receipts, then whether equipment is advanced.
+    fn name(self) -> &'static str {
+        let first = self.first_twelve();
+        if self.0 >> 12 == 0 {
+            return first;
+        }
+        // A set with a rule after the twelfth is named once a run: the name lives as long as the run.
+        let mut name = first.to_owned();
+        for (part, suffix) in Self::LATEST {
+            if self.has(part) {
+                name.push_str(suffix);
+            }
+        }
+        Box::leak(name.into_boxed_str())
+    }
+
+    /// The name of the set's first twelve parts.
+    const fn first_twelve(self) -> &'static str {
+        /// The sixty-four sets of the rules of PER-379, plain and with a suffix.
+        // By the later rules asked: budgets that follow receipts (1), the advance (2), the budget for each
+        // need (4), the fund before the owners are paid (8) and restocking that moves to other makers (16).
+        const PLAIN: [[&str; 64]; 16] = later!("");
+        const MOVES: [[&str; 64]; 16] = later!("-moves");
+        // Then whether public accounts spend their idle cash (2048).
+        const IDLE: [[&str; 64]; 16] = later!("-idle-cash");
+        const MOVES_IDLE: [[&str; 64]; 16] = later!("-moves-idle-cash");
+        // The five rules are the bits 64, 128, 256, 512 and 1024, in that order.
+        let later = ((self.0 >> 6) & 15) as usize;
+        let names = match (
+            self.has(Self::RESTOCK_MOVES),
+            self.has(Self::IDLE_PUBLIC_CASH),
+        ) {
+            (false, false) => &PLAIN[later],
+            (true, false) => &MOVES[later],
+            (false, true) => &IDLE[later],
+            (true, true) => &MOVES_IDLE[later],
+        };
+        names[(self.0 & 63) as usize]
+    }
 }
 
 impl RuleSet {
     /// The set's name in a record's head and in its file's name. `None` is "baseline".
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::None => "baseline",
             Self::Market => "market",
@@ -51,6 +314,8 @@ impl RuleSet {
             Self::AllSix => "all-six",
             Self::AllSixWithBenefits => "all-six-with-benefits",
             Self::Country => "country",
+            Self::CountryMarketInputs => "country-market-inputs",
+            Self::CountryMended(parts) => parts.name(),
         }
     }
 
@@ -59,13 +324,23 @@ impl RuleSet {
     pub const fn seeks_in_place(self) -> bool {
         matches!(
             self,
-            Self::AllSix | Self::AllSixWithBenefits | Self::Country
+            Self::AllSix
+                | Self::AllSixWithBenefits
+                | Self::Country
+                | Self::CountryMarketInputs
+                | Self::CountryMended(_)
         )
     }
 
     /// Whether the opening gains the national fund and its programs.
     pub const fn has_benefits(self) -> bool {
-        matches!(self, Self::AllSixWithBenefits | Self::Country)
+        matches!(
+            self,
+            Self::AllSixWithBenefits
+                | Self::Country
+                | Self::CountryMarketInputs
+                | Self::CountryMended(_)
+        )
     }
 }
 
@@ -628,36 +903,9 @@ fn add_seekers(
     Ok(())
 }
 
-/// One place for each location that has a pool, places in location order, pools in site order.
+/// The opening's own places (PER-371): one for each location that has a pool.
 fn opening_places(opening: &EconomicOpening) -> Result<Vec<StaffingPlace>, BenchError> {
-    let locations: BTreeMap<SiteId, EconomicLocation> = opening
-        .sites
-        .iter()
-        .map(|site| (site.site_id, site.location))
-        .collect();
-    let mut by_place = BTreeMap::<EconomicLocation, Vec<(SiteId, StaffingPoolId)>>::new();
-    for seed in &opening.staffing {
-        let site = seed.pool.site_id();
-        let place =
-            locations
-                .get(&site)
-                .ok_or(BenchError::Opening(EconomicCatalogError::Opening(
-                    "a pool's site is not a site of the opening",
-                )))?;
-        by_place
-            .entry(*place)
-            .or_default()
-            .push((site, seed.pool.pool_id()));
-    }
-    Ok(by_place
-        .into_values()
-        .map(|mut pools| {
-            pools.sort_unstable();
-            StaffingPlace {
-                pools: pools.into_iter().map(|(_, pool)| pool).collect(),
-            }
-        })
-        .collect())
+    opening.staffing_places().map_err(BenchError::Opening)
 }
 
 /// The state's recurring economy.
@@ -762,6 +1010,16 @@ fn tick_receipts(period: u64, transition: &mut MaterialCircuitTransition) -> Mat
         local_fulfillments: mem::take(&mut transition.local_fulfillments),
         local_transfers: mem::take(&mut transition.local_transfers),
         maintenance: transition.maintenance.take(),
+        market_clearings: transition.market_clearings.clone(),
+        household_wants: transition.household_wants.clone(),
+        household_tiers: transition.household_tiers.clone(),
+        public_programs: transition.public_programs.clone(),
+        adjustments: transition.adjustments.clone(),
+        withheld: Vec::new(),
+        rates: Vec::new(),
+        fund_payments: Vec::new(),
+        wage_shares: Vec::new(),
+        organization_payments: Vec::new(),
     }
 }
 
@@ -832,6 +1090,11 @@ impl CountryBench {
         definition.market_clearing = country_rules::market_policy(opening, set)?;
         let catalog = MaterialCatalog::try_new(definition)
             .map_err(engine_failed(period, BenchStage::Open))?;
+        if state.orders.is_empty() {
+            // The set's policy may ask for machines on order that the opening's own did not place.
+            babylon_material_circuit::order_equipment_at_opening(&catalog, &mut state)
+                .map_err(engine_failed(period, BenchStage::Open))?;
+        }
         let (staffing, mut members) =
             opening_staffing(opening, period).map_err(staffing_error(period, BenchStage::Open))?;
         let places = opening_places(opening)?;

@@ -1,7 +1,7 @@
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    Band, CountyReviewConfig, CountyReviewError, GroupKind, OpeningCrew, Placement, PositionKey,
-    Roster, RosterRow,
+    Band, BandGroup, BandPlace, CountyReviewConfig, CountyReviewError, GroupKind, OpeningCrew,
+    Placement, PositionKey, Roster, RosterRow,
 };
 
 use super::support;
@@ -1034,5 +1034,87 @@ fn a_household_that_leaves_a_crews_unit_never_needs_a_crew_row() {
     assert_eq!(
         practice_contract::roll_forward(&c, &r, &f),
         Err(CountyReviewError::HouseholdsBelowLaborHouseholds)
+    );
+}
+
+#[test]
+fn the_rule_of_thirds_of_a_place_bands_its_households_as_the_county_review_does() {
+    let mut rng = Rng(0x005e_ed0f_7a1d);
+    let mut checked = 0;
+    for _ in 0..400 {
+        let Some((config, crews, roster)) = support::random_opening(&mut rng) else {
+            continue;
+        };
+        let place = BandPlace::of(&config);
+        // The opening reach is the county review's own, placed after the bands.
+        let unreached: Vec<RosterRow> = roster
+            .rows
+            .into_iter()
+            .map(|row| RosterRow { reached: 0, ..row })
+            .collect();
+        assert_eq!(
+            practice_contract::rule_of_thirds_rows(&place, &crews),
+            Ok(unreached),
+            "a place's bands are the county review's opening bands, row for row"
+        );
+        checked += 1;
+    }
+    assert!(checked > 50, "enough openings obey the law to compare");
+}
+
+#[test]
+fn the_band_totals_of_a_place_are_the_rule_of_thirds() {
+    let place = BandPlace {
+        groups: vec![
+            BandGroup {
+                kind: GroupKind::Ordinary,
+                households: 30,
+                has_ownership_income: true,
+            },
+            BandGroup {
+                kind: GroupKind::Ordinary,
+                households: 270,
+                has_ownership_income: false,
+            },
+            BandGroup {
+                kind: GroupKind::CollectiveResidence,
+                households: 0,
+                has_ownership_income: false,
+            },
+        ],
+        crew_groups: vec![0, 1, 1],
+    };
+    let crews = [
+        support::open(0, 4, 1),
+        support::open(1, 100, 20),
+        support::open(2, 60, 10),
+    ];
+    let rows = practice_contract::rule_of_thirds_rows(&place, &crews).expect("the place obeys");
+    let band = |band: Band| -> u64 {
+        rows.iter()
+            .filter(|row| row.key.band == band)
+            .map(|row| row.households)
+            .sum()
+    };
+    // Owners are the top tenth and split 1 : 9; the rest split 4 : 5.
+    assert_eq!(
+        [band(T1), band(N9), band(N40), band(B50)],
+        [3, 27, 120, 150]
+    );
+    assert!(
+        rows.iter()
+            .filter(|row| row.key.band == T1)
+            .all(|row| row.key.crew.is_none()),
+        "no top 1% household is in the labour force"
+    );
+    assert!(
+        rows.iter()
+            .filter(|row| row.key.band == N40)
+            .all(|row| row.key.at_work + row.key.seeking > 0),
+        "every next 40% household is in the labour force"
+    );
+    assert!(
+        rows.iter().all(|row| row.key.group != 2),
+        "a collective residence holds no households, so no band"
     );
 }

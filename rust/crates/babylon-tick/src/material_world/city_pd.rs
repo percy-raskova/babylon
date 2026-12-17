@@ -5,7 +5,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_practice_contract::CityPdCase;
 use babylon_practice_contract::CityPdCaseSource;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Formatter, Result as FmtResult};
 
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
@@ -16,10 +16,12 @@ use babylon_material_circuit::{
     PublicAccountId, PublicAllocation, PublicTransferTreatment, SiteId,
 };
 use babylon_practice_contract::{
-    CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdOutcome,
-    CityPdReceipt, CITY_PD_MAX_ROWS,
+    CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
+    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateForces, StateTreeMemory,
+    StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
+use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
 use crate::state_opponent::{self, CityPdState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +51,13 @@ pub struct CityPdRegister {
     pub state: CityPdState,
     pub bindings: Vec<(u64, StableElementKey)>,
     pub attempts: Vec<CityPdAttempt>,
+    /// The State's tree, when the campaign plays it (ADR344 R3). Absent, the
+    /// register's bytes are those it had before the tree existed.
+    pub state_tree: Option<StateTreeRecord>,
+    /// The detention act's terms, file, decision and detentions in force, when the campaign
+    /// plays the act (ADR344 R1). Absent, the register's bytes are those it had before the act
+    /// existed. It is kept only beside the State's tree, whose node opens the act.
+    pub detention: Option<CityPdDetentionRecord>,
 }
 
 /// Original admitted decision and actual detached outcome for one visit attempt.
@@ -75,6 +84,8 @@ impl CityPdRegister {
         material: &MaterialCircuitState,
         tick: u64,
         resolver: &StableElementResolver,
+        subject: Option<&DetentionSubject>,
+        forces: &StateForces,
     ) -> Result<(), CityPdRegisterError> {
         let CircuitAccounting::Monetary(money) = &material.accounting else {
             return Err(CityPdRegisterError::Account);
@@ -91,12 +102,99 @@ impl CityPdRegister {
                 &self.state,
                 resolver,
                 &self.bindings,
+                &self.last_visits(),
                 cash,
                 tick,
             )
             .map_err(|_| CityPdRegisterError::Decision)?,
         );
+        if let Some(record) = &self.state_tree {
+            let turn = super::state_tree_turn::state_tree_turn_paid(
+                &self.config,
+                super::state_tree_turn::force_share(&self.config, material),
+                forces,
+                &self.state.cases,
+                record,
+                self.known_members(),
+                tick,
+            )?;
+            // The detentions are decided after the tree's turn, from what the turn left of each
+            // force's paid time, and only by a force whose act a node the tree holds opens.
+            if let Some(detention) = &mut self.detention {
+                let choice = match subject {
+                    Some(subject) => city_pd_detention::decide(
+                        &self.config,
+                        forces,
+                        &self.state.cases,
+                        &turn,
+                        detention,
+                        subject,
+                        tick,
+                    )?,
+                    None => DetentionChoice::default(),
+                };
+                detention.pending = choice.pending;
+                detention.watch = choice.watch;
+                detention.forces = choice.forces;
+            }
+            self.state_tree = Some(turn.record);
+        }
         self.validate(catalog, material, tick, resolver)
+    }
+
+    /// The period of the last completed visit on each case a visit has completed on, read from
+    /// the retained attempts. City PD visits the open case it visited least recently
+    /// ([`state_opponent::decide_city_pd`]); the attempts already record every visit, so the
+    /// register stores no second copy of it.
+    #[must_use]
+    pub fn last_visits(&self) -> BTreeMap<[u8; 32], u64> {
+        let mut visits = BTreeMap::new();
+        for attempt in &self.attempts {
+            let receipt = &attempt.receipt;
+            if receipt.outcome == CityPdOutcome::Completed {
+                visits
+                    .entry(receipt.case_id)
+                    .and_modify(|period: &mut u64| *period = (*period).max(receipt.resolve_period))
+                    .or_insert(receipt.resolve_period);
+            }
+        }
+        visits
+    }
+
+    /// How many members City PD's file names: none until a meeting lead or a captured public
+    /// record names one.
+    #[must_use]
+    pub fn known_members(&self) -> u64 {
+        self.detention
+            .as_ref()
+            .map_or(0, CityPdDetentionRecord::known_members)
+    }
+
+    /// The register with the detention act under `terms` (ADR344 R1): nothing filed, decided
+    /// or in force. The act stays closed until the State's tree holds the node that opens it.
+    ///
+    /// ADR344 names neither the act's price nor the price of support. A campaign whose content
+    /// authors both opens with the act; one that does not keeps the bytes it had before the act
+    /// existed.
+    #[must_use]
+    pub fn with_detention(mut self, terms: DetentionTerms) -> Self {
+        self.detention = Some(CityPdDetentionRecord::opening(terms));
+        self
+    }
+
+    /// The register with the State's tree as the campaign opens (ADR344 R3): the root held, and the
+    /// threat its opening file documents remembered as the threat at that adoption, so the opening's own
+    /// case is not growth.
+    #[must_use]
+    pub fn with_state_tree(mut self) -> Self {
+        let threat = PerceivedThreat::from_city_pd(&self.state.cases, 0, 0);
+        self.state_tree = Some(StateTreeRecord {
+            holding: babylon_practice_contract::state_tree_opening_holding(
+                &babylon_practice_contract::state_tree_catalog(),
+            ),
+            memory: StateTreeMemory::after_adoption(threat, 0),
+        });
+        self
     }
 
     /// Construct a real period-zero decision from the captured notice and cash.
@@ -150,14 +248,24 @@ impl CityPdRegister {
             return Err(E::Account);
         }
         state.last_decision = Some(
-            state_opponent::decide_city_pd(&config, &state, resolver, &bindings, balance, 0)
-                .map_err(|_| E::Decision)?,
+            state_opponent::decide_city_pd(
+                &config,
+                &state,
+                resolver,
+                &bindings,
+                &BTreeMap::new(),
+                balance,
+                0,
+            )
+            .map_err(|_| E::Decision)?,
         );
         let register = Self {
             config,
             state,
             bindings,
             attempts: vec![],
+            state_tree: None,
+            detention: None,
         };
         register.validate(catalog, material, 0, resolver)?;
         Ok(register)
@@ -175,7 +283,8 @@ impl CityPdRegister {
         self.validate_bindings()?;
         let balance = self.validate_accounts(catalog, material)?;
         self.validate_decision(material, completed_tick, resolver, balance)?;
-        self.validate_history(completed_tick)
+        self.validate_history(completed_tick)?;
+        city_pd_detention::validate(self, completed_tick)
     }
 
     fn validate_bindings(&self) -> Result<(), CityPdRegisterError> {
@@ -316,6 +425,7 @@ impl CityPdRegister {
             &self.state,
             resolver,
             &self.bindings,
+            &self.last_visits(),
             balance,
             completed_tick,
         )
@@ -342,13 +452,17 @@ impl CityPdRegister {
             return Err(E::History);
         }
         let mut intents = BTreeSet::new();
-        let mut completed = BTreeSet::new();
+        let mut closed = BTreeSet::new();
         for attempt in &self.attempts {
-            self.validate_attempt(attempt, completed_tick, &mut intents, &mut completed)?;
+            self.validate_attempt(attempt, completed_tick, &mut intents, &mut closed)?;
         }
-        if self.state.cases.iter().any(|case| {
-            (case.status == CityPdCaseStatus::Closed) != completed.contains(&case.case_id)
-        }) {
+        // A case is closed exactly when one of its visits closed it (`CityPdCaseStatus`).
+        if self
+            .state
+            .cases
+            .iter()
+            .any(|case| (case.status == CityPdCaseStatus::Closed) != closed.contains(&case.case_id))
+        {
             return Err(E::History);
         }
         for case in &self.state.cases {
@@ -377,7 +491,7 @@ impl CityPdRegister {
         attempt: &CityPdAttempt,
         completed_tick: u64,
         intents: &mut BTreeSet<[u8; 32]>,
-        completed: &mut BTreeSet<[u8; 32]>,
+        closed: &mut BTreeSet<[u8; 32]>,
     ) -> Result<(), CityPdRegisterError> {
         use CityPdRegisterError as E;
         let receipt = &attempt.receipt;
@@ -444,8 +558,13 @@ impl CityPdRegister {
         if acquired_evidence(&pairs)? != receipt.case_source_evidence_id {
             return Err(E::History);
         }
-        if receipt.outcome == CityPdOutcome::Completed && !completed.insert(receipt.case_id) {
+        // City PD attempts no visit on a case a visit has closed; the attempts come in period
+        // order, so the first visit that documented something new is the case's last.
+        if closed.contains(&receipt.case_id) {
             return Err(E::History);
+        }
+        if receipt.closes_its_case() {
+            closed.insert(receipt.case_id);
         }
         Ok(())
     }
@@ -487,16 +606,29 @@ fn validate_payroll_grant(
     let site = AccountId::Site(SiteId::from_bytes(config.payroll_site_account_id));
     let public = PublicAccountId::from_bytes(config.public_account_id);
     let mut grant = 0_i128;
+    let mut payroll_rows = 0_usize;
+    // Under public debt (ADR362 R7) the force's payroll is a row of its own, of the payroll's amount, beside the
+    // site's reduced grant; without it the grant covers the payroll.
     for row in allocations.iter().filter(|row| {
         row.public_account == public
             && row.recipient == site
-            && row.treatment == PublicTransferTreatment::ProviderOperatingGrant
+            && matches!(
+                row.treatment,
+                PublicTransferTreatment::ProviderOperatingGrant
+                    | PublicTransferTreatment::AgencyPayroll
+            )
     }) {
+        if row.treatment == PublicTransferTreatment::AgencyPayroll {
+            payroll_rows += 1;
+            if row.amount_per_period.micro_units() != config.payroll_micros {
+                return Err(CityPdRegisterError::Payroll);
+            }
+        }
         grant = grant
             .checked_add(row.amount_per_period.micro_units())
             .ok_or(CityPdRegisterError::Payroll)?;
     }
-    if grant < config.payroll_micros {
+    if grant < config.payroll_micros || payroll_rows > 1 {
         return Err(CityPdRegisterError::Payroll);
     }
     Ok(())
@@ -619,7 +751,13 @@ pub(crate) fn encode(
     };
     let resolver = resolver.ok_or(CityPdRegisterError::Binding)?;
     register.validate(catalog, material, tick, resolver)?;
-    let mut output = vec![1];
+    // 1 the register alone, 2 with the State's tree, 3 with the tree and the detention record.
+    let mut output = vec![match (&register.state_tree, &register.detention) {
+        (None, None) => 1,
+        (Some(_), None) => 2,
+        (Some(_), Some(_)) => 3,
+        (None, Some(_)) => return Err(CityPdRegisterError::Framing),
+    }];
     section(
         &mut output,
         &babylon_practice_contract::encode_city_pd_config(&register.config)
@@ -673,6 +811,23 @@ pub(crate) fn encode(
             &mut output,
             &babylon_practice_contract::encode_city_pd_receipt(&attempt.receipt)
                 .map_err(|_| CityPdRegisterError::History)?,
+        )?;
+    }
+    if let Some(record) = &register.state_tree {
+        section(
+            &mut output,
+            &babylon_practice_contract::encode_state_tree_record(
+                &babylon_practice_contract::state_tree_catalog(),
+                record,
+            )
+            .map_err(|_| CityPdRegisterError::Framing)?,
+        )?;
+    }
+    if let Some(record) = &register.detention {
+        section(
+            &mut output,
+            &babylon_practice_contract::encode_city_pd_detention_record(record)
+                .map_err(|_| CityPdRegisterError::Framing)?,
         )?;
     }
     Ok(output)
@@ -730,9 +885,12 @@ pub(crate) fn decode(
     }
     let resolver = resolver.ok_or(CityPdRegisterError::Binding)?;
     let mut cursor = Cursor { bytes, position: 0 };
-    if cursor.array::<1>()? != [1] {
-        return Err(CityPdRegisterError::Framing);
-    }
+    let (with_tree, with_detention) = match cursor.array::<1>()? {
+        [1] => (false, false),
+        [2] => (true, false),
+        [3] => (true, true),
+        _ => return Err(CityPdRegisterError::Framing),
+    };
     let config = babylon_practice_contract::decode_city_pd_config(cursor.section()?)
         .map_err(|_| CityPdRegisterError::Framing)?;
     let mut bindings = Vec::new();
@@ -766,6 +924,25 @@ pub(crate) fn decode(
             receipt,
         });
     }
+    let state_tree = if with_tree {
+        Some(
+            babylon_practice_contract::decode_state_tree_record(
+                &babylon_practice_contract::state_tree_catalog(),
+                cursor.section()?,
+            )
+            .map_err(|_| CityPdRegisterError::Framing)?,
+        )
+    } else {
+        None
+    };
+    let detention = if with_detention {
+        Some(
+            babylon_practice_contract::decode_city_pd_detention_record(cursor.section()?)
+                .map_err(|_| CityPdRegisterError::Framing)?,
+        )
+    } else {
+        None
+    };
     if cursor.position != bytes.len() {
         return Err(CityPdRegisterError::Framing);
     }
@@ -778,6 +955,8 @@ pub(crate) fn decode(
         },
         bindings,
         attempts,
+        state_tree,
+        detention,
     };
     if encode(Some(&result), catalog, material, tick, Some(resolver))? != bytes {
         return Err(CityPdRegisterError::Framing);
@@ -907,9 +1086,13 @@ pub(crate) fn decode_attempt_evidence(
         return Ok(None);
     }
     let mut cursor = Cursor { bytes, position: 0 };
-    if cursor.array::<1>()? != [1] {
-        return Err(CityPdRegisterError::Framing);
-    }
+    // The State's tree and the detention record follow the attempts; this view reads neither.
+    let tails = match cursor.array::<1>()? {
+        [1] => 0,
+        [2] => 1,
+        [3] => 2,
+        _ => return Err(CityPdRegisterError::Framing),
+    };
     let config = babylon_practice_contract::decode_city_pd_config(cursor.section()?)
         .map_err(|_| CityPdRegisterError::Framing)?;
     let mut prior_id = None;
@@ -973,6 +1156,9 @@ pub(crate) fn decode_attempt_evidence(
             funding,
             receipt,
         });
+    }
+    for _ in 0..tails {
+        cursor.section()?;
     }
     if cursor.position != bytes.len()
         || attempts.windows(2).any(|rows| {

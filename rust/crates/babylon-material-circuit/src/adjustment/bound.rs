@@ -17,10 +17,10 @@ use super::receipts::{HiringBoundReceipt, HiringLimit};
 use crate::production::ProcessLaborRequest;
 use crate::services::ServiceInputPolicy;
 use crate::{
-    AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, MaintenanceReceipt,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MerchantHandlingCoefficient,
-    MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy, ServicePerformanceReceipt, SiteId,
-    UnitId,
+    AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, LaborCoefficient,
+    MaintenanceReceipt, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    MerchantHandlingCoefficient, MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy,
+    ServicePerformanceReceipt, SiteId, UnitId,
 };
 
 /// One seller's product: the site, the good and the unit.
@@ -149,6 +149,9 @@ struct Reading<'a> {
     wages: BTreeMap<(SiteId, UnitId), i128>,
     next_period: u64,
     tables: Tables<'a>,
+    /// Where the policy takes service inputs from the market (PER-370): what every provider of each service in the
+    /// order of paying plans to make in the next period within its capacity, by product.
+    market: Option<BTreeMap<(GoodId, UnitId), u64>>,
 }
 
 /// The rows the reckoning looks up by key, found once for the call in place of one scan of a long list for each
@@ -176,14 +179,16 @@ struct Tables<'a> {
 }
 
 impl<'a> Tables<'a> {
+    /// The tables of a close, with `rows` the catalog's labour rows at the steps their processes stand at
+    /// (PER-388).
     fn of(
         catalog: &'a MaterialCatalog,
-        recurring: &RecurringEconomy,
+        (recurring, rows): (&RecurringEconomy, &[LaborCoefficient]),
         performance: &'a [ServicePerformanceReceipt],
         next_period: u64,
     ) -> Self {
         let mut labor: BTreeMap<(ProcessId, UnitId), Vec<u64>> = BTreeMap::new();
-        for row in &catalog.labor_coefficients {
+        for row in rows {
             labor
                 .entry((row.process_id, row.unit_id))
                 .or_default()
@@ -425,6 +430,7 @@ impl Reading<'_> {
             .copied()
             .unwrap_or(0);
         let public = self.is_public(request.process_id);
+        let uncapped = crate::services::follows_labour(self.catalog);
         let mut by_inputs = u64::MAX;
         let mut per = i128::from(per_batch_labor)
             .checked_mul(wage)
@@ -435,11 +441,15 @@ impl Reading<'_> {
             for policy in rows {
                 let provider = policy.provider_site_id;
                 let (others, mine) = self.performed_split(provider, input, request.site_id);
-                available.push(
-                    offered(self.made(provider, input, bound)?, others, mine)
+                let offered = offered(self.made(provider, input, bound)?, others, mine);
+                // Where inputs follow the labour employed (PER-379) a row caps nothing.
+                available.push(if uncapped {
+                    offered
+                } else {
+                    offered
                         .min(policy.quantity_per_period)
-                        .min(policy.maximum_purchase),
-                );
+                        .min(policy.maximum_purchase)
+                });
                 prices.push(
                     self.price(provider, input.good_id, input.unit_id)
                         .ok_or(MaterialCircuitError::PurchaseInvariant)?,
@@ -447,7 +457,15 @@ impl Reading<'_> {
             }
             // A public provider keeps its staff while its money pays them: its inputs do not cut its hours.
             if !public {
-                let for_me = crate::services::shared_availability(rows, &available)?;
+                let market = self
+                    .market
+                    .as_ref()
+                    .and_then(|plans| plans.get(&(input.good_id, input.unit_id)));
+                let for_me = match market {
+                    Some(&plans) if uncapped => plans,
+                    Some(&plans) => within_caps(plans, rows)?,
+                    None => crate::services::shared_availability(rows, &available)?,
+                };
                 by_inputs = by_inputs.min(for_me / input.quantity_per_batch);
             }
             let price = crate::services::shared_price(rows, &prices)?;
@@ -633,13 +651,17 @@ pub(crate) fn bound_hiring(
         let Some(recurring) = economy.recurring.as_ref() else {
             return Ok(bound);
         };
+        let labour = crate::technique::labour_rows(catalog, state)?;
+        let tables = Tables::of(catalog, (recurring, &labour), performance, next_period);
+        let market = market_plans(catalog, state, &tables, next_period)?;
         let reading = Reading {
             catalog,
             state,
             economy,
             wages: crate::recurring::spare_money::wages(economy, state.period)?,
             next_period,
-            tables: Tables::of(catalog, recurring, performance, next_period),
+            tables,
+            market,
         };
         let requests =
             crate::production::derive_shared_labor_requests(catalog, state, next_period)?;
@@ -720,6 +742,61 @@ pub(crate) fn rebound(
     bound_hiring(catalog, state, performance, maintenance, next_period)
 }
 
+/// What every provider of each service in the order of paying plans to make in the next period, by product: its
+/// planned batches, within the batches its capacity runs, at the units a batch makes. `None` where the market
+/// policy does not take service inputs from the market (PER-370).
+fn market_plans(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    tables: &Tables<'_>,
+    next_period: u64,
+) -> Result<Option<BTreeMap<(GoodId, UnitId), u64>>> {
+    let Some(policy) = catalog
+        .market_clearing
+        .as_ref()
+        .filter(|policy| policy.service_inputs_from_the_market)
+    else {
+        return Ok(None);
+    };
+    let mut plans: BTreeMap<(GoodId, UnitId), u64> = BTreeMap::new();
+    for (&(_, good, unit), outs) in &tables.outputs {
+        if !crate::services::is_service(catalog, good, unit) || policy.place(good, unit).is_none() {
+            continue;
+        }
+        let total = plans.entry((good, unit)).or_insert(0);
+        for out in outs {
+            let nameplate = crate::capacity::process_available(
+                catalog,
+                state,
+                out.process_id,
+                out.site_id,
+                next_period,
+            )?;
+            let batches = tables
+                .planned_batches
+                .get(&out.process_id)
+                .copied()
+                .unwrap_or(0)
+                .min(nameplate);
+            *total = batches
+                .checked_mul(out.quantity_per_batch)
+                .and_then(|quantity| total.checked_add(quantity))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+    }
+    Ok(Some(plans))
+}
+
+/// What a maker can have of a service input from its market: what the market's providers plan, but no more than
+/// its own rows let it ask, each row the lower of its cap and its maximum.
+fn within_caps(plans: u64, rows: &[&ServiceInputPolicy]) -> Result<u64> {
+    let caps = rows.iter().try_fold(0_u64, |sum, row| {
+        sum.checked_add(row.quantity_per_period.min(row.maximum_purchase))
+            .ok_or(MaterialCircuitError::Arithmetic)
+    })?;
+    Ok(plans.min(caps))
+}
+
 /// What a provider offers one buyer of a service. `made` is what it plans for the next period; `others` is what it
 /// performed in the closed period for every other buyer and `mine` what it performed for this buyer. Where the
 /// plan covers all of that, the buyer is offered the plan less the others'. Where it is under it, the shortfall
@@ -735,8 +812,10 @@ fn offered(made: u64, others: u64, mine: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{batches_within, offered, provider_first};
-    use crate::ProcessId;
+    use super::{batches_within, offered, provider_first, within_caps};
+    use crate::services::ServiceInputPolicy;
+    use crate::{GoodId, ProcessId, SiteId, UnitId};
+    use babylon_kernel::currency::Currency;
     use std::collections::{BTreeMap, BTreeSet};
 
     #[test]
@@ -779,6 +858,26 @@ mod tests {
         // A cycle falls back to process id order.
         let cycle = BTreeMap::from([(low, BTreeSet::from([high])), (high, BTreeSet::from([low]))]);
         assert_eq!(provider_first(&cycle), vec![low, high]);
+    }
+
+    #[test]
+    fn the_market_feeds_a_maker_as_far_as_its_rows_ask() {
+        let row = |provider: u8, cap: u64, maximum: u64| ServiceInputPolicy {
+            buyer_site_id: SiteId::from_bytes([1; 32]),
+            provider_site_id: SiteId::from_bytes([provider; 32]),
+            good_id: GoodId::from_bytes([2; 32]),
+            unit_id: UnitId::from_bytes([3; 32]),
+            quantity_per_period: cap,
+            maximum_purchase: maximum,
+            cash_floor: Currency::from_micro_units(0),
+        };
+        let (first, second) = (row(10, 70, 70), row(11, 30, 20));
+        // The market plans less than the rows ask: all of it.
+        assert_eq!(within_caps(60, &[&first, &second]), Ok(60));
+        // It plans more: the rows' caps, 70 and the lower of 30 and 20.
+        assert_eq!(within_caps(500, &[&first, &second]), Ok(90));
+        assert_eq!(within_caps(500, &[&first]), Ok(70));
+        assert_eq!(within_caps(0, &[&first]), Ok(0));
     }
 
     #[test]

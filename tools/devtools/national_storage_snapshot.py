@@ -130,7 +130,12 @@ with psycopg.connect(
     count, maximum = required_row(
         connection.execute(
             ECONOMIC_COVERAGE_SQL,
-            (args.campaign, b"BabylonReceiptStorageV4\0", b"BabylonReceiptStorageV5\0"),
+            (
+                args.campaign,
+                b"BabylonReceiptStorageV4\0",
+                b"BabylonReceiptStorageV5\0",
+                b"BabylonReceiptStorageV6\0",
+            ),
         ),
         2,
         "completed economic journal periods",

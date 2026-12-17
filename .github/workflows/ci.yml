@@ -380,7 +380,12 @@ jobs:
                         cargo-lint-${{ runner.os }}-v1-${{ hashFiles('rust/rust-toolchain.toml') }}-\n\
                         "
 
+      # The wiring check's floating ratchet compares rust/wiring.toml with the
+      # pull request's base (docs/agents/wiring-gate.md). A dev push compares
+      # with the commit before the push; an empty value falls back to origin/dev.
       - name: Rust lint (rustfmt, BSL sentinels, Clippy)
+        env:
+          WIRING_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: mise run rust:lint
 
       - name: Publish trusted cargo lint cache

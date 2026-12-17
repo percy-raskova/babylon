@@ -24,6 +24,16 @@
 #   effect    what the player, or god mode, sees when it works.
 #   reason    why it is not live and what wiring it in takes (all but live).
 #   tracking  a PER issue, a PR, or an owner (all but live).
+#   target    when the row gets wired in: a Linear milestone name ("2 —
+#             Interface stage 3") or a YYYY-MM-DD date. Optional on old rows.
+#
+# The floating ratchet. Rows that float (off, test-only, not-built) may only
+# go down or stay level. A new floating row, or a row that moves from live,
+# god-mode or tooling to a floating status, fails the check unless it has
+# `tracking = "PER-<n>"` naming the Linear issue that wires it in, and a
+# `target`. The check compares with the pull request's base in CI
+# (WIRING_BASE_REF) and with origin/dev locally. `mise run check:wiring-gate`
+# runs it before each commit (docs/agents/wiring-gate.md).
 #
 # Seeded 2026-12-17 from the integration inventory, each status checked
 # against the code. Wiring something in means flipping its row in the same PR.
@@ -907,6 +917,7 @@ producer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "Businesses mechanize when they reinvest."
 reason = "Only capture tests call the mechanized input; no title row or runtime preset uses it."
 tracking = "PER-392"
+target = "1 — The country holds"
 
 [[subsystem]]
 id = "feature/profit-rate"
@@ -1010,6 +1021,7 @@ status = "not-built"
 effect = "The 3x3 grid as the player-facing grammar on the organizer board."
 reason = "GridCell exists only on events; the client has no grid layout."
 tracking = "PER-372"
+target = "2 — Interface stage 3"
 
 [[subsystem]]
 id = "feature/hypergraph-flow-arrows"
@@ -1034,6 +1046,7 @@ status = "not-built"
 effect = "Elections and government: the reform route (DSA)."
 reason = "Unmerged PR #1250."
 tracking = "PER-416"
+target = "2027-01-08"
 
 [[subsystem]]
 id = "feature/live-wiki-tooltips"

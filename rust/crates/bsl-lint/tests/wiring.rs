@@ -49,6 +49,44 @@ impl Scratch {
     fn run(&self) -> (i32, String) {
         run_bsl_lint(&[CHECK, &self.0.to_string_lossy()])
     }
+
+    /// Run the check with the ratchet's base taken from one environment
+    /// variable (`WIRING_BASE_FILE` or `WIRING_BASE_REF`).
+    fn run_against(&self, variable: &str, value: &str) -> (i32, String) {
+        run_bsl_lint_with(&[CHECK, &self.0.to_string_lossy()], &[(variable, value)])
+    }
+
+    /// Write `text` as a base registry beside the tree and return its path.
+    fn base_file(&self, text: &str) -> String {
+        let path = self.0.join("base-wiring.toml");
+        std::fs::write(&path, text).expect("the base registry must be written");
+        path.to_string_lossy().into_owned()
+    }
+
+    /// Run `git` in the scratch tree; panics on failure.
+    fn git(&self, arguments: &[&str]) {
+        let status = Command::new("git")
+            .current_dir(&self.0)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .args([
+                "-c",
+                "user.name=fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(arguments)
+            .output()
+            .expect("git must run");
+        assert!(
+            status.status.success(),
+            "git {arguments:?} failed: {}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+    }
 }
 
 impl Drop for Scratch {
@@ -75,17 +113,29 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 fn run_bsl_lint(arguments: &[&str]) -> (i32, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_bsl-lint"))
-        .args(arguments)
-        .output()
-        .expect("bsl-lint must run");
+    run_bsl_lint_with(arguments, &[])
+}
+
+/// Run bsl-lint with the ratchet's base variables cleared, then `variables`
+/// set, so an ambient CI base never leaks into a fixture run.
+fn run_bsl_lint_with(arguments: &[&str], variables: &[(&str, &str)]) -> (i32, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_bsl-lint"));
+    command
+        .env_remove("WIRING_BASE_FILE")
+        .env_remove("WIRING_BASE_REF")
+        .envs(variables.iter().copied())
+        .args(arguments);
+    let output = command.output().expect("bsl-lint must run");
     let mut report = String::from_utf8_lossy(&output.stdout).into_owned();
     report.push_str(&String::from_utf8_lossy(&output.stderr));
     (output.status.code().unwrap_or(-1), report)
 }
 
 fn assert_fails_with(scratch: &Scratch, needles: &[&str]) {
-    let (code, report) = scratch.run();
+    assert_report_fails_with(scratch.run(), needles);
+}
+
+fn assert_report_fails_with((code, report): (i32, String), needles: &[&str]) {
     assert_eq!(code, 1, "the drift must gate; report was:\n{report}");
     for needle in needles {
         assert!(
@@ -361,5 +411,170 @@ fn the_real_repository_registry_matches_the_code() {
     assert_eq!(
         code, 0,
         "rust/wiring.toml must match dev; report was:\n{report}"
+    );
+}
+
+/// A registered, test-only rule file row for `content/scenarios/added.bsl`,
+/// with the given extra keys.
+fn added_floating_rule(extra: &str) -> String {
+    format!(
+        "\n[[subsystem]]\nid = \"rule/scenarios/added\"\nkind = \"rule-file\"\nstatus = \"test-only\"\n\
+         producer = \"content/scenarios/added.bsl\"\neffect = \"An added rule.\"\n\
+         reason = \"Nothing loads it yet.\"\n{extra}"
+    )
+}
+
+#[test]
+fn a_new_floating_row_needs_a_per_issue_and_a_target() {
+    let scratch = Scratch::new("ratchet-new");
+    let base = scratch.base_file(&scratch.read(REGISTRY));
+    scratch.write("content/scenarios/added.bsl", "(rule fixture/added)\n");
+    let registry = scratch.read(REGISTRY);
+    scratch.write(
+        REGISTRY,
+        &format!(
+            "{registry}{}",
+            added_floating_rule("tracking = \"wiring workstream\"\n")
+        ),
+    );
+    assert_eq!(
+        scratch.run().0,
+        0,
+        "without a base the ratchet does not run"
+    );
+    assert_report_fails_with(
+        scratch.run_against("WIRING_BASE_FILE", &base),
+        &[
+            "RATCHET: subsystem `rule/scenarios/added` is a new `test-only` row",
+            "floating rows may only go down",
+            "set `tracking = \"PER-<n>\"` to the Linear issue that wires it in",
+            "add `target = \"<Linear milestone, or a YYYY-MM-DD date>\"`",
+            "or wire it in and set status = \"live\"",
+        ],
+    );
+
+    scratch.write(
+        REGISTRY,
+        &format!(
+            "{registry}{}",
+            added_floating_rule("tracking = \"PER-9\"\n")
+        ),
+    );
+    let (code, report) = scratch.run_against("WIRING_BASE_FILE", &base);
+    assert_eq!(
+        code, 1,
+        "a PER issue alone is not enough; report was:\n{report}"
+    );
+    assert!(report.contains("add `target = "), "report was:\n{report}");
+    assert!(!report.contains("set `tracking"), "report was:\n{report}");
+
+    scratch.write(
+        REGISTRY,
+        &format!(
+            "{registry}{}",
+            added_floating_rule("tracking = \"PER-9\"\ntarget = \"2027-01-08\"\n")
+        ),
+    );
+    let (code, report) = scratch.run_against("WIRING_BASE_FILE", &base);
+    assert_eq!(
+        code, 0,
+        "tracking and target admit it; report was:\n{report}"
+    );
+}
+
+#[test]
+fn a_row_that_stops_being_live_must_say_when_it_returns() {
+    let scratch = Scratch::new("ratchet-moved");
+    // At the base the floating rule file was live; under check it floats.
+    let base = scratch.base_file(&scratch.read(REGISTRY).replacen(
+        "status = \"test-only\"\nproducer = \"content/scenarios/floating.bsl\"",
+        "status = \"live\"\nproducer = \"content/scenarios/floating.bsl\"",
+        1,
+    ));
+    assert_report_fails_with(
+        scratch.run_against("WIRING_BASE_FILE", &base),
+        &[
+            "RATCHET: subsystem `rule/floating` moved from `live` to `test-only`",
+            "add `target = ",
+        ],
+    );
+    scratch.edit(
+        REGISTRY,
+        "tracking = \"PER-2\"\n",
+        "tracking = \"PER-2\"\ntarget = \"1 — The country holds\"\n",
+    );
+    let (code, report) = scratch.run_against("WIRING_BASE_FILE", &base);
+    assert_eq!(code, 0, "report was:\n{report}");
+}
+
+#[test]
+fn rows_that_already_floated_are_left_alone() {
+    let scratch = Scratch::new("ratchet-level");
+    let base = scratch.base_file(&scratch.read(REGISTRY));
+    let (code, report) = scratch.run_against("WIRING_BASE_FILE", &base);
+    assert_eq!(
+        code, 0,
+        "an unchanged registry passes; report was:\n{report}"
+    );
+    // Moving sideways between floating statuses, or deleting a floating
+    // row's subsystem and row together, never needs a target.
+    scratch.edit(
+        REGISTRY,
+        "status = \"not-built\"\nproducer = \"rust/crates/babylon-tick/src/phase_order.rs::doctrine\"",
+        "status = \"test-only\"\nproducer = \"rust/crates/babylon-tick/src/phase_order.rs::doctrine\"",
+    );
+    scratch.edit(
+        REGISTRY,
+        "[[subsystem]]\nid = \"feature/mods\"\nkind = \"feature\"\nstatus = \"not-built\"\n\
+         effect = \"Mods load at New Game.\"\nreason = \"Nothing reads a mod directory.\"\n\
+         tracking = \"PER-4\"",
+        "",
+    );
+    let (code, report) = scratch.run_against("WIRING_BASE_FILE", &base);
+    assert_eq!(code, 0, "report was:\n{report}");
+}
+
+#[test]
+fn the_ratchet_reads_a_git_base_and_fails_closed_on_a_missing_one() {
+    let scratch = Scratch::new("ratchet-git");
+    scratch.git(&["init", "-q", "-b", "dev"]);
+    scratch.git(&["add", "-A"]);
+    scratch.git(&["commit", "-q", "-m", "base"]);
+    scratch.write("content/scenarios/added.bsl", "(rule fixture/added)\n");
+    let registry = scratch.read(REGISTRY);
+    scratch.write(
+        REGISTRY,
+        &format!(
+            "{registry}{}",
+            added_floating_rule("tracking = \"PER-9\"\n")
+        ),
+    );
+    assert_report_fails_with(
+        scratch.run_against("WIRING_BASE_REF", "dev"),
+        &[
+            "RATCHET: subsystem `rule/scenarios/added` is a new `test-only` row",
+            "(compared with dev (merge base ",
+        ],
+    );
+    let (code, report) = scratch.run_against("WIRING_BASE_REF", "origin/absent");
+    assert_eq!(
+        code, 2,
+        "a named base that is missing fails closed; report was:\n{report}"
+    );
+    assert!(
+        report.contains("WIRING_BASE_REF=origin/absent names no commit in this checkout"),
+        "report was:\n{report}"
+    );
+}
+
+#[test]
+fn an_unreadable_base_file_is_an_infrastructure_error() {
+    let scratch = Scratch::new("ratchet-no-file");
+    let missing = scratch.0.join("absent.toml");
+    let (code, report) = scratch.run_against("WIRING_BASE_FILE", &missing.to_string_lossy());
+    assert_eq!(code, 2, "report was:\n{report}");
+    assert!(
+        report.contains("WIRING_BASE_FILE="),
+        "report was:\n{report}"
     );
 }

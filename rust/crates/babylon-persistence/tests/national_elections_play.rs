@@ -19,7 +19,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, MaterialCircuitState, PublicAccountId,
+    AccountId, CircuitAccounting, MaterialCircuitState, OrganizationAccountId, PublicAccountId,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -564,6 +564,21 @@ fn contest(contest: &ContestPage, organization: u64, incumbents: u64) -> String 
     )
 }
 
+/// What the organization's own account holds, the account member dues fill.
+fn organization_cash(live: &Live, config: &OrganizerConfig) -> i128 {
+    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+        return 0;
+    };
+    config.collection.as_ref().map_or(0, |collection| {
+        economy
+            .book
+            .cash(AccountId::Organization(OrganizationAccountId::from_bytes(
+                collection.organization_account_id,
+            )))
+            .map_or(0, Currency::micro_units)
+    })
+}
+
 /// The organization and its campaign at the close.
 fn organization_line(live: &Live) -> String {
     let config = live.material().organizer_config().expect("the organizer");
@@ -595,9 +610,11 @@ fn organization_line(live: &Live) -> String {
             .collect()
     });
     format!(
-        "members {} slices {} demands [{}] readiness w/n {}/{} | campaign {} doors {} at-work {} reach {reach} signatures {signatures}/{needed} members-to {:?} candidacies {:?} seats-held {:?}",
+        "members {} slices {} held {} org cash {} demands [{}] readiness w/n {}/{} | campaign {} doors {} at-work {} reach {reach} signatures {signatures}/{needed} members-to {:?} candidacies {:?} seats-held {:?}",
         workers(state),
         book.map_or(0, |book| book.roster.members().filter(|m| m.slice.is_some()).count()),
+        book.map_or(0, |book| book.detentions.len()),
+        m(organization_cash(live, config)),
         demands.join(" "),
         config
             .agitation

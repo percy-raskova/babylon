@@ -19,18 +19,9 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 
 - [Governance](governance.md) — Git workflow, session continuity, ai maintenance
 
-## Architecture Decision Records
+## Decisions
 
-- [ADR Index](adrs/README.md) — refactoring sequence proposed against the knowledge graph
-<!-- Vale: the ADR titles below are historical identifiers and keep their spelling. -->
-<!-- vale Vale.Spelling = NO -->
-  - [ADR-001](adrs/ADR-001-mechanical-file-splits.md) — Mechanical splits (defines.py, enums.py, OODA dedup)
-  - [ADR-002](adrs/ADR-002-protocol-kit-and-source-registry.md) — protocol_kit + SourceRegistry
-  - [ADR-003](adrs/ADR-003-system-abc.md) — Lift `System` Protocol to ABC
-  - [ADR-004](adrs/ADR-004-discriminated-event-union.md) — Discriminated `TickEvent` union
-  - [ADR-005](adrs/ADR-005-god-class-decomposition.md) — Decompose `postgres_runtime.py` + `simulation.py`
-  - [ADR-006](adrs/ADR-006-cleanup-batch.md) — Scenario ABC + remaining splits + orphan schemas
-<!-- vale Vale.Spelling = YES -->
+- [Decisions ledger](../../ai/decisions/LEDGER.md) — every settled ruling, one line each, and where deleted implementations live in git history. Search it before proposing a design or asking the Director.
 
 ## Specifications
 
@@ -39,9 +30,9 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 
 ## AI State
 
-- Decisions: `ai/decisions.yaml`
-- Roadmap: `ai/roadmap.md`
-- State: `ai/state.yaml`
+- Decisions: `ai/decisions/LEDGER.md` (ADR records in `ai/decisions/`)
+- Plan and status: Linear project P-PER-1
+- State: `ai/state.yaml` (historical evidence only)
 
 ## Changelog
 

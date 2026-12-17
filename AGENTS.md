@@ -5,6 +5,16 @@
 Use `NORTH_STAR.md` for game direction, `docs/concepts/architecture.rst` for the
 live boundary, and `docs/agents/governance.md` for contributor authority.
 
+## Settled decisions come first
+
+Before you propose a design or ask the Director a question, search
+`ai/decisions/LEDGER.md` for the topic, read the record it points to, and
+check git history for an earlier implementation (the ledger's section 4 lists
+the deleting commits; read old code with `git show <commit>^:<path>`). Port or
+adapt settled work and cite it. Ask only what the ledger and history leave
+open, and say what you checked. Record a new ruling in the ledger in the same
+PR (ADRs are listed by `mise run decisions:ledger`).
+
 ## Babylon
 
 Babylon is an entertainment-first emergent political-economy game, not a forecast
@@ -26,26 +36,10 @@ milestones (the Director's ruling of 2026-12-03):
 ADR250's gate list stays as history in Linear's "Old plan" milestones. File new
 work under milestones 1 to 4.
 
-## Rulings of 2026-12-03
+The Director's rulings of 2026-12-03 and 2026-12-17 (game length, god mode,
+the action grammar, scope for the 2027-01-08 checkpoint) are in the ledger.
 
-- A v1 game runs 260 periods (20 years) from founding. Then it ends and returns
-  the world state. The Party clock in `docs/gameplay/2026-10-25-porch-02.md` §6
-  stays the long-term plan.
-- Development runs in god mode. A global debug setting shows everything. Add
-  player-knowledge filters one at a time later, not first.
-- The hex is where an action happens, not what the player aims at (Amendment U
-  in ADR091, ADR317). An action aims at a typed target.
-- Non-player actors act through the same act schema as the player. "Event"
-  names that schema. ADR340 (PR #1102) records the events design.
-- The 3x3 of ADR177 and ADR187 is the player-facing grammar (proposed in the
-  2026-12-03 interview, welcomed by the Director). The nine Rust
-  practices file into its cells. The demo makes six work: investigate, agitate,
-  organize, strike, mutual aid, and capital strike played by the business, plus
-  state repression. Blockade, occupation, and damage wait.
-- Still open: the doctrine and chronology structure, the State's tech tree, and
-  the economy design issues PER-378, PER-379, and PER-380.
-
-Read `CONSTITUTION.md` v4.6.0 before a change to game law. ADR221 maps its predecessors and preserves history. `ai/mantras.yaml` is the canonical machine-readable orientation.
+Read `CONSTITUTION.md` v4.6.0 before a change to game law. ADR221 maps its predecessors and preserves history. `ai/mantras.yaml` restates its orientation; where they differ, the Constitution governs.
 
 ## Constitutional compact
 
@@ -71,7 +65,7 @@ Stop and ask the Director before a new primitive, weaker prohibition, or change 
 
 ## Working method
 
-Run implementation work through Subagent-Driven Development in the Superpowers package (`superpowers:subagent-driven-development`). Use `superpowers:executing-plans` only when no subagent tool exists. Inline work without dispatch breaks this rule.
+Split independent work across subagents where your harness has them. The Superpowers skills are optional: use them only where they are installed. Cloud sessions do not have them.
 
 Rust follows the Google Rust Style Guide, summarized with the EXC-01 to EXC-05 register in `docs/agents/rust-style.md`. Only that register allows an exception.
 
@@ -89,8 +83,7 @@ Client interface work follows `docs/agents/client-interface.md` (ADR350). Read i
 <!-- Vale: these paragraphs preserve literal crate, schema, and Linear identifiers. -->
 <!-- vale ste.UnapprovedWords = NO -->
 <!-- vale ste.NounClusters = NO -->
-The live Rust path is `babylon-kernel`, `babylon-graph`, `babylon-bsl`,
-`babylon-tick`, and `babylon-client`. Every BSL rule declares one causal role and evidence class. Built-in declarations must match `GOVERNED_RULE_ATTRIBUTIONS`. Unknown mod and fixture IDs remain self-declared.
+The game binaries are `babylon-runtime` (crate `babylon-persistence`, the authoritative runtime) and `babylon-client`. `rust/wiring.toml` is the authoritative list of what they reach; on 2026-12-17 the live crates were kernel, graph, bsl, material-circuit, circuit-worlds, recorded-labor, practice-contract, tick, persistence, client and interface. Every BSL rule declares one causal role and evidence class. Built-in declarations must match `GOVERNED_RULE_ATTRIBUTIONS`. Unknown mod and fixture IDs remain self-declared.
 
 Mechanics have typed effects. Recognizers, external events, and intents are exact-allowlist and default-deny. Restricted production footprints must equal their unique allowance rows, so CI rejects dead permissions. Executable shocks remain absent. The bounded organizer intent is explicitly allowlisted.
 
@@ -151,18 +144,18 @@ Linear alone owns current issue identity, scope, status, priority, dependencies,
 
 `ai/state.yaml` is historical implementation evidence, and `project/` is non-live context.
 
-Create regular lanes from `dev` and target `dev`. Use `feature/`, `fix/`, `docs/`, `refactor/`, `test/`, or a `codex/PER-123-short-name` lane. Link the PER identity as `docs/agents/governance.md` directs: `Part of PER-N` for partial delivery and `Fixes PER-N` only for final acceptance. Never commit directly to `dev` or `main`.
+Create regular lanes from `dev` and target `dev`. Use `feature/`, `fix/`, `docs/`, `refactor/`, `test/`, a `codex/PER-123-short-name` lane, or the `claude/` branch a cloud harness assigns. Link the PER identity as `docs/agents/governance.md` directs: `Part of PER-N` for partial delivery and `Fixes PER-N` only for final acceptance. Never commit directly to `dev` or `main`.
 
 During active development, game updates can break older saves, authored content, APIs, and serialized formats. Keep one current implementation. Do not spend work on compatibility or migrations solely to preserve older versions unless the Director explicitly requests it. Refuse unsupported inputs with a specific error. Delete obsolete code. Do not add shims, aliases, adapters, or deprecated paths.
 
 A critical hotfix alone can branch from and target `main`. Its Director-only merge requires a `dev` backport. For a release, prove `origin/main` is an ancestor of `origin/dev`, then qualify exact `dev` with `main.yml`. After the Director merge, return main through `release:prepare-dev-sync` before `release:tag` can publish.
 <!-- vale ste.NounClusters = YES -->
 <!-- vale Vale.Spelling = YES -->
-Use `type(scope): description`, one logical unit, and the required co-author trailer. Commit with `mise run commit -- "type(scope): description"`.
+Use `type(scope): description`, one logical unit, and the required co-author trailer. Commit with `mise run commit -- "type(scope): description"`; where mise is missing, use plain `git commit` (hooks still run; never `--no-verify`).
 
 Before merge, pin green CI to the PR head SHA. Copilot evidence is advisory. An unresolved review thread blocks.
 <!-- vale ste.UnapprovedWords = YES -->
-Use only `mise run pr:merge -- N`. Do not use `gh pr merge --auto`. The Director controls all merges to `main`.
+Merge with `mise run pr:merge -- N`. Where it cannot run (no GraphQL in a cloud session, or open code-scanning alerts it refuses on), merge through the REST merge endpoint with `merge_method=merge` and the head `sha`, after the same evidence: CI Gate green on that head, the branch up to date, no unresolved review thread. Do not use `gh pr merge --auto`. The Director controls all merges to `main`.
 
 Keep unrelated user changes unchanged. Report an unrelated fault unless the owner expands scope.
 

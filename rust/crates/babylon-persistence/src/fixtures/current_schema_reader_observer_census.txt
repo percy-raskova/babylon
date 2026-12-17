@@ -1,5 +1,5 @@
 # Current normalized territory; exact fresh schema-only PG17.11 census.
-# source|current_schema.sql|c74a8e1979af2d51679a3dd3ee016e089ba80b397e070f10e6a2b3d593e4f93e
+# source|current_schema.sql|92b42b3eb31a68205af49eb8ac9f048bd360da8edb46921d30337e13dac6e35f
 # source|current_archive.sql|cdab8ae603469030f2488edeefdb7e6edc945e4733881c959045f2f182866b2f
 # source|current_views.sql|94230ff978c1525fac9339bf309a7c6983538c64a68fe48f19c4f9bf6291ab7a
 # source|postgres_catalog.sql|a8f683d69de5ba7b88f8d9ffb71940a7be2cb48ad3b6b52d8447eec2774ff33d

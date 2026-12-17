@@ -162,7 +162,7 @@ const SOURCES: [SourceSchema; 13] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "169e6fd0c3df89d742719048f818ada59f6e209d1b5c28b2ed481b5033c4061a";
+const CURRENT_MARKER: &str = "68726bba6a5cbda22c5ab3ea94cedd238dcb33c3339f237e7a00576628fa5f47";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
     "f1dff543faa4774cdc800fdd632e762c9411ff7de7bbfc5eb38285d0585c0c06",

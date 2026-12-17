@@ -1407,7 +1407,7 @@ END $$;
 CREATE CONSTRAINT TRIGGER graph_component_marker_complete_v1 AFTER INSERT ON babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_component_marker_complete_v1();
 REVOKE ALL ON FUNCTION babylon_state.graph_keyframe_delete_guard_v1(),babylon_state.graph_component_marker_complete_v1() FROM PUBLIC;
 -- committed_material_tick_v4 (PER-412): a register with the class layer's ledger stores the ledger's
--- frame by reference in every period (state storage section 79: the frame's length and SHA-256, which
+-- frame by reference in every period (state storage section 80: the frame's length and SHA-256, which
 -- the period's envelope binds through the register's stored form). Only the tail and the period before
 -- it keep the frame itself, as one zstd keyframe. Committing period T deletes the keyframes older than
 -- T-1 in the marker's transaction. A world without the ledger stores no row here.

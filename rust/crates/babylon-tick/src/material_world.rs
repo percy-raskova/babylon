@@ -10,6 +10,10 @@ pub mod city_pd_detention;
 pub(crate) mod city_pd_execution;
 pub mod city_pd_stoppage;
 #[cfg(test)]
+mod campaign_fee_tests;
+#[cfg(test)]
+mod campaign_slates_tests;
+#[cfg(test)]
 mod county_debt_bind_tests;
 pub(crate) mod county_government;
 #[cfg(test)]

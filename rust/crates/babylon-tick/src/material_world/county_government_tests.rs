@@ -3,8 +3,8 @@
 //! the votes cost their groups' hours, the events carry their causes, and a play with no campaign
 //! keeps every byte of the county's frame.
 //!
-//! The organization's campaign acts (step 3) are not built, so a slate is given here as a
-//! fixture: the seam `county_government::campaign_slates` is where step 3 will feed it.
+//! A slate is given here as a fixture; `campaign_slates_tests` reads one from the organization's
+//! campaign (step 3).
 
 use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting};
 use babylon_practice_contract::{
@@ -31,7 +31,7 @@ const CREW_RATE_MICROS: i128 = 24_000_000;
 /// A pledged floor above it.
 const FLOOR_MICROS: i128 = 30_000_000;
 
-fn terms() -> CountyGovernmentTerms {
+pub(super) fn terms() -> CountyGovernmentTerms {
     CountyGovernmentTerms {
         county: *b"26163",
         terms: babylon_practice_contract::wayne_county_commission_terms(),
@@ -53,7 +53,7 @@ fn pay() -> Vec<CountyCrewPay> {
 
 /// The closed period 1 of the county world, its configuration, the state it opened with and its
 /// facts as if the period were `period`.
-fn period(period: u64) -> (CountyReviewConfig, CountyReviewState, CountyPeriodFacts) {
+pub(super) fn period(period: u64) -> (CountyReviewConfig, CountyReviewState, CountyPeriodFacts) {
     let (_, prepared) = organized_candidate();
     let config = config(1);
     let state = state_for(&config);
@@ -117,7 +117,7 @@ fn challenger(state: &CountyReviewState) -> Slate {
     .expect("the slate is well formed")
 }
 
-fn hold(
+pub(super) fn hold(
     state: &CountyReviewState,
     config: &CountyReviewConfig,
     facts: &CountyPeriodFacts,

@@ -314,6 +314,192 @@ fn agitation_requires_the_held_receipt_and_its_closed_debit() {
     .is_err());
 }
 
+/// The agitating campaign with the county's election terms, its canvass at the neighbourhood's
+/// hex, and acts of one hour, as the contact test's, so the household's free time covers them.
+fn campaigning_config() -> OrganizerConfig {
+    use babylon_practice_contract::{
+        OrganizerElectionCycle, OrganizerElectionTerms, MICHIGAN_COUNTY_FILING_FEE_MICROS,
+    };
+    let mut config = agitating_config();
+    config.contact_hours = 1;
+    config.election = Some(OrganizerElectionTerms {
+        county_geoid: "26163".to_owned(),
+        seats: 15,
+        home_seat: 3,
+        canvass_cell: config.agitation.expect("terms").neighbourhood_cell,
+        filing_fee_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
+        cycles: vec![OrganizerElectionCycle {
+            election_year: 2028,
+            filing_closes: 44,
+            count: 51,
+            seated: 53,
+        }],
+    });
+    config
+}
+
+/// A canvass knocks in the open (elections and government design C.2): the venue publishes it by
+/// its receipt alone, and it is a source City PD may read, by the live proof or the cold one. A
+/// declaration writes no public record.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one committed canvass is published, admitted both ways and refused by other proofs"
+)]
+fn a_canvass_requires_the_made_receipt_and_its_closed_debit() {
+    use babylon_practice_contract::{
+        OrganizerOutcome, OrganizerProgramme, OrganizerRate, PublicVenueRecordKind,
+    };
+    let config = campaigning_config();
+    let site = config.election.as_ref().expect("terms").canvass_cell;
+    let policy = PublicVenuePolicy::new(
+        config.campaign_id,
+        config.workplace_id,
+        config.controlled_actor_id,
+        config.workplace_partner.actor_id,
+        config.workplace_partner.authority_id,
+        900,
+        config.controlled_actor_id,
+        config.content_digest,
+        [9; 32],
+    )
+    .expect("public venue fixture supplies valid evidence");
+    let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+        .expect("public venue fixture supplies valid evidence");
+    let mut session =
+        organizer_aid_fixture::authored_session(foundation, config.clone(), false, false);
+    let mut sink = CollectingSink::default();
+    let declared = organizer_aid_fixture::commitment(
+        &session,
+        OrganizerChoice::DeclareCampaign {
+            programme: OrganizerProgramme {
+                county_pay_floor: Some(OrganizerRate {
+                    hourly_micros: 20_000_000,
+                }),
+                order_when_short: None,
+                private_pay_floor: None,
+            },
+        },
+    );
+    let candidate = organizer_aid_fixture::prepare(&session, Some(&declared));
+    organizer_aid_fixture::commit(&mut session, &mut sink, candidate);
+    {
+        let register = session.material();
+        let entries = register
+            .organizer_journal()
+            .and_then(|journal| journal.latest())
+            .expect("the period's entries");
+        assert_eq!(entries.receipts[0].outcome, OrganizerOutcome::CampaignDeclared);
+    }
+    let accepted = organizer_aid_fixture::commitment(&session, OrganizerChoice::Canvass { site });
+    let candidate = organizer_aid_fixture::prepare(&session, Some(&accepted));
+    organizer_aid_fixture::commit(&mut session, &mut sink, candidate);
+    let register = session.material();
+    let state = register.organizer_state().expect("organizer state");
+    let entries = register
+        .organizer_journal()
+        .expect("organizer journal")
+        .latest()
+        .expect("the period's entries");
+    let receipt = &entries.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::CanvassMade);
+    let publish = |commitment: &OrganizerCommitment,
+                   organizer: &OrganizerState,
+                   entries: &OrganizerPeriodJournalEntries| {
+        public_venue::publish_public_canvass(
+            &policy,
+            &config,
+            commitment,
+            organizer,
+            entries,
+            register.state(),
+        )
+    };
+    let publication = publish(&accepted, state, entries).expect("the canvass is published");
+    assert_eq!(publication.period, entries.period);
+    assert_eq!(
+        publication.kind,
+        PublicVenueRecordKind::CanvassMade {
+            organizer_receipt_id: receipt.receipt_id,
+        }
+    );
+    // The agitation publication refuses a canvass, and the canvass one a changed act.
+    assert!(public_venue::publish_public_agitation(
+        &policy,
+        &config,
+        &accepted,
+        state,
+        entries,
+        register.state()
+    )
+    .is_err());
+    let mut not_made = entries.clone();
+    not_made.receipts[0].outcome = OrganizerOutcome::InsufficientTime;
+    assert!(publish(&accepted, state, &not_made).is_err());
+    let mut more_hours = entries.clone();
+    more_hours.receipts[0].hours_spent += 1;
+    assert!(publish(&accepted, state, &more_hours).is_err());
+    let mut no_witness = state.clone();
+    no_witness.last_period_time_witness = None;
+    assert_eq!(
+        publish(&accepted, &no_witness, entries),
+        Err(public_venue::PublicVenueEvidenceError::MissingHouseholdDebit)
+    );
+    // A filing is published only where it was filed.
+    assert!(public_venue::publish_public_candidacy(
+        &policy,
+        &config,
+        &accepted,
+        state,
+        entries,
+        register.state()
+    )
+    .is_err());
+
+    let notice = babylon_practice_contract::initial_public_venue_notice(&policy)
+        .expect("public venue fixture supplies valid evidence");
+    let mut history = PublicVenueHistory {
+        policy: policy.clone(),
+        records: vec![notice],
+    };
+    let live = || PublicVenueSourceProof::Canvass {
+        config: &config,
+        commitment: &accepted,
+        organizer: state,
+        entries,
+        closed: register.state(),
+    };
+    let cold = |record| PublicVenueSourceProof::CommittedCanvass {
+        config: &config,
+        organizer: state,
+        entries,
+        closed: register.state(),
+        record,
+    };
+    assert!(public_venue::admit_public_venue_source(&history, live()).is_err());
+    history.records.push(publication.clone());
+    history.validate().expect("the history with the canvass");
+    let source = public_venue::admit_public_venue_source(&history, live())
+        .expect("the published canvass is a source");
+    assert_eq!(source.record(), &publication);
+    assert_eq!(
+        public_venue::admit_public_venue_source(&history, cold(&publication))
+            .expect("the committed canvass is the same source"),
+        source
+    );
+    assert!(public_venue::admit_public_venue_source(
+        &history,
+        PublicVenueSourceProof::CommittedCandidacy {
+            config: &config,
+            organizer: state,
+            entries,
+            closed: register.state(),
+            record: &publication,
+        }
+    )
+    .is_err());
+}
+
 /// The fixture campaign with strike terms and no agitation terms, so a call needs no
 /// readiness at the workplace, and a call of one hour, as the contact test's, so the
 /// household's free time covers it.

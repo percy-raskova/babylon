@@ -7,8 +7,8 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, DebtOrder, LaborCompensation, MaterialCircuitState, PayFightBook,
-    PeriodOrders, PublicAccountId, RateOrder, SiteId, UnitId,
+    AccountId, CircuitAccounting, DebtOrder, LaborCompensation, MaterialCatalog,
+    MaterialCircuitState, PayFightBook, PeriodOrders, PublicAccountId, RateOrder, SiteId, UnitId,
 };
 use babylon_practice_contract::{
     Body, CountyDebtOrder, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
@@ -25,7 +25,7 @@ use super::county_review_tests::{
 };
 use super::pay_fight::PayFightRegister;
 use super::tests::agency_control;
-use super::{CountyReviewRegisterError, MaterialWorldError};
+use super::{CountyReviewRegisterError, MaterialWorldError, MaterialWorldRegister};
 
 /// The holder of every seat as the game opens. A fixture.
 const INCUMBENTS: u64 = 900_900;
@@ -563,9 +563,9 @@ fn the_raise_meets_the_county_debt_bind_and_the_county_is_short_sooner() {
     );
 }
 
-#[test]
-fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the_rate() {
-    let floor = 30_000_000;
+/// The paid world opening period 1 with the mover in 10 seats and a county pay floor of
+/// `floor` moved at period 0: voted at 1, in force at 2.
+fn governed_opening(floor: i128) -> (MaterialCatalog, MaterialWorldRegister, LawRow) {
     let row = LawRow {
         effective: LawEffective {
             from: 2,
@@ -593,11 +593,19 @@ fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the
     let opening = opening
         .with_county_review(
             &catalog,
-            super::CountyReviewRegister::try_new(county.clone(), state)
+            super::CountyReviewRegister::try_new(county, state)
                 .expect("the governed state follows its configuration"),
             None,
         )
         .expect("the county fits the paid world");
+    (catalog, opening, row)
+}
+
+#[test]
+fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the_rate() {
+    let floor = 30_000_000;
+    let county = config(1);
+    let (catalog, opening, row) = governed_opening(floor);
 
     // A world that does not weigh the pay fight cannot carry the floor's rate.
     let mut unweighed = opening.prepare_next(&catalog).expect("the period closes");
@@ -629,6 +637,33 @@ fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the
     let rows = employer_rows(prepared.register().state());
     county_review_execution::resolve(&mut prepared, &catalog, &resolver(), Some(&terms()))
         .expect("the county's period resolves");
+    // The period's events carry the roll call, citing it as the body's decision.
+    let events = crate::causal_events::material_period_events(
+        &opening,
+        prepared.register(),
+        &babylon_practice_contract::StateForces::default(),
+        None,
+        None,
+    )
+    .expect("the period's events are well formed");
+    let roll_call = events
+        .events()
+        .iter()
+        .find(|event| {
+            event
+                .writes
+                .iter()
+                .any(|write| write.starts_with("county_roll_call/"))
+        })
+        .expect("the roll call is news in the period of the vote");
+    assert_eq!(
+        roll_call.writes,
+        vec!["county_roll_call/county_pay_floor/ayes/10/nays/5".to_owned()]
+    );
+    assert!(events
+        .decisions()
+        .iter()
+        .any(|decision| decision.kind == DecisionKind::CountyRollCall));
     let government = prepared
         .register()
         .county_review()

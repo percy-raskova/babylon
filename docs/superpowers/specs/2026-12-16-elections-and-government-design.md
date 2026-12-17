@@ -861,7 +861,13 @@ Deferred, with the reason for each:
 - The County Executive's election; Michigan's Legislature and Congress as contests (no roster).
 - Districts with their own make-up (no residence data).
 - The owners' campaign and its money, in a primary and in November (ceremony).
-- The emergency manager (needs the state as an actor).
+- The emergency manager (needs the state as an actor). The Director's vision (2026-12-17), for after
+  the 8 January slice: the takeover is the federal government's move, a FEMA-style body that says the
+  state and local government had their shot and takes the county over. The game may read the law
+  creatively here, since it is a game and not a simulator of Michigan's 2012 PA 436. A takeover should
+  ripple: it costs the government's standing with households and raises agitation where it lands. Two
+  shapes stay open: federal takeover direct, or a ladder where the state's manager comes first and the
+  federal body after it. Neither is ruled.
 - The unlawful-strike tag's effect, City PD's rows as budget levers (collision with PR #1231).
 - The seat's salary and drift in office.
 - Paid door hours; the relief roll as a lever; the ballot initiative of Charter 7.112 (its

@@ -1,0 +1,8 @@
+[package]
+name = "babylon-persistence"
+
+[dependencies]
+core = { path = "../core" }
+
+[dev-dependencies]
+orphan = { path = "../orphan" }

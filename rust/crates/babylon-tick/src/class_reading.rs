@@ -128,11 +128,29 @@ impl From<EvalError> for ClassReadingError {
     }
 }
 
+/// What one household's income this period owes to the order rather than to its own labour, as the
+/// class orientation reads it: its wages and the hours they brought back against the hours it gave,
+/// and what it took as an owner and from public budgets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HouseholdStake {
+    /// Wages from workplaces, in micro-units.
+    pub wages: u64,
+    /// The micro-hours its wages brought back (ADR322 H1).
+    pub commanded: u128,
+    /// The micro-hours it gave: on the clock and on agencies' paid visits (ADR322 H4).
+    pub given: u128,
+    /// Ownership distributions, in micro-units.
+    pub distributions: u64,
+    /// Public budget transfers, in micro-units.
+    pub transfers: u64,
+}
+
 /// The recorded writes and their audit receipts; both empty when the graph has no class layer.
 #[derive(Debug, Default)]
 pub struct ClassReadingEffects {
     writes: Vec<WriteRecord>,
     audit_receipts: Vec<AuditReceipt>,
+    stakes: BTreeMap<NodeId, HouseholdStake>,
 }
 
 impl ClassReadingEffects {
@@ -148,6 +166,12 @@ impl ClassReadingEffects {
     #[must_use]
     pub fn into_audit_receipts(self) -> Vec<AuditReceipt> {
         self.audit_receipts
+    }
+    /// Each household's stake in the order this period, by household node; a household with no
+    /// wage, distribution or transfer has none.
+    #[must_use]
+    pub fn stakes(&self) -> &BTreeMap<NodeId, HouseholdStake> {
+        &self.stakes
     }
 }
 
@@ -167,6 +191,7 @@ pub fn apply_class_reading(
     }
     validate_fields(context)?;
     let amounts = Amounts::read(graph, context, composition, receipts)?;
+    let stakes = stakes(&amounts)?;
     let places = read_places(graph, context, &amounts)?;
     let mut lumpen = BTreeMap::new();
     let mut banded = Vec::with_capacity(places.len());
@@ -203,7 +228,26 @@ pub fn apply_class_reading(
     Ok(ClassReadingEffects {
         writes: log.records,
         audit_receipts,
+        stakes,
     })
+}
+
+/// Each household's stake in the order, from the period's amounts.
+fn stakes(amounts: &Amounts) -> Result<BTreeMap<NodeId, HouseholdStake>, ClassReadingError> {
+    let mut stakes: BTreeMap<NodeId, HouseholdStake> = BTreeMap::new();
+    for (household, seller) in wage_sellers(amounts)? {
+        let stake = stakes.entry(household).or_default();
+        stake.wages = seller.cell.wages;
+        stake.commanded = seller.hours.commanded;
+        stake.given = seller.given()?;
+    }
+    for (household, paid) in &amounts.distributions {
+        stakes.entry(*household).or_default().distributions = *paid;
+    }
+    for (household, paid) in &amounts.transfers {
+        stakes.entry(*household).or_default().transfers = *paid;
+    }
+    Ok(stakes)
 }
 
 /// Whether the graph carries the class hypergraph, so a period's reading reads anything.
@@ -961,6 +1005,16 @@ impl Seller {
     fn is_zero(&self) -> bool {
         self.cell.is_zero() && self.hours == WageHours::default()
     }
+
+    /// The micro-hours the household gave: on the clock and on agencies' paid visits. The wage of
+    /// a paid visit is among the wages that brought hours back, so its hours are among the hours
+    /// given: without them the bribe would be overread.
+    fn given(&self) -> Result<u128, ClassReadingError> {
+        u128::from(self.cell.hours)
+            .checked_mul(MICROS_PER_HOUR)
+            .and_then(|at_work| at_work.checked_add(self.hours.visited))
+            .ok_or(ClassReadingError::Arithmetic)
+    }
 }
 
 /// Every household that sells labour power or got hours back through wages, and the relation it
@@ -980,13 +1034,7 @@ fn wage_sellers(amounts: &Amounts) -> Result<BTreeMap<NodeId, Seller>, ClassRead
         sellers.entry(*household).or_default().hours = *hours;
     }
     for seller in sellers.values_mut() {
-        // The wage of an agency's paid visit is among the wages that brought hours back, so the
-        // hours of the visit are among the hours given: without them the bribe would be overread.
-        let given = u128::from(seller.cell.hours)
-            .checked_mul(MICROS_PER_HOUR)
-            .and_then(|at_work| at_work.checked_add(seller.hours.visited))
-            .ok_or(ClassReadingError::Arithmetic)?;
-        if seller.hours.commanded > given {
+        if seller.hours.commanded > seller.given()? {
             seller.reads = Relation::LabourAristocracy;
         }
     }

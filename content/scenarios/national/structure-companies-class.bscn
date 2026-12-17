@@ -38,4 +38,14 @@
   ; micro-units of opening stock whose hours were never measured.
   (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
   (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD))
+  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)
+  ; The class orientation (ADR366): where the membership's persons survive this period. A pooled
+  ; household's persons who went without are class/without, at class/corner-without; the rest are at
+  ; class/corner. 0 not yet read, 1 liberal, 2 revolutionary, 3 fascist, 4 stranded (it went without
+  ; and no proven provision covers it). A class's shares are its persons by corner.
+  (deffield class/corner int intensive :member NodeType/HOUSEHOLD)
+  (deffield class/corner-without int intensive :member NodeType/HOUSEHOLD)
+  (deffield class/without int extensive :member NodeType/HOUSEHOLD)
+  ; What the order pays the household beyond its own labour, which revolution would strip: the share
+  ; of its wages that commands hours beyond those it works, and its ownership distributions.
+  (deffield class/rent-share currency extensive :member NodeType/HOUSEHOLD))

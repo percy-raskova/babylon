@@ -89,6 +89,7 @@ These refine the class-orientation ruling in the table above.
 | A delivered social wage lowers the subsistence bar a household must clear. Reform redistributes value; it never creates it. | ADR135 (P25 U9); `f754af423^:src/babylon/engine/systems/survival.py` |
 | The f to r gate: a household moves from fascist to revolutionary only when it is losing its stake, is next to a revolutionary pole, and has a solidarity edge. Otherwise the flow is zero. | spec-071 §9.4; `apply_fr_gate` in `f754af423^:src/babylon/formulas/consciousness_routing.py`, added in `9612eab18` |
 | When imperial rent falls, agitation is routed to the three poles by material position, not created fresh. | ADR016, ADR082; `route_agitation_to_ternary` and `compute_agitation_delta` in the same file |
+| Built: each household's corner is read every period from its own money. Going along clears with no unmet need; revolution clears only with an edge to the movement and proven provision, discounted by the share of the movement City PD left standing. Only a Contact fight the State failed proves provision. The order's hold (legitimacy) is a count of persons going along, never a score. | ADR366 |
 
 Older code worth reading before porting: `src/babylon/formulas/survival_calculus.py`
 (its sigmoid does not carry over under Amendments AM and AN),
@@ -146,6 +147,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR366](ADR366_class_orientation_from_what_each_household_survives_on.yaml) | 2026-12-17 | accepted | Each period every household lands liberal, revolutionary, fascist or stranded by whether going along or the movement keeps it, read from the period's own money; a Contact fight the State failed proves the movement's provision, and the orde… |  |
 | [ADR363](ADR363_the_organization_grows_before_a_call.yaml) | 2026-12-15 | accepted | The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck |  |
 | [ADR362](ADR362_a_short_county_chooses_creditors_or_city_pd.yaml) | 2026-12-14 | accepted | A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays |  |
 | [ADR361](ADR361_oppositions_read_from_measured_sides.yaml) | 2026-12-14 | proposed | The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule |  |

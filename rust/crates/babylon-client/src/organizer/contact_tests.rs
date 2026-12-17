@@ -58,6 +58,7 @@ fn control(label: &str) -> OrganizerAction {
         "Play this card" => ContactControl::Play,
         "Pass" => ContactControl::Pass,
         "Draft the engagement" => ContactControl::Draft,
+        "Start over" => ContactControl::Reset,
         other => panic!("no table control {other}"),
     })
 }
@@ -174,5 +175,31 @@ fn no_deal_no_table() {
             support::workspace_in(world),
         ),
         "the board offers no table without a deal"
+    );
+}
+
+#[test]
+fn a_sealed_hand_cannot_start_over() {
+    let mut app = dealt();
+    tests::press_named(&mut app, "Load or unload");
+    assert!(shown(&mut app, "Start over"));
+    assert!(usable(&app, "Start over"));
+    tests::press_named(&mut app, "Seal the hand");
+    if usable(&app, "Play this card") {
+        tests::press_named(&mut app, "Play this card");
+    } else {
+        tests::press_named(&mut app, "Pass");
+    }
+    assert!(!shown(&mut app, "Start over"));
+    assert!(!usable(&app, "Start over"));
+    let before = app.world().resource::<OrganizerClient>().contact.clone();
+    app.world_mut()
+        .write_message(OrganizerAction::Contact(ContactControl::Reset));
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().resource::<OrganizerClient>().contact,
+        before,
+        "the plays made on a sealed hand stand"
     );
 }

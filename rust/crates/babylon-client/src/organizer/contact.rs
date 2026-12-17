@@ -259,7 +259,7 @@ fn append_deck(text: &mut String, table: &ContactTable, offer: &OrganizerEngagem
         );
     }
     text.push_str(
-        "\nStreet is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here, or leave it to the engine with the same dice.",
+        "\nStreet is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here; a sealed hand is final, with no starting over. Or leave it to the engine with the same dice.",
     );
 }
 
@@ -458,7 +458,8 @@ pub(super) fn control_visible(
                         }
                         ContactControl::Play | ContactControl::Pass => table.awaiting(offer),
                         ContactControl::Draft => table.finished(offer),
-                        ContactControl::Reset => true,
+                        // A sealed hand is locked: only a hand still loading can start over.
+                        ContactControl::Reset => table.stage == ContactStage::Loading,
                     }
                 }),
         ),
@@ -501,7 +502,7 @@ pub(super) fn control_enabled(
                     engagement_choice(table, offer, false),
                 )
         }
-        ContactControl::Reset => !table.hand.is_empty() || !table.plays.is_empty(),
+        ContactControl::Reset => table.stage == ContactStage::Loading && !table.hand.is_empty(),
     }
 }
 
@@ -576,6 +577,9 @@ pub(super) fn perform(
             choose(client, choice);
         }
         ContactControl::Reset => {
+            if table.stage != ContactStage::Loading {
+                return false;
+            }
             let dealt = table.dealt;
             *table = ContactTable {
                 dealt,

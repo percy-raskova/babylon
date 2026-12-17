@@ -113,11 +113,7 @@ fn opening(
         babylon_practice_contract::initial_organizer_state(&config).expect("the opening organizer");
     let resolver = foundation.graph.stable_resolver();
     let catalog = &foundation.catalog;
-    // The game's class layer keeps its ledger from the opening (PER-412), opened on the moved money.
-    let class_hours = register.class_hours().map(|_| {
-        babylon_tick::material_world::ClassHoursRegister::open(catalog, &state)
-            .expect("the opening's ledger opens")
-    });
+    let class_hours = register.class_hours().is_some();
     let opening = MaterialWorldRegister::try_new(catalog, 0, state)
         .expect("the opening")
         .with_organizer_resolved(
@@ -151,12 +147,25 @@ fn opening(
             Some(resolver),
         )
         .expect("the pay fight binds");
-    match class_hours {
-        Some(ledger) => opening
-            .with_class_hours(catalog, ledger, Some(resolver))
-            .expect("the opening ledger fits"),
-        None => opening,
+    with_class_ledger(foundation, opening, class_hours)
+}
+
+/// Where the game keeps the class layer's ledger (PER-412), the rebuilt opening opens it on its own,
+/// moved money, as the runtime does.
+fn with_class_ledger(
+    foundation: &MaterialRuntimeFoundation,
+    opening: MaterialWorldRegister,
+    class_hours: bool,
+) -> MaterialWorldRegister {
+    if !class_hours {
+        return opening;
     }
+    let catalog = &foundation.catalog;
+    let ledger = babylon_tick::material_world::ClassHoursRegister::open(catalog, opening.state())
+        .expect("the opening's ledger opens");
+    opening
+        .with_class_hours(catalog, ledger, Some(foundation.graph.stable_resolver()))
+        .expect("the opening ledger fits")
 }
 
 fn organization_account(config: &OrganizerConfig) -> AccountId {

@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use babylon_practice_contract::OrganizerAllocation;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
 use babylon_practice_contract::ResolvedOrganizerPeriod;
@@ -30,6 +31,11 @@ use babylon_kernel::replay::ReplaySessionId;
 
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
+        doctrine: None,
+        organization: None,
+        agitation: None,
+        dues: None,
+        strike: None,
         hearing: None,
         review: None,
         schema_version: ORGANIZER_SCHEMA_VERSION,
@@ -71,6 +77,7 @@ pub(crate) fn config() -> OrganizerConfig {
                 review_condition: "Review after resolution".into(),
             })
             .collect(),
+        county_workplaces: Vec::new(),
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,
@@ -99,6 +106,7 @@ pub(crate) fn command(
     choice: OrganizerChoice,
 ) -> OrganizerCommand {
     OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
         allocation: if choice == OrganizerChoice::Collect {
             OrganizerAllocation::Collection {
                 target_cash_micros: config
@@ -931,8 +939,9 @@ pub(crate) fn inquiry_question_bytes_change_intent_identity_and_other_parameters
         practice_parameter_bytes_digest(&work).expect("the parameter bytes have a digest"),
         practice_parameter_bytes_digest(&maintenance).expect("the parameter bytes have a digest")
     );
+    // Byte 3 asks about another workplace of the county (ADR360 R7); the next is no question.
     let mut unknown = work.clone();
-    unknown.parameters[0].value_bytes[0] = 3;
+    unknown.parameters[0].value_bytes[0] = 4;
     assert_eq!(
         validate_practice_intent(&unknown),
         Err(PracticeIntentError::IntentParameterUnsupported)
@@ -1378,6 +1387,7 @@ pub(crate) fn finite_act(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
 }
@@ -1650,7 +1660,8 @@ pub(crate) fn finite_time_rejects_changed_admitted_commitments() {
             &finite_time(&config, 1),
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[],
-                collection: None
+                collection: None,
+                funds_micros: 0,
             },
         ),
         Err(OrganizerError::InvalidCommitment)
@@ -1709,6 +1720,7 @@ pub(crate) fn finite_named_fixed_control_uses_the_same_resolver_without_source_f
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[],
                 collection: None,
+                funds_micros: 0,
             }
         )
     );
@@ -2227,7 +2239,7 @@ pub(crate) fn partner_report_epoch_refuses_previous_captures_and_roundtrips_curr
         .expect("the fixture value encodes to its canonical bytes");
     let state_bytes = babylon_practice_contract::encode_organizer_state(&opening)
         .expect("the fixture value encodes to its canonical bytes");
-    assert!(config_bytes.starts_with(b"babylon.organizer-config.v11\0"));
+    assert!(config_bytes.starts_with(b"babylon.organizer-config.v12\0"));
     assert!(state_bytes.starts_with(b"babylon.organizer-state.v10\0"));
     assert_eq!(
         babylon_practice_contract::decode_organizer_config(&config_bytes)
@@ -2243,7 +2255,7 @@ pub(crate) fn partner_report_epoch_refuses_previous_captures_and_roundtrips_curr
     previous_config.schema_version = 11;
     let mut previous_state = opening.clone();
     previous_state.schema_version = 11;
-    let mut previous_config_bytes = b"babylon.organizer-config.v10\0".to_vec();
+    let mut previous_config_bytes = b"babylon.organizer-config.v11\0".to_vec();
     previous_config_bytes.extend(
         serde_json::to_vec(&previous_config).expect("the value serializes to canonical JSON bytes"),
     );

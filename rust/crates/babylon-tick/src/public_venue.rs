@@ -8,9 +8,9 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, CityPdIntent, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
-    OrganizerOutcome, OrganizerPartnerResponse, OrganizerPeriodJournalEntries, OrganizerReceipt,
-    OrganizerState, OrganizerTimeBindingMode, PublicVenueHistory, PublicVenuePolicy,
-    PublicVenueRecord, PublicVenueRecordKind,
+    OrganizerMeetingReceipt, OrganizerOutcome, OrganizerPartnerResponse,
+    OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerState, OrganizerTimeBindingMode,
+    PublicVenueHistory, PublicVenuePolicy, PublicVenueRecord, PublicVenueRecordKind,
 };
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -46,6 +46,20 @@ pub fn publish_public_contact(
     entries: &OrganizerPeriodJournalEntries,
     closed: &MaterialCircuitState,
 ) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        choice == OrganizerChoice::Reinforce
+    })?;
+    committed_contact_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+/// The receipt identity of the one receipt of `entries` that resolved `commitment`, when the
+/// commitment is this campaign's own and `admits` its choice.
+fn committed_receipt_id(
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    entries: &OrganizerPeriodJournalEntries,
+    admits: impl Fn(OrganizerChoice) -> bool,
+) -> Result<[u8; 32], PublicVenueEvidenceError> {
     use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
     babylon_practice_contract::validate_organizer_commitment(commitment).map_err(|_| Invalid)?;
     let command = &commitment.command;
@@ -55,7 +69,7 @@ pub fn publish_public_contact(
         || command.content_digest != config.content_digest
         || command.resource_digest
             != babylon_practice_contract::organizer_resource_digest().map_err(|_| Invalid)?
-        || command.choice != OrganizerChoice::Reinforce
+        || !admits(command.choice)
         || commitment.resolves_period != entries.period
     {
         return Err(Invalid);
@@ -79,19 +93,18 @@ pub fn publish_public_contact(
     {
         return Err(Invalid);
     }
-    committed_contact_record(policy, config, organizer, entries, closed, receipt_id)
+    Ok(receipt_id)
 }
 
-// This checks joins against the original committed occurrence, but the caller
-// supplies the authority that these are the authenticated original records.
-fn committed_contact_record(
+/// Check the policy, the organizer's pair and the period's entries against each other, and that
+/// the entries are of the period `closed` closed.
+fn committed_period(
     policy: &PublicVenuePolicy,
     config: &OrganizerConfig,
     organizer: &OrganizerState,
     entries: &OrganizerPeriodJournalEntries,
     closed: &MaterialCircuitState,
-    receipt_id: [u8; 32],
-) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+) -> Result<(), PublicVenueEvidenceError> {
     use PublicVenueEvidenceError::{InvalidOrganizerEvidence as Invalid, InvalidPolicy};
     policy.validate().map_err(|_| InvalidPolicy)?;
     babylon_practice_contract::validate_organizer_pair(config, organizer).map_err(|_| Invalid)?;
@@ -109,6 +122,22 @@ fn committed_contact_record(
     if organizer.period != entries.period || entries.period.checked_add(1) != Some(closed.period) {
         return Err(Invalid);
     }
+    Ok(())
+}
+
+/// The one receipt `receipt_id` of the committed period, after the policy, the organizer's
+/// pair and the period's entries are checked against each other and the receipt against its
+/// own derived identity.
+fn committed_receipt<'a>(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &'a OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<&'a OrganizerReceipt, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    committed_period(policy, config, organizer, entries, closed)?;
     let matches: Vec<_> = entries
         .receipts
         .iter()
@@ -129,6 +158,29 @@ fn committed_contact_record(
         commitment_id,
     )
     .map_err(|_| Invalid)?;
+    if receipt.receipt_id != expected_id
+        || receipt.actor_id != config.controlled_actor_id
+        || receipt.period != entries.period
+        || receipt.standing_work
+    {
+        return Err(Invalid);
+    }
+    Ok(receipt)
+}
+
+// This checks joins against the original committed occurrence, but the caller
+// supplies the authority that these are the authenticated original records.
+fn committed_contact_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    let receipt = committed_receipt(policy, config, organizer, entries, closed, receipt_id)?;
+    let expected_id = receipt.receipt_id;
     let expected_product = babylon_practice_contract::organizer_contact_product_id(
         expected_id,
         config.controlled_actor_id,
@@ -136,11 +188,7 @@ fn committed_contact_record(
         entries.period,
     )
     .map_err(|_| Invalid)?;
-    if receipt.receipt_id != expected_id
-        || receipt.actor_id != config.controlled_actor_id
-        || receipt.period != entries.period
-        || receipt.choice != OrganizerChoice::Reinforce
-        || receipt.standing_work
+    if receipt.choice != OrganizerChoice::Reinforce
         || receipt.outcome != OrganizerOutcome::ContactCompleted
         || receipt.partner_actor_id != Some(config.workplace_partner.actor_id)
         || receipt.partner_response != OrganizerPartnerResponse::Participated
@@ -161,26 +209,392 @@ fn committed_contact_record(
     {
         return Err(Invalid);
     }
-    validate_contact_debits(config, organizer, entries.period, receipt, closed)?;
+    validate_debits(
+        config,
+        organizer,
+        receipt,
+        closed,
+        DebitedHours {
+            actor: config.contact_hours,
+            partner: config.partner_response_hours,
+        },
+    )?;
+    contact_record(policy, entries.period, receipt.receipt_id, expected_product)
+}
+
+/// The venue's record of the contact of `period` that `receipt_id` completed with the product
+/// `contact_product_id`. It is not occurrence proof: [`publish_public_contact`] checks that.
+///
+/// # Errors
+/// Refuses a malformed policy or publication field.
+pub(crate) fn contact_record(
+    policy: &PublicVenuePolicy,
+    period: u64,
+    receipt_id: [u8; 32],
+    contact_product_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    PublicVenueRecord::from_policy(
+        policy,
+        period,
+        PublicVenueRecordKind::ContactCompleted {
+            organizer_receipt_id: receipt_id,
+            contact_product_id,
+        },
+    )
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
+}
+
+/// Publish the agitation the organizer held, after the organizer and time close.
+///
+/// Agitation addresses a class in the open, so the venue's record of it carries the
+/// organizer's receipt and the hex and nothing of the organization's members. Inputs must
+/// come from the same admitted committed period, as for [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, an act that was not held, or any missing/mismatched debit.
+pub fn publish_public_agitation(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        matches!(choice, OrganizerChoice::Agitate { .. })
+    })?;
+    committed_agitation_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+// As `committed_contact_record`: the caller supplies the authority that these are the
+// authenticated original records.
+fn committed_agitation_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    let receipt = committed_receipt(policy, config, organizer, entries, closed, receipt_id)?;
+    let terms = config.agitation.as_ref().ok_or(Invalid)?;
+    let OrganizerChoice::Agitate { site } = receipt.choice else {
+        return Err(Invalid);
+    };
+    if receipt.outcome != OrganizerOutcome::AgitationHeld
+        || !terms.is_legal_site(site)
+        || receipt.partner_actor_id.is_some()
+        || receipt.partner_response != OrganizerPartnerResponse::NotRequested
+        || receipt.contact_product_id.is_some()
+        || receipt.hours_spent != terms.agitation_hours
+    {
+        return Err(Invalid);
+    }
+    validate_debits(
+        config,
+        organizer,
+        receipt,
+        closed,
+        DebitedHours {
+            actor: terms.agitation_hours,
+            partner: 0,
+        },
+    )?;
+    agitation_record(policy, entries.period, receipt.receipt_id, site)
+}
+
+/// The venue's record of the agitation of `period` that `receipt_id` held at the hex `site`.
+/// It is not occurrence proof: [`publish_public_agitation`] checks that.
+///
+/// # Errors
+/// Refuses a malformed policy or publication field.
+fn agitation_record(
+    policy: &PublicVenuePolicy,
+    period: u64,
+    receipt_id: [u8; 32],
+    site: u64,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    PublicVenueRecord::from_policy(
+        policy,
+        period,
+        PublicVenueRecordKind::AgitationHeld {
+            organizer_receipt_id: receipt_id,
+            site,
+        },
+    )
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
+}
+
+/// Publish the strike the organizer called, after the organizer and time close.
+///
+/// A call is public from the period it is put, whatever the State holds, so the venue's record
+/// of it carries the organizer's receipt and nothing else; what the call asks stays the
+/// organization's own record. Inputs must come from the same admitted committed period, as for
+/// [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, a call that was not put, or any missing/mismatched debit.
+pub fn publish_public_strike_call(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        matches!(choice, OrganizerChoice::CallStrike { .. })
+    })?;
+    committed_strike_call_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+// As `committed_contact_record`: the caller supplies the authority that these are the
+// authenticated original records.
+fn committed_strike_call_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    let receipt = committed_receipt(policy, config, organizer, entries, closed, receipt_id)?;
+    if !matches!(receipt.choice, OrganizerChoice::CallStrike { .. })
+        || receipt.outcome != OrganizerOutcome::StrikeCalled
+        || receipt.partner_actor_id.is_some()
+        || receipt.partner_response != OrganizerPartnerResponse::NotRequested
+        || receipt.contact_product_id.is_some()
+        || receipt.hours_spent != config.contact_hours
+    {
+        return Err(Invalid);
+    }
+    validate_debits(
+        config,
+        organizer,
+        receipt,
+        closed,
+        DebitedHours {
+            actor: config.contact_hours,
+            partner: 0,
+        },
+    )?;
+    strike_call_record(policy, entries.period, receipt.receipt_id)
+}
+
+/// The venue's record of the strike `receipt_id` called in `period`. It is not occurrence
+/// proof: [`publish_public_strike_call`] checks that.
+///
+/// # Errors
+/// Refuses a malformed policy or publication field.
+fn strike_call_record(
+    policy: &PublicVenuePolicy,
+    period: u64,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    PublicVenueRecord::from_policy(
+        policy,
+        period,
+        PublicVenueRecordKind::StrikeCalled {
+            organizer_receipt_id: receipt_id,
+        },
+    )
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
+}
+
+/// Publish the contact the organizer made at another workplace of its county (ADR360 R8), after
+/// the organizer and time close.
+///
+/// A contact made at a workplace is public as the workplace contact is, so the venue's record of
+/// it carries the organizer's receipt and nothing else; which workplace stays the organization's
+/// own record. Inputs must come from the same admitted committed period, as for
+/// [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, a contact that was not made, or any missing/mismatched debit.
+pub fn publish_public_workplace_contact(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        matches!(choice, OrganizerChoice::OrganizeAt { .. })
+    })?;
+    committed_workplace_contact_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+// As `committed_contact_record`: the caller supplies the authority that these are the
+// authenticated original records.
+fn committed_workplace_contact_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    let receipt = committed_receipt(policy, config, organizer, entries, closed, receipt_id)?;
+    if !matches!(receipt.choice, OrganizerChoice::OrganizeAt { .. })
+        || receipt.outcome != OrganizerOutcome::WorkplaceContactMade
+        || receipt.partner_actor_id.is_some()
+        || receipt.partner_response != OrganizerPartnerResponse::NotRequested
+        || receipt.contact_product_id.is_some()
+        || receipt.hours_spent != config.contact_hours
+    {
+        return Err(Invalid);
+    }
+    validate_debits(
+        config,
+        organizer,
+        receipt,
+        closed,
+        DebitedHours {
+            actor: config.contact_hours,
+            partner: 0,
+        },
+    )?;
     PublicVenueRecord::from_policy(
         policy,
         entries.period,
-        PublicVenueRecordKind::ContactCompleted {
+        PublicVenueRecordKind::WorkplaceContactMade {
             organizer_receipt_id: receipt.receipt_id,
-            contact_product_id: expected_product,
         },
     )
-    .map_err(|_| InvalidPolicy)
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
 }
 
-fn validate_contact_debits(
+/// Publish the contacts the organization's member households made with their fellow workers at
+/// their own workplaces in the period just closed (ADR363 R2, the Director's ruling of
+/// 2026-12-15), after the organizer and time close.
+///
+/// Members who talk to the people they work beside organize in the open, as the organizer's own
+/// workplace contact does, so the venue's record carries the receipt of the meeting that reports
+/// the contacts and nothing else; who gave the hours and where stays the organization's own
+/// record. Inputs must come from the same admitted committed period, as for
+/// [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, a period whose meeting reports no member contact, or any
+/// missing/mismatched debit of the hours the members gave.
+pub fn publish_member_contacts(
+    policy: &PublicVenuePolicy,
     config: &OrganizerConfig,
     organizer: &OrganizerState,
-    period: u64,
-    receipt: &OrganizerReceipt,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = entries
+        .meeting
+        .as_ref()
+        .map(|meeting| meeting.receipt_id)
+        .ok_or(PublicVenueEvidenceError::InvalidOrganizerEvidence)?;
+    committed_member_contacts_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+// As `committed_contact_record`: the caller supplies the authority that these are the
+// authenticated original records.
+fn committed_member_contacts_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    committed_period(policy, config, organizer, entries, closed)?;
+    let meeting = entries
+        .meeting
+        .as_ref()
+        .filter(|meeting| {
+            meeting.receipt_id == receipt_id
+                && meeting.period == entries.period
+                && !meeting.member_contacts.is_empty()
+        })
+        .ok_or(Invalid)?;
+    validate_member_contact_debits(config, organizer, meeting, closed)?;
+    PublicVenueRecord::from_policy(
+        policy,
+        entries.period,
+        PublicVenueRecordKind::MemberContactsMade {
+            organizer_receipt_id: receipt_id,
+        },
+    )
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
+}
+
+/// Check that the hours each member slice gave to the contacts `meeting` reports are one debit of
+/// its group's household hours in the closed period.
+fn validate_member_contact_debits(
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    meeting: &OrganizerMeetingReceipt,
     closed: &MaterialCircuitState,
 ) -> Result<(), PublicVenueEvidenceError> {
     use PublicVenueEvidenceError::MissingHouseholdDebit as Debit;
+    let CircuitAccounting::Monetary(economy) = &closed.accounting else {
+        return Err(Debit);
+    };
+    let HouseholdTimeAccounting::Modeled(book) = &economy.household_time else {
+        return Err(Debit);
+    };
+    let witness = organizer
+        .last_period_time_witness
+        .as_ref()
+        .filter(|witness| witness.period == meeting.period)
+        .ok_or(Debit)?;
+    let mut ids = BTreeSet::new();
+    for made in &meeting.member_contacts {
+        for given in &made.hours {
+            let use_id =
+                babylon_practice_contract::member_contact_use_id(&made.receipt_id, given.member);
+            let charged = witness
+                .contribution_use_ids
+                .iter()
+                .filter(|id| **id == use_id)
+                .count();
+            let debited = book
+                .contributions
+                .iter()
+                .filter(|row| {
+                    row.period == meeting.period
+                        && row.contribution.use_id == use_id
+                        && row.contribution.principal_id.as_bytes() == given.household
+                        && row.contribution.actor_id == config.controlled_actor_id
+                        && row.contribution.hours == given.hours
+                })
+                .count();
+            if !ids.insert(use_id) || charged != 1 || debited != 1 {
+                return Err(Debit);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The hours an act debits from the households of the organizer's and the partner's bodies.
+#[derive(Clone, Copy)]
+struct DebitedHours {
+    actor: u64,
+    partner: u64,
+}
+
+/// Check that each hour `receipt` spent is one household debit of the closed period, and that
+/// the organizer's and the partner's bodies gave exactly `expected`.
+fn validate_debits(
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    receipt: &OrganizerReceipt,
+    closed: &MaterialCircuitState,
+    expected: DebitedHours,
+) -> Result<(), PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::MissingHouseholdDebit as Debit;
+    let period = receipt.period;
     let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
         return Err(Debit);
     };
@@ -241,7 +655,7 @@ fn validate_contact_debits(
             return Err(Debit);
         }
     }
-    if actor_hours != config.contact_hours || partner_hours != config.partner_response_hours {
+    if actor_hours != expected.actor || partner_hours != expected.partner {
         return Err(Debit);
     }
     Ok(())
@@ -515,6 +929,67 @@ pub enum PublicVenueSourceProof<'a> {
         closed: &'a MaterialCircuitState,
         record: &'a PublicVenueRecord,
     },
+    /// The agitation the organizer's accepted commitment held in the period just closed.
+    Agitation {
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    },
+    /// Original committed agitation, under the same host duty as `CommittedContact`.
+    CommittedAgitation {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
+    /// The strike the organizer's accepted commitment called in the period just closed.
+    StrikeCall {
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    },
+    /// Original committed strike call, under the same host duty as `CommittedContact`.
+    CommittedStrikeCall {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
+    /// The contact the organizer's accepted commitment made at another workplace of its county in
+    /// the period just closed (ADR360 R8).
+    WorkplaceContact {
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    },
+    /// Original committed contact at another workplace, under the same host duty as
+    /// `CommittedContact`.
+    CommittedWorkplaceContact {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
+    /// The contacts the organization's members made at their own workplaces (ADR363 R2), from the
+    /// period's own committed evidence: no command orders them, so the proof of the period just
+    /// closed and of an original committed period is the same, under the same host duty as
+    /// `CommittedContact`.
+    CommittedMemberContacts {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
 }
 /// Verified source token. Only reconstruction from original proof can make one.
 /// The host publishes tokens only with the corresponding committed history.
@@ -532,7 +1007,8 @@ impl AdmittedPublicVenueSource {
 ///
 /// The caller must authenticate the original committed envelope, marker and
 /// foundation; these joins alone cannot establish durable authority. The cold
-/// `CommittedContact` proof does not re-admit or reconstruct a private command.
+/// `CommittedContact`, `CommittedAgitation`, `CommittedStrikeCall` and `CommittedWorkplaceContact`
+/// proofs do not re-admit or reconstruct a private command.
 ///
 /// # Errors
 /// Refuses a foreign policy, missing publication, or mismatched original proof.
@@ -542,8 +1018,25 @@ pub fn admit_public_venue_source(
 ) -> Result<AdmittedPublicVenueSource, PublicVenueEvidenceError> {
     use PublicVenueEvidenceError::{InvalidPolicy, InvalidPublicationAccess as Invalid};
     history.validate().map_err(|_| InvalidPolicy)?;
-    let policy = &history.policy;
-    let record = match proof {
+    let record = proven_record(&history.policy, proof)?;
+    if history
+        .records
+        .iter()
+        .filter(|published| **published == record)
+        .count()
+        != 1
+    {
+        return Err(Invalid);
+    }
+    Ok(AdmittedPublicVenueSource { record })
+}
+/// The record `proof` makes under `policy`, which the venue must have published exactly once.
+fn proven_record(
+    policy: &PublicVenuePolicy,
+    proof: PublicVenueSourceProof<'_>,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidPolicy;
+    Ok(match proof {
         PublicVenueSourceProof::InitialNotice => {
             babylon_practice_contract::initial_public_venue_notice(policy)
                 .map_err(|_| InvalidPolicy)?
@@ -561,38 +1054,121 @@ pub fn admit_public_venue_source(
             entries,
             closed,
             record,
-        } => {
-            let PublicVenueRecordKind::ContactCompleted {
-                organizer_receipt_id,
-                ..
-            } = &record.kind
-            else {
-                return Err(Invalid);
-            };
-            let reconstructed = committed_contact_record(
-                policy,
-                config,
-                organizer,
-                entries,
-                closed,
-                *organizer_receipt_id,
-            )?;
-            if reconstructed != *record {
-                return Err(Invalid);
-            }
-            reconstructed
-        }
-    };
-    if history
-        .records
-        .iter()
-        .filter(|published| **published == record)
-        .count()
-        != 1
-    {
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::ContactCompleted { .. }),
+            |receipt_id| {
+                committed_contact_record(policy, config, organizer, entries, closed, receipt_id)
+            },
+        )?,
+        PublicVenueSourceProof::Agitation {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        } => publish_public_agitation(policy, config, commitment, organizer, entries, closed)?,
+        PublicVenueSourceProof::CommittedAgitation {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::AgitationHeld { .. }),
+            |receipt_id| {
+                committed_agitation_record(policy, config, organizer, entries, closed, receipt_id)
+            },
+        )?,
+        PublicVenueSourceProof::StrikeCall {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        } => publish_public_strike_call(policy, config, commitment, organizer, entries, closed)?,
+        PublicVenueSourceProof::CommittedStrikeCall {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::StrikeCalled { .. }),
+            |receipt_id| {
+                committed_strike_call_record(policy, config, organizer, entries, closed, receipt_id)
+            },
+        )?,
+        PublicVenueSourceProof::WorkplaceContact {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        } => publish_public_workplace_contact(
+            policy, config, commitment, organizer, entries, closed,
+        )?,
+        PublicVenueSourceProof::CommittedWorkplaceContact {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::WorkplaceContactMade { .. }),
+            |receipt_id| {
+                committed_workplace_contact_record(
+                    policy, config, organizer, entries, closed, receipt_id,
+                )
+            },
+        )?,
+        PublicVenueSourceProof::CommittedMemberContacts {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed_member_contacts(policy, config, organizer, entries, closed, record)?,
+    })
+}
+/// The record of the members' contacts (ADR363 R2) rebuilt from the evidence of its period.
+fn reconstructed_member_contacts(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    record: &PublicVenueRecord,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    reconstructed(
+        record,
+        |kind| matches!(kind, PublicVenueRecordKind::MemberContactsMade { .. }),
+        |receipt_id| {
+            committed_member_contacts_record(policy, config, organizer, entries, closed, receipt_id)
+        },
+    )
+}
+/// `record` rebuilt by `rebuild` from the original evidence of its committed period, when it is
+/// of the kind the proof names (`proof_kind`) and rebuilds to exactly itself.
+fn reconstructed(
+    record: &PublicVenueRecord,
+    proof_kind: impl FnOnce(&PublicVenueRecordKind) -> bool,
+    rebuild: impl FnOnce([u8; 32]) -> Result<PublicVenueRecord, PublicVenueEvidenceError>,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidPublicationAccess as Invalid;
+    let receipt_id = record
+        .kind
+        .organizer_receipt_id()
+        .filter(|_| proof_kind(&record.kind))
+        .ok_or(Invalid)?;
+    let original = rebuild(receipt_id)?;
+    if original != *record {
         return Err(Invalid);
     }
-    Ok(AdmittedPublicVenueSource { record })
+    Ok(original)
 }
 /// A public source read during an actually paid visit.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -126,6 +126,55 @@ const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
 /// mechanization ranges and industries as the very last tail.
 const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 40;
 
+/// `employers_move_pay` (ADR323, PF4): a market policy that sets the switch writes this version after 40 where
+/// that is written, else after every flag version, and before every other version, then every byte the same
+/// catalog writes without it.
+const EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION: u16 = 41;
+
+/// `public_debt` (ADR362): a market policy that carries the terms writes this version after 41 where that is
+/// written, else after every version before it, and before every other version, then every byte the same catalog
+/// writes without it, then its terms as the very last tail.
+const PUBLIC_DEBT_CATALOG_SCHEMA_VERSION: u16 = 42;
+
+/// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
+/// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
+/// and its lenders, counted as u32, in order.
+fn append_public_debt(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.public_debt.as_ref())
+    else {
+        return Ok(());
+    };
+    for value in [
+        terms.base_rate_bps,
+        terms.step_bps,
+        terms.highest_rate_bps,
+        terms.bound_periods,
+    ] {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+    out.extend_from_slice(&terms.opening_debt.micro_units().to_be_bytes());
+    super::state::try_append_bounded_rows(
+        out,
+        &terms.borrowers,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |b, borrower| {
+            b.extend_from_slice(&borrower.account.as_bytes());
+            super::state::append_bounded_rows(
+                b,
+                &borrower.lenders,
+                crate::MAX_MATERIAL_CIRCUIT_ROWS,
+                |b, lender| b.extend_from_slice(&lender.as_bytes()),
+            )
+        },
+    )
+}
+
 /// The bytes of a market policy's mechanization ranges and industries, written last where its switch is set: the
 /// count of ranges as u32, then each range's process, hours cut, cost cut and last step, in process order; then the
 /// count of industries as u32 and each industry's definition, opening fleet as u64 and unlock share as u16, in
@@ -520,6 +569,12 @@ fn append_tail_versions(
         if policy.mechanize_on_reinvest {
             out.extend_from_slice(&MECHANIZATION_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
+        if policy.employers_move_pay {
+            out.extend_from_slice(&EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.public_debt.is_some() {
+            out.extend_from_slice(&PUBLIC_DEBT_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
     }
     let blocks = catalog
         .handling_coefficients
@@ -650,5 +705,6 @@ fn append_tails(
     if shares {
         append_shares(out, catalog)?;
     }
-    append_mechanization(out, catalog)
+    append_mechanization(out, catalog)?;
+    append_public_debt(out, catalog)
 }

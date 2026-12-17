@@ -76,9 +76,9 @@ fn the_adjusted_country_s_staffing_accounts_carry_its_moves() {
             .sum();
         let accounts = projection::project_staffing_accounts(
             &composition,
-            tick.graph_report().result_stable_graph(),
+            tick.graph_report().result_stable_graph().into(),
             tick.material().register(),
-            Some(&opening),
+            Some((&opening).into()),
             &events,
             Some(&receipts),
         )

@@ -5,8 +5,8 @@ use bevy::prelude::*;
 use super::intent::PopoverKind;
 use super::place::Place;
 use super::state::{
-    Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen, TitleMenu,
-    Workspace,
+    ClassesRail, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
+    TitleMenu, Workspace,
 };
 
 /// A position in the state tree that a pure function or a test can hold without a Bevy world.
@@ -161,6 +161,7 @@ impl NavigationSnapshot {
                 Self::current(world),
                 Self::current(world),
                 Self::current(world),
+                Self::current(world),
             ),
         )
     }
@@ -257,6 +258,15 @@ impl NavigationSnapshot {
     pub const fn organizer_inspector(self) -> Option<OrganizerInspector> {
         match self.place {
             Some(Place::Organizer(inspector)) => Some(inspector),
+            _ => None,
+        }
+    }
+
+    /// The rail of the class hypergraph; `None` outside it.
+    #[must_use]
+    pub const fn classes_rail(self) -> Option<ClassesRail> {
+        match self.place {
+            Some(Place::Classes(rail)) => Some(rail),
             _ => None,
         }
     }

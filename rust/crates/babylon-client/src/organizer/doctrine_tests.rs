@@ -1,0 +1,498 @@
+//! The doctrine and State tree reading (PER-403): the board opens it, it draws the four trunks
+//! of the doctrine catalog, each node held, open to a declaration or blocked as the view says,
+//! it drafts a declaration that is reviewed and confirmed, and it names a node of the State's
+//! tree only once City PD has used it on the organization.
+use super::super::super::{self as ui, tests, ActionButton, OrganizerAction, TextPart};
+use crate::navigation::{support, GodMode, Perspective};
+use crate::observer::ObserverSession;
+use crate::organizer::{doctrine, OrganizerClient, OrganizerInspector};
+use babylon_persistence::runtime_session::{
+    OrganizerAllocation, OrganizerChoice, OrganizerRefusal, RuntimeSessionRequest,
+};
+use babylon_practice_contract::{
+    DoctrineAdoption, DoctrineStudy, OrganizerDoctrineNotice, OrganizerStateNodeUse, TreeKind,
+    TreeNodeId, BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS,
+    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY,
+    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
+};
+use bevy::prelude::*;
+
+const DOCTRINE: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Doctrine);
+
+fn used(slug: &str, first_period: u64) -> OrganizerStateNodeUse {
+    OrganizerStateNodeUse {
+        node: TreeNodeId::new(slug).expect("an authored slug"),
+        first_period,
+    }
+}
+
+/// The admitted fixture at its live period 3, with `nodes` used on the organization.
+fn fixture(nodes: Vec<OrganizerStateNodeUse>) -> App {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .state_nodes_used = nodes;
+    app.world_mut()
+        .resource_mut::<ObserverSession>()
+        .set_perspective(Perspective::PlayerKnowledge);
+    app.update();
+    app.update();
+    app
+}
+
+fn reading_in(app: &App, view: Perspective, god_mode: GodMode) -> String {
+    doctrine::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+        view,
+        god_mode,
+    )
+}
+
+fn reading(app: &App, god_mode: GodMode) -> String {
+    reading_in(app, Perspective::PlayerKnowledge, god_mode)
+}
+
+fn painted(app: &mut App, part: fn(&TextPart) -> bool) -> String {
+    let world = app.world_mut();
+    world
+        .query::<(&TextPart, &Text)>()
+        .iter(world)
+        .find_map(|(found, text)| part(found).then(|| text.0.clone()))
+        .expect("the workspace has the text part")
+}
+
+fn assert_in_order(text: &str, lines: &[&str]) {
+    let mut from = 0;
+    for line in lines {
+        let at = text[from..]
+            .find(line)
+            .unwrap_or_else(|| panic!("{line:?} is missing or out of order: {text}"));
+        from += at + line.len();
+    }
+}
+
+#[test]
+fn the_board_opens_the_reading_with_its_question() {
+    let mut app = fixture(Vec::new());
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&ActionButton>()
+            .iter(world)
+            .any(|button| button.0 == DOCTRINE),
+        "the board has the reading's control"
+    );
+    app.world_mut().write_message(DOCTRINE);
+    app.update();
+    app.update();
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Doctrine
+    );
+    assert_eq!(
+        painted(&mut app, |part| matches!(part, TextPart::InspectorTitle)),
+        "Doctrine and the State"
+    );
+    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    assert!(
+        body.starts_with(
+            "Which line do we declare, and what can the police do to us now, as far as we know?\n"
+        ),
+        "the reading opens with its question: {body}"
+    );
+}
+
+#[test]
+fn the_four_trunks_show_every_node_as_not_held_with_what_it_asks_and_grants() {
+    let app = fixture(Vec::new());
+    let body = reading(&app, GodMode::Off);
+    assert_in_order(
+        &body,
+        &[
+            "OUR LINE · read at period 3",
+            "This campaign does not play the doctrine tree.",
+            "MASS LINE\n",
+            "1 · Social investigation · not held",
+            "2 · From the masses to the masses · not held",
+            "3 · Serve the people · not held",
+            "DEMOCRATIC CENTRALISM\n",
+            "1 · Binding meetings · not held",
+            "2 · Criticism and self criticism · not held",
+            "3 · Closed cells · not held",
+            "ANTI-IMPERIALIST LINE · excludes trade-union economism\n",
+            "1 · Labour aristocracy thesis · not held",
+            "2 · Oppressed nations · not held",
+            "3 · Gender strand · not held",
+            "TRADE-UNION ECONOMISM · excludes the anti-imperialist line\n",
+            "1 · Workplace committees · not held",
+            "2 · Wage demands · not held",
+            "3 · Thirty for forty · not held",
+        ],
+    );
+    assert_eq!(body.matches("· not held").count(), 12, "{body}");
+    assert!(!body.contains("· held"), "no holding is invented: {body}");
+    // One node in full: what it requires and excludes, its cost and upkeep, and its grants.
+    assert_in_order(
+        &body,
+        &[
+            "3 · Serve the people · not held",
+            "   Requires · From the masses to the masses",
+            "   Excludes · nothing",
+            "   Cost to adopt · 8 hours and $200.00",
+            "   Upkeep · 2 hours a period",
+            "   Grants · tag base-area",
+        ],
+    );
+    assert_in_order(
+        &body,
+        &[
+            "1 · Workplace committees · not held",
+            "   Requires · nothing",
+            "   Excludes · Labour aristocracy thesis",
+            "   Grants · opens Strike; Strike may aim at a labor process; tag ",
+        ],
+    );
+}
+
+#[test]
+fn a_state_node_is_named_only_once_it_was_used_against_us() {
+    let app = fixture(vec![used(OBSERVE_PUBLIC_ACTIVITY, 2)]);
+    let body = reading(&app, GodMode::Off);
+    assert_in_order(
+        &body,
+        &[
+            "THE STATE · CITY PD",
+            "Node 1 · Observe public activity · used against us since period 2",
+            "Node 2 · Not known to us",
+            "Node 3 · Not known to us",
+            "Node 4 · Not known to us",
+            "Node 5 · Not known to us",
+            "Node 6 · Not known to us",
+        ],
+    );
+    for hidden in [
+        "Detain",
+        "Watch the workplace",
+        "Informant",
+        "Fusion",
+        "Federal",
+    ] {
+        assert!(!body.contains(hidden), "{hidden:?} leaks: {body}");
+    }
+
+    let app = fixture(vec![
+        used(OBSERVE_PUBLIC_ACTIVITY, 2),
+        used(DETAIN_KNOWN_ORGANIZERS, 3),
+    ]);
+    let body = reading(&app, GodMode::Off);
+    assert_in_order(
+        &body,
+        &[
+            "Node 1 · Observe public activity · used against us since period 2",
+            "Node 2 · Detain known organizers · used against us since period 3",
+            "Node 3 · Not known to us",
+        ],
+    );
+
+    let app = fixture(Vec::new());
+    let body = reading(&app, GodMode::Off);
+    assert_eq!(body.matches("· Not known to us").count(), 6, "{body}");
+}
+
+#[test]
+fn the_full_view_keeps_the_known_only_rule_and_says_the_holding_is_not_received() {
+    let app = fixture(vec![used(OBSERVE_PUBLIC_ACTIVITY, 2)]);
+    let full = reading_in(&app, Perspective::FullObserver, GodMode::On);
+    assert!(
+        full.contains("FULL VIEW · The client does not receive the State's holding"),
+        "{full}"
+    );
+    assert_eq!(full.matches("· Not known to us").count(), 5, "{full}");
+    assert!(!full.contains("Informant"), "{full}");
+    for (view, god_mode) in [
+        (Perspective::PlayerKnowledge, GodMode::On),
+        (Perspective::PlayerKnowledge, GodMode::Off),
+        (Perspective::FullObserver, GodMode::Off),
+    ] {
+        let known = reading_in(&app, view, god_mode);
+        assert!(
+            !known.contains("FULL VIEW"),
+            "{view:?} {god_mode:?}: {known}"
+        );
+    }
+}
+
+fn declare(slug: &str) -> OrganizerChoice {
+    OrganizerChoice::DeclareDoctrine {
+        node: TreeNodeId::new(slug)
+            .expect("an authored slug")
+            .identity(TreeKind::Doctrine),
+    }
+}
+
+/// The fixture in a campaign that plays the doctrine tree, holding `held` with `upkeep_hours` of
+/// upkeep out of 8 standing organizer hours.
+fn playing(held: &[(&str, u64)], upkeep_hours: u64) -> App {
+    playing_studying(held, upkeep_hours, &[])
+}
+
+/// As [`playing`], with `studying` nodes in study and the hours paid toward each.
+fn playing_studying(held: &[(&str, u64)], upkeep_hours: u64, studying: &[(&str, u64)]) -> App {
+    // The scene fixture as it stands: changing the perspective would leave a request in flight.
+    let (mut app, _) = tests::admitted_scene_fixture();
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .doctrine = Some(OrganizerDoctrineNotice {
+        held: held
+            .iter()
+            .map(|(slug, adopted_period)| DoctrineAdoption {
+                node: TreeNodeId::new(slug).expect("an authored slug"),
+                adopted_period: *adopted_period,
+            })
+            .collect(),
+        upkeep_hours,
+        hours_available: 8,
+        organization_account_id: None,
+        studying: studying
+            .iter()
+            .map(|(slug, hours_paid)| DoctrineStudy {
+                node: TreeNodeId::new(slug).expect("an authored slug"),
+                hours_paid: *hours_paid,
+            })
+            .collect(),
+    });
+    app.update();
+    app.update();
+    app
+}
+
+#[test]
+fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
+    let app = playing(&[(WORKPLACE_COMMITTEES, 2)], 1);
+    let body = reading(&app, GodMode::Off);
+    assert_in_order(
+        &body,
+        &[
+            "OUR LINE · read at period 3",
+            "We hold 1 node. Upkeep takes 1 of our 8 hours a period. Declaring a node is this period's ruling",
+            "1 · Social investigation · can declare",
+            "2 · From the masses to the masses · blocked · declare Social investigation first",
+            "1 · Binding meetings · can declare",
+            "2 · Criticism and self criticism · blocked · declare Binding meetings first",
+            "1 · Labour aristocracy thesis · blocked · Workplace committees excludes it",
+            "2 · Oppressed nations · blocked · declare Labour aristocracy thesis first",
+            "1 · Workplace committees · held since period 2",
+            "2 · Wage demands · can declare",
+            "3 · Thirty for forty · blocked · declare Wage demands first",
+        ],
+    );
+    assert!(!body.contains("· not held"), "{body}");
+    assert!(!body.contains("does not play the doctrine tree"), "{body}");
+
+    // Hours: 8 hours of cost do not fit the 7 that 1 hour of upkeep leaves of 8, so it is studied.
+    let app = playing(&[(BINDING_MEETINGS, 2)], 1);
+    let body = reading(&app, GodMode::Off);
+    assert!(
+        body.contains(
+            "2 · Criticism and self criticism · can study · a period puts in 7 hours after upkeep"
+        ),
+        "{body}"
+    );
+    // Upkeep that takes every standing hour leaves nothing to study with.
+    let app = playing(&[(BINDING_MEETINGS, 2)], 8);
+    let body = reading(&app, GodMode::Off);
+    assert!(
+        body.contains("2 · Criticism and self criticism · blocked · upkeep takes all 8 of our standing hours a period, so none are left to study it"),
+        "{body}"
+    );
+    // Money: the fixture's organization has no account of its own, and the page says so.
+    let app = playing(
+        &[
+            (SOCIAL_INVESTIGATION, 1),
+            (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        ],
+        2,
+    );
+    let body = reading(&app, GodMode::Off);
+    assert!(
+        body.contains("3 · Serve the people · blocked · it costs $200.00, and we have no account of our own to pay it from"),
+        "{body}"
+    );
+    assert!(body.contains("We hold 2 nodes."), "{body}");
+}
+
+#[test]
+fn a_node_in_study_reads_its_hours_and_what_the_next_declaration_pays() {
+    let app = playing_studying(
+        &[(BINDING_MEETINGS, 2), (SOCIAL_INVESTIGATION, 3)],
+        3,
+        &[
+            (CRITICISM_AND_SELF_CRITICISM, 7),
+            (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        ],
+    );
+    let body = reading(&app, GodMode::Off);
+    assert_in_order(
+        &body,
+        &[
+            "We hold 2 nodes. Studying criticism and self criticism: 7 of 8 hours. Studying from the masses to the masses: 2 of 8 hours.",
+            "2 · From the masses to the masses · can study · a period puts in 5 hours after upkeep · studied 2 of 8 hours",
+            "2 · Criticism and self criticism · can declare · next period pays the rest · studied 7 of 8 hours",
+        ],
+    );
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    let masses = declare(FROM_THE_MASSES_TO_THE_MASSES);
+    let criticism = declare(CRITICISM_AND_SELF_CRITICISM);
+    assert_eq!(doctrine::declaration_hours(view, masses), Some(5));
+    assert_eq!(doctrine::declaration_hours(view, criticism), Some(1));
+    assert!(doctrine::studies(view, masses));
+    assert!(!doctrine::studies(view, criticism));
+    assert_eq!(
+        doctrine::study_terms(view, masses).as_deref(),
+        Some(
+            "Study · this puts in 5 of the 6 hours it still owes, kept toward it; 2 studied so far"
+        )
+    );
+    assert_eq!(
+        doctrine::study_terms(view, criticism).as_deref(),
+        Some("This pays the last 1 hour of 8 hours and adopts it; 7 already studied")
+    );
+    assert_eq!(doctrine::refusal(view, masses), None);
+    let session = app.world().resource::<ObserverSession>();
+    assert!(doctrine::declares(masses, client, session));
+    assert!(ui::enabled(
+        OrganizerAction::Choose(masses),
+        client,
+        session
+    ));
+
+    // A node whose requirement lapsed keeps its hours on the page.
+    let app = playing_studying(&[], 0, &[(CRITICISM_AND_SELF_CRITICISM, 7)]);
+    let body = reading(&app, GodMode::Off);
+    assert!(
+        body.contains("2 · Criticism and self criticism · blocked · declare Binding meetings first · studied 7 of 8 hours"),
+        "{body}"
+    );
+}
+
+#[test]
+fn the_reading_offers_a_declaration_only_for_a_node_we_do_not_hold() {
+    let app = playing(&[(WORKPLACE_COMMITTEES, 2)], 1);
+    let client = app.world().resource::<OrganizerClient>();
+    let session = app.world().resource::<ObserverSession>();
+    assert!(doctrine::declares(declare(WAGE_DEMANDS), client, session));
+    assert!(
+        !doctrine::declares(declare(WORKPLACE_COMMITTEES), client, session),
+        "a held node has no control"
+    );
+    assert!(doctrine::declares(
+        declare(LABOUR_ARISTOCRACY_THESIS),
+        client,
+        session
+    ));
+    assert!(ui::enabled(
+        OrganizerAction::Choose(declare(WAGE_DEMANDS)),
+        client,
+        session
+    ));
+    assert!(
+        !ui::enabled(
+            OrganizerAction::Choose(declare(LABOUR_ARISTOCRACY_THESIS)),
+            client,
+            session
+        ),
+        "an excluded node's control is shown and cannot be used"
+    );
+    let view = client.view.as_ref().expect("fixture status");
+    assert_eq!(
+        doctrine::refusal(view, declare(LABOUR_ARISTOCRACY_THESIS)),
+        Some(OrganizerRefusal::DoctrineExcluded)
+    );
+    assert_eq!(
+        doctrine::refusal(view, declare(SERVE_THE_PEOPLE)),
+        Some(OrganizerRefusal::DoctrineRequirementMissing)
+    );
+    assert_eq!(doctrine::refusal(view, OrganizerChoice::Reinforce), None);
+
+    // A campaign that does not play the tree offers no declaration.
+    let app = fixture(Vec::new());
+    let client = app.world().resource::<OrganizerClient>();
+    let session = app.world().resource::<ObserverSession>();
+    assert!(!doctrine::declares(
+        declare(SOCIAL_INVESTIGATION),
+        client,
+        session
+    ));
+    assert_eq!(
+        doctrine::refusal(
+            client.view.as_ref().expect("fixture status"),
+            declare(SOCIAL_INVESTIGATION)
+        ),
+        Some(OrganizerRefusal::DoctrineUnavailable)
+    );
+}
+
+#[test]
+fn a_declaration_is_drafted_on_the_reading_then_reviewed_and_confirmed() {
+    let mut app = playing(&[(WORKPLACE_COMMITTEES, 2)], 1);
+    app.world_mut().write_message(DOCTRINE);
+    app.update();
+    app.update();
+    tests::press_named(&mut app, "Declare wage demands");
+    assert_eq!(
+        app.world().resource::<OrganizerClient>().choice(),
+        declare(WAGE_DEMANDS)
+    );
+    assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
+    tests::press_named(&mut app, "Review choice");
+    let client = app.world().resource::<OrganizerClient>();
+    assert!(
+        matches!(
+            &client.outbox,
+            Some(RuntimeSessionRequest::PreviewOrganizer { command, .. })
+                if command.choice == declare(WAGE_DEMANDS)
+                    && command.allocation == OrganizerAllocation::None
+        ),
+        "review asks the runtime to preview the declaration: {:?} · {}",
+        client.outbox,
+        client.message
+    );
+    app.world_mut()
+        .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+            let mut session = world.resource_mut::<ObserverSession>();
+            let Some(RuntimeSessionRequest::PreviewOrganizer {
+                request_id,
+                command,
+                ..
+            }) = client.outbox.take()
+            else {
+                panic!("the choice queued a review request")
+            };
+            let mut preview = tests::preview_for(&command);
+            preview.required_hours = 4;
+            client
+                .previewed(request_id, preview, &mut session)
+                .expect("matching preview response");
+        });
+    app.update();
+    let review = tests::painted_text(&mut app, false);
+    assert!(review.contains("Declare wage demands"), "{review}");
+    tests::press_named(&mut app, "Confirm ruling");
+    let client = app.world().resource::<OrganizerClient>();
+    assert!(
+        matches!(
+            &client.outbox,
+            Some(RuntimeSessionRequest::SubmitOrganizer { command, .. })
+                if command.choice == declare(WAGE_DEMANDS)
+        ),
+        "confirming submits the declaration as the period's ruling"
+    );
+}

@@ -31,6 +31,11 @@ fn organizer() -> OrganizerConfig {
         permits_maintenance_report: false,
     };
     OrganizerConfig {
+        doctrine: None,
+        agitation: None,
+        dues: None,
+        organization: None,
+        strike: None,
         hearing: None,
         review: None,
         schema_version: ORGANIZER_SCHEMA_VERSION,
@@ -47,6 +52,7 @@ fn organizer() -> OrganizerConfig {
         participants: vec![],
         time_binding: OrganizerTimeBindingMode::FixedTimeControl,
         aid_bindings: vec![],
+        county_workplaces: Vec::new(),
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,

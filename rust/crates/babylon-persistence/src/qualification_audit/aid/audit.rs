@@ -314,6 +314,39 @@ pub fn material_disclosure(
         .map_err(|_| Refusal::Capture)
 }
 
+/// Put on a disclosure made from `register` what its strike fund took and paid in the period that closed,
+/// from that period's committed receipts (PER-403). The register keeps no receipt of a closed period, so
+/// [`material_disclosure`] alone carries none of these.
+pub fn disclose_closed_fund(
+    disclosure: &mut OrganizerSnapshot,
+    register: &MaterialWorldRegister,
+    admitted: &CommittedMaterialReceipts,
+) {
+    crate::organizer_runtime::disclose_closed_fund(disclosure, register, &admitted.receipts);
+}
+
+/// Carry onto a disclosure made from a register alone the closed period's strike fund figures `shown`
+/// holds, which no register can refuse. A disclosure that read the period's receipts keeps its own.
+pub fn carry_closed_fund(disclosure: &mut OrganizerSnapshot, shown: &OrganizerSnapshot) {
+    crate::organizer_runtime::carry_closed_fund(disclosure, shown);
+}
+
+/// Whether the register answers for a disclosure of the period `admitted` closed, and that period's receipts
+/// for what the disclosure says its strike fund took and paid in it.
+fn committed_disclosure_matches(
+    catalog: &MaterialCatalog,
+    admitted: &CommittedMaterialReceipts,
+    register: &MaterialWorldRegister,
+    after: &OrganizerSnapshot,
+) -> Result<bool> {
+    Ok(
+        crate::organizer_runtime::aid_snapshot_matches(catalog, register, after)
+            .map_err(|_| Refusal::Identity)?
+            && crate::organizer_runtime::closed_fund_answers(register, &admitted.receipts, after)
+                .map_err(|_| Refusal::Identity)?,
+    )
+}
+
 impl Audit {
     /// Capture the original public offer from a complete observer's authenticated
     /// register. The caller must bind that register to its campaign/foundation.
@@ -412,8 +445,7 @@ impl Audit {
         let config = register.organizer_config().ok_or(Refusal::Capture)?;
         if self.campaign != Some(config.campaign_id)
             || config.campaign_id != *admitted.campaign_id.canonical_bytes()
-            || !crate::organizer_runtime::aid_snapshot_matches(catalog, register, after)
-                .map_err(|_| Refusal::Identity)?
+            || !committed_disclosure_matches(catalog, admitted, register, after)?
         {
             return Err(Refusal::Identity);
         }

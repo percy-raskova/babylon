@@ -67,6 +67,8 @@ fn world(given: &World) -> (MaterialCatalog, MaterialCircuitState) {
             bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
+            employers_move_pay: false,
+            public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: Vec::new(),

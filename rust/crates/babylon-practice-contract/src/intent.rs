@@ -100,6 +100,26 @@ pub enum PracticeId {
     Investigate = 9,
 }
 
+impl PracticeId {
+    /// The practice's player-facing verb, the name it carries in its cell of
+    /// the 3x3 (ADR177, ADR187; the demo verbs of the playable-country
+    /// reference, section 3.4).
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Organize => "Organize",
+            Self::Agitate => "Agitate",
+            Self::MutualAid => "Mutual aid",
+            Self::Strike => "Strike",
+            Self::Blockade => "Blockade",
+            Self::Occupation => "Occupation",
+            Self::Damage => "Damage",
+            Self::CapitalStrike => "Capital strike",
+            Self::Investigate => "Investigate",
+        }
+    }
+}
+
 impl TryFrom<u8> for PracticeId {
     type Error = PracticeIntentError;
 
@@ -330,7 +350,7 @@ fn validate_parameters(value: &PracticeIntent) -> Result<(), PracticeIntentError
             if parameter.key_u8 == 1
                 && parameter.value_kind_u8 == 1
                 && parameter.value_length_u16 == 1
-                && matches!(parameter.value_bytes.as_slice(), [1 | 2])
+                && matches!(parameter.value_bytes.as_slice(), [1..=3])
             {
                 return Ok(());
             }

@@ -188,8 +188,8 @@ pub(in crate::observer_map3d) fn frame_bounds(
     // loop outside the endpoint chord, and keep the current pitch, yaw and national reset.
     let half_angle = ((std::f32::consts::FRAC_PI_8).tan() * aspect.min(1.0)).atan();
     let radius = (max - min).length() * 0.5 + 30.0;
-    orbit.target = min.midpoint(max);
-    orbit.distance = (1.12 * radius / half_angle.sin())
+    orbit.rig.target = min.midpoint(max);
+    orbit.rig.distance = (1.12 * radius / half_angle.sin())
         .clamp(orbit.fitted_distance * 0.08, orbit.fitted_distance * 3.0);
 }
 

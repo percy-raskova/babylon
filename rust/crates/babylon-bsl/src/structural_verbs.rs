@@ -103,7 +103,7 @@ pub struct PendingWrite {
 pub enum WriteOperand {
     /// The binary64 lane — every declared type except `currency`.
     Real(f64),
-    /// The i128 lane — `currency`-declared node fields only, `set` only
+    /// The i128 lane — `currency`-declared node and membership fields, `set` only
     /// (no read-modify-write; see `update_node_currency_op`).
     Currency(Currency),
 }
@@ -737,6 +737,34 @@ impl<'a> EffectExecutor<'a> {
             return Err(plain("update-op must be (add|sub|set|scale <expr>)"));
         };
         crate::evaluator::charge(fuel, cost::UPDATE_OP_BASE)?;
+        let target = WriteTarget::Membership {
+            hyperedge: hyperedge_id,
+            member: member_id,
+        };
+        // A membership's money keeps its exact operand, as a node's does.
+        if matches!(
+            self.types.fields.get(field).map(|decl| &decl.ty),
+            Some(BslType::Currency)
+        ) {
+            if op != "set" {
+                return Err(plain(format!(
+                    "update-membership {field}: only `set` is licensed for a currency-declared \
+                     field — add/sub/scale would need to pick one of Currency's legal operators \
+                     (§3.2)"
+                )));
+            }
+            let value = crate::evaluator::evaluate(operand, env, host, fuel)?;
+            return Ok(PendingWrite {
+                target,
+                field: field.clone(),
+                op: UpdateOp::Set,
+                operand: WriteOperand::Currency(currency_write_value(
+                    value,
+                    field,
+                    "update-membership",
+                )?),
+            });
+        }
         let operand_value =
             self.numeric_write_value(operand, env, host, fuel, field, "update-membership")?;
         let update_op = match op.as_str() {
@@ -756,10 +784,7 @@ impl<'a> EffectExecutor<'a> {
             }
         };
         Ok(PendingWrite {
-            target: WriteTarget::Membership {
-                hyperedge: hyperedge_id,
-                member: member_id,
-            },
+            target,
             field: field.clone(),
             op: update_op,
             operand: WriteOperand::Real(operand_value),
@@ -993,7 +1018,8 @@ impl<'a> EffectExecutor<'a> {
     /// ran against the pre-state, and nothing in a rule removes a member today, but the apply
     /// step does not lean on that. A membership is written whole at mint, so the field's current
     /// value is read for every op, and a field the membership never carried is refused as the
-    /// existence discipline refuses any absence. No Currency lane exists off nodes.
+    /// existence discipline refuses any absence. A `currency`-declared field is written on the
+    /// membership's exact lane ([`Self::apply_pending_membership_currency_write`]).
     fn apply_pending_membership_write(
         &mut self,
         write: &PendingWrite,
@@ -1004,13 +1030,20 @@ impl<'a> EffectExecutor<'a> {
                 "apply_pending_membership_write reached a non-membership target (wiring bug)",
             ));
         };
-        let WriteOperand::Real(operand) = write.operand else {
-            return Err(plain(format!(
-                "update-membership {}: a Currency operand reached apply — there is no \
-                 membership-scoped Currency lane; collect_update_membership should never \
-                 have produced this (wiring bug, not content)",
-                write.field
-            )));
+        let declared_currency = matches!(
+            self.types.fields.get(&write.field).map(|decl| &decl.ty),
+            Some(BslType::Currency)
+        );
+        let operand = match write.operand {
+            WriteOperand::Real(operand) if !declared_currency => operand,
+            WriteOperand::Currency(_) if declared_currency => 0.0,
+            WriteOperand::Real(_) | WriteOperand::Currency(_) => {
+                return Err(plain(format!(
+                    "update-membership {}: the operand's lane is not the field's declared lane \
+                     (wiring bug, not content)",
+                    write.field
+                )));
+            }
         };
         if !graph.is_member(hyperedge, member).map_err(from_graph)? {
             return Err(EvalError::coded(
@@ -1021,6 +1054,9 @@ impl<'a> EffectExecutor<'a> {
                     write.field
                 ),
             ));
+        }
+        if let WriteOperand::Currency(currency) = write.operand {
+            return self.apply_pending_membership_currency_write(write, currency, graph);
         }
         let previous = graph
             .membership_attribute(hyperedge, member, &write.field)
@@ -1050,6 +1086,46 @@ impl<'a> EffectExecutor<'a> {
             field: write.field.clone(),
             previous,
             value: new_value,
+        })?;
+        Ok(())
+    }
+
+    /// The Currency half of [`Self::apply_pending_membership_write`], after its membership test.
+    /// Only `set` is licensed, the amount is never negative, and the membership already carries
+    /// the field, since it is written whole at mint.
+    fn apply_pending_membership_currency_write(
+        &mut self,
+        write: &PendingWrite,
+        currency: Currency,
+        graph: &mut dyn GraphSubstrate,
+    ) -> Result<(), EvalError> {
+        let WriteTarget::Membership { hyperedge, member } = write.target else {
+            return Err(plain(
+                "apply_pending_membership_currency_write reached a non-membership target \
+                 (wiring bug)",
+            ));
+        };
+        if write.op != UpdateOp::Set {
+            return Err(plain(format!(
+                "update-membership {}: a Currency operand reached apply with a non-Set op \
+                 (wiring bug between collect and apply, not content)",
+                write.field
+            )));
+        }
+        let previous = graph
+            .membership_attribute_currency(hyperedge, member, &write.field)
+            .map_err(from_graph)?;
+        store_range_check_currency(&write.field, currency)?;
+        self.ensure_record_capacity()?;
+        graph
+            .update_membership_currency(hyperedge, member, &write.field, currency)
+            .map_err(from_graph)?;
+        self.record(Write::MembershipCurrencyAttribute {
+            hyperedge,
+            member,
+            field: write.field.clone(),
+            previous,
+            value: currency,
         })?;
         Ok(())
     }
@@ -1590,6 +1666,7 @@ impl EffectExecutor<'_> {
 mod tests {
 
     use super::*;
+    use crate::causal_contract::{self, EffectSignature, EvidenceClass, RuleContract, RuleRole};
     use crate::fuel::IntrinsicCosts;
     use crate::intrinsic_host::EmptyIntrinsicHost;
     use crate::intrinsic_host::IntrinsicCallCtx;
@@ -4129,6 +4206,197 @@ mod tests {
                 previous: 4.0,
                 value: 6.0,
             }]
+        );
+    }
+    // ---- A membership's Currency lane ----
+
+    const MONEY_SCENARIO: &str = "(scenario ft/membership-money
+      (defvocabulary NodeType (HOUSEHOLD BUSINESS))
+      (defvocabulary HyperedgeType (WORKFORCE))
+      (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
+      (deffield workforce/wages currency extensive :member NodeType/HOUSEHOLD)
+      (node plant NodeType/BUSINESS) (node shop NodeType/BUSINESS)
+      (node home NodeType/HOUSEHOLD)
+      (hyperedge crew HyperedgeType/WORKFORCE (members plant
+        (member NodeType/HOUSEHOLD home (workforce/employed 3) (workforce/wages 2$))))
+      (hyperedge staff HyperedgeType/WORKFORCE (members shop
+        (member NodeType/HOUSEHOLD home (workforce/employed 1)
+          (workforce/wages 319502463680.743201$)))))";
+
+    struct MoneyWorld {
+        graph: MemoryGraph,
+        types: TypeEnv,
+        enums: EnumRegistry,
+        bindings: HashMap<String, Value>,
+        crew: HyperedgeId,
+        staff: HyperedgeId,
+        home: NodeId,
+    }
+
+    fn money_world() -> MoneyWorld {
+        let mut graph = MemoryGraph::new();
+        let loaded = crate::scenario::load_scenario(MONEY_SCENARIO, &mut graph)
+            .expect("the money fixture loads");
+        let types = TypeEnv {
+            membership_fields: loaded.membership_fields.clone(),
+            fields: loaded.fields.clone(),
+            exemptions: &[],
+        };
+        let workforces = graph.hyperedges("WORKFORCE");
+        let home = graph.nodes("HOUSEHOLD")[0];
+        let bindings = HashMap::from([
+            ("crew".to_owned(), Value::HyperedgeRef(workforces[0])),
+            ("staff".to_owned(), Value::HyperedgeRef(workforces[1])),
+            ("home".to_owned(), Value::NodeRef(home)),
+        ]);
+        MoneyWorld {
+            graph,
+            types,
+            enums: loaded.enums.clone(),
+            bindings,
+            crew: workforces[0],
+            staff: workforces[1],
+            home,
+        }
+    }
+
+    impl MoneyWorld {
+        fn run(&mut self, effects: &str) -> Result<(), EvalError> {
+            let mut fuel = 1_000;
+            collect_then_apply(
+                &mut self.graph,
+                &self.types,
+                &self.enums,
+                self.bindings.clone(),
+                effects,
+                &mut fuel,
+            )
+            .map(|_| ())
+        }
+
+        fn wages(&self, hyperedge: HyperedgeId) -> i128 {
+            self.graph
+                .membership_attribute_currency(hyperedge, self.home, "workforce/wages")
+                .expect("the fixture membership carries its wages")
+                .micro_units()
+        }
+    }
+
+    #[test]
+    fn update_membership_sets_money_exactly_and_reads_it_back() {
+        let mut world = money_world();
+        // The staff's wages are odd and over 2^53 micro-units: a binary64 would round them.
+        world
+            .run(
+                "(effects (update-membership crew home workforce/wages \
+                 (set (membership-field-of staff home workforce/wages))))",
+            )
+            .expect("a membership's money is read and set on its exact lane");
+        assert_eq!(world.wages(world.crew), 319_502_463_680_743_201);
+        assert_eq!(world.wages(world.staff), 319_502_463_680_743_201);
+        world
+            .run("(effects (update-membership staff home workforce/wages (set 7.5$)))")
+            .expect("a Currency literal sets a membership's money");
+        assert_eq!(world.wages(world.staff), 7_500_000);
+        assert_eq!(
+            world.wages(world.crew),
+            319_502_463_680_743_201,
+            "one membership's money leaves the other's"
+        );
+    }
+
+    #[test]
+    fn update_membership_refuses_arithmetic_and_other_values_on_money() {
+        let mut world = money_world();
+        for op in ["(add 1$)", "(sub 1$)", "(scale 2)"] {
+            let error = world
+                .run(&format!(
+                    "(effects (update-membership crew home workforce/wages {op}))"
+                ))
+                .expect_err("only set is licensed for a currency-declared field");
+            assert!(error.message.contains("only `set`"), "{}", error.message);
+        }
+        let error = world
+            .run("(effects (update-membership crew home workforce/wages (set 5)))")
+            .expect_err("an integer is not money");
+        assert!(
+            error.message.contains("ONLY a Currency"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            world.wages(world.crew),
+            2_000_000,
+            "a refusal writes nothing"
+        );
+    }
+
+    #[test]
+    fn a_pending_money_write_on_a_membership_is_a_recorded_motion() {
+        let mut world = money_world();
+        let mut log = CollectingWriteLog::new();
+        let amount = Currency::from_micro_units(319_502_463_680_743_201);
+        let write = |operand, op| PendingWrite {
+            target: WriteTarget::Membership {
+                hyperedge: world.crew,
+                member: world.home,
+            },
+            field: "workforce/wages".to_owned(),
+            op,
+            operand,
+        };
+        let (set, negative, added, real) = (
+            write(WriteOperand::Currency(amount), UpdateOp::Set),
+            write(
+                WriteOperand::Currency(Currency::from_micro_units(-1)),
+                UpdateOp::Set,
+            ),
+            write(WriteOperand::Currency(amount), UpdateOp::Add),
+            write(WriteOperand::Real(5.0), UpdateOp::Set),
+        );
+        {
+            let mut executor =
+                EffectExecutor::observed(&world.types, &world.enums, "class/probe", &mut log);
+            executor
+                .apply_pending_write(&set, &mut world.graph)
+                .expect("the exact amount is written");
+            let error = executor
+                .apply_pending_write(&negative, &mut world.graph)
+                .expect_err("money is never negative");
+            assert_eq!(error.code, Some(EvalCode::StoreRangeViolation));
+            executor
+                .apply_pending_write(&added, &mut world.graph)
+                .expect_err("only set reaches a membership's money");
+            executor
+                .apply_pending_write(&real, &mut world.graph)
+                .expect_err("a binary64 operand never reaches a currency-declared field");
+        }
+        assert_eq!(world.wages(world.crew), 319_502_463_680_743_201);
+        assert_eq!(
+            log.writes(),
+            vec![Write::MembershipCurrencyAttribute {
+                hyperedge: world.crew,
+                member: world.home,
+                field: "workforce/wages".to_owned(),
+                previous: Currency::from_micro_units(2_000_000),
+                value: amount,
+            }]
+        );
+        let contract = RuleContract {
+            rule_id: "class/probe".to_owned(),
+            role: RuleRole::Mechanic,
+            evidence: EvidenceClass::Derived,
+        };
+        let receipts = causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
+            .expect("the write reduces to its receipt");
+        assert_eq!(
+            receipts
+                .iter()
+                .map(|receipt| receipt.effect.clone())
+                .collect::<Vec<_>>(),
+            vec![EffectSignature::MembershipField(
+                "workforce/wages".to_owned()
+            )]
         );
     }
 }

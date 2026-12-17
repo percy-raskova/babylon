@@ -12,6 +12,7 @@ use babylon_persistence::runtime_session::{
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 use babylon_practice_contract::OrganizerAllocation;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
 
 use postgres::{Config, NoTls};
@@ -168,7 +169,9 @@ impl Session {
         assert!(organizer, "primary national must be playable");
         assert_eq!(
             duration,
-            babylon_kernel::clock::CampaignDuration::Continuous
+            babylon_kernel::clock::CampaignDuration::Finite {
+                final_period: babylon_persistence::economic_catalog::NATIONAL_GAME_FINAL_PERIOD,
+            }
         );
         assert_eq!(foundation_digest.len(), 64);
         session.foundation = foundation_digest;
@@ -300,6 +303,7 @@ impl Session {
         nonce: [u8; 16],
     ) -> (Option<OrganizerCommitment>, OrganizerPreview) {
         let command = OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
             allocation: if choice == OrganizerChoice::Collect {
                 OrganizerAllocation::Collection {
                     target_cash_micros: snapshot
@@ -667,6 +671,7 @@ fn standing_pause_nonce_probe_is_a_distinct_valid_control() {
 #[test]
 fn standing_control_submission_retains_exact_command_envelope() {
     let command = OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: [1; 16],
         actor_id: 101,

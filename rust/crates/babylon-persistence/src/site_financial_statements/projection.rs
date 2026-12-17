@@ -6,9 +6,9 @@ use super::{
 };
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, CircuitAccounting, HistoricalCostSnapshot, IncomeReceipt,
-    MonetaryBookSnapshot, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
-    OutboundOrderId, SiteId,
+    AccountClaim, AccountId, CashTransferPurpose, CircuitAccounting, HistoricalCostSnapshot,
+    IncomeReceipt, MaterialCircuitState, MonetaryBookSnapshot, MoneyLocation, MoneyTransferPurpose,
+    MoneyTransferReceipt, OutboundOrderId, SiteId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 
@@ -36,22 +36,36 @@ pub(super) fn balance(
     site: SiteId,
     money: &MonetaryBookSnapshot,
     costs: &HistoricalCostSnapshot,
+    claims: &[AccountClaim],
 ) -> Result<SiteBalanceSheet> {
-    balances::collect(money, costs, Some(site), |_, _| Ok(()))?
+    balances::collect(money, costs, claims, Some(site), |_, _| Ok(()))?
         .remove(&site)
         .ok_or(SiteStatementsError::SiteAbsent)
 }
 
-pub(crate) fn project(
-    site: SiteId,
-    opening: Option<&CircuitAccounting>,
-    closing: &CircuitAccounting,
-    receipts: Option<&MaterialTickReceipts>,
-) -> Result<SiteBookStatements> {
-    let CircuitAccounting::Monetary(close) = closing else {
+/// One site's sheet at a register that keeps monetary books, with the claims the register holds.
+fn sheet(site: SiteId, state: &MaterialCircuitState) -> Result<SiteBalanceSheet> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Err(SiteStatementsError::MonetaryBooksUnavailable);
     };
-    let closing = balance(site, &close.book.snapshot(), &close.costs.snapshot())?;
+    balance(
+        site,
+        &economy.book.snapshot(),
+        &economy.costs.snapshot(),
+        &balances::account_claims(state)?,
+    )
+}
+
+pub(crate) fn project(
+    site: SiteId,
+    opening: Option<&MaterialCircuitState>,
+    closing: &MaterialCircuitState,
+    receipts: Option<&MaterialTickReceipts>,
+) -> Result<SiteBookStatements> {
+    let CircuitAccounting::Monetary(close) = &closing.accounting else {
+        return Err(SiteStatementsError::MonetaryBooksUnavailable);
+    };
+    let closing = sheet(site, closing)?;
     let ownership_claims = close
         .financial
         .ownership
@@ -61,8 +75,10 @@ pub(crate) fn project(
         .collect();
     let (opening, activity) = match (opening, receipts) {
         (None, None) => (None, None),
-        (Some(CircuitAccounting::Monetary(open)), Some(receipts)) => {
-            let opening = balance(site, &open.book.snapshot(), &open.costs.snapshot())?;
+        (Some(open), Some(receipts))
+            if matches!(open.accounting, CircuitAccounting::Monetary(_)) =>
+        {
+            let opening = sheet(site, open)?;
             let activity = activity(site, &opening, &closing, receipts)?;
             (Some(opening), Some(activity))
         }
@@ -287,7 +303,6 @@ pub(crate) fn category(
                 CashTransferPurpose::CapitalContribution if delta.micro_units() < 0 => {
                     CashFlowCategory::Investing
                 }
-                CashTransferPurpose::CapitalContribution => CashFlowCategory::Financing,
                 CashTransferPurpose::OwnershipDistribution if delta.micro_units() < 0 => {
                     CashFlowCategory::Financing
                 }
@@ -296,11 +311,17 @@ pub(crate) fn category(
                 | CashTransferPurpose::PublicTransfer
                 | CashTransferPurpose::HouseholdTransfer
                 | CashTransferPurpose::TransportService
-                | CashTransferPurpose::MutualAid => CashFlowCategory::Operating,
-                // Trade credit and its payment are the financing of a sale on terms (PER-393).
-                CashTransferPurpose::TradeCredit | CashTransferPurpose::TradeCreditPayment => {
-                    CashFlowCategory::Financing
-                }
+                | CashTransferPurpose::MutualAid
+                | CashTransferPurpose::OrganizationPayment => CashFlowCategory::Operating,
+                // Trade credit and its payment are the financing of a sale on terms (PER-393); a bond bought,
+                // repaid or serviced is lending to a public account (ADR362).
+                // Owners' capital put in is financing too.
+                CashTransferPurpose::CapitalContribution
+                | CashTransferPurpose::TradeCredit
+                | CashTransferPurpose::TradeCreditPayment
+                | CashTransferPurpose::PublicDebtSale
+                | CashTransferPurpose::PublicDebtRepayment
+                | CashTransferPurpose::PublicDebtInterest => CashFlowCategory::Financing,
             }
         }
         _ => return Err(SiteStatementsError::InvalidTransfer),

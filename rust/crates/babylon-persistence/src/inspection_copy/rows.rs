@@ -25,19 +25,15 @@ const LOOKUPS: &[&str] = &[
 const VECTORS: &str = "babylon_state.graph_node_vector_v1";
 const FIELDS: &str = "babylon_state.territory_definition_field_v1";
 // Insert components in their original parent-before-child order. The marker is always last.
+// A current period also stores its graph component digests and keyframe, which no
+// predecessor holds; `capture` therefore refuses a campaign with committed periods, and
+// only the founding crosses today.
 const PERIODS: &[&str] = &[
     "babylon_state.checkpoint_manifest",
     "babylon_state.checkpoint_section_v1",
-    "babylon_state.graph_edge_v1",
-    "babylon_state.graph_edge_f64_v1",
-    "babylon_state.graph_hyperedge_v1",
-    "babylon_state.graph_hyperedge_member_v1",
-    "babylon_state.graph_hyperedge_f64_v1",
-    "babylon_state.graph_hyperedge_member_f64_v1",
     "babylon_state.graph_node_manifest_v1",
     "babylon_state.graph_node_chunk_v1",
     "babylon_state.graph_node_f64_chunk_v1",
-    "babylon_state.graph_node_currency_v1",
     "babylon_state.hex_state_delta_v1",
     "babylon_state.organization_state_v1",
     "babylon_state.organization_state_field_v1",
@@ -53,6 +49,7 @@ const PERIODS: &[&str] = &[
     "babylon_state.event_parent_chunk_v1",
     "babylon_state.event_field_chunk_v1",
     "babylon_state.material_tick_v3",
+    "babylon_state.history_checkpoint_v1",
     "babylon_state.archive_dirty_receipt_v1",
     "babylon_state.tick_commit",
 ];
@@ -62,6 +59,8 @@ const HISTORY: &[&str] = &[
     "babylon_state.organizer_observation_v1",
     "babylon_state.organizer_receipt_v1",
     "babylon_state.organizer_encounter_v1",
+    "babylon_state.causal_event_v1",
+    "babylon_state.event_decision_v1",
     "babylon_meta.archive_provenance_v1",
     "babylon_meta.archive_knowledge_grant_v1",
     "babylon_meta.archive_receipt_consumption_v1",
@@ -217,6 +216,9 @@ impl<'a, 's, 't> Transfer<'a, 's, 't> {
     }
     pub(super) fn history(&mut self) -> Result<(), InspectionCopyError> {
         for &table in HISTORY {
+            if !source::carries(self.marker, table) {
+                continue;
+            }
             let order = match table {
                 "babylon_meta.archive_provenance_v1" => "ORDER BY t.provenance_ref",
                 "babylon_meta.archive_tick_knowledge_v3" => "ORDER BY t.resolve_tick",

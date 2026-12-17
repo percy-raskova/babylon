@@ -19,19 +19,22 @@ pub enum SurfaceId {
     ObserverProduction,
     OrganizerWorkspace,
     ArchiveWiki,
+    /// The class hypergraph of one county (ADR342), in the Classes workspace.
+    ClassHypergraph,
     /// The small test economy's own scene, opened by `--small-world`.
     SmallWorld,
 }
 
 impl SurfaceId {
     /// Complete closed set used by the manifest-exhaustiveness sentinel.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::TitleLockup,
         Self::CountyDossier,
         Self::ObserverShell,
         Self::ObserverProduction,
         Self::OrganizerWorkspace,
         Self::ArchiveWiki,
+        Self::ClassHypergraph,
         Self::SmallWorld,
     ];
 }
@@ -45,6 +48,7 @@ impl fmt::Display for SurfaceId {
             Self::ObserverProduction => "observer-production",
             Self::OrganizerWorkspace => "organizer-workspace",
             Self::ArchiveWiki => "archive-wiki",
+            Self::ClassHypergraph => "class-hypergraph",
             Self::SmallWorld => "small-world",
         })
     }
@@ -330,12 +334,12 @@ const fn gameplay_surface(
 pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
     gameplay_surface(
         SurfaceId::OrganizerWorkspace,
-        "How should our organization use its time, and whose demands can our partners take to the relief hearing?",
-        &["earned period-specific reports", "committed organizer time", "attributed proposals and objections", "dated notice, signatory households and authorized delegates", "accepted ruling and actual practice receipts", "the county's lines, money for relief, roll and list order", "who works in each band", "the units paid and unpaid at each session", "a position's own figures once a household there is reached"],
-        &["partner cooperation is independent", "speaking authority can be narrower than settlement authority", "maintenance recovery is not political success", "report access expires", "missing knowledge is not zero", "a position's amounts are hidden until a household there is reached", "the preview is the last close seen, not the period the session will use", "nation, legal status, homes and wealth are not in this slice"],
+        "How should our organization use its time, which liberal acts should its meeting struggle over, and whose demands can our partners take to the relief hearing? After the final period: what did our work change, and what did it run into? When we call a stoppage: how long can we pay the members who stop? When City PD takes a member: what did we lose, for how long? Which line do we declare, and what can the police do to us now, as far as we know?",
+        &["earned period-specific reports", "committed organizer time", "attributed proposals and objections", "dated notice, signatory households and authorized delegates", "accepted ruling and actual practice receipts", "the county's lines, money for relief, roll and list order", "who works in each band", "the units paid and unpaid at each session", "a position's own figures once a household there is reached", "the next meeting's agenda, struggle hours, members, slides and split threshold", "the closing report's counts, strike call, strike fund, City PD check-ins, county books and world hash", "the strike fund's money, dues share, orders for the period and our members' lost pay, and the readiness each ask needs", "each detained member, the period taken, the periods left, the release and the price of support", "each detained member's cold contacts and the period they open again", "the doctrine catalog's four trunks with each node's requirements, exclusions, cost, upkeep and grants, and the State's nodes City PD has used on us"],
+        &["partner cooperation is independent", "speaking authority can be narrower than settlement authority", "maintenance recovery is not political success", "report access expires", "missing knowledge is not zero", "a position's amounts are hidden until a household there is reached", "the preview is the last close seen, not the period the session will use", "nation, legal status, homes and wealth are not in this slice", "the hours free for struggle are known only when the period resolves", "a closing value the client does not hold is not known, with its reason, and never zero", "a strike fund figure the world did not disclose is not known, and never zero", "what the dues of a period take is not known until its wages are paid", "whom City PD watches and what its file holds", "declaring a line is not yet in the game, so no doctrine node is held", "a node of the State's tree is not known to us until it is used against us, and the State's holding is never shown"],
         &["only the player's actor-scoped organizer projection", "historical views cannot submit", "local drafts never execute"],
-        &[SurfaceAction::available("inquiry"), SurfaceAction::available("reinforce"), SurfaceAction::available("hold"), SurfaceAction::available("configure-standing-work"), SurfaceAction::available("invite-to-relief-hearing"), SurfaceAction::available("review-contact")],
-        &["immutable accepted commitment", "resolving-period time and partner response", "earned report provenance", "resumed or paused standing work", "committed testimony and the next review agenda", "the county session record and its list", "the contact's receipt and the session that follows it", "the food run's receipt"],
+        &[SurfaceAction::available("inquiry"), SurfaceAction::available("reinforce"), SurfaceAction::available("hold"), SurfaceAction::available("configure-standing-work"), SurfaceAction::available("invite-to-relief-hearing"), SurfaceAction::available("review-contact"), SurfaceAction::available("hold-meeting")],
+        &["immutable accepted commitment", "resolving-period time and partner response", "earned report provenance", "resumed or paused standing work", "committed testimony and the next review agenda", "the county session record and its list", "the contact's receipt and the session that follows it", "the food run's receipt", "the meeting's answer to each agenda item", "the meeting's answer to each detention: support paid or the loss absorbed"],
         &["earned workplace report", "practice receipt", "county/<geoid>", "county review session"],
     ),
     DecisionSurfaceContract {
@@ -353,9 +357,9 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
     DecisionSurfaceContract {
         id: SurfaceId::ObserverShell,
         role: DecisionSurfaceRole::Observer,
-        decision_question: Some("What constrains this economy, where does it propagate, and what evidence explains the change?"),
-        visible_signals: &["acknowledged economic observations", "campaign and selected period", "source units and vintage"],
-        visible_uncertainty: &["missing is not zero", "Archive verification lag", "historical inspection"],
+        decision_question: Some("What constrains this economy, where does it propagate, and what evidence explains the change? In an organizer campaign, on the readiness lens: where are people ready to act with us, and how ready?"),
+        visible_signals: &["acknowledged economic observations", "campaign and selected period", "source units and vintage", "our organization's agitation readiness by H3 cell, in five hard bands, with each class standing in the cell that is read"],
+        visible_uncertainty: &["missing is not zero", "Archive verification lag", "historical inspection", "readiness is not known in a campaign with no organizer's view or at a period the view is not of, and is never drawn as zero"],
         fog_requirements: &["explicit full-observer capability or separately grant-filtered player preview", "no cached facts across perspective changes"],
         actions: INVESTIGATE_SEALED,
         expected_receipts: &["committed tick identity", "cited Archive verification"],
@@ -394,6 +398,30 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
             "workplace/<actor>",
             "organization/<actor>",
         ],
+        admin_debug_exempt: false,
+    },
+    DecisionSurfaceContract {
+        id: SurfaceId::ClassHypergraph,
+        role: DecisionSurfaceRole::Observer,
+        decision_question: Some("Which classes in Wayne County does this firm's workforce and ownership tie together, and where would agitation travel?"),
+        visible_signals: &[
+            "the classes of the county and their sizes at the committed period",
+            "the firms whose workforce and ownership tie classes together",
+            "the relations a class shares with another through one firm",
+        ],
+        visible_uncertainty: &[
+            "a relation between classes does not prove organization or readiness for collective action",
+            "a missing read names what is missing, never zero",
+            "the scene shows one county, not the country",
+        ],
+        fog_requirements: &[
+            "class values show only in the full view, and the known-only view names that refusal",
+            "full-observer and known-only views never mix on one page",
+            "same campaign, committed period, perspective and generation as the map",
+        ],
+        actions: INVESTIGATE_SEALED,
+        expected_receipts: &["the class hypergraph of the committed period, bound to its tick identity"],
+        archive_subjects: &["county/<geoid>", "workplace/<actor>"],
         admin_debug_exempt: false,
     },
     gameplay_surface(
@@ -530,6 +558,31 @@ mod tests {
     }
 
     #[test]
+    fn the_class_hypergraph_surface_asks_its_question_as_a_full_view_observation() {
+        let contract = contract_for(SurfaceId::ClassHypergraph);
+        assert!(contract.validate().is_ok());
+        assert_eq!(SurfaceId::ClassHypergraph.to_string(), "class-hypergraph");
+        assert_eq!(contract.role, DecisionSurfaceRole::Observer);
+        assert!(!contract.admin_debug_exempt);
+        assert_eq!(
+            contract.decision_question,
+            Some("Which classes in Wayne County does this firm's workforce and ownership tie together, and where would agitation travel?")
+        );
+        assert!(
+            contract
+                .fog_requirements
+                .iter()
+                .any(|line| line.contains("full view")),
+            "the surface states that its values need the full view (UI-09)"
+        );
+        assert!(SurfaceId::ALL.contains(&SurfaceId::ClassHypergraph));
+        assert!(
+            !contract.satisfies_gameplay_gate(),
+            "an observation claims no gameplay gate"
+        );
+    }
+
+    #[test]
     fn the_archive_wiki_surface_declares_an_observer_contract_without_a_gate() {
         let contract = contract_for(SurfaceId::ArchiveWiki);
         assert!(contract.validate().is_ok());
@@ -539,7 +592,7 @@ mod tests {
             .decision_question
             .is_some_and(|question| question.ends_with('?')));
         assert!(SurfaceId::ALL.contains(&SurfaceId::ArchiveWiki));
-        assert_eq!(SurfaceId::ALL.len(), 7);
+        assert_eq!(SurfaceId::ALL.len(), 8);
         assert!(
             !contract.satisfies_gameplay_gate(),
             "no wiki display claims a gameplay gate before Gate 5"

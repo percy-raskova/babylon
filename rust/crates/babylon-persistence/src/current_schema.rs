@@ -782,7 +782,7 @@ mod live_tests {
             "UPDATE babylon_meta.current_schema SET schema_sha256 = decode(repeat('00',32),'hex')",
             "DELETE FROM babylon_meta.current_schema",
             "ALTER TABLE babylon_meta.current_schema ADD COLUMN extra text",
-            "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v3",
+            "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v4",
             "GRANT SELECT ON babylon_state.tick_commit TO PUBLIC",
             "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC",
             "REVOKE EXECUTE ON FUNCTION public.uuid_generate_v4() FROM PUBLIC",
@@ -791,7 +791,7 @@ mod live_tests {
             "CREATE OR REPLACE FUNCTION babylon_state.event_storage_immutable_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$ BEGIN RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='changed_event_storage_append_only'; END $$",
             "ALTER VIEW public.v_known_county_economy_v1 SET (security_barrier = false)",
             "CREATE OR REPLACE VIEW public.v_committed_tick_status_v1 AS SELECT campaign_id, resolve_tick, envelope_layout_version, tick_content_hash, envelope_digest FROM babylon_state.tick_commit WHERE resolve_tick > 1",
-            "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v3; ALTER TABLE babylon_state.tick_commit ADD CONSTRAINT tick_commit_envelope_layout_v3 CHECK (envelope_layout_version = 4)",
+            "ALTER TABLE babylon_state.tick_commit DROP CONSTRAINT tick_commit_envelope_layout_v4; ALTER TABLE babylon_state.tick_commit ADD CONSTRAINT tick_commit_envelope_layout_v4 CHECK (envelope_layout_version = 3)",
         ] {
             let mut tx = client.transaction().expect("the test database opens a transaction");
             tx.batch_execute(mutation).expect("the test database applies the schema statements");

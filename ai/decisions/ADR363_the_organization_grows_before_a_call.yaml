@@ -1,0 +1,417 @@
+ADR363_the_organization_grows_before_a_call:
+  status: accepted
+  date: '2026-12-15'
+  title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-15 18:25Z, by decision card, choosing "Merge both
+      when green" for the save fix and this growth PR, with ADR363 to be
+      marked accepted.
+    - >-
+      Director, 2026-12-15 12:28Z, three rulings on the growth deadlock of
+      the 52-period plays of 2026-12-13 and 2026-12-14, as the coordinator
+      handed them to this lane. (1) "An organizing demand counts": at a
+      workplace the organization has investigated, a one-step raise (2.5% of
+      gross pay) that the organization is organizing for counts in PF8 as
+      what joining brings, before any call; the play becomes investigate,
+      organize, members, call. (2) "Members organize members": member
+      households give a few contact hours at their own workplace each
+      period, so reach grows with membership and can snowball after a win;
+      the hours are Designed, small and believable, public to City PD if
+      that is what they are, and exactly accounted. (3) Owner-run
+      businesses, verbatim: "thats the literal definition of a
+      petite-bourgeois: an owner-operator who contributes their own labor.
+      if they hire a little extra help, those helpers can go on strike but
+      yeah the solo proprietor would make no sense to strike".
+    - >-
+      The same message rules nothing on two things it flags: members leave
+      in the period a call ends, and declined bound households use up
+      readiness. Both rules are unchanged here and their effect is measured
+      (verification).
+    - ADR348 (member slices; R3 reach, R4 who, R5 and R10 the weighing), ADR349 (a call where the organization has members; R5 the forecast, R10, its lead reading of the owner-run workplace), ADR360 (organize at a county workplace; R2 the one test, R3, R7 investigate, R8 City PD, its two Director questions), ADR344 R4 (the threat counts documented public acts), ADR345 (Amendment AO), ADR267 (working owners and unpaid family), ADR323 (PF5, PF7, PF8)
+  context: |
+    A worker joins the organization as a slice: k households of one
+    household group at one workplace (ADR348). PF8 has a slice join when
+    what membership would bring it within a year, with what it brought in
+    the last, is more than a year of its dues (13 periods of 2% of its pay).
+    Before a call stands at its workplace membership brings nothing, so
+    every invited slice declined; and a call stands only where the
+    organization has members (ADR349 R1). ADR360 let the organizer contact
+    any waged workplace of its county, and its 30-period play invited 42
+    households, all of whom declined. In the 52-period plays of 2026-12-13
+    and 2026-12-14 the organization held 1 to 4 workers throughout.
+
+    Reach was also fixed at the organizer's own: one household for each
+    unit of readiness at the workplace hex (agitation adds 4, a quarter
+    fades each period, the cap is 16), from an organizer with 2 hours a
+    period where every act costs 2. However many members it had, the
+    organization reached no faster.
+
+    ADR349's lead reading and ADR360's first Director question asked what
+    to do with a workplace its owners run: Wayne's household enterprise
+    5a0e9063 works 9.34 million owners' and unpaid family hours a period
+    beside 32,000 to 44,000 waged hours, so the forecast read L against W
+    of about 239 there on the swing of its owners' profit.
+  decision: |
+    R1. AN ORGANIZING DEMAND COUNTS (ruling 1).
+
+    R1.1 How it is declared. No new act. A contact the organizer completes
+    at a county workplace (OrganizeAt, outcome WorkplaceContactMade) at a
+    workplace the organization investigated in an earlier period (ADR360
+    R7) declares, or renews, the organization's demand there: the book
+    keeps the workplace and the period of that contact
+    (organizing_demands, one row a workplace, in workplace and unit order).
+    A contact at a workplace it has not investigated declares nothing, and
+    invites as before. Organizing at a workplace it has studied is
+    organizing for something: the act is the declaration. A separate
+    "declare a demand" act would cost the organizer a whole period (every
+    act costs its two hours) for a statement the contact already makes.
+
+    R1.2 What it counts. While a demand stands at a slice's workplace and
+    no call stands there, PF8 counts, for an invited slice and for a member
+    slice alike, one step of pay (ORGANIZING_DEMAND_STEPS = 1; a step is
+    250 basis points of the workplace's rate, NATIONAL_PAY_STEP_BPS,
+    ADR323) on the slice's own hours over the coming 13 periods, as what
+    membership would bring (benefit kind DemandedRise). It is weighed as a
+    call's asked rise is (ADR348 R10) and never added to one. It is a
+    weighing only: no money moves and nothing is brought until a call is
+    won.
+
+    R1.3 When it stops counting. (a) When a call is put at that workplace
+    the demand ends and its row leaves the book: the call's own ask is what
+    membership offers there from then on (ADR348 R10). When that call ends,
+    won, lost or withdrawn, no demand stands there until the organizer
+    makes a contact there again; so the rule that members weigh staying at
+    the first meeting after a call ends is unchanged. (b) Thirteen periods
+    after the organization's last contact there (PF8's year,
+    TICKS_PER_YEAR): a demand nobody has organized for in a year is no
+    longer what joining would bring. A new contact there renews it.
+
+    R1.4 Where. At county workplaces only. The organization's own workplace
+    has no investigate act and no organize-at (ADR360 R2), so no demand
+    stands there; slices there join on a call's ask as before.
+
+    R2. MEMBERS ORGANIZE MEMBERS (ruling 2).
+
+    R2.1 The hours. Each household of a member slice gives
+    member_contact_hours (Designed, 1) hours a period to contacts with the
+    people it works beside, at the slice's own workplace, from the period
+    after it joins. A slice whose member is held by City PD gives none.
+    Whole members (the organizer's own group) give none here: their hours
+    are assigned already (PER-401). The hours come from the household
+    group's own free hours of the period (its contribution_available_hours
+    less the contributions already debited), the slice's share of them by
+    the exact split over the group's households; a slice gives no more
+    than that share.
+
+    R2.2 The reach. At each workplace the hours offered there reach one
+    household for each member_contact_cost_hours (Designed, 2) hours:
+    contacts = floor(offered / cost), and never more than the households
+    there who are not yet members or invited. Only the hours of whole
+    contacts are taken, from the slices in member order: contacts x cost
+    hours exactly, so no hour is given for nothing. The households reached
+    join the organizer's own reach at that workplace in one exact split
+    over the workplace's household groups (ADR348 R2, cumulative floors),
+    and are invited as slices; each weighs its invitation as any slice
+    does (R1.2, ADR348 R5). Members' contacts spend no readiness: readiness
+    is what the organizer's agitation built for the organizer's contact.
+
+    R2.3 The accounting. Each giving slice's hours are one debit of its
+    household group's hours in the period's household time book, under an
+    identity derived from the contacts' receipt and the member
+    (babylon.organizer-member-contact-hours.v1), witnessed with the
+    organizer's own hours. The meeting's receipt lists, for each workplace,
+    each slice's hours and the households reached (member_contacts), and
+    hours given = households reached x cost is checked on every read.
+
+    R2.4 City PD. Talking to the people you work beside about joining is
+    organizing in the open, as the organizer's own workplace contact is
+    (ADR344 R4, ADR360 R8). A period in which members made contacts
+    publishes one record at the public venue (MemberContactsMade), which
+    names the meeting's receipt and nothing else: who gave the hours and
+    where stays the organization's own record. City PD opens a case under
+    it as under any published organizer act, so the State's threat counts
+    it among the public acts of the last 13 periods: one act a period,
+    however many members gave hours. The meeting's receipt names each
+    slice that gave hours, so City PD's file documents each under the
+    record as one public activity, as it documents the bodies that gave an
+    organizer's contact its time. The households reached are not named.
+
+    R3. THE OWNER-RUN BUSINESS (ruling 3).
+
+    R3.1 Who can be struck. Only hours paid a wage can be withheld, and
+    only households paid a wage at a workplace are reached, invited and
+    called out there: that was so already (PF5 reads wage rows; ADR348 R4
+    pools are of people paid a wage). A working owner's and an unpaid
+    family member's hours carry no wage (ADR267 R3, R4): they are never
+    invited as strikers and never withheld. The one test of where an
+    organization may organize and call (organizable_workplace, ADR360 R2)
+    stays as it is: a workplace where a row pays a wage to people on the
+    rolls. A business only its owner and family work is not one: no call
+    and no contact there. One that hires helpers is one for as long as it
+    has them on the rolls.
+
+    R3.2 The list. The campaign's county list (ADR360 R2) was read on the
+    people each wage row employed at the opening, which left out a
+    workplace whose wage rows employ no one on the first day and take on
+    helpers in play (Wayne's 5a0e9063). The list now holds every other
+    workplace and unit of the county where a row pays a wage, employing
+    anyone at the opening or not: where the workplaces are does not change,
+    who is on their rolls does. In play the one test still decides: a
+    contact at a listed workplace with no waged people on the rolls
+    reaches no one, and no call can be put there. Wayne's list goes from
+    24 workplaces to 25.
+
+    R3.3 What a stoppage of the helpers costs. PF7 read a struck period's
+    cost as the workplace's mean unstruck profit less its profit that
+    period, and the forecast's L as that mean (no profit while every waged
+    hour is out, ADR349 premise 3). Where owners or unpaid family have
+    hours on the rolls beside the waged people, they keep working, and that
+    premise fails (ADR349's lead reading). The cost counted against the
+    employer, at a struck close and as the forecast's L, is now the waged
+    part of it: cost x (waged hours on the rolls at the workplace) / (all
+    hours on the rolls there, owners' and unpaid family's with them),
+    rounded down to the micro-unit (waged_part_of_cost). Where every hour
+    is waged, or none is on the rolls, it is the cost as before, so every
+    workplace without working owners keeps its numbers. Derived: both
+    figures are hours the state holds; no number is written. At 5a0e9063
+    in ADR349's period 24 (34,880 waged of 9,374,880 hours, a mean profit
+    of $308.1 million) L goes from $308.1 million to $1.146 million
+    against W of $1.289 million: L against W of 0.89, not 239.
+
+    R3.3 note of 2026-12-15, on the Director's card of 18:27Z, "Count the
+    actual profit drop". The fourth Director question below asked whether
+    the struck close should count as the forecast read. The Director ruled
+    that the close keeps counting the actual profit drop: the waged part of
+    (mean unstruck profit less the struck period's own profit). So the
+    forecast changes, not the close. Its L above, the waged part of the
+    whole mean profit, is a count no close can reach while the owners keep
+    working, and it read wins the weighings never gave. Where unwaged hours
+    are on the rolls the forecast now expects a period with every waged
+    hour out to make the usual profit less the part the waged hours make
+    of it, by hours on the rolls, and runs the close's own count on that
+    expected profit (full_stoppage_cost): L = the waged part of the waged
+    part of the mean profit, each rounded down. Derived, as R3.3 is; no
+    number is written. Where every hour is waged L is the mean profit as
+    before. At 5a0e9063 in ADR349's period 24, L goes from $1,146,310.99 to
+    $4,264.94 against W of $1.289 million, so no ask there is forecast to
+    win. The expected profit is the same apportionment by hours as R3.3,
+    not a response measured from the workplace's production: a real
+    struck close counts whatever that period's profit was, more or less.
+    The held world of the forecast's tests keeps its owner at work, and
+    there L equals the close's count (tests/period_orders/forecast.rs,
+    seen failing first: L of $1,600 against a count of $400).
+
+    DESIGNED NUMBERS (Amendment AO). Three, each with its three notes.
+
+    member_contact_hours = 1 (defines, [organizer.organization]). The hours
+    a period each member household of a slice gives to contacts at its own
+    workplace. (1) Gameplay: reach grows with membership, so a workplace
+    the organization has won people at keeps organizing itself and a win
+    can snowball; without it reach is the organizer's own 4 to 16
+    households every other period and membership cannot pass a few dozen.
+    (2) Realism: one hour in a period of four weeks is what a worker who
+    has joined can give at work, on breaks and after the shift, without
+    being an organizer. (3) Effort to principle: a principled figure needs
+    each worker's hours of talk with fellow workers about organizing, by
+    workplace, which no source the economy holds carries.
+
+    member_contact_cost_hours = 2 (defines, [organizer.organization]). The
+    hours of members' contact that reach one household. (1) Gameplay: with
+    the hour above it sets how fast a workplace grows: two member
+    households reach one household a period, so membership at a workplace
+    where invitations are accepted grows by half each period until the
+    workplace is organized. (2) Realism: it is the length of the
+    organizer's own contact (contact_hours = 2): a member's conversation
+    is not quicker than the organizer's. (3) Effort to principle: a
+    principled figure needs a record of organizing conversations by
+    outcome.
+
+    ORGANIZING_DEMAND_STEPS = 1 (a constant of the organizer contract). The
+    steps of pay the demand asks. Designed by the Director's ruling itself
+    ("a one-step raise (2.5% of gross pay)"). (1) Gameplay: one step, 2.5%
+    of pay, is just more than dues of 2%, so a slice has a reason to join
+    before any fight, which is what breaks the deadlock, and a call's
+    larger ask still adds something. (2) Realism: an organizing drive
+    names a modest first demand. (3) Effort to principle: what workers
+    expect of a drive before it calls anything is not in any source the
+    economy holds.
+
+    The year a demand lasts after the last contact is TICKS_PER_YEAR, the
+    year PF8 already weighs over: no new number. The step is
+    NATIONAL_PAY_STEP_BPS (ADR323): no new number.
+  lead_readings_for_the_director_to_check:
+    - >-
+      The demand is declared by the contact, not by an act of its own
+      (R1.1), and only at a workplace investigated in an earlier period.
+    - >-
+      A demand lasts 13 periods after the organization's last contact at
+      the workplace and a new contact renews it (R1.3 b). The ruling asked
+      when it stops counting; a year of PF8 is the reading taken.
+    - >-
+      After a call ends at a workplace no demand stands there until the
+      organizer contacts it again (R1.3 a). So after a lost or withdrawn
+      call the members there weigh nothing offered and leave at the next
+      meeting, as before; after a won call they weigh what the contract
+      has brought them so far.
+    - >-
+      With one step of 2.5% of pay against dues of 2%, every slice invited
+      while a demand stands joins. Nothing else is weighed: not the
+      forecast, not the organization's record. Growth is then set by reach
+      alone (R2) until a call is put.
+    - >-
+      Members' contacts spend no readiness and need no doctrine node
+      (R2.2). A member slice gives hours from the period after it joins,
+      whether or not the organizer acts that period.
+    - >-
+      One public record a period for all members' contacts, at every
+      workplace together (R2.4): the threat counts one act, not one a
+      member or one a workplace.
+    - >-
+      The waged part by hours (R3.3) is an apportionment of the
+      workplace's profit to its hours, waged and unwaged alike, not a
+      response measured from the workplace's own production. It replaces
+      premise 3 only where unwaged hours are on the rolls.
+  director_questions:
+    - >-
+      The organization's own workplace. No demand can stand at the food
+      store (R1.4), because the investigate and organize-at acts exclude
+      it. Should the workplace contact there (Reinforce) declare a demand
+      once the organization has read its own workplace?
+    - >-
+      The mass line. Its tree opens no Strike node, so it can never put a
+      call; under these rules it still grows on the demand, which then
+      never has to be made good. Should a demand that no call follows
+      within some time stop counting, or should the mass line have its
+      own way to make a demand good?
+    - >-
+      Members who leave when a call ends, and declined bound households
+      that use up readiness: both unchanged, measured in the verification
+      below.
+    - >-
+      What a struck period at an owner-run workplace counts (R3.3). The
+      forecast's L there is the waged part of the mean profit ($1.44
+      million a period at 5a0e9063 in the play below, L against W of 1.1
+      to 1.2). The count at a struck close is the waged part of (mean
+      profit less that period's profit), and the owners kept working, so
+      the profit barely fell: the count was $39,007 and $67,721 in the two
+      struck periods against a year of the 3-step ask of about $1.3
+      million, and the call could not be won. The apportionment is applied
+      once in the forecast and, in effect, twice at the close (the owners'
+      work both holds the profit up and takes the waged share of what
+      fell). Should the close count the waged part of the mean profit
+      times the share of waged hours withheld, as the forecast reads it?
+      That is a change to PF7's count and is not made here.
+    - >-
+      The lapse (R1.3 b) empties a workplace the organizer stops
+      contacting: in the mass-line play 240 workers at 5a0e9063 left in
+      period 41, thirteen periods after the last contact there, while the
+      organizer worked at 677b2cf2. Should a workplace's own members'
+      contacts renew the demand, or is the organizer's return the point?
+    - >-
+      The forecast's wins_after reads any stoppage as a period of no
+      profit (ADR349 premise 3). The play driver put calls only where the
+      stricter wins_after_full_only is some, and where a workplace was
+      fully organized. A one-step ask never brings a household out (a
+      year of one step is 32.5% of one period's pay), so the demand is
+      made good only by a larger ask.
+  implementation_status: |
+    Built on claude/organization-growth, 2026-12-15.
+    babylon-practice-contract: BenefitKind::DemandedRise; organization
+    terms member_contact_hours and member_contact_cost_hours;
+    ORGANIZING_DEMAND_STEPS; the book's organizing_demands; the meeting
+    receipt's member_contacts; demands_after, contact_offers,
+    members_contacts_at and demanded_rises in organizer/organization_period;
+    member_contact_use_id; the view's organizing_demands;
+    PublicVenueRecordKind::MemberContactsMade.
+    babylon-tick: places and pools for every workplace with a slice;
+    demand_step and contact_free_hours; member_contact_uses in the
+    organizer's time book; publish_member_contacts with its committed
+    record, debit check and source proof; the runner publishes it after
+    the organizer's own act each organizer period.
+    babylon-material-circuit: waged_part_of_cost, used by the struck-close
+    count and by the forecast's L; wage_paying_workplaces.
+    babylon-persistence: the two defines in the template, the generated
+    scenario, the policy, admission and capture; the county list from
+    wage_paying_workplaces; venue restore of MemberContactsMade.
+    babylon-client: Where to organize names the standing demand and its
+    last period at each workplace, and says that members organize there.
+    It has no per-period readout of members' contacts yet.
+  contract_disposition: |
+    ADR348 R3 (reach) is extended by R2: reach at a workplace is the
+    organizer's and the members' together. ADR348 R5 and R10 (the weighing)
+    gain one benefit kind, weighed as the asked rise is and never with it.
+    ADR349 premise 3 and R5 are amended by R3.3 only where unwaged hours
+    are on the rolls. ADR360 R2's list is amended by R3.2; its test is
+    unchanged. ADR360's two Director questions are answered by rulings 1
+    and 3. ADR344 R4 gains one public record kind. Nothing is superseded.
+  verification: |
+    Tests, each seen failing first except where said.
+    practice-contract tests/organizer/growth.rs (7): a demand is declared
+    by a contact at an investigated workplace only, counts one step for
+    the invited and the member, ends at a call and after 13 periods;
+    members' hours reach floor(hours / cost) households, capped by the
+    free households and by each group's free hours, hours given equal
+    contacts x cost, a held member gives none.
+    practice-contract tests/public_venue.rs: a MemberContactsMade record
+    names the meeting receipt alone (written after the record kind; not
+    seen failing first).
+    tick tests/public_venue.rs: members' contacts are published only where
+    the meeting reports them; organize_at_tests for pools and the step.
+    material-circuit weighings_tests and tests/period_orders/forecast.rs:
+    the helpers of a working owner can strike and cost the waged part of
+    the profit (the implementation was written first; the failure was
+    shown by restoring the old sources).
+    persistence: a campaign captures the waged workplaces (25 for Wayne);
+    members' contact hours are Designed, written together and within the
+    household cap.
+    client: organize_sites tests for the demand line.
+
+    Plays. Wayne, seed 319, 52 periods each, the 'grow' policy of the
+    scratch play driver (hearing, declare the line, investigate three
+    workplaces, organize where a demand stands, agitate between, call at
+    a workplace that is fully organized or where wins_after_full_only is
+    some, withdraw after 6 periods unwon). No number was tuned to the
+    target curve (200 to 600 workers by period 24, 1,000 to 3,000 by 52).
+    Money was exact in all 52 periods of both (19251707189538588332).
+    Workers are slice households plus whole members.
+
+    Trade-union line (adjusted, tick-third). Workers by period: 12: 7,
+    16: 32, 20: 125, 24: 238 (237 households in 24 slices, all of
+    5a0e9063's helpers), 28: 244, 31: 19, 36: 85, 40: 302, 44: 1,065,
+    47 to 51: 1,812, 52: 1,818 (1,817 households in 20 slices). Calls: 3
+    steps at 5a0e9063 in period 24; strike pay $92,560 to 178 households
+    and $24,196 to 59; counts of $39,007 and $67,721; not won; withdrawn
+    in period 31. 5 steps at 677b2cf2 (energy utilities, 1,811 members)
+    in period 47; strike pay $1,013,528 to 1,811 households in period 48;
+    standing unwon at 52. Contracts 0. City PD [open cases, known
+    members, public acts of 13 periods]: 13: [2,3,6], 24: [12,19,23],
+    38: [20,33,20], 52: [28,43,18]; one member held in periods 29 to 40
+    and 52 (two in 39).
+
+    Mass line (adjusted, national-tick; it cannot call). Workers by
+    period: 16: 19, 20: 64, 24: 199, 28: 241, 36: 293, 40: 433, 41: 269,
+    44: 687, 47: 1,752, 48: 1,868, 52: 1,877 (1,876 households in 23
+    slices). City PD: 24: [11,18,22], 38: [21,25,21], 52: [32,36,21]; one
+    or two held in periods 29 to 40, one in 51 and 52. The play was
+    stopped and restored twice (periods 20 and 32), with members' contact
+    records in the venue both times.
+
+    Growth at a workplace is about a third to a half each period until
+    every waged household there is a member; the totals are the sizes of
+    the workplaces organized (237 helpers at 5a0e9063, 1,811 to 1,867 at
+    677b2cf2) less the two losses below.
+
+    The two unchanged rules, measured. (a) Members leave in the period a
+    call ends: in the trade-union play 237 of 247 workers left in period
+    31, the period the call at 5a0e9063 was withdrawn. (b) Declined bound
+    households and readiness: under this policy the organizer's own
+    workplace contact was never used, so no readiness was spent on bound
+    households; two bound households declined the hearing's invitation in
+    period 3. By the code the cost is one unit of readiness for each
+    household bound to a member that an own-workplace contact reaches.
+
+    An earlier exploratory play (rulings 1 and 2 only, a driver that did
+    not renew the demand) reached 411 workers at period 24 and 1,950 at
+    29, and lost all of them in period 30 when the demand lapsed.

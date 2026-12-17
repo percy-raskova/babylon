@@ -9,7 +9,8 @@
 //! such a member is annotated and writes exactly those fields. A bare item or a missing field is
 //! `E-LOAD-047`; a field twice is `E-PARSE-041`; a qname of another owner is `E-TYPE-014`; a member
 //! not of the annotated type is `E-EVAL-033` (the verb's code, so one fact has one code). Values
-//! convert through the loader's one per-type literal law (`attribute_value`).
+//! convert through the loader's one per-type literal law (`attribute_value`). A `currency`-declared
+//! field takes a `$` literal and is written to the membership's exact Currency lane, as a node's is.
 
 #![allow(
     clippy::result_large_err,
@@ -20,13 +21,24 @@ use crate::evaluator::EvalCode;
 use crate::grammar::GrammarError;
 use crate::reader::{Atom, SExpr};
 use crate::scenario::{self, ScenarioError};
+use crate::types::BslType;
 use crate::types::{EnumRegistry, FieldDecl};
 use crate::vocabulary::{ClosedVocabulary, EnumKind};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
+use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, HashMap};
 
+/// One seeded membership value, on the lane its field's declared type gives it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum MemberValue {
+    /// Every declared type except `currency`: the binary64 lane.
+    Real(f64),
+    /// A `currency`-declared field: the exact i128 lane.
+    Currency(Currency),
+}
+
 /// One seeded member and the membership values written for it, in the order written.
-pub(crate) type SeededMember = (NodeId, Vec<(String, f64)>);
+pub(crate) type SeededMember = (NodeId, Vec<(String, MemberValue)>);
 
 /// What the item parser reads from the loader: the registries, never the substrate's writes.
 pub(crate) struct MemberContext<'a> {
@@ -139,7 +151,7 @@ fn parse_annotated(
         ));
     }
     let declared = cx.declared_for(member);
-    let mut values: Vec<(String, f64)> = Vec::with_capacity(pairs.len());
+    let mut values: Vec<(String, MemberValue)> = Vec::with_capacity(pairs.len());
     for pair in pairs {
         let (qname, value) = read_pair(pair, &form)?;
         let Some(decl) = cx.fields.get(qname) else {
@@ -170,7 +182,13 @@ fn parse_annotated(
             };
             return Err(scenario::coded_err(error.spec_code(), error.to_string()));
         }
-        let converted = scenario::attribute_value(value, &form, qname, decl, cx.enums)?;
+        let converted = if matches!(decl.ty, BslType::Currency) {
+            MemberValue::Currency(scenario::attribute_value_currency(value, &form, qname)?)
+        } else {
+            MemberValue::Real(scenario::attribute_value(
+                value, &form, qname, decl, cx.enums,
+            )?)
+        };
         values.push((qname.clone(), converted));
     }
     if let Some(missing) = declared
@@ -225,7 +243,7 @@ pub(crate) fn refuse_membership_field(
     ))
 }
 
-/// One `update_membership_attribute` per seeded value, after the hyperedge is minted.
+/// One membership write per seeded value, on its lane, after the hyperedge is minted.
 pub(crate) fn write_member_values(
     graph: &mut dyn GraphSubstrate,
     id: HyperedgeId,
@@ -233,7 +251,14 @@ pub(crate) fn write_member_values(
 ) -> Result<(), ScenarioError> {
     for (member, values) in seeded {
         for (qname, value) in values {
-            graph.update_membership_attribute(id, *member, qname, *value)?;
+            match *value {
+                MemberValue::Real(value) => {
+                    graph.update_membership_attribute(id, *member, qname, value)?;
+                }
+                MemberValue::Currency(value) => {
+                    graph.update_membership_currency(id, *member, qname, value)?;
+                }
+            }
         }
     }
     Ok(())

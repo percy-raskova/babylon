@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use bevy::state::state::FreelyMutableState;
 use bevy::state::state::StateTransition;
 
+use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
@@ -125,6 +126,9 @@ fn apply(world: &mut World, intent: Navigate) {
     let facts = SessionFacts {
         can_continue: session.is_some_and(observer_title::can_continue),
         organizer: session.is_some_and(|session| session.organizer_enabled),
+        god_mode: world.get_resource::<GodMode>().copied().unwrap_or_default(),
+        full_view: session
+            .is_some_and(|session| session.context().perspective == Perspective::FullObserver),
     };
     let Some(step) = table::decide(position, facts, intent) else {
         log::debug!("Navigation refused {intent:?} at {position:?}");
@@ -155,6 +159,7 @@ fn write_next_states(world: &mut World, step: Move) {
             Place::Map(rail) => set_next(world, Some(rail)),
             Place::Production(rail) => set_next(world, Some(rail)),
             Place::Organizer(inspector) => set_next(world, Some(inspector)),
+            Place::Classes(rail) => set_next(world, Some(rail)),
         }
     }
 }

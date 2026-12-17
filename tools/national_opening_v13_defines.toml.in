@@ -328,6 +328,33 @@ positions = 3529
 positions_source = "City of Detroit, City Council Legislative Policy Division, budget analysis of 21 March 2025: Police Department, adopted positions, fiscal year 2025"
 visits_per_period = 1
 visit_hours = 1
+# The detention act (ADR344 R1, PER-385). Designed: the Director approved both numbers by card
+# on 2026-12-10 07:27Z. A detention takes detention_hours of the force's paid hours at its
+# hourly wage (192 currency units at a 24-unit wage). Support, paid as bail to the county, is
+# the hours the detained member can give in detention_support_periods periods at the going wage
+# of the member's county. Neither price is written here: each is worked out from the wages.
+detention_hours = 8
+detention_support_periods = 1
+
+# The forces above City PD (ADR347 B.1, PER-411). Each is paid like City PD: its positions times
+# work_hours_per_person at the wage of its payroll site, the public-administration site of its
+# QCEW owner with the most employees in its jurisdiction. Its payroll is named, not moved, until
+# real state budgets exist. A detention takes detention_hours of the force's paid hours at its
+# hourly wage, as City PD's does (Designed, approved by card on 2026-12-10 07:27Z).
+[state_police]
+evidence_class = "Observed"
+positions = 3856
+positions_source = "Michigan House Fiscal Agency, line-item summary, Department of State Police, fiscal year 2024-25: 3,849.0 classified and 7.0 unclassified FTE"
+detention_hours = 8
+detention_support_periods = 1
+
+# The federal force takes floor(national_positions x Michigan persons / national persons) of the
+# opening's own persons: the FBI publishes no field office's headcount.
+[federal_force]
+evidence_class = "Derived"
+national_positions = 37083
+national_positions_source = "Federal Bureau of Investigation, budget request for fiscal year 2025, testimony: 37,083 positions (13,623 special agents, 3,337 intelligence analysts, 20,123 professional staff)"
+detention_hours = 8
 
 # The county review. The county ranks its households by the wage tax each paid and pays relief
 # units down that list; the organizer can reach one household in a named position per period. The
@@ -344,6 +371,51 @@ bring_hours = 2
 administration_label = "Wayne County administration"
 claimants_body_label = "Wayne Relief Claimants Assembly"
 aid_body_label = "Wayne Local Aid Partners"
+
+# The organization's internal life (PER-401). A cadre or supporter is assigned
+# member_assignment_hours a period and gives at most the organizer's contributor_hours_cap; a
+# meeting spends struggle_hours_per_item organizer hours to struggle over one liberal act and
+# names split pressure at split_threshold slides of one member. A member's dues are the pay
+# fight's share of its pay (ADR348 R5), not a figure of this section.
+#
+# Members organize members (ADR363 R2, the Director's ruling of 2026-12-15). Two Designed numbers
+# under Amendment AO. member_contact_hours: the hours a period each member household of a slice
+# gives to contacts with its fellow workers at its own workplace. (1) Reach grows with membership,
+# so a workplace the organization has won people at keeps organizing itself and a win can
+# snowball. (2) One hour in a period of four weeks is what a worker who has joined can give at
+# work without being an organizer. (3) A principled figure would need each worker's hours of talk
+# with fellow workers by workplace, which no source the economy holds carries.
+# member_contact_cost_hours: the hours of members' contact that reach one household there. (1) It
+# sets how fast a workplace grows: at one hour given and two taken, two member households reach
+# one household a period. (2) It is the length of the organizer's own contact (contact_hours).
+# (3) A principled figure would need a record of organizing conversations by outcome.
+[organizer.organization]
+evidence_class = "Designed"
+member_assignment_hours = 2
+struggle_hours_per_item = 2
+split_threshold = 3
+member_contact_hours = 1
+member_contact_cost_hours = 2
+
+# Agitation (PER-56). Designed numbers: the source data places a workplace in its county, not in a
+# hex, so both hexes are authored. They are real H3 resolution-7 cells in Detroit, Wayne County.
+# workplace_cell is the hex on the east side that holds the East Jefferson industrial corridor
+# (centre 42.370 N, 82.964 W). neighbourhood_cell is the hex next to it on the north-west, where
+# the members live (centre 42.387 N, 82.984 W). The two are immediate neighbours, so an act in the
+# neighbourhood also raises readiness at the workplace by the neighbour's share. One act costs the
+# organizer agitation_hours, the same as one contact (contact_hours).
+[organizer.agitation]
+evidence_class = "Designed"
+workplace_cell = "872ab2c45ffffff"
+neighbourhood_cell = "872ab2c44ffffff"
+agitation_hours = 2
+
+# The organization plays the doctrine tree (PER-403, the Director's card of 2026-12-11). It declares its
+# line one node a period from its organizer's own hours and pays each held node's upkeep before the
+# period's act. Agitation and the strike open only once a held node grants them. The costs are the tree's
+# authored catalog, so this section writes no number.
+[organizer.doctrine]
+evidence_class = "Designed"
 
 # Luxury scales: an account whose money passes its three tiers buys its luxuries again (call 20).
 #@builder luxury_scale

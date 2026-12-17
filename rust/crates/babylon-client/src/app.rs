@@ -14,12 +14,14 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowCloseRequested, Window
 use crate::cli::CliCommand;
 use crate::dossier::HeadlessInvocation;
 use crate::kit_surface::KitClientPlugin;
+use crate::navigation::GodMode;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusPlugin;
 use crate::observer_io::qualification::NativeAudit;
 use crate::observer_io::ObserverIoPlugin;
 use crate::observer_ui::ObserverShellPlugin;
 use crate::organizer::qualification_input::Transport;
+use crate::settings::{SettingsPlugin, SettingsStore};
 use crate::{logging, map, session_log, ui, visual_assets};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::RuntimeSessionTarget;
@@ -34,6 +36,9 @@ pub enum AppMode {
         initial_target: RuntimeSessionTarget,
         /// An explicitly requested private harness channel; ordinary play uses None.
         qualification_control: Option<PathBuf>,
+        /// The global debug setting from the launch flag or environment; presentation only.
+        /// `None` leaves it to the player's settings file, then to the default.
+        god_mode: Option<GodMode>,
     },
     /// One headless dossier command: JSONL on stdout, logs on stderr,
     /// process exit after the first update.
@@ -63,6 +68,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
         AppMode::Windowed {
             initial_target,
             qualification_control,
+            god_mode,
         } => {
             let session = ObserverSession::with_initial_target(initial_target)?;
             let qualification = qualification_control
@@ -102,6 +108,8 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
             // subscriber, so the startup line stays after add_plugins. The
             // line stays static: no parse-channel value is logged.
             log::info!("babylon-client starting (durable observer)");
+            // After the log plugin, so a settings file that is not used is logged.
+            let (settings, god_mode) = player_settings(qualification.as_ref(), god_mode);
             app.add_plugins(KitClientPlugin::default())
                 .add_plugins(visual_assets::VisualAssetsPlugin)
                 .add_plugins(map::MapPlugin)
@@ -115,6 +123,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 .add_plugins(crate::observer_map3d::ObserverMap3dPlugin)
                 .add_plugins(ObserverIoPlugin)
                 .add_plugins(crate::production::ProductionPlugin)
+                .add_plugins(crate::classes::ClassesPlugin)
                 .add_plugins(crate::observer_audio::ObserverAudioPlugin)
                 .add_plugins(crate::campaign_browser::CampaignBrowserPlugin)
                 .add_plugins(crate::observer_history::ObserverHistoryPlugin)
@@ -125,7 +134,10 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 .add_plugins(ui::dossier_card::DossierCardPlugin)
                 .add_plugins(crate::wiki::page::WikiPlugin)
                 .add_plugins(session_log::SessionLogPlugin)
+                .add_plugins(SettingsPlugin)
                 .insert_resource(session)
+                .insert_resource(god_mode)
+                .insert_resource(settings)
                 .insert_resource(ui::dossier_card::DossierCampaignId(campaign_id))
                 .insert_resource(ClearColor(crate::observer_theme::INK))
                 .add_systems(PreUpdate, forward_native_close);
@@ -156,6 +168,22 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
         }
     }
     Ok(app)
+}
+
+/// The player's settings for a windowed run, and the god mode of the launch: the flag or the
+/// environment, else the settings file, else the default. The qualification harness neither
+/// reads nor writes the player's own settings.
+fn player_settings(
+    qualification: Option<&Transport>,
+    flag: Option<GodMode>,
+) -> (SettingsStore, GodMode) {
+    let mut settings = if qualification.is_some() {
+        SettingsStore::detached()
+    } else {
+        SettingsStore::from_environment()
+    };
+    let god_mode = settings.launch_god_mode(flag);
+    (settings, god_mode)
 }
 
 /// The small world is `DefaultPlugins`, the camera coherence and the scene alone.
@@ -314,6 +342,7 @@ mod tests {
     fn invalid_initial_target_refuses_before_window_construction() {
         let result = build_app(AppMode::Windowed {
             qualification_control: None,
+            god_mode: None,
             initial_target: RuntimeSessionTarget::Open {
                 campaign_id: "not-a-campaign".into(),
             },

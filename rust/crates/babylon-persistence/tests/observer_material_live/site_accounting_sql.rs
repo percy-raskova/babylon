@@ -68,7 +68,7 @@ pub(super) fn national(
         "SELECT site_key FROM babylon_state.site_principal_v1 WHERE campaign_id=$1 AND site_id=$2",
         &[campaign.as_uuid(), &site.as_bytes().as_slice()],
     ).expect("captured site key").get(0);
-    assert_eq!(owner.execute("UPDATE babylon_state.site_statement_block_v1 SET lines[($2::integer%32)*60+34]=coalesce(lines[($2%32)*60+34],0)+1 WHERE campaign_id=$1 AND resolve_tick=1 AND block_key=$2/32", &[campaign.as_uuid(), &site_key]).expect("alter book disclosure"), 1);
+    assert_eq!(owner.execute("UPDATE babylon_state.site_statement_block_v1 SET lines[($2::integer%32)*70+44]=coalesce(lines[($2%32)*70+44],0)+1 WHERE campaign_id=$1 AND resolve_tick=1 AND block_key=$2/32", &[campaign.as_uuid(), &site_key]).expect("alter book disclosure"), 1);
     assert_eq!(
         observer.published_site_period(campaign, 1, site),
         Err(JournalError::Projection)

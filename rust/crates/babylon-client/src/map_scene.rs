@@ -275,7 +275,10 @@ fn spawn_map_scene(
 
 pub(super) fn camera_far(extent: Vec2, orbit: &MapOrbit) -> f32 {
     // The far corner remains inside the frustum at maximum allowed pan and zoom.
-    orbit.distance.max(orbit.fitted_distance * 3.0) + extent.length() * 1.5 + DATA_HEIGHT + 100.0
+    orbit.rig.distance.max(orbit.fitted_distance * 3.0)
+        + extent.length() * 1.5
+        + DATA_HEIGHT
+        + 100.0
 }
 
 fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize], origin: Vec2) {
@@ -408,10 +411,10 @@ pub(super) fn fit_orbit(orbit: &mut MapOrbit, extent: Vec2, aspect: f32) {
     let half_angle = (vertical.tan() * aspect.min(1.0)).atan();
     let radius = extent.length() * 0.5 + BASE_HEIGHT + DATA_HEIGHT;
     let fitted = radius / half_angle.sin();
-    let relative_zoom = orbit.distance / orbit.fitted_distance;
+    let relative_zoom = orbit.rig.distance / orbit.fitted_distance;
     if fitted.is_finite() && fitted > 0.0 && fitted.to_bits() != orbit.fitted_distance.to_bits() {
         orbit.fitted_distance = fitted;
-        orbit.distance = fitted * relative_zoom.clamp(0.08, 3.0);
+        orbit.rig.distance = fitted * relative_zoom.clamp(0.08, 3.0);
     }
 }
 
@@ -486,9 +489,9 @@ mod tests {
                     }
                 }
             }
-            orbit.distance = orbit.fitted_distance * 3.0;
-            orbit.target.x = extent.x;
-            orbit.target.z = extent.y;
+            orbit.rig.distance = orbit.fitted_distance * 3.0;
+            orbit.rig.target.x = extent.x;
+            orbit.rig.target.z = extent.y;
             let camera = orbit.transform().translation;
             for corner in [
                 Vec3::new(-extent.x * 0.5, 0.0, -extent.y * 0.5),

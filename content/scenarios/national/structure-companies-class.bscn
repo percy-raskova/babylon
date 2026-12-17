@@ -19,19 +19,20 @@
   (deffield company/evidence-period int extensive)
   (deffield company/selected-portfolio int extensive)
   (deffield company/selection-period int extensive)
+  ; Money on a membership is a currency field: its exact lane holds amounts past 2^53 micro-units.
   (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
   (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
   (deffield workforce/reserve int extensive :member NodeType/HOUSEHOLD)
   (deffield workforce/hours real extensive :member NodeType/HOUSEHOLD)
-  (deffield workforce/wages real extensive :member NodeType/HOUSEHOLD)
-  (deffield owners/distributions real extensive :member NodeType/HOUSEHOLD)
+  (deffield workforce/wages currency extensive :member NodeType/HOUSEHOLD)
+  (deffield owners/distributions currency extensive :member NodeType/HOUSEHOLD)
   (deffield class/relation enum ClassRelation)
   (deffield class/county-fips int extensive)
   ; On a place's LUMPEN hyperedge: 1 when the period's rule of thirds banded its households, else 0.
   (deffield class/banded int extensive)
   (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
   (deffield class/hours real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/income real extensive :member NodeType/HOUSEHOLD)
+  (deffield class/income currency extensive :member NodeType/HOUSEHOLD)
   ; The hours a household's wages brought back this period, in micro-hours, read fresh from the
   ; period's opening (ADR322 H1): measured through wages, through money of no recorded kind, and the
   ; micro-units of opening stock whose hours were never measured.

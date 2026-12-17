@@ -556,7 +556,7 @@ enum Witness {
     Organizer {
         id: u64,
         kind: RequestKind,
-        command: Option<OrganizerCommand>,
+        command: Option<Box<OrganizerCommand>>,
     },
     Advance(u64),
 }
@@ -592,7 +592,7 @@ impl HandlerReceipt {
                     Ok(Witness::Organizer {
                         id: p.id,
                         kind: p.kind,
-                        command: p.command.clone(),
+                        command: p.command.clone().map(Box::new),
                     })
                 })
         } else {
@@ -1016,7 +1016,7 @@ fn available(
                 ObserverCommand::Live
             };
             pipe && position.world_live()
-                && crate::observer_controls::availability(command, session)
+                && crate::observer_controls::campaign_availability(command, session)
                     == ControlAvailability::Enabled
         }
         Action::ContinueWarning => position.screen() == Screen::Warning,
@@ -1027,7 +1027,7 @@ fn available(
         }
         Action::Step => {
             pipe && position.world_live()
-                && crate::observer_controls::availability(ObserverCommand::Step, session)
+                && crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
                     == ControlAvailability::Enabled
         }
         Action::Reopen => {
@@ -1038,8 +1038,10 @@ fn available(
                 && client.pending.is_none()
                 && session.viewed_tick == session.durable_tick
                 && matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
-                && crate::observer_controls::availability(ObserverCommand::ReopenCampaign, session)
-                    == ControlAvailability::Enabled
+                && crate::observer_controls::campaign_availability(
+                    ObserverCommand::ReopenCampaign,
+                    session,
+                ) == ControlAvailability::Enabled
         }
         Action::Quit => !position.comparing() && !session.quit_requested,
         _ => false,
@@ -1072,8 +1074,10 @@ fn presentation_available(
         | Action::ManufacturingSector
         | Action::AllSectors => {
             pipe && position.world_live()
-                && crate::observer_controls::availability(observer_command(action), session)
-                    == ControlAvailability::Enabled
+                && crate::observer_controls::campaign_availability(
+                    observer_command(action),
+                    session,
+                ) == ControlAvailability::Enabled
         }
         Action::StandardInterface | Action::LargerInterface => {
             !matches!(position.screen(), Screen::Warning | Screen::Intro)
@@ -1940,6 +1944,7 @@ fn capture_handler(pending: &mut Pending, witness: Witness) -> Result<(), &'stat
             ) => {}
         Witness::Advance(id) if pending.input.action == Action::Step => pending.request = Some(id),
         Witness::Organizer { id, kind, command } => {
+            let command = command.map(|command| *command);
             match pending.input.action {
                 Action::Review
                     if kind == RequestKind::Preview
@@ -4676,7 +4681,7 @@ mod tests {
                 Witness::Organizer {
                     id: request.id,
                     kind: request.kind,
-                    command: Some(command)
+                    command: Some(Box::new(command))
                 }
             ),
             Err("control_request_changed")
@@ -4742,7 +4747,7 @@ mod tests {
             Witness::Organizer {
                 id,
                 kind: RequestKind::Submit,
-                command: Some(command.clone()),
+                command: Some(Box::new(command.clone())),
             },
         )
         .expect("the fixture captures the authored state");

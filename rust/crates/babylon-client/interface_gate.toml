@@ -58,7 +58,7 @@ exempt = ["organizer/qualification_wire.rs"]
 
 [measure.hand_built_nodes]
 rule = "UI-06"
-ceiling = 272
+ceiling = 274
 enforced = true
 
 [[allowance]]
@@ -84,3 +84,9 @@ measure = "hand_built_nodes"
 amount = 14
 issue = "PER-336"
 reason = "The usability work's interface tour, resource strip, processing notice and Back and Home controls are hand-built in organizer/ and visit_history/ and wait for a later stage to move onto the kit."
+
+[[allowance]]
+measure = "hand_built_nodes"
+amount = 2
+issue = "PER-405"
+reason = "The class hypergraph places a kit text at each node of its 3D scene, and the kit has no part that places a child at a point: the overlay root and the absolute box of a label in classes/labels.rs are hand-built."

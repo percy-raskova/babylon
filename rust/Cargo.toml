@@ -151,3 +151,13 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "ui",
     "webp",
 ] }
+# The physics engine of the client's 3D hypergraph views (Director's choice): Rapier lays
+# a hypergraph out as rigid bodies and springs. Client-only: it never touches hashed world
+# state. `enhanced-determinism` routes Rapier's maths through the soft-float `libm` so equal
+# input gives equal positions on every platform; it excludes `simd` and `parallel`. The
+# default features stay off: the debug renderer, picking backend, async colliders and mesh
+# conversion would each turn on Bevy features this list leaves out.
+bevy_rapier3d = { version = "0.37.0", default-features = false, features = [
+    "dim3",
+    "enhanced-determinism",
+] }

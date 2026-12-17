@@ -516,7 +516,7 @@ pub(crate) fn sync_focus_targets(
                     CampaignBrowserCommand::Open => {
                         browser.context.as_ref() == Some(&context)
                             && browser.selected_campaign().is_some()
-                            && observer_controls::availability(
+                            && observer_controls::campaign_availability(
                                 ObserverCommand::NewCampaign,
                                 &session,
                             ) == ControlAvailability::Enabled
@@ -672,7 +672,7 @@ pub(crate) fn open_selected_campaign(
     pipe: Option<&RuntimePipe>,
 ) -> bool {
     if let ControlAvailability::Disabled(reason) =
-        observer_controls::availability(ObserverCommand::NewCampaign, session)
+        observer_controls::campaign_availability(ObserverCommand::NewCampaign, session)
     {
         reason.clone_into(&mut browser.status);
         return false;
@@ -1224,8 +1224,10 @@ pub(crate) fn paint_buttons(
         let disabled = match button.command.0 {
             CampaignBrowserCommand::Open => {
                 browser.selected_campaign().is_none()
-                    || observer_controls::availability(ObserverCommand::NewCampaign, &session)
-                        != ControlAvailability::Enabled
+                    || observer_controls::campaign_availability(
+                        ObserverCommand::NewCampaign,
+                        &session,
+                    ) != ControlAvailability::Enabled
             }
             CampaignBrowserCommand::Compare => {
                 browser.selected_campaign().is_none()
@@ -2863,7 +2865,7 @@ mod tests {
             )
         );
         assert_eq!(
-            observer_controls::availability(ObserverCommand::ReopenCampaign, state),
+            observer_controls::campaign_availability(ObserverCommand::ReopenCampaign, state),
             ControlAvailability::Enabled
         );
     }

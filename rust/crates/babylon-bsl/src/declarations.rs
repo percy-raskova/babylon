@@ -401,7 +401,6 @@ impl FieldRegistry {
         let member = match member {
             Some((enum_type, member_name)) => Some(check_member_half(
                 &qname,
-                &ty,
                 &enum_type,
                 &member_name,
                 vocabulary,
@@ -602,12 +601,11 @@ type ParsedDeffield = (String, BslType, FieldKind, Option<(String, String)>);
 /// owner segment must render a `HyperedgeType` member (`E-LOAD-023` for
 /// nothing registered, `E-LOAD-048` for a node or edge type); the operand
 /// must be a registered `NodeType` member (`E-TYPE-011` for another kind,
-/// `E-LOAD-030`/`E-LOAD-031` for an unregistered one); and the type may not
-/// be `currency` (there is no Currency lane off nodes). Returns the member
-/// node type's member name.
+/// `E-LOAD-030`/`E-LOAD-031` for an unregistered one). A `currency` field is
+/// admitted: a membership carries money on its own exact lane, as a node does.
+/// Returns the member node type's member name.
 fn check_member_half(
     qname: &str,
-    ty: &BslType,
     enum_type: &str,
     member: &str,
     vocabulary: &ClosedVocabulary,
@@ -621,11 +619,6 @@ fn check_member_half(
         }));
     }
     vocabulary.check_enum_ref(enum_type, member)?;
-    if matches!(ty, BslType::Currency) {
-        return Err(malformed(
-            crate::scenario::currency_edge_unsupported_message("membership", qname),
-        ));
-    }
     Ok(member.to_owned())
 }
 
@@ -1338,9 +1331,9 @@ mod tests {
     }
 
     #[test]
-    fn a_currency_membership_field_is_refused() {
+    fn a_currency_membership_field_is_declared() {
         let mut registry = FieldRegistry::default();
-        let err = registry
+        registry
             .declare(
                 &form(
                     "(deffield economic-sector/stake :type currency :kind extensive \
@@ -1349,11 +1342,7 @@ mod tests {
                 &vocabulary(),
                 &enums(),
             )
-            .expect_err("there is no Currency lane off nodes");
-        assert!(
-            err.to_string().contains("no edge-scoped Currency lane"),
-            "{err}"
-        );
+            .expect("a membership carries money on its own exact lane");
     }
 
     #[test]

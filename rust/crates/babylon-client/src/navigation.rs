@@ -4,6 +4,7 @@
 //! allows or refuses it. Nothing outside this module writes a `NextState`
 //! (rule UI-02 of `docs/agents/client-interface.md`).
 
+mod god_mode;
 mod intent;
 mod place;
 mod plugin;
@@ -27,6 +28,7 @@ mod view_tests;
 #[cfg(test)]
 mod workspace_tests;
 
+pub use god_mode::GodMode;
 pub use intent::{Navigate, PopoverKind, TitlePage};
 pub use place::Place;
 pub use plugin::NavigationPlugin;
@@ -34,7 +36,7 @@ pub use reach::Reach;
 pub use reducer::{NavigationRefusals, NavigationSet, Refusal};
 pub use snapshot::NavigationSnapshot;
 pub use state::{
-    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover, ProductionRail,
-    Screen, TitleMenu, Workspace, WorldLive,
+    ClassesRail, Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover,
+    ProductionRail, Screen, TitleMenu, Workspace, WorldLive,
 };
 pub use view::Navigation;

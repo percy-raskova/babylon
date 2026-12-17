@@ -207,6 +207,9 @@ impl ObservationCache {
     }
 
     /// Borrow the installed full-observer evidence only for this exact live request.
+    ///
+    /// The view decides, not the kind of campaign: an organizer campaign reaches the full view
+    /// only in god mode, which the navigation table and `observer_controls` enforce.
     pub(crate) fn full_cursor_for_frame(
         &self,
         session: &ObserverSession,
@@ -215,8 +218,7 @@ impl ObservationCache {
         foundation: [u8; 32],
         tick_hash: [u8; 32],
     ) -> Result<&ObserverMaterialCursor, ObserverEconomyError> {
-        if session.organizer_enabled
-            || session.context().perspective != Perspective::FullObserver
+        if session.context().perspective != Perspective::FullObserver
             || request.perspective != Perspective::FullObserver
         {
             return Err(ObserverEconomyError::Authority);
@@ -531,6 +533,16 @@ impl CampaignReset<'_> {
         Ok(())
     }
 
+    /// Install the runtime's withdrawal of the accepted organizer ruling.
+    fn organizer_withdrawn(
+        &mut self,
+        state: &mut ObserverSession,
+        request_id: u64,
+        commitment: &OrganizerCommitment,
+    ) -> Result<(), String> {
+        self.organizer()?.withdrawn(request_id, commitment, state)
+    }
+
     /// Asks for the place a campaign opens in. Only a game has a place: a campaign admitted
     /// from the title takes its place when the game is entered.
     fn show(&mut self, place: Place) {
@@ -641,6 +653,7 @@ pub(crate) fn response_scope(response: &RuntimeSessionResponse) -> &RuntimeSessi
         | RuntimeSessionResponse::Stopped { scope, .. }
         | RuntimeSessionResponse::OrganizerPreview { scope, .. }
         | RuntimeSessionResponse::OrganizerAccepted { scope, .. }
+        | RuntimeSessionResponse::OrganizerWithdrawn { scope, .. }
         | RuntimeSessionResponse::OrganizerStatus { scope, .. } => scope,
     }
 }
@@ -859,6 +872,11 @@ pub(crate) fn apply_response(
         } => {
             reset.organizer_accepted(state, request_id, commitment)?;
         }
+        RuntimeSessionResponse::OrganizerWithdrawn {
+            request_id,
+            commitment,
+            ..
+        } => reset.organizer_withdrawn(state, request_id, &commitment)?,
         RuntimeSessionResponse::ArchiveProgress {
             durable_tick,
             verified_tick,
@@ -960,7 +978,7 @@ pub(crate) fn handle_commands(
             continue;
         }
         if let ControlAvailability::Disabled(reason) =
-            observer_controls::availability(command, &context.state)
+            observer_controls::availability(command, &context.state, context.position.god_mode())
         {
             if let Some(receipt) = qualification.as_deref_mut() {
                 receipt.observer_finished(
@@ -1231,6 +1249,15 @@ fn toggle_menu(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
     });
 }
 
+/// The lens a command with no metric chooses; the level geography for any other command.
+fn plain_lens(command: ObserverCommand) -> MapLens {
+    match command {
+        ObserverCommand::Money => MapLens::Money,
+        ObserverCommand::Readiness => MapLens::Readiness,
+        _ => MapLens::Relationships,
+    }
+}
+
 pub(crate) fn apply_presentation_command(
     command: ObserverCommand,
     context: &mut CommandContext,
@@ -1246,12 +1273,8 @@ pub(crate) fn apply_presentation_command(
         ..
     } = context;
     match command {
-        ObserverCommand::Money => {
-            ui.lens = MapLens::Money;
-            close_popover(navigate, position);
-        }
-        ObserverCommand::Relationships => {
-            ui.lens = MapLens::Relationships;
+        ObserverCommand::Money | ObserverCommand::Relationships | ObserverCommand::Readiness => {
+            ui.lens = plain_lens(command);
             close_popover(navigate, position);
         }
         ObserverCommand::NetworkSector(sector) => {
@@ -1279,6 +1302,7 @@ pub(crate) fn apply_presentation_command(
                 MapLens::Material { good, .. } => good.clone(),
                 MapLens::Money
                 | MapLens::Relationships
+                | MapLens::Readiness
                 | MapLens::Qcew(_)
                 | MapLens::Workforce(_) => None,
             };

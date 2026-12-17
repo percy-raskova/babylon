@@ -85,6 +85,8 @@ pub enum Workspace {
     Production,
     /// The organizer's own workspace.
     Organizer,
+    /// The class hypergraph of one county.
+    Classes,
 }
 
 /// The rail of the map. It exists only in [`Workspace::Map`], and leaving the map forgets it.
@@ -113,6 +115,17 @@ pub enum ProductionRail {
     History,
 }
 
+/// The rail of the class hypergraph. It exists only in [`Workspace::Classes`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Classes)]
+pub enum ClassesRail {
+    /// No rail.
+    #[default]
+    Closed,
+    /// The history of committed periods.
+    History,
+}
+
 /// The inspector of the organizer's workspace. It exists only in [`Workspace::Organizer`].
 #[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[source(Workspace = Workspace::Organizer)]
@@ -136,6 +149,10 @@ pub enum OrganizerInspector {
     Practices,
     /// The hearing.
     Hearing,
+    /// The organization's next meeting: its agenda and the answer to each item.
+    Meeting,
+    /// The events of the viewed period and what each came after (ADR340).
+    Events,
     /// The county's ledger.
     CountyLedger,
     /// The county's roster.
@@ -144,6 +161,23 @@ pub enum OrganizerInspector {
     CountySession,
     /// The food run.
     FoodRun,
+    /// The closing report of a campaign that has run its final period (PER-403).
+    ClosingReport,
+    /// The strike fund behind a call of a stoppage: how long it pays the members who stop
+    /// (PER-403).
+    StrikeFund,
+    /// Where to call a stoppage: the forecast of a call at each workplace where the
+    /// organization has members, and the controls that draft a call there (ADR349).
+    StrikeSites,
+    /// Where to organize: each workplace of the organization's county where it may organize, what
+    /// it knows of each, and the controls that draft an investigation or a contact there (ADR360).
+    OrganizeSites,
+    /// City PD's detention of a member: who was taken, for how long, and whose contacts went
+    /// cold (PER-403).
+    Detention,
+    /// The doctrine tree and the State's tree: which line we declare, and what the police can
+    /// do to us now, as far as we know (PER-403).
+    Doctrine,
     /// The history of committed periods, which the board's Trends button opens. It is not a
     /// reading: it shows in the shell's History region and the board under it takes input.
     History,

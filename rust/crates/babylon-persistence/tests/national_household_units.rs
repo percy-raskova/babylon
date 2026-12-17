@@ -1662,7 +1662,8 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
-            | AdjustmentReceipt::Bill(_) => continue,
+            | AdjustmentReceipt::Bill(_)
+            | AdjustmentReceipt::PublicDebt(_) => continue,
         };
         counts[at] += 1;
     }
@@ -3459,7 +3460,7 @@ fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
 }
 
 /// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14,
-/// 15, 16, 17, 18, 19, 20, 21 and 22.
+/// 15, 16, 17, 18, 19, 20, 21, 22 and 23.
 fn adjusted_parts() -> Parts {
     Parts::ANY_MAKER
         .and(Parts::PAID_AT_DELIVERY)
@@ -3481,10 +3482,11 @@ fn adjusted_parts() -> Parts {
         .and(Parts::SHARED_MARGIN)
         .and(Parts::HOURS_WORKED)
         .and(Parts::WORKPLACES_FIRST)
+        .and(Parts::EMPLOYERS_MOVE_PAY)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
-/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 and 22, and its supply ways are those of
+/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22 and 23, and its supply ways are those of
 /// `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
@@ -3494,7 +3496,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3790,7 +3792,8 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "20" => Parts::SHARED_MARGIN,
             "21" => Parts::HOURS_WORKED,
             "22" => Parts::WORKPLACES_FIRST,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 22"),
+            "23" => Parts::EMPLOYERS_MOVE_PAY,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 23"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {
@@ -4441,10 +4444,17 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// sources. Both were taken at the commit before Task 13 (81d4f9323) and held at the commit after it; Task 14 writes
 /// the table and may move the foundation's once. Stage 5's Task 14p moved both once, with the defines the builder
 /// wrote again (the side file `SHARED_ONLY_SIDE` joins them).
+/// Commit 9be7b61d5 (a county relief session takes one hour in the rebuilt defines, PER-371) moved both once more;
+/// the digests are those of the commit just after it. Commit b42e7af22 (City PD opens holding the State's tree,
+/// ADR344 R3) then moved the foundation's alone.
+/// The organization terms in `[organizer.organization]` (PER-401) then moved both.
+/// Agitation's terms in `[organizer.agitation]` (PER-56) then moved both.
+/// The detention act's terms in `[city_pd]` (PER-385) then moved both.
+/// The doctrine tree's section `[organizer.doctrine]` (PER-403, #1210) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "501323a68c713edb2c41c232c727dc77a9418e13ed536a32bce6b5f0e8694dc5";
+    "3edefb92dbaf6183fb5b417bf4660667668c90d9205f0a4d1334bff9692b4a18";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "342b36394b0cc291ea31234aa45c2098cc4eee1dd3c6a732294ada134cc18197";
+    "b5fbe1ec6fabb27dde2a419f7a40b0c6932bfc1c6c6697fdd2f05542dd5d90a4";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

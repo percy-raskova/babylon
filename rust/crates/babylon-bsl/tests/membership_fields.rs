@@ -106,19 +106,21 @@ fn member_naming_an_edge_type_is_e_type_011() {
 }
 
 #[test]
-fn a_currency_membership_field_is_refused() {
+fn a_currency_membership_field_is_declared() {
     let mut graph = MemoryGraph::new();
-    let err = scenario::load_scenario(
+    let loaded = scenario::load_scenario(
         "(scenario ft/m (defvocabulary NodeType (SOCIAL_CLASS)) \
          (defvocabulary HyperedgeType (NATION)) \
          (deffield nation/stake currency extensive :member NodeType/SOCIAL_CLASS))",
         &mut graph,
     )
-    .expect_err("there is no Currency lane off nodes");
-    assert!(
-        err.message.contains("no edge-scoped Currency lane"),
-        "{}",
-        err.message
+    .expect("a membership carries money on its own exact lane");
+    assert_eq!(
+        loaded
+            .membership_fields
+            .get("nation/stake")
+            .map(String::as_str),
+        Some("SOCIAL_CLASS")
     );
 }
 

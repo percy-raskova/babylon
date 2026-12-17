@@ -8,6 +8,8 @@ use crate::material_runtime::{
     MaterialComponentIdentity, MaterialRuntimeError, MaterialRuntimeFoundation,
 };
 use crate::material_storage::OpeningRegister;
+use crate::national_economy::tiers::{TierError, TierIndex};
+use babylon_practice_contract::StateForces;
 
 use babylon_graph::stable_state::StableGraphState;
 use babylon_kernel::clock::CampaignDuration;
@@ -48,6 +50,7 @@ pub struct EconomicContentAdmission {
     pub(crate) source_digest: [u8; 32],
     pub(crate) component_identity: MaterialComponentIdentity,
     opening: OnceLock<Result<OpeningRegister, EconomicContentError>>,
+    tiers: OnceLock<Result<TierIndex, TierError>>,
 }
 impl EconomicContentAdmission {
     /// Reuse an already checked current economic foundation.
@@ -73,6 +76,7 @@ impl EconomicContentAdmission {
             source_digest,
             component_identity,
             opening: OnceLock::new(),
+            tiers: OnceLock::new(),
         })
     }
     /// Move the admitted authority into the durable runtime without regeneration.
@@ -91,6 +95,22 @@ impl EconomicContentAdmission {
                 OpeningRegister::from_opening(self.initial_register())
                     .map_err(|_| EconomicContentError::Foundation)
             })
+            .as_ref()
+            .map_err(|error| *error)
+    }
+    /// The state and federal forces the admission recomputed from the captured content (ADR347
+    /// E.2), for the force lines of the god-mode tier pages.
+    #[must_use]
+    pub fn forces(&self) -> &StateForces {
+        &self.foundation().forces
+    }
+    /// Each site's place and owner for the god-mode tier pages (ADR347 A.2), derived from the
+    /// admitted opening at most once and never stored.
+    /// # Errors
+    /// Refuses an opening the index cannot read, as `TierIndex::from_opening` does.
+    pub fn tier_index(&self) -> Result<&TierIndex, TierError> {
+        self.tiers
+            .get_or_init(|| TierIndex::from_opening(self.view().opening))
             .as_ref()
             .map_err(|error| *error)
     }

@@ -812,6 +812,11 @@ fn organizer_for(
         permits_maintenance_report: false,
     };
     let config = OrganizerConfig {
+        doctrine: None,
+        agitation: None,
+        dues: None,
+        organization: None,
+        strike: None,
         hearing: None,
         review: Some(OrganizerReviewConfig {
             county_geoid: "26163".to_owned(),
@@ -844,6 +849,7 @@ fn organizer_for(
         }],
         time_binding: OrganizerTimeBindingMode::FixedTimeControl,
         aid_bindings: vec![],
+        county_workplaces: Vec::new(),
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,

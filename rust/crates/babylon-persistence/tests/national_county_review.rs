@@ -12,6 +12,7 @@ use babylon_persistence::runtime_session::{
     RuntimeSessionScope, RUNTIME_SESSION_MAX_LINE_BYTES,
 };
 use babylon_practice_contract as practice_contract;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::CountyReviewRegister;
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -317,6 +318,7 @@ fn the_first_session_is_held_and_the_snapshot_shows_only_the_position_the_organi
         .key;
     let config = session.material().organizer_config().expect("organizer");
     let command = OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: config.campaign_id,
         actor_id: config.controlled_actor_id,

@@ -50,6 +50,18 @@ impl Jurisdiction {
         }
     }
 
+    /// The jurisdiction of whatever stands at a location: a domestic county is a place, and a
+    /// location abroad or in a dependency is outside the tree.
+    #[must_use]
+    pub const fn located(location: EconomicLocation) -> Self {
+        match location {
+            EconomicLocation::County(county) => Self::Place(county.geoid()),
+            EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => {
+                Self::Outside(location)
+            }
+        }
+    }
+
     /// The jurisdiction directly above this one: a place's state, a state's nation. The nation
     /// and a jurisdiction outside the tree have none.
     #[must_use]
@@ -159,13 +171,10 @@ pub fn law_register(
         if account == national {
             return Ok(Jurisdiction::Nation);
         }
-        match locations.get(&account) {
-            Some(EconomicLocation::County(county)) => Ok(Jurisdiction::Place(county.geoid())),
-            Some(outside @ (EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_))) => {
-                Ok(Jurisdiction::Outside(*outside))
-            }
-            None => Err(LawRegisterError::UnlocatedPublicAccount(account)),
-        }
+        locations
+            .get(&account)
+            .map(|location| Jurisdiction::located(*location))
+            .ok_or(LawRegisterError::UnlocatedPublicAccount(account))
     };
 
     let mut payer_counts: BTreeMap<(Jurisdiction, PublicAccountId, TaxBasis, u16), u64> =

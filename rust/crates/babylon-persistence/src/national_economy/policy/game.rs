@@ -10,10 +10,12 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
+use babylon_kernel::H3CellId;
 
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_material_circuit::{
-    CommodityKind, GoodId, HouseholdLifecycleRates, HouseholdNeedBasis, UnitId, WantTier,
+    CommodityKind, GoodId, HouseholdLifecycleRates, HouseholdNeedBasis, PayFightWeighings, UnitId,
+    WantTier,
 };
 
 use crate::national_transport::CargoClass;
@@ -52,6 +54,8 @@ pub struct NationalGamePolicy {
     pub household_support_claimant: Option<GameHouseholdSupportClaimant>,
     /// Required from policy schema 7; names the City PD's books, not its engine lines.
     pub city_pd: Option<GameCityPdPolicy>,
+    /// The forces above City PD (ADR347 B.1), each where the content authors it.
+    pub forces: GameForces,
     /// Required from policy schema 7; the county review's session terms and its three names.
     pub county_review: Option<GameCountyReviewPolicy>,
     pub organizer: GameOrganizerPolicy,
@@ -113,6 +117,17 @@ pub struct NationalGamePolicy {
     /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
     /// shipped game. The opening derives each trade's range from it.
     pub mechanization: Option<GameMechanization>,
+    /// The pay fight's weighings (ADR323, PF5 and PF7; PER-371), an experiment switch: `On` exactly where
+    /// `[economy_adjustment] pay_fight_weighings = true` is written, as the shipped game writes it (the Director's
+    /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run
+    /// between periods and write their decisions as the orders of the next; nothing of the opening reads it.
+    pub pay_fight_weighings: PayFightWeighings,
+    /// Members' dues (ADR323 PF3; PER-371), an experiment switch: the Designed share, `MEMBER_DUES_BPS`, exactly
+    /// where `[economy_adjustment]` writes both `pay_fight_weighings = true` and `member_dues = true`, as the
+    /// shipped game does (the Director's ruling of 2026-12-10); none in the shipped ten-trade world. The
+    /// organization's member households pay it that share of their pay each period, in basis points, as shares
+    /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
+    pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }
@@ -124,6 +139,24 @@ pub struct GameCreditPolicy {
     /// Bills between businesses (`bills`): at restocking a maker sells to a business buyer on terms out of its cash
     /// above its payroll floor.
     pub bills: bool,
+    /// Public debt (`public_debt`, ADR362): Wayne's account keeps a debt book, borrows its businesses' idle cash
+    /// when short and chooses whether its creditors or City PD's force are paid first.
+    pub public_debt: Option<GamePublicDebt>,
+}
+
+/// The terms of public debt (`[credit.public_debt]`, ADR362).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GamePublicDebt {
+    /// Observed: the 2024 yield of long-term tax-exempt municipal bonds, in basis points a year.
+    pub base_rate_bps: u32,
+    /// Designed (Amendment AO): what each skip of the last year adds, in basis points a year.
+    pub step_bps: u32,
+    /// Observed: the legal highest rate of a Michigan municipal security, in basis points a year.
+    pub highest_rate_bps: u32,
+    /// Designed (Amendment AO): the bound on what the county owes, in periods of its receipts.
+    pub bound_periods: u32,
+    /// Observed: what Wayne's account opens owing, its governmental general obligation bonds.
+    pub opening_debt: Currency,
 }
 
 /// The `Designed` terms of mechanization on reinvestment (PER-388), from `mechanization.toml`.
@@ -740,6 +773,44 @@ pub struct GameCityPdPolicy {
     pub positions_source: String,
     pub visits_per_period: u64,
     pub visit_hours: u64,
+    /// The detention act's terms, where the content authors them; a campaign without them does
+    /// not play the act.
+    pub detention: Option<GameDetentionPolicy>,
+}
+
+/// The forces above City PD that the content authors (ADR347 B.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameForces {
+    /// `[state_police]`: the Michigan State Police.
+    pub state_police: Option<GameForcePolicy>,
+    /// `[federal_force]`: the federal force.
+    pub federal_force: Option<GameForcePolicy>,
+}
+
+/// A force above City PD (ADR347 B.1): its sourced positions and its detention terms. The wage
+/// and the payroll are worked out from the opening, never written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameForcePolicy {
+    /// The state force's Observed positions, or the national positions of which the federal
+    /// force takes Michigan's share of persons.
+    pub positions: u64,
+    pub positions_source: String,
+    /// The force's paid hours one detention takes, priced at the force's hourly wage.
+    pub detention_hours: u64,
+    /// The periods of a detained member's hours that support pays for; None where the force
+    /// allows no support.
+    pub detention_support_periods: Option<u64>,
+}
+
+/// Designed terms of City PD's detention act (ADR344 R1, PER-385), which the Director approved by
+/// card on 2026-12-10 07:27Z. The money is worked out from the wages and never written here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameDetentionPolicy {
+    /// The force's paid hours one detention takes, priced at the force's hourly wage.
+    pub force_hours: u64,
+    /// The periods of the detained member's lost hours that support pays for, at the going wage
+    /// of the member's county.
+    pub support_periods: u64,
 }
 
 /// Designed county review terms: the first session, what a session and a bringing cost in hours,
@@ -790,6 +861,12 @@ pub enum VenueLogReader {
 #[serde(deny_unknown_fields)]
 pub struct GameOrganizerPolicy {
     pub hearing: Option<GameHearingPolicy>,
+    /// The organization's internal life (PER-401); a text written before it holds none.
+    pub organization: Option<GameOrganizationPolicy>,
+    /// Agitation's two hexes and its hours (PER-56); a text written before it holds none.
+    pub agitation: Option<GameAgitationPolicy>,
+    /// The organization plays the doctrine tree (PER-403); a text written before it holds none.
+    pub doctrine: Option<GameDoctrinePolicy>,
     pub local_report_sharing: GamePartnerReportSharing,
     pub remote_report_sharing: GamePartnerReportSharing,
     pub evidence_class: String,
@@ -817,6 +894,68 @@ pub struct GameOrganizerPolicy {
     pub neighborhood_policy: OrganizerPartnerPolicy,
     pub local_policy: OrganizerPartnerPolicy,
     pub remote_policy: OrganizerPartnerPolicy,
+}
+
+/// Designed terms of the organization's internal life (PER-401).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameOrganizationPolicy {
+    pub evidence_class: String,
+    /// The hours a period the organization assigns each cadre and supporter.
+    pub member_assignment_hours: u64,
+    /// The organizer hours a meeting spends to struggle over one liberal act.
+    pub struggle_hours_per_item: u64,
+    /// The slides of one member at which the meeting names split pressure.
+    pub split_threshold: u32,
+    /// Designed (Amendment AO, ADR363 R2): the hours a period each member household of a slice gives to contacts
+    /// at its own workplace; nothing where the section writes none.
+    #[serde(default)]
+    pub member_contact_hours: u64,
+    /// Designed (Amendment AO, ADR363 R2): the hours of members' contact that reach one household; written
+    /// exactly where `member_contact_hours` is.
+    #[serde(default)]
+    pub member_contact_cost_hours: u64,
+}
+
+/// The organization plays the doctrine tree (PER-403; the Director's card of 2026-12-11): it declares a
+/// line, pays its upkeep, and takes agitation and the strike only once a held node opens them. The
+/// tree's costs are the authored catalog, so the section writes no number.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameDoctrinePolicy {
+    pub evidence_class: String,
+}
+
+/// Designed terms of agitation (PER-56): where the organization is, and what one act costs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameAgitationPolicy {
+    pub evidence_class: String,
+    /// The H3 resolution-7 cell the workplace stands in, as its 15 lowercase hexadecimal digits.
+    pub workplace_cell: String,
+    /// The H3 resolution-7 cell the members live in, written the same way.
+    pub neighbourhood_cell: String,
+    /// The organizer hours one act of agitation costs.
+    pub agitation_hours: u64,
+}
+
+impl GameAgitationPolicy {
+    /// The H3 resolution of the game's hex.
+    const RESOLUTION: u8 = 7;
+
+    /// The two hexes as H3 cell indices, workplace first. `None` unless both are written as cells of
+    /// the game's resolution and differ.
+    #[must_use]
+    pub fn cells(&self) -> Option<(u64, u64)> {
+        let cell = |text: &str| {
+            text.parse::<H3CellId>()
+                .ok()
+                .filter(|cell| cell.resolution() == Self::RESOLUTION)
+                .map(H3CellId::as_u64)
+        };
+        let pair = (cell(&self.workplace_cell)?, cell(&self.neighbourhood_cell)?);
+        (pair.0 != pair.1).then_some(pair)
+    }
 }
 
 /// Designed membership instructions for one relief hearing. Settlement grants review access.

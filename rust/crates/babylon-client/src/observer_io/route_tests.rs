@@ -273,7 +273,7 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
     assert!(!state.playing);
     assert!(
         matches!(
-            observer_controls::availability(
+            observer_controls::campaign_availability(
                 ObserverCommand::RoadLayer(crate::observer_ui::RoadLayer::EconomyNetwork),
                 state
             ),

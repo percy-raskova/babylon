@@ -2,17 +2,21 @@
 //! class hypergraph and conserve that period's receipts; with the setting off nothing moves.
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
-use babylon_graph::substrate::GraphSubstrate;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{AccountId, FinalDemandPrincipalId};
+use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, StaffingMemberReceipt};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
-use babylon_tick::material_world::{self, MaterialTickReceipts};
+use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
+use uuid::Uuid;
 
 #[path = "support/class_print.rs"]
 mod class_print;
@@ -20,9 +24,11 @@ use class_print::Reading;
 
 const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 
-/// The shipped world's first-period world hash, computed at 8bd6bcbb before the class reading.
+/// The shipped world's first-period world hash with the class reading off. It was computed at 8bd6bcbb
+/// before the class reading, and moved once since: the organizer's campaign carries agitation's terms and
+/// its empty book of readiness (PER-56).
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "a0ec623917d3830c2a9db432732491d971097cae00ea85bfb3e4395d59f0de06";
+    "420f002cfcb6cfaf447e369d3d41509697561ef50ffe580b88291a6a22b1e3ab";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,11 +124,7 @@ fn total(graph: &HypergraphStore, kind: &str, field: &str, relation: Option<u8>)
             if graph.node_type_of(member).expect("the member exists") != "HOUSEHOLD" {
                 continue;
             }
-            let amount = integer(
-                graph
-                    .membership_attribute(hyperedge, member, field)
-                    .expect("the membership carries the field"),
-            );
+            let amount = class_print::membership_amount(graph, hyperedge, member, field);
             sum += amount;
             largest = largest.max(amount);
         }
@@ -132,6 +134,18 @@ fn total(graph: &HypergraphStore, kind: &str, field: &str, relation: Option<u8>)
 
 fn micro_units(amount: Currency) -> u128 {
     u128::try_from(amount.micro_units()).expect("a paid amount is nonnegative")
+}
+
+/// The period's moves between places. The reading counts people where the moves left them.
+fn moves(receipts: &MaterialTickReceipts) -> PlaceMoves {
+    PlaceMoves::new(&receipts.adjustments).expect("the period's moves")
+}
+
+/// One member's people at work and looking for work after the period's moves.
+fn closing(moves: &PlaceMoves, row: &StaffingMemberReceipt) -> (u64, u64) {
+    moves
+        .closing(row)
+        .expect("nobody leaves who was not looking")
 }
 
 /// Totals of one period's receipts: everyone's, and those of households with a place.
@@ -152,6 +166,7 @@ fn assert_conserved(
         .collect();
     let in_place =
         |account: AccountId| matches!(account, AccountId::Household(id) if placed.contains(&id));
+    let moves = moves(receipts);
     let wages: u128 = receipts
         .wage_accruals
         .iter()
@@ -184,13 +199,13 @@ fn assert_conserved(
     let reserve: u128 = receipts
         .staffing_members
         .iter()
-        .map(|r| u128::from(r.closing_reserve))
+        .map(|r| u128::from(closing(&moves, r).1))
         .sum();
     let placed_reserve: u128 = receipts
         .staffing_members
         .iter()
         .filter(|r| in_place(AccountId::Household(r.member.household_id())))
-        .map(|r| u128::from(r.closing_reserve))
+        .map(|r| u128::from(closing(&moves, r).1))
         .sum();
     let read_wages = total(graph, "WORKFORCE", "workforce/wages", None);
     let read_distributions = total(graph, "OWNERS", "owners/distributions", None);
@@ -250,11 +265,12 @@ fn assert_wage_selling(
         .collect();
     let in_place =
         |account: AccountId| matches!(account, AccountId::Household(id) if placed.contains(&id));
+    let moves = moves(receipts);
     let employed: u128 = receipts
         .staffing_members
         .iter()
         .filter(|r| in_place(AccountId::Household(r.member.household_id())))
-        .map(|r| u128::from(r.closing_employed))
+        .map(|r| u128::from(closing(&moves, r).0))
         .sum();
     let placed_wages: u128 = receipts
         .wage_accruals
@@ -286,14 +302,42 @@ fn assert_wage_selling(
         attended,
         "period {period}: the wage-selling relations carry every hour on the clock"
     );
-    assert_bribe(live);
+    assert_bribe(live, receipts);
+}
+
+/// The micro-hours each household gave on agencies' paid visits this period, by its graph node.
+fn visited_by_household(
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+) -> BTreeMap<NodeId, u128> {
+    let mut by_principal: BTreeMap<FinalDemandPrincipalId, u128> = BTreeMap::new();
+    for visit in &receipts.agency_paid {
+        *by_principal.entry(visit.principal_id).or_default() += u128::from(visit.hours) * 1_000_000;
+    }
+    let resolver = live.graph_session().stable_resolver();
+    live.labor()
+        .households()
+        .iter()
+        .filter_map(|binding| {
+            let visited = by_principal.remove(&binding.principal())?;
+            let StableElementKey::Node { local_name, .. } = binding.subject() else {
+                panic!("a household is bound to a node");
+            };
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .expect("a bound household has its node");
+            Some((node, visited))
+        })
+        .collect()
 }
 
 /// Each wage-selling membership reads the relation its two amounts of hours give, and the other
-/// relations carry no hours back through wages.
-fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
+/// relations carry no hours back through wages. The hours a household gave on an agency's paid
+/// visit are hours given, beside its hours on the clock, and are written with the unknown hours.
+fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>, receipts: &MaterialTickReceipts) {
     let graph = live.graph_session().graph();
     let period = live.completed_tick();
+    let visits = visited_by_household(live, receipts);
     let (mut groups, mut commanded, mut unknown, mut unmeasured) =
         ([0_usize; 2], 0_u128, 0_u128, 0_u128);
     for hyperedge in graph.hyperedges("CLASS") {
@@ -303,13 +347,7 @@ fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
                 .expect("a class hyperedge carries its relation"),
         );
         for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
-            let amount = |field| {
-                integer(
-                    graph
-                        .membership_attribute(hyperedge, member, field)
-                        .expect("the membership carries the field"),
-                )
-            };
+            let amount = |field| class_print::membership_amount(graph, hyperedge, member, field);
             let back = amount("class/hours-commanded");
             let read = [
                 amount("class/persons"),
@@ -321,7 +359,12 @@ fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
             ];
             match relation {
                 0 | 1 => {
-                    let given = amount("class/hours") * 1_000_000;
+                    let visited = visits.get(&member).copied().unwrap_or_default();
+                    let given = amount("class/hours") * 1_000_000 + visited;
+                    assert!(
+                        read[4] >= visited || read.iter().all(|value| *value == 0),
+                        "period {period}: a visit's hours are written with the unknown hours"
+                    );
                     if read.iter().any(|value| *value != 0) {
                         let index = usize::try_from(relation).expect("a relation index");
                         groups[index] += 1;
@@ -359,10 +402,11 @@ fn excluded_by_place(
     live: &MaterialReplaySession<HypergraphStore>,
     receipts: &MaterialTickReceipts,
 ) -> BTreeMap<u128, u128> {
+    let moves = moves(receipts);
     let mut force: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
     for row in &receipts.staffing_members {
-        *force.entry(row.member.household_id()).or_default() +=
-            row.closing_employed + row.closing_reserve;
+        let (employed, looking) = closing(&moves, row);
+        *force.entry(row.member.household_id()).or_default() += employed + looking;
     }
     let places: BTreeMap<FinalDemandPrincipalId, u128> = live
         .material()
@@ -424,13 +468,7 @@ fn assert_lumpen(live: &MaterialReplaySession<HypergraphStore>, receipts: &Mater
         unbanded += usize::from(banded == 0);
         let mut place = 0;
         for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
-            let amount = |field| {
-                integer(
-                    graph
-                        .membership_attribute(hyperedge, member, field)
-                        .expect("the membership carries the field"),
-                )
-            };
+            let amount = |field| class_print::membership_amount(graph, hyperedge, member, field);
             assert_eq!(
                 amount("class/hours") + amount("class/income"),
                 0,
@@ -498,6 +536,51 @@ fn the_shipped_world_keeps_its_first_period_with_the_setting_off() {
         SHIPPED_FIRST_WORLD_HASH,
         "the shipped world's first period moved with the setting off"
     );
+}
+
+/// The game a `national-world-classes` campaign founds: the twelve-trade country with the organizer's
+/// campaign and the class hypergraph on.
+fn capture_class_game() -> CapturedEconomicCatalog {
+    let input = economic_catalog::national_class_game_catalog_input()
+        .expect("the class game's input parses");
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+        .expect("the class game captures")
+}
+
+/// The class reading on the game's country: each of its first three periods closes with the
+/// setting on, and its class hypergraph conserves that period's receipts as the ten-trade
+/// world's does.
+///
+/// The game founds with the setting on since the ceremony of 2026-12-11 raised the graph and
+/// foundation bounds to 128 MiB, and its money stands on the memberships' exact lane.
+#[test]
+fn the_game_reads_its_relations_into_the_class_hypergraph() {
+    let started = Instant::now();
+    // The game's capture carries the campaign's organizer, so it founds as a campaign founds it.
+    let mut live = capture_class_game()
+        .create_foundation(
+            ReplaySessionId::try_from("class/game-reading").expect("stable campaign"),
+            ReplaySeed::new(319),
+        )
+        .expect("the class game's foundation")
+        .into_session()
+        .expect("a typed replay session");
+    println!("class game: founded in {} s", started.elapsed().as_secs());
+    for period in 1..=3 {
+        let started = Instant::now();
+        let (receipts, hash) = advance(&mut live);
+        println!(
+            "class game: period {period} closed in {} s, world hash {}",
+            started.elapsed().as_secs(),
+            babylon_tick::hex(&hash)
+        );
+        assert!(
+            !live.graph_session().graph().hyperedges("CLASS").is_empty(),
+            "period {period}: the game's graph has its class layer"
+        );
+        assert_conserved(&live, &receipts);
+    }
 }
 
 /// The periods the class print asks for: `CLASS_PERIODS`, else 13.

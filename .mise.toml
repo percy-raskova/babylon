@@ -695,6 +695,18 @@ description = "Open the small test economy in the client: not Wayne, not saved (
 dir = "rust"
 run = "cargo run -p babylon-client --locked -- --small-world"
 
+[tasks."xvfb:install"]
+description = "Install the virtual-display packages (Xvfb, lavapipe, xdotool, scrot) that are missing; Debian/Ubuntu, needs sudo"
+run = "tools/install_virtual_display.sh"
+
+[tasks."xvfb:check"]
+description = "List missing virtual-display packages without sudo; exit 1 when any are missing"
+run = "tools/install_virtual_display.sh --check"
+
+[tasks."xvfb:run"]
+description = "Run a command on a private virtual X display, off the desktop: software Vulkan, silent audio. e.g. mise run xvfb:run -- mise run play:small-world"
+run = "tools/run_on_virtual_display.sh"
+
 [tasks."data:lodes-od"]
 description = "Download LODES OD commuter flow data (Michigan, current year). Tri-county minimum: --states mi"
 usage = '''

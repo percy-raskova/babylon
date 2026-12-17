@@ -7,14 +7,21 @@
 //! the opening, whose kind is not recorded. Nothing is carried from a past period, so the reading needs
 //! no stored state; every hour held in stock or paid with money from before the period is unknown,
 //! never zero, and is counted apart so a reader knows the hours through wages are a lower bound.
+//!
+//! An agency's paid visit is a household's own hours for the agency's wage, and it makes no good. The
+//! fold is given no agency rows: the visit's hours would only enter and leave the book, so nothing a
+//! household received moves without them. The wage is followed as a wage like any other. The hours
+//! the household attended are counted apart as `visited`, so the reader can set them beside the hours
+//! its wages brought back.
 
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, LocalRetailFulfillmentReceipt, MaterialCatalog, MaterialCircuitState,
-    MaterialCircuitTransition, OutboundOrderId, ServicePerformanceReceipt,
+    AgencyObservationFundingReceipt, FinalDemandPrincipalId, LocalRetailFulfillmentReceipt,
+    MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition, OutboundOrderId,
+    ServicePerformanceReceipt,
 };
 use babylon_recorded_labor::{
     self as labor, Carry, ClaimError, ClaimHours, Handed, LaborNode, LaborReceiptFamily, Paid,
-    PeriodView, Purses, ReceiptView, RecordedLaborError,
+    PeriodView, Purses, ReceiptView, RecordedLaborError, MICROS_PER_HOUR,
 };
 use std::collections::BTreeMap;
 
@@ -28,6 +35,9 @@ pub struct WageHours {
     /// Micro-units of stock held at the period's opening that reached it paid with wages or with money
     /// of no recorded kind: their hours were never measured (ADR317, ruling 18).
     pub unmeasured_units: u128,
+    /// Micro-hours the household gave on agencies' paid visits: hours for a wage on a clock that no
+    /// workplace keeps. The fold does not follow them, so they stand beside what it read.
+    pub visited: u128,
 }
 
 /// Every household's hours back through wages, by principal; a household that received nothing is absent.
@@ -40,8 +50,6 @@ pub enum WageHoursError {
     Ledger(RecordedLaborError),
     /// The purses could not follow the period's money, or do not match its book.
     Claim(ClaimError),
-    /// An agency's paid visit has hours the reading does not follow.
-    Agency,
     /// The two folds handed over different moves.
     RunsDiffer,
     /// Goods reached a household by no order of the period.
@@ -51,16 +59,13 @@ pub enum WageHoursError {
 /// Read every household's hours back through wages in the period `before` closed into `transition`.
 ///
 /// # Errors
-/// Refuses a period with agency visits, a period the ledger or the purses refuse, and a hand-over to a
-/// household that no order paid for.
+/// Refuses a period the ledger or the purses refuse, and a hand-over to a household that no order
+/// paid for.
 pub fn read_wage_hours(
     catalog: &MaterialCatalog,
     before: &MaterialCircuitState,
     transition: &MaterialCircuitTransition,
 ) -> Result<HouseholdWageHours, WageHoursError> {
-    if !transition.agency_attendance.is_empty() {
-        return Err(WageHoursError::Agency);
-    }
     let view = view_of(before, transition);
     let fold = |carry| {
         let book = labor::opening_book(catalog, before, carry).map_err(WageHoursError::Ledger)?;
@@ -79,7 +84,9 @@ pub fn read_wage_hours(
         fulfillments: &transition.local_fulfillments,
         services: &transition.service_performance,
     };
-    by_household(orders, &paid, &hours.handed, &units.handed)
+    let mut result = by_household(orders, &paid, &hours.handed, &units.handed)?;
+    add_visits(&mut result, &transition.agency_attendance)?;
+    Ok(result)
 }
 
 /// The period's receipts that name the order behind a hand-over to a household.
@@ -131,6 +138,24 @@ fn through_wages(units: ClaimHours) -> Result<u128, WageHoursError> {
         .work
         .checked_add(units.not_recorded)
         .ok_or(WageHoursError::Claim(ClaimError::Arithmetic))
+}
+
+/// Add the hours each household attended on the agencies' visits; a visit no one attended adds none.
+pub(crate) fn add_visits(
+    result: &mut HouseholdWageHours,
+    visits: &[AgencyObservationFundingReceipt],
+) -> Result<(), WageHoursError> {
+    for visit in visits {
+        if visit.attended_hours == 0 {
+            continue;
+        }
+        let hours = u128::from(visit.attended_hours)
+            .checked_mul(MICROS_PER_HOUR)
+            .ok_or(WageHoursError::Claim(ClaimError::Arithmetic))?;
+        let row = result.entry(visit.input.principal_id).or_default();
+        add(&mut row.visited, hours)?;
+    }
+    Ok(())
 }
 
 fn add(total: &mut u128, amount: u128) -> Result<(), WageHoursError> {

@@ -13,7 +13,6 @@ use std::collections::BTreeSet;
 
 use babylon_kernel::replay::RngSeedContext;
 use babylon_practice_contract::{
-    engagement_deck_digest, engagement_key, engagement_state_side, organizer_movement_deck,
     EngagementCard, EngagementStateSide, OrganizationMemberId, OrganizerConfig, OrganizerState,
     StateForces,
 };
@@ -57,18 +56,23 @@ pub(crate) fn offer(
     held: &BTreeSet<OrganizationMemberId>,
     site: u64,
 ) -> Result<EngagementOffer, MaterialWorldError> {
-    let deck = organizer_movement_deck(config, opening, site, held);
-    let state = engagement_state_side(
+    let deck = babylon_practice_contract::organizer_movement_deck(config, opening, site, held);
+    let state = babylon_practice_contract::engagement_state_side(
         city_pd.map(|pd| (&pd.config, pd.state.cases.as_slice())),
         opening,
         forces,
         period,
     );
-    let key = engagement_key(rng.session, rng.seed, period, config.controlled_actor_id)?;
+    let key = babylon_practice_contract::engagement_key(
+        rng.session,
+        rng.seed,
+        period,
+        config.controlled_actor_id,
+    )?;
     Ok(EngagementOffer {
         period,
         site,
-        deck_digest: engagement_deck_digest(&deck),
+        deck_digest: babylon_practice_contract::engagement_deck_digest(&deck),
         deck,
         state,
         key,

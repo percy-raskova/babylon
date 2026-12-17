@@ -4,9 +4,10 @@
 //! State play are drawn from the period's dice key, so the same setup and plays replay the same
 //! fight byte for byte, in the client's preview and in the tick alike.
 
+use std::cmp::Ordering;
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
-use babylon_kernel::content_digest::sha256_of;
+use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
 
 use super::card::{
@@ -27,10 +28,10 @@ pub const ENGAGEMENT_PLAY_MAX: usize = 24;
 
 /// The play byte that passes. Any other byte names a card of the movement's sealed hand by its
 /// position.
-pub const ENGAGEMENT_PASS: u8 = 0xFE;
+pub const ENGAGEMENT_PASS: u8 = 0xfe;
 
 /// The play byte that marks an unused slot of a fixed-size play record.
-pub const ENGAGEMENT_UNUSED: u8 = 0xFF;
+pub const ENGAGEMENT_UNUSED: u8 = 0xff;
 
 /// The Street margin at which a win in Contact annihilates rather than routs.
 ///
@@ -335,7 +336,7 @@ impl Dice {
         input.extend_from_slice(&self.key);
         input.extend_from_slice(&slot.to_be_bytes());
         input.extend_from_slice(&attempt.to_be_bytes());
-        let digest = sha256_of(&input);
+        let digest = content_digest::sha256_of(&input);
         let mut bytes = [0u8; 8];
         bytes.copy_from_slice(&digest[..8]);
         u64::from_be_bytes(bytes)
@@ -696,9 +697,9 @@ fn settle(duel: &mut Duel<'_>, aborted: bool, margin: i64, escaped: bool) -> Eng
     let word_lead = i64::from(duel.total(EngagementSide::Movement, &word_lanes))
         - i64::from(duel.total(EngagementSide::State, &word_lanes));
     let word = match word_lead.cmp(&0) {
-        std::cmp::Ordering::Greater => EngagementWord::Won,
-        std::cmp::Ordering::Equal => EngagementWord::Even,
-        std::cmp::Ordering::Less => EngagementWord::Lost,
+        Ordering::Greater => EngagementWord::Won,
+        Ordering::Equal => EngagementWord::Even,
+        Ordering::Less => EngagementWord::Lost,
     };
     let approach_won = duel
         .rounds

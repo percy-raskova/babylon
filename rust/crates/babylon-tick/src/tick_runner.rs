@@ -11,10 +11,13 @@ use super::phase_order;
 use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
+use crate::material_world::organization_meeting::PeriodDetentions;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerOutcome;
+use babylon_practice_contract::OrganizerPeriodJournal;
+use babylon_practice_contract::OrganizerState;
 
 use babylon_bsl::bindings::BindingVocabulary;
 
@@ -2135,10 +2138,10 @@ fn fight_engagement(
     candidate: &crate::material_world::PreparedMaterialWorld,
     rng: babylon_kernel::replay::RngSeedContext<'_>,
     config: &babylon_practice_contract::OrganizerConfig,
-    opening: &babylon_practice_contract::OrganizerState,
-    detentions: &crate::material_world::organization_meeting::PeriodDetentions,
-    next: &mut babylon_practice_contract::OrganizerState,
-    journal: &mut babylon_practice_contract::OrganizerPeriodJournal,
+    opening: &OrganizerState,
+    detentions: &PeriodDetentions,
+    next: &mut OrganizerState,
+    journal: &mut OrganizerPeriodJournal,
 ) -> Result<(), String> {
     let Some(entry) = journal.periods.last_mut() else {
         return Ok(());

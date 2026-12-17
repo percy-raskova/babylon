@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::amount_editor::AmountEdits;
+use super::contact::ContactTable;
 use super::county::Standing;
 use super::developments::Developments;
 use super::events::EventsRead;
@@ -276,7 +277,7 @@ pub(crate) struct OrganizerClient {
     /// The engagement the live period deals (Contact), absent where none is dealt.
     pub(super) engagement: Option<OrganizerEngagementOffer>,
     /// The card table the player is loading or playing for that engagement.
-    pub(super) contact: super::contact::ContactTable,
+    pub(super) contact: ContactTable,
     pub city_pd_encounters: Vec<CityPdEncounter>,
     pub scene_mode: OrganizerSceneMode,
     pub selected_subject: Option<OrganizerSubject>,

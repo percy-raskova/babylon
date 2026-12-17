@@ -11,21 +11,22 @@
 
 use std::collections::BTreeSet;
 
-use babylon_kernel::content_digest::sha256_of;
+use babylon_kernel::content_digest;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId, RngDomain};
-use babylon_kernel::rng::seed_for;
+use babylon_kernel::rng;
 use babylon_kernel::H3CellId;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    OrganizerChoice, OrganizerConfig, OrganizerEngagement, OrganizerError, OrganizerRefusal,
-    OrganizerState,
+    OrganizerChoice, OrganizerConfig, OrganizerEngagement, OrganizerError, OrganizerOutcome,
+    OrganizerReceipt, OrganizerRefusal, OrganizerState,
 };
 use crate::{
-    movement_deck, replay_engagement, EngagementCard, EngagementCardKind, EngagementError,
-    EngagementFate, EngagementOutcome, EngagementProgress, EngagementSetup, EngagementStateSide,
-    EngagementWord, ForceKind, OrganizationMemberId, StateForces, ENGAGEMENT_HAND_MAX,
-    ENGAGEMENT_PASS, ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_ULTRA_LEFT_WINDOW, ENGAGEMENT_UNUSED,
+    CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, EngagementCard,
+    EngagementCardKind, EngagementError, EngagementFate, EngagementFileCase, EngagementOutcome,
+    EngagementProgress, EngagementResult, EngagementSetup, EngagementStateSide, EngagementWord,
+    ForceKind, OrganizationMemberId, StateForces, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS,
+    ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_ULTRA_LEFT_WINDOW, ENGAGEMENT_UNUSED,
 };
 
 /// The stream of the campaign seed an engagement's dice are drawn from.
@@ -99,7 +100,7 @@ pub struct OrganizerEngagementRecord {
 impl OrganizerEngagementRecord {
     /// The finished duel's result, where the engagement was fought.
     #[must_use]
-    pub fn result(&self) -> Option<&crate::EngagementResult> {
+    pub fn result(&self) -> Option<&EngagementResult> {
         self.progress.as_ref().and_then(EngagementProgress::result)
     }
 
@@ -143,7 +144,7 @@ pub fn engagement_key(
 ) -> Result<[u8; 32], OrganizerError> {
     let domain =
         RngDomain::try_from(ENGAGEMENT_RNG_DOMAIN).map_err(|_| OrganizerError::InvalidState)?;
-    seed_for(session, seed, period, &domain, &organization.to_be_bytes())
+    rng::seed_for(session, seed, period, &domain, &organization.to_be_bytes())
         .map_err(|_| OrganizerError::InvalidState)
 }
 
@@ -155,7 +156,7 @@ pub fn engagement_deck_digest(deck: &[EngagementCard]) -> [u8; 32] {
     for card in deck {
         bytes.extend_from_slice(&card.id);
     }
-    sha256_of(&bytes)
+    content_digest::sha256_of(&bytes)
 }
 
 /// The readiness the campaign's class holds at `site` in `state`.
@@ -200,7 +201,7 @@ pub fn organizer_movement_deck(
         .engagement
         .as_ref()
         .map_or(&[][..], |engagement| engagement.captured.as_slice());
-    movement_deck(
+    crate::movement_deck(
         &book.roster,
         &unavailable,
         &book.investigated_workplaces,
@@ -242,7 +243,7 @@ pub fn engagement_reserves(
 /// otherwise), the forces whose reserve has recovered, and the ultra-left check.
 #[must_use]
 pub fn engagement_state_side(
-    city_pd: Option<(&crate::CityPdConfig, &[crate::CityPdCase])>,
+    city_pd: Option<(&CityPdConfig, &[CityPdCase])>,
     state: &OrganizerState,
     forces: &StateForces,
     period: u64,
@@ -254,11 +255,11 @@ pub fn engagement_state_side(
                 config.visits_per_period,
                 cases
                     .iter()
-                    .map(|case| crate::EngagementFileCase {
+                    .map(|case| EngagementFileCase {
                         case_id: case.case_id,
                         observed_receipt: case.source_kind
-                            == crate::CityPdCaseSource::ObservedOrganizerReceipt,
-                        open: case.status == crate::CityPdCaseStatus::Open,
+                            == CityPdCaseSource::ObservedOrganizerReceipt,
+                        open: case.status == CityPdCaseStatus::Open,
                     })
                     .collect(),
             )
@@ -356,7 +357,7 @@ pub fn fight_engagement(
         }
     };
     record.hand.clone_from(&setup.movement_hand);
-    match replay_engagement(&setup, &engagement_plays(engagement), engagement.auto) {
+    match crate::replay_engagement(&setup, &engagement_plays(engagement), engagement.auto) {
         Ok(progress) if progress.result().is_some() => record.progress = Some(progress),
         Ok(_) => record.refusal = Some(OrganizerEngagementRefusal::Unfinished),
         Err(error) => record.refusal = Some(OrganizerEngagementRefusal::Duel(error)),
@@ -492,7 +493,7 @@ pub(super) fn refusal(
 }
 
 /// Whether a receipt says an engagement was fought for a choice that is not one.
-pub(super) fn outcome_without_engagement(receipt: &super::OrganizerReceipt) -> bool {
-    receipt.outcome == super::OrganizerOutcome::Engaged
+pub(super) fn outcome_without_engagement(receipt: &OrganizerReceipt) -> bool {
+    receipt.outcome == OrganizerOutcome::Engaged
         && !matches!(receipt.choice, OrganizerChoice::Engage(_))
 }

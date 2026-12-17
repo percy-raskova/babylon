@@ -9,7 +9,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdIntent,
-    CityPdOutcome, CityPdReceipt,
+    CityPdOutcome, CityPdReceipt, OrganizerEngagementRecord,
 };
 
 use super::city_pd_detention::{self, DetentionSubject, OrganizationPeriodFile};
@@ -173,7 +173,7 @@ fn resolve_detentions(
     // The members the organization's engagement of the period lost to capture (Contact).
     let captured = entry
         .and_then(|entry| entry.engagement.as_ref())
-        .map(babylon_practice_contract::OrganizerEngagementRecord::captured_members)
+        .map(OrganizerEngagementRecord::captured_members)
         .unwrap_or_default();
     let roster = register
         .organizer_state()

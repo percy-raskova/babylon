@@ -32,6 +32,7 @@ use super::recurring_receipt;
 use super::service_receipt;
 use super::workforce_receipt;
 use super::AgencyPaidReceipt;
+use super::EngagementOffer;
 use crate::public_venue::AdmittedPublicVenueSource;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_material_circuit::AdjustmentReceipt;
@@ -59,6 +60,7 @@ use babylon_practice_contract::ResolvedOrganizerPeriod;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{CityPdCase, ObservedStoppage};
 use babylon_practice_contract::{CountyReviewState, SessionOutcome};
+use babylon_practice_contract::{OrganizerEngagement, OrganizerEngagementRecord};
 use std::collections::BTreeSet;
 
 use babylon_material_circuit::ArrivalReceipt;
@@ -825,7 +827,7 @@ impl MaterialWorldRegister {
         forces: &StateForces,
         rng: RngSeedContext<'_>,
         site: u64,
-    ) -> Result<Option<super::EngagementOffer>, MaterialWorldError> {
+    ) -> Result<Option<EngagementOffer>, MaterialWorldError> {
         let Some((config, state, _)) = self.organizer.as_ref() else {
             return Ok(None);
         };
@@ -1408,8 +1410,8 @@ impl PreparedMaterialWorld {
         config: &OrganizerConfig,
         opening: &OrganizerState,
         detentions: &PeriodDetentions,
-        engagement: &babylon_practice_contract::OrganizerEngagement,
-    ) -> Result<babylon_practice_contract::OrganizerEngagementRecord, MaterialWorldError> {
+        engagement: &OrganizerEngagement,
+    ) -> Result<OrganizerEngagementRecord, MaterialWorldError> {
         let offer = super::engagement::offer(
             self.city_pd_opening.as_ref(),
             &self.forces,

@@ -12,7 +12,7 @@ use crate::material_staffing::{
 };
 use crate::material_state::MaterialStateRows;
 use crate::material_world::{
-    CountyReviewRegister, MaterialWorldError, MaterialWorldRegister, PayFightAsks,
+    CountyReviewRegister, EngagementOffer, MaterialWorldError, MaterialWorldRegister, PayFightAsks,
     PayFightRegister, PreparedMaterialWorld,
 };
 use crate::public_venue::AdmittedPublicVenueSource;
@@ -847,7 +847,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     pub fn engagement_offer(
         &self,
         site: u64,
-    ) -> Result<Option<crate::material_world::EngagementOffer>, MaterialWorldError> {
+    ) -> Result<Option<EngagementOffer>, MaterialWorldError> {
         self.material.engagement_offer(
             &self.forces,
             babylon_kernel::replay::RngSeedContext {

@@ -10,11 +10,13 @@
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{OrganizerClient, OrganizerInspector};
 use crate::observer::ObserverSession;
-use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerEngagementOffer};
+use babylon_persistence::runtime_session::{
+    OrganizerChoice, OrganizerEngagementOffer, OrganizerView,
+};
 use babylon_practice_contract::{
-    engagement_setup, replay_engagement, EngagementAct, EngagementCard, EngagementLane,
-    EngagementProgress, EngagementSide, EngagementStatus, EngagementWord, OrganizerEngagement,
-    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    EngagementAct, EngagementCard, EngagementLane, EngagementProgress, EngagementSide,
+    EngagementStatus, EngagementWord, OrganizerEngagement, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS,
+    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -109,9 +111,15 @@ impl ContactTable {
             return None;
         }
         let engagement = self.sealed(offer, auto);
-        let setup = engagement_setup(&engagement, &offer.deck, &offer.state, offer.key).ok()?;
+        let setup = babylon_practice_contract::engagement_setup(
+            &engagement,
+            &offer.deck,
+            &offer.state,
+            offer.key,
+        )
+        .ok()?;
         let plays: &[u8] = if auto { &[] } else { &self.plays };
-        replay_engagement(&setup, plays, auto).ok()
+        babylon_practice_contract::replay_engagement(&setup, plays, auto).ok()
     }
 
     /// The cards the cursor walks now: deck positions while loading, open hand positions while
@@ -170,10 +178,7 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
 }
 
 /// The name of the hex an engagement is fought at, as the organizer knows it.
-pub(super) fn site_name(
-    view: &babylon_persistence::runtime_session::OrganizerView,
-    site: u64,
-) -> &'static str {
+pub(super) fn site_name(view: &OrganizerView, site: u64) -> &'static str {
     match view.agitation {
         Some(notice) if site == notice.workplace_cell => "At our workplace",
         Some(notice) if site == notice.neighbourhood_cell => "In our neighbourhood",
@@ -661,9 +666,14 @@ mod tests {
         }
         let engagement = table.sealed(&offer, false);
         assert_eq!(&engagement.hand[..3], &[1, 0, 2]);
-        let setup = engagement_setup(&engagement, &offer.deck, &offer.state, offer.key)
-            .expect("the deck the table was dealt");
-        let replayed = replay_engagement(
+        let setup = babylon_practice_contract::engagement_setup(
+            &engagement,
+            &offer.deck,
+            &offer.state,
+            offer.key,
+        )
+        .expect("the deck the table was dealt");
+        let replayed = babylon_practice_contract::replay_engagement(
             &setup,
             &babylon_practice_contract::engagement_plays(&engagement),
             false,

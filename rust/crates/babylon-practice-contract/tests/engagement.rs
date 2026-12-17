@@ -2,11 +2,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_practice_contract::{
-    movement_deck, replay_engagement, state_deck, ultra_left, EngagementAct, EngagementCard,
-    EngagementCardKind, EngagementError, EngagementFileCase, EngagementOutcome, EngagementRound,
-    EngagementSetup, EngagementSide, EngagementStateSide, EngagementStatus, EngagementStrength,
-    ForceKind, MemberRole, MemberSlice, OrganizationMember, OrganizationMemberId,
-    OrganizationRoster, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
+    EngagementAct, EngagementCard, EngagementCardKind, EngagementError, EngagementFileCase,
+    EngagementOutcome, EngagementRound, EngagementSetup, EngagementSide, EngagementStateSide,
+    EngagementStatus, EngagementStrength, ForceKind, MemberRole, MemberSlice, OrganizationMember,
+    OrganizationMemberId, OrganizationRoster, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
     ENGAGEMENT_FATE_WEIGHTS, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
     ENGAGEMENT_RESERVE_PEOPLE_MAX,
 };
@@ -60,7 +59,7 @@ fn county_side() -> EngagementStateSide {
 fn setup(seed: u8) -> EngagementSetup {
     EngagementSetup {
         movement_hand: mixed_hand(),
-        state_deck: state_deck(&county_side()),
+        state_deck: babylon_practice_contract::state_deck(&county_side()),
         key: [seed; 32],
     }
 }
@@ -68,8 +67,10 @@ fn setup(seed: u8) -> EngagementSetup {
 #[test]
 fn replay_is_deterministic() {
     for seed in 0..32 {
-        let first = replay_engagement(&setup(seed), &[], true).expect("auto duel");
-        let second = replay_engagement(&setup(seed), &[], true).expect("auto duel");
+        let first = babylon_practice_contract::replay_engagement(&setup(seed), &[], true)
+            .expect("auto duel");
+        let second = babylon_practice_contract::replay_engagement(&setup(seed), &[], true)
+            .expect("auto duel");
         assert_eq!(first, second);
         assert!(first.result().is_some(), "an auto duel always finishes");
     }
@@ -78,7 +79,8 @@ fn replay_is_deterministic() {
 #[test]
 fn state_hand_is_drawn_from_its_deck() {
     let setup = setup(3);
-    let progress = replay_engagement(&setup, &[], true).expect("auto duel");
+    let progress =
+        babylon_practice_contract::replay_engagement(&setup, &[], true).expect("auto duel");
     assert!(progress.state_hand.len() <= ENGAGEMENT_HAND_MAX);
     for card in &progress.state_hand {
         assert!(setup.state_deck.contains(card));
@@ -89,7 +91,9 @@ fn state_hand_is_drawn_from_its_deck() {
 
 #[test]
 fn passing_first_in_approach_aborts_cleanly() {
-    let progress = replay_engagement(&setup(1), &[ENGAGEMENT_PASS], false).expect("aborted");
+    let progress =
+        babylon_practice_contract::replay_engagement(&setup(1), &[ENGAGEMENT_PASS], false)
+            .expect("aborted");
     let result = progress.result().expect("finished");
     assert_eq!(result.outcome, EngagementOutcome::Aborted);
     assert_eq!(result.lost, Vec::new());
@@ -100,7 +104,8 @@ fn passing_first_in_approach_aborts_cleanly() {
 #[test]
 fn a_duel_waits_for_the_movement_and_resumes() {
     let setup = setup(5);
-    let waiting = replay_engagement(&setup, &[], false).expect("waiting");
+    let waiting =
+        babylon_practice_contract::replay_engagement(&setup, &[], false).expect("waiting");
     match &waiting.status {
         EngagementStatus::AwaitingMovement { round, open } => {
             assert_eq!(*round, EngagementRound::Approach);
@@ -110,7 +115,8 @@ fn a_duel_waits_for_the_movement_and_resumes() {
     }
     let mut plays = Vec::new();
     for _ in 0..ENGAGEMENT_PLAY_MAX {
-        let progress = replay_engagement(&setup, &plays, false).expect("legal plays");
+        let progress = babylon_practice_contract::replay_engagement(&setup, &plays, false)
+            .expect("legal plays");
         match progress.status {
             EngagementStatus::Finished(_) => return,
             EngagementStatus::AwaitingMovement { open, .. } => {
@@ -125,19 +131,19 @@ fn a_duel_waits_for_the_movement_and_resumes() {
 fn illegal_and_trailing_plays_are_refused() {
     let setup = setup(2);
     assert_eq!(
-        replay_engagement(&setup, &[9], false),
+        babylon_practice_contract::replay_engagement(&setup, &[9], false),
         Err(EngagementError::IllegalPlay)
     );
     assert_eq!(
-        replay_engagement(&setup, &[0, 0], false),
+        babylon_practice_contract::replay_engagement(&setup, &[0, 0], false),
         Err(EngagementError::IllegalPlay)
     );
     assert_eq!(
-        replay_engagement(&setup, &[ENGAGEMENT_PASS, 0], false),
+        babylon_practice_contract::replay_engagement(&setup, &[ENGAGEMENT_PASS, 0], false),
         Err(EngagementError::TrailingPlays)
     );
     assert_eq!(
-        replay_engagement(&setup, &[0], true),
+        babylon_practice_contract::replay_engagement(&setup, &[0], true),
         Err(EngagementError::AutoWithPlays)
     );
 }
@@ -147,7 +153,7 @@ fn malformed_hands_are_refused() {
     let mut empty = setup(1);
     empty.movement_hand.clear();
     assert_eq!(
-        replay_engagement(&empty, &[], true),
+        babylon_practice_contract::replay_engagement(&empty, &[], true),
         Err(EngagementError::HandSize)
     );
     let mut big = setup(1);
@@ -155,7 +161,7 @@ fn malformed_hands_are_refused() {
         .map(|tag| person(EngagementCardKind::Cadre, EngagementStrength::Heavy, tag))
         .collect();
     assert_eq!(
-        replay_engagement(&big, &[], true),
+        babylon_practice_contract::replay_engagement(&big, &[], true),
         Err(EngagementError::HandSize)
     );
     let mut wrong = setup(1);
@@ -165,7 +171,7 @@ fn malformed_hands_are_refused() {
         40,
     ));
     assert_eq!(
-        replay_engagement(&wrong, &[], true),
+        babylon_practice_contract::replay_engagement(&wrong, &[], true),
         Err(EngagementError::WrongSide)
     );
 }
@@ -183,10 +189,12 @@ fn overwhelming_force_annihilates_and_captures() {
             movement_hand: (0..6)
                 .map(|tag| person(EngagementCardKind::Cadre, EngagementStrength::Heavy, tag))
                 .collect(),
-            state_deck: state_deck(&side),
+            state_deck: babylon_practice_contract::state_deck(&side),
             key: [seed; 32],
         };
-        let progress = replay_engagement(&setup, &[0, 1, 2, 3, 4, 5], false).expect("finished");
+        let progress =
+            babylon_practice_contract::replay_engagement(&setup, &[0, 1, 2, 3, 4, 5], false)
+                .expect("finished");
         let result = progress.result().expect("finished");
         assert!(result.decisive, "18 Street against at most 8 annihilates");
         assert_eq!(result.outcome, EngagementOutcome::Clean);
@@ -208,7 +216,8 @@ fn overwhelming_force_annihilates_and_captures() {
 #[test]
 fn outcomes_follow_the_rounds() {
     for seed in 0..=255 {
-        let progress = replay_engagement(&setup(seed), &[], true).expect("auto duel");
+        let progress = babylon_practice_contract::replay_engagement(&setup(seed), &[], true)
+            .expect("auto duel");
         let result = progress.result().expect("finished");
         let contact = progress
             .rounds
@@ -223,7 +232,11 @@ fn outcomes_follow_the_rounds() {
         }
         assert_eq!(result.escaped, result.lost.is_empty());
         for loss in &result.lost {
-            assert_eq!(loss.fate.is_some(), loss.card.member.is_some());
+            // A member's card draws a fate, except the organizer's, who always slips away.
+            assert_eq!(
+                loss.fate.is_some(),
+                loss.card.member.is_some() && loss.card.kind != EngagementCardKind::Organizer
+            );
             if let Some(draw) = loss.draw {
                 assert_eq!(
                     (draw.captured_weight, draw.killed_weight),
@@ -248,7 +261,7 @@ fn outcomes_follow_the_rounds() {
 
 #[test]
 fn state_deck_reads_the_file_and_the_forces() {
-    let deck = state_deck(&county_side());
+    let deck = babylon_practice_contract::state_deck(&county_side());
     let count = |kind| deck.iter().filter(|card| card.kind == kind).count();
     assert_eq!(count(EngagementCardKind::Patrol), 3);
     assert_eq!(count(EngagementCardKind::Investigator), 2);
@@ -265,7 +278,7 @@ fn state_deck_reads_the_file_and_the_forces() {
         .find(|card| card.kind == EngagementCardKind::Dossier)
         .expect("a dossier");
     assert_eq!(dossier.strength, EngagementStrength::Heavy);
-    let ultra = state_deck(&EngagementStateSide {
+    let ultra = babylon_practice_contract::state_deck(&EngagementStateSide {
         ultra_left: true,
         ..county_side()
     });
@@ -275,10 +288,13 @@ fn state_deck_reads_the_file_and_the_forces() {
 
 #[test]
 fn ultra_left_counts_recent_fights() {
-    assert!(!ultra_left(&[1, 2, 3, 4], 10));
-    assert!(ultra_left(&[1, 2, 3, 4, 5], 10));
-    assert!(!ultra_left(&[1, 2, 3, 4, 5], 20));
-    assert!(!ultra_left(&[10, 11, 12, 13, 14], 10));
+    assert!(!babylon_practice_contract::ultra_left(&[1, 2, 3, 4], 10));
+    assert!(babylon_practice_contract::ultra_left(&[1, 2, 3, 4, 5], 10));
+    assert!(!babylon_practice_contract::ultra_left(&[1, 2, 3, 4, 5], 20));
+    assert!(!babylon_practice_contract::ultra_left(
+        &[10, 11, 12, 13, 14],
+        10
+    ));
 }
 
 fn roster() -> OrganizationRoster {
@@ -323,7 +339,14 @@ fn movement_deck_reads_the_organizing_layer() {
         EngagementStrength::Thin,
         77,
     )];
-    let deck = movement_deck(&roster, &unavailable, &investigated, 9, 1, &captured);
+    let deck = babylon_practice_contract::movement_deck(
+        &roster,
+        &unavailable,
+        &investigated,
+        9,
+        1,
+        &captured,
+    );
     let count = |kind| deck.iter().filter(|card| card.kind == kind).count();
     assert_eq!(count(EngagementCardKind::Organizer), 1);
     assert_eq!(

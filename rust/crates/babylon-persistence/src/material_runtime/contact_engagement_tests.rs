@@ -3,14 +3,15 @@
 //! posts back to the organization's books, and City PD holds the members it captured.
 
 use babylon_practice_contract::{
-    engagement_setup, replay_engagement, EngagementCard, EngagementOutcome, EngagementStatus,
-    OrganizationMemberId, OrganizerChoice, OrganizerEngagement, OrganizerOutcome,
-    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    EngagementCard, EngagementOutcome, EngagementStatus, OrganizationMemberId, OrganizerChoice,
+    OrganizerEngagement, OrganizerOutcome, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS,
+    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 
-use super::city_pd_detention_tests::{advance_ordering, register_with, without_doctrine, TERMS};
+use super::city_pd_detention_tests::{self as detention, TERMS};
 use super::city_pd_witness_tests as fixture;
 use super::city_pd_witness_tests::Session;
+use babylon_tick::material_world::EngagementOffer;
 
 fn session(name: &str) -> Session {
     let foundation = fixture::national_foundation(name);
@@ -20,7 +21,8 @@ fn session(name: &str) -> Session {
         .expect("the national campaign opens with City PD")
         .clone()
         .with_detention(TERMS);
-    let register = without_doctrine(&foundation, &register_with(&foundation, pd));
+    let register =
+        detention::without_doctrine(&foundation, &detention::register_with(&foundation, pd));
     fixture::controlled_session(foundation, register, None)
 }
 
@@ -47,7 +49,7 @@ fn strongest_hand(deck: &[EngagementCard]) -> [u8; ENGAGEMENT_HAND_MAX] {
 /// Agitate at the workplace, then hand the engagement there to the engine.
 fn fight(session: &mut Session) -> OrganizerEngagement {
     let site = site(session);
-    advance_ordering(session, Some(OrganizerChoice::Agitate { site }));
+    detention::advance_ordering(session, Some(OrganizerChoice::Agitate { site }));
     let offer = session
         .engagement_offer(site)
         .expect("the offer is dealt")
@@ -60,7 +62,7 @@ fn fight(session: &mut Session) -> OrganizerEngagement {
         plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
         auto: true,
     };
-    advance_ordering(session, Some(OrganizerChoice::Engage(engagement)));
+    detention::advance_ordering(session, Some(OrganizerChoice::Engage(engagement)));
     engagement
 }
 
@@ -144,13 +146,13 @@ fn an_engagement_is_fought_posted_back_and_its_captives_held() {
     );
 
     // The next period opens with the captives held and plays on.
-    advance_ordering(&mut session, None);
+    detention::advance_ordering(&mut session, None);
     assert_eq!(session.material().completed_tick(), 3);
 
     // A second session of the same campaign fights the same engagement to the same bytes.
     let mut replay = self::session("national-contact-fight");
     fight(&mut replay);
-    advance_ordering(&mut replay, None);
+    detention::advance_ordering(&mut replay, None);
     assert_eq!(
         replay.material().canonical_bytes(),
         session.material().canonical_bytes()
@@ -175,7 +177,7 @@ fn a_stale_deck_refuses_the_engagement_and_nothing_is_fought() {
         plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
         auto: true,
     };
-    advance_ordering(&mut session, Some(OrganizerChoice::Engage(engagement)));
+    detention::advance_ordering(&mut session, Some(OrganizerChoice::Engage(engagement)));
     let register = session.material();
     let record = register
         .organizer_journal()
@@ -192,15 +194,18 @@ fn a_stale_deck_refuses_the_engagement_and_nothing_is_fought() {
 
 /// Play every card of the hand as soon as it may be played, the way a player at the table would,
 /// replaying the duel locally from the offer to find each next decision.
-fn all_in(
-    offer: &babylon_tick::material_world::EngagementOffer,
-    mut engagement: OrganizerEngagement,
-) -> OrganizerEngagement {
+fn all_in(offer: &EngagementOffer, mut engagement: OrganizerEngagement) -> OrganizerEngagement {
     let mut plays = Vec::new();
     loop {
-        let setup = engagement_setup(&engagement, &offer.deck, &offer.state, offer.key)
-            .expect("the sealed hand is legal");
-        let progress = replay_engagement(&setup, &plays, false).expect("the plays are legal");
+        let setup = babylon_practice_contract::engagement_setup(
+            &engagement,
+            &offer.deck,
+            &offer.state,
+            offer.key,
+        )
+        .expect("the sealed hand is legal");
+        let progress = babylon_practice_contract::replay_engagement(&setup, &plays, false)
+            .expect("the plays are legal");
         match progress.status {
             EngagementStatus::Finished(_) => break,
             EngagementStatus::AwaitingMovement { open, .. } => {
@@ -234,13 +239,19 @@ fn a_hand_played_card_by_card_is_the_fight_the_tick_replays() {
             auto: false,
         },
     );
-    let local = replay_engagement(
-        &engagement_setup(&engagement, &offer.deck, &offer.state, offer.key).expect("legal"),
+    let local = babylon_practice_contract::replay_engagement(
+        &babylon_practice_contract::engagement_setup(
+            &engagement,
+            &offer.deck,
+            &offer.state,
+            offer.key,
+        )
+        .expect("legal"),
         &babylon_practice_contract::engagement_plays(&engagement),
         false,
     )
     .expect("legal");
-    advance_ordering(&mut session, Some(OrganizerChoice::Engage(engagement)));
+    detention::advance_ordering(&mut session, Some(OrganizerChoice::Engage(engagement)));
     let record = session
         .material()
         .organizer_journal()

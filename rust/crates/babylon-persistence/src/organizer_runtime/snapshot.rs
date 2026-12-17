@@ -31,7 +31,8 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerCollectionResolution;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerPeriodJournal;
-use babylon_tick::material_world::MaterialTickReceipts;
+use babylon_practice_contract::{EngagementCard, EngagementStateSide};
+use babylon_tick::material_world::{EngagementOffer, MaterialTickReceipts};
 use postgres::Row;
 use std::collections::BTreeSet;
 
@@ -130,14 +131,14 @@ pub struct OrganizerSnapshot {
 pub struct OrganizerEngagementOffer {
     pub period: u64,
     pub site: u64,
-    pub deck: Vec<babylon_practice_contract::EngagementCard>,
+    pub deck: Vec<EngagementCard>,
     pub deck_digest: [u8; 32],
-    pub state: babylon_practice_contract::EngagementStateSide,
+    pub state: EngagementStateSide,
     pub key: [u8; 32],
 }
 
-impl From<babylon_tick::material_world::EngagementOffer> for OrganizerEngagementOffer {
-    fn from(offer: babylon_tick::material_world::EngagementOffer) -> Self {
+impl From<EngagementOffer> for OrganizerEngagementOffer {
+    fn from(offer: EngagementOffer) -> Self {
         Self {
             period: offer.period,
             site: offer.site,

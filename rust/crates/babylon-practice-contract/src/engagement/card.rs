@@ -2,7 +2,7 @@
 
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
-use babylon_kernel::content_digest::sha256_of;
+use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
 
 use crate::{ForceKind, OrganizationMemberId};
@@ -230,7 +230,7 @@ impl EngagementCard {
         );
         bytes.extend_from_slice(source);
         Self {
-            id: sha256_of(&bytes),
+            id: content_digest::sha256_of(&bytes),
             kind,
             strength,
             people,

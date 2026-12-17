@@ -24,6 +24,7 @@ use super::{
     OrganizerOrganizationTerms, OrganizerOrganizingDemand, OrganizerStateNodeUse,
 };
 use crate::county_review::{ContactPreview, PositionKey};
+use crate::{EngagementBook, OrganizerEngagementRecord};
 
 use serde::{Deserialize, Serialize};
 use std::fmt::Formatter;
@@ -866,7 +867,7 @@ pub struct OrganizerState {
     /// What the organization's engagements left: captured materiel, the periods it fought and the
     /// reserves the State spent against it (Contact). Absent until the first engagement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engagement: Option<crate::EngagementBook>,
+    pub engagement: Option<EngagementBook>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -900,7 +901,7 @@ pub struct OrganizerPeriodJournalEntries {
     /// The engagement the organization fought this period: the duel as it was played and what it
     /// cost (Contact). Present exactly where an engagement resolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engagement: Option<crate::OrganizerEngagementRecord>,
+    pub engagement: Option<OrganizerEngagementRecord>,
 }
 
 impl OrganizerPeriodJournalEntries {

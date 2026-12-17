@@ -1,7 +1,7 @@
 //! Contact's card table: the board opens it where the live period deals an engagement, the
 //! player loads a hand, plays it out against the State's dice or leaves it to the engine, and the
 //! engagement is drafted, reviewed and submitted like every other ruling.
-use super::super::super::{enabled, tests, visible, OrganizerAction};
+use super::super::super::{self as ui, tests, OrganizerAction};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::contact::ContactControl;
@@ -65,7 +65,7 @@ fn control(label: &str) -> OrganizerAction {
 fn shown(app: &mut App, label: &str) -> bool {
     let position = support::position(app);
     let world = app.world();
-    visible(
+    ui::visible(
         control(label),
         world.resource::<OrganizerClient>(),
         world.resource::<ObserverSession>(),
@@ -75,7 +75,7 @@ fn shown(app: &mut App, label: &str) -> bool {
 }
 
 fn usable(app: &App, label: &str) -> bool {
-    enabled(
+    ui::enabled(
         control(label),
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
@@ -166,7 +166,7 @@ fn no_deal_no_table() {
     let position = support::position(&app);
     let world = app.world();
     assert!(
-        !visible(
+        !ui::visible(
             CONTACT,
             world.resource::<OrganizerClient>(),
             world.resource::<ObserverSession>(),

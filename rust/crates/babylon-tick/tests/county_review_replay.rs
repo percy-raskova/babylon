@@ -570,3 +570,78 @@ fn the_county_section_binds_in_either_order() {
     assert_eq!(decoded.county_review(), organizer_first.county_review());
     assert_eq!(decoded.organizer_state(), organizer_first.organizer_state());
 }
+
+/// The Wayne County Commission's terms as `[county_government]` captures them, with the fixture's
+/// county administration standing for the incumbents.
+fn commission(county: [u8; 5]) -> babylon_practice_contract::CountyGovernmentTerms {
+    babylon_practice_contract::CountyGovernmentTerms {
+        county,
+        terms: babylon_practice_contract::wayne_county_commission_terms(),
+        calendar: babylon_practice_contract::CountyElectionCalendar::new(
+            babylon_practice_contract::GOVERNMENT_OPENING,
+            2024,
+            4,
+        )
+        .expect("the Commission's calendar"),
+        incumbents: COUNTY_ACTOR,
+    }
+}
+
+#[test]
+fn a_session_holding_the_commission_with_no_campaign_keeps_every_byte() {
+    let run = |governed: bool| {
+        let mut session = session(Options::default());
+        if governed {
+            session = session
+                .with_county_government(Some(commission(*b"26163")))
+                .expect("the Commission is the county's");
+            assert!(session.county_government().is_some());
+        }
+        let key = second_workplace(session.material());
+        let mut digests = Vec::new();
+        // The fixture's horizon ends long before the count of 2028; the count's period is held
+        // by the unit tests of `county_government_tests`. This holds the session's plumbing.
+        for choice in [Some(OrganizerChoice::ReviewContact(key)), None, None] {
+            period(&mut session, choice);
+            digests.push((
+                session.material().digest(),
+                session.current_world_hash().expect("the world hashes"),
+            ));
+        }
+        let county = session
+            .material()
+            .county_review()
+            .expect("the county's section")
+            .state()
+            .government
+            .clone();
+        (
+            digests,
+            session.material().canonical_bytes().to_vec(),
+            county,
+        )
+    };
+    let (today, bytes, _) = run(false);
+    let (governed, governed_bytes, government) = run(true);
+    assert_eq!(
+        governed, today,
+        "every period's register and world hash agree"
+    );
+    assert_eq!(governed_bytes, bytes);
+    assert_eq!(
+        government, None,
+        "nobody filed, so nothing was counted or kept"
+    );
+}
+
+#[test]
+fn the_commission_of_another_county_is_refused() {
+    assert!(matches!(
+        session(Options::default()).with_county_government(Some(commission(*b"26125"))),
+        Err(
+            babylon_tick::material_replay::MaterialReplayError::Material(
+                babylon_tick::material_world::MaterialWorldError::Wire
+            )
+        )
+    ));
+}

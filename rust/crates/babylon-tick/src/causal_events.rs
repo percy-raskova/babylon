@@ -9,7 +9,8 @@
 //! whichever period it was put in. City PD is wired in `city_pd_period_events`:
 //! its visit and its detention are filed in the period they resolve in, caused
 //! by the decision of the period before, and the State's tree adoption in the
-//! period it is decided. Pay steps come with their own adapter.
+//! period it is decided. The county's government is wired: its count and its seating of the
+//! winners follow the county's debt, each citing the count. Pay steps come with their own adapter.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -32,7 +33,8 @@ use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 /// pay fight's weighings of the close decided, where the world weighs it.
 /// The organizer's events come first, then its organization's meeting, whose
 /// receipt stores the ordinals that follow them, then the support that meeting
-/// paid for detained members, then City PD's, then the pay fight's.
+/// paid for detained members, then City PD's, then the county's debt and its
+/// government's, then the pay fight's.
 ///
 /// A meeting's answer names the liberal act the meeting before recorded, and a
 /// join names the sitting that invited the household. Those events closed one
@@ -115,6 +117,24 @@ pub fn material_period_events_with_debt(
             decisions.insert(decision.digest, decision);
         }
         for event in county.events {
+            push(&mut events, &mut ordinal, event)?;
+        }
+    }
+    // The county's government follows its debt (ADR364): a count, or the seating of one.
+    if let Some(county) = next.county_review() {
+        let government = crate::material_world::county_government::government_events(
+            opening
+                .county_review()
+                .and_then(|county| county.state().government.as_ref()),
+            county.state().government.as_ref(),
+            period,
+            county.config().actor_id,
+            ordinal,
+        )?;
+        for decision in government.decisions {
+            decisions.insert(decision.digest, decision);
+        }
+        for event in government.events {
             push(&mut events, &mut ordinal, event)?;
         }
     }

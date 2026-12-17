@@ -9,15 +9,18 @@
 use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting};
 use babylon_practice_contract::{
     CountyCrewPay, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
-    CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, EventActor,
-    EventCause, EventKind, FloorStep, HourCharge, LawEffective, LawJurisdiction, LawRow, LawScope,
-    LawValue, Lever, Programme, Reach, ReachRow, Slate, EnactingAct, EventId, GOVERNMENT_OPENING,
+    CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, EnactingAct,
+    EventActor, EventCause, EventId, EventKind, FloorStep, HourCharge, LawEffective,
+    LawJurisdiction, LawRow, LawScope, LawValue, Lever, Programme, Reach, ReachRow, Slate,
+    GOVERNMENT_OPENING,
 };
 
 use super::county_government;
 use super::county_review_execution;
 use super::county_review_tests::{config, organized_candidate, resolver, state_for};
-use super::{CountyReviewRegisterError, MaterialWorldError, MaterialWorldRegister};
+use super::{
+    CountyReviewRegister, CountyReviewRegisterError, MaterialWorldError, MaterialWorldRegister,
+};
 
 /// The holder of every seat as the game opens. A fixture.
 const INCUMBENTS: u64 = 900_900;
@@ -120,15 +123,9 @@ fn hold(
     facts: &CountyPeriodFacts,
     slates: &[Slate],
 ) -> county_government::HeldGovernment {
-    county_government::hold_government(
-        Some(&terms()),
-        config,
-        state,
-        facts,
-        &[],
-        slates,
-        || Ok(pay()),
-    )
+    county_government::hold_government(Some(&terms()), config, state, facts, &[], slates, || {
+        Ok(pay())
+    })
     .expect("the county's government holds")
 }
 
@@ -142,7 +139,12 @@ fn with(state: &CountyReviewState, government: Option<CountyGovernment>) -> Coun
 #[test]
 fn the_commission_stands_as_it_opened_until_a_count() {
     let terms = terms();
-    for (period, term) in [(1, (1, 53)), (52, (1, 53)), (53, (53, 105)), (104, (53, 105))] {
+    for (period, term) in [
+        (1, (1, 53)),
+        (52, (1, 53)),
+        (53, (53, 105)),
+        (104, (53, 105)),
+    ] {
         let body = county_government::standing_body(&terms, period).expect("the body stands");
         assert_eq!(body.held_by(), Ok(Some(INCUMBENTS)));
         assert!(
@@ -158,22 +160,35 @@ fn the_commission_stands_as_it_opened_until_a_count() {
 #[test]
 fn a_fixture_counts_at_51_and_seats_at_53() {
     let (config, state, facts) = period(50);
-    let slate = challenger(&state);
-    let before = hold(&state, &config, &facts, std::slice::from_ref(&slate));
-    assert_eq!(before.government, None, "no count before the count's period");
-    assert!(before.votes.is_empty());
+    let filed = challenger(&state);
+    let before = hold(&state, &config, &facts, std::slice::from_ref(&filed));
+    assert_eq!(
+        before.government, None,
+        "no count before the count's period"
+    );
+    assert_eq!(before.votes, Vec::<HourCharge>::new());
 
     let (_, _, facts) = period(51);
-    let counted = hold(&state, &config, &facts, std::slice::from_ref(&slate));
+    let counted = hold(&state, &config, &facts, std::slice::from_ref(&filed));
     let government = counted.government.clone().expect("a count was taken");
-    let waiting = government.waiting.clone().expect("the count waits to be seated");
+    let waiting = government
+        .waiting
+        .clone()
+        .expect("the count waits to be seated");
     assert_eq!(
-        (waiting.election_year, waiting.counted_period, waiting.seated_period),
+        (
+            waiting.election_year,
+            waiting.counted_period,
+            waiting.seated_period
+        ),
         (2028, 51, 53)
     );
     assert_eq!(waiting.count.seats.len(), 1, "only seat 1 was challenged");
     let seat = &waiting.count.seats[0];
-    assert_eq!((seat.seat, seat.holder, seat.challenger), (1, INCUMBENTS, CHALLENGER));
+    assert_eq!(
+        (seat.seat, seat.holder, seat.challenger),
+        (1, INCUMBENTS, CHALLENGER)
+    );
     assert!(
         seat.challenger_votes > seat.holder_votes,
         "the reached household at work is paid more under the floor: {seat:?}"
@@ -185,25 +200,33 @@ fn a_fixture_counts_at_51_and_seats_at_53() {
         "the count changes no seat before the seating"
     );
     assert_eq!(
-        counted.votes,
-        waiting.count.hour_charges,
+        counted.votes, waiting.count.hour_charges,
         "each vote costs its group's hour"
     );
-    assert!(!counted.votes.is_empty());
+    assert_ne!(counted.votes, Vec::<HourCharge>::new());
 
     let at_51 = with(&state, counted.government.clone());
     let (_, _, facts) = period(52);
-    let between = hold(&at_51, &config, &facts, std::slice::from_ref(&slate));
-    assert_eq!(between.government, counted.government, "52 only reads the news");
-    assert!(between.votes.is_empty());
+    let between = hold(&at_51, &config, &facts, std::slice::from_ref(&filed));
+    assert_eq!(
+        between.government, counted.government,
+        "52 only reads the news"
+    );
+    assert_eq!(between.votes, Vec::<HourCharge>::new());
 
     let (_, _, facts) = period(53);
     let seated = hold(&at_51, &config, &facts, &[]);
-    let government = seated.government.expect("the government stays once counted");
+    let government = seated
+        .government
+        .expect("the government stays once counted");
     assert_eq!(government.waiting, None, "the count is seated");
-    assert!(seated.votes.is_empty());
+    assert_eq!(seated.votes, Vec::<HourCharge>::new());
     for held in &government.body.seats {
-        let holder = if held.number == 1 { CHALLENGER } else { INCUMBENTS };
+        let holder = if held.number == 1 {
+            CHALLENGER
+        } else {
+            INCUMBENTS
+        };
         assert_eq!(held.organization, holder, "seat {}", held.number);
         assert_eq!(
             (held.seated_period, held.term_ends_period),
@@ -228,10 +251,13 @@ fn with_no_campaign_nothing_is_counted() {
     )
     .expect("the county's government holds");
     assert_eq!(held.government, None);
-    assert!(held.votes.is_empty());
+    assert_eq!(held.votes, Vec::<HourCharge>::new());
     let (_, _, facts) = period(53);
     let held = hold(&state, &config, &facts, &[]);
-    assert_eq!(held.government, None, "a seating with no count keeps nothing");
+    assert_eq!(
+        held.government, None,
+        "a seating with no count keeps nothing"
+    );
 }
 
 #[test]
@@ -263,11 +289,16 @@ fn a_state_whose_government_has_no_terms_is_refused() {
     let (config, state, facts) = period(51);
     let counted = hold(&state, &config, &facts, &[challenger(&state)]);
     let governed = with(&state, counted.government);
-    let refused =
-        county_government::hold_government(None, &config, &governed, &facts, &[], &[], || {
-            Ok(pay())
-        })
-        .expect_err("a government needs the Commission's terms");
+    let refused = county_government::hold_government(
+        None,
+        &config,
+        &governed,
+        &facts,
+        &[],
+        &[],
+        || Ok(pay()),
+    )
+    .expect_err("a government needs the Commission's terms");
     assert_eq!(
         refused,
         MaterialWorldError::CountyReview(CountyReviewRegisterError::Government)
@@ -282,8 +313,8 @@ fn a_state_whose_government_has_no_terms_is_refused() {
 #[test]
 fn a_count_cannot_wait_past_its_seating_or_beside_another() {
     let (config, state, facts) = period(51);
-    let slate = challenger(&state);
-    let counted = hold(&state, &config, &facts, std::slice::from_ref(&slate));
+    let filed = challenger(&state);
+    let counted = hold(&state, &config, &facts, std::slice::from_ref(&filed));
     let governed = with(&state, counted.government);
     let (_, _, facts) = period(54);
     assert_eq!(
@@ -309,7 +340,7 @@ fn a_count_cannot_wait_past_its_seating_or_beside_another() {
             &governed,
             &facts,
             &[],
-            std::slice::from_ref(&slate),
+            std::slice::from_ref(&filed),
             || Ok(pay())
         ),
         Err(MaterialWorldError::CountyReview(
@@ -322,13 +353,16 @@ fn a_count_cannot_wait_past_its_seating_or_beside_another() {
 #[test]
 fn replay_gives_the_same_bytes() {
     let (config, state, facts) = period(51);
-    let slate = challenger(&state);
-    let first = hold(&state, &config, &facts, std::slice::from_ref(&slate));
-    let second = hold(&state, &config, &facts, std::slice::from_ref(&slate));
+    let filed = challenger(&state);
+    let first = hold(&state, &config, &facts, std::slice::from_ref(&filed));
+    let second = hold(&state, &config, &facts, std::slice::from_ref(&filed));
     assert_eq!(first, second);
     let encode = |held: &county_government::HeldGovernment| {
-        babylon_practice_contract::encode_county_review_state(&with(&state, held.government.clone()))
-            .expect("the state encodes")
+        babylon_practice_contract::encode_county_review_state(&with(
+            &state,
+            held.government.clone(),
+        ))
+        .expect("the state encodes")
     };
     assert_eq!(encode(&first), encode(&second));
 
@@ -352,7 +386,7 @@ fn replay_gives_the_same_bytes() {
     )
     .expect("the register decodes");
     assert_eq!(
-        decoded.county_review().map(|county| county.state()),
+        decoded.county_review().map(CountyReviewRegister::state),
         Some(&next)
     );
     assert_eq!(
@@ -366,10 +400,12 @@ fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
     let (catalog, mut prepared) = organized_candidate();
     let resolver = resolver();
     let config = config(1);
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver, Some(&terms()))
+        .expect("the county's period resolves");
     let section = prepared
         .register()
         .county_review()
-        .expect("the opening had a county")
+        .expect("the section is written")
         .clone();
     let votes = [HourCharge { group: 1, hours: 2 }];
     prepared
@@ -389,7 +425,10 @@ fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
         .find(|row| row.contribution.use_id == use_id)
         .expect("the votes' hours are a use of the group's time");
     assert_eq!(row.period, 1);
-    assert_eq!(row.contribution.actor_id, config.actor_id, "under the county");
+    assert_eq!(
+        row.contribution.actor_id, config.actor_id,
+        "under the county"
+    );
     assert_eq!(row.contribution.hours, 2);
     assert_eq!(row.contribution.contributor_id, 2);
     assert_eq!(
@@ -399,7 +438,11 @@ fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
     prepared
         .set_county_review(&catalog, section.state().clone(), None, &votes, &resolver)
         .expect("the same votes are charged again");
-    assert_eq!(prepared.register().digest(), digest, "charging twice is one use");
+    assert_eq!(
+        prepared.register().digest(),
+        digest,
+        "charging twice is one use"
+    );
 }
 
 #[test]
@@ -417,7 +460,10 @@ fn the_events_carry_their_causes() {
     assert_eq!(act.actor, Some(EventActor::StateApparatus(COUNTY)));
     assert_eq!(act.causes, vec![EventCause::Decision(waiting.digest())]);
     assert_eq!(act.ordinal, 3);
-    assert_eq!(filed.events[1].causes, vec![EventCause::Event(act.event_id())]);
+    assert_eq!(
+        filed.events[1].causes,
+        vec![EventCause::Event(act.event_id())]
+    );
     assert_eq!(filed.decisions.len(), 1);
     assert_eq!(filed.decisions[0].digest, waiting.digest());
     assert_eq!(filed.decisions[0].kind, DecisionKind::CountyElection);
@@ -447,4 +493,32 @@ fn the_events_carry_their_causes() {
     let none = county_government::government_events(None, None, 51, COUNTY, 0)
         .expect("no government files nothing");
     assert!(none.events.is_empty() && none.decisions.is_empty());
+}
+
+#[test]
+fn the_county_pays_a_crew_its_accrued_wages_shared_among_its_people() {
+    let (_, prepared) = organized_candidate();
+    let closed = prepared.register().state();
+    let (config, _, mut facts) = period(1);
+    // The paid world's employer pays its three people 640 hours at $24: no whole number each.
+    assert_eq!(facts.crews[0].opening_at_work, 3);
+    assert_eq!(facts.crews[0].accrued_wages_micros, 640 * CREW_RATE_MICROS);
+    assert_eq!(
+        county_government::county_pay(&config, &facts, closed),
+        Err(MaterialWorldError::CountyReview(
+            CountyReviewRegisterError::CountyPay
+        )),
+        "the roster cannot give each household its pay, so the count is refused by name"
+    );
+    facts.crews[0].accrued_wages_micros = 3 * 160 * CREW_RATE_MICROS;
+    assert_eq!(
+        county_government::county_pay(&config, &facts, closed),
+        Ok(pay())
+    );
+    facts.crews[0].opening_at_work = 0;
+    assert_eq!(
+        county_government::county_pay(&config, &facts, closed),
+        Ok(Vec::new()),
+        "a crew with nobody at work was paid nothing"
+    );
 }

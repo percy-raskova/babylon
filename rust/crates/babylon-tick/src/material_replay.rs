@@ -23,6 +23,7 @@ use crate::replay_session::{
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
+use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::PublicVenueHistory;
 pub use portfolios::CompanyGraphError;
 use std::collections::BTreeSet;
@@ -131,6 +132,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) venue_sources: &'a [AdmittedPublicVenueSource],
     /// The orders of the period (ADR323), when it has any; the register stores what they did.
     pub(crate) orders: Option<&'a PeriodOrders>,
+    /// The county's government terms the campaign captured (ADR364), when it has the Commission.
+    pub(crate) county_government: Option<&'a CountyGovernmentTerms>,
 }
 impl MaterialBaseInputs<'_> {
     fn agency_inputs(
@@ -715,6 +718,9 @@ pub struct MaterialReplaySession<G> {
     duration: CampaignDuration,
     labor: StaffingComposition,
     venue_sources: Vec<AdmittedPublicVenueSource>,
+    /// The county's government terms (ADR364): captured definitions, held beside the register as
+    /// the catalog is, never in its bytes.
+    county_government: Option<CountyGovernmentTerms>,
 }
 /// Fully prepared candidate; dropping it publishes nothing.
 pub struct PreparedMaterialTick<G> {
@@ -795,7 +801,34 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             duration,
             labor,
             venue_sources,
+            county_government: None,
         })
+    }
+    /// The session with the county's government `terms` the campaign captured (ADR364): the
+    /// county's period then holds the Commission. A campaign without `[county_government]` gives
+    /// none, and its periods run as before.
+    /// # Errors
+    /// Refuses terms for a world with no county section, or for another county than its own.
+    pub fn with_county_government(
+        mut self,
+        terms: Option<CountyGovernmentTerms>,
+    ) -> Result<Self, MaterialReplayError> {
+        if let Some(terms) = &terms {
+            let county = self
+                .material
+                .county_review()
+                .map(|county| county.config().county);
+            if county != Some(terms.county) {
+                return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
+            }
+        }
+        self.county_government = terms;
+        Ok(self)
+    }
+    /// The county's government terms this session holds the Commission under, if any.
+    #[must_use]
+    pub const fn county_government(&self) -> Option<&CountyGovernmentTerms> {
+        self.county_government.as_ref()
     }
     #[must_use]
     pub const fn graph_session(&self) -> &ReplayTickSession<G> {
@@ -905,6 +938,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 commitment,
                 venue_sources: &self.venue_sources,
                 orders,
+                county_government: self.county_government.as_ref(),
             },
         )?;
         if self.material.city_pd().map(|pd| &pd.config)

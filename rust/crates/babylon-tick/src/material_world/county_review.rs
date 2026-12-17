@@ -53,6 +53,13 @@ pub enum CountyReviewRegisterError {
     Contact,
     /// The section's frame is malformed.
     Framing,
+    /// The county's government cannot be held: a government in a game without the Commission's
+    /// terms, terms of another county, a count that missed its seating or waits beside another, or
+    /// a count the rules of the count refuse (ADR364).
+    Government,
+    /// A crew at a workplace the county funds is not paid a wage, or its hours do not divide among
+    /// its people, so the count cannot read each household's pay from the county (ADR364).
+    CountyPay,
     /// An exact sum left its range.
     Arithmetic,
 }

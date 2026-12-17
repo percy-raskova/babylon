@@ -57,7 +57,7 @@ use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
 use babylon_practice_contract::ResolvedOrganizerPeriod;
 use babylon_practice_contract::{CityPdCase, ObservedStoppage};
-use babylon_practice_contract::{CountyReviewState, SessionOutcome};
+use babylon_practice_contract::{CountyReviewState, HourCharge, SessionOutcome};
 use std::collections::BTreeSet;
 
 use babylon_material_circuit::ArrivalReceipt;
@@ -1553,17 +1553,18 @@ impl PreparedMaterialWorld {
         self.county_review_opening.as_ref()
     }
     /// Write the county's next section and, when a session was held, its support lines and the
-    /// hours it charged.
+    /// hours it charged, and the hours a count's `votes` took.
     ///
     /// The household support rows of the configured groups are replaced by the session's lines at
     /// priority 1: a group with no line has no row, because every amount must be above zero. No
     /// other row of the state changes. Each charge is one use of the group's household hours under
-    /// the county's actor. A period with no session writes neither.
+    /// the county's actor. A period with no session and no vote writes neither.
     pub(crate) fn set_county_review(
         &mut self,
         catalog: &MaterialCatalog,
         next: CountyReviewState,
         session: Option<&SessionOutcome>,
+        votes: &[HourCharge],
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
         let config = self
@@ -1574,6 +1575,7 @@ impl PreparedMaterialWorld {
             .clone();
         let period = self.register.completed_tick;
         let mut state = self.register.state.clone();
+        let mut uses = Vec::new();
         if let Some(held) = session {
             county_review::write_support_lines(
                 &config,
@@ -1581,12 +1583,14 @@ impl PreparedMaterialWorld {
                 &held.record.lines,
                 &held.record.collective_lines,
             )?;
-            let uses = county_review::hour_uses(&config, period, &held.hour_charges)?;
-            if !uses.is_empty() {
-                babylon_material_circuit::consume_household_contributions(
-                    catalog, &mut state, period, &uses,
-                )?;
-            }
+            uses = county_review::hour_uses(&config, period, &held.hour_charges)?;
+        }
+        // A count's votes take their groups' hours as the session's do (ADR364, design B.3).
+        uses.extend(super::county_government::vote_uses(&config, period, votes)?);
+        if !uses.is_empty() {
+            babylon_material_circuit::consume_household_contributions(
+                catalog, &mut state, period, &uses,
+            )?;
         }
         county_review::hold_cap_to_lines(&config, catalog, &mut state)?;
         // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it

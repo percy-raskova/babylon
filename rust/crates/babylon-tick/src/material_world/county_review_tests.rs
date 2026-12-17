@@ -470,7 +470,7 @@ fn a_county_register_carries_the_company_frame_only_when_a_register_today_would(
         county_review_execution::hold_period(county().config(), county().state(), &facts, None)
             .expect("before the first session only the roster moves");
     prepared
-        .set_county_review(&catalog, held.next, held.session.as_ref(), &resolver())
+        .set_county_review(&catalog, held.next, held.session.as_ref(), &[], &resolver())
         .expect("the county's next section fits the closed world");
     let register = prepared.register();
     assert_eq!(register.completed_tick(), 1);
@@ -504,7 +504,7 @@ fn a_closed_successor_has_no_section_until_the_county_writes_it() {
             .expect("before the first session only the roster moves");
     assert!(held.session.is_none());
     prepared
-        .set_county_review(&catalog, held.next.clone(), None, &resolver())
+        .set_county_review(&catalog, held.next.clone(), None, &[], &resolver())
         .expect("the county's next section fits the closed world");
     assert_eq!(prepared.register().state(), &before);
     let written = prepared
@@ -886,7 +886,7 @@ pub(super) fn organized_candidate() -> (MaterialCatalog, PreparedMaterialWorld) 
 fn resolving_the_same_candidate_twice_writes_the_same_register() {
     let (catalog, mut prepared) = organized_candidate();
     let resolver = resolver();
-    county_review_execution::resolve(&mut prepared, &catalog, &resolver)
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver, None)
         .expect("the county's period resolves");
     let bytes = prepared.register().canonical_bytes().to_vec();
     let county = prepared
@@ -898,7 +898,7 @@ fn resolving_the_same_candidate_twice_writes_the_same_register() {
         county.state().last_session.is_some(),
         "period 1 is the first session"
     );
-    county_review_execution::resolve(&mut prepared, &catalog, &resolver)
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver, None)
         .expect("the same candidate resolves again");
     assert_eq!(
         prepared.register().canonical_bytes(),
@@ -912,7 +912,7 @@ fn resolving_the_same_candidate_twice_writes_the_same_register() {
 fn every_other_writer_carries_the_county_section() {
     let (catalog, mut prepared) = organized_candidate();
     let resolver = resolver();
-    county_review_execution::resolve(&mut prepared, &catalog, &resolver)
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver, None)
         .expect("the county's period resolves");
     let county = prepared
         .register()
@@ -958,6 +958,7 @@ fn resolving_a_period_twice_changes_nothing() {
                 &catalog,
                 held.next.clone(),
                 held.session.as_ref(),
+                &[],
                 &resolver,
             )
             .expect("the county's section is written");

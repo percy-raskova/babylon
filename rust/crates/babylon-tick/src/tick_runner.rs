@@ -2095,11 +2095,12 @@ where
 }
 
 /// Runs the county's period on the material candidate, which must carry the captured county
-/// administration.
+/// administration, under the county's government terms where the campaign captured them.
 fn run_county_review<C>(
     identity: &ExecutionIdentity<'_, C>,
     candidate: Option<&mut PreparedMaterialWorld>,
     catalog: Option<&MaterialCatalog>,
+    government: Option<&babylon_practice_contract::CountyGovernmentTerms>,
 ) -> Result<(), TickTransactionError> {
     let candidate = candidate.ok_or_else(|| {
         transaction_error(
@@ -2123,6 +2124,7 @@ fn run_county_review<C>(
         candidate,
         catalog,
         identity.stable_resolver(),
+        government,
     )
     .map_err(|error| transaction_error(identity, format!("County review refused: {error}")))
 }
@@ -2735,7 +2737,14 @@ where
                         format!("county review invocation {id} exhausted its fuel budget"),
                     )
                 })?;
-            run_county_review(identity, material.as_mut(), organizer_catalog)?;
+            run_county_review(
+                identity,
+                material.as_mut(),
+                organizer_catalog,
+                material_base
+                    .as_ref()
+                    .and_then(|inputs| inputs.county_government),
+            )?;
             audit_receipts.push(AuditReceipt {
                 rule_id: id.clone(),
                 role: loaded.contract.role,

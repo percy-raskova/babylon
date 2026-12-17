@@ -1,0 +1,5 @@
+[package]
+name = "babylon-client"
+
+[dependencies.babylon-persistence]
+path = "../babylon-persistence"

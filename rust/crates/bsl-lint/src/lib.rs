@@ -7,6 +7,7 @@
 pub mod finding;
 pub mod google_rust_style;
 pub mod repo;
+pub mod wiring;
 
 mod citation_drift;
 mod namespace_unique;

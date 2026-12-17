@@ -43,9 +43,9 @@ confirmed on 2026-12-16 (the statement claim lines ceremony).
 
 | item | before | after |
 | --- | --- | --- |
-| SHA256 of `current_schema.sql` | `dea7de3f5e58654119c77f83dbf21a9b068e71d7ff93f71ca104b12b0d0598a3` | `c74a8e1979af2d51679a3dd3ee016e089ba80b397e070f10e6a2b3d593e4f93e` |
+| SHA256 of `current_schema.sql` | `dea7de3f5e58654119c77f83dbf21a9b068e71d7ff93f71ca104b12b0d0598a3` | `92b42b3eb31a68205af49eb8ac9f048bd360da8edb46921d30337e13dac6e35f` |
 | SHA256 of `current_views.sql` | `94230ff978c1525fac9339bf309a7c6983538c64a68fe48f19c4f9bf6291ab7a` | unchanged |
-| schema marker | `6c969d0c23b8a0feb0895526a52232b53f54d926ef2300586160049665cc5231` | `169e6fd0c3df89d742719048f818ada59f6e209d1b5c28b2ed481b5033c4061a` |
+| schema marker | `6c969d0c23b8a0feb0895526a52232b53f54d926ef2300586160049665cc5231` | `68726bba6a5cbda22c5ab3ea94cedd238dcb33c3339f237e7a00576628fa5f47` |
 | census rows | 248 | 250 |
 | `extension\|pg_extension\|plpgsql` | `b96b67bc0bd6d97d8c66e2c6fca01200d51e33330f6e6d6ec711134a9192e396` | `2068f134c1dbe8691015dfb2381a9665352a9904deb6d99e4f5b02b8cd4550d3` |
 | `relation\|babylon_state\|class_hours_keyframe_v1` | (none) | `c60245283942e678f7b99a890832f0e2949616cf0ce356c40b7e2d44331de17a` |
@@ -114,7 +114,7 @@ tables, and no membership money. As for every predecessor, only a campaign
 at its founding crosses.
 
 New marker
-`169e6fd0c3df89d742719048f818ada59f6e209d1b5c28b2ed481b5033c4061a`;
+`68726bba6a5cbda22c5ab3ea94cedd238dcb33c3339f237e7a00576628fa5f47`;
 footprints in fixture order:
 
 - `f1dff543faa4774cdc800fdd632e762c9411ff7de7bbfc5eb38285d0585c0c06`
@@ -141,28 +141,23 @@ container.
 | --- | --- |
 | `current_schema::live_tests::` (focus `reference_integrity`) with the capture in | 8 passed, 1 failed (the drift test), as step 1 expects |
 | `cargo test -p babylon-persistence --lib --locked -- current_census inspection_copy::source` | 10 passed, 0 failed |
-| `cargo test -p babylon-persistence --lib --locked` | 962 passed, 3 failed, 85 ignored; the 3 fail the same way at `6f965cf` without the census (below) |
+| `cargo test -p babylon-persistence --lib --locked` | at the census: 962 passed, 3 failed, 85 ignored (below); after `4abce21`: 965 passed, 0 failed, 85 ignored |
+| `cargo test -p babylon-tick --locked` | after `4abce21`: 959 passed, 0 failed |
+| focus `reference_integrity` again after `ae44678` (section 80 in the SQL comment) | `reference_integrity` 9 passed; `reference_catalog` 3 failed for want of h3, as above |
 | focus `reference_integrity`, capture removed | `reference_integrity` 9 passed (263 s); `reference_catalog` 3 failed, as in the cloud at the last ceremonies: the image has no h3 4.5.0 (`disposable harness runtime profile must match the pinned oracle`) |
-| focus `money_journal` (bootstrap installed marker `169e6fd0...`) | `money_journal` 4 passed (385 s); `inspection_copy` 1 passed; `financial_writer_concurrency` 1 passed |
+| focus `money_journal` (bootstrap installed marker `68726bba...`) | `money_journal` 4 passed (385 s); `inspection_copy` 1 passed; `financial_writer_concurrency` 1 passed |
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::cognitive_complexity` | clean |
 
-**Three lib tests that fail before the census too.** At `6f965cf` (the
-merge of dev and its clippy fix, before the census) and after it:
-
-- `economic_catalog::class_graph::tests::the_class_game_prepares_its_first_periods_for_storage`:
-  the package names the ledger as section 80, the test expects 79. Dev's
-  merge brought the public debt books as section 79
-  (`state_storage/debt.rs`, ADR362); the SQL comment on the new table says
-  79 too.
-- `material_runtime::doctrine_purchase_tests::a_declaration_one_micro_short_is_refused_and_nothing_moves`
-  and
-  `material_runtime::doctrine_purchase_tests::serve_the_people_pays_its_price_to_a_business_of_the_county_at_the_next_opening`:
-  `the period prepares: Graph(MaterialBase(ClassReading(Ledger)))`.
-
-They come from the merged code, not from the stored layout: the census and
-the predecessor list change no Rust that runs in them. They are left to the
-lane's code, not to this ceremony.
+**Three lib tests the merge of dev broke, fixed in `4abce21`.** Dev's public
+debt books took state section 79 (`state_storage/debt.rs`, ADR362), so the
+ledger frame is section 80; `the_class_game_prepares_its_first_periods_for_storage`
+and the SQL comment on the new table said 79. The two
+`doctrine_purchase_tests` rebuilt the game's opening without the class
+ledger and stopped with `Graph(MaterialBase(ClassReading(Ledger)))`; the
+rebuilt opening now opens the ledger on its moved money. The comment's fix
+moves the `current_schema.sql` source line and the marker only (`ae44678`):
+no census row changes.
 
 Not run in the cloud: the live focus `class_graph` (the class game's
 keyframes, below) and `reference_catalog` (needs h3).
@@ -295,10 +290,8 @@ Expected: the layout tests pass
 `current_census_configurations_pin_every_object_and_only_role_grants_differ`,
 `the_current_layout_is_the_one_this_file_names`,
 `the_current_layout_is_not_its_own_predecessor` and the `carries` tests of
-`inspection_copy::source`). In the cloud the suite gave 962 passed, 3
-failed, 85 ignored; the three failures are the ones under "Checks in the
-cloud", which come from the merged code. If the lane has fixed them by
-then, none fails.
+`inspection_copy::source`). In the cloud the suite gave 965 passed, 0
+failed, 85 ignored.
 
 ### 3. Live focuses
 

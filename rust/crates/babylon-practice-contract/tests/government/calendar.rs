@@ -127,17 +127,19 @@ fn the_five_cycles_of_a_game_fall_in_their_periods() {
     let calendar = CountyElectionCalendar::new(GOVERNMENT_OPENING, 2024, 4).expect("the terms");
     let cycles = calendar.cycles_through(260).expect("the calendar");
     let expected = [
-        (2028, 44, 47, 51, 53),
-        (2032, 96, 99, 103, 105),
-        (2036, 148, 152, 155, 157),
-        (2040, 200, 204, 207, 209),
-        (2044, 252, 256, 259, 261),
+        (2028, 44, 47, 47, 51, 53),
+        (2032, 96, 99, 99, 103, 105),
+        (2036, 148, 151, 152, 155, 157),
+        (2040, 200, 203, 204, 207, 209),
+        (2044, 252, 256, 256, 259, 261),
     ]
     .map(
-        |(election_year, filing_closes, primary, count, seated)| ElectionCycle {
+        |(election_year, filing_closes, qualifying_closes, primary, count, seated)| ElectionCycle {
             election_year,
             filing_closes,
+            qualifying_closes,
             primary,
+            nominees_news: primary + 1,
             count,
             seated,
         },
@@ -177,7 +179,9 @@ fn the_calendar_holds_the_cycles_whose_count_falls_in_the_game() {
         Ok(ElectionCycle {
             election_year: 2028,
             filing_closes: 44,
+            qualifying_closes: 47,
             primary: 47,
+            nominees_news: 48,
             count: 51,
             seated: 53,
         })

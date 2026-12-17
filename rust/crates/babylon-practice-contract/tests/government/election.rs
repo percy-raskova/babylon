@@ -552,6 +552,7 @@ fn the_slate_with_the_most_votes_takes_the_seat_and_a_tie_keeps_the_holder() {
             seated_period: 53,
             term_ends_period: 105,
             seated_by: Some(EventId([5; 32])),
+            line: None,
         })
         .expect("the winner is seated");
     assert_eq!(seated.seats_held_by(ORGANIZATION), 1);
@@ -614,6 +615,7 @@ fn the_households_the_county_pays_keep_whoever_holds_the_seat() {
             seated_period: 53,
             term_ends_period: 105,
             seated_by: Some(EventId([5; 32])),
+            line: None,
         })
         .expect("the organization is seated");
     let challenge = [slate(INCUMBENTS, Vec::new(), vec![2], nobody())];

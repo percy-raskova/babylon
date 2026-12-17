@@ -118,6 +118,7 @@ fn a_seat_is_held_by_an_organization() {
                 seated_period: 1,
                 term_ends_period: 53,
                 seated_by: None,
+                line: None,
             },
             "a seat held as the game opens names its organization and no seating event"
         );
@@ -172,6 +173,7 @@ fn a_seat_changes_hands_and_the_other_seats_stand() {
         seated_period: 53,
         term_ends_period: 105,
         seated_by: Some(EventId([5; 32])),
+        line: None,
     };
     let body = opening()
         .with_seat(seat(3, ORGANIZATION))

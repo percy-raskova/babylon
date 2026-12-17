@@ -497,17 +497,42 @@ ADR364_seats_laws_and_the_county_election:
       owners' money exists. Either is one function of the count (step 11),
       and at the opening the two give the same count.
   implementation_status: |
-    Steps 0, 1 and 2 of the build plan are built on
-    claude/project-thread-20k0bz, 2026-12-16, commits 77416f2 to f8bd19c:
-    law rows and bodies, seats and their holders, the count household by
-    household, the county election calendar and the federal minimum wage
-    row (babylon-practice-contract, government/); the [county_government]
-    table of game.toml, with the national game's captured defines digest
-    re-pinned (babylon-persistence); and the standing electorate printed on
-    Wayne's opening. The count as built reads the seat's holder as the
-    holder (option b of question 5) and admits one challenger a seat; step
-    11 changes both. Steps 3 to 9 and the parties and primary (steps 10 to
-    14) are not built.
+    Steps 0 to 6, 8 and 10 to 14 of the build plan are built on
+    claude/project-thread-20k0bz (2026-12-16 and 17, commits 77416f2 to
+    8f0b1b9): law rows and bodies, the count and the primary with the
+    standing slate, parties, lines and candidacies, the organization's
+    campaign acts (declare, file on a line or by petition, canvass,
+    members to doors, move a bill), the county's period holding the
+    filings, the primary, the general, the seating, the roll call and the
+    law, the county pay floor's rate orders, the readers (known only and
+    full), and the development fixture with ten seats. Step 7 and the
+    client's part of step 14 belong to another thread.
+
+    Step 9 is measured, 2026-12-17, and it found that no count can be
+    taken on the game's real tick. The driver is the ignored test
+    babylon-persistence tests/national_elections_play.rs (a71b88b). It
+    plays the game's country in memory (seed 319, adjusted/tick-third),
+    growing the organization by ADR363's policy, with one play for each
+    road: none, the larger party's primary, the smaller party's primary,
+    and the petition. The organization grew to 3,216 workers on the
+    campaign roads by period 41 and to 8,488 in the baseline by 47.
+    Members at doors reached about 1,600 households of the home district
+    a period. Every road filed at period 42, and the petition held 3,322
+    signatures against 900. Every road was then refused at period 47 with
+    CountyReview(CountyPay). county_government::county_pay requires each
+    county-funded wage crew's accrued wages to divide exactly into whole,
+    equal hours per person at the crew's rate. It also reads the rate from
+    the closed state, not the rate the period paid. On the game no funded
+    crew passed in periods 2 to 5, and a crew's hours never divide equally
+    among its people (crew 17: 45,918 hours for 287 people). That refusal is
+    designed and tested, so it was not changed. The rule for an unequal
+    split needs a ruling (the options are in the summary). No primary,
+    general, seat, roll call or law was measured. The plays also found that
+    a filing never read the organization's funds on the real tick (every
+    party filing resolved FilingFeeShort). That bug was fixed test-first in
+    2366452. A play without a campaign is byte-identical to every campaign
+    play until the campaign is declared, and identical across two runs.
+    Summary and logs: the project files' elections-plays/SUMMARY.md.
   build_plan: |
     Section F of the design. Engine 17.5 thread-days and client 3, each step
     test-first. Steps 0 to 2 (4 days) are built.

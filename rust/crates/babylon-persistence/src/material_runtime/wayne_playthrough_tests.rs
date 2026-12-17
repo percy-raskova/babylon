@@ -631,6 +631,7 @@ fn city_pd_summary(pd: &babylon_tick::material_world::CityPdRegister) -> Value {
         CityPdDecision::NoFunds { available_micros, required_micros } => json!({"kind": "no_funds", "available": available_micros.to_string(), "required": required_micros.to_string()}),
         CityPdDecision::Selected(intent) => json!({"kind": "visit", "case": hex8(&intent.case_id), "subject": intent.subject_id, "resolves": intent.resolve_period}),
         CityPdDecision::Detain(intent) => json!({"kind": "detain", "intent": truncated(format!("{intent:?}"), 300)}),
+        CityPdDecision::Waited => json!({"kind": "waited"}),
     });
     let visits: Vec<Value> = pd
         .attempts

@@ -54,6 +54,7 @@ def verify_results(plan: dict[str, bool], results: dict[str, str]) -> None:
         "ceremony-gate": True,
         "gitleaks": True,
         "trivy-config": True,
+        "rust-lint": plan["rust"],
         "rust-gate": plan["rust"],
         "test-unit": plan["python"],
         "security": plan["python"],
@@ -83,8 +84,9 @@ def main() -> None:
         return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     event_name = os.environ["GITHUB_EVENT_NAME"]
+    # A schedule event reaches this workflow only through the nightly full-suite caller.
     full = (
-        event_name == "workflow_dispatch"
+        event_name in {"workflow_dispatch", "schedule"}
         or event.get("pull_request", {}).get("base", {}).get("ref") == "main"
     )
     paths: list[str] = []

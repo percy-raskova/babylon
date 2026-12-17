@@ -13,13 +13,15 @@ Dev feedback
 The dev gate runs repository hygiene, static boundary checks, Ruff, mypy,
 lock validation, baseline provenance, secret scanning, and infrastructure
 security checks. Python changes run the retained data/operator unit tests and
-dependency audit. Rust changes run formatting, Clippy, nextest, doctests and
-BSL sentinels. Dev CI and ordinary pre-push checks select all library and
-binary unit targets plus the integration targets declared by the Rust test
-reporter. They use ``mise run rust:check-no-docs -- --dev``. The default command
-retains the full workspace test selection. All-target Clippy, doctests, and
-BSL sentinels run in both modes. PostgreSQL changes run the pinned fresh-runtime
-smoke.
+dependency audit. Rust changes run two jobs in parallel. ``Rust Lint`` runs
+``mise run rust:lint``: rustfmt, the BSL sentinels and all-target Clippy. It
+runs every leg and reports every finding, and it finishes in minutes.
+``Rust Validation`` runs nextest and doctests. On dev it selects all library
+and binary unit targets plus the integration targets declared by the Rust test
+reporter, with ``mise run rust:check-tests -- --dev``. Ordinary pre-push checks
+run both legs in sequence with ``mise run rust:check-no-docs -- --dev``. The
+default command retains the full workspace test selection. PostgreSQL changes
+run the pinned fresh-runtime smoke.
 
 The frozen Python engine and its formula, scenario, regression, coverage-floor
 and optimization jobs are retired. Language-neutral vectors, Rust mechanics
@@ -54,6 +56,18 @@ and container-image security checks. Reference-data qualification needs the
 configured data fixture; an absent fixture cannot count as release evidence.
 Documentation warning debt remains explicitly advisory in its build step.
 
+Nightly full suite
+------------------
+
+Dev pull requests run only part of the Rust integration tests.
+``nightly-full-suite.yml`` calls ``ci.yml`` every night at 03:30 UTC on dev, and
+on manual dispatch. Its schedule event selects full validation, as a main pull
+request does: ``Rust Lint`` and full ``Rust Validation`` together run
+``mise run ci:rust``, and every PostgreSQL focus runs. A red run opens one issue
+titled "Nightly full suite failing on dev" with the ``nightly-red`` label, or
+comments on the open one. The issue names the failed jobs and the failing Rust
+tests. A later green run closes it.
+
 The Director controls main merges. Follow ``docs/agents/governance.md`` for
 exact-source qualification, the main-to-dev lineage sync, and release tagging.
 ``release.yml`` currently creates release notes; it does not yet package the
@@ -69,7 +83,9 @@ activation and cache transfer. Five-minute targets apply to complete jobs;
 a fast test body does not prove the whole job meets its target.
 
 Cargo caches use the pinned toolchain and dependency lock together with
-source identity. Pull requests restore compatible protected-branch caches.
+source identity. The Rust Validation and Rust Lint caches fall back to the
+newest cache for the same toolchain when only the lock changed. Pull requests
+restore compatible protected-branch caches.
 Only successful trusted protected-branch runs publish reusable outputs.
 PostgreSQL uses the pinned runtime and disposable test databases. Transaction
 durability, constraints and authentication remain enabled during performance

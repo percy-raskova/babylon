@@ -476,20 +476,62 @@ def test_bsl_repo_sentinels_cover_their_non_rust_inputs() -> None:
 
 def test_rust_gate_is_single_pass_with_explicit_repo_sentinel_exception() -> None:
     """The canonical gate has one non-doctest pass plus the preserved doctest proof."""
-    script = str(_tasks()["rust:check-no-docs"]["run"])
-    commands = [line for line in script.splitlines() if line.startswith("cargo ")]
+    tasks = _tasks()
+    lint = str(tasks["rust:lint"]["run"])
+    tests = str(tasks["rust:check-tests"]["run"])
+    lint_commands = [line for line in lint.splitlines() if line.startswith("cargo ")]
+    test_commands = [line for line in tests.splitlines() if line.startswith("cargo ")]
 
-    assert [line for line in commands if line.startswith("cargo clippy ")] == [
+    assert lint_commands == [
+        "cargo fmt --all -- --check || status=1",
+        "cargo run -p bsl-lint --locked -- all || status=1",
         "cargo clippy --workspace --all-targets --locked -- "
-        "-D warnings -D clippy::cognitive_complexity"
+        "-D warnings -D clippy::cognitive_complexity || status=1",
     ]
-    assert "python3 ../tools/rust_test_report.py run --profile ci --workspace" in script
-    assert [line for line in commands if line.startswith("cargo test ")] == [
-        "cargo test --workspace --doc --locked"
+    assert lint.rstrip().endswith('exit "$status"')
+    assert "python3 ../tools/rust_test_report.py run --profile ci --workspace" in tests
+    assert test_commands == ["cargo test --workspace --doc --locked"]
+    gate = str(tasks["rust:check-no-docs"]["run"])
+    assert [line.strip() for line in gate.splitlines() if "mise run" in line] == [
+        "mise run rust:lint",
+        "mise run rust:check-tests -- --dev",
+        "mise run rust:check-tests",
     ]
-    assert [line for line in commands if line.startswith("cargo run ")] == [
-        "cargo run -p bsl-lint --locked -- all"
-    ]
+    assert "cargo " not in gate
+
+
+def _run_task_with_stubs(tmp_path: Path, name: str, *, dev: bool, fail: str = "") -> list[str]:
+    """Run one task script with Cargo, Python and mise recorded instead of executed."""
+    task = _tasks()[name]
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    log = tmp_path / "commands"
+    environment = os.environ.copy()
+    environment.pop("usage_dev", None)
+    if dev:
+        environment["usage_dev"] = "true"
+    environment["COMMAND_LOG"] = str(log)
+    environment["FAIL_PATTERN"] = fail
+    stubs = (
+        "record() {\n"
+        '  printf "%s\\n" "$*" >> "$COMMAND_LOG"\n'
+        '  case "$*" in "") return 0 ;; esac\n'
+        '  if [ -n "$FAIL_PATTERN" ] && case "$*" in *"$FAIL_PATTERN"*) true ;; *) false ;; esac;'
+        " then return 1; fi\n"
+        "}\n"
+        'cargo() { record cargo "$@"; }\n'
+        'python3() { record python3 "$@"; }\n'
+        'mise() { record mise "$@"; }\n'
+    )
+    completed = subprocess.run(
+        ["sh", "-c", stubs + str(task["run"])],
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    lines = log.read_text().splitlines() if log.exists() else []
+    return [*lines, f"exit {completed.returncode}"]
 
 
 @pytest.mark.parametrize("dev", [False, True])
@@ -497,34 +539,38 @@ def test_rust_gate_modes_execute_one_reported_pass_and_preserve_other_legs(
     tmp_path: Path, dev: bool
 ) -> None:
     """The dev flag narrows only nextest targets; shared checks still execute once."""
-    task = _tasks()["rust:check-no-docs"]
-    assert 'flag "--dev"' in task["usage"]
-    log = tmp_path / "commands"
-    environment = os.environ.copy()
-    environment.pop("usage_dev", None)
-    if dev:
-        environment["usage_dev"] = "true"
-    environment["COMMAND_LOG"] = str(log)
-    stubs = (
-        'cargo() { printf "cargo %s\\n" "$*" >> "$COMMAND_LOG"; }\n'
-        'python3() { printf "python3 %s\\n" "$*" >> "$COMMAND_LOG"; }\n'
-    )
-    subprocess.run(
-        ["sh", "-c", stubs + str(task["run"])],
-        env=environment,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
+    for name in ("rust:check-no-docs", "rust:check-tests"):
+        assert 'flag "--dev"' in _tasks()[name]["usage"]
     report_command = "python3 ../tools/rust_test_report.py run --profile ci --workspace"
-    assert log.read_text().splitlines() == [
-        "cargo fmt --all -- --check",
-        "cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::cognitive_complexity",
+    assert _run_task_with_stubs(tmp_path / "gate", "rust:check-no-docs", dev=dev) == [
+        "mise run rust:lint",
+        "mise run rust:check-tests" + (" -- --dev" if dev else ""),
+        "exit 0",
+    ]
+    assert _run_task_with_stubs(tmp_path / "tests", "rust:check-tests", dev=dev) == [
         report_command + (" --dev" if dev else ""),
         "cargo test --workspace --doc --locked",
-        "cargo run -p bsl-lint --locked -- all",
+        "exit 0",
     ]
+    assert _run_task_with_stubs(tmp_path / "lint", "rust:lint", dev=dev) == [
+        "cargo fmt --all -- --check",
+        "cargo run -p bsl-lint --locked -- all",
+        "cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::cognitive_complexity",
+        "exit 0",
+    ]
+
+
+@pytest.mark.parametrize("failing", ["fmt", "bsl-lint", "clippy"])
+def test_rust_lint_reports_every_leg_and_fails_on_any(tmp_path: Path, failing: str) -> None:
+    """One lint run shows every lint finding instead of stopping at the first."""
+    commands = _run_task_with_stubs(tmp_path, "rust:lint", dev=False, fail=failing)
+    assert [line.split()[1] for line in commands[:-1]] == ["fmt", "run", "clippy"]
+    assert commands[-1] == "exit 1"
+
+
+def test_rust_gate_stops_before_tests_when_lint_fails(tmp_path: Path) -> None:
+    commands = _run_task_with_stubs(tmp_path, "rust:check-no-docs", dev=True, fail="rust:lint")
+    assert commands == ["mise run rust:lint", "exit 1"]
 
 
 def test_rust_reporter_tasks_and_nextest_profile_are_agent_first() -> None:
@@ -650,11 +696,14 @@ def test_rust_cache_is_source_keyed_bounded_and_published_only_by_dev() -> None:
             assert repr(source_input) in key
         assert "'rust/**'" not in key
         assert "'rust/target/**'" not in key
-    assert restore["with"]["restore-keys"].splitlines() == [
-        "cargo-gate-${{ runner.os }}-v4-dev-${{ env.CARGO_PROFILE_DEV_DEBUG }}-"
-        "test-${{ env.CARGO_PROFILE_TEST_DEBUG }}-${{ "
-        "hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-"
-    ]
+    toolchain_prefix = (
+        "cargo-gate-${{ runner.os }}-v5-dev-${{ env.CARGO_PROFILE_DEV_DEBUG }}-"
+        "test-${{ env.CARGO_PROFILE_TEST_DEBUG }}-${{ hashFiles('rust/rust-toolchain.toml') }}-"
+    )
+    lock_prefix = toolchain_prefix + "${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml') }}-"
+    assert restore["with"]["key"].startswith(lock_prefix)
+    # A lock-only change restores the newest same-toolchain cache, not a cold build.
+    assert restore["with"]["restore-keys"].splitlines() == [lock_prefix, toolchain_prefix]
     cache_paths = restore["with"]["path"].splitlines()
     assert cache_paths == save["with"]["path"].splitlines()
     assert "rust/target" not in cache_paths
@@ -689,15 +738,37 @@ def test_rustdoc_remains_hosted_and_blocking_after_single_pass_refactor() -> Non
     rust_job = workflow["jobs"]["rust-gate"]
     hosted_step = next(step for step in rust_job["steps"] if step.get("name") == "Rust validation")
 
-    assert "mise run rust:check-no-docs" in ci_script
-    assert "RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked" in ci_script
+    tests_script = str(tasks["ci:rust-tests"]["run"])
+
+    # ci:rust is exactly rust:check-no-docs (lint, then the tests) plus Rustdoc.
+    assert [line for line in ci_script.splitlines() if line.startswith("mise run")] == [
+        "mise run rust:lint",
+        "mise run ci:rust-tests",
+    ]
+    assert [line for line in tests_script.splitlines() if line.strip()][1:] == [
+        "mise run rust:check-tests",
+        "RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked",
+    ]
     assert hosted_step["env"]["FULL_QUALIFICATION"] == "${{ needs.scope.outputs.full }}"
     assert 'if [ "$FULL_QUALIFICATION" = true ]; then' in hosted_step["run"]
-    assert "mise run ci:rust" in hosted_step["run"]
-    assert "mise run rust:check-no-docs -- --dev" in hosted_step["run"]
+    assert "mise run ci:rust-tests" in hosted_step["run"]
+    assert "mise run rust:check-tests -- --dev" in hosted_step["run"]
     assert "--dev" not in ci_script
+    assert "--dev" not in tests_script
     assert "continue-on-error" not in hosted_step
     assert "continue-on-error" not in rust_job
+
+    # The lint leg moved to its own job; it runs whenever Rust Validation runs.
+    lint_job = workflow["jobs"]["rust-lint"]
+    assert lint_job["name"] == "Rust Lint"
+    assert lint_job["if"] == rust_job["if"] == "needs.scope.outputs.rust == 'true'"
+    assert [step["run"] for step in lint_job["steps"] if "mise run" in step.get("run", "")] == [
+        "mise run rust:lint"
+    ]
+    assert "rust-lint" in workflow["jobs"]["ci-gate"]["needs"]
+    assert "continue-on-error" not in lint_job
+    lint_checkout = lint_job["steps"][0]
+    assert lint_checkout["with"] == {"fetch-depth": 0}
 
 
 # The window now observes a held-open Rust runtime. Protocol, anonymous pipe,

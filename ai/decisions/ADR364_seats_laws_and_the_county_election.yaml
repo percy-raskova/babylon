@@ -519,6 +519,25 @@ ADR364_seats_laws_and_the_county_election:
     full), and the development fixture with ten seats. Step 7 and the
     client's part of step 14 belong to another thread.
 
+    Step 9, third run 2026-12-17 after 09abc1b: the count is held on the
+    game's real tick on every road, and no road wins a seat. People at work
+    away at a county-funded crew are paid with their home crew's rows (R5),
+    so AwayAtCountyCrew is gone. Every campaign road ran to period 56,
+    exit 0, money exact: primary at 47, general at 51, seating at 53. Seat
+    1 only was contested. Larger road: primary 9,638 for the incumbents,
+    0 for the organization; no general. Smaller road: the organization is
+    the smaller party's nominee unopposed; general 7,563 to 46. Petition:
+    general 7,596 to 45. No motion, roll call or law. The programme's $20
+    county pay floor is under every funded crew's rate at 47 ($20.63 to
+    $35.09), so it lifts almost nobody. Reached payroll households see no
+    gain and stay home, and the unreached keep the holder. An extra larger
+    play pledging $36 took 2,355 votes in the primary against the same
+    9,638. Membership at 56: 8,488 in the baseline, 5,196 on the larger and
+    petition roads, 8,648 on the smaller. The away rule spreads a host's
+    pay over all of a home crew's people, which can add many households to
+    the holder's standing vote; not yet measured. Wayne's opening is
+    unchanged (95,444).
+
     Step 9, rerun 2026-12-17 after 95c62a8 and ceee9e9: still no count on
     the game's real tick. The county's pay is fixed (the rate the period
     paid; a crew's wages shared exactly among its people, R5), and the

@@ -49,7 +49,7 @@ fn money(micros: i128) -> Currency {
 
 /// Two groups of the paid world: the donors, who work at the employer and have one job-seeker, and
 /// the recipients, who have nobody in the labor force.
-fn config(first_session_period: u64) -> CountyReviewConfig {
+pub(super) fn config(first_session_period: u64) -> CountyReviewConfig {
     let group = |principal: u8, label: &str, roll_units: u64| CountyReviewGroup {
         group_id: [principal; 32],
         label: label.to_owned(),
@@ -88,7 +88,7 @@ fn config(first_session_period: u64) -> CountyReviewConfig {
     }
 }
 
-fn state_for(config: &CountyReviewConfig) -> CountyReviewState {
+pub(super) fn state_for(config: &CountyReviewConfig) -> CountyReviewState {
     CountyReviewState {
         schema_version: COUNTY_REVIEW_SCHEMA_VERSION,
         roster: babylon_practice_contract::opening_roster(
@@ -163,7 +163,7 @@ fn county_register(first_session_period: u64) -> (MaterialCatalog, MaterialWorld
     (catalog, register)
 }
 
-fn resolver() -> StableElementResolver {
+pub(super) fn resolver() -> StableElementResolver {
     StableElementResolver::seal(
         &HypergraphStore::new(),
         "county/fixture",
@@ -870,7 +870,7 @@ fn organizer_for(
 }
 
 /// The closed period 1 of the county world, with an organizer whose journal holds that period.
-fn organized_candidate() -> (MaterialCatalog, PreparedMaterialWorld) {
+pub(super) fn organized_candidate() -> (MaterialCatalog, PreparedMaterialWorld) {
     let (catalog, opening) = county_register(1);
     let mut prepared = opening
         .prepare_next(&catalog)

@@ -74,6 +74,7 @@ mise run check                        # Static checks, governance, and Python un
 mise run test:q -- tests/unit/PATH.py # One Python test file
 mise run rust:test:q -- -p CRATE       # Scoped native tests with reports
 mise run rust:check-no-docs            # Complete local native gate
+mise run rust:lint                     # Its lint leg: rustfmt, BSL sentinels, Clippy
 mise run rust:test:summary             # Compact latest native report
 mise run rust:test:failed              # Repeat the exact failing native tests
 ```

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::law;
 use super::law::{GovernmentError, LawJurisdiction, GOVERNMENT_SCHEMA_VERSION};
+use super::party::{PartyLine, PartyTerms};
 use crate::EventId;
 
 const BODY_DOMAIN: &[u8] = b"babylon.government-body.v1";
@@ -139,6 +140,10 @@ pub struct Seat {
     pub term_ends_period: u64,
     /// The event that seated the holder, or none for a seat held as the game opens.
     pub seated_by: Option<EventId>,
+    /// The party line the seat was won on, or none: won without party affiliation, or held in a
+    /// game without parties (design B.9.1). Absent from the bytes when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<PartyLine>,
 }
 
 /// A legislature: its rules and its seats, one row for each seat in order of number.
@@ -177,6 +182,7 @@ impl Body {
                 seated_period,
                 term_ends_period,
                 seated_by: None,
+                line: None,
             })
             .collect();
         let body = Self {
@@ -186,6 +192,38 @@ impl Body {
             seats,
         };
         body.validate()?;
+        Ok(body)
+    }
+
+    /// The body as the game opens on its party lines: as [`Body::opening`], each seat on the line
+    /// `parties` gives it (design B.9.1).
+    ///
+    /// # Errors
+    ///
+    /// `OpeningLinesShape` where `parties` does not give one line for each seat, and the refusals
+    /// of [`Body::opening`].
+    pub fn opening_on_lines(
+        jurisdiction: LawJurisdiction,
+        terms: BodyTerms,
+        organization: u64,
+        seated_period: u64,
+        term_ends_period: u64,
+        parties: &PartyTerms,
+    ) -> Result<Self, GovernmentError> {
+        let mut body = Self::opening(
+            jurisdiction,
+            terms,
+            organization,
+            seated_period,
+            term_ends_period,
+        )?;
+        let lines = parties.opening_lines();
+        if lines.len() != body.seats.len() {
+            return Err(GovernmentError::OpeningLinesShape);
+        }
+        for (seat, line) in body.seats.iter_mut().zip(lines) {
+            seat.line = Some(*line);
+        }
         Ok(body)
     }
 
@@ -247,6 +285,15 @@ impl Body {
         self.seats
             .iter()
             .filter(|seat| seat.organization == organization)
+            .count()
+    }
+
+    /// The seats held on `line`: the seats a party's line carries (design B.9.1).
+    #[must_use]
+    pub fn seats_on_line(&self, line: PartyLine) -> usize {
+        self.seats
+            .iter()
+            .filter(|seat| seat.line == Some(line))
             .count()
     }
 

@@ -146,6 +146,16 @@ pub enum GovernmentError {
     /// Two slates challenge one seat, or an organization has two slates. Reach is counted slate
     /// by slate, so it cannot say which households know two programmes.
     SeatContestedTwice,
+    /// The name is of no party line on the closed list, or of a party the game does not hold.
+    LineNotListed,
+    /// The name is of no way a party nominates.
+    NominationNotListed,
+    /// A game's parties are none, or not in the list's order and each once.
+    PartiesNotCanonical,
+    /// The lines a body opens on are not one for each of its seats.
+    OpeningLinesShape,
+    /// A qualifying petition needs no signature.
+    InvalidPetition,
     /// A value could not be written or read as canonical JSON.
     Codec,
     /// A value exceeds its size bound.
@@ -908,4 +918,131 @@ pub fn michigan_public_strike_ban_row() -> LawRow {
         OPENING_PERIOD,
         "1947 PA 336, MCL 423.202",
     )
+}
+
+/// A rule of Michigan's election law (design D.2). It is no lever: no body of the slice can write
+/// it, so no bill can carry it, and the count and the filings read it as a rule. The road to change
+/// one is the Legislature, closed as a road to Michigan's law is (design D.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(into = "String")]
+pub enum ElectionRule {
+    /// County commissioners are nominated and elected by partisan elections (MCL 46.411).
+    PartisanOffice,
+    /// A voter votes on one party's ticket in a primary; a ballot voted on two is void (MCL
+    /// 168.576). The count gives each household one primary at most.
+    OnePartysTicketInAPrimary,
+    /// A person on one party's primary ballot is not another party's candidate at that election
+    /// (MCL 168.695). The slice applies it to the organization that names the person: it stands
+    /// once for a seat in a cycle.
+    OneLineAtOneElection,
+    /// A new party qualifies only statewide, by a petition of 1 per cent of the last vote for
+    /// governor with 100 signers in each of half the congressional districts (MCL 168.685). An
+    /// organization of one county cannot meet it, so the road of a new party is closed.
+    NewPartyOnlyStatewide,
+}
+
+impl ElectionRule {
+    /// Every rule, in the list's order.
+    pub const ALL: [Self; 4] = [
+        Self::PartisanOffice,
+        Self::OnePartysTicketInAPrimary,
+        Self::OneLineAtOneElection,
+        Self::NewPartyOnlyStatewide,
+    ];
+
+    /// The rule's one name in bytes.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::PartisanOffice => "partisan_office",
+            Self::OnePartysTicketInAPrimary => "one_partys_ticket_in_a_primary",
+            Self::OneLineAtOneElection => "one_line_at_one_election",
+            Self::NewPartyOnlyStatewide => "new_party_only_statewide",
+        }
+    }
+
+    /// Whether a body of the game can write the rule: none can. It is read, never enacted.
+    #[must_use]
+    pub const fn is_written_by_a_body(self) -> bool {
+        false
+    }
+
+    const fn source(self) -> &'static str {
+        match self {
+            Self::PartisanOffice => {
+                "MCL 46.411: county commissioners are nominated and elected by partisan elections"
+            }
+            Self::OnePartysTicketInAPrimary => {
+                "MCL 168.576: a voter votes on one party's ticket in a primary; a ballot voted on \
+                 two is void"
+            }
+            Self::OneLineAtOneElection => {
+                "MCL 168.695: a person on one party's primary ballot is not another party's \
+                 candidate at that election"
+            }
+            Self::NewPartyOnlyStatewide => {
+                "MCL 168.685: a new party qualifies statewide only, by a petition of 1 per cent of \
+                 the last vote for governor with 100 signers in each of half the congressional \
+                 districts"
+            }
+        }
+    }
+}
+
+impl From<ElectionRule> for String {
+    fn from(rule: ElectionRule) -> Self {
+        rule.slug().to_owned()
+    }
+}
+
+/// An Observed row of election law: the jurisdiction that owns it, its rule and its source. It has
+/// no public constructor: the rows are [`michigan_election_law_rows`], and no act of the game
+/// writes one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct ElectionLawRow {
+    jurisdiction: LawJurisdiction,
+    rule: ElectionRule,
+    source: &'static str,
+}
+
+impl ElectionLawRow {
+    /// The government that owns the row.
+    #[must_use]
+    pub const fn jurisdiction(&self) -> LawJurisdiction {
+        self.jurisdiction
+    }
+
+    /// The rule.
+    #[must_use]
+    pub const fn rule(&self) -> ElectionRule {
+        self.rule
+    }
+
+    /// The act the row is read from.
+    #[must_use]
+    pub const fn source(&self) -> &'static str {
+        self.source
+    }
+}
+
+/// Michigan's election law as the slice reads it, Observed, in the list's order: partisan office
+/// (MCL 46.411), one party's ticket in a primary (MCL 168.576), one party's line at one election
+/// (MCL 168.695), and a new party only statewide (MCL 168.685).
+#[must_use]
+pub fn michigan_election_law_rows() -> Vec<ElectionLawRow> {
+    ElectionRule::ALL
+        .into_iter()
+        .map(|rule| ElectionLawRow {
+            jurisdiction: LawJurisdiction::State(MICHIGAN),
+            rule,
+            source: rule.source(),
+        })
+        .collect()
+}
+
+/// The road of a new party, closed, and the row that closes it (design B.9.2): an organization of
+/// one county cannot meet a statewide petition.
+#[must_use]
+pub const fn new_party_road_closed_by() -> ElectionRule {
+    ElectionRule::NewPartyOnlyStatewide
 }

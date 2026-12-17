@@ -8,8 +8,10 @@ mod body;
 mod calendar;
 mod election;
 mod law;
+mod party;
 
 pub use body::*;
 pub use calendar::*;
 pub use election::*;
 pub use law::*;
+pub use party::*;

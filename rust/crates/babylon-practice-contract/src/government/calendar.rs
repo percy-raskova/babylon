@@ -3,7 +3,8 @@
 //! The engine keeps no calendar date: a period is [`DAYS_PER_TICK`] days and a year is 13
 //! periods. The government's rules have legal dates, so each date is put in the period that holds
 //! it, counted from the Designed opening date. Every legal date here is Michigan's, for the Wayne
-//! County Commission: filing closes, the August primary, the November count, and the seating.
+//! County Commission: filing closes, qualifying petitions close, the August primary and its
+//! nominees' news, the November count, and the seating.
 //!
 //! Integer day arithmetic on the proleptic Gregorian calendar. No clock and no time zone is read.
 
@@ -38,6 +39,10 @@ pub const GOVERNMENT_OPENING: CivilDate = CivilDate {
 /// Observed (MCL 168.163, by MCL 46.411): a candidate for county commissioner files by 4 p.m. on
 /// the fifteenth Tuesday before the August primary.
 const FILING_TUESDAYS_BEFORE_PRIMARY: i64 = 15;
+
+/// Observed (MCL 168.590c): a qualifying petition of a candidate without party affiliation is
+/// filed by 4 p.m. on the 110th day before the general November election.
+const QUALIFYING_DAYS_BEFORE_ELECTION: i64 = 110;
 
 /// August and November.
 const AUGUST: u8 = 8;
@@ -190,6 +195,16 @@ pub fn michigan_filing_deadline(year: u16) -> Result<CivilDate, GovernmentError>
     michigan_august_primary(year)?.plus_days(-FILING_TUESDAYS_BEFORE_PRIMARY * DAYS_PER_WEEK)
 }
 
+/// Observed (MCL 168.590c): a qualifying petition without party affiliation closes at 4 p.m. on the
+/// 110th day before the general November election.
+///
+/// # Errors
+///
+/// `InvalidDate` for a year outside the calendar's.
+pub fn michigan_qualifying_deadline(year: u16) -> Result<CivilDate, GovernmentError> {
+    michigan_november_election(year)?.plus_days(-QUALIFYING_DAYS_BEFORE_ELECTION)
+}
+
 /// Observed (MCL 46.410(2), applied to a charter county's commissioners by MCL 45.514 as 2021 PA
 /// 121 amended it): "The term of office begins on January 1 following the election."
 ///
@@ -208,10 +223,15 @@ pub fn county_term_begins(election_year: u16) -> Result<CivilDate, GovernmentErr
 pub struct ElectionCycle {
     /// The year of the November election.
     pub election_year: u16,
-    /// The period in which filing closes.
+    /// The period in which filing in a party's primary closes.
     pub filing_closes: u64,
+    /// The period in which a qualifying petition without party affiliation closes. Where it shares
+    /// a period with the primary, petitions are checked before the primary is counted.
+    pub qualifying_closes: u64,
     /// The period of the August primary.
     pub primary: u64,
+    /// The period in which the primary's nominees are news: the primary's N+1.
+    pub nominees_news: u64,
     /// The period of the November general election, when the count is taken.
     pub count: u64,
     /// The period in which the members elected take their seats.
@@ -283,10 +303,13 @@ impl CountyElectionCalendar {
 
     fn dated_cycle(self, election_year: u16) -> Result<ElectionCycle, GovernmentError> {
         let period = |date: CivilDate| period_holding(self.opening, date);
+        let primary = period(michigan_august_primary(election_year)?)?;
         Ok(ElectionCycle {
             election_year,
             filing_closes: period(michigan_filing_deadline(election_year)?)?,
-            primary: period(michigan_august_primary(election_year)?)?,
+            qualifying_closes: period(michigan_qualifying_deadline(election_year)?)?,
+            primary,
+            nominees_news: primary.checked_add(1).ok_or(GovernmentError::Arithmetic)?,
             count: period(michigan_november_election(election_year)?)?,
             seated: period(county_term_begins(election_year)?)?,
         })

@@ -541,6 +541,11 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
         );
         ui::button(
             panel,
+            super::contact::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::Contact),
+        );
+        ui::button(
+            panel,
             super::detention::TITLE,
             OrganizerAction::Inspect(OrganizerInspector::Detention),
         );

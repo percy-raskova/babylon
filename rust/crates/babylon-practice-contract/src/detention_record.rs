@@ -387,6 +387,11 @@ pub struct CityPdDetentionRecord {
     /// order; absent when none did (ADR347 E.1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forces: Vec<ForceDetentionChoice>,
+    /// The members City PD took in an engagement the organization lost (Contact), held apart
+    /// from the detentions a force decided, in member order; a member is held at most once
+    /// across both lists. Absent, the record's bytes are those it had before Contact existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub captured: Vec<HeldDetention>,
 }
 
 impl CityPdDetentionRecord {
@@ -401,6 +406,7 @@ impl CityPdDetentionRecord {
             pending: None,
             held: Vec::new(),
             forces: Vec::new(),
+            captured: Vec::new(),
         }
     }
 

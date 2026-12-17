@@ -12,7 +12,7 @@ use crate::material_staffing::{
 };
 use crate::material_state::MaterialStateRows;
 use crate::material_world::{
-    CountyReviewRegister, MaterialWorldError, MaterialWorldRegister, PayFightAsks,
+    CountyReviewRegister, EngagementOffer, MaterialWorldError, MaterialWorldRegister, PayFightAsks,
     PayFightRegister, PreparedMaterialWorld,
 };
 use crate::public_venue::AdmittedPublicVenueSource;
@@ -837,6 +837,25 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     #[must_use]
     pub const fn material(&self) -> &MaterialWorldRegister {
         &self.material
+    }
+    /// What an engagement at `site` would be dealt in the next period (Contact), under this
+    /// session's replay identity and forces; None where the campaign keeps no organizer.
+    ///
+    /// # Errors
+    ///
+    /// As [`MaterialWorldRegister::engagement_offer`].
+    pub fn engagement_offer(
+        &self,
+        site: u64,
+    ) -> Result<Option<EngagementOffer>, MaterialWorldError> {
+        self.material.engagement_offer(
+            &self.forces,
+            babylon_kernel::replay::RngSeedContext {
+                session: self.graph.session_identity(),
+                seed: self.graph.rng_seed(),
+            },
+            site,
+        )
     }
     /// The immutable definitions this session advances beneath.
     #[must_use]

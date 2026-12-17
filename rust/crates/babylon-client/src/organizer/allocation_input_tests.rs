@@ -87,7 +87,7 @@ fn allocation_keyboard_invalidates_review_and_confirms_only_the_edited_basket() 
             .contains("whole number"),
         "switching recipients must keep the shared field's validation visible"
     );
-    assert!(!enabled(
+    assert!(!ui::enabled(
         OrganizerAction::Review,
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>()
@@ -287,7 +287,7 @@ fn report_proposal_keeps_known_subject_citation_and_personal_draft_without_a_com
         "{}",
         after.message
     );
-    assert!(!enabled(
+    assert!(!ui::enabled(
         OrganizerAction::Review,
         after,
         app.world().resource::<ObserverSession>()
@@ -295,7 +295,7 @@ fn report_proposal_keeps_known_subject_citation_and_personal_draft_without_a_com
     replace_digit(&mut app, window, AmountField::Food, "2");
     let corrected = app.world().resource::<OrganizerClient>();
     assert!(!corrected.message.contains(&reason));
-    assert!(enabled(
+    assert!(ui::enabled(
         OrganizerAction::Review,
         corrected,
         app.world().resource::<ObserverSession>()
@@ -448,7 +448,7 @@ fn repaired_positive_absent_leg_blocks_review_and_zero_unselected_leg_allows_it(
             "{}",
             client.message
         );
-        assert!(!enabled(
+        assert!(!ui::enabled(
             OrganizerAction::Review,
             client,
             app.world().resource::<ObserverSession>()
@@ -495,7 +495,7 @@ fn private_payers_review_the_same_basket_with_identical_terms_and_controls() {
         );
         ordinary(&mut app, OrganizerAction::Choose(OrganizerChoice::LocalAid));
         replace_digit(&mut app, window, AmountField::Food, "0");
-        let reviewable = enabled(
+        let reviewable = ui::enabled(
             OrganizerAction::Review,
             app.world().resource::<OrganizerClient>(),
             app.world().resource::<ObserverSession>(),
@@ -553,7 +553,7 @@ fn private_payers_review_the_same_basket_with_identical_terms_and_controls() {
                     format!("{:?}", action.0),
                     node.clone(),
                     transform.affine().to_cols_array(),
-                    enabled(
+                    ui::enabled(
                         action.0,
                         world.resource::<OrganizerClient>(),
                         world.resource::<ObserverSession>(),

@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::amount_editor::AmountEdits;
+use super::contact::ContactTable;
 use super::county::Standing;
 use super::developments::Developments;
 use super::events::EventsRead;
@@ -13,9 +14,10 @@ use babylon_persistence::runtime_session::{
     CityPdEncounter, CountyReviewProjection, OrganizerAidPending, OrganizerAidResolution,
     OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
-    OrganizerCommitment, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
-    OrganizerSnapshot, OrganizerView, RuntimeSessionRequest, RuntimeSessionScope,
-    CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
+    OrganizerCommitment, OrganizerEngagementOffer, OrganizerKnownAidPartner,
+    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerSnapshot, OrganizerView,
+    RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
@@ -272,6 +274,10 @@ pub(crate) struct OrganizerClient {
     pub(super) county_review: Option<CountyReviewProjection>,
     /// The roster's page, reset when the roster's period changes.
     pub(super) roster_page: usize,
+    /// The engagement the live period deals (Contact), absent where none is dealt.
+    pub(super) engagement: Option<OrganizerEngagementOffer>,
+    /// The card table the player is loading or playing for that engagement.
+    pub(super) contact: ContactTable,
     pub city_pd_encounters: Vec<CityPdEncounter>,
     pub scene_mode: OrganizerSceneMode,
     pub selected_subject: Option<OrganizerSubject>,
@@ -815,6 +821,10 @@ impl OrganizerClient {
             None
         };
         self.install_county(snapshot.county_review);
+        if context.observation.tick == context.durable_tick {
+            self.contact.follow(snapshot.engagement.as_ref());
+            self.engagement = snapshot.engagement;
+        }
         self.collection = snapshot.collection;
         self.city_pd_encounters = snapshot.city_pd_encounters;
         self.collection_resolutions = snapshot.collection_resolutions;

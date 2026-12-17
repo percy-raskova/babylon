@@ -1,6 +1,6 @@
 meta:
-  version: 1.131.0
-  updated: '2026-12-16'
+  version: 1.132.0
+  updated: '2026-12-17'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -33,6 +33,8 @@ meta:
   # codex/households-and-homes. ADR353-359 stay free for this lane.
   # ADR360 = organize at a county workplace (mainline, next free slot above
   # the client interface block; ADR347 is taken on a lane branch).
+  # ADR361 = oppositions read from measured sides (PER-408; minted on a lane
+  # branch 2026-12-14 with ADR339's revision R1).
   # ADR362 = a short county chooses creditors or City PD (mainline, next free
   # slot above ADR361, which is taken on a lane branch).
   # ADR363 = the organization grows before a call (mainline, next free slot
@@ -55,6 +57,11 @@ decisions:
     status: accepted
     date: '2026-12-14'
     file: ADR362_a_short_county_chooses_creditors_or_city_pd.yaml
+  ADR361_oppositions_read_from_measured_sides:
+    title: The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule
+    status: proposed
+    date: '2026-12-14'
+    file: ADR361_oppositions_read_from_measured_sides.yaml
   ADR360_organize_at_a_county_workplace:
     title: The organizer may organize at any waged workplace of its county; its contact there invites slices of the workplace's household groups, so the organization can grow members where a call could win
     status: proposed

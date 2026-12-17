@@ -1,0 +1,340 @@
+ADR361_oppositions_read_from_measured_sides:
+  title: The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule
+  date: '2026-12-14'
+  status: proposed
+  issue: PER-408
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-12-11, by decision card "Port the opposition
+        registry": Babylon's contradictions get their own engine layer in
+        Rust, ported from ADR051's opposition registry, with a gap and a
+        balance for each opposition and Mao's principal contradiction.
+        Claude had recommended read-only lenses over the live mechanics
+        instead.
+    - >-
+        Director, 2026-12-11 21:47Z and 21:50Z, on the acceptance of this
+        and two other rulings: "Does it make the game interesting? Does it
+        lead to something that the player will feel and experience through
+        play?" As recorded on PER-408: at least one decision must read the
+        registry, and a registry that nothing reads does not ship; every gap
+        and balance is computed exactly from quantities the tick already
+        measures; the ranking carries no un-migrated constant, so w_rate is
+        derived or declared as a Designed number; a Bevy view is optional.
+    - >-
+        2026-12-11 21:55Z, decided under the Director's delegation ("I'll let
+        you decide that. You're the programmer"): the layer changes
+        behaviour, so it is judged on outcomes, not on an identical world
+        hash. The criteria of ADR343 must still pass over 52 periods under
+        three session names, and a decision that reads the registry must be
+        felt in play. Measuring alone, before any decision reads it, should
+        leave the world hash unchanged.
+    - >-
+        Director, 2026-12-12 11:54Z, on the labour aristocracy and the
+        lumpen: they "are a kind of dialectic", to be read off one exact
+        hours measure so that this layer can read them later.
+    - >-
+        Director, 2026-12-14 07:38Z, by decision card "Choose when the
+        13-phase economy work starts", choosing "Fix the design now, code
+        after 8 Jan". The option read, verbatim: "I correct ADR339 and draft
+        the PER-408 ADR here, docs only, touching no Wayne code. Your design
+        calls come batched in late December; code starts 9 January."
+    - >-
+        Constitution: the dialectic D = (A, Ā, w, T, σ) is the irreducible
+        formal unit; the Aleksandrov Test; Amendment AM; Amendment AO
+        (ADR345).
+  context: |
+    ADR051 built an opposition registry in the Python engine, removed at
+    `p27-python-freeze`. Each opposition carried a gap g in [0, 1] and a
+    balance b in [-1, 1]. Where a pole summed over members, the gap was
+    the sum of |b_i - a_i| over the sum of (a_i + b_i), and the balance the
+    sum of (b_i - a_i) over the same total (`_mean_asymmetry`). At exactly
+    b = 0 the leading pole held its last value (INERT). The rate was
+    r = g_t - g_(t-1), and the principal contradiction was ranked by
+    g x (1 + w_rate x |r|), ties going to the first key, with
+    w_rate = 10.0. That weight was a define
+    (`tension.principal_rate_weight`) with no evidence class or
+    derivation; THE_FORMALISM I.3 still calls its wiring pending. Around
+    the registry ADR051 built adjunction instances, the connectivity
+    cylinder, a composition algebra, sublation lineage, level lattices with
+    an Aufhebung operator and a regime classifier. The Python tick was one
+    week (ADR079); a period is now four weeks.
+
+    The live Rust has no opposition structure. The tick schedule keeps two
+    empty slots, `contradiction` and `contradiction-field` (ordinals 27 and
+    28), in the consequence partition after the actors.
+
+    ADR339 rejected rebuilding ADR051's adjunction layer as decoration. The
+    July spec (`docs/superpowers/specs/2026-07-22-mirror-typed-core-spec.md`)
+    rated three of ADR051's constructs "UNEARNED AS PHRASED": tension as an
+    adjunction defect, the sublation map, and the level lattices with
+    Aufhebung. It rated the adjoint cylinder conditional. A theory check
+    for the timing review of 2026-12-13 found that Lawvere's unity and
+    identity of adjoint opposites (1996) and his levels and Aufhebung
+    (1991) are real mathematics, but neither defines a gap or a balance
+    number. Babylon chooses the measure below and claims no Lawverian
+    derivation for it; this record presents it as an instance of the
+    Constitution's dialectic.
+
+    Quantities the tick measures exactly include the pay fight's ledgers
+    (PF7) and City PD's file (ADR344), both on `dev`, and every receipt of
+    the period. The class-hours frame of PR #1230 (PER-412) adds each
+    household's hours worked and its hours and wages back over a window.
+  decision: |
+    O1. AN OPPOSITION. An opposition has a key, two named poles, A and B,
+    and the members it reads: one actor, or the members of a population
+    that a hyperedge of the class reading names (ADR342). This record
+    defines no partition. For each member i it reads a pair of amounts
+    (a_i, b_i), whole numbers of zero or more in one unit, computed exactly
+    from quantities the tick records in state or receipts: by sums over a
+    declared window of whole periods, and, where one amount must be turned
+    into the other's unit at a recorded rate, by multiplying both by that
+    rate's parts so that the pair stays whole. A quantity that would need a
+    sign is split into two poles. Each weight other than 1 and each window
+    is Derived from a cited ruling or Designed under Amendment AO. Each
+    opposition states the material process each pole measures, and what it
+    means for the leading pole to change.
+
+    The opposition is an instance of D = (A, Ā, w, T, σ). A and Ā are the
+    poles; w is the balance of O2; T is the measurement taken afresh each
+    period; σ is the constant predicate "not sublated" until a later record
+    defines sublation.
+
+    O2. READINGS. Let A be the sum of the a_i and B the sum of the b_i.
+    When A + B = 0 there is no reading, and the opposition takes no part in
+    that period's ranking. Otherwise:
+
+      balance  beta = (B - A) / (A + B),                 in [-1, 1]
+      gap      g    = (sum of |b_i - a_i|) / (A + B),    in [0, 1]
+
+    For one member the gap is |beta|. Over many members it is the share of
+    the engaged amount that is out of balance member by member, the form
+    ADR051 used. It keeps the spread among members: a population whose
+    members lean opposite ways in equal measure reads beta = 0 and a gap
+    above zero. Pole B leads when beta > 0, pole A when beta < 0, and
+    neither at beta = 0. The gap is an Intensity and the balance is
+    dialectical weight. Both are derived from the member pairs by this
+    declared rule; neither is coerced from the other. Dividing by the
+    engaged amount is ADR051's normalization and is Designed: a reader that
+    uses only which pole leads depends on no normalization, while the
+    ranking of O4 uses the size of the gap and depends on it (Q3).
+
+    Laws, each property-tested: beta = 0 exactly when A = B; g = 0 exactly
+    when every member's two amounts are equal; g >= |beta|, with equality
+    exactly when no two members lean opposite ways; swapping the poles
+    negates beta and keeps g; multiplying every amount by any k > 0 changes
+    neither; g = 1 exactly when every member has at most one nonzero amount
+    and some member has one; and every reading is measured afresh each
+    period, never accumulated.
+
+    O3. RATE. The rate is r_t = g_t - g_(t-1), exact, when both periods
+    have a reading. Otherwise there is no rate, and the score of O4 uses
+    the gap alone. The last period's gap is the registry's only memory.
+
+    O4. THE PRINCIPAL CONTRADICTION. Each opposition is ranked or watched.
+    A watched opposition is measured and shown but takes no part in the
+    ranking, so a new opposition can be watched before it is ranked. Among
+    the ranked oppositions with a reading, the score is
+
+      score = g x (1 + w_rate x |r|)
+
+    and the principal contradiction is the one with the highest score. The
+    one declared first wins a tie, as in ADR051. With no ranked reading in
+    a period there is no principal. The score is a key for ordering, not an
+    Intensity, and can exceed 1.
+
+    w_rate is Designed under Amendment AO. Its value is 5/2 and its unit is
+    periods: the Python engine's 10 per one-week tick, restated for
+    four-week periods, so that a gap that develops at the same speed in
+    weeks weighs the same. It facilitates interesting gameplay: the
+    principal contradiction moves to a struggle that is developing, which
+    the player can cause by acting. It does not detract from the realism:
+    it is a declared proxy that ranks the level and the speed of a
+    contradiction's development, and it claims nothing about which
+    contradiction influences the others. Making a principled
+    simulation-grade number would be way more effort than the reward: a
+    principled weight would need how far ahead each reader looks, in
+    periods, and the circuit holds that for no actor. For a fixed gap the
+    score rises in a straight line with the rate, and for a fixed rate it
+    is proportional to the gap; it applies no curve to either. Whether this
+    form passes AO's limit on shapes, and whether the gaps of different
+    oppositions may be ranked against each other at all, is for the
+    Director (Q3).
+
+    O5. EXACT ARITHMETIC. Each member's amounts are unsigned 128-bit
+    integers in the circuit's own units: micro-units of money, micro-hours,
+    or whole counts. A sum that would pass 128 bits is refused, not
+    wrapped. Balances, gaps, rates and scores are exact fractions. With
+    128-bit sums a score's numerator and denominator need at most about 390
+    bits, so scores are compared exactly by continued fractions in a 512-bit
+    integer type from the `bnum` crate, which the kernel already uses; they
+    are never cross-multiplied past that width and never rounded. A reading
+    beyond the width is refused. A display may round a reading; a rule
+    never does.
+
+    O6. WHERE IT RUNS AND WHAT IT STORES. Measuring alone is a fold on the
+    observer side at each period's durable write, from the period's
+    committed records. It adds no rule, so the world hash, the rules digest
+    and the tick content hash stay as they are. Its readings and its memory
+    go in a record that the envelope binds and every period requires, so a
+    reopened campaign has them; the envelope's digests and the census
+    fixtures move by ceremony, as with the observer's history checkpoint
+    (ADR346). The first reader moves the registry into the tick: a rule in
+    the `contradiction` slot (ordinal 27, after the actors) or the reader's
+    own step, with its memory in hashed state, so a replay makes the same
+    decision. Each reader names which period's readings it reads; the pay
+    fight's weighings, for one, run after every rule and would read the
+    same period's.
+
+    O7. A READER FOR EACH PART. Measuring alone may be built and checked
+    first, but PER-408 ships only when a decision reads an opposition, and
+    the principal ranking ships only when a decision reads the principal.
+    Each reader carries a mutation test: in a seeded run, a different
+    reading changes the decision. Amendment AM's second form stays in
+    force under AO: a rule must not apply a comparison, a curve or a shape
+    parameter to the mean or another bare summary of a population. A
+    reader therefore decides for one actor from amounts the circuit holds
+    for that actor. For an institution these include the totals its own
+    records hold, as City PD's threat counts its own file (ADR344). A
+    reading over a population, such as a county or a class cell, can be
+    measured and shown, but it must not by itself decide for each of that
+    population's members. A reader that claims an emergent response also
+    carries AM's dispersion mutation test.
+
+    O8. HOW IT IS JUDGED. Measuring alone leaves the world hash of every
+    period unchanged, which is its check. A reader changes behaviour, so it
+    is judged on outcomes: the criteria of ADR343 pass over 52 periods
+    under three session names; under each name some decision differs from
+    the run without the reader and shows on an event page; and the
+    reader's pins are re-pinned in the same change.
+
+    O9. ADMITTING AN OPPOSITION. Which oppositions the game measures is
+    governed political content, so the Director approves each opposition,
+    its poles and the decision that reads it, and a recording ADR gives its
+    exact measures. A name for a quantity that the content vocabulary
+    lacks goes through the content vocabulary ceremony.
+
+    O10. NOT PORTED. The adjunction instances, the connectivity cylinder
+    and the value-form map; the naming of a gap as an adjunction defect;
+    the sublation map and lineage; the level lattices and the Aufhebung
+    operator; the regime classifier and its rate epsilon; the composition
+    algebra and nesting; the coupling graph; and the field stack. Each
+    needs its own record and ruling.
+  alternatives: |
+    Read-only lenses over the live mechanics, with no registry. This was
+    Claude's recommendation on 2026-12-11. The Director overruled it.
+
+    Rebuild ADR051 whole. Rejected: ADR339 rejected the adjunction layer as
+    decoration, and the July spec found three of its central constructs
+    unearned as phrased.
+
+    Keep readings as floating-point numbers snapped to a grid, as the
+    Python engine did. Rejected: the Director asked for exact readings.
+
+    Read the gap from the two totals alone, as |B - A| / (A + B). Rejected:
+    it reads zero for a population whose members lean opposite ways in
+    equal measure, and so drops the spread that a coarse reading must keep
+    (Amendment AM; ADR176, ruling 17).
+
+    Hold the leading pole at a zero balance, and the principal until
+    another overtakes it (ADR051's INERT). Rejected: the hold needs memory
+    beyond one period, and with exact readings a zero balance means the
+    sides are exactly equal, so neither leads.
+
+    Derive w_rate. Rejected for now: a principled weight would need how far
+    ahead each reader looks, which the circuit holds for no actor. Q3
+    offers rules with no number.
+  consequences: |
+    The layer adds no peer to the dialectic and no new mathematical
+    primitive: each opposition is an instance of D, the ranking is a
+    projection over those instances, and the arithmetic is exact fractions
+    of integers. ADR339's rejection of the adjunction layer stands.
+
+    PER-408 needs neither ADR339's phases nor the 8 January build. Its code
+    starts after 8 January. The pay fight's ledgers and City PD's file are
+    on `dev`; the class-hours frame arrives with PR #1230.
+
+    Amendment AM limits who may read a population-wide reading (O7). A
+    county's principal contradiction can be shown to the player, but it
+    cannot by itself move a rule for the county's people; whether an
+    institution may read it as its own information is for the Director
+    (Q4). Until some actor reads two or more oppositions of its own, its
+    principal contradiction is trivial and the ranking has no reader.
+  open_questions: |
+    Q1. Which oppositions come first, and with which poles. Candidates:
+    - The wage form, per household or class cell: pole A the hours worked,
+      pole B the hours got back through wages, from the class-hours frame
+      (PR #1230). Following that PR's rule, the pair is the cell's hours
+      times the window's wages against the cell's wages times the window's
+      hours back, and B leads exactly where the cell reads as labour
+      aristocracy.
+    - The labour aristocracy against the lumpen (the Director, 2026-12-12),
+      to be read against MIM's line (FPL p.19 and p.39) before its poles
+      are fixed. The class reading takes the lumpen from the County
+      Review's roster bands, not from the hours frame, so one hours measure
+      for both is still to be designed.
+    - The pay fight against the capital strike, for one employer at a
+      struck site: its lost profit against a year of the ask, in money
+      (PF7). Its sign alone repeats PF7's rule; it adds something only as
+      one of the employer's oppositions in a ranking.
+    - City PD's watch against its detain, for one member: two amounts from
+      City PD's own file that differ. As first drafted they coincided,
+      because each captured record that names a member already counts as
+      one of that member's public activities. The watch window stays the
+      three periods already declared under AO.
+    - The core against the periphery: it needs a core-periphery partition
+      that emerges from material relations, as the Constitution requires,
+      and no record defines one yet.
+
+    Q2. Which decision reads the registry first. Candidates within O7:
+    City PD's choice to watch or detain, which could replace the designed
+    watch rule; the employer's choice to give way or start a capital
+    strike; and each household's answer to an agitation line (PER-407).
+
+    Q3. The ranking: the score of O4 with w_rate = 5/2 periods; the same
+    score with 10 periods, as the Python engine's number stood; or a rule
+    with no number, by the largest gap with the larger rate breaking ties.
+    With it: whether the gaps of different oppositions may be ranked
+    against each other at all.
+
+    Q4. Which actor first reads two or more oppositions of its own, so that
+    its principal contradiction is not trivial; and whether an institution
+    may read a population-wide reading as its own information, and how much
+    of it the institution may know.
+  verification:
+    - >-
+        Property tests of O2's laws on exact member pairs, including
+        A + B = 0 (no reading), equal poles, one pole zero, swapped poles,
+        scaled amounts, and members leaning opposite ways.
+    - >-
+        Tests of O3 and O4 on hand-built histories: a rate exists only when
+        both periods have a reading; the highest score is principal; a tie
+        goes to the opposition declared first; no ranked reading gives no
+        principal.
+    - >-
+        An overflow test shows a sum beyond 128 bits refused, and an
+        exactness test compares scores against a big-rational oracle at the
+        widest amounts.
+    - >-
+        With the registry measuring and no reader, a 52-period run under
+        three session names keeps the world hash of every period identical
+        to the run without it, and a campaign reopened at any period gives
+        the same readings.
+    - >-
+        For each reader, a mutation test in a seeded run: a different
+        reading changes the decision. A reader that claims an emergent
+        response also passes AM's dispersion mutation test.
+    - >-
+        With a reader on, the criteria of ADR343 pass over 52 periods under
+        three session names, and under each name some decision differs from
+        the run without the reader and shows on an event page.
+  related:
+    - ADR051_lawverian_dialectics_refactor
+    - ADR172_amendment_ae_refoundation_ratified
+    - ADR300_amendment_am_no_imposed_functional_form
+    - ADR339_material_circuit_as_composable_phases
+    - ADR342_class_as_a_hypergraph
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR344_city_pd_detains_known_organizers
+    - ADR345_amendment_ao_designed_numbers_for_play
+    - ADR346_observer_history_checkpoints

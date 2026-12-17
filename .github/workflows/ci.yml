@@ -1,7 +1,8 @@
 name: CI
 
 # Dev validates changed executable inputs and a real PostgreSQL smoke.
-# Main PRs and manual runs execute the full native and database suites.
+# Main PRs, manual runs and the nightly caller (nightly-full-suite.yml, a
+# schedule event) execute the full native and database suites.
 # The final gate fails on missing, failed, or unexpectedly skipped jobs.
 
 on:
@@ -10,6 +11,7 @@ on:
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -53,9 +55,9 @@ jobs:
           COMMIT_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           uv run --frozen pre-commit validate-config
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            COMMIT_BASE="$(git rev-parse "${COMMIT_HEAD}^")"
-          fi
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch | schedule) COMMIT_BASE="$(git rev-parse "${COMMIT_HEAD}^")" ;;
+          esac
           uv run --frozen python tools/release_version.py \
             --check-commits "$COMMIT_BASE" "$COMMIT_HEAD"
           python3 tools/release_version.py --json
@@ -97,7 +99,7 @@ jobs:
           libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
 
       - name: Set up tools with mise
-        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        uses: jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195 # v5.2.5
         with:
           version: 2026.9.1
           cache: true
@@ -140,26 +142,34 @@ jobs:
             rust/target/debug/examples/*.so
             rust/target/debug/examples/*.a
             rust/target/doc
-          key: "cargo-gate-${{ runner.os }}-v4-dev-${{ env.CARGO_PROFILE_DEV_DEBUG }}-test-${{ \
-               env.CARGO_PROFILE_TEST_DEBUG }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml', \
-               'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', '!rust/crates/**/target/**', \
-               'rust/*.toml', 'rust/.cargo/**', 'rust/.config/**', 'contracts/**', 'content/**', 'assets/**', \
+          # Toolchain, then lock, then sources. A lock-only change falls back
+          # to the newest same-toolchain cache instead of a cold build; a
+          # toolchain change still starts cold.
+          key: "cargo-gate-${{ runner.os }}-v5-dev-${{ env.CARGO_PROFILE_DEV_DEBUG }}-test-${{ \
+               env.CARGO_PROFILE_TEST_DEBUG }}-${{ hashFiles('rust/rust-toolchain.toml') }}-${{ \
+               hashFiles('rust/Cargo.lock', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'rust/.config/**', 'contracts/**', \
+               'content/**', 'assets/**', \
                'docker/postgres/**', 'docker-compose*.yml', 'src/babylon/data/reference/economy/**', \
                'tests/fixtures/qcew_economics/**', 'tools/pr_merge.py', 'tools/pr_policy.py', \
                'tools/qcew_county_economics_v1_source_manifest.json', 'tools/run_rust_postgres.sh', \
                'tools/rust_test_report.py', '.mise.toml', '.github/**') }}"
-          restore-keys: "cargo-gate-${{ runner.os }}-v4-dev-${{ env.CARGO_PROFILE_DEV_DEBUG }}-test-${{ \
-                        env.CARGO_PROFILE_TEST_DEBUG }}-${{ hashFiles('rust/Cargo.lock', \
-                        'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n\
+          restore-keys: "cargo-gate-${{ runner.os }}-v5-dev-${{ env.CARGO_PROFILE_DEV_DEBUG }}-test-${{ \
+                        env.CARGO_PROFILE_TEST_DEBUG }}-${{ hashFiles('rust/rust-toolchain.toml') }}-${{ \
+                        hashFiles('rust/Cargo.lock', 'rust/Cargo.toml') }}-\n\
+                        cargo-gate-${{ runner.os }}-v5-dev-${{ env.CARGO_PROFILE_DEV_DEBUG }}-test-${{ \
+                        env.CARGO_PROFILE_TEST_DEBUG }}-${{ hashFiles('rust/rust-toolchain.toml') }}-\n\
                         "
+      # Format, BSL sentinels and Clippy run in the parallel Rust Lint job
+      # (mise run rust:lint), so this job runs only the tests and Rustdoc.
       - name: Rust validation
         env:
           FULL_QUALIFICATION: ${{ needs.scope.outputs.full }}
         run: |
           if [ "$FULL_QUALIFICATION" = true ]; then
-            mise run ci:rust
+            mise run ci:rust-tests
           else
-            mise run rust:check-no-docs -- --dev
+            mise run rust:check-tests -- --dev
           fi
 
       - name: Qualify delivery and opening-stock behavior
@@ -167,7 +177,9 @@ jobs:
           EXPERIMENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
           EXPERIMENT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          (cd rust && cargo build -p babylon-persistence --example michigan_experiment --locked)
+          # --workspace keeps the test build's feature unification, so the
+          # example reuses its dependencies; -p would resolve other features.
+          (cd rust && cargo build --workspace --example michigan_experiment --locked)
           mkdir -p reports/test-results/causal
           rust/target/debug/examples/michigan_experiment --output "$PWD/reports/test-results/causal/observed"
           args=()
@@ -312,6 +324,80 @@ jobs:
             rust/target/debug/examples/*.a
             rust/target/doc
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  # Fail fast: rustfmt, the BSL sentinels and Clippy finish in minutes, in
+  # parallel with Rust Validation, instead of after the whole test build.
+  rust-lint:
+    name: Rust Lint
+    needs: scope
+    if: needs.scope.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # Full history and tags: bsl-lint's citation-drift check reads
+      # `git show p27-python-freeze:<path>`.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      # Clippy checks babylon-client, whose Bevy build scripts need these headers.
+      - name: Install Bevy system dependencies (compile-time headers)
+        run: >-
+          tools/install_ci_apt_packages.sh
+          libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+
+      - name: Set up tools with mise
+        uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        with:
+          version: 2026.9.1
+          cache: true
+
+      - name: Install Rust toolchain (with rustfmt + clippy)
+        run: |
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal \
+            --component rustfmt --component clippy --no-self-update
+
+      # Clippy writes check-mode metadata, not the test job's build output, so
+      # this job keeps its own cache. Only successful dev pushes publish it.
+      - name: Restore cargo lint cache
+        id: lint-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target/.rustc_info.json
+            rust/target/debug/.cargo-lock
+            rust/target/debug/.fingerprint
+            rust/target/debug/build
+            rust/target/debug/deps
+          key: "cargo-lint-${{ runner.os }}-v1-${{ hashFiles('rust/rust-toolchain.toml') }}-${{ \
+               hashFiles('rust/Cargo.lock', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'rust/.config/**', '.mise.toml') }}"
+          restore-keys: "cargo-lint-${{ runner.os }}-v1-${{ hashFiles('rust/rust-toolchain.toml') }}-${{ \
+                        hashFiles('rust/Cargo.lock', 'rust/Cargo.toml') }}-\n\
+                        cargo-lint-${{ runner.os }}-v1-${{ hashFiles('rust/rust-toolchain.toml') }}-\n\
+                        "
+
+      - name: Rust lint (rustfmt, BSL sentinels, Clippy)
+        run: mise run rust:lint
+
+      - name: Publish trusted cargo lint cache
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
+          success() && steps.lint-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target/.rustc_info.json
+            rust/target/debug/.cargo-lock
+            rust/target/debug/.fingerprint
+            rust/target/debug/build
+            rust/target/debug/deps
+          key: ${{ steps.lint-cache.outputs.cache-primary-key }}
 
   # §6.5 Provenance & Ceremony (owner ruling 2026-07-20; doctrine in CLAUDE.md
   # "Baseline ceremonies"): every PR commit touching tests/baselines/** must
@@ -481,6 +567,7 @@ jobs:
       - scope
       - fast-gate
       - ceremony-gate
+      - rust-lint
       - rust-gate
       - test-unit
       - security

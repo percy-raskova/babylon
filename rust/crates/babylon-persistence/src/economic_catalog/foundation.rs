@@ -234,7 +234,8 @@ impl CapturedEconomicCatalog {
     }
 
     /// The county's government as the campaign opens (ADR364; elections and government design,
-    /// F.3 step 4): the Commission's terms, its calendar and the incumbents who hold every seat,
+    /// F.3 steps 4 and 13): the Commission's terms, its calendar, its filing fee, its parties and
+    /// the lines its seats open on, and the incumbents who hold every seat,
     /// exactly where the captured national policy has a `[county_government]` table and the world
     /// opens with the county's section. The terms are held beside the register, never in its
     /// bytes, so a world without them keeps its bytes.
@@ -261,6 +262,7 @@ impl CapturedEconomicCatalog {
             terms: government.terms,
             calendar: government.calendar,
             incumbents: crate::national_economy::county_review::county_incumbents_id()?,
+            filing_fee_micros: government.filing_fee.micro_units(),
             parties: government.parties,
         }))
     }

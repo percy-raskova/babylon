@@ -6,8 +6,8 @@
 //! that filed for nothing, or whose election is not counted, is no slate.
 
 use babylon_practice_contract::{
-    CountyReviewConfig, CountyReviewState, EventId, OrganizationMemberId, OrganizerCampaign,
-    OrganizerCandidacy, OrganizerMemberHours, OrganizerProgramme, OrganizerRate,
+    Candidacy, CountyReviewConfig, CountyReviewState, EventId, Filing, OrganizationMemberId,
+    OrganizerCampaign, OrganizerCandidacy, OrganizerMemberHours, OrganizerProgramme, OrganizerRate,
     OrganizerStrikeTerms, OrganizerWorkplaceReach, Road, Slate,
 };
 
@@ -120,7 +120,18 @@ fn a_campaign_that_filed_is_a_slate_at_its_count_and_its_doors_land_in_its_distr
             "no row reaches more than its district holds"
         );
     }
-    let counted = hold(&state, &config, &facts, &slates);
+    let counted = hold(
+        &state,
+        &config,
+        &facts,
+        &[Candidacy {
+            organization: CHALLENGER,
+            seat: 1,
+            road: Road::WithoutAffiliation,
+            filing: Filing::Filed { period: 10 },
+        }],
+        &slates,
+    );
     assert!(
         counted
             .government

@@ -1,15 +1,21 @@
-//! The county's period holds the government (ADR364; elections and government design, F.3 step
-//! 4, G.2): after the session, at the period of the calendar's general count the Commission's
-//! challenged seats are counted household by household on the roster as it stood, and at the
-//! seating period the winners take their seats. The roster is read, never written.
+//! The county's period holds the government (ADR364; elections and government design, F.3 steps
+//! 4 and 13): after the session the cycle's filings are kept, the incumbents file at the filing
+//! period, the August primary is counted at its period and its nominees are news the period
+//! after, the general count reads the ballot of nominees and slates without party affiliation, and
+//! at the seating period the winners take their seats. Every count is household by household on
+//! the roster as it stood. The roster is read, never written.
 //!
 //! The Commission's terms come from the campaign (`[county_government]`), which holds them beside
-//! the county's state. The state keeps a government only once a count is taken, so a play in which
-//! nobody files keeps every byte of the county's frame: nothing is counted, the county's pay is
-//! never read and no event is filed.
+//! the county's state. The state keeps a government only once a candidacy is filed, so a play in
+//! which nobody files keeps every byte of the county's frame: nothing is counted, the county's pay
+//! is never read and no event is filed. The incumbents file only against a seat another
+//! organization holds, so they keep that too.
 //!
-//! The organization's campaign (step 3) feeds the count through [`campaign_slates`]: a campaign
-//! that filed for a seat is a slate at the count of its election.
+//! The organization's campaign (step 3) feeds the cycle through [`campaign_filings`] and
+//! [`campaign_slates`]: each filing is kept in the period it resolves, and a campaign that filed
+//! for a seat is a slate at the primary and the general count of its election. The seats the
+//! organization holds after a seating are written into its election book ([`held_seats`]), so it
+//! can move a bill from them.
 
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
@@ -17,10 +23,11 @@ use babylon_material_circuit::{
     LaborCompensation, MaterialCircuitState, PublicAccountId, StaffingMemberId,
 };
 use babylon_practice_contract::{
-    Body, CausalEvent, CountyCount, CountyCrewPay, CountyGovernment, CountyGovernmentTerms,
-    CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, Electorate,
-    EventDecision, EventError, EventId, GovernmentError, HourCharge, LawRegister,
-    OrganizationRoster, OrganizerCampaign, OrganizerConfig, OrganizerState, PayMode,
+    Ballot, Body, Candidacy, CausalEvent, CountyCount, CountyCrewPay, CountyGovernment,
+    CountyGovernmentTerms, CountyPeriodFacts, CountyPrimary, CountyReviewConfig, CountyReviewState,
+    DecisionKind, Elected, ElectionCycle, Electorate, EventDecision, EventError, EventId, Filing,
+    GovernmentError, HourCharge, IncumbentsFiling, LawRegister, OrganizationRoster,
+    OrganizerCampaign, OrganizerConfig, OrganizerElectionTerms, OrganizerState, PayMode,
     PeriodEventsError, PositionKey, Reach, ReachRow, Roster, RosterRow, Seat, Slate,
 };
 
@@ -56,11 +63,61 @@ pub(super) struct CampaignReach<'a> {
     pub(super) members: Option<&'a OrganizationRoster>,
 }
 
+/// The organizer's election terms and its state, where it campaigns for the county `government`
+/// governs.
+fn campaigning<'a>(
+    government: &CountyGovernmentTerms,
+    organizer: Option<(&'a OrganizerConfig, &'a OrganizerState)>,
+) -> Option<(
+    &'a OrganizerConfig,
+    &'a OrganizerElectionTerms,
+    &'a OrganizerState,
+)> {
+    let (organizer, state) = organizer?;
+    let terms = organizer.election.as_ref()?;
+    state.election.as_ref()?;
+    (terms.county() == Some(government.county)).then_some((organizer, terms, state))
+}
+
+/// The candidacies the organizer's campaign filed in `period` (design B.9.2): each filing, on its
+/// road, in the period it resolves. A game without the Commission's terms, an organizer or a
+/// campaign in this county files nothing.
+pub(super) fn campaign_filings(
+    government: Option<&CountyGovernmentTerms>,
+    organizer: Option<(&OrganizerConfig, &OrganizerState)>,
+    period: u64,
+) -> Vec<Candidacy> {
+    let Some((organizer, _, state)) = government.and_then(|terms| campaigning(terms, organizer))
+    else {
+        return Vec::new();
+    };
+    state
+        .election
+        .as_ref()
+        .and_then(|book| book.campaign.as_ref())
+        .map(|campaign| {
+            campaign
+                .candidacies
+                .iter()
+                .filter(|row| row.filed_period == period)
+                .map(|row| Candidacy {
+                    organization: organizer.controlled_actor_id,
+                    seat: row.seat,
+                    road: row.road,
+                    filing: Filing::Filed {
+                        period: row.filed_period,
+                    },
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The slates of the organizations that filed for a seat of the Commission, each with its
 /// programme and its reach: the organizer's campaign, where it filed for a seat in the election
-/// counted in `period` (elections and government design B.2, F.3 step 3). The county's roster
-/// `roster` is the one the count reads. A game without the Commission's terms, an organizer or a
-/// campaign in this county files nothing.
+/// whose primary or general count falls in `period` (elections and government design B.2, F.3
+/// steps 3 and 13). The county's roster `roster` is the one the count reads. A game without the
+/// Commission's terms, an organizer or a campaign in this county files nothing.
 ///
 /// # Errors
 ///
@@ -72,18 +129,19 @@ pub(super) fn campaign_slates(
     organizer: Option<(&OrganizerConfig, &OrganizerState)>,
     period: u64,
 ) -> Result<Vec<Slate>, MaterialWorldError> {
-    let (Some(government), Some((organizer, state))) = (government, organizer) else {
+    let Some(government) = government else {
         return Ok(Vec::new());
     };
-    let (Some(terms), Some(book)) = (&organizer.election, &state.election) else {
+    let Some((organizer, terms, state)) = campaigning(government, organizer) else {
         return Ok(Vec::new());
     };
-    let Some(campaign) = &book.campaign else {
+    let Some(campaign) = state
+        .election
+        .as_ref()
+        .and_then(|book| book.campaign.as_ref())
+    else {
         return Ok(Vec::new());
     };
-    if terms.county() != Some(government.county) {
-        return Ok(Vec::new());
-    }
     let reach = CampaignReach {
         organization: organizer.controlled_actor_id,
         home_seat: terms.home_seat,
@@ -95,9 +153,9 @@ pub(super) fn campaign_slates(
         .collect())
 }
 
-/// The campaign's slate at the count of `period`, if it filed for a seat in the election counted
-/// then: its programme in force two periods after the seating, enacted by its declaration; the
-/// seats it filed for; and the households that know the programme (design B.2).
+/// The campaign's slate at the primary or the general count of `period`, if it filed for a seat in
+/// the election counted then: its programme in force two periods after the seating, enacted by its
+/// declaration; the seats it filed for; and the households that know the programme (design B.2).
 ///
 /// - Its doors land in its home district: they are spread over the positions there by cumulative
 ///   floors over each position's households in the district, up to every household of it.
@@ -120,7 +178,7 @@ pub(super) fn campaign_slate(
     period: u64,
 ) -> Result<Option<Slate>, MaterialWorldError> {
     let campaign = reach.campaign;
-    let Some(cycle) = government.counted_in(period)? else {
+    let Some(cycle) = counted_cycle(government, period)? else {
         return Ok(None);
     };
     if cycle.election_year != campaign.election_year || campaign.candidacies.is_empty() {
@@ -309,6 +367,14 @@ pub(super) fn standing_body(
     Ok(body)
 }
 
+/// The election whose primary or general count falls in `period`, if one does.
+fn counted_cycle(
+    terms: &CountyGovernmentTerms,
+    period: u64,
+) -> Result<Option<ElectionCycle>, GovernmentError> {
+    Ok(terms.primary_in(period)?.or(terms.counted_in(period)?))
+}
+
 /// The Observed rows of law above the county that a pledge is weighed under: Michigan's minimum
 /// wage, its local labour preemption and its public strike ban, and the federal minimum wage. A
 /// row the Commission enacts joins them at step 5.
@@ -342,7 +408,8 @@ fn free_after_session(
 
 /// The Commission at a seating `period`: every seat whose term ends then starts the next term,
 /// its holder keeping a seat nobody challenged (design B.4), and each seat of the count waiting for
-/// `period` goes to its winner. A period that seats nobody leaves the government as it was.
+/// `period` goes to its winner on the line it won on, as does each seat whose ballot had one slate
+/// (design B.9.4). A period that seats nobody leaves the government as it was.
 fn seat(
     terms: &CountyGovernmentTerms,
     government: CountyGovernment,
@@ -380,18 +447,34 @@ fn seat(
                 .iter()
                 .find(|counted| counted.seat == held.number)
         });
-        let (organization, seated_by) = match counted {
-            // The event that seats a winner is filed after the period's tick, at an ordinal the
-            // period's record gives, so the seat cannot name it: the seating's events cite the
-            // count instead.
-            Some(counted) => (counted.winner, None),
-            None => (held.organization, held.seated_by),
+        let elected = seated.and_then(|waiting| {
+            waiting
+                .unopposed
+                .iter()
+                .find(|elected| elected.seat == held.number)
+        });
+        // The event that seats a winner is filed after the period's tick, at an ordinal the
+        // period's record gives, so the seat cannot name it: the seating's events cite the count
+        // instead.
+        let (organization, line, seated_by) = match (counted, elected) {
+            (Some(counted), _) => (
+                counted.winner,
+                counted
+                    .slates
+                    .iter()
+                    .find(|slate| slate.organization == counted.winner)
+                    .and_then(|slate| slate.line),
+                None,
+            ),
+            (None, Some(elected)) => (elected.organization, elected.line, None),
+            (None, None) => (held.organization, held.line, held.seated_by),
         };
         body = body.with_seat(Seat {
             organization,
             seated_period: period,
             term_ends_period,
             seated_by,
+            line,
             ..*held
         })?;
     }
@@ -399,31 +482,103 @@ fn seat(
         Some(_) => None,
         None => government.waiting,
     };
-    Ok(CountyGovernment { body, waiting })
+    Ok(CountyGovernment {
+        body,
+        waiting,
+        ..government
+    })
+}
+
+/// The primary's nominees, where the primary waiting is news in `period`: from then they stand on
+/// their lines (design B.9.3).
+fn nominees_news(government: &mut CountyGovernment, period: u64) -> Result<(), MaterialWorldError> {
+    let Some(primary) = &government.primary else {
+        return Ok(());
+    };
+    if primary.news_period < period {
+        return Err(CountyReviewRegisterError::Government.into());
+    }
+    if primary.news_period == period {
+        government.nominees = primary.count.nominees.clone();
+        government.primary = None;
+    }
+    Ok(())
+}
+
+/// The cycle's filings kept, in the ballot's order, each organization once for a seat.
+fn file_candidacies(
+    government: &mut CountyGovernment,
+    filed: impl IntoIterator<Item = Candidacy>,
+) -> Result<(), MaterialWorldError> {
+    government.candidacies.extend(filed);
+    government.candidacies.sort_by_key(|candidacy| {
+        (
+            candidacy.seat,
+            candidacy.road,
+            candidacy.filing,
+            candidacy.organization,
+        )
+    });
+    let mut standing = std::collections::BTreeSet::new();
+    if government
+        .candidacies
+        .iter()
+        .all(|candidacy| standing.insert((candidacy.organization, candidacy.seat)))
+    {
+        Ok(())
+    } else {
+        Err(CountyReviewRegisterError::Government.into())
+    }
+}
+
+/// The seats whose general election had one slate and that change hands or lines by it: the
+/// others stay with their holder, as a seat nobody challenged does.
+fn changed(body: &Body, unopposed: Vec<Elected>) -> Vec<Elected> {
+    unopposed
+        .into_iter()
+        .filter(|elected| {
+            body.seats
+                .iter()
+                .find(|seat| seat.number == elected.seat)
+                .is_none_or(|seat| {
+                    seat.organization != elected.organization || seat.line != elected.line
+                })
+        })
+        .collect()
 }
 
 /// The county's government in the period `facts` closed.
 ///
 /// `opening` is the county's state as the period opened: its government and the roster as it
-/// stood, which the count reads. `session` is what the period's session charged each group,
-/// `slates` the organizations that filed, and `read_pay` reads what the county paid its crews in
-/// the period; it is called only when a count is taken.
+/// stood, which the counts read. `session` is what the period's session charged each group,
+/// `filed` the candidacies the organizations filed in the period, `slates` the campaigns of those
+/// that stand, and `read_pay` reads what the county paid its crews in the period; it is called only
+/// when a count is taken.
 ///
-/// A count waiting for this period is seated first. At the calendar's general count, where any
-/// slate filed for a seat, the Commission as it stands is counted and the count waits for its
-/// seating. A play with no slate keeps no government.
+/// In order: a count waiting for this period is seated; a primary waiting for this period is
+/// news, and its nominees stand on their lines; the period's filings are kept, with the
+/// incumbents' at the filing period, against every seat another organization holds (design
+/// B.9.7); at the August primary the cycle's primaries are counted, and at the general count the
+/// ballot of nominees and slates without party affiliation is counted and waits for its seating,
+/// and the cycle's candidacies and nominees are cleared. A play in which nobody files keeps no
+/// government.
 ///
 /// # Errors
 ///
-/// `Government` for a government in a game without the Commission's terms, a count that missed its
-/// seating, a count taken while another waits, or a count the rules refuse; the refusals of
-/// `read_pay`.
+/// `Government` for a government in a game without the Commission's terms, a count or a primary
+/// that missed its period, a count taken while another waits, an organization filed twice for a
+/// seat, or a count the rules refuse; the refusals of `read_pay`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the county's period hands the government each of its readings once"
+)]
 pub(super) fn hold_government(
     terms: Option<&CountyGovernmentTerms>,
     config: &CountyReviewConfig,
     opening: &CountyReviewState,
     facts: &CountyPeriodFacts,
     session: &[HourCharge],
+    filed: &[Candidacy],
     slates: &[Slate],
     read_pay: impl FnOnce() -> Result<Vec<CountyCrewPay>, MaterialWorldError>,
 ) -> Result<HeldGovernment, MaterialWorldError> {
@@ -439,59 +594,161 @@ pub(super) fn hold_government(
     if terms.county != config.county {
         return Err(CountyReviewRegisterError::Government.into());
     }
-    let period = facts.period;
-    let government = opening
-        .government
-        .clone()
-        .map(|government| seat(terms, government, period))
-        .transpose()?;
-    let counted = match terms.counted_in(period)? {
-        Some(cycle) if !slates.is_empty() => Some(cycle),
-        _ => None,
-    };
-    let Some(cycle) = counted else {
-        return Ok(HeldGovernment {
+    let government = file_period(terms, opening.government.clone(), filed, facts.period)?;
+    match government {
+        Some(government) if !government.candidacies.is_empty() => count_cycle(
+            terms,
+            government,
+            &Counting {
+                config,
+                roster: &opening.roster,
+                facts,
+                session,
+                slates,
+            },
+            read_pay,
+        ),
+        government => Ok(HeldGovernment {
             government,
             votes: Vec::new(),
-        });
-    };
-    if government
-        .as_ref()
-        .is_some_and(|government| government.waiting.is_some())
-    {
-        return Err(CountyReviewRegisterError::Government.into());
+        }),
     }
-    let body = match &government {
-        Some(government) => government.body.clone(),
-        None => standing_body(terms, period)?,
+}
+
+/// What a count of the period reads: the county's configuration, the roster as it stood, the
+/// period's facts, what its session charged each group, and the campaigns of those that stand.
+struct Counting<'a> {
+    config: &'a CountyReviewConfig,
+    roster: &'a Roster,
+    facts: &'a CountyPeriodFacts,
+    session: &'a [HourCharge],
+    slates: &'a [Slate],
+}
+
+/// The government of `period` before any count: the count waiting for it seated, the primary
+/// waiting for it news, and the period's filings kept, with the incumbents' at the filing period.
+fn file_period(
+    terms: &CountyGovernmentTerms,
+    government: Option<CountyGovernment>,
+    filed: &[Candidacy],
+    period: u64,
+) -> Result<Option<CountyGovernment>, MaterialWorldError> {
+    let mut government = government
+        .map(|government| seat(terms, government, period))
+        .transpose()?;
+    if let Some(government) = government.as_mut() {
+        nominees_news(government, period)?;
+    }
+    let mut filings = filed.to_vec();
+    if terms.filing_closes_in(period)?.is_some() {
+        let body = match &government {
+            Some(government) => government.body.clone(),
+            None => standing_body(terms, period)?,
+        };
+        filings.extend(babylon_practice_contract::incumbents_filings(
+            &body,
+            terms.parties.as_ref(),
+            terms.incumbents,
+            period,
+        )?);
+    }
+    if !filings.is_empty() {
+        let government = match government.as_mut() {
+            Some(government) => government,
+            None => government.insert(CountyGovernment::standing(standing_body(terms, period)?)),
+        };
+        file_candidacies(government, filings)?;
+    }
+    Ok(government)
+}
+
+/// The cycle's count in the period `reading` closed, where one falls in it: the primary, which
+/// waits for its news, or the general count, which waits for its seating and ends the cycle's
+/// candidacies and nominees. A game without parties holds no primary.
+fn count_cycle(
+    terms: &CountyGovernmentTerms,
+    mut government: CountyGovernment,
+    reading: &Counting<'_>,
+    read_pay: impl FnOnce() -> Result<Vec<CountyCrewPay>, MaterialWorldError>,
+) -> Result<HeldGovernment, MaterialWorldError> {
+    let period = reading.facts.period;
+    let primary = terms.primary_in(period)?;
+    let general = terms.counted_in(period)?;
+    let held = |government| HeldGovernment {
+        government: Some(government),
+        votes: Vec::new(),
     };
+    if primary.is_none() && general.is_none() {
+        return Ok(held(government));
+    }
+    let ballot = Ballot::new(
+        &government.body,
+        terms.parties.as_ref(),
+        terms.incumbents,
+        government.candidacies.clone(),
+    )?;
+    if primary.is_some() && ballot.primaries().is_empty() {
+        return Ok(held(government));
+    }
     let pay = read_pay()?;
-    let free_hours = free_after_session(facts, session)?;
+    let free_hours = free_after_session(reading.facts, reading.session)?;
     let electorate = Electorate {
-        config,
-        roster: &opening.roster,
+        config: reading.config,
+        roster: reading.roster,
         county_pay: &pay,
         free_hours: &free_hours,
     };
-    let count =
-        babylon_practice_contract::count_body(&electorate, &body, &law_in_force()?, slates)?;
-    if count.seats.is_empty() {
-        return Ok(HeldGovernment {
-            government,
-            votes: Vec::new(),
+    let law = law_in_force()?;
+    let body = government.body.clone();
+    let votes = if let Some(cycle) = primary {
+        if government.primary.is_some() || !government.nominees.is_empty() {
+            return Err(CountyReviewRegisterError::Government.into());
+        }
+        let count = babylon_practice_contract::count_primaries(
+            &electorate,
+            &body,
+            &law,
+            &ballot,
+            reading.slates,
+        )?;
+        let votes = count.count.hour_charges.clone();
+        government.primary = Some(CountyPrimary {
+            election_year: cycle.election_year,
+            counted_period: period,
+            news_period: cycle.nominees_news,
+            count,
         });
-    }
-    let votes = count.hour_charges.clone();
-    Ok(HeldGovernment {
-        government: Some(CountyGovernment {
-            body,
-            waiting: Some(CountyCount {
+        votes
+    } else {
+        let cycle = general.ok_or(CountyReviewRegisterError::Government)?;
+        if government.waiting.is_some() || government.primary.is_some() {
+            return Err(CountyReviewRegisterError::Government.into());
+        }
+        let counted = babylon_practice_contract::count_general(
+            &electorate,
+            &body,
+            &law,
+            &ballot,
+            &government.nominees,
+            reading.slates,
+        )?;
+        let votes = counted.count.hour_charges.clone();
+        let unopposed = changed(&body, counted.unopposed);
+        if !counted.count.seats.is_empty() || !unopposed.is_empty() {
+            government.waiting = Some(CountyCount {
                 election_year: cycle.election_year,
                 counted_period: period,
                 seated_period: cycle.seated,
-                count,
-            }),
-        }),
+                count: counted.count,
+                unopposed,
+            });
+        }
+        government.candidacies.clear();
+        government.nominees.clear();
+        votes
+    };
+    Ok(HeldGovernment {
+        government: Some(government),
         votes,
     })
 }
@@ -603,9 +860,12 @@ pub(crate) struct GovernmentEvents {
 }
 
 /// The events of `period` from `ordinal`, read from the county's government as the period opened
-/// (`before`) and as it closed (`after`): the count where one was taken in the period, the seating
-/// where the count waiting at the opening was seated. The county administration `actor` takes the
-/// count and seats it; both cite the count as the electorate's decision. Nothing otherwise.
+/// (`before`) and as it closed (`after`), under the Commission's `terms`: the seating where the
+/// count waiting at the opening was seated; the nominees' news where the primary waiting at the
+/// opening became news; the incumbents' filing acts, as an organization's (design B.9.7); the
+/// primary where one was counted; and the general count where one was taken. The county
+/// administration `actor` takes each count, names the nominees and seats the winners, each citing
+/// the count as the electorate's decision. Nothing otherwise.
 ///
 /// # Errors
 ///
@@ -613,6 +873,7 @@ pub(crate) struct GovernmentEvents {
 pub(crate) fn government_events(
     before: Option<&CountyGovernment>,
     after: Option<&CountyGovernment>,
+    terms: Option<&CountyGovernmentTerms>,
     period: u64,
     actor: u64,
     ordinal: u32,
@@ -623,32 +884,135 @@ pub(crate) fn government_events(
         .filter(|waiting| waiting.seated_period == period);
     if let Some(count) = seated {
         let events = babylon_practice_contract::county_seating_events(count, actor, ordinal)?;
-        file(&mut filed, count, events)?;
+        file(
+            &mut filed,
+            EventDecision::from_body(count.digest(), DecisionKind::CountyElection, count)?,
+            events,
+        );
+    }
+    let news = before
+        .and_then(|government| government.primary.as_ref())
+        .filter(|primary| primary.news_period == period);
+    if let Some(primary) = news {
+        let events = babylon_practice_contract::county_nominee_events(
+            primary,
+            actor,
+            next_ordinal(&filed, ordinal)?,
+        )?;
+        file(
+            &mut filed,
+            EventDecision::from_body(primary.digest(), DecisionKind::CountyElection, primary)?,
+            events,
+        );
+    }
+    if let (Some(terms), Some(after)) = (terms, after) {
+        let candidacies: Vec<Candidacy> = after
+            .candidacies
+            .iter()
+            .filter(|candidacy| {
+                candidacy.organization == terms.incumbents
+                    && candidacy.filing == Filing::Filed { period }
+            })
+            .copied()
+            .collect();
+        if !candidacies.is_empty() {
+            let filing = IncumbentsFiling {
+                period,
+                candidacies,
+            };
+            filed
+                .events
+                .extend(babylon_practice_contract::incumbents_filing_events(
+                    &filing,
+                    terms.incumbents,
+                    terms.filing_fee_micros,
+                    next_ordinal(&filed, ordinal)?,
+                )?);
+            filed.decisions.push(filing.decision()?);
+        }
+    }
+    let primary = after
+        .and_then(|government| government.primary.as_ref())
+        .filter(|primary| primary.counted_period == period);
+    if let Some(primary) = primary {
+        let events = babylon_practice_contract::county_primary_events(
+            primary,
+            actor,
+            next_ordinal(&filed, ordinal)?,
+        )?;
+        file(
+            &mut filed,
+            EventDecision::from_body(primary.digest(), DecisionKind::CountyElection, primary)?,
+            events,
+        );
     }
     let counted = after
         .and_then(|government| government.waiting.as_ref())
         .filter(|waiting| waiting.counted_period == period);
     if let Some(count) = counted {
-        let first = u32::try_from(filed.events.len())
-            .ok()
-            .and_then(|filed| ordinal.checked_add(filed))
-            .ok_or(EventError::Arithmetic)?;
-        let events = babylon_practice_contract::county_count_events(count, actor, first)?;
-        file(&mut filed, count, events)?;
+        let events = babylon_practice_contract::county_count_events(
+            count,
+            actor,
+            next_ordinal(&filed, ordinal)?,
+        )?;
+        file(
+            &mut filed,
+            EventDecision::from_body(count.digest(), DecisionKind::CountyElection, count)?,
+            events,
+        );
     }
     Ok(filed)
 }
 
-fn file(
-    filed: &mut GovernmentEvents,
-    count: &CountyCount,
-    events: Vec<CausalEvent>,
-) -> Result<(), PeriodEventsError> {
+fn file(filed: &mut GovernmentEvents, decision: EventDecision, events: Vec<CausalEvent>) {
     filed.events.extend(events);
-    filed.decisions.push(EventDecision::from_body(
-        count.digest(),
-        DecisionKind::CountyElection,
-        count,
-    )?);
-    Ok(())
+    if !filed
+        .decisions
+        .iter()
+        .any(|held| held.digest == decision.digest)
+    {
+        filed.decisions.push(decision);
+    }
+}
+
+/// The ordinal after the events filed so far, from `ordinal`.
+fn next_ordinal(filed: &GovernmentEvents, ordinal: u32) -> Result<u32, EventError> {
+    u32::try_from(filed.events.len())
+        .ok()
+        .and_then(|filed| ordinal.checked_add(filed))
+        .ok_or(EventError::Arithmetic)
+}
+
+/// The seats `organization` holds in the county's government as it stands, in order: none where
+/// no government is kept, for the incumbents then hold every seat.
+fn seats_of(government: Option<&CountyGovernment>, organization: u64) -> Vec<u16> {
+    government.map_or_else(Vec::new, |government| {
+        government
+            .body
+            .seats
+            .iter()
+            .filter(|seat| seat.organization == organization)
+            .map(|seat| seat.number)
+            .collect()
+    })
+}
+
+/// The organizer's state with its election book holding the seats its organization holds in
+/// `government`, where they differ from those it keeps (step 3's book, F.3 step 13): a seat won at
+/// a seating is the organization's to move a bill from, and a seat lost is not. `None` where
+/// nothing changes or the organizer campaigns for no election of this county.
+pub(super) fn held_seats(
+    terms: Option<&CountyGovernmentTerms>,
+    government: Option<&CountyGovernment>,
+    organizer: Option<(&OrganizerConfig, &OrganizerState)>,
+) -> Option<OrganizerState> {
+    let (config, _, state) = campaigning(terms?, organizer)?;
+    let seats = seats_of(government, config.controlled_actor_id);
+    let book = state.election.as_ref()?;
+    if book.seats == seats {
+        return None;
+    }
+    let mut next = state.clone();
+    next.election.as_mut()?.seats = seats;
+    Some(next)
 }

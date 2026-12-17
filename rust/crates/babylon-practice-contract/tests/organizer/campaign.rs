@@ -273,6 +273,7 @@ fn election_terms_read_the_commissions_calendar() {
         terms: practice_contract::wayne_county_commission_terms(),
         calendar,
         incumbents: 900,
+        filing_fee_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
         parties: Some(
             practice_contract::PartyTerms::new(
                 practice_contract::michigan_parties(),

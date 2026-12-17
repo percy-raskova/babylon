@@ -57,21 +57,27 @@ pub(crate) fn resolve(
         .session
         .as_ref()
         .map_or(&[][..], |outcome| outcome.hour_charges.as_slice());
+    let organizer = register.organizer_config().zip(register.organizer_state());
     let governed = county_government::hold_government(
         government,
         opening.config(),
         opening.state(),
         &facts,
         session,
+        &county_government::campaign_filings(government, organizer, period),
         &county_government::campaign_slates(
             government,
             opening.config(),
             &opening.state().roster,
-            register.organizer_config().zip(register.organizer_state()),
+            organizer,
             period,
         )?,
         || county_government::county_pay(opening.config(), &facts, register.state()),
     )?;
+    // The seats the organization holds after the period are its election book's (F.3 step 13).
+    let seated = county_government::held_seats(government, governed.government.as_ref(), organizer)
+        .zip(register.organizer_config().cloned())
+        .zip(register.organizer_journal().cloned());
     let next = CountyReviewState {
         government: governed.government,
         ..held.next
@@ -82,7 +88,11 @@ pub(crate) fn resolve(
         held.session.as_ref(),
         &governed.votes,
         resolver,
-    )
+    )?;
+    if let Some(((state, config), journal)) = seated {
+        candidate.set_organizer(catalog, config, state, journal, resolver)?;
+    }
+    Ok(())
 }
 
 /// The period's facts: the labor facts of the close, and the county's money and its households'

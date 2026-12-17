@@ -23,7 +23,12 @@ use super::MaterialWorldError;
 const ACCOUNT: [u8; 32] = [96; 32];
 
 fn campaigning() -> OrganizerConfig {
-    let (mut config, _) = funded_organizer();
+    let (config, _) = funded_organizer();
+    campaigning_with(config)
+}
+
+/// `config` with Wayne's election terms and the first election of the game, without parties.
+pub(super) fn campaigning_with(mut config: OrganizerConfig) -> OrganizerConfig {
     config.election = Some(OrganizerElectionTerms {
         county_geoid: "26163".to_owned(),
         seats: 15,

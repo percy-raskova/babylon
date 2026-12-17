@@ -584,6 +584,7 @@ fn commission(county: [u8; 5]) -> babylon_practice_contract::CountyGovernmentTer
         )
         .expect("the Commission's calendar"),
         incumbents: COUNTY_ACTOR,
+        filing_fee_micros: babylon_practice_contract::MICHIGAN_COUNTY_FILING_FEE_MICROS,
         parties: None,
     }
 }

@@ -1,18 +1,21 @@
-//! The county's period holds the government (ADR364; elections and government design, F.3 step
-//! 4): the Commission stands as it opened until a count, a fixture counts at 51 and seats at 53,
-//! the votes cost their groups' hours, the events carry their causes, and a play with no campaign
-//! keeps every byte of the county's frame.
+//! The county's period holds the government (ADR364; elections and government design, F.3 steps
+//! 4 and 13): the Commission stands as it opened until a candidacy is filed, a fixture counts at 51
+//! and seats at 53, the primary is counted at 47 and its nominees are news at 48, the general
+//! counts the nominees, the incumbents file against a seat another organization holds at the next
+//! filing period, the votes cost their groups' hours, the events carry their causes, and a play
+//! with no campaign keeps every byte of the county's frame.
 //!
-//! A slate is given here as a fixture; `campaign_slates_tests` reads one from the organization's
-//! campaign (step 3).
+//! A slate and its filing are given here as fixtures; `campaign_slates_tests` reads one from the
+//! organization's campaign (step 3).
 
 use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting};
 use babylon_practice_contract::{
-    CountyCrewPay, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
-    CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, EnactingAct,
-    EventActor, EventCause, EventId, EventKind, FloorStep, HourCharge, LawEffective,
-    LawJurisdiction, LawRow, LawScope, LawValue, Lever, Programme, Reach, ReachRow, Slate,
-    GOVERNMENT_OPENING,
+    Candidacy, CountyCrewPay, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
+    CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, Elected, EnactingAct,
+    EventActor, EventCause, EventCost, EventId, EventKind, Filing, FloorStep, HourCharge,
+    LawEffective, LawJurisdiction, LawRow, LawScope, LawValue, Lever, Nominee, PartyLine,
+    PartyTerms, Programme, Reach, ReachRow, Road, Slate, GOVERNMENT_OPENING,
+    INCUMBENTS_FILING_HOURS, MICHIGAN_COUNTY_FILING_FEE_MICROS,
 };
 
 use super::county_government;
@@ -38,7 +41,37 @@ pub(super) fn terms() -> CountyGovernmentTerms {
         calendar: CountyElectionCalendar::new(GOVERNMENT_OPENING, 2024, 4)
             .expect("the Commission's calendar"),
         incumbents: INCUMBENTS,
+        filing_fee_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
         parties: None,
+    }
+}
+
+/// The Commission on its party lines: district 9 on the smaller party's, the other 14, seat 1
+/// among them, on the larger party's.
+pub(super) fn terms_on_lines() -> CountyGovernmentTerms {
+    CountyGovernmentTerms {
+        parties: Some(
+            PartyTerms::new(
+                babylon_practice_contract::michigan_parties(),
+                babylon_practice_contract::wayne_county_commission_opening_lines(),
+                babylon_practice_contract::MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+            )
+            .expect("Wayne's party terms"),
+        ),
+        ..terms()
+    }
+}
+
+const LARGER: Road = Road::Primary(PartyLine::LargerParty);
+const SMALLER: Road = Road::Primary(PartyLine::SmallerParty);
+
+/// The challenger's filing for seat 1 on `road`, in `period`.
+pub(super) const fn filing(road: Road, period: u64) -> Candidacy {
+    Candidacy {
+        organization: CHALLENGER,
+        seat: 1,
+        road,
+        filing: Filing::Filed { period },
     }
 }
 
@@ -92,7 +125,7 @@ fn county_floor() -> LawRow {
     }
 }
 
-/// The challenger files for seat 1 and has reached every household of its district.
+/// The challenger's slate for seat 1, having reached every household of its district.
 fn challenger(state: &CountyReviewState) -> Slate {
     let seats = terms().terms.seats;
     let rows = state
@@ -118,15 +151,45 @@ fn challenger(state: &CountyReviewState) -> Slate {
     .expect("the slate is well formed")
 }
 
+/// The challenger's slate for seat 1, having reached nobody.
+fn unheard() -> Slate {
+    Slate::new(
+        CHALLENGER,
+        Programme::new(vec![county_floor()]).expect("a programme of one bill"),
+        vec![1],
+        Reach::new(vec![]).expect("no reach"),
+    )
+    .expect("the slate is well formed")
+}
+
 pub(super) fn hold(
     state: &CountyReviewState,
     config: &CountyReviewConfig,
     facts: &CountyPeriodFacts,
+    filed: &[Candidacy],
     slates: &[Slate],
 ) -> county_government::HeldGovernment {
-    county_government::hold_government(Some(&terms()), config, state, facts, &[], slates, || {
-        Ok(pay())
-    })
+    hold_under(&terms(), state, config, facts, filed, slates)
+}
+
+fn hold_under(
+    terms: &CountyGovernmentTerms,
+    state: &CountyReviewState,
+    config: &CountyReviewConfig,
+    facts: &CountyPeriodFacts,
+    filed: &[Candidacy],
+    slates: &[Slate],
+) -> county_government::HeldGovernment {
+    county_government::hold_government(
+        Some(terms),
+        config,
+        state,
+        facts,
+        &[],
+        filed,
+        slates,
+        || Ok(pay()),
+    )
     .expect("the county's government holds")
 }
 
@@ -160,17 +223,29 @@ fn the_commission_stands_as_it_opened_until_a_count() {
 
 #[test]
 fn a_fixture_counts_at_51_and_seats_at_53() {
-    let (config, state, facts) = period(50);
-    let filed = challenger(&state);
-    let before = hold(&state, &config, &facts, std::slice::from_ref(&filed));
+    let (config, opening, facts) = period(40);
+    let filed = challenger(&opening);
+    let before = hold(
+        &opening,
+        &config,
+        &facts,
+        &[filing(Road::WithoutAffiliation, 40)],
+        &[],
+    );
+    let government = before.government.clone().expect("the filing is kept");
     assert_eq!(
-        before.government, None,
+        government.candidacies,
+        vec![filing(Road::WithoutAffiliation, 40)]
+    );
+    assert_eq!(
+        government.waiting, None,
         "no count before the count's period"
     );
     assert_eq!(before.votes, Vec::<HourCharge>::new());
+    let state = with(&opening, before.government);
 
     let (_, _, facts) = period(51);
-    let counted = hold(&state, &config, &facts, std::slice::from_ref(&filed));
+    let counted = hold(&state, &config, &facts, &[], std::slice::from_ref(&filed));
     let government = counted.government.clone().expect("a count was taken");
     let waiting = government
         .waiting
@@ -201,6 +276,11 @@ fn a_fixture_counts_at_51_and_seats_at_53() {
         "the count changes no seat before the seating"
     );
     assert_eq!(
+        government.candidacies,
+        vec![],
+        "the cycle's candidacies end at its general count"
+    );
+    assert_eq!(
         counted.votes, waiting.count.hour_charges,
         "each vote costs its group's hour"
     );
@@ -208,7 +288,7 @@ fn a_fixture_counts_at_51_and_seats_at_53() {
 
     let at_51 = with(&state, counted.government.clone());
     let (_, _, facts) = period(52);
-    let between = hold(&at_51, &config, &facts, std::slice::from_ref(&filed));
+    let between = hold(&at_51, &config, &facts, &[], std::slice::from_ref(&filed));
     assert_eq!(
         between.government, counted.government,
         "52 only reads the news"
@@ -216,7 +296,7 @@ fn a_fixture_counts_at_51_and_seats_at_53() {
     assert_eq!(between.votes, Vec::<HourCharge>::new());
 
     let (_, _, facts) = period(53);
-    let seated = hold(&at_51, &config, &facts, &[]);
+    let seated = hold(&at_51, &config, &facts, &[], &[]);
     let government = seated
         .government
         .expect("the government stays once counted");
@@ -247,6 +327,7 @@ fn with_no_campaign_nothing_is_counted() {
         &state,
         &facts,
         &[],
+        &county_government::campaign_filings(Some(&terms()), None, 51),
         &county_government::campaign_slates(Some(&terms()), &config, &state.roster, None, 51)
             .expect("no campaign"),
         || panic!("with nobody filed, the county's pay is never read"),
@@ -254,12 +335,14 @@ fn with_no_campaign_nothing_is_counted() {
     .expect("the county's government holds");
     assert_eq!(held.government, None);
     assert_eq!(held.votes, Vec::<HourCharge>::new());
-    let (_, _, facts) = period(53);
-    let held = hold(&state, &config, &facts, &[]);
-    assert_eq!(
-        held.government, None,
-        "a seating with no count keeps nothing"
-    );
+    for at in [44, 47, 48, 53] {
+        let (_, _, facts) = period(at);
+        let held = hold_under(&terms_on_lines(), &state, &config, &facts, &[], &[]);
+        assert_eq!(
+            held.government, None,
+            "at {at} nothing is filed, counted or seated: the incumbents hold every seat"
+        );
+    }
 }
 
 #[test]
@@ -268,13 +351,18 @@ fn with_no_campaign_the_countys_frame_is_byte_identical_to_todays() {
     let (catalog, mut today) = organized_candidate();
     county_review_execution::resolve(&mut today, &catalog, &resolver, None)
         .expect("the county's period resolves without a government");
+    for terms in [terms(), terms_on_lines()] {
+        let (catalog, mut governed) = organized_candidate();
+        county_review_execution::resolve(&mut governed, &catalog, &resolver, Some(&terms))
+            .expect("the county's period resolves with the Commission");
+        assert_eq!(
+            governed.register().canonical_bytes(),
+            today.register().canonical_bytes()
+        );
+    }
     let (catalog, mut governed) = organized_candidate();
     county_review_execution::resolve(&mut governed, &catalog, &resolver, Some(&terms()))
         .expect("the county's period resolves with the Commission");
-    assert_eq!(
-        governed.register().canonical_bytes(),
-        today.register().canonical_bytes()
-    );
     assert_eq!(
         governed
             .register()
@@ -289,26 +377,28 @@ fn with_no_campaign_the_countys_frame_is_byte_identical_to_todays() {
 #[test]
 fn a_state_whose_government_has_no_terms_is_refused() {
     let (config, state, facts) = period(51);
-    let counted = hold(&state, &config, &facts, &[challenger(&state)]);
-    let governed = with(&state, counted.government);
-    let refused = county_government::hold_government(
-        None,
+    let counted = hold(
+        &state,
         &config,
-        &governed,
         &facts,
-        &[],
-        &[],
-        || Ok(pay()),
-    )
-    .expect_err("a government needs the Commission's terms");
+        &[filing(Road::WithoutAffiliation, 40)],
+        &[challenger(&state)],
+    );
+    let governed = with(&state, counted.government);
+    let refused =
+        county_government::hold_government(None, &config, &governed, &facts, &[], &[], &[], || {
+            Ok(pay())
+        })
+        .expect_err("a government needs the Commission's terms");
     assert_eq!(
         refused,
         MaterialWorldError::CountyReview(CountyReviewRegisterError::Government)
     );
-    let quiet = county_government::hold_government(None, &config, &state, &facts, &[], &[], || {
-        panic!("a game without the Commission reads no pay")
-    })
-    .expect("a game without the Commission holds no government");
+    let quiet =
+        county_government::hold_government(None, &config, &state, &facts, &[], &[], &[], || {
+            panic!("a game without the Commission reads no pay")
+        })
+        .expect("a game without the Commission holds no government");
     assert_eq!(quiet.government, None);
 }
 
@@ -316,7 +406,14 @@ fn a_state_whose_government_has_no_terms_is_refused() {
 fn a_count_cannot_wait_past_its_seating_or_beside_another() {
     let (config, state, facts) = period(51);
     let filed = challenger(&state);
-    let counted = hold(&state, &config, &facts, std::slice::from_ref(&filed));
+    let candidacy = filing(Road::WithoutAffiliation, 40);
+    let counted = hold(
+        &state,
+        &config,
+        &facts,
+        std::slice::from_ref(&candidacy),
+        std::slice::from_ref(&filed),
+    );
     let governed = with(&state, counted.government);
     let (_, _, facts) = period(54);
     assert_eq!(
@@ -325,6 +422,7 @@ fn a_count_cannot_wait_past_its_seating_or_beside_another() {
             &config,
             &governed,
             &facts,
+            &[],
             &[],
             &[],
             || Ok(pay())
@@ -342,6 +440,7 @@ fn a_count_cannot_wait_past_its_seating_or_beside_another() {
             &governed,
             &facts,
             &[],
+            std::slice::from_ref(&candidacy),
             std::slice::from_ref(&filed),
             || Ok(pay())
         ),
@@ -356,8 +455,21 @@ fn a_count_cannot_wait_past_its_seating_or_beside_another() {
 fn replay_gives_the_same_bytes() {
     let (config, state, facts) = period(51);
     let filed = challenger(&state);
-    let first = hold(&state, &config, &facts, std::slice::from_ref(&filed));
-    let second = hold(&state, &config, &facts, std::slice::from_ref(&filed));
+    let candidacy = [filing(Road::WithoutAffiliation, 40)];
+    let first = hold(
+        &state,
+        &config,
+        &facts,
+        &candidacy,
+        std::slice::from_ref(&filed),
+    );
+    let second = hold(
+        &state,
+        &config,
+        &facts,
+        &candidacy,
+        std::slice::from_ref(&filed),
+    );
     assert_eq!(first, second);
     let encode = |held: &county_government::HeldGovernment| {
         babylon_practice_contract::encode_county_review_state(&with(
@@ -451,11 +563,18 @@ fn the_votes_are_charged_to_the_groups_time_as_a_session_hour_is() {
 fn the_events_carry_their_causes() {
     const COUNTY: u64 = 900;
     let (config, state, facts) = period(51);
-    let counted = hold(&state, &config, &facts, &[challenger(&state)]);
+    let counted = hold(
+        &state,
+        &config,
+        &facts,
+        &[filing(Road::WithoutAffiliation, 40)],
+        &[challenger(&state)],
+    );
     let after = counted.government.expect("a count was taken");
     let waiting = after.waiting.clone().expect("the count waits");
-    let filed = county_government::government_events(None, Some(&after), 51, COUNTY, 3)
-        .expect("the count's events");
+    let filed =
+        county_government::government_events(None, Some(&after), Some(&terms()), 51, COUNTY, 3)
+            .expect("the count's events");
     assert_eq!(filed.events.len(), 2, "the count and its one seat");
     let act = &filed.events[0];
     assert_eq!(act.kind, EventKind::Act);
@@ -470,16 +589,36 @@ fn the_events_carry_their_causes() {
     assert_eq!(filed.decisions[0].digest, waiting.digest());
     assert_eq!(filed.decisions[0].kind, DecisionKind::CountyElection);
 
-    let quiet = county_government::government_events(Some(&after), Some(&after), 52, COUNTY, 0)
-        .expect("52 files nothing");
+    let quiet = county_government::government_events(
+        Some(&after),
+        Some(&after),
+        Some(&terms()),
+        52,
+        COUNTY,
+        0,
+    )
+    .expect("52 files nothing");
     assert!(quiet.events.is_empty() && quiet.decisions.is_empty());
 
     let (_, _, facts) = period(53);
-    let seated = hold(&with(&state, Some(after.clone())), &config, &facts, &[])
-        .government
-        .expect("the government stays");
-    let filed = county_government::government_events(Some(&after), Some(&seated), 53, COUNTY, 0)
-        .expect("the seating's events");
+    let seated = hold(
+        &with(&state, Some(after.clone())),
+        &config,
+        &facts,
+        &[],
+        &[],
+    )
+    .government
+    .expect("the government stays");
+    let filed = county_government::government_events(
+        Some(&after),
+        Some(&seated),
+        Some(&terms()),
+        53,
+        COUNTY,
+        0,
+    )
+    .expect("the seating's events");
     assert_eq!(filed.events.len(), 2, "the seating and its one seat");
     assert_eq!(
         filed.events[0].causes,
@@ -492,7 +631,7 @@ fn the_events_carry_their_causes() {
         vec![format!("county_seat_taken/1/{CHALLENGER}")]
     );
 
-    let none = county_government::government_events(None, None, 51, COUNTY, 0)
+    let none = county_government::government_events(None, None, Some(&terms()), 51, COUNTY, 0)
         .expect("no government files nothing");
     assert!(none.events.is_empty() && none.decisions.is_empty());
 }
@@ -522,5 +661,516 @@ fn the_county_pays_a_crew_its_accrued_wages_shared_among_its_people() {
         county_government::county_pay(&config, &facts, closed),
         Ok(Vec::new()),
         "a crew with nobody at work was paid nothing"
+    );
+}
+
+/// The challenger's slate and filing carried through a cycle under the Commission's party lines,
+/// from `filed_at` to the seating at 53: the government after each period of `periods`.
+fn cycle(
+    road: Road,
+    filed_at: u64,
+    periods: &[u64],
+) -> Vec<(u64, county_government::HeldGovernment)> {
+    let terms = terms_on_lines();
+    let (config, mut state, facts) = period(filed_at);
+    let known = challenger(&state);
+    let mut held = Vec::new();
+    let first = hold_under(
+        &terms,
+        &state,
+        &config,
+        &facts,
+        &[filing(road, filed_at)],
+        &[],
+    );
+    state = with(&state, first.government.clone());
+    held.push((filed_at, first));
+    for at in periods {
+        let (_, _, facts) = period(*at);
+        let next = hold_under(
+            &terms,
+            &state,
+            &config,
+            &facts,
+            &[],
+            std::slice::from_ref(&known),
+        );
+        state = with(&state, next.government.clone());
+        held.push((*at, next));
+    }
+    held
+}
+
+fn government_at(held: &[(u64, county_government::HeldGovernment)], at: u64) -> CountyGovernment {
+    held.iter()
+        .find(|(period, _)| *period == at)
+        .and_then(|(_, held)| held.government.clone())
+        .expect("a government is kept")
+}
+
+/// F.3 step 13, on the road through the larger party's primary (design B.9.6): the primary is
+/// counted at 47, its nominees are news at 48, the general at 51 has the nominee alone on seat 1's
+/// ballot, and the nominee is seated at 53 on the larger party's line.
+#[test]
+fn the_primary_at_47_names_its_nominees_at_48_and_the_general_at_51_seats_them_at_53() {
+    let held = cycle(LARGER, 40, &[44, 46, 47, 48, 51, 52, 53]);
+    let at_44 = government_at(&held, 44);
+    assert_eq!(
+        at_44.candidacies,
+        vec![filing(LARGER, 40)],
+        "the incumbents hold every seat, so they file against none"
+    );
+    assert_eq!(
+        held[2].1.votes,
+        Vec::<HourCharge>::new(),
+        "46 counts nothing"
+    );
+
+    let (_, at_47) = &held[3];
+    let primary = at_47
+        .government
+        .as_ref()
+        .and_then(|government| government.primary.clone())
+        .expect("the primary is counted at 47");
+    assert_eq!(
+        (
+            primary.election_year,
+            primary.counted_period,
+            primary.news_period
+        ),
+        (2028, 47, 48)
+    );
+    let [contested] = primary.count.count.seats.as_slice() else {
+        panic!(
+            "only seat 1's larger primary has two slates: {:?}",
+            primary.count.count.seats
+        );
+    };
+    assert_eq!(
+        (contested.seat, contested.primary, contested.standing),
+        (1, Some(PartyLine::LargerParty), Some(INCUMBENTS)),
+        "the payroll's standing vote is the body's holder's, where it stands"
+    );
+    assert_eq!(contested.winner, CHALLENGER);
+    assert_eq!(
+        at_47.votes, primary.count.count.hour_charges,
+        "the primary's hours are charged at 47"
+    );
+    assert_ne!(at_47.votes, Vec::<HourCharge>::new());
+    assert_eq!(
+        at_47
+            .government
+            .as_ref()
+            .map(|government| government.nominees.clone()),
+        Some(vec![]),
+        "the nominees are not news before 48"
+    );
+
+    let at_48 = government_at(&held, 48);
+    assert_eq!(at_48.primary, None, "the primary is news");
+    assert_eq!(at_48.nominees.len(), 15, "a nominee on each seat's line");
+    assert_eq!(
+        at_48.nominees[0],
+        Nominee {
+            seat: 1,
+            line: PartyLine::LargerParty,
+            organization: CHALLENGER,
+        }
+    );
+    assert!(at_48.nominees[1..]
+        .iter()
+        .all(|nominee| nominee.organization == INCUMBENTS));
+
+    let at_51 = government_at(&held, 51);
+    let waiting = at_51
+        .waiting
+        .clone()
+        .expect("the general waits for its seating");
+    assert_eq!(
+        waiting.count.seats,
+        vec![],
+        "no seat's general has two slates"
+    );
+    assert_eq!(
+        waiting.unopposed,
+        vec![Elected {
+            seat: 1,
+            organization: CHALLENGER,
+            line: Some(PartyLine::LargerParty),
+        }],
+        "the nominee alone takes seat 1; the incumbents keep the others uncounted"
+    );
+    assert_eq!((at_51.candidacies.len(), at_51.nominees.len()), (0, 0));
+
+    let at_53 = government_at(&held, 53);
+    assert_eq!(at_53.waiting, None);
+    let seat = at_53.body.seats[0];
+    assert_eq!(
+        (
+            seat.organization,
+            seat.line,
+            seat.seated_period,
+            seat.term_ends_period
+        ),
+        (CHALLENGER, Some(PartyLine::LargerParty), 53, 105)
+    );
+    assert_eq!(at_53.body.seats[8].line, Some(PartyLine::SmallerParty));
+    assert_eq!(at_53.body.held_by(), Ok(Some(INCUMBENTS)));
+}
+
+/// The roads decided in November (design B.9.6): in the smaller party's primary the challenger is
+/// its line's nominee unopposed, and without affiliation it files at the qualifying period; either
+/// way the general at 51 counts it against the incumbents, the larger party's nominee.
+#[test]
+fn on_the_smaller_partys_road_and_without_affiliation_the_general_decides() {
+    for (road, filed_at, line) in [
+        (SMALLER, 44, Some(PartyLine::SmallerParty)),
+        (Road::WithoutAffiliation, 47, None),
+    ] {
+        let periods: Vec<u64> = [47, 48, 51, 53]
+            .into_iter()
+            .filter(|at| *at > filed_at)
+            .collect();
+        let held = cycle(road, filed_at, &periods);
+        let at_47 = government_at(&held, 47);
+        let primary = at_47.primary.clone().expect("the primary is held");
+        assert_eq!(
+            primary.count.count.seats,
+            vec![],
+            "no primary has two slates: {road:?}"
+        );
+        let at_51 = government_at(&held, 51);
+        let waiting = at_51.waiting.clone().expect("the general is counted");
+        let [counted] = waiting.count.seats.as_slice() else {
+            panic!("seat 1 is counted: {:?}", waiting.count.seats);
+        };
+        assert_eq!(
+            counted
+                .slates
+                .iter()
+                .map(|slate| (slate.organization, slate.line))
+                .collect::<Vec<_>>(),
+            vec![
+                (INCUMBENTS, Some(PartyLine::LargerParty)),
+                (CHALLENGER, line)
+            ],
+            "{road:?}"
+        );
+        assert_eq!(counted.winner, CHALLENGER);
+        let at_53 = government_at(&held, 53);
+        assert_eq!(
+            (at_53.body.seats[0].organization, at_53.body.seats[0].line),
+            (CHALLENGER, line),
+            "{road:?}"
+        );
+    }
+}
+
+/// The government after the 2028 cycle with the challenger seated in seat 1, won without party
+/// affiliation.
+fn challenger_seated() -> (CountyReviewConfig, CountyReviewState) {
+    let held = cycle(Road::WithoutAffiliation, 47, &[48, 51, 53]);
+    let (config, state, _) = period(53);
+    (config, with(&state, Some(government_at(&held, 53))))
+}
+
+/// B.9.7, E.9: at the next filing period the incumbents file against the seat the organization
+/// holds, in the primary of its opening line, as an organization's act whose fee is named and not
+/// moved; while it holds none they file nothing. An organization that does not file again loses
+/// the seat at the next seating.
+#[test]
+fn the_incumbents_file_against_a_seat_the_organization_holds_at_the_next_filing_period() {
+    const COUNTY: u64 = 900;
+    let terms = terms_on_lines();
+    let (config, seated) = challenger_seated();
+    let (_, _, facts) = period(95);
+    let quiet = hold_under(&terms, &seated, &config, &facts, &[], &[]);
+    assert_eq!(
+        quiet.government, seated.government,
+        "nothing before the filing period"
+    );
+
+    let (_, _, facts) = period(96);
+    let filed = hold_under(&terms, &seated, &config, &facts, &[], &[]);
+    let after = filed.government.clone().expect("the government stays");
+    let against = Candidacy {
+        organization: INCUMBENTS,
+        seat: 1,
+        road: LARGER,
+        filing: Filing::Filed { period: 96 },
+    };
+    assert_eq!(
+        after.candidacies,
+        vec![against],
+        "seat 1 was won without affiliation and is contested on its opening line"
+    );
+    let events = county_government::government_events(
+        seated.government.as_ref(),
+        Some(&after),
+        Some(&terms),
+        96,
+        COUNTY,
+        2,
+    )
+    .expect("the filing's events");
+    let [act] = events.events.as_slice() else {
+        panic!("one act: {:?}", events.events);
+    };
+    assert_eq!(act.kind, EventKind::Act);
+    assert_eq!(act.actor, Some(EventActor::Organization(INCUMBENTS)));
+    assert_eq!(act.ordinal, 2);
+    assert_eq!(
+        act.cost,
+        EventCost {
+            hours: INCUMBENTS_FILING_HOURS,
+            money_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
+        }
+    );
+    assert_eq!(
+        act.writes,
+        vec!["county_candidacy_filed/1/larger_party".to_owned()]
+    );
+    assert_eq!(events.decisions.len(), 1);
+    assert_eq!(events.decisions[0].kind, DecisionKind::CountyFiling);
+    assert_eq!(
+        filed.votes,
+        Vec::<HourCharge>::new(),
+        "the filing takes nobody's hours"
+    );
+
+    // The organization does not file again: the incumbents are the larger party's nominee
+    // unopposed at 99 and take the seat back at the seating of 105.
+    let mut state = with(&seated, filed.government);
+    let mut last = None;
+    for at in [99, 100, 103, 105] {
+        let (_, _, facts) = period(at);
+        let next = hold_under(&terms, &state, &config, &facts, &[], &[]);
+        state = with(&state, next.government.clone());
+        last = next.government;
+    }
+    let back = last.expect("the government stays");
+    assert_eq!(
+        (back.body.seats[0].organization, back.body.seats[0].line),
+        (INCUMBENTS, Some(PartyLine::LargerParty))
+    );
+    assert_eq!(back.body.seats_held_by(CHALLENGER), 0);
+}
+
+/// B.9.5, E.9: the organization files again in the larger party's primary but reaches nobody. The
+/// households the county pays vote for the body's holder, the incumbents, who stand there.
+#[test]
+fn while_the_incumbents_hold_the_body_the_payroll_votes_for_them_in_the_primary() {
+    let terms = terms_on_lines();
+    let (config, seated) = challenger_seated();
+    let (_, _, facts) = period(96);
+    let filed = hold_under(&terms, &seated, &config, &facts, &[filing(LARGER, 96)], &[]);
+    let state = with(&seated, filed.government);
+    let (_, _, facts) = period(99);
+    let counted = hold_under(&terms, &state, &config, &facts, &[], &[unheard()]);
+    let primary = counted
+        .government
+        .and_then(|government| government.primary)
+        .expect("the primary is counted at 99");
+    let [contested] = primary.count.count.seats.as_slice() else {
+        panic!("seat 1's larger primary is contested");
+    };
+    assert_eq!(
+        contested.holder, CHALLENGER,
+        "the organization holds the seat"
+    );
+    assert_eq!(
+        contested.standing,
+        Some(INCUMBENTS),
+        "the payroll's vote is the body's holder's"
+    );
+    assert!(contested.votes_for(INCUMBENTS) > 0);
+    assert_eq!(contested.votes_for(CHALLENGER), 0);
+    assert_eq!(contested.winner, INCUMBENTS);
+}
+
+#[test]
+fn the_primary_and_the_nominees_news_are_the_countys_acts_citing_the_primary() {
+    const COUNTY: u64 = 900;
+    let terms = terms_on_lines();
+    let held = cycle(LARGER, 40, &[47, 48]);
+    let before = government_at(&held, 40);
+    let at_47 = government_at(&held, 47);
+    let primary = at_47.primary.clone().expect("the primary waits");
+    let filed = county_government::government_events(
+        Some(&before),
+        Some(&at_47),
+        Some(&terms),
+        47,
+        COUNTY,
+        0,
+    )
+    .expect("the primary's events");
+    assert_eq!(filed.events.len(), 2, "the primary and its contested seat");
+    assert_eq!(
+        filed.events[0].actor,
+        Some(EventActor::StateApparatus(COUNTY))
+    );
+    assert_eq!(
+        filed.events[0].causes,
+        vec![EventCause::Decision(primary.digest())]
+    );
+    assert_eq!(filed.decisions.len(), 1);
+    assert_eq!(filed.decisions[0].kind, DecisionKind::CountyElection);
+    let at_48 = government_at(&held, 48);
+    let news = county_government::government_events(
+        Some(&at_47),
+        Some(&at_48),
+        Some(&terms),
+        48,
+        COUNTY,
+        0,
+    )
+    .expect("the nominees' events");
+    assert_eq!(news.events.len(), 16, "the news and its 15 nominees");
+    assert_eq!(
+        news.events[0].causes,
+        vec![EventCause::Decision(primary.digest())]
+    );
+    assert_eq!(
+        news.events[1].writes,
+        vec![format!("county_nominee/1/larger_party/{CHALLENGER}")]
+    );
+}
+
+#[test]
+fn the_primary_path_replays_to_the_same_bytes() {
+    let first = cycle(LARGER, 40, &[47, 48, 51, 53]);
+    let second = cycle(LARGER, 40, &[47, 48, 51, 53]);
+    let (_, state, _) = period(53);
+    for ((at, a), (_, b)) in first.iter().zip(&second) {
+        assert_eq!(a, b, "{at}");
+        let encode = |held: &county_government::HeldGovernment| {
+            babylon_practice_contract::encode_county_review_state(&with(
+                &state,
+                held.government.clone(),
+            ))
+            .expect("the state encodes")
+        };
+        assert_eq!(encode(a), encode(b), "{at}");
+        assert_eq!(
+            babylon_practice_contract::decode_county_review_state(&encode(a))
+                .expect("the state decodes")
+                .government,
+            a.government,
+            "{at}"
+        );
+    }
+}
+
+/// B.9.6, E.9: a campaign ends at its general count, and a programme is the cycle's. The campaign
+/// of 2028 is no slate at the primary of 2032; the campaign declared for 2032 starts with no door
+/// and no workplace, so its reach is its members' alone.
+#[test]
+fn a_campaign_ends_at_the_general_count_and_the_next_cycles_reach_starts_from_members() {
+    use babylon_practice_contract::{
+        OrganizationMemberId, OrganizerCampaign, OrganizerCandidacy, OrganizerMemberHours,
+        OrganizerProgramme, OrganizerRate,
+    };
+    let (config, state, _) = period(99);
+    let campaign = |year: u16, declared_period: u64, doors: u64| OrganizerCampaign {
+        declared_period,
+        declared_by: [3; 32],
+        election_year: year,
+        programme: OrganizerProgramme {
+            county_pay_floor: Some(OrganizerRate {
+                hourly_micros: FLOOR_MICROS,
+            }),
+            order_when_short: None,
+            private_pay_floor: None,
+        },
+        candidacies: vec![OrganizerCandidacy {
+            seat: 1,
+            member: OrganizationMemberId::derive(CHALLENGER, [1; 32]),
+            road: LARGER,
+            filed_period: declared_period,
+            receipt_id: [4; 32],
+        }],
+        members_to: OrganizerMemberHours::Workplaces,
+        doors,
+        workplaces: vec![],
+    };
+    let slate_of = |campaign: &OrganizerCampaign, at: u64| {
+        county_government::campaign_slate(
+            &terms_on_lines(),
+            &config,
+            &state.roster,
+            &county_government::CampaignReach {
+                organization: CHALLENGER,
+                home_seat: 1,
+                campaign,
+                members: None,
+            },
+            at,
+        )
+        .expect("the campaign reads")
+    };
+    let old = campaign(2028, 4, 500);
+    assert!(slate_of(&old, 47).is_some(), "a slate at its own primary");
+    assert!(slate_of(&old, 51).is_some(), "and at its own general");
+    assert_eq!(
+        slate_of(&old, 99),
+        None,
+        "no slate at the next cycle's primary"
+    );
+    let new = campaign(2032, 60, 0);
+    let fresh = slate_of(&new, 99).expect("the new campaign's slate");
+    assert_eq!(
+        fresh.reach.rows,
+        vec![],
+        "no door and no workplace yet: members alone"
+    );
+}
+
+/// Step 3's gap: a seat won at a seating is written into the organization's election book, so it
+/// can move a bill; a seat lost is taken out; nothing is written while nothing changes.
+#[test]
+fn the_seats_the_organization_holds_are_written_into_its_book() {
+    let (organizer, mut state) = super::pay_fight_tests::funded_organizer();
+    let organizer = super::campaign_fee_tests::campaigning_with(organizer);
+    state.election = Some(babylon_practice_contract::OrganizerElectionBook::default());
+    let terms = CountyGovernmentTerms {
+        incumbents: INCUMBENTS,
+        ..terms()
+    };
+    let opening = county_government::standing_body(&terms, 53).expect("the body stands");
+    let mut won = CountyGovernment::standing(opening.clone());
+    won.body = won
+        .body
+        .with_seat(babylon_practice_contract::Seat {
+            organization: organizer.controlled_actor_id,
+            ..opening.seats[2]
+        })
+        .expect("seat 3 is won");
+    assert_eq!(
+        county_government::held_seats(Some(&terms), None, Some((&organizer, &state))),
+        None,
+        "no government: the incumbents hold every seat"
+    );
+    let seated =
+        county_government::held_seats(Some(&terms), Some(&won), Some((&organizer, &state)))
+            .expect("the book changes");
+    assert_eq!(
+        seated.election.as_ref().map(|book| book.seats.clone()),
+        Some(vec![3])
+    );
+    assert_eq!(
+        county_government::held_seats(Some(&terms), Some(&won), Some((&organizer, &seated))),
+        None,
+        "nothing changes"
+    );
+    let lost = CountyGovernment::standing(opening);
+    let unseated =
+        county_government::held_seats(Some(&terms), Some(&lost), Some((&organizer, &seated)))
+            .expect("the book changes");
+    assert_eq!(unseated.election.map(|book| book.seats), Some(vec![]));
+    assert_eq!(
+        county_government::held_seats(None, Some(&won), Some((&organizer, &state))),
+        None,
+        "a game without the Commission writes nothing"
     );
 }

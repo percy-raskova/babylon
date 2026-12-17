@@ -3,9 +3,10 @@
 //! fall in, the government kept between periods, and the events of a count and a seating.
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    BodyCount, CountyCount, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
-    CountyReviewError, CountyReviewState, DecisionKind, EventActor, EventCause, EventKind,
-    LawJurisdiction, SeatCount, SlateVotes, GOVERNMENT_OPENING,
+    BodyCount, Candidacy, CountyCount, CountyElectionCalendar, CountyGovernment,
+    CountyGovernmentTerms, CountyPrimary, CountyReviewError, CountyReviewState, DecisionKind,
+    Elected, EventActor, EventCause, EventKind, Filing, LawJurisdiction, Nominee, PartyLine,
+    PrimaryCount, Road, SeatCount, SlateVotes, GOVERNMENT_OPENING,
 };
 
 use super::support;
@@ -24,7 +25,24 @@ fn terms() -> CountyGovernmentTerms {
         calendar: CountyElectionCalendar::new(GOVERNMENT_OPENING, 2024, 4)
             .expect("the Commission's calendar"),
         incumbents: INCUMBENTS,
+        filing_fee_micros: practice_contract::MICHIGAN_COUNTY_FILING_FEE_MICROS,
         parties: None,
+    }
+}
+
+/// The Commission on its party lines: district 9 on the smaller party's, the other 14 on the
+/// larger party's.
+fn terms_on_lines() -> CountyGovernmentTerms {
+    CountyGovernmentTerms {
+        parties: Some(
+            practice_contract::PartyTerms::new(
+                practice_contract::michigan_parties(),
+                practice_contract::wayne_county_commission_opening_lines(),
+                practice_contract::MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+            )
+            .expect("Wayne's party terms"),
+        ),
+        ..terms()
     }
 }
 
@@ -58,6 +76,62 @@ fn count() -> CountyCount {
             body: LawJurisdiction::Place(*b"26163"),
             seats: vec![seat(3, 10, 12, CHALLENGER), seat(5, 12, 12, INCUMBENTS)],
             hour_charges: Vec::new(),
+        },
+        unopposed: Vec::new(),
+    }
+}
+
+/// A government that keeps nothing but its body.
+fn standing(body: practice_contract::Body) -> CountyGovernment {
+    CountyGovernment {
+        body,
+        waiting: None,
+        candidacies: Vec::new(),
+        primary: None,
+        nominees: Vec::new(),
+    }
+}
+
+const LARGER: PartyLine = PartyLine::LargerParty;
+
+/// The challenger's filing in the larger party's primary for seat 3, in period 40.
+fn filed() -> Candidacy {
+    Candidacy {
+        organization: CHALLENGER,
+        seat: 3,
+        road: Road::Primary(LARGER),
+        filing: Filing::Filed { period: 40 },
+    }
+}
+
+/// The primary of 2028: the challenger takes the larger party's nomination in seat 3.
+fn primary() -> CountyPrimary {
+    let counted = SeatCount {
+        primary: Some(LARGER),
+        ..count().count.seats[0].clone()
+    };
+    CountyPrimary {
+        election_year: 2028,
+        counted_period: 47,
+        news_period: 48,
+        count: PrimaryCount {
+            count: BodyCount {
+                body: LawJurisdiction::Place(*b"26163"),
+                seats: vec![counted],
+                hour_charges: Vec::new(),
+            },
+            nominees: vec![
+                Nominee {
+                    seat: 3,
+                    line: LARGER,
+                    organization: CHALLENGER,
+                },
+                Nominee {
+                    seat: 5,
+                    line: LARGER,
+                    organization: INCUMBENTS,
+                },
+            ],
         },
     }
 }
@@ -138,8 +212,8 @@ fn a_state_with_a_government_round_trips() {
     let (config, _) = support::state_after_contact();
     let body = terms().opening_body().expect("the Commission opens");
     let state = governed(CountyGovernment {
-        body,
         waiting: Some(count()),
+        ..standing(body)
     });
     assert_eq!(
         practice_contract::validate_county_review_state(&config, &state),
@@ -161,10 +235,9 @@ fn a_government_the_county_does_not_hold_is_refused() {
         county: *b"26125",
         ..terms()
     };
-    let state = governed(CountyGovernment {
-        body: other.opening_body().expect("Oakland's body opens"),
-        waiting: None,
-    });
+    let state = governed(standing(
+        other.opening_body().expect("Oakland's body opens"),
+    ));
     assert_eq!(
         practice_contract::validate_county_review_state(&config, &state),
         Err(CountyReviewError::GovernmentShape)
@@ -172,8 +245,8 @@ fn a_government_the_county_does_not_hold_is_refused() {
     let mut waiting = count();
     waiting.seated_period = 51;
     let state = governed(CountyGovernment {
-        body: terms().opening_body().expect("the Commission opens"),
         waiting: Some(waiting),
+        ..standing(terms().opening_body().expect("the Commission opens"))
     });
     assert_eq!(
         practice_contract::validate_county_review_state(&config, &state),
@@ -183,8 +256,8 @@ fn a_government_the_county_does_not_hold_is_refused() {
     let mut waiting = count();
     waiting.count.seats[0].seat = 16;
     let state = governed(CountyGovernment {
-        body: terms().opening_body().expect("the Commission opens"),
         waiting: Some(waiting),
+        ..standing(terms().opening_body().expect("the Commission opens"))
     });
     assert_eq!(
         practice_contract::validate_county_review_state(&config, &state),
@@ -274,4 +347,244 @@ fn a_counts_digest_follows_its_content() {
     let mut other = count.clone();
     other.count.seats[0].slates[1].votes += 1;
     assert_ne!(other.digest(), count.digest());
+}
+
+#[test]
+fn the_filing_primary_and_nominees_fall_in_their_periods() {
+    let terms = terms();
+    let at = |period| {
+        (
+            terms
+                .filing_closes_in(period)
+                .expect("the calendar reads")
+                .map(|cycle| cycle.election_year),
+            terms
+                .primary_in(period)
+                .expect("the calendar reads")
+                .map(|cycle| cycle.election_year),
+        )
+    };
+    assert_eq!(at(43), (None, None));
+    assert_eq!(at(44), (Some(2028), None));
+    assert_eq!(at(47), (None, Some(2028)));
+    assert_eq!(at(96), (Some(2032), None));
+    assert_eq!(at(99), (None, Some(2032)));
+    assert_eq!(at(152), (None, Some(2036)));
+    assert_eq!(
+        terms
+            .primary_in(47)
+            .expect("the calendar reads")
+            .map(|cycle| cycle.nominees_news),
+        Some(48)
+    );
+}
+
+#[test]
+fn the_commission_opens_on_its_lines_where_the_game_has_parties() {
+    let body = terms_on_lines()
+        .opening_body()
+        .expect("the Commission opens on its lines");
+    assert_eq!(body.seats_on_line(LARGER), 14);
+    assert_eq!(body.seats[8].line, Some(PartyLine::SmallerParty));
+    assert_eq!(body.held_by(), Ok(Some(INCUMBENTS)));
+    assert!(terms()
+        .opening_body()
+        .expect("the Commission opens")
+        .seats
+        .iter()
+        .all(|seat| seat.line.is_none()));
+}
+
+/// The government gains the cycle's candidacies, the primary waiting for its news and the
+/// nominees, each absent from the bytes when none.
+#[test]
+fn candidacies_a_primary_and_nominees_round_trip_and_are_absent_when_none() {
+    let (config, _) = support::state_after_contact();
+    let body = terms_on_lines()
+        .opening_body()
+        .expect("the Commission opens");
+    let bare = governed(standing(body.clone()));
+    let text = String::from_utf8(
+        practice_contract::encode_county_review_state(&bare).expect("the state encodes"),
+    )
+    .expect("canonical JSON is text");
+    for field in ["candidacies", "primary\":", "nominees", "unopposed"] {
+        assert!(!text.contains(field), "{field} is absent when none");
+    }
+    let full = governed(CountyGovernment {
+        candidacies: vec![filed()],
+        primary: Some(primary()),
+        ..standing(body.clone())
+    });
+    assert_eq!(
+        practice_contract::validate_county_review_state(&config, &full),
+        Ok(())
+    );
+    let bytes = practice_contract::encode_county_review_state(&full).expect("the state encodes");
+    assert_eq!(
+        practice_contract::decode_county_review_state(&bytes),
+        Ok(full)
+    );
+    let named = governed(CountyGovernment {
+        candidacies: vec![filed()],
+        nominees: primary().count.nominees,
+        ..standing(body.clone())
+    });
+    assert_eq!(
+        practice_contract::validate_county_review_state(&config, &named),
+        Ok(())
+    );
+    let elected = Elected {
+        seat: 4,
+        organization: CHALLENGER,
+        line: Some(LARGER),
+    };
+    let mut waiting = count();
+    waiting.unopposed = vec![elected];
+    let seated = governed(CountyGovernment {
+        waiting: Some(waiting.clone()),
+        ..standing(body)
+    });
+    assert_eq!(
+        practice_contract::validate_county_review_state(&config, &seated),
+        Ok(())
+    );
+    let bytes = practice_contract::encode_county_review_state(&seated).expect("encodes");
+    assert_eq!(
+        practice_contract::decode_county_review_state(&bytes),
+        Ok(seated)
+    );
+    assert_ne!(
+        waiting.digest(),
+        count().digest(),
+        "the unopposed seats are of the count's decision"
+    );
+}
+
+#[test]
+fn candidacies_nominees_and_unopposed_seats_out_of_shape_are_refused() {
+    let (config, _) = support::state_after_contact();
+    let body = terms_on_lines()
+        .opening_body()
+        .expect("the Commission opens");
+    let refused = |government: CountyGovernment| {
+        practice_contract::validate_county_review_state(&config, &governed(government))
+    };
+    let shape = Err(CountyReviewError::GovernmentShape);
+    let off_body = Candidacy {
+        seat: 16,
+        ..filed()
+    };
+    let twice = Candidacy {
+        road: Road::WithoutAffiliation,
+        ..filed()
+    };
+    let unfiled = Candidacy {
+        filing: Filing::StandsAgain,
+        ..filed()
+    };
+    for candidacies in [vec![off_body], vec![filed(), twice], vec![unfiled]] {
+        assert_eq!(
+            refused(CountyGovernment {
+                candidacies: candidacies.clone(),
+                ..standing(body.clone())
+            }),
+            shape,
+            "{candidacies:?}"
+        );
+    }
+    let mut reversed = primary().count.nominees;
+    reversed.reverse();
+    assert_eq!(
+        refused(CountyGovernment {
+            nominees: reversed,
+            ..standing(body.clone())
+        }),
+        shape,
+        "nominees stand in order of seat and line"
+    );
+    let mut early = primary();
+    early.news_period = 47;
+    assert_eq!(
+        refused(CountyGovernment {
+            primary: Some(early),
+            ..standing(body.clone())
+        }),
+        shape,
+        "a primary is news after it is counted"
+    );
+    let mut both = count();
+    both.unopposed = vec![Elected {
+        seat: 3,
+        organization: CHALLENGER,
+        line: None,
+    }];
+    assert_eq!(
+        refused(CountyGovernment {
+            waiting: Some(both),
+            ..standing(body)
+        }),
+        shape,
+        "a seat is counted or unopposed, not both"
+    );
+}
+
+#[test]
+fn a_primary_is_an_act_of_the_county_and_its_nominees_are_news_the_period_after() {
+    let primary = primary();
+    let events = practice_contract::county_primary_events(&primary, COUNTY, 2)
+        .expect("the primary's events");
+    assert_eq!(
+        events.len(),
+        2,
+        "the primary, then one outcome a contested seat"
+    );
+    let act = &events[0];
+    assert_eq!(act.actor, Some(EventActor::StateApparatus(COUNTY)));
+    assert_eq!(act.causes, vec![EventCause::Decision(primary.digest())]);
+    assert_eq!((act.period, act.ordinal), (47, 2));
+    assert_eq!(act.writes, vec!["county_primary/2028".to_owned()]);
+    assert_eq!(
+        events[1].writes,
+        vec![format!(
+            "county_primary_counted/3/larger_party/slate/{INCUMBENTS}/10/slate/{CHALLENGER}/12/winner/{CHALLENGER}"
+        )]
+    );
+    let news = practice_contract::county_nominee_events(&primary, COUNTY, 0)
+        .expect("the nominees' events");
+    assert_eq!(news.len(), 3, "the news, then one outcome a nominee");
+    assert_eq!(news[0].causes, vec![EventCause::Decision(primary.digest())]);
+    assert_eq!((news[0].period, news[0].ordinal), (48, 0));
+    assert_eq!(news[0].writes, vec!["county_nominees/2028".to_owned()]);
+    assert_eq!(
+        news[1].writes,
+        vec![format!("county_nominee/3/larger_party/{CHALLENGER}")]
+    );
+    assert_eq!(
+        news[2].writes,
+        vec![format!("county_nominee/5/larger_party/{INCUMBENTS}")]
+    );
+    assert_ne!(primary.digest(), count().digest());
+}
+
+#[test]
+fn an_unopposed_seat_is_an_outcome_of_the_count_and_of_the_seating() {
+    let mut count = count();
+    count.unopposed = vec![Elected {
+        seat: 4,
+        organization: CHALLENGER,
+        line: Some(LARGER),
+    }];
+    let events = practice_contract::county_count_events(&count, COUNTY, 0).expect("events");
+    assert_eq!(events.len(), 4);
+    assert_eq!(
+        events[3].writes,
+        vec![format!("county_seat_unopposed/4/{CHALLENGER}")]
+    );
+    let seating = practice_contract::county_seating_events(&count, COUNTY, 0).expect("events");
+    assert_eq!(seating.len(), 4);
+    assert_eq!(
+        seating[3].writes,
+        vec![format!("county_seat_taken/4/{CHALLENGER}")]
+    );
 }

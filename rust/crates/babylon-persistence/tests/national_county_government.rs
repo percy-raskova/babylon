@@ -61,6 +61,22 @@ fn the_game_holds_the_wayne_county_commission_beside_its_register() {
     let opening = terms.opening_body().expect("the Commission opens");
     assert_eq!(opening.jurisdiction, LawJurisdiction::Place(*b"26163"));
     assert_eq!(opening.held_by(), Ok(Some(terms.incumbents)));
+    // The opening body opens on its lines (design B.9.1, F.3 step 13), and the fee the incumbents'
+    // filing names is the captured one (MCL 46.411).
+    assert_eq!(
+        terms.filing_fee_micros,
+        babylon_practice_contract::MICHIGAN_COUNTY_FILING_FEE_MICROS
+    );
+    assert!(terms.parties.is_some(), "the game captures the parties");
+    assert_eq!(
+        opening.seats_on_line(babylon_practice_contract::PartyLine::LargerParty),
+        14
+    );
+    assert_eq!(
+        opening.seats[8].line,
+        Some(babylon_practice_contract::PartyLine::SmallerParty),
+        "district 9 opens on the smaller party's line"
+    );
 
     let bytes = foundation
         .export_canonical_bytes()

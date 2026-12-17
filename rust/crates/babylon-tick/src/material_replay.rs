@@ -1016,6 +1016,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 .market_clearing
                 .as_ref()
                 .and_then(|policy| policy.public_debt.as_ref()),
+            self.county_government.as_ref(),
         )
         .map_err(MaterialReplayError::Events)?;
         Ok(PreparedMaterialTick {

@@ -19,9 +19,11 @@ mod types;
 
 pub use codec::*;
 pub use government::{
-    county_count_events, county_seating_events, incumbents_filing_events, CountyCount,
-    CountyGovernment, CountyGovernmentTerms, IncumbentsFiling, COUNTY_CANDIDACY_FILED,
-    COUNTY_COUNT, COUNTY_SEATING, COUNTY_SEAT_COUNTED, COUNTY_SEAT_TAKEN, INCUMBENTS_FILING_HOURS,
+    county_count_events, county_nominee_events, county_primary_events, county_seating_events,
+    incumbents_filing_events, CountyCount, CountyGovernment, CountyGovernmentTerms, CountyPrimary,
+    IncumbentsFiling, COUNTY_CANDIDACY_FILED, COUNTY_COUNT, COUNTY_NOMINEE, COUNTY_NOMINEES,
+    COUNTY_PRIMARY, COUNTY_PRIMARY_COUNTED, COUNTY_SEATING, COUNTY_SEAT_COUNTED, COUNTY_SEAT_TAKEN,
+    COUNTY_SEAT_UNOPPOSED, INCUMBENTS_FILING_HOURS,
 };
 pub use place::*;
 pub use preview::*;

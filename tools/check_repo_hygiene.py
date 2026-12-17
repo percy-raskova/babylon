@@ -43,9 +43,6 @@ ALLOWED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
         ".design-sync",  # claude.ai/design converter durable inputs
         ".github",
         ".mise",  # split Mise task modules loaded from the root config
-        ".opencode",
-        ".serena",
-        ".specify",  # spec-kit remnant; teardown is a separate deferred item
         ".understand-anything",
         "ai",  # Claude's owned tree: context yamls, decisions/ ADRs, scratch/
         "assets",
@@ -55,7 +52,6 @@ ALLOWED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
         "docker",
         "docs",
         "infra",  # babylon-infra git submodule (gitlink), separate infrastructure scope
-        "openwiki",  # generated wiki estate + engine instructions (ADR181 Train F); daily workflow regenerates
         "output",  # tracked delivery evidence: demo screenshots (spec-113 Living Map, ADR066)
         "project",  # long-horizon governance: programs/owner/execution/notes
         "reports",  # tracked audit evidence; run artifacts are gitignored

@@ -312,3 +312,133 @@ fn a_body_has_one_spelling_in_bytes() {
         "a body that is refused has no bytes"
     );
 }
+
+/// A bill of the Commission's: `lever` set to `value`, in force from period 55 and moved by the
+/// receipt `[7; 32]`.
+fn bill(lever: practice_contract::Lever, value: practice_contract::LawValue) -> practice_contract::LawRow {
+    practice_contract::LawRow {
+        jurisdiction: WAYNE,
+        lever,
+        scope: lever.scope(),
+        value,
+        band: None,
+        effective: practice_contract::LawEffective {
+            from: 55,
+            until: None,
+        },
+        enacting_act: practice_contract::EnactingAct::Event(EventId([7; 32])),
+    }
+}
+
+fn county_floor() -> practice_contract::LawRow {
+    bill(
+        practice_contract::Lever::CountyPayFloor,
+        practice_contract::LawValue::Floor(vec![practice_contract::FloorStep {
+            from_period: 55,
+            hourly_micros: 30_000_000,
+        }]),
+    )
+}
+
+/// The organization's bills of the slice: a pay floor for the county's own workers, an order when
+/// short and a pay floor for the employers in the county (design D.2).
+fn bills() -> Vec<practice_contract::LawRow> {
+    vec![
+        county_floor(),
+        bill(
+            practice_contract::Lever::OrderWhenShort,
+            practice_contract::LawValue::DebtOrder(practice_contract::CountyDebtOrder::Force),
+        ),
+        bill(
+            practice_contract::Lever::PrivatePayFloor,
+            practice_contract::LawValue::Floor(vec![practice_contract::FloorStep {
+                from_period: 55,
+                hourly_micros: 20_000_000,
+            }]),
+        ),
+    ]
+}
+
+#[test]
+fn no_lever_of_the_slice_pays_the_owners_class() {
+    for lever in practice_contract::Lever::ALL {
+        assert!(
+            !lever.pays_ownership_income(),
+            "{lever}: no row of the list pays the households that receive ownership income"
+        );
+    }
+}
+
+#[test]
+fn the_roll_call_on_the_organizations_bill_is_14_to_1_with_one_seat() {
+    let body = after_winning(ORGANIZATION, 1);
+    for bill in bills() {
+        let call = body
+            .roll_call(&bill, ORGANIZATION, INCUMBENTS)
+            .expect("the body votes");
+        assert_eq!(call.mover, ORGANIZATION);
+        assert_eq!(call.bill, bill);
+        assert_eq!(call.seats.len(), 15, "every seat votes");
+        for vote in &call.seats {
+            let aye = vote.organization == ORGANIZATION;
+            assert_eq!(
+                vote.vote,
+                if aye {
+                    practice_contract::SeatVote::Aye
+                } else {
+                    practice_contract::SeatVote::Nay
+                },
+                "seat {} votes as its holder decides",
+                vote.seat
+            );
+        }
+        assert_eq!((call.ayes, call.nays), (1, 14), "{}", bill.lever);
+        assert!(!call.passed);
+        assert!(!call.vetoed, "a bill that fails reaches no veto");
+        assert!(!call.overridden);
+        assert!(!call.enacted());
+    }
+}
+
+#[test]
+fn eight_seats_pass_a_bill_and_the_executive_vetoes_it() {
+    for won in [8, 9] {
+        let call = after_winning(ORGANIZATION, won)
+            .roll_call(&county_floor(), ORGANIZATION, INCUMBENTS)
+            .expect("the body votes");
+        assert_eq!(usize::from(call.ayes), won);
+        assert!(call.passed, "{won} seats pass it");
+        assert!(
+            call.vetoed,
+            "the owners' Executive vetoes a bill that pays its class nothing"
+        );
+        assert!(!call.overridden, "{won} seats do not override");
+        assert!(!call.enacted());
+    }
+}
+
+#[test]
+fn ten_seats_override_the_veto_and_the_bill_is_enacted() {
+    for won in [10, 15] {
+        let call = after_winning(ORGANIZATION, won)
+            .roll_call(&county_floor(), ORGANIZATION, INCUMBENTS)
+            .expect("the body votes");
+        assert!(call.passed && call.vetoed && call.overridden, "{won} seats");
+        assert!(call.enacted());
+    }
+}
+
+#[test]
+fn a_roll_call_is_refused_where_the_mover_holds_no_seat_or_the_bill_is_not_the_bodys() {
+    assert_eq!(
+        opening().roll_call(&county_floor(), ORGANIZATION, INCUMBENTS),
+        Err(GovernmentError::MoverHoldsNoSeat),
+        "a bill is moved from a seat"
+    );
+    let mut state_bill = county_floor();
+    state_bill.jurisdiction = LawJurisdiction::State(MICHIGAN);
+    assert_eq!(
+        after_winning(ORGANIZATION, 10).roll_call(&state_bill, ORGANIZATION, INCUMBENTS),
+        Err(GovernmentError::BillOutsideBody)
+    );
+}

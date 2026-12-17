@@ -20,7 +20,7 @@
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, HouseholdContributionUse,
-    LaborCompensation, MaterialCircuitState, PublicAccountId, StaffingMemberId,
+    LaborCompensation, MaterialCircuitState, PublicAccountId,
 };
 use babylon_practice_contract::{
     Ballot, Body, Candidacy, CausalEvent, CountyCount, CountyCrewPay, CountyGovernment,
@@ -31,7 +31,7 @@ use babylon_practice_contract::{
     PeriodEventsError, PositionKey, Reach, ReachRow, Roster, RosterRow, Seat, Slate,
 };
 
-use super::county_review::CountyReviewRegisterError;
+use super::county_review::{CountyLaborFacts, CountyReviewRegisterError};
 use super::MaterialWorldError;
 
 /// What the government step leaves: the government to keep, and the hours the votes took from
@@ -775,7 +775,9 @@ fn count_cycle(
 
 /// What the county paid each crew at a workplace its account funds, in the period `facts` closed:
 /// one row for each wage crew with people at work, at its rate, for the hours one person was paid,
-/// which are the crew's accrued wages at that rate shared among its people.
+/// which are the crew's accrued wages at that rate shared among its people. The rate is the one
+/// its wages accrued at, which its labor-use receipt holds, and not the one the close set for the
+/// next period.
 ///
 /// # Errors
 ///
@@ -783,7 +785,7 @@ fn count_cycle(
 /// among its people, so the roster cannot give each household its pay.
 pub(super) fn county_pay(
     config: &CountyReviewConfig,
-    facts: &CountyPeriodFacts,
+    labor: &CountyLaborFacts,
     closed: &MaterialCircuitState,
 ) -> Result<Vec<CountyCrewPay>, MaterialWorldError> {
     use CountyReviewRegisterError as E;
@@ -800,17 +802,16 @@ pub(super) fn county_pay(
     let mut pay = Vec::new();
     for (crew, configured) in config.crews.iter().enumerate() {
         let index = u32::try_from(crew).map_err(|_| E::Arithmetic)?;
-        let crew_facts = facts.crews.get(crew).ok_or(E::Government)?;
+        let crew_facts = labor.crews.get(crew).ok_or(E::Government)?;
         let at_work = crew_facts.opening_at_work;
         if configured.pay_mode != PayMode::Wage || at_work == 0 || !funded(configured.site_id) {
             continue;
         }
-        let terms = economy
-            .employment
-            .iter()
-            .find(|terms| terms.member_id == StaffingMemberId::from_bytes(configured.crew_id))
-            .ok_or(E::Employment)?;
-        let LaborCompensation::Wage(rate) = terms.compensation else {
+        // The rate its wages accrued at in the period: the close may set another for the next.
+        let Some(paid) = labor.paid.get(crew).ok_or(E::Government)? else {
+            continue;
+        };
+        let LaborCompensation::Wage(rate) = paid else {
             return Err(E::CountyPay.into());
         };
         let rate = rate.micro_units();

@@ -8,7 +8,10 @@
 //! A slate and its filing are given here as fixtures; `campaign_slates_tests` reads one from the
 //! organization's campaign (step 3).
 
-use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting};
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{
+    CircuitAccounting, HouseholdTimeAccounting, LaborCompensation, StaffingMemberId,
+};
 use babylon_practice_contract::{
     Candidacy, CountyCrewPay, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
     CountyLaw, CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, Elected,
@@ -22,7 +25,8 @@ use super::county_government;
 use super::county_review_execution;
 use super::county_review_tests::{config, organized_candidate, resolver, state_for};
 use super::{
-    CountyReviewRegister, CountyReviewRegisterError, MaterialWorldError, MaterialWorldRegister,
+    CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError, MaterialWorldError,
+    MaterialWorldRegister, PreparedMaterialWorld,
 };
 
 /// The holder of every seat as the game opens. A fixture.
@@ -640,28 +644,69 @@ fn the_events_carry_their_causes() {
 fn the_county_pays_a_crew_its_accrued_wages_shared_among_its_people() {
     let (_, prepared) = organized_candidate();
     let closed = prepared.register().state();
-    let (config, _, mut facts) = period(1);
+    let (config, _, _) = period(1);
+    let mut labor = labor(&prepared);
     // The paid world's employer pays its three people 640 hours at $24: no whole number each.
-    assert_eq!(facts.crews[0].opening_at_work, 3);
-    assert_eq!(facts.crews[0].accrued_wages_micros, 640 * CREW_RATE_MICROS);
+    assert_eq!(labor.crews[0].opening_at_work, 3);
+    assert_eq!(labor.crews[0].accrued_wages_micros, 640 * CREW_RATE_MICROS);
     assert_eq!(
-        county_government::county_pay(&config, &facts, closed),
+        county_government::county_pay(&config, &labor, closed),
         Err(MaterialWorldError::CountyReview(
             CountyReviewRegisterError::CountyPay
         )),
         "the roster cannot give each household its pay, so the count is refused by name"
     );
-    facts.crews[0].accrued_wages_micros = 3 * 160 * CREW_RATE_MICROS;
+    labor.crews[0].accrued_wages_micros = 3 * 160 * CREW_RATE_MICROS;
     assert_eq!(
-        county_government::county_pay(&config, &facts, closed),
+        county_government::county_pay(&config, &labor, closed),
         Ok(pay())
     );
-    facts.crews[0].opening_at_work = 0;
+    labor.crews[0].opening_at_work = 0;
     assert_eq!(
-        county_government::county_pay(&config, &facts, closed),
+        county_government::county_pay(&config, &labor, closed),
         Ok(Vec::new()),
         "a crew with nobody at work was paid nothing"
     );
+}
+
+#[test]
+fn the_county_pays_a_crew_at_the_rate_the_period_paid_it() {
+    let (_, prepared) = organized_candidate();
+    let (config, _, _) = period(1);
+    let mut labor = labor(&prepared);
+    labor.crews[0].accrued_wages_micros = 3 * 160 * CREW_RATE_MICROS;
+    // The close sets the crew's rate for the next period: here $30, where the period paid $24.
+    let mut closed = prepared.register().state().clone();
+    let CircuitAccounting::Monetary(economy) = &mut closed.accounting else {
+        panic!("the paid world keeps monetary books");
+    };
+    let crew = StaffingMemberId::from_bytes(config.crews[0].crew_id);
+    let terms = economy
+        .employment
+        .iter_mut()
+        .find(|terms| terms.member_id == crew)
+        .expect("the crew has employment terms");
+    terms.compensation = LaborCompensation::Wage(Currency::from_micro_units(FLOOR_MICROS));
+    assert_eq!(
+        labor.paid[0],
+        Some(LaborCompensation::Wage(Currency::from_micro_units(
+            CREW_RATE_MICROS
+        ))),
+        "the crew's labor-use receipt holds the rate its wages accrued at"
+    );
+    assert_eq!(
+        county_government::county_pay(&config, &labor, &closed),
+        Ok(pay()),
+        "the county paid the crew at the rate its wages accrued at, not the rate the close set"
+    );
+}
+
+/// The labor facts of the closed period 1 of the county world.
+fn labor(prepared: &PreparedMaterialWorld) -> CountyLaborFacts {
+    prepared
+        .county_labor_facts()
+        .expect("the opening had a county")
+        .clone()
 }
 
 /// The challenger's slate and filing carried through a cycle under the Commission's party lines,

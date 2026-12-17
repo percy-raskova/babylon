@@ -74,7 +74,7 @@ pub(crate) fn resolve(
             organizer,
             period,
         )?,
-        || county_government::county_pay(opening.config(), &facts, register.state()),
+        || county_government::county_pay(opening.config(), &labor, register.state()),
     )?;
     // The county's law follows its seats: a bill moved last period is voted on the body as it now
     // stands, after any seating, and the one this period moved waits for the next (ADR364, design

@@ -1112,9 +1112,14 @@ dir = "rust"
 run = "cargo build --workspace"
 
 [tasks."check:bsl-sentinels"]
-description = "bsl-lint's five repo-relationship and AST checks: citation-drift, google-rust-style, namespace-unique, rust-contract-authority, and sfs-non-authorability. google-rust-style enforces docs/agents/rust-style.md; its bool-parameter class and the 136-line macro-import grandfather register are report-only/residual by design. The authority check refuses retired Python gameplay-contract paths. The non-authorability check is a bounded dependency-direction and tracked/staged/untracked production-source exact-token check; it does not claim universal disguised-name recognition. Wired into rust:check-no-docs and therefore ci:rust (static gate, no reference DB, no engine run)."
+description = "bsl-lint's six repo-relationship and AST checks: citation-drift, google-rust-style, namespace-unique, rust-contract-authority, sfs-non-authorability, and wiring. google-rust-style enforces docs/agents/rust-style.md; its bool-parameter class and the 136-line macro-import grandfather register are report-only/residual by design. The authority check refuses retired Python gameplay-contract paths. The non-authorability check is a bounded dependency-direction and tracked/staged/untracked production-source exact-token check; it does not claim universal disguised-name recognition. Wired into rust:check-no-docs and therefore ci:rust (static gate, no reference DB, no engine run)."
 dir = "rust"
 run = "cargo run -p bsl-lint --locked -- all"
+
+[tasks."wiring:report"]
+description = "Print the wiring registry (rust/wiring.toml) as Markdown grouped by status: what the game binaries reach, what only god mode shows, and what floats (test-only, tooling, not built), with any open wiring-check findings. Report only; `check:bsl-sentinels` runs the gating check."
+dir = "rust"
+run = "cargo run -p bsl-lint --locked -- --wiring-report"
 
 [tasks."bsl:fuel-check"]
 description = "Report declared fuel, computed bounds and headroom for the explicit content-set subset in bsl_fuel_report.rs. This does not enumerate the complete content-sets.toml manifest or run ticks; ordinary load errors still fail the report."

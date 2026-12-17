@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::law;
-use super::law::{GovernmentError, LawJurisdiction, GOVERNMENT_SCHEMA_VERSION};
+use super::law::{GovernmentError, LawJurisdiction, LawRow, GOVERNMENT_SCHEMA_VERSION};
 use super::party::{PartyLine, PartyTerms};
 use crate::EventId;
 
@@ -315,6 +315,121 @@ impl Body {
             .into_iter()
             .find(|(_, seats)| *seats >= needed)
             .map(|(organization, _)| organization))
+    }
+}
+
+/// How one seat voted on a bill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeatVote {
+    /// For the bill.
+    Aye,
+    /// Against it.
+    Nay,
+}
+
+/// One seat's vote: the seat, the organization that held it and how it voted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeatRollCall {
+    /// The seat's number.
+    pub seat: u16,
+    /// Its holder, who decides its vote.
+    pub organization: u64,
+    /// The vote.
+    pub vote: SeatVote,
+}
+
+/// A body's vote on a bill, seat by seat, and the Executive's veto (design A.3, D.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RollCall {
+    /// The organization that moved the bill from its seat.
+    pub mover: u64,
+    /// The bill: the row the body enacts if it passes and survives the veto.
+    pub bill: LawRow,
+    /// Each seat's vote, in seat order.
+    pub seats: Vec<SeatRollCall>,
+    /// The votes for.
+    pub ayes: u16,
+    /// The votes against.
+    pub nays: u16,
+    /// Whether the ayes pass the bill.
+    pub passed: bool,
+    /// Whether the Executive vetoed the bill that passed.
+    pub vetoed: bool,
+    /// Whether the ayes override that veto.
+    pub overridden: bool,
+}
+
+impl RollCall {
+    /// Whether the bill is law: it passed, and the Executive did not veto it or the body overrode
+    /// the veto.
+    #[must_use]
+    pub const fn enacted(&self) -> bool {
+        self.passed && (!self.vetoed || self.overridden)
+    }
+}
+
+impl Body {
+    /// The roll call on `bill`, moved by `mover` from a seat of this body, where `owners` is the
+    /// organization of the owners' class (design A.3). Each seat votes as its holder decides: the
+    /// mover's seats for its own bill, the owners' seats for a bill whose row pays the households
+    /// that receive ownership income, and every other seat against. No seat draws a die. The
+    /// County Executive, held by the owners, vetoes a bill that passes and pays its class nothing
+    /// (Charter 4.112(a)(7)); the body overrides it with the votes that override (Charter
+    /// 3.115(5)).
+    ///
+    /// # Errors
+    ///
+    /// `BillOutsideBody` for a row of another jurisdiction, `MoverHoldsNoSeat`, the refusals of
+    /// [`LawRow::validate`] and of [`Body::validate`].
+    pub fn roll_call(
+        &self,
+        bill: &LawRow,
+        mover: u64,
+        owners: u64,
+    ) -> Result<RollCall, GovernmentError> {
+        self.validate()?;
+        bill.validate()?;
+        if bill.jurisdiction != self.jurisdiction {
+            return Err(GovernmentError::BillOutsideBody);
+        }
+        if self.seats_held_by(mover) == 0 {
+            return Err(GovernmentError::MoverHoldsNoSeat);
+        }
+        let pays_owners = bill.lever.pays_ownership_income();
+        let seats: Vec<SeatRollCall> = self
+            .seats
+            .iter()
+            .map(|seat| {
+                let aye =
+                    seat.organization == mover || (seat.organization == owners && pays_owners);
+                SeatRollCall {
+                    seat: seat.number,
+                    organization: seat.organization,
+                    vote: if aye { SeatVote::Aye } else { SeatVote::Nay },
+                }
+            })
+            .collect();
+        let ayes = seats
+            .iter()
+            .filter(|seat| seat.vote == SeatVote::Aye)
+            .count();
+        let passed = self.terms.passes(ayes)?;
+        let vetoed = passed && !pays_owners;
+        let overridden = vetoed && self.terms.overrides(ayes)?;
+        let count = |votes: usize| u16::try_from(votes).map_err(|_| GovernmentError::Arithmetic);
+        Ok(RollCall {
+            mover,
+            bill: bill.clone(),
+            ayes: count(ayes)?,
+            nays: count(seats.len() - ayes)?,
+            seats,
+            passed,
+            vetoed,
+            overridden,
+        })
     }
 }
 

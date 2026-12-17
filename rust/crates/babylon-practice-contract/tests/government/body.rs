@@ -315,7 +315,10 @@ fn a_body_has_one_spelling_in_bytes() {
 
 /// A bill of the Commission's: `lever` set to `value`, in force from period 55 and moved by the
 /// receipt `[7; 32]`.
-fn bill(lever: practice_contract::Lever, value: practice_contract::LawValue) -> practice_contract::LawRow {
+fn bill(
+    lever: practice_contract::Lever,
+    value: practice_contract::LawValue,
+) -> practice_contract::LawRow {
     practice_contract::LawRow {
         jurisdiction: WAYNE,
         lever,
@@ -435,10 +438,10 @@ fn a_roll_call_is_refused_where_the_mover_holds_no_seat_or_the_bill_is_not_the_b
         Err(GovernmentError::MoverHoldsNoSeat),
         "a bill is moved from a seat"
     );
-    let mut state_bill = county_floor();
-    state_bill.jurisdiction = LawJurisdiction::State(MICHIGAN);
+    let mut oakland_bill = county_floor();
+    oakland_bill.jurisdiction = LawJurisdiction::Place(*b"26125");
     assert_eq!(
-        after_winning(ORGANIZATION, 10).roll_call(&state_bill, ORGANIZATION, INCUMBENTS),
+        after_winning(ORGANIZATION, 10).roll_call(&oakland_bill, ORGANIZATION, INCUMBENTS),
         Err(GovernmentError::BillOutsideBody)
     );
 }

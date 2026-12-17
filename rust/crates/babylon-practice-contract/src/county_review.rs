@@ -9,6 +9,7 @@ mod away;
 mod codec;
 mod decimal;
 mod government;
+mod law;
 mod place;
 mod preview;
 mod projection;
@@ -21,6 +22,12 @@ pub use codec::*;
 pub use government::{
     county_count_events, county_seating_events, CountyCount, CountyGovernment,
     CountyGovernmentTerms, COUNTY_COUNT, COUNTY_SEATING, COUNTY_SEAT_COUNTED, COUNTY_SEAT_TAKEN,
+};
+pub use law::{
+    county_law_events, county_motion_events, county_roll_call_events, CountyLaw, CountyMotion,
+    CountyRollCall, COUNTY_BILL_FAILED, COUNTY_BILL_PASSED, COUNTY_LAW_ENACTED,
+    COUNTY_LAW_IN_FORCE, COUNTY_LAW_PREEMPTED, COUNTY_MOTION, COUNTY_ROLL_CALL,
+    COUNTY_ROLL_CALL_VOTE, COUNTY_VETO, COUNTY_VETO_OVERRIDDEN,
 };
 pub use place::*;
 pub use preview::*;

@@ -108,6 +108,8 @@ pub enum GovernmentError {
     InvalidSeatTerm,
     /// A seat's number is not one of the body's.
     NoSuchSeat,
+    /// A bill is moved by an organization that holds no seat of the body.
+    MoverHoldsNoSeat,
     /// An exact sum, difference or product left its range.
     Arithmetic,
     /// A day the civil calendar does not hold, or a year outside 1 to 9999.
@@ -312,6 +314,22 @@ impl Lever {
             Self::LocalLabourPreemption | Self::PublicStrikeBan => {
                 matches!(jurisdiction, LawJurisdiction::State(_))
             }
+        }
+    }
+
+    /// Whether a row of this lever pays the households that receive ownership income: what an
+    /// owners' seat and the owners' Executive vote for (design A.3). None does. A county pay floor
+    /// pays the county's own workers; an order when short changes no household's row directly;
+    /// the others are not rows of the county's own account (design D.2).
+    #[must_use]
+    pub const fn pays_ownership_income(self) -> bool {
+        match self {
+            Self::CountyPayFloor
+            | Self::OrderWhenShort
+            | Self::PrivatePayFloor
+            | Self::MinimumWage
+            | Self::LocalLabourPreemption
+            | Self::PublicStrikeBan => false,
         }
     }
 
@@ -676,6 +694,16 @@ pub(super) fn stand_in_register_order(rows: &[LawRow]) -> Result<bool, Governmen
         last = Some(key);
     }
     Ok(true)
+}
+
+/// Whether `rows` stand in the register's order, each once: how the county keeps the rows its
+/// body enacted.
+///
+/// # Errors
+///
+/// The refusals of [`LawRow::validate`].
+pub(crate) fn government_rows_in_register_order(rows: &[LawRow]) -> Result<bool, GovernmentError> {
+    stand_in_register_order(rows)
 }
 
 impl LawRegister {

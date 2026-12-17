@@ -399,7 +399,11 @@ fn seat(
         Some(_) => None,
         None => government.waiting,
     };
-    Ok(CountyGovernment { body, waiting })
+    Ok(CountyGovernment {
+        body,
+        waiting,
+        law: government.law,
+    })
 }
 
 /// The county's government in the period `facts` closed.
@@ -482,6 +486,8 @@ pub(super) fn hold_government(
         });
     }
     let votes = count.hour_charges.clone();
+    // The county's law stands through the count: a count changes seats, not rows.
+    let law = government.map(|government| government.law).unwrap_or_default();
     Ok(HeldGovernment {
         government: Some(CountyGovernment {
             body,
@@ -491,6 +497,7 @@ pub(super) fn hold_government(
                 seated_period: cycle.seated,
                 count,
             }),
+            law,
         }),
         votes,
     })

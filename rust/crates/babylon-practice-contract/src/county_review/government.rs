@@ -9,6 +9,7 @@
 use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
 
+use super::law::CountyLaw;
 use super::types::{CountyReviewConfig, CountyReviewError};
 use crate::{
     Body, BodyCount, BodyTerms, CausalEvent, CountyElectionCalendar, ElectionCycle, EventActor,
@@ -145,10 +146,13 @@ pub struct CountyGovernment {
     pub body: Body,
     /// A count taken and not yet seated.
     pub waiting: Option<CountyCount>,
+    /// The bills the body moved, voted and enacted (design F.3 step 5): absent while none.
+    #[serde(default, skip_serializing_if = "CountyLaw::is_empty")]
+    pub law: CountyLaw,
 }
 
 /// Checks a government against the county's configuration: its body is the county's and valid,
-/// and a count waiting is of the same body, of seats the body has, and seated after it was taken.
+/// and a count waiting is of the same body, of seats the body has, and seated after it was taken; its law is the county's.
 ///
 /// # Errors
 ///
@@ -159,7 +163,10 @@ pub(super) fn validate_government(
 ) -> Result<(), CountyReviewError> {
     let body = &government.body;
     let jurisdiction = LawJurisdiction::Place(config.county);
-    if body.validate().is_err() || body.jurisdiction != jurisdiction {
+    if body.validate().is_err()
+        || body.jurisdiction != jurisdiction
+        || !government.law.is_of(jurisdiction)
+    {
         return Err(CountyReviewError::GovernmentShape);
     }
     let Some(waiting) = &government.waiting else {

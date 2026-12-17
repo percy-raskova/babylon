@@ -4,9 +4,8 @@
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     BodyCount, CountyCount, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
-    CountyLaw,
-    CountyReviewError, CountyReviewState, DecisionKind, EventActor, EventCause, EventKind,
-    LawJurisdiction, SeatCount, SlateVotes, GOVERNMENT_OPENING,
+    CountyLaw, CountyReviewError, CountyReviewState, DecisionKind, EventActor, EventCause,
+    EventKind, LawJurisdiction, SeatCount, SlateVotes, GOVERNMENT_OPENING,
 };
 
 use super::support;
@@ -285,7 +284,10 @@ fn a_counts_digest_follows_its_content() {
 }
 
 /// The challenger's bills, moved by its receipt `[7; 32]` in period 53 and in force from 55.
-fn bill(lever: practice_contract::Lever, value: practice_contract::LawValue) -> practice_contract::LawRow {
+fn bill(
+    lever: practice_contract::Lever,
+    value: practice_contract::LawValue,
+) -> practice_contract::LawRow {
     practice_contract::LawRow {
         jurisdiction: LawJurisdiction::Place(*b"26163"),
         lever,
@@ -576,5 +578,9 @@ fn a_roll_calls_digest_follows_its_content() {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
 }

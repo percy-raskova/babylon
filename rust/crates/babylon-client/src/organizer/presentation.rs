@@ -453,7 +453,11 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::CallStrike { .. } => view.contact_hours,
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::MoveBill { .. } => view.contact_hours,
         OrganizerChoice::Hold if view.standing.authorized => view.contact_hours,
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             let kind = if choice == OrganizerChoice::LocalAid {
@@ -472,10 +476,6 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         OrganizerChoice::DeclareDoctrine { .. } => {
             super::doctrine::declaration_hours(view, choice).unwrap_or(0)
         }
-        OrganizerChoice::DeclareCampaign { .. }
-        | OrganizerChoice::FileCandidacy { .. }
-        | OrganizerChoice::Canvass { .. }
-        | OrganizerChoice::MoveBill { .. } => view.contact_hours,
         // Authenticated collection hours are carried by the snapshot.
         OrganizerChoice::Collect
         | OrganizerChoice::Hold

@@ -439,12 +439,12 @@ fn practice<'a>(
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::CallStrike { .. } => Some(view.contact_hours),
-        OrganizerChoice::Hold if view.standing.authorized => Some(view.contact_hours),
-        OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. } => Some(view.contact_hours),
+        OrganizerChoice::Hold if view.standing.authorized => Some(view.contact_hours),
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike

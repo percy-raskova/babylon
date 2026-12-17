@@ -1,0 +1,84 @@
+# Fixture registry: every detected subsystem, all wiring true.
+
+[[subsystem]]
+id = "crate/babylon-persistence"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-persistence"
+consumer = "rust/crates/babylon-client/src/main.rs::babylon_persistence"
+effect = "Runs campaigns."
+
+[[subsystem]]
+id = "crate/babylon-client"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-client"
+consumer = "rust/crates/babylon-client/src/main.rs::main"
+effect = "The game window."
+
+[[subsystem]]
+id = "crate/core"
+kind = "crate"
+status = "live"
+producer = "rust/crates/core"
+consumer = "rust/crates/babylon-persistence/src/catalog.rs::core::record"
+effect = "Records events."
+
+[[subsystem]]
+id = "crate/orphan"
+kind = "crate"
+status = "test-only"
+producer = "rust/crates/orphan"
+effect = "Heat."
+reason = "Only a dev-dependency."
+tracking = "PER-1"
+
+[[subsystem]]
+id = "rule/live"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/live.bsl"
+consumer = "rust/crates/babylon-persistence/src/catalog/roster.rs::scenarios/live.bsl"
+effect = "The live rule."
+
+[[subsystem]]
+id = "rule/floating"
+kind = "rule-file"
+status = "test-only"
+producer = "content/scenarios/floating.bsl"
+effect = "A rule only tests load."
+reason = "Only a cfg(test) module includes it."
+tracking = "PER-2"
+
+[[subsystem]]
+id = "phase/metabolism"
+kind = "phase"
+status = "live"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::metabolism"
+consumer = "content/scenarios/live.bsl::metabolism"
+effect = "The live rule runs after metabolism."
+
+[[subsystem]]
+id = "phase/doctrine"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::doctrine"
+effect = "Doctrine."
+reason = "No rule homes here."
+tracking = "PER-3"
+
+[[subsystem]]
+id = "event/period_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/catalog.rs::period_events"
+consumer = "rust/crates/babylon-persistence/src/bin/babylon-runtime.rs::period_events"
+effect = "The period's events."
+
+[[subsystem]]
+id = "feature/mods"
+kind = "feature"
+status = "not-built"
+effect = "Mods load at New Game."
+reason = "Nothing reads a mod directory."
+tracking = "PER-4"

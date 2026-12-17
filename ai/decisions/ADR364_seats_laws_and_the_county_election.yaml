@@ -524,6 +524,17 @@ ADR364_seats_laws_and_the_county_election:
     full), and the development fixture with ten seats. Step 7 and the
     client's part of step 14 belong to another thread.
 
+    Step 9, fourth run 2026-12-17 after 24791d0: a person away is one
+    household's county pay (R5), so the holder's standing vote pools.
+    Two plays with a $36 pledge ran to period 58, exit 0, money exact, no
+    engine error, and no seat won, so no bill was moved. Larger road's
+    primary at 47: 5,252 for the incumbents, 847 for the organization (the
+    third run's $36 play: 9,638 to 2,355). Petition's general at 51: 3,684
+    to 633 (third run, $20: 7,596 to 45). The holder's standing vote in
+    district 1 fell by 45 to 52 per cent; reach (11,371 and 17,789 of
+    about 46,800 households) is still the limit. Wayne's opening is
+    unchanged (95,444).
+
     Step 9, third run 2026-12-17 after 09abc1b: the count is held on the
     game's real tick on every road, and no road wins a seat. People at work
     away at a county-funded crew are paid with their home crew's rows (R5),

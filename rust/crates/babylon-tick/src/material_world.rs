@@ -5,14 +5,14 @@
 
 mod adjustment_receipt;
 mod agency_paid_receipt;
-mod city_pd;
-pub mod city_pd_detention;
-pub(crate) mod city_pd_execution;
-pub mod city_pd_stoppage;
 #[cfg(test)]
 mod campaign_fee_tests;
 #[cfg(test)]
 mod campaign_slates_tests;
+mod city_pd;
+pub mod city_pd_detention;
+pub(crate) mod city_pd_execution;
+pub mod city_pd_stoppage;
 #[cfg(test)]
 mod county_debt_bind_tests;
 pub(crate) mod county_government;
@@ -50,6 +50,7 @@ mod maintenance_receipt;
 #[cfg(test)]
 mod mechanized_tests;
 
+mod campaign_fee;
 mod doctrine_purchase;
 mod monetary_receipt;
 

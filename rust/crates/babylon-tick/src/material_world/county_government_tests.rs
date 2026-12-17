@@ -246,7 +246,8 @@ fn with_no_campaign_nothing_is_counted() {
         &state,
         &facts,
         &[],
-        &county_government::campaign_slates(),
+        &county_government::campaign_slates(Some(&terms()), &config, &state.roster, None, 51)
+            .expect("no campaign"),
         || panic!("with nobody filed, the county's pay is never read"),
     )
     .expect("the county's government holds");

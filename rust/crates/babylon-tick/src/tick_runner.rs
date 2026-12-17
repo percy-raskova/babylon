@@ -2137,6 +2137,10 @@ enum PublicAct {
     StrikeCall,
     /// A contact made at another workplace of the county (ADR360 R8).
     WorkplaceContact,
+    /// A candidacy filed for a seat of the county's body (elections and government design C.2).
+    Candidacy,
+    /// A canvass of the neighbourhood's doors.
+    Canvass,
 }
 
 impl PublicAct {
@@ -2155,6 +2159,10 @@ impl PublicAct {
                 Self::WorkplaceContact,
                 OrganizerOutcome::WorkplaceContactMade,
             )),
+            OrganizerChoice::FileCandidacy { .. } => {
+                Some((Self::Candidacy, OrganizerOutcome::CandidacyFiled))
+            }
+            OrganizerChoice::Canvass { .. } => Some((Self::Canvass, OrganizerOutcome::CanvassMade)),
             OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Collect
             | OrganizerChoice::LocalAid
@@ -2167,8 +2175,6 @@ impl PublicAct {
             | OrganizerChoice::WithdrawStrike
             | OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::DeclareCampaign { .. }
-            | OrganizerChoice::FileCandidacy { .. }
-            | OrganizerChoice::Canvass { .. }
             | OrganizerChoice::SendMembers { .. }
             | OrganizerChoice::MoveBill { .. } => None,
         }
@@ -2180,6 +2186,64 @@ impl PublicAct {
             Self::Agitation => "agitation",
             Self::StrikeCall => "strike call",
             Self::WorkplaceContact => "workplace contact",
+            Self::Candidacy => "candidacy",
+            Self::Canvass => "canvass",
+        }
+    }
+
+    /// The proof that admits the record of this act, published from the period just closed.
+    const fn proof<'a>(
+        self,
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a babylon_practice_contract::OrganizerState,
+        entries: &'a babylon_practice_contract::OrganizerPeriodJournalEntries,
+        closed: &'a babylon_material_circuit::MaterialCircuitState,
+    ) -> crate::public_venue::PublicVenueSourceProof<'a> {
+        use crate::public_venue::PublicVenueSourceProof;
+        match self {
+            Self::Contact => PublicVenueSourceProof::Contact {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::Agitation => PublicVenueSourceProof::Agitation {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::StrikeCall => PublicVenueSourceProof::StrikeCall {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::WorkplaceContact => PublicVenueSourceProof::WorkplaceContact {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::Candidacy => PublicVenueSourceProof::Candidacy {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::Canvass => PublicVenueSourceProof::Canvass {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
         }
     }
 }
@@ -2187,10 +2251,11 @@ impl PublicAct {
 /// Publish at the public venue the act `commitment` completed in the period just sealed, and
 /// admit the record as a source City PD may read from the next period on.
 ///
-/// The venue publishes a completed workplace contact, a held agitation, a called strike and a
-/// contact made at another workplace of the county (ADR360 R8): each is public from the period it
-/// happens, whatever the State holds (ADR344 R4). Every other act, and one of these that did not
-/// happen, leaves the venue as it was.
+/// The venue publishes a completed workplace contact, a held agitation, a called strike, a
+/// contact made at another workplace of the county (ADR360 R8), a filed candidacy and a canvass
+/// (elections and government design C.2): each is public from the period it happens, whatever the
+/// State holds (ADR344 R4). Every other act, and one of these that did not happen, leaves the
+/// venue as it was.
 fn publish_organizer_act(
     candidate: &mut PreparedMaterialWorld,
     catalog: &MaterialCatalog,
@@ -2198,7 +2263,6 @@ fn publish_organizer_act(
     commitment: &OrganizerCommitment,
     resolver: &StableElementResolver,
 ) -> Result<(), String> {
-    use crate::public_venue::PublicVenueSourceProof;
     let Some((act, published)) = PublicAct::of(commitment.command.choice) else {
         return Ok(());
     };
@@ -2226,6 +2290,8 @@ fn publish_organizer_act(
         PublicAct::Agitation => crate::public_venue::publish_public_agitation,
         PublicAct::StrikeCall => crate::public_venue::publish_public_strike_call,
         PublicAct::WorkplaceContact => crate::public_venue::publish_public_workplace_contact,
+        PublicAct::Candidacy => crate::public_venue::publish_public_candidacy,
+        PublicAct::Canvass => crate::public_venue::publish_public_canvass,
     };
     let record = publish(
         &history.policy,
@@ -2253,36 +2319,7 @@ fn publish_organizer_act(
         .and_then(|journal| journal.latest())
         .ok_or_else(|| "public venue lacks organizer evidence".to_owned())?;
     let closed = register.state();
-    let proof = match act {
-        PublicAct::Contact => PublicVenueSourceProof::Contact {
-            config,
-            commitment,
-            organizer,
-            entries,
-            closed,
-        },
-        PublicAct::Agitation => PublicVenueSourceProof::Agitation {
-            config,
-            commitment,
-            organizer,
-            entries,
-            closed,
-        },
-        PublicAct::StrikeCall => PublicVenueSourceProof::StrikeCall {
-            config,
-            commitment,
-            organizer,
-            entries,
-            closed,
-        },
-        PublicAct::WorkplaceContact => PublicVenueSourceProof::WorkplaceContact {
-            config,
-            commitment,
-            organizer,
-            entries,
-            closed,
-        },
-    };
+    let proof = act.proof(config, commitment, organizer, entries, closed);
     let token = crate::public_venue::admit_public_venue_source(
         register
             .public_venue()
@@ -2534,12 +2571,13 @@ where
                         // and holds a retail business in the organization's county for the price to
                         // pay. Worlds without the pay fight carry no organization payment, so there
                         // the figure is 0 and every such declaration resolves `DoctrineFundsShort`.
+                        // A filing reads the same cash where the county's account can take its fee.
                         // Order within the period: last period's bail, purchase and strike pay were
                         // paid at this opening, before the close; the declaration spends first; the
                         // meeting's bail pays from what it left; the weighing after the tick reserves
                         // both before strike pay, so together they never pass the cash.
                         let funds_micros = candidate
-                            .organizer_doctrine_funds(
+                            .organizer_act_funds(
                                 organizer_catalog.ok_or_else(|| {
                                     transaction_error(
                                         identity,
@@ -2548,6 +2586,7 @@ where
                                     )
                                 })?,
                                 config,
+                                commitment.map(|accepted| accepted.command.choice),
                             )
                             .map_err(|error| {
                                 transaction_error(

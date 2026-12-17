@@ -3,6 +3,7 @@
 use super::adjustment_receipt::{self, Rests};
 use super::agency_paid_receipt;
 use super::aid_receipt;
+use super::campaign_fee;
 use super::city_pd::DecodedCityPdAttemptEvidence;
 use super::city_pd::{self, CityPdRegister, CityPdRegisterError};
 use super::collection_receipt;
@@ -51,6 +52,7 @@ use babylon_material_circuit::ResidentWorkforceAttrition;
 use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
+use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerPartnerFacts;
 use babylon_practice_contract::PerceivedThreat;
 use babylon_practice_contract::PublicVenueHistory;
@@ -1333,18 +1335,32 @@ impl PreparedMaterialWorld {
     ///
     /// # Errors
     /// `Organizer` for a refusal of the organization's period; the household time book's bindings.
-    /// What a doctrine declaration of this period can spend from the organization's account (PER-409): the
-    /// account's cash after the close where the world weighs the pay fight and holds a business in the
-    /// organization's county for the price to pay; nothing otherwise, so every node with a money price resolves
-    /// `DoctrineFundsShort`. The meeting's support of the period pays from what the declaration left.
+    /// What the act `choice` of this period can spend from the organization's account. A doctrine declaration
+    /// (PER-409): the account's cash after the close where the world weighs the pay fight and holds a business in
+    /// the organization's county for the price to pay; nothing otherwise, so every node with a money price
+    /// resolves `DoctrineFundsShort`. A filing: the same cash where the county's account can take the fee
+    /// (MCL 46.411); nothing otherwise, so it resolves `FilingFeeShort`. The meeting's support of the period pays
+    /// from what the act left.
     ///
     /// # Errors
     /// `Wire` for an organization account the book does not hold.
-    pub(crate) fn organizer_doctrine_funds(
+    pub(crate) fn organizer_act_funds(
         &self,
         catalog: &MaterialCatalog,
         config: &OrganizerConfig,
+        choice: Option<OrganizerChoice>,
     ) -> Result<i128, MaterialWorldError> {
+        if choice.is_some_and(campaign_fee::pays_fee) {
+            return campaign_fee::funds(
+                &self.register.state,
+                config,
+                self.register.pay_fight.as_ref(),
+                self.register
+                    .county_review
+                    .as_ref()
+                    .map(CountyReviewRegister::config),
+            );
+        }
         doctrine_purchase::funds(
             catalog,
             &self.register.state,
@@ -1481,6 +1497,16 @@ impl PreparedMaterialWorld {
             self.register.organizer_journal(),
             self.register.completed_tick,
         )?;
+        // The fee of the candidacy the period filed (MCL 46.411) is the organization's payment to the county.
+        let fee = campaign_fee::order(
+            self.register.organizer_config(),
+            self.register.organizer_journal(),
+            self.register
+                .county_review
+                .as_ref()
+                .map(CountyReviewRegister::config),
+            self.register.completed_tick,
+        )?;
         // The member shares are read from the roster and this close's staffing (ADR348 R6).
         let shares = match (
             self.register.organizer_config(),
@@ -1492,7 +1518,7 @@ impl PreparedMaterialWorld {
             _ => Vec::new(),
         };
         let asks = PayFightAsks {
-            payments: doctrine_purchase::merged(bail.into_iter().chain(purchase))?,
+            payments: doctrine_purchase::merged(bail.into_iter().chain(purchase).chain(fee))?,
             shares,
             ..asks.clone()
         };

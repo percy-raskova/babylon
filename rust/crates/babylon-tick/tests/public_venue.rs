@@ -389,7 +389,10 @@ fn a_canvass_requires_the_made_receipt_and_its_closed_debit() {
             .organizer_journal()
             .and_then(|journal| journal.latest())
             .expect("the period's entries");
-        assert_eq!(entries.receipts[0].outcome, OrganizerOutcome::CampaignDeclared);
+        assert_eq!(
+            entries.receipts[0].outcome,
+            OrganizerOutcome::CampaignDeclared
+        );
     }
     let accepted = organizer_aid_fixture::commitment(&session, OrganizerChoice::Canvass { site });
     let candidate = organizer_aid_fixture::prepare(&session, Some(&accepted));

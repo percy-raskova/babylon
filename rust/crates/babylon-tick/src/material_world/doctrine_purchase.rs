@@ -124,8 +124,8 @@ pub(super) fn order(
 /// `rows` as the weighing takes them: in increasing order of organization and payee, one row for
 /// each pair, the amounts of a pair summed exactly.
 ///
-/// Bail pays a public account and a purchase a site's, so the two never share a payee today; the
-/// sum keeps the rows valid if a later payment does.
+/// Bail pays a public account and a purchase a site's; a filing's fee (`campaign_fee`) pays the
+/// county's account, which bail may also pay, and the sum keeps the rows valid when they do.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.

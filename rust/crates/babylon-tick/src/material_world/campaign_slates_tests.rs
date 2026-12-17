@@ -89,23 +89,23 @@ fn a_campaign_that_filed_is_a_slate_at_its_count_and_its_doors_land_in_its_distr
     let doors = 5;
     let filed = campaign(doors, vec![]);
     let slates = slates(&config, &state, &filed, 51);
-    let [slate] = slates.as_slice() else {
+    let [taken] = slates.as_slice() else {
         panic!("one slate: {slates:?}");
     };
-    assert_eq!(slate.organization, CHALLENGER);
-    assert_eq!(slate.seats, vec![1]);
+    assert_eq!(taken.organization, CHALLENGER);
+    assert_eq!(taken.seats, vec![1]);
     assert_eq!(
-        slate.programme,
+        taken.programme,
         filed
             .programme
             .programme(*b"26163", 55, EventId(DECLARED_BY))
             .expect("the pledge"),
         "the pledge is in force two periods after the seating at 53"
     );
-    assert!(slate.reach.rows.iter().all(|row| row.seat == 1));
-    let reached: u64 = slate.reach.rows.iter().map(|row| row.households).sum();
+    assert!(taken.reach.rows.iter().all(|row| row.seat == 1));
+    let reached: u64 = taken.reach.rows.iter().map(|row| row.households).sum();
     assert_eq!(reached, doors.min(district_households(&state, 1, None)));
-    for row in &slate.reach.rows {
+    for row in &taken.reach.rows {
         let there = state
             .roster
             .rows
@@ -181,7 +181,11 @@ fn a_campaign_that_filed_for_nothing_or_is_not_counted_is_no_slate() {
     unfiled.candidacies.clear();
     assert_eq!(slates(&config, &state, &unfiled, 51), vec![]);
     let filed = campaign(5, vec![]);
-    assert_eq!(slates(&config, &state, &filed, 50), vec![], "before its count");
+    assert_eq!(
+        slates(&config, &state, &filed, 50),
+        vec![],
+        "before its count"
+    );
     assert_eq!(
         slates(&config, &state, &filed, 103),
         vec![],

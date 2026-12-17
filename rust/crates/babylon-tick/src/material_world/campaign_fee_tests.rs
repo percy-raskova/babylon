@@ -8,9 +8,9 @@ use babylon_material_circuit::{
     AccountId, OrganizationAccountId, OrganizationPaymentOrder, PublicAccountId,
 };
 use babylon_practice_contract::{
-    OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig, OrganizerElectionCycle,
-    OrganizerElectionTerms, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
-    OrganizationMemberId, MICHIGAN_COUNTY_FILING_FEE_MICROS,
+    OrganizationMemberId, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
+    OrganizerElectionCycle, OrganizerElectionTerms, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, MICHIGAN_COUNTY_FILING_FEE_MICROS,
 };
 
 use super::campaign_fee;
@@ -73,7 +73,7 @@ fn a_filing_fee_is_one_payment_from_the_organizations_account_to_the_countys() {
     let journal = filed(6, ACCOUNT);
     assert_eq!(
         campaign_fee::order(Some(&config), Some(&journal), Some(&county), 6),
-        Ok(Some(fee.clone()))
+        Ok(Some(fee))
     );
     assert_eq!(
         campaign_fee::order(Some(&config), Some(&journal), Some(&county), 7),
@@ -92,7 +92,7 @@ fn a_filing_fee_is_one_payment_from_the_organizations_account_to_the_countys() {
     // Bail and the fee both pay the county: one row of their exact sum.
     let bail = OrganizationPaymentOrder {
         amount: Currency::from_micro_units(7),
-        ..fee.clone()
+        ..fee
     };
     assert_eq!(
         doctrine_purchase::merged([bail, fee]).expect("small sums"),

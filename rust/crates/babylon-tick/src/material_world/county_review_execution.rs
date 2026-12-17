@@ -63,7 +63,13 @@ pub(crate) fn resolve(
         opening.state(),
         &facts,
         session,
-        &county_government::campaign_slates(),
+        &county_government::campaign_slates(
+            government,
+            opening.config(),
+            &opening.state().roster,
+            register.organizer_config().zip(register.organizer_state()),
+            period,
+        )?,
         || county_government::county_pay(opening.config(), &facts, register.state()),
     )?;
     let next = CountyReviewState {

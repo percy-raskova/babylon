@@ -8,8 +8,8 @@
 //! nobody files keeps every byte of the county's frame: nothing is counted, the county's pay is
 //! never read and no event is filed.
 //!
-//! Step 3 builds the organization's campaign acts. Until then no organization files for a seat:
-//! [`campaign_slates`] is the seam where its campaign will feed the count.
+//! The organization's campaign (step 3) feeds the count through [`campaign_slates`]: a campaign
+//! that filed for a seat is a slate at the count of its election.
 
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
@@ -19,8 +19,9 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     Body, CausalEvent, CountyCount, CountyCrewPay, CountyGovernment, CountyGovernmentTerms,
     CountyPeriodFacts, CountyReviewConfig, CountyReviewState, DecisionKind, Electorate,
-    EventDecision, EventError, GovernmentError, HourCharge, LawRegister, PayMode,
-    PeriodEventsError, Seat, Slate,
+    EventDecision, EventError, EventId, GovernmentError, HourCharge, LawRegister,
+    OrganizationRoster, OrganizerCampaign, OrganizerConfig, OrganizerState, PayMode,
+    PeriodEventsError, PositionKey, Reach, ReachRow, Roster, RosterRow, Seat, Slate,
 };
 
 use super::county_review::CountyReviewRegisterError;
@@ -40,16 +41,244 @@ impl From<GovernmentError> for MaterialWorldError {
     }
 }
 
+/// Periods from the seating to the period a pledge is in force: the seated body votes on the
+/// programme in the period after its seating, and the rows it enacts take effect in the next.
+const PLEDGE_AFTER_SEATING: u64 = 2;
+
+/// What one organization's campaign reached, and who runs it.
+pub(super) struct CampaignReach<'a> {
+    /// The organization, by the actor identity the organizer uses.
+    pub(super) organization: u64,
+    /// The district of its neighbourhood, where its doors land.
+    pub(super) home_seat: u16,
+    pub(super) campaign: &'a OrganizerCampaign,
+    /// Its member households, where it keeps a roster.
+    pub(super) members: Option<&'a OrganizationRoster>,
+}
+
 /// The slates of the organizations that filed for a seat of the Commission, each with its
-/// programme and its reach.
+/// programme and its reach: the organizer's campaign, where it filed for a seat in the election
+/// counted in `period` (elections and government design B.2, F.3 step 3). The county's roster
+/// `roster` is the one the count reads. A game without the Commission's terms, an organizer or a
+/// campaign in this county files nothing.
 ///
-/// No organization can file yet: the campaign acts are step 3 of the design, built after PR #1231
-/// merges because City PD reads the campaign's public records. Step 3 replaces this with the
-/// campaigns of the organizer's state (declared programme, seats filed for, members, contacts and
-/// canvass reach since the declaration), read from the register the period closed in.
-#[must_use]
-pub(super) const fn campaign_slates() -> Vec<Slate> {
-    Vec::new()
+/// # Errors
+///
+/// The refusals of [`campaign_slate`].
+pub(super) fn campaign_slates(
+    government: Option<&CountyGovernmentTerms>,
+    config: &CountyReviewConfig,
+    roster: &Roster,
+    organizer: Option<(&OrganizerConfig, &OrganizerState)>,
+    period: u64,
+) -> Result<Vec<Slate>, MaterialWorldError> {
+    let (Some(government), Some((organizer, state))) = (government, organizer) else {
+        return Ok(Vec::new());
+    };
+    let (Some(terms), Some(book)) = (&organizer.election, &state.election) else {
+        return Ok(Vec::new());
+    };
+    let Some(campaign) = &book.campaign else {
+        return Ok(Vec::new());
+    };
+    if terms.county() != Some(government.county) {
+        return Ok(Vec::new());
+    }
+    let reach = CampaignReach {
+        organization: organizer.controlled_actor_id,
+        home_seat: terms.home_seat,
+        campaign,
+        members: state.organization.as_ref().map(|book| &book.roster),
+    };
+    Ok(campaign_slate(government, config, roster, &reach, period)?
+        .into_iter()
+        .collect())
+}
+
+/// The campaign's slate at the count of `period`, if it filed for a seat in the election counted
+/// then: its programme in force two periods after the seating, enacted by its declaration; the
+/// seats it filed for; and the households that know the programme (design B.2).
+///
+/// - Its doors land in its home district: they are spread over the positions there by cumulative
+///   floors over each position's households in the district, up to every household of it.
+/// - Its members' contacts at a workplace reached the households of the crews there; the people of
+///   a workplace live anywhere in the county, so that reach falls in every district
+///   ([`Reach::county_wide`]), spread over the crews' positions the same way.
+/// - Its member households know the programme: a group that is a member whole, on every position
+///   of the group; a slice, on the group's positions at the slice's workplace.
+///
+/// No position of a district is reached more than it holds.
+///
+/// # Errors
+///
+/// The refusals of the calendar, the programme, the reach and the slate.
+pub(super) fn campaign_slate(
+    government: &CountyGovernmentTerms,
+    config: &CountyReviewConfig,
+    roster: &Roster,
+    reach: &CampaignReach<'_>,
+    period: u64,
+) -> Result<Option<Slate>, MaterialWorldError> {
+    let campaign = reach.campaign;
+    let Some(cycle) = government.counted_in(period)? else {
+        return Ok(None);
+    };
+    if cycle.election_year != campaign.election_year || campaign.candidacies.is_empty() {
+        return Ok(None);
+    }
+    let seats = government.terms.seats;
+    let from = cycle
+        .seated
+        .checked_add(PLEDGE_AFTER_SEATING)
+        .ok_or(GovernmentError::Arithmetic)?;
+    let programme =
+        campaign
+            .programme
+            .programme(government.county, from, EventId(campaign.declared_by))?;
+    let in_district = |row: &RosterRow| district_share(row.households, seats, reach.home_seat);
+    let mut rows: Vec<ReachRow> = spread(campaign.doors, &roster.rows, |_| true, in_district)?
+        .into_iter()
+        .map(|(key, households)| ReachRow {
+            seat: reach.home_seat,
+            key,
+            households,
+        })
+        .collect();
+    let mut wide = Vec::new();
+    for workplace in &campaign.workplaces {
+        let crews = crews_at(
+            config,
+            workplace.workplace.site_id,
+            workplace.workplace.unit_id,
+        );
+        wide.extend(spread(
+            workplace.households,
+            &roster.rows,
+            |row| row.key.crew.is_some_and(|crew| crews.contains(&crew)),
+            |row| Ok(row.households),
+        )?);
+    }
+    if let Some(members) = reach.members {
+        wide.extend(member_reach(config, roster, members)?);
+    }
+    rows.extend(Reach::county_wide(seats, &wide)?.rows);
+    let reach_rows = capped(Reach::new(rows)?, roster, seats)?;
+    let seats_filed = campaign.candidacies.iter().map(|row| row.seat).collect();
+    Ok(Some(Slate::new(
+        reach.organization,
+        programme,
+        seats_filed,
+        reach_rows,
+    )?))
+}
+
+/// The households of the positions of `rows` that `holds`, as `households_of` counts them, given
+/// `reached` households by cumulative floors over them, and never more than they hold.
+fn spread(
+    reached: u64,
+    rows: &[RosterRow],
+    holds: impl Fn(&RosterRow) -> bool,
+    households_of: impl Fn(&RosterRow) -> Result<u64, GovernmentError>,
+) -> Result<Vec<(PositionKey, u64)>, MaterialWorldError> {
+    let mut keys = Vec::new();
+    let mut parts = Vec::new();
+    for row in rows.iter().filter(|row| holds(row)) {
+        keys.push(row.key);
+        parts.push(households_of(row)?);
+    }
+    let total = parts
+        .iter()
+        .try_fold(0_u64, |sum, part| sum.checked_add(*part));
+    let total = total.ok_or(GovernmentError::Arithmetic)?;
+    let split = babylon_kernel::shares::cumulative_floor_shares(
+        u128::from(reached.min(total)),
+        &parts,
+        total,
+    )
+    .ok_or(GovernmentError::Arithmetic)?;
+    keys.into_iter()
+        .zip(split.parts)
+        .map(|(key, households)| {
+            u64::try_from(households)
+                .map(|households| (key, households))
+                .map_err(|_| GovernmentError::Arithmetic.into())
+        })
+        .collect()
+}
+
+/// The crews of the county at the workplace `(site_id, unit_id)`, by index.
+fn crews_at(config: &CountyReviewConfig, site_id: [u8; 32], unit_id: [u8; 32]) -> Vec<u32> {
+    config
+        .crews
+        .iter()
+        .enumerate()
+        .filter(|(_, crew)| crew.site_id == site_id && crew.unit_id == unit_id)
+        .filter_map(|(index, _)| u32::try_from(index).ok())
+        .collect()
+}
+
+/// The positions the organization's member households hold: every position of a group that is a
+/// member whole, and a slice's households spread over its group's positions at its workplace. A
+/// member whose household is no group of the county's review is not in the county.
+fn member_reach(
+    config: &CountyReviewConfig,
+    roster: &Roster,
+    members: &OrganizationRoster,
+) -> Result<Vec<(PositionKey, u64)>, MaterialWorldError> {
+    let mut reach = Vec::new();
+    for member in members.members() {
+        let Some(group) = config
+            .groups
+            .iter()
+            .position(|group| group.group_id == member.household)
+            .and_then(|index| u32::try_from(index).ok())
+        else {
+            continue;
+        };
+        let of_group = |row: &RosterRow| row.key.group == group;
+        match member.slice {
+            None => reach.extend(
+                roster
+                    .rows
+                    .iter()
+                    .filter(|row| of_group(row))
+                    .map(|row| (row.key, row.households)),
+            ),
+            Some(slice) => {
+                let crews = crews_at(config, slice.site_id, slice.unit_id);
+                reach.extend(spread(
+                    slice.households,
+                    &roster.rows,
+                    |row| of_group(row) && row.key.crew.is_some_and(|crew| crews.contains(&crew)),
+                    |row| Ok(row.households),
+                )?);
+            }
+        }
+    }
+    Ok(reach)
+}
+
+/// `reach` with no row reaching more households than its position holds in its district.
+fn capped(reach: Reach, roster: &Roster, seats: u16) -> Result<Reach, MaterialWorldError> {
+    let mut rows = Vec::with_capacity(reach.rows.len());
+    for row in reach.rows {
+        let holds = roster
+            .rows
+            .iter()
+            .find(|position| position.key == row.key)
+            .map_or(Ok(0), |position| {
+                district_share(position.households, seats, row.seat)
+            })?;
+        rows.push(ReachRow {
+            households: row.households.min(holds),
+            ..row
+        });
+    }
+    Ok(Reach::new(rows)?)
+}
+
+fn district_share(households: u64, seats: u16, seat: u16) -> Result<u64, GovernmentError> {
+    babylon_practice_contract::district_share(households, seats, seat)
 }
 
 /// The Commission as it stands at `period` when no count has been taken: the incumbents hold every

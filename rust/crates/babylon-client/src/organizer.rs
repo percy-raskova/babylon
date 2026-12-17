@@ -31,6 +31,7 @@ mod scene;
 
 mod board;
 mod closing_report;
+mod contact;
 mod county_debt_ledger;
 mod county_debt_panel;
 mod decision_panel;
@@ -512,6 +513,7 @@ pub(crate) mod tests {
         view.organization_label = "Updated collective".into();
         let snapshot = OrganizerSnapshot {
             county_review: None,
+            engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
             collection: None,
@@ -1032,6 +1034,7 @@ pub(crate) mod tests {
                 request_id,
                 OrganizerSnapshot {
                     county_review: None,
+                    engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
                     collection: None,
@@ -1162,6 +1165,7 @@ pub(crate) mod tests {
                     request_id,
                     OrganizerSnapshot {
                         county_review: None,
+                        engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),
                         collection: None,

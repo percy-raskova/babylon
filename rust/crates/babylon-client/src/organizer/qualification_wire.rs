@@ -41,6 +41,7 @@ pub(super) fn primary_view(
         Workspace::Map => "Map",
         Workspace::Production => "Production",
         Workspace::Organizer => "Organizer",
+        Workspace::Classes => "Classes",
     }
 }
 
@@ -162,7 +163,7 @@ mod tests {
     /// The four words of each place: `inspector`, `archive_open`, `history_open` and
     /// `production_details_open`, in the order of `support::places()`. Each place sets at
     /// most one of the three flags, because one rail shows at a time.
-    const RAIL_WORDS: [(&str, bool, bool, bool); 10] = [
+    const RAIL_WORDS: [(&str, bool, bool, bool); 12] = [
         ("Closed", false, false, false),
         ("Closed", true, false, false),
         ("Closed", false, true, false),
@@ -172,6 +173,8 @@ mod tests {
         ("Closed", false, false, false),
         ("Evidence", false, false, false),
         ("FoodRun", false, false, false),
+        ("Closed", false, true, false),
+        ("Closed", false, false, false),
         ("Closed", false, true, false),
     ];
 
@@ -204,5 +207,78 @@ mod tests {
         );
         assert_eq!(inspector(title), "Closed");
         assert!(!production_details_open(title));
+    }
+
+    #[test]
+    fn the_classes_workspace_gives_its_own_primary_view_word() {
+        use crate::navigation::Place;
+        let session = support::continuable_session();
+        assert_eq!(
+            primary_view(NavigationSnapshot::in_game_at(Place::CLASSES), &session),
+            "Classes"
+        );
+        assert_eq!(primary_view(NavigationSnapshot::in_game(), &session), "Map");
+        // Outside a game the word is the workspace the campaign opens in, never this one.
+        assert_eq!(
+            primary_view(NavigationSnapshot::title_home(), &session),
+            "Map"
+        );
+    }
+
+    #[test]
+    fn the_meeting_reading_gives_its_own_word_and_sets_no_rail_flag() {
+        use crate::navigation::{OrganizerInspector, Place};
+        let position =
+            NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Meeting));
+        let mut capture = json!({});
+        insert_rail_words(&mut capture, position);
+        assert_eq!(inspector(position), "Meeting");
+        assert_eq!(
+            capture,
+            json!({"archive_open": false, "history_open": false})
+        );
+        assert!(!production_details_open(position));
+    }
+
+    #[test]
+    fn the_detention_notice_gives_its_own_word() {
+        use crate::navigation::{OrganizerInspector, Place};
+        let position =
+            NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Detention));
+        assert_eq!(inspector(position), "Detention");
+        assert!(!production_details_open(position));
+    }
+
+    #[test]
+    fn the_doctrine_reading_gives_its_own_word() {
+        use crate::navigation::{OrganizerInspector, Place};
+        let position =
+            NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Doctrine));
+        assert_eq!(inspector(position), "Doctrine");
+        assert!(!production_details_open(position));
+    }
+
+    #[test]
+    fn the_strike_fund_gives_its_own_word() {
+        use crate::navigation::{OrganizerInspector, Place};
+        let position =
+            NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::StrikeFund));
+        assert_eq!(inspector(position), "StrikeFund");
+        assert!(!production_details_open(position));
+    }
+
+    #[test]
+    fn the_closing_report_gives_its_own_word_and_sets_no_rail_flag() {
+        use crate::navigation::{OrganizerInspector, Place};
+        let position =
+            NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::ClosingReport));
+        let mut capture = json!({});
+        insert_rail_words(&mut capture, position);
+        assert_eq!(inspector(position), "ClosingReport");
+        assert_eq!(
+            capture,
+            json!({"archive_open": false, "history_open": false})
+        );
+        assert!(!production_details_open(position));
     }
 }

@@ -1,7 +1,8 @@
 //! The orders themselves. Each row is one act asked of one period's close (ADR323, PF1 to PF3, PF12, PF13, PF18).
 
 use crate::{
-    FinalDemandPrincipalId, OrganizationAccountId, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
+    AccountId, FinalDemandPrincipalId, OrganizationAccountId, SiteId, StaffingMemberId,
+    StaffingPoolId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -25,6 +26,13 @@ pub struct PeriodOrders {
     pub fund_payments: Vec<FundPaymentOrder>,
     /// Key `(payer, organization)`.
     pub wage_shares: Vec<WageShareOrder>,
+    /// Key `(organization, payee)`.
+    pub organization_payments: Vec<OrganizationPaymentOrder>,
+    /// Key `member_id`; a member is here or in `withheld`, never both (ADR348).
+    pub withheld_hours: Vec<WithheldHoursOrder>,
+    /// Key `(payer, organization, member_id)`: a group's shares at several workplaces each have a row (ADR360 R5).
+    /// A payer and organization are here or in `wage_shares`, never both (ADR348).
+    pub share_dues: Vec<ShareDuesOrder>,
 }
 
 impl PeriodOrders {
@@ -40,6 +48,9 @@ impl PeriodOrders {
             moves: Vec::new(),
             fund_payments: Vec::new(),
             wage_shares: Vec::new(),
+            organization_payments: Vec::new(),
+            withheld_hours: Vec::new(),
+            share_dues: Vec::new(),
         }
     }
 
@@ -53,6 +64,9 @@ impl PeriodOrders {
             && self.moves.is_empty()
             && self.fund_payments.is_empty()
             && self.wage_shares.is_empty()
+            && self.organization_payments.is_empty()
+            && self.withheld_hours.is_empty()
+            && self.share_dues.is_empty()
     }
 }
 
@@ -153,6 +167,18 @@ pub struct FundPaymentOrder {
     pub amount: Currency,
 }
 
+/// An organization pays an account that is not a household's or an organization's (PER-385): bail to the
+/// county's public account, a purchase from a business. At the period's opening, before any payment from a fund.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrganizationPaymentOrder {
+    /// The paying organization.
+    pub organization: OrganizationAccountId,
+    /// The account paid: a workplace's, a company's or a public account.
+    pub payee: AccountId,
+    /// A positive amount.
+    pub amount: Currency,
+}
+
 /// PF3, PF18: dues or paying in: `share_bps` of the payer's wages of this period, net of its wage tax to come,
 /// household to organization, when wages are paid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +187,34 @@ pub struct WageShareOrder {
     pub payer: FinalDemandPrincipalId,
     /// The organization paid.
     pub organization: OrganizationAccountId,
+    /// Basis points, 1 to `10_000`.
+    pub share_bps: u16,
+}
+
+/// PF2 for a member share (ADR348 R6): the hours of a member's on the rolls that it withholds this period, exactly;
+/// all of them where it has fewer. The share of a household group's people that are an organization's members can
+/// stop without the rest of the group, so its hours are not a whole share of the group's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WithheldHoursOrder {
+    /// The member.
+    pub member_id: StaffingMemberId,
+    /// The hours withheld, at least one.
+    pub hours: u64,
+}
+
+/// PF3 for a member share (ADR348 R6): `share_bps` of the pay of `hours` of the hours `member_id` offers this
+/// period, net of the payer's wage tax to come, household to organization, when wages are paid. The hours are the
+/// share's own; the pay of the member's other hours is the rest of its group's, which owes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShareDuesOrder {
+    /// The paying household group.
+    pub payer: FinalDemandPrincipalId,
+    /// The organization paid.
+    pub organization: OrganizationAccountId,
+    /// The group's member at the workplace whose hours the share works.
+    pub member_id: StaffingMemberId,
+    /// The share's hours there, at least one.
+    pub hours: u64,
     /// Basis points, 1 to `10_000`.
     pub share_bps: u16,
 }

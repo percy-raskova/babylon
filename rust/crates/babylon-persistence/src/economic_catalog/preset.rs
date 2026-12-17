@@ -34,6 +34,12 @@ impl NationalGraph {
     }
 }
 
+/// The last period a national game runs: 260 four-week periods, 20 years, from founding. The
+/// campaign then ends and returns the world state, and no later period runs. Designed: the
+/// Director's ruling of 2026-12-03, ADR341 D3. Only the game takes it; the observer-only national
+/// economy stays continuous.
+pub const NATIONAL_GAME_FINAL_PERIOD: u64 = 260;
+
 /// Capture the committed source artifacts and Designed policy.
 /// No live dataset or caller-provided Michigan defines file participates.
 #[must_use]
@@ -59,6 +65,7 @@ pub fn national_catalog_input_for(
 /// abroad's tables (`abroad.toml`, PER-378) and the setting that asks for the adjusted economy, joined a line
 /// apart, on the twelve trades.
 /// `national_catalog_input()` stays the shipped ten-trade world, which stored games still open as.
+/// The game ends after `NATIONAL_GAME_FINAL_PERIOD`.
 #[must_use]
 pub fn national_game_catalog_input() -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
@@ -69,7 +76,11 @@ pub fn national_game_catalog_input() -> EconomicCatalogInput {
         include_bytes!("../../../../../content/scenarios/national-rebuilt/abroad.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
     ];
-    national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve)
+    let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve);
+    input.duration = CampaignDuration::Finite {
+        final_period: NATIONAL_GAME_FINAL_PERIOD,
+    };
+    input
 }
 
 /// The game's country with mechanization on reinvestment turned on (PER-388), an experiment's input: the
@@ -94,6 +105,19 @@ pub fn national_mechanized_game_catalog_input() -> Result<EconomicCatalogInput, 
         "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
     ));
     national_catalog_input_for(&defines)
+}
+
+/// The class game: since the Director's card of 2026-12-12 07:50Z the game itself switches the class
+/// hypergraph of ADR342 on (`[class_hypergraph]` closes `game.toml`), so the class game is the game. The
+/// preset `national-world-classes` stays as a name for it, for the campaigns and tools that name it.
+///
+/// The input captures and founds: with the class layer the country's stable graph state is 111 MB, under
+/// the 128 MiB of `MAX_STABLE_GRAPH_STATE_BYTES` (`the_class_game_founds`).
+///
+/// # Errors
+/// None today; the signature is kept for its callers.
+pub fn national_class_game_catalog_input() -> Result<EconomicCatalogInput, EconomicCatalogError> {
+    Ok(national_game_catalog_input())
 }
 
 /// The shipped sources in the catalog's order, with the caller's defines in place of the shipped

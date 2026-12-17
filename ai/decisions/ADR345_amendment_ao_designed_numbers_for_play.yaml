@@ -1,0 +1,85 @@
+ADR345_amendment_ao_designed_numbers_for_play:
+  status: accepted
+  date: '2026-12-10'
+  issue: PER-385
+  title: Amendment AO admits Designed numbers that pass the play test where Amendment AM would otherwise require an emergent response
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-10 00:47Z, in the project chat (verbatim): "well I
+      think in specific instances that designed numbers are okay **when they
+      facilitate interesting gameplay, don't detract from the realism, and
+      making a principled simulation-grade number would be way more effort
+      than the reward** so to speak"
+    - >-
+      Director, 2026-12-10 00:48Z, answering whether to amend the
+      Constitution to say so (verbatim): "amend it"
+    - Constitution Article VIII
+    - >-
+      Director, 2026-12-10 07:27Z, by decision card "Accept Amendment AO as
+      written and merge PR 1197?", choosing "Accept as written, merge 1197"
+      over "Also allow designed curves" and "Hold it". The card showed the
+      operative text: a Designed number that passes the play test may stand
+      where Amendment AM would otherwise require the response to emerge; a
+      stipulated curve, sigmoid included, stays prohibited; no number may
+      guarantee an outcome; a design that uses one names AO and gives one
+      sentence for each condition. The text accepted is the section as it
+      stands in the Constitution.
+  context: |
+    Amendment AM forbids a rule to compare a member's amount with a constant
+    placed to set where a response turns, and forbids a parameter whose only
+    role is a response's steepness or midpoint. Some effects the game needs
+    have no principled source the circuit holds. One is how long a raid's
+    loss of leadership is felt by the group. The Director raised that case on
+    2026-12-10 (a "debuff" after police take out a group's leadership) and
+    ruled that designed numbers are allowed under three conditions.
+  decision: |
+    R1. TEXT. Amendment AO quotes the Director's ruling and names its three
+    conditions the play test, in the Director's words: (1) it facilitates
+    interesting gameplay; (2) it does not detract from the realism; (3) making
+    a principled simulation-grade number would be way more effort than the
+    reward. One sentence is added to Article III pointing to AO.
+
+    R2. PERMISSION. A Designed number that passes all three may stand where
+    Amendment AM would otherwise require the response to emerge. Such a
+    number is exempt from AM's first and third prohibited forms. Examples:
+    the number of periods an effect lasts, a weight between two counts, the
+    point at which an act opens to an actor.
+
+    R3. LIMITS. These are the author's reading of "designed numbers", not
+    the Director's words. A stipulated curve, sigmoid included, stays
+    prohibited: a number may stand in a rule, but a shape may not. AM's
+    second form stays in force: no curve or shape applied to a population's
+    mean. Article III's first paragraph, Article IV and Amendment AN stand
+    unchanged.
+
+    R4. CITATION. A design or record that introduces such a number names
+    Amendment AO. It states in one sentence how the number meets each
+    condition, and gives the number's value and unit. Review refuses a number
+    that does not, or one whose third sentence is not credible. A later
+    principled number may replace it as an ordinary change. The Director may
+    overrule any such number.
+
+    R5. RESTATEMENTS. The compact in AGENTS.md and the restatement in
+    NORTH_STAR.md name the play test. AM's text is unchanged, and so are
+    historical records.
+
+    R6. NUMBERING. The amendment is lettered AO. It advances the Constitution
+    from v4.5.0 to v4.6.0.
+  implementation_status: |
+    Text only. No number has been introduced under AO by this record. The
+    first expected use is the period count for which a detained member's
+    contacts go cold (PER-385), which the Director approved as an effect on
+    2026-12-10 00:49Z; it lands with its own sentences under R4.
+  contract_disposition: |
+    No campaign format, state, stored data or contract changes. The live pins
+    of the Constitution version and the governance tests state v4.6.0.
+  verification: |
+    The Constitution header, footer and Amendment AO state v4.6.0; the live
+    pins (AGENTS.md, NORTH_STAR.md, README.md, ai/architecture.yaml,
+    ai/mantras.yaml, ai/theory.yaml, ai/tuning-standard.yaml) and
+    tests/unit/governance/test_theory_contract.py state v4.6.0.
+  related:
+    - ADR300_amendment_am_no_imposed_functional_form
+    - ADR329_amendment_an_storms_and_dice
+    - ADR344_city_pd_detains_known_organizers

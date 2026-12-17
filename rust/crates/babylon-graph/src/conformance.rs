@@ -68,6 +68,8 @@ where
     overlapping_hyperedges_keep_separate_membership_values(&make);
     membership_write_is_loud_off_a_membership(&make);
     membership_values_die_with_their_membership_and_never_return(&make);
+    membership_currency_keeps_amounts_no_binary64_holds(&make);
+    membership_currency_dies_with_its_membership_and_is_loud_off_one(&make);
 }
 
 /// ADR185 R2: removing a node takes its incident dyadic edges, its
@@ -2152,6 +2154,169 @@ where
         before
     );
     assert_eq!(graph.allocator_cursors(), cursors);
+}
+
+/// A membership's Currency amount is exact past 2^53, one amount per membership, on a lane apart
+/// from its binary64 fields.
+fn membership_currency_keeps_amounts_no_binary64_holds<G, F>(make: &F)
+where
+    G: GraphSubstrate + CanonicalState,
+    F: Fn() -> G,
+{
+    let mut graph = make();
+    let a = graph
+        .add_node("social_class")
+        .expect("the fixture adds a node with a registered kind");
+    let b = graph
+        .add_node("social_class")
+        .expect("the fixture adds a node with a registered kind");
+    let h1 = graph
+        .add_hyperedge("workforce", &[a, b])
+        .expect("the fixture graph admits the authored hyperedge");
+    let h2 = graph
+        .add_hyperedge("workforce", &[a, b])
+        .expect("the fixture graph admits the authored hyperedge");
+    let bare = graph
+        .state_hash()
+        .expect("the fixture graph hashes its state");
+    assert_eq!(graph.all_membership_currency_attributes().len(), 0);
+
+    // An odd amount over 2^53: binary64 would round it.
+    let wages = Currency::from_micro_units(319_502_463_680_743_201);
+    let other = Currency::from_micro_units(7);
+    graph
+        .update_membership_currency(h1, a, "workforce/wages", wages)
+        .expect("the fixture membership carries the authored field");
+    graph
+        .update_membership_currency(h2, a, "workforce/wages", other)
+        .expect("the fixture membership carries the authored field");
+    assert_eq!(
+        graph.membership_attribute_currency(h1, a, "workforce/wages"),
+        Ok(wages)
+    );
+    assert_eq!(
+        graph.membership_attribute_currency(h2, a, "workforce/wages"),
+        Ok(other),
+        "one amount per membership"
+    );
+    assert!(
+        graph
+            .membership_attribute_currency(h1, b, "workforce/wages")
+            .is_err(),
+        "an amount never written is loud, never zero"
+    );
+    assert!(
+        graph
+            .membership_attribute(h1, a, "workforce/wages")
+            .is_err(),
+        "the amount is not on the binary64 lane"
+    );
+    graph
+        .update_membership_attribute(h1, a, "workforce/hours", 160.0)
+        .expect("the fixture membership carries the authored field");
+    assert!(
+        graph
+            .membership_attribute_currency(h1, a, "workforce/hours")
+            .is_err(),
+        "a binary64 field is not on the Currency lane"
+    );
+    assert_eq!(
+        graph.membership_attribute_currency(h1, a, "workforce/wages"),
+        Ok(wages),
+        "a binary64 write leaves the membership's amounts"
+    );
+    assert_eq!(graph.all_membership_currency_attributes().len(), 2);
+    assert_eq!(graph.all_membership_attributes().len(), 1);
+    assert_ne!(
+        graph
+            .state_hash()
+            .expect("the fixture graph hashes its state"),
+        bare,
+        "a stored amount moves the hash"
+    );
+    let before = graph
+        .state_hash()
+        .expect("the fixture graph hashes its state");
+    graph
+        .update_membership_currency(
+            h1,
+            a,
+            "workforce/wages",
+            Currency::from_micro_units(319_502_463_680_743_200),
+        )
+        .expect("the fixture membership carries the authored field");
+    assert_ne!(
+        graph
+            .state_hash()
+            .expect("the fixture graph hashes its state"),
+        before,
+        "one micro-unit moves the hash"
+    );
+}
+
+/// A membership's amounts die with it, and a write off a membership changes no byte.
+fn membership_currency_dies_with_its_membership_and_is_loud_off_one<G, F>(make: &F)
+where
+    G: GraphSubstrate + CanonicalState,
+    F: Fn() -> G,
+{
+    let mut graph = make();
+    let a = graph
+        .add_node("social_class")
+        .expect("the fixture adds a node with a registered kind");
+    let b = graph
+        .add_node("social_class")
+        .expect("the fixture adds a node with a registered kind");
+    let outsider = graph
+        .add_node("social_class")
+        .expect("the fixture adds a node with a registered kind");
+    let h = graph
+        .add_hyperedge("workforce", &[a, b])
+        .expect("the fixture graph admits the authored hyperedge");
+    let gone = graph
+        .add_hyperedge("workforce", &[a, b])
+        .expect("the fixture graph admits the authored hyperedge");
+    let amount = Currency::from_micro_units(5);
+    for (hyperedge, member) in [(h, a), (h, b), (gone, b)] {
+        graph
+            .update_membership_currency(hyperedge, member, "workforce/wages", amount)
+            .expect("the fixture membership carries the authored field");
+    }
+    let before = graph
+        .encode_state()
+        .expect("the fixture graph encodes its canonical state");
+    assert!(graph
+        .update_membership_currency(HyperedgeId(999), a, "workforce/wages", amount)
+        .is_err());
+    assert!(graph
+        .update_membership_currency(h, NodeId(999), "workforce/wages", amount)
+        .is_err());
+    assert!(graph
+        .update_membership_currency(h, outsider, "workforce/wages", amount)
+        .is_err());
+    assert!(graph
+        .membership_attribute_currency(h, outsider, "workforce/wages")
+        .is_err());
+    assert_eq!(
+        before.as_bytes(),
+        graph
+            .encode_state()
+            .expect("the fixture graph encodes its canonical state")
+            .as_bytes(),
+        "a refused write changes no byte"
+    );
+
+    graph
+        .remove_hyperedge(gone)
+        .expect("the fixture hyperedge exists before removal");
+    graph
+        .remove_node(a)
+        .expect("the fixture node exists before removal");
+    assert_eq!(
+        graph.all_membership_currency_attributes(),
+        vec![(h, b, "workforce/wages".to_owned(), amount)],
+        "only the living membership keeps its amount"
+    );
 }
 
 #[cfg(test)]

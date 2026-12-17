@@ -18,6 +18,11 @@ mod archive_wakeup;
 mod archive_worker;
 mod babylon_markdown;
 mod bootstrap;
+mod causal_events;
+pub use causal_events::{
+    decode_event_rows, encode_event_rows, insert_period_events, CausalEventError,
+    CommittedEventDecision, CommittedPeriodEvents, StoredEventRow,
+};
 mod checkpoint;
 mod checkpoint_reference;
 pub mod committed_tick_envelope;
@@ -28,8 +33,10 @@ pub mod economic_content;
 mod foundation;
 pub mod freight_access;
 mod glossary_concepts;
+mod graph_keyframe;
 pub mod h3_reference_cohort;
 mod h3_reference_installer;
+mod history_checkpoint;
 mod household_sellers;
 pub mod identity;
 pub mod inspection_copy;
@@ -182,7 +189,7 @@ pub use runtime::{
     PreparedCommittedTick, RustPersistenceRuntimeError,
 };
 
-pub use semantic_batches::{StableGraphRowsEmptyProof, SuccessfulEventBatchEmptyProof};
+pub use semantic_batches::SuccessfulEventBatchEmptyProof;
 pub use spatial_reference_installer::{
     install_michigan_spatial_reference_products, SpatialReferenceInstallDisposition,
     SpatialReferenceInstallError, SpatialReferenceInstallOperation, SpatialReferenceInstallReport,

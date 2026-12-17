@@ -26,7 +26,6 @@ use crate::navigation::{
 };
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
-use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
 use crate::observer_controls::ControlAvailability;
 use crate::observer_focus::{
@@ -243,6 +242,8 @@ pub enum ObserverCommand {
     EconomicDetails,
     Money,
     Relationships,
+    /// Choose the agitation readiness lens of the World map.
+    Readiness,
     RoadLayer(RoadLayer),
     NetworkSector(NetworkSector),
 }
@@ -277,7 +278,6 @@ enum ObserverText {
     County,
     Measures,
     Hover,
-    Audio,
     Evidence,
     EvidenceDetails,
     Production,
@@ -838,6 +838,11 @@ fn spawn_lens_controls(panel: &mut ChildSpawnerCommands) {
         );
         button(bar, "Money flows", ObserverCommand::Money);
         button(bar, "Level geography", ObserverCommand::Relationships);
+        button(
+            bar,
+            crate::observer_map3d::readiness::KEY_LABEL,
+            ObserverCommand::Readiness,
+        );
     });
     spawn_observer_campaign_route(panel);
     panel.spawn(block_label(
@@ -1082,23 +1087,13 @@ fn preset_grid(panel: &mut ChildSpawnerCommands, presets: &[(&str, ObserverComma
 }
 
 fn menu_settings(panel: &mut ChildSpawnerCommands) {
-    panel.spawn(block_label("Presentation and sound", 17.0, theme::YELLOW));
     panel.spawn(block_label(
-        "Tab / Shift+Tab: select controls. Enter: activate. Page Up / Down: read. Escape: back.",
+        "Tab / Shift+Tab: select a setting. Left / Right: change it. Enter: next value. Page Up / Down: read. Escape: back.",
         12.0,
         theme::GRAY,
     ));
-    for (title, command) in [
-        ("Observer perspective [K]", ObserverCommand::Perspective),
-        ("Interface size [U]", ObserverCommand::UiScale),
-        ("Reduced motion [M]", ObserverCommand::ReducedMotion),
-        ("Music volume / mute [B]", ObserverCommand::MusicVolume),
-        ("Sound effects / mute [F]", ObserverCommand::EffectsVolume),
-        ("Next in-game track [J]", ObserverCommand::MusicTrack),
-    ] {
-        scoped_button(panel, title, command, true);
-    }
-    panel.spawn((block_label("", 13.0, theme::YELLOW), ObserverText::Audio));
+    // The settings module fills this list with its sections and rows (`crate::settings`).
+    panel.spawn(crate::settings::page_slot());
     crate::organizer::interface_tour::settings_button(panel);
     scoped_button(
         panel,
@@ -1257,6 +1252,11 @@ fn menu_column_at(at: NavigationSnapshot) -> Option<MenuColumn> {
     }
 }
 
+/// Whether the settings page is in front: the title's settings page or the in-game settings.
+pub(crate) fn settings_page_shows(at: NavigationSnapshot) -> bool {
+    menu_in_front(at) && menu_column_at(at) == Some(MenuColumn::Settings)
+}
+
 /// What the menu shows at a position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MenuPresentation {
@@ -1315,6 +1315,7 @@ fn button_visible(
         }
         ObserverCommand::Money
         | ObserverCommand::Relationships
+        | ObserverCommand::Readiness
         | ObserverCommand::RoadLayer(_)
         | ObserverCommand::NetworkSector(_)
         | ObserverCommand::Workforce(_)
@@ -1413,7 +1414,6 @@ impl ShellControls<'_, '_> {
             && (self.session.viewed_tick == self.session.durable_tick
                 || (self.session.viewed_tick < self.session.durable_tick
                     && self.position.perspective() == Perspective::FullObserver
-                    && !self.session.organizer_enabled
                     && self.frame.for_session(&self.session).is_some()))
         {
             Visibility::Visible
@@ -1493,8 +1493,11 @@ fn sync_focus_targets(
                     map_lenses,
                 )
                 && menu_scope_visible(*button, at)
-                && observer_controls::availability(button.command, &state.session)
-                    == ControlAvailability::Enabled;
+                && observer_controls::availability(
+                    button.command,
+                    &state.session,
+                    state.position.god_mode(),
+                ) == ControlAvailability::Enabled;
         } else if let Some(reading) = reading {
             let scope_visible = !covered_by_splash(at) && !at.comparing() && !at.touring();
             next.available = scope_visible
@@ -1563,7 +1566,6 @@ struct ButtonPaint<'w, 's> {
 fn caption(
     command: ObserverCommand,
     state: &ObserverSession,
-    view: Perspective,
     at: NavigationSnapshot,
     ui: &ObserverUiState,
 ) -> Option<String> {
@@ -1580,14 +1582,6 @@ fn caption(
         }
         .to_owned(),
         ObserverCommand::Speed => format!("Speed: {}s delay", state.periods_per_second.recip()),
-        ObserverCommand::UiScale => format!(
-            "Interface size: {} [U]",
-            if ui.larger_interface {
-                "Larger"
-            } else {
-                "Automatic"
-            }
-        ),
         ObserverCommand::StopOnDelivery => format!(
             "Stop on delivery: {}",
             if ui.stop_on_delivery { "ON" } else { "OFF" }
@@ -1595,7 +1589,6 @@ fn caption(
         ObserverCommand::History => {
             format!("History {} [H]", if at.shows_history() { "-" } else { "+" })
         }
-        ObserverCommand::Perspective => view.label().to_owned(),
         ObserverCommand::EconomicDetails => format!(
             "Economic readings {}",
             if ui.economic_details_open { "-" } else { "+" }
@@ -1630,7 +1623,8 @@ fn paint_buttons(
                 node.display = display;
             }
         }
-        let available = observer_controls::availability(button.command, &state);
+        let available =
+            observer_controls::availability(button.command, &state, position.god_mode());
         let active_scope = button_scope_active(*button, at);
         if active_scope && *interaction != Interaction::None {
             if let ControlAvailability::Disabled(reason) = available {
@@ -1639,6 +1633,7 @@ fn paint_buttons(
         }
         let selected = match (button.command, &ui.lens) {
             (ObserverCommand::Money, MapLens::Money)
+            | (ObserverCommand::Readiness, MapLens::Readiness)
             | (ObserverCommand::Relationships, MapLens::Relationships) => true,
             (ObserverCommand::RoadLayer(layer), _) => layer == ui.road_layer,
             (ObserverCommand::NetworkSector(sector), _) => sector == ui.network_sector,
@@ -1651,7 +1646,6 @@ fn paint_buttons(
             (ObserverCommand::Disclosure(value), _) => at.popover() == Some(Popover::from(value)),
             (ObserverCommand::History, _) => at.shows_history(),
             (ObserverCommand::Archive, _) => at.shows_dossier(),
-            (ObserverCommand::UiScale, _) => ui.larger_interface,
             _ => false,
         };
         let enabled = active_scope && available == ControlAvailability::Enabled;
@@ -1678,12 +1672,14 @@ fn paint_buttons(
     }
     for (marker, mut text, mut color) in &mut paint.captions {
         if state.is_changed() || ui.is_changed() || position.is_changed() || text.is_added() {
-            if let Some(value) = caption(marker.0, &state, position.perspective(), at, &ui) {
+            if let Some(value) = caption(marker.0, &state, at, &ui) {
                 text.set_if_neq(Text::new(value));
             }
         }
         color.set_if_neq(TextColor(
-            if observer_controls::availability(marker.0, &state) == ControlAvailability::Enabled {
+            if observer_controls::availability(marker.0, &state, position.god_mode())
+                == ControlAvailability::Enabled
+            {
                 theme::PAPER
             } else {
                 theme::GRAY.with_alpha(0.65)
@@ -1830,6 +1826,7 @@ fn world_shortcuts(keys: &ButtonInput<KeyCode>, commands: &mut MessageWriter<Obs
             KeyCode::Digit7,
             ObserverCommand::MaterialLens(MaterialLensKind::InboundInTransit),
         ),
+        (KeyCode::Digit8, ObserverCommand::Readiness),
         (KeyCode::Comma, ObserverCommand::CycleGood(true)),
         (KeyCode::Period, ObserverCommand::CycleGood(false)),
         (
@@ -2029,7 +2026,6 @@ struct ShellState<'w> {
     organizer: Option<Res<'w, OrganizerClient>>,
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
-    audio: Res<'w, ObserverAudioSettings>,
     atlas: Res<'w, CountyAtlas>,
     selected: Res<'w, SelectedCounty>,
     hovered: Res<'w, HoveredCounty>,
@@ -2051,7 +2047,6 @@ impl ShellState<'_> {
             || self.selected.is_changed()
             || self.hovered.is_changed()
             || self.position.is_changed()
-            || self.audio.is_changed()
             || self.dossier.as_ref().is_some_and(DetectChanges::is_changed)
             || self
                 .dossier_refresh
@@ -2114,6 +2109,7 @@ fn lens_source(selected: &MapLens, lens: &MapLensProjection) -> String {
     match selected {
                 MapLens::Workforce(_) => format!("{}\nPeople are counted once per owner workforce pool. Select a county, then a cohort to follow its circuit. Reference sectors have no modeled workforce account.", lens.evidence),
                 MapLens::Money => "Each ribbon joins the recorded origin and destination. A county anchor represents the account location or catchment hub.".into(),
+                MapLens::Readiness => crate::observer_map3d::readiness::help(),
                 MapLens::Relationships => "County geography anchors aggregate owners. Solid lines follow captured physical roads; dashed lines identify schematic supply relations. County terminals do not locate factories.".into(),
                 MapLens::Qcew(_) => "OBSERVED | BLS QCEW | 2024 annual\nJobs are annual averages; weekly wages are means. Monetary values are dollars, not physical output.".into(),
                 MapLens::Material {kind, ..} => format!("{}\n{}\nZero is a measured account; unavailable and unmodeled counties have no numeric reading.", lens.evidence, match kind {MaterialLensKind::ProducedThisPeriod => "Output in the selected period; foundation has no production receipt.",MaterialLensKind::OnHand => "Stock held at the end of the selected period. Commodities remain with the disclosed owner until transfer or final-demand fulfillment.",MaterialLensKind::InboundInTransit => "Actual lots destined for disclosed accounts at this hub, counted once. This is not traffic passing through the county."}),
@@ -2134,7 +2130,6 @@ fn repaint(
         organizer,
         ui,
         position,
-        audio,
         atlas,
         selected,
         hovered,
@@ -2182,18 +2177,18 @@ fn repaint(
             ObserverText::Identity => format!("{} | {}", position.perspective().label(), archive_status),
             ObserverText::Status => status_with_organizer_message(&turn.status, organizer.as_deref(), &state),
             ObserverText::Legend => match &ui.lens {
-                MapLens::Money | MapLens::Relationships => String::new(),
+                MapLens::Money | MapLens::Relationships | MapLens::Readiness => String::new(),
                 MapLens::Workforce(_) | MapLens::Qcew(_) => format!("0..{} {}", lens.maximum().map_or_else(|| "-".into(), grouped), lens.unit),
                 MapLens::Material {..} => lens.good_label.as_ref().map_or_else(|| "Material unavailable".into(), |good|format!("{good} ({})", lens.unit)),
             },
             ObserverText::County => county.as_ref().map_or_else(|| "Select a county".into(), |county| county.name.to_owned()),
             ObserverText::Measures if matches!(ui.lens, MapLens::Money) => "Inspect settled payments or recorded labor transfers for the viewed period.".into(),
+            ObserverText::Measures if matches!(ui.lens, MapLens::Readiness) => "Agitation readiness is read by H3 cell, not by county. Point at a hexagon or click it; the map legend reads it.".into(),
             ObserverText::Measures if matches!(ui.lens, MapLens::Relationships) => "Choose an economic lens to inspect exact county readings.".into(),
             ObserverText::Measures => county.as_ref().map_or_else(|| "Select a county to inspect this lens.".into(), |county| format!("{}\n{}", lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
             ObserverText::Hover if position.workspace() != Some(Workspace::Map) => String::new(),
-            ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships) => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| county.name.to_owned()),
+            ObserverText::Hover if matches!(ui.lens, MapLens::Money | MapLens::Relationships | MapLens::Readiness) => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| county.name.to_owned()),
             ObserverText::Hover => hovered.0.and_then(|index| atlas.county(index)).map_or_else(String::new, |county| format!("{}\n{}\n{}", county.name, lens.label, format_lens_reading(lens.county(county.fips), &lens.unit))),
-            ObserverText::Audio => format!("Title theme: The Purge\nIn-game soundtrack: {} ({}/{})\nMusic {:.0}% | effects {:.0}%\nReduced motion: {} | Stop on delivery: {}", audio.track_title(),audio.track+1,ObserverAudioSettings::track_count(),audio.music_volume*100.0,audio.effects_volume*100.0,if ui.reduced_motion {"ON"}else{"OFF"},if ui.stop_on_delivery {"ON"}else{"OFF"}),
             ObserverText::Evidence => format!("Viewing period {} / Archive processed through {}\n{}", state.viewed_tick, state.archive_verified_tick, archive_detail),
             ObserverText::EvidenceDetails => installed.map_or_else(String::new, |snapshot| {
                 let mut evidence = format!("CAMPAIGN\n{}\n\nCOMMITTED EVIDENCE / PERIOD {}\n{}\n\nWORLD IDENTITY\n{}", wrapped_identity(&snapshot.campaign_id), snapshot.resolve_tick, wrapped_identity(snapshot.tick_content_hash.as_deref().unwrap_or(&snapshot.foundation_digest)), snapshot.nominal_world_hash.as_deref().map_or_else(|| "Unavailable in this observation".to_owned(), wrapped_identity));
@@ -2416,10 +2411,7 @@ fn reconcile_lens(
     if !(changed || frame.is_changed() || session.is_changed() || ui.is_changed()) {
         return;
     }
-    let mut lens = if changed
-        && session.context().perspective == Perspective::FullObserver
-        && !session.organizer_enabled
-    {
+    let mut lens = if changed && session.context().perspective == Perspective::FullObserver {
         MapLens::Money
     } else if changed && ui.lens == MapLens::Money {
         MapLens::Relationships
@@ -2531,7 +2523,6 @@ pub(crate) mod tests {
             .expect("captured county atlas"),
         )
         .init_resource::<ObserverFrame>()
-        .init_resource::<ObserverAudioSettings>()
         .init_resource::<SelectedCounty>()
         .init_resource::<HoveredCounty>()
         .init_resource::<ObserverViewport>()
@@ -3314,6 +3305,44 @@ pub(crate) mod tests {
                 .expect("the fixture world holds the addressed component")
                 .available
         );
+    }
+
+    #[test]
+    fn key_eight_asks_for_the_readiness_lens_and_its_control_names_the_key() {
+        let mut app = App::new();
+        app.add_message::<ObserverCommand>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_systems(
+                Update,
+                |keys: Res<ButtonInput<KeyCode>>, mut commands: MessageWriter<ObserverCommand>| {
+                    world_shortcuts(&keys, &mut commands);
+                },
+            );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit8);
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<ObserverCommand>>()
+                .drain()
+                .collect::<Vec<_>>(),
+            [ObserverCommand::Readiness]
+        );
+        assert_eq!(crate::observer_map3d::readiness::KEY_LABEL, "Readiness [8]");
+        assert!(crate::observer_map3d::readiness::help().contains("key 8"));
+        app.world_mut()
+            .run_system_once(|mut commands: Commands| {
+                commands
+                    .spawn(Node::default())
+                    .with_children(spawn_lens_controls);
+            })
+            .expect("the lens controls are spawned");
+        let world = app.world_mut();
+        assert!(world
+            .query::<&ObserverButton>()
+            .iter(world)
+            .any(|button| button.command == ObserverCommand::Readiness));
     }
 
     #[test]

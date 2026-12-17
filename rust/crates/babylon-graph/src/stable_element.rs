@@ -497,6 +497,15 @@ pub enum StableIdentityError {
         /// Duplicated field qname.
         qname: String,
     },
+    /// One membership field appeared in both the f64 and Currency lanes.
+    MembershipLaneCollision {
+        /// Stable hyperedge local name.
+        hyperedge_local_name: String,
+        /// Stable member node local name.
+        member_local_name: String,
+        /// Duplicated field qname.
+        qname: String,
+    },
     /// A non-finite binary64 value reached stable-state identity.
     NonFiniteValue {
         /// Stable-state section containing the value.
@@ -1481,6 +1490,11 @@ mod tests {
             Vec::new()
         }
         fn all_membership_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, f64)> {
+            Vec::new()
+        }
+        fn all_membership_currency_attributes(
+            &self,
+        ) -> Vec<(HyperedgeId, NodeId, String, Currency)> {
             Vec::new()
         }
     }

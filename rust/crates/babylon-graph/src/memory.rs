@@ -69,6 +69,9 @@ pub struct MemoryGraph {
     /// `(hyperedge, member, qname)` -> value: the fields a membership carries
     /// (Amendment AG (i)). Swept with the hyperedge and with the member.
     membership_attributes: HashMap<(HyperedgeId, NodeId, String), f64>,
+    /// `(hyperedge, member, qname)` -> Currency: a membership's exact amounts, never the same
+    /// key as `membership_attributes`. Swept with the hyperedge and with the member.
+    membership_currency_attributes: HashMap<(HyperedgeId, NodeId, String), Currency>,
     /// Hyperedge id -> (type, sorted member list). Stored as ONE record per
     /// hyperedge — the toy analogue of a first-class object. A production
     /// store may instead keep incidence edges (Levi); callers cannot tell.
@@ -198,6 +201,13 @@ impl CanonicalState for MemoryGraph {
             .map(|((id, member, name), value)| (*id, *member, name.clone(), *value))
             .collect()
     }
+
+    fn all_membership_currency_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, Currency)> {
+        self.membership_currency_attributes
+            .iter()
+            .map(|((id, member, name), value)| (*id, *member, name.clone(), *value))
+            .collect()
+    }
 }
 
 impl GraphSubstrate for MemoryGraph {
@@ -252,6 +262,10 @@ impl GraphSubstrate for MemoryGraph {
         // A membership's values die with it: rows naming the node, and rows
         // of every hyperedge the cascade dropped, in one sweep.
         self.membership_attributes
+            .retain(|(hyperedge, member, _), _| {
+                *member != id && self.hyperedges.contains_key(hyperedge)
+            });
+        self.membership_currency_attributes
             .retain(|(hyperedge, member, _), _| {
                 *member != id && self.hyperedges.contains_key(hyperedge)
             });
@@ -525,6 +539,8 @@ impl GraphSubstrate for MemoryGraph {
             .retain(|(hyperedge, _), _| *hyperedge != id);
         self.membership_attributes
             .retain(|(hyperedge, _, _), _| *hyperedge != id);
+        self.membership_currency_attributes
+            .retain(|(hyperedge, _, _), _| *hyperedge != id);
         Ok(())
     }
 
@@ -603,6 +619,37 @@ impl GraphSubstrate for MemoryGraph {
                 message: format!(
                     "membership attribute {attribute} was never written on {member:?} in {id:?} \
                      — never a default 0.0"
+                ),
+            })
+    }
+
+    fn update_membership_currency(
+        &mut self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+        value: Currency,
+    ) -> Result<(), GraphError> {
+        self.require_membership(id, member)?;
+        self.membership_currency_attributes
+            .insert((id, member, attribute.to_owned()), value);
+        Ok(())
+    }
+
+    fn membership_attribute_currency(
+        &self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+    ) -> Result<Currency, GraphError> {
+        self.require_membership(id, member)?;
+        self.membership_currency_attributes
+            .get(&(id, member, attribute.to_owned()))
+            .copied()
+            .ok_or_else(|| GraphError {
+                message: format!(
+                    "membership currency attribute {attribute} was never written on {member:?} \
+                     in {id:?} — never a default"
                 ),
             })
     }

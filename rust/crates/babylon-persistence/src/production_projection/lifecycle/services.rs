@@ -145,6 +145,8 @@ struct Generated<'a> {
     wholes: BTreeMap<WholeKey, u64>,
     cleared: BTreeMap<(SiteId, GoodId, UnitId), Currency>,
     rematches: Rematches,
+    /// Whether a badly short market serves its workplaces first at the posted price (PER-395).
+    workplaces_first: bool,
 }
 
 impl<'a> Generated<'a> {
@@ -160,6 +162,10 @@ impl<'a> Generated<'a> {
             wholes: whole_wants(&wants)?,
             cleared: service_prices(receipts)?,
             rematches: Rematches::of(catalog, prior, &expected, receipts)?,
+            workplaces_first: catalog
+                .market_clearing
+                .as_ref()
+                .is_some_and(|policy| policy.services_serve_workplaces_first),
             expected,
             wants,
         })
@@ -169,10 +175,14 @@ impl<'a> Generated<'a> {
     fn explains(&mut self, row: &ServicePerformanceReceipt, key: Key) -> bool {
         match self.expected.remove(&row.order_id) {
             Some(request) => {
-                // A market that was short sold every order at the price it cleared at.
                 let seller = (row.provider_site_id, row.good_id, row.unit_id);
                 request.key == key
-                    && row.unit_price == *self.cleared.get(&seller).unwrap_or(&request.price)
+                    && is_the_request_s_price(
+                        row,
+                        &request,
+                        self.cleared.get(&seller).copied(),
+                        self.workplaces_first,
+                    )
                     && row.requested_quantity <= request.maximum
             }
             // An order no policy asks for is a household's want of a service: its want row explains it.
@@ -186,6 +196,20 @@ impl<'a> Generated<'a> {
     fn left_unanswered(&self) -> bool {
         !self.expected.is_empty() || self.wants.values().any(|want| want.bought_quantity > 0)
     }
+}
+
+/// Whether `row` paid what its request pays: the price its market cleared at where the market was short, else the
+/// posted price. Where the policy serves workplaces first (PER-395), a badly short market serves a business's
+/// request at the posted price before anyone bids (`services/first.rs` of the writer), so a business's row in a
+/// short market may also hold the posted price. A household's request is never served first.
+pub(super) fn is_the_request_s_price(
+    row: &ServicePerformanceReceipt,
+    request: &Request,
+    cleared: Option<Currency>,
+    workplaces_first: bool,
+) -> bool {
+    let first = workplaces_first && matches!(row.buyer, AccountId::Site(_));
+    row.unit_price == cleared.unwrap_or(request.price) || (first && row.unit_price == request.price)
 }
 
 /// What the businesses' requests left unmet at their own providers, and the posted prices another provider

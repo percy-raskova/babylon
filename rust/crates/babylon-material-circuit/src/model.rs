@@ -609,6 +609,14 @@ impl MaterialCircuitState {
         };
         e.financial.has_bills()
     }
+    /// Versions 35 to 46: public debt books (ADR362).
+    #[must_use]
+    pub fn has_debt(&self) -> bool {
+        let CircuitAccounting::Monetary(e) = &self.accounting else {
+            return false;
+        };
+        e.financial.has_debt()
+    }
     /// Version 25 or 26: a budget in proportion, a program or a layoff record.
     #[must_use]
     pub fn has_public_program_extension(&self) -> bool {

@@ -6,10 +6,13 @@ use crate::material_world::MaterialWorldError;
 use crate::material_world::MAX_MATERIAL_TICK_RECEIPT_BYTES;
 use crate::material_world::MAX_MATERIAL_WORLD_REGISTER_BYTES;
 use crate::material_world::RECEIPT_DOMAIN;
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::AboveRollsCause;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CircuitAccounting;
 use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_material_circuit::FundPaymentReceipt;
 use babylon_material_circuit::GoodId;
 use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::LaborCompensation;
@@ -18,9 +21,12 @@ use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::MaterialCircuitTransition;
 use babylon_material_circuit::MemberLaborUseReceipt;
 use babylon_material_circuit::OrderReceipt;
+use babylon_material_circuit::OrganizationPaymentReceipt;
+use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::StaffingMemberId;
 use babylon_material_circuit::UnitId;
+use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
 use material_world::MaterialWorldRegister;
 
@@ -474,7 +480,14 @@ fn a_refused_successor_leaves_the_published_register_unchanged() {
         .expect("the successor period closes once");
     assert_eq!(
         published
-            .prepare_transition(&catalog, advanced, None, &[])
+            .prepare_transition(
+                &catalog,
+                advanced,
+                None,
+                &[],
+                &babylon_practice_contract::StateForces::default(),
+                None,
+            )
             .err(),
         Some(MaterialWorldError::PeriodMismatch)
     );
@@ -488,7 +501,7 @@ fn a_refused_successor_leaves_the_published_register_unchanged() {
     reason = "the shared paper-control fixture also supports other material tests"
 )]
 #[path = "../../../babylon-material-circuit/tests/support/organizer_funding_control.rs"]
-pub(super) mod agency_control;
+pub(crate) mod agency_control;
 
 #[test]
 fn actual_paid_agency_attendance_roundtrips_through_the_canonical_tick() {
@@ -1008,11 +1021,11 @@ fn format_24_carries_hours_withheld_after_the_families_of_format_23() {
     assert_eq!(format.version(), 24);
     assert_eq!(
         format.maximum_bytes(),
-        MAX_MATERIAL_TICK_RECEIPT_BYTES - 300
+        MAX_MATERIAL_TICK_RECEIPT_BYTES - 500
     );
     let opening = MaterialReceiptFormat::OpeningRecords.widths();
     assert_eq!(&format.widths()[..opening.len()], opening);
-    assert_eq!(&format.widths()[opening.len()..], &[112]);
+    assert_eq!(&format.widths()[opening.len()..], &[112, 100, 84, 102, 85]);
     assert!(format.carries_opening_records() && format.carries_lifecycle());
     assert!(format.carries_orders());
     assert!(!MaterialReceiptFormat::OpeningRecords.carries_orders());
@@ -1045,6 +1058,79 @@ fn format_24_carries_hours_withheld_after_the_families_of_format_23() {
     );
 }
 
+/// A rate receipt of the workplace and unit of the first member that uses labor (PF1).
+fn rate_row(transition: &MaterialCircuitTransition) -> RateReceipt {
+    let used = transition
+        .member_labor_use
+        .first()
+        .expect("the world has a member that uses labor");
+    RateReceipt {
+        period: used.period,
+        site_id: used.site_id,
+        unit_id: used.unit_id,
+        old_rate: Currency::from_micro_units(10_000_000),
+        new_rate: Currency::from_micro_units(12_000_000),
+        rows: 1,
+    }
+}
+
+#[test]
+fn format_24_carries_a_rate_set_by_order() {
+    let (catalog, mut transition) = opening_records_world();
+    let before = material_world::encode_material_receipts(&catalog, 1, &transition)
+        .expect("the world encodes without orders");
+    let row = rate_row(&transition);
+    transition.orders.push(OrderReceipt::Rate(row));
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &transition)
+        .expect("a close with a rate set by order encodes in format 24");
+    assert_eq!(
+        MaterialReceiptFormat::identify(&bytes),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.rates, vec![row]);
+    assert_eq!(
+        decoded.withheld,
+        Vec::new(),
+        "a rate alone withholds no hours"
+    );
+    let earlier = material_world::decode_material_receipts(&before).expect("format 23 decodes");
+    assert_eq!(
+        material_world::MaterialTickReceipts {
+            rates: Vec::new(),
+            ..decoded
+        },
+        earlier
+    );
+}
+
+#[test]
+fn format_24_refuses_a_rate_row_that_breaks_its_own_rule() {
+    let (catalog, transition) = opening_records_world();
+    let refused = |row: RateReceipt| {
+        let mut with = transition.clone();
+        with.orders.push(OrderReceipt::Rate(row));
+        material_world::encode_material_receipts(&catalog, 1, &with)
+    };
+    let row = rate_row(&transition);
+    let other_period = RateReceipt {
+        period: row.period + 1,
+        ..row
+    };
+    let no_rows = RateReceipt { rows: 0, ..row };
+    let nothing = RateReceipt {
+        new_rate: Currency::from_micro_units(0),
+        ..row
+    };
+    for broken in [other_period, no_rows, nothing] {
+        assert_eq!(
+            refused(broken),
+            Err(MaterialWorldError::Wire),
+            "{broken:?} is refused"
+        );
+    }
+}
+
 #[test]
 fn format_24_refuses_withheld_hours_the_member_still_offered_and_other_orders() {
     let (catalog, transition) = opening_records_world();
@@ -1066,22 +1152,357 @@ fn format_24_refuses_withheld_hours_the_member_still_offered_and_other_orders() 
         material_world::encode_material_receipts(&catalog, 1, &other),
         Err(MaterialWorldError::Wire)
     );
-    // A payment from a fund has no family.
-    let mut paid = transition;
-    paid.orders.push(OrderReceipt::FundPayment(
-        babylon_material_circuit::FundPaymentReceipt {
+    // Hours above the rolls have no family.
+    let mut above = transition;
+    above.orders.push(OrderReceipt::AboveRolls(
+        babylon_material_circuit::AboveRollsReceipt {
             period: 1,
-            order: babylon_material_circuit::FundPaymentOrder {
-                organization: babylon_material_circuit::OrganizationAccountId::from_bytes([7; 32]),
-                household: FinalDemandPrincipalId::from_bytes([8; 32]),
-                amount: babylon_kernel::currency::Currency::from_micro_units(1),
-            },
-            transfer_ordinal: 0,
+            member_id: babylon_material_circuit::StaffingMemberId::from_bytes([9; 32]),
+            site_id: babylon_material_circuit::SiteId::from_bytes([6; 32]),
+            payee: FinalDemandPrincipalId::from_bytes([8; 32]),
+            hours: 1,
+            attended_hours: 0,
+            cause: AboveRollsCause::StruckWork,
         },
     ));
     assert_eq!(
-        material_world::encode_material_receipts(&catalog, 1, &paid),
+        material_world::encode_material_receipts(&catalog, 1, &above),
         Err(MaterialWorldError::Wire)
+    );
+}
+
+/// The world with one more transfer, dues of `amount` from the payee of the first member that uses labor to an
+/// organization, and the share's receipt naming it (PF3).
+fn with_wage_share(
+    transition: &MaterialCircuitTransition,
+    amount: i128,
+) -> (MaterialCircuitTransition, WageShareReceipt) {
+    use babylon_material_circuit::{
+        AccountId, CashTransferPurpose, MoneyLocation, MoneyPosting, MoneyTransferPurpose,
+        MoneyTransferReceipt, OrganizationAccountId, WageShareOrder,
+    };
+    let mut paid = transition.clone();
+    let organization = OrganizationAccountId::from_bytes([7; 32]);
+    let payer = paid
+        .member_labor_use
+        .first()
+        .expect("the world has a member that uses labor")
+        .payee;
+    let transfer_ordinal = u32::try_from(paid.money_transfers.len()).expect("few transfers");
+    paid.money_transfers.push(MoneyTransferReceipt {
+        purpose: MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid),
+        debit: MoneyPosting {
+            location: MoneyLocation::Cash(AccountId::Household(payer)),
+            delta: Currency::from_micro_units(-amount),
+        },
+        credit: MoneyPosting {
+            location: MoneyLocation::Cash(AccountId::Organization(organization)),
+            delta: Currency::from_micro_units(amount),
+        },
+    });
+    let row = WageShareReceipt {
+        period: 1,
+        order: WageShareOrder {
+            payer,
+            organization,
+            share_bps: 200,
+        },
+        net_wages: Currency::from_micro_units(amount * 50),
+        amount: Currency::from_micro_units(amount),
+        transfer_ordinal: Some(transfer_ordinal),
+    };
+    paid.orders.push(OrderReceipt::WageShare(row));
+    (paid, row)
+}
+
+#[test]
+fn format_24_carries_a_share_of_wages_and_one_that_took_nothing() {
+    let (catalog, transition) = opening_records_world();
+    let (paid, row) = with_wage_share(&transition, 8_000_000);
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &paid)
+        .expect("a close with dues encodes in format 24");
+    assert_eq!(
+        MaterialReceiptFormat::identify(&bytes),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.wage_shares, vec![row]);
+    assert_eq!(decoded.money_transfers, paid.money_transfers);
+    assert!(decoded.withheld.is_empty() && decoded.fund_payments.is_empty());
+    // A household with no pay owes nothing: its row has no transfer.
+    let mut unpaid = transition;
+    let nothing = WageShareReceipt {
+        net_wages: Currency::from_micro_units(0),
+        amount: Currency::from_micro_units(0),
+        transfer_ordinal: None,
+        ..row
+    };
+    unpaid.orders.push(OrderReceipt::WageShare(nothing));
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &unpaid)
+        .expect("dues that took nothing encode");
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.wage_shares, vec![nothing]);
+}
+
+#[test]
+fn format_24_refuses_a_share_of_wages_that_its_transfer_does_not_show() {
+    let (catalog, transition) = opening_records_world();
+    let (paid, row) = with_wage_share(&transition, 8_000_000);
+    let changed = |change: fn(&mut WageShareReceipt)| {
+        let mut with = paid.clone();
+        let Some(OrderReceipt::WageShare(last)) = with.orders.last_mut() else {
+            panic!("the share is the last order");
+        };
+        change(last);
+        material_world::encode_material_receipts(&catalog, 1, &with)
+    };
+    assert!(changed(|_| {}).is_ok());
+    assert_eq!(
+        changed(|row| row.period += 1),
+        Err(MaterialWorldError::Wire),
+        "another period"
+    );
+    assert_eq!(
+        changed(|row| row.amount = Currency::from_micro_units(1)),
+        Err(MaterialWorldError::Wire),
+        "an amount its transfer did not move"
+    );
+    assert_eq!(
+        changed(|row| row.amount = Currency::from_micro_units(0)),
+        Err(MaterialWorldError::Wire),
+        "a transfer with nothing taken"
+    );
+    assert_eq!(
+        changed(|row| row.transfer_ordinal = None),
+        Err(MaterialWorldError::Wire),
+        "something taken with no transfer"
+    );
+    assert_eq!(
+        changed(|row| row.transfer_ordinal = Some(0)),
+        Err(MaterialWorldError::Wire),
+        "a transfer that is not the household's dues"
+    );
+    assert_eq!(
+        changed(|row| row.net_wages = Currency::from_micro_units(1)),
+        Err(MaterialWorldError::Wire),
+        "more taken than the pay"
+    );
+    assert_eq!(
+        changed(|row| row.order.share_bps = 0),
+        Err(MaterialWorldError::Wire),
+        "no share"
+    );
+    assert_eq!(
+        changed(|row| row.order.payer = FinalDemandPrincipalId::from_bytes([8; 32])),
+        Err(MaterialWorldError::Wire),
+        "another household"
+    );
+    let mut twice = paid.clone();
+    twice.orders.push(OrderReceipt::WageShare(row));
+    assert_eq!(
+        material_world::encode_material_receipts(&catalog, 1, &twice),
+        Err(MaterialWorldError::Wire),
+        "a transfer is one share's"
+    );
+    // A group with a share at a second workplace has a row of its own there (ADR360 R5): here one that took
+    // nothing, beside the share that paid.
+    let mut beside = paid.clone();
+    beside
+        .orders
+        .push(OrderReceipt::WageShare(WageShareReceipt {
+            net_wages: Currency::from_micro_units(0),
+            amount: Currency::from_micro_units(0),
+            transfer_ordinal: None,
+            ..row
+        }));
+    assert!(
+        material_world::encode_material_receipts(&catalog, 1, &beside).is_ok(),
+        "a group pays once for each of its shares"
+    );
+}
+
+/// The world with one more transfer, strike pay of `amount` from a fund to the payee of the first member that
+/// uses labor, and the payment's receipt naming it (PF3).
+fn with_fund_payment(
+    transition: &MaterialCircuitTransition,
+    amount: i128,
+) -> (MaterialCircuitTransition, FundPaymentReceipt) {
+    use babylon_material_circuit::{
+        AccountId, CashTransferPurpose, FundPaymentOrder, MoneyLocation, MoneyPosting,
+        MoneyTransferPurpose, MoneyTransferReceipt, OrganizationAccountId,
+    };
+    let mut paid = transition.clone();
+    let organization = OrganizationAccountId::from_bytes([7; 32]);
+    let household = paid
+        .member_labor_use
+        .first()
+        .expect("the world has a member that uses labor")
+        .payee;
+    let transfer_ordinal = u32::try_from(paid.money_transfers.len()).expect("few transfers");
+    paid.money_transfers.push(MoneyTransferReceipt {
+        purpose: MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid),
+        debit: MoneyPosting {
+            location: MoneyLocation::Cash(AccountId::Organization(organization)),
+            delta: Currency::from_micro_units(-amount),
+        },
+        credit: MoneyPosting {
+            location: MoneyLocation::Cash(AccountId::Household(household)),
+            delta: Currency::from_micro_units(amount),
+        },
+    });
+    let row = FundPaymentReceipt {
+        period: 1,
+        order: FundPaymentOrder {
+            organization,
+            household,
+            amount: Currency::from_micro_units(amount),
+        },
+        transfer_ordinal,
+    };
+    paid.orders.push(OrderReceipt::FundPayment(row));
+    (paid, row)
+}
+
+#[test]
+fn format_24_carries_a_payment_from_a_fund() {
+    let (catalog, transition) = opening_records_world();
+    let (paid, row) = with_fund_payment(&transition, 400_000_000);
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &paid)
+        .expect("a close with strike pay encodes in format 24");
+    assert_eq!(
+        MaterialReceiptFormat::identify(&bytes),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.fund_payments, vec![row]);
+    assert_eq!(decoded.money_transfers, paid.money_transfers);
+    assert!(decoded.withheld.is_empty() && decoded.rates.is_empty());
+}
+
+#[test]
+fn format_24_refuses_a_payment_from_a_fund_that_its_transfer_does_not_show() {
+    let (catalog, transition) = opening_records_world();
+    let (paid, row) = with_fund_payment(&transition, 400_000_000);
+    let changed = |change: fn(&mut FundPaymentReceipt)| {
+        let mut with = paid.clone();
+        let Some(OrderReceipt::FundPayment(last)) = with.orders.last_mut() else {
+            panic!("the payment is the last order");
+        };
+        change(last);
+        material_world::encode_material_receipts(&catalog, 1, &with)
+    };
+    assert!(changed(|_| {}).is_ok());
+    assert_eq!(
+        changed(|row| row.period += 1),
+        Err(MaterialWorldError::Wire),
+        "another period"
+    );
+    assert_eq!(
+        changed(|row| row.order.amount = Currency::from_micro_units(1)),
+        Err(MaterialWorldError::Wire),
+        "an amount its transfer did not move"
+    );
+    assert_eq!(
+        changed(|row| row.order.amount = Currency::from_micro_units(0)),
+        Err(MaterialWorldError::Wire),
+        "nothing paid"
+    );
+    assert_eq!(
+        changed(|row| row.transfer_ordinal = 0),
+        Err(MaterialWorldError::Wire),
+        "a transfer that is not the fund's"
+    );
+    assert_eq!(
+        changed(|row| row.order.household = FinalDemandPrincipalId::from_bytes([8; 32])),
+        Err(MaterialWorldError::Wire),
+        "another household"
+    );
+    let mut twice = paid.clone();
+    twice.orders.push(OrderReceipt::FundPayment(row));
+    assert_eq!(
+        material_world::encode_material_receipts(&catalog, 1, &twice),
+        Err(MaterialWorldError::Wire),
+        "an organization pays a household once a period"
+    );
+}
+
+/// The world with one more transfer, bail of `amount` from an organization to a public account, and the payment's
+/// receipt naming it (PER-385).
+fn with_organization_payment(
+    transition: &MaterialCircuitTransition,
+    amount: i128,
+) -> (MaterialCircuitTransition, OrganizationPaymentReceipt) {
+    use babylon_material_circuit::{
+        AccountId, CashTransferPurpose, MoneyLocation, MoneyPosting, MoneyTransferPurpose,
+        MoneyTransferReceipt, OrganizationAccountId, OrganizationPaymentOrder, PublicAccountId,
+    };
+    let mut paid = transition.clone();
+    let organization = OrganizationAccountId::from_bytes([7; 32]);
+    let county = AccountId::Public(PublicAccountId::from_bytes([9; 32]));
+    let transfer_ordinal = u32::try_from(paid.money_transfers.len()).expect("few transfers");
+    paid.money_transfers.push(MoneyTransferReceipt {
+        purpose: MoneyTransferPurpose::Cash(CashTransferPurpose::OrganizationPayment),
+        debit: MoneyPosting {
+            location: MoneyLocation::Cash(AccountId::Organization(organization)),
+            delta: Currency::from_micro_units(-amount),
+        },
+        credit: MoneyPosting {
+            location: MoneyLocation::Cash(county),
+            delta: Currency::from_micro_units(amount),
+        },
+    });
+    let row = OrganizationPaymentReceipt {
+        period: 1,
+        order: OrganizationPaymentOrder {
+            organization,
+            payee: county,
+            amount: Currency::from_micro_units(amount),
+        },
+        transfer_ordinal,
+    };
+    paid.orders.push(OrderReceipt::OrganizationPayment(row));
+    (paid, row)
+}
+
+#[test]
+fn format_24_carries_an_organization_payment_and_refuses_one_its_transfer_does_not_show() {
+    use babylon_material_circuit::AccountId;
+    let (catalog, transition) = opening_records_world();
+    let (paid, row) = with_organization_payment(&transition, 192_000_000);
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &paid)
+        .expect("a close with bail encodes in format 24");
+    assert_eq!(
+        MaterialReceiptFormat::identify(&bytes),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.organization_payments, vec![row]);
+    assert_eq!(decoded.money_transfers, paid.money_transfers);
+    assert!(decoded.fund_payments.is_empty() && decoded.withheld.is_empty());
+    let changed = |change: fn(&mut OrganizationPaymentReceipt)| {
+        let mut with = paid.clone();
+        let Some(OrderReceipt::OrganizationPayment(last)) = with.orders.last_mut() else {
+            panic!("the payment is the last order");
+        };
+        change(last);
+        material_world::encode_material_receipts(&catalog, 1, &with)
+    };
+    assert!(changed(|_| {}).is_ok());
+    assert_eq!(
+        changed(|row| row.order.amount = Currency::from_micro_units(1)),
+        Err(MaterialWorldError::Wire),
+        "an amount its transfer did not move"
+    );
+    assert_eq!(
+        changed(|row| row.transfer_ordinal = 0),
+        Err(MaterialWorldError::Wire),
+        "a transfer that is not the payment's"
+    );
+    assert_eq!(
+        changed(|row| row.order.payee =
+            AccountId::Household(FinalDemandPrincipalId::from_bytes([9; 32]))),
+        Err(MaterialWorldError::Wire),
+        "a household is paid by a payment from a fund, not by an organization payment"
     );
 }
 

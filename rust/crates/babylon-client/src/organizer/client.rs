@@ -3,6 +3,7 @@
 use super::amount_editor::AmountEdits;
 use super::county::Standing;
 use super::developments::Developments;
+use super::events::EventsRead;
 use super::scene::{OrganizerScene, OrganizerSceneMode, OrganizerSubject};
 use super::{county, draft, evidence, presentation, ui};
 use babylon_persistence::runtime_session::OrganizerAllocation;
@@ -37,6 +38,8 @@ pub(crate) enum RequestKind {
     Status,
     Preview,
     Submit,
+    /// Withdraw the accepted ruling whose command the request carries.
+    Withdraw,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,6 +290,8 @@ pub(crate) struct OrganizerClient {
     pub(super) draft_save_error: Option<String>,
     pub(super) return_focus: Option<Entity>,
     pub(super) evidence: EvidenceInspection,
+    /// The read of the viewed period's events, for the Events reading.
+    pub(super) events: EventsRead,
 }
 
 impl OrganizerClient {
@@ -316,6 +321,13 @@ impl OrganizerClient {
             .iter()
             .find(|partner| partner.actor_id == actor)
     }
+    /// The committed organizer view of the session's campaign, at whatever period it is of.
+    pub(crate) fn view_in(&self, session: &ObserverSession) -> Option<&OrganizerView> {
+        self.view
+            .as_ref()
+            .filter(|_| self.campaign == Some(*session.campaign.as_uuid()))
+    }
+
     /// Derive a scene only from the authenticated view for this period.
     pub(crate) fn scene_for(&self, session: &ObserverSession) -> Option<OrganizerScene> {
         let view = self.view.as_ref()?;
@@ -507,6 +519,15 @@ impl OrganizerClient {
         if matches!(choice, OrganizerChoice::ReviewContact(_)) {
             return self.contact_window_open();
         }
+        if matches!(
+            choice,
+            OrganizerChoice::CallStrike { .. } | OrganizerChoice::WithdrawStrike
+        ) {
+            return self
+                .view
+                .as_ref()
+                .is_some_and(|view| super::workspace::strike_refusal(view, choice).is_none());
+        }
         if choice == OrganizerChoice::Collect {
             return self
                 .collection_preview()
@@ -568,6 +589,7 @@ impl OrganizerClient {
             OrganizerAllocation::None
         };
         Some(OrganizerCommand {
+            meeting: super::meeting::order(self, view),
             allocation,
             campaign_id: *session.campaign.as_uuid().as_bytes(),
             actor_id: view.actor_id,
@@ -624,6 +646,21 @@ impl OrganizerClient {
                     .clone()
                     .expect("preview requires a reviewed command"),
             },
+            RequestKind::Withdraw => {
+                let Some(ruling) = self
+                    .commitment
+                    .as_ref()
+                    .filter(|ruling| command.as_ref() == Some(&ruling.command))
+                else {
+                    return;
+                };
+                RuntimeSessionRequest::WithdrawOrganizer {
+                    protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+                    request_id,
+                    scope,
+                    commitment_id: ruling.commitment_id,
+                }
+            }
             RequestKind::Submit => {
                 let command = command
                     .clone()
@@ -763,6 +800,8 @@ impl OrganizerClient {
             session.complete();
         }
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);
+        let new_detention = context.observation.tick == context.durable_tick
+            && super::detention::is_new(self.view.as_ref(), &snapshot.view, context.durable_tick);
         let hearing_notice = (context.observation.tick == context.durable_tick)
             .then(|| self.period_notice(&snapshot))
             .flatten();
@@ -789,8 +828,12 @@ impl OrganizerClient {
         session.set_organizer_control_pending(false);
         // The fixed footer renders acknowledgement. Keep the message line for
         // new developments, pending operations and actionable failures.
-        if new_city_pd_notice {
+        if new_detention || new_city_pd_notice {
             self.pause_for_city_pd_notice(session);
+            if new_detention {
+                // A detention of a member is the notice the organizer must read first.
+                self.message = super::detention::pause_message(session.durable_tick);
+            }
             if let Some(hearing_notice) = hearing_notice {
                 let _ = write!(self.message, " · {hearing_notice}");
             } else if development.is_some() {
@@ -943,6 +986,27 @@ impl OrganizerClient {
         Ok(())
     }
 
+    /// Install the runtime's withdrawal of the accepted ruling: the next period has none, and
+    /// the player may review and confirm another.
+    pub(crate) fn withdrawn(
+        &mut self,
+        request_id: u64,
+        commitment: &OrganizerCommitment,
+        session: &mut ObserverSession,
+    ) -> Result<(), String> {
+        let pending = self.take_response(request_id, RequestKind::Withdraw)?;
+        if pending.command.as_ref() != Some(&commitment.command)
+            || self.commitment.as_ref() != Some(commitment)
+        {
+            return Err("Withdrawn organizer ruling differs from the accepted one.".into());
+        }
+        self.commitment = None;
+        self.clear_review();
+        self.message = super::withdraw::withdrawn_message(commitment);
+        session.set_organizer_control_pending(false);
+        Ok(())
+    }
+
     pub(crate) fn refused(
         &mut self,
         request_id: Option<u64>,
@@ -1051,6 +1115,7 @@ impl Plugin for OrganizerPlugin {
                 .before(ObserverSet::Install),
         );
         ui::install(app);
+        super::events::install(app);
         super::interface_tour::install(app);
     }
 }

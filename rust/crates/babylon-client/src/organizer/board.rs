@@ -7,10 +7,11 @@ use super::ui::{
 use super::workspace;
 use super::workspace::ALL_PRACTICES;
 use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
-use super::{presentation, OrganizerInspector};
+use super::{presentation, OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::PopoverKind;
 use crate::navigation::Workspace;
+use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -242,6 +243,8 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                     ("Acquired reports", OrganizerInspector::Evidence),
                     ("Relationships", OrganizerInspector::Relationships),
                     ("Practice history", OrganizerInspector::Receipts),
+                    (super::events::TITLE, OrganizerInspector::Events),
+                    (super::doctrine::TITLE, OrganizerInspector::Doctrine),
                     ("Personal notes", OrganizerInspector::Notes),
                 ] {
                     ui::button(links, label, OrganizerAction::Inspect(dest));
@@ -407,10 +410,19 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
         OrganizerAction::Inspect(OrganizerInspector::Practices),
     );
     bar.commands().entity(details).insert(PaperAction);
+    let report = ui::button(
+        bar,
+        super::closing_report::TITLE,
+        OrganizerAction::Inspect(OrganizerInspector::ClosingReport),
+    );
+    bar.commands().entity(report).insert(PaperAction);
     let review = ui::button(bar, "Review choice", OrganizerAction::Review);
     bar.commands()
         .entity(review)
         .insert((PaperAction, Name::new("wayne.review")));
+    // Beside the review: the accepted ruling waiting for the next period can be withdrawn.
+    let withdraw = ui::button(bar, "Withdraw ruling", OrganizerAction::Withdraw);
+    bar.commands().entity(withdraw).insert(PaperAction);
 }
 
 fn comparison_cards(pair: &mut ChildSpawnerCommands) {
@@ -506,6 +518,31 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             panel,
             "Wayne hearing",
             OrganizerAction::Inspect(OrganizerInspector::Hearing),
+        );
+        ui::button(
+            panel,
+            super::meeting::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::Meeting),
+        );
+        ui::button(
+            panel,
+            super::strike_fund::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::StrikeFund),
+        );
+        ui::button(
+            panel,
+            super::strike_sites::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
+        );
+        ui::button(
+            panel,
+            super::organize_sites::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
+        );
+        ui::button(
+            panel,
+            super::detention::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::Detention),
         );
         panel.spawn(ui::row()).with_children(|views| {
             for (label, inspector) in [
@@ -618,7 +655,7 @@ fn paint_cards(
             |(choices, view)| {
                 let term = &choices.alternatives[field.slot];
                 match field.field {
-                    CardField::Title => term.title.into(),
+                    CardField::Title => term.title.clone(),
                     CardField::Terms => copy::terms(view, term)
                         .lines()
                         .skip(1)
@@ -641,6 +678,67 @@ fn paint_cards(
             },
         );
         value.set_if_neq(Text::new(next));
+    }
+}
+
+/// The two cards of agitation take the hexes the view names (PER-56). A card is built before any view
+/// arrives, so its control and its two lines hold a place number until this gives them the campaign's hex.
+/// They hold the number again when a view without agitation terms replaces that one.
+fn site_agitation_cards(
+    client: Res<OrganizerClient>,
+    mut held: Local<Option<[u64; 2]>>,
+    mut buttons: Query<&mut ActionButton>,
+    mut parts: Query<&mut TextPart>,
+) {
+    if !client.is_changed() && !buttons.iter_mut().any(|button| button.is_added()) {
+        return;
+    }
+    let places = workspace::agitation_sites(None);
+    let from = held.unwrap_or(places);
+    let to = workspace::agitation_sites(client.view.as_ref());
+    let moved = |choice: OrganizerChoice| match choice {
+        OrganizerChoice::Agitate { site } => (0..places.len())
+            .find(|place| site != to[*place] && (site == places[*place] || site == from[*place]))
+            .map(|place| OrganizerChoice::Agitate { site: to[place] }),
+        _ => None,
+    };
+    for mut button in &mut buttons {
+        if let OrganizerAction::Choose(choice) = button.0 {
+            if let Some(next) = moved(choice) {
+                button.0 = OrganizerAction::Choose(next);
+            }
+        }
+    }
+    for mut part in &mut parts {
+        match *part {
+            TextPart::Approach(choice) => {
+                if let Some(next) = moved(choice) {
+                    *part = TextPart::Approach(next);
+                }
+            }
+            TextPart::ChoiceMarker(choice) => {
+                if let Some(next) = moved(choice) {
+                    *part = TextPart::ChoiceMarker(next);
+                }
+            }
+            _ => {}
+        }
+    }
+    *held = Some(to);
+}
+
+/// A complete campaign offers no choice: the deck shows its closing report in place of the cards
+/// (ADR341 D3).
+fn close_cards(session: Res<ObserverSession>, mut cards: Query<&mut Node, With<ComparisonCard>>) {
+    let display = if session.phase == SessionPhase::Complete {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    for mut node in &mut cards {
+        if node.display != display {
+            node.display = display;
+        }
     }
 }
 
@@ -841,16 +939,25 @@ fn fit_scene(
 pub(super) fn install(app: &mut App) {
     super::resource_hud::install(app);
     super::processing_feedback::install(app);
+    super::strike_sites::install(app);
+    super::organize_sites::install(app);
     app.add_systems(
         Update,
         (
             fit_scene,
             paint_cards,
+            close_cards,
             paint_bulletin,
             paint_history_links,
             print_paper,
             paint_portraits,
         )
             .in_set(ObserverSet::Paint),
+    );
+    app.add_systems(
+        Update,
+        site_agitation_cards
+            .after(ObserverSet::Install)
+            .before(ObserverSet::Paint),
     );
 }

@@ -236,7 +236,6 @@ impl Observation<'_> {
         self.primary.workspace() == Some(Workspace::Map)
             && self.ui.lens == MapLens::Money
             && self.position.perspective() == Perspective::FullObserver
-            && !self.session.organizer_enabled
     }
 
     pub(super) fn interactive(&self) -> bool {

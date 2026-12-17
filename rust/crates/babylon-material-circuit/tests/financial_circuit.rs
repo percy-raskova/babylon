@@ -89,6 +89,7 @@ fn financial() -> FinancialInstitutions {
         programs: vec![],
         layoffs: vec![],
         bills: vec![],
+        debt_books: vec![],
     }
 }
 fn opening(cash: [i128; 5]) -> (MaterialCatalog, MaterialCircuitState) {
@@ -379,6 +380,8 @@ mod operations;
 mod household_policy_bounds;
 #[path = "support/public_budgets_follow.rs"]
 mod public_budgets_follow;
+#[path = "support/public_debt.rs"]
+mod public_debt;
 
 fn appropriation_state(
     cash: i128,
@@ -881,6 +884,8 @@ fn company_world(rules: Vec<AdjustmentRule>) -> (MaterialCatalog, MaterialCircui
             bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
+            employers_move_pay: false,
+            public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: rules,

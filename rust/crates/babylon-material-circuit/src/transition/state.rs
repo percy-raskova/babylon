@@ -906,6 +906,20 @@ impl ClosedMaterialPeriod {
         };
         let mut staffed =
             crate::staffing::staff_places(opening, &requests, members, places, &rules)?;
+        if employers_move_pay(catalog) {
+            let CircuitAccounting::Monetary(economy) = &self.transition.state.accounting else {
+                return Err(MaterialCircuitError::MarketClearingInvariant.into());
+            };
+            let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
+            staffed.pay_steps = crate::adjustment::employers_decide(
+                economy,
+                self.closing_period(),
+                &self.transition.income,
+                &withheld,
+                &staffed,
+                places,
+            )?;
+        }
         match stop {
             Some(round) => {
                 staffed.standing = round.standing;
@@ -976,6 +990,18 @@ impl ClosedMaterialPeriod {
                     return Err(MaterialCircuitError::PublicProgramInvariant);
                 }
             }
+        }
+        // PF4: the employers' steps of pay, at the boundary, from the first hour of the next period.
+        if !staffing.pay_steps.is_empty() {
+            let CircuitAccounting::Monetary(economy) = &mut self.transition.state.accounting else {
+                return Err(MaterialCircuitError::MarketClearingInvariant);
+            };
+            if !employers_move_pay(catalog)
+                || staffing.pay_steps.iter().any(|step| step.period != closing)
+            {
+                return Err(MaterialCircuitError::MarketClearingInvariant);
+            }
+            crate::adjustment::apply_pay_steps(economy, &staffing.pay_steps)?;
         }
         self.transition
             .adjustments
@@ -1083,6 +1109,14 @@ fn asks_for(catalog: &MaterialCatalog, rule: AdjustmentRule) -> bool {
         .market_clearing
         .as_ref()
         .is_some_and(|policy| crate::adjustment::asks(&policy.adjustments, rule))
+}
+
+/// Whether the catalog's market policy asks employers to move pay by A15 (PF4).
+fn employers_move_pay(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.employers_move_pay)
 }
 
 fn refuse_unless_seeking(
@@ -1698,6 +1732,11 @@ pub(crate) fn close_funded_production(
     orders: Option<&PeriodOrders>,
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
+    // Rates (PF1) hold from the first hour of the period: set before anything of the period reads one.
+    let mut ordered = match orders {
+        Some(orders) => crate::orders::set_rates(state, orders)?,
+        None => Vec::new(),
+    };
     crate::payments::settle_deliveries(state, money_transfers)?;
     crate::recurring::firms::retire_resolved_purchases(state)?;
     // Bills between businesses fall due at the open, before wages (PER-393).
@@ -1707,9 +1746,8 @@ pub(crate) fn close_funded_production(
         Vec::new()
     };
     let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
-    let mut ordered = Vec::new();
     if let Some(orders) = orders {
-        ordered.extend(crate::orders::pay_funds(
+        ordered.extend(crate::orders::pay_at_opening(
             state,
             costs,
             orders,
@@ -1739,6 +1777,7 @@ pub(crate) fn close_funded_production(
             state,
             costs,
             orders,
+            &hours,
             wage_accruals,
             money_transfers,
         )?);
@@ -2271,6 +2310,16 @@ fn close_with_rules(
             .chain(&close.outbound.bills)
             .copied()
             .map(AdjustmentReceipt::Bill),
+    );
+    // What the opening did to the public debt books, in account order (ADR362).
+    adjustments.extend(
+        close
+            .funded
+            .finance
+            .debt
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::PublicDebt),
     );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,

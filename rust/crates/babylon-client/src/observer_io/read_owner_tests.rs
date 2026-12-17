@@ -214,15 +214,23 @@ fn investment_requires_the_current_full_observer_request_and_runtime_epoch() {
         Some(ObserverEconomyError::SourceChanged)
     );
     cache.reconcile(owner);
+    // The view decides, not the kind of campaign: an organizer campaign reaches the full view
+    // only in god mode, and there it reaches the same exact-scope check.
     session.organizer_enabled = true;
     assert_eq!(
         cache
             .full_cursor_for_frame(&session, &frame, &request, foundation, tick_hash)
             .err(),
+        Some(ObserverEconomyError::ProductionHistoryUnavailable)
+    );
+    session.key_view(Perspective::PlayerKnowledge);
+    assert_eq!(
+        cache
+            .full_cursor_for_frame(&session, &frame, &session.context(), foundation, tick_hash)
+            .err(),
         Some(ObserverEconomyError::Authority)
     );
     session.organizer_enabled = false;
-    session.key_view(Perspective::PlayerKnowledge);
     assert_eq!(
         cache
             .full_cursor_for_frame(&session, &frame, &session.context(), foundation, tick_hash)

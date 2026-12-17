@@ -15,4 +15,7 @@ pub use babylon_tick::material_world::MaterialWorldRegister;
 mod audit;
 
 use audit::{add, cash, one, Result, Terms};
-pub use audit::{material_disclosure, Accepted, Audit, Boundary, Refusal, Summary};
+pub use audit::{
+    carry_closed_fund, disclose_closed_fund, material_disclosure, Accepted, Audit, Boundary,
+    Refusal, Summary,
+};

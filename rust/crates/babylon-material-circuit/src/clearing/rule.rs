@@ -4,6 +4,7 @@
 //! rises to the first level at which the two are equal, every buyer pays that price, and the seller
 //! keeps the difference. The rule is one pure function over exact integers.
 
+use crate::PublicDebtTerms;
 use crate::{
     AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
     MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach, SiteId,
@@ -182,6 +183,15 @@ pub struct MarketClearingPolicy {
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.
     pub restock_by_shares: bool,
+    /// Employers move pay by A15 (ADR323, PF4): at a close staffed in place, a workplace that could not fill the
+    /// hours it asked for raises its rate one step, and a workplace that lost money in the closed period and whose
+    /// place has as many people looking for work who would take its pay above their benefit as it keeps at work
+    /// cuts its rate one step. Needs `SeekingInPlace`. `false` moves no pay and keeps bytes.
+    pub employers_move_pay: bool,
+    /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
+    /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
+    /// budgets that follow receipts or spend idle cash. `None` keeps bytes.
+    pub public_debt: Option<PublicDebtTerms>,
     /// The rules of ADR314 this policy asks for, in the order of `AdjustmentRule`, each once.
     /// Empty keeps today's behaviour and bytes.
     pub adjustments: Vec<AdjustmentRule>,

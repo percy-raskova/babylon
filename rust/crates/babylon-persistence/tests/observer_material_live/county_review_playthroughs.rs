@@ -22,6 +22,7 @@ use babylon_persistence::runtime_session::{
     RuntimeSessionTail, RuntimeSessionTarget, RUNTIME_SESSION_MAX_LINE_BYTES,
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
     CountyPeriodFacts, CountyReviewConfig, CountyReviewCrew, CountyReviewGroup, CrewPeriodFacts,
     GroupKind, PayMode, Placement, Roster, SessionRecord, SessionRow, SupportLine,
@@ -264,6 +265,7 @@ impl Driver {
                 | RuntimeSessionResponse::OrganizerStatus { request_id, .. }
                 | RuntimeSessionResponse::OrganizerPreview { request_id, .. }
                 | RuntimeSessionResponse::OrganizerAccepted { request_id, .. }
+                | RuntimeSessionResponse::OrganizerWithdrawn { request_id, .. }
                 | RuntimeSessionResponse::Committed { request_id, .. }
                 | RuntimeSessionResponse::AdvanceProgress { request_id, .. }
                 | RuntimeSessionResponse::Stopped { request_id, .. } => *request_id,
@@ -387,6 +389,7 @@ fn build_command(
     nonce: [u8; 16],
 ) -> OrganizerCommand {
     OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
         allocation,
         campaign_id: *campaign().canonical_bytes(),
         actor_id: snapshot.view.actor_id,

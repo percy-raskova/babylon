@@ -30,7 +30,7 @@ pub use runtime::{ObserverIoPlugin, ObserverSet};
 #[cfg(test)]
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
 #[cfg(test)]
-use crate::observer_controls::{availability, ControlAvailability};
+use crate::observer_controls::{self, ControlAvailability};
 #[cfg(test)]
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 #[cfg(test)]
@@ -59,6 +59,7 @@ pub(crate) mod tests {
     use crate::observer_progress::OperationProgress;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::runtime_session::OrganizerAllocation;
+    use babylon_persistence::runtime_session::OrganizerMeetingOrder;
     use babylon_persistence::runtime_session::OrganizerSnapshot;
     use babylon_persistence::runtime_session::RuntimeSessionErrorCode;
     use babylon_persistence::ProductionEvidenceError;
@@ -153,6 +154,7 @@ pub(crate) mod tests {
                 };
                 snapshot.pending = Some(OrganizerCommitment {
                     command: OrganizerCommand {
+                        meeting: OrganizerMeetingOrder::default(),
                         allocation: OrganizerAllocation::None,
                         campaign_id: *session.campaign.as_uuid().as_bytes(),
                         actor_id: snapshot.view.actor_id,
@@ -764,6 +766,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_readiness_command_chooses_the_readiness_lens_and_advances_nothing() {
+        let (mut app, requests) = command_app();
+        dispatch(&mut app, &[ObserverCommand::Readiness]);
+        assert_eq!(
+            app.world().resource::<ObserverUiState>().lens,
+            crate::map_economy_lens::MapLens::Readiness
+        );
+        assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
     fn relationship_lens_and_economic_disclosure_do_not_advance_the_campaign() {
         let (mut app, requests) = command_app();
         dispatch(&mut app, &[ObserverCommand::EconomicDetails]);
@@ -941,7 +955,7 @@ pub(crate) mod tests {
             Some(RuntimeSessionErrorCode::StorageRefused.to_string().as_str())
         );
         assert_eq!(
-            availability(ObserverCommand::ReopenCampaign, state),
+            observer_controls::campaign_availability(ObserverCommand::ReopenCampaign, state),
             ControlAvailability::Enabled
         );
     }

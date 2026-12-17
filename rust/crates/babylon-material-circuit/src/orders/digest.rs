@@ -73,5 +73,34 @@ pub fn period_orders_digest(orders: &PeriodOrders) -> Result<[u8; 32], PeriodOrd
         bytes.extend_from_slice(&row.organization.as_bytes());
         bytes.extend_from_slice(&row.share_bps.to_be_bytes());
     }
+    // Written only where an organization pays an account that is not a household's, or a member share is
+    // ordered (ADR348), so the digest of orders without either is the one before they existed. The member shares'
+    // lists follow the payments' count, which a frame with shares writes even when it is nothing.
+    let shared = !orders.withheld_hours.is_empty() || !orders.share_dues.is_empty();
+    if !orders.organization_payments.is_empty() || shared {
+        length(&mut bytes, orders.organization_payments.len())?;
+        for row in &orders.organization_payments {
+            let (kind, id) = row.payee.wire_parts();
+            bytes.extend_from_slice(&row.organization.as_bytes());
+            bytes.push(kind);
+            bytes.extend_from_slice(&id);
+            bytes.extend_from_slice(&row.amount.micro_units().to_be_bytes());
+        }
+    }
+    if shared {
+        length(&mut bytes, orders.withheld_hours.len())?;
+        for row in &orders.withheld_hours {
+            bytes.extend_from_slice(&row.member_id.as_bytes());
+            bytes.extend_from_slice(&row.hours.to_be_bytes());
+        }
+        length(&mut bytes, orders.share_dues.len())?;
+        for row in &orders.share_dues {
+            bytes.extend_from_slice(&row.payer.as_bytes());
+            bytes.extend_from_slice(&row.organization.as_bytes());
+            bytes.extend_from_slice(&row.member_id.as_bytes());
+            bytes.extend_from_slice(&row.hours.to_be_bytes());
+            bytes.extend_from_slice(&row.share_bps.to_be_bytes());
+        }
+    }
     Ok(content_digest::sha256_of(&bytes))
 }

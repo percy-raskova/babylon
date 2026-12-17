@@ -186,6 +186,8 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         bills_between_businesses: false,
         limits_share_the_margin: false,
         restock_by_shares: true,
+        employers_move_pay: false,
+        public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: vec![],
@@ -194,6 +196,19 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         super::adjusted::adjust_market_clearing(&mut clearing);
     }
     clearing.bills_between_businesses = policy.credit.bills;
+    // Public debt (ADR362): the terms; the City PD's capture names the borrower and its lenders.
+    clearing.public_debt =
+        policy
+            .credit
+            .public_debt
+            .map(|debt| babylon_material_circuit::PublicDebtTerms {
+                base_rate_bps: debt.base_rate_bps,
+                step_bps: debt.step_bps,
+                highest_rate_bps: debt.highest_rate_bps,
+                bound_periods: debt.bound_periods,
+                opening_debt: debt.opening_debt,
+                borrowers: Vec::new(),
+            });
     Ok(Some(clearing))
 }
 

@@ -3,14 +3,17 @@
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::public_venue::PublicVenueAcquisition;
 use babylon_graph::stable_element::StableElementResolver;
+use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::{
     AgencyAttendanceOutcome, AgencyObservationFundingReceipt, MaterialCatalog,
 };
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdIntent,
-    CityPdOutcome, CityPdReceipt, PublicVenueRecordKind,
+    CityPdOutcome, CityPdReceipt,
 };
 
+use super::city_pd_detention::{self, DetentionSubject, OrganizationPeriodFile};
+use super::city_pd_stoppage::{self, StoppageWatch};
 use super::{CityPdAttempt, CityPdRegister, MaterialWorldError, PreparedMaterialWorld};
 
 pub(crate) fn resolve(
@@ -18,6 +21,7 @@ pub(crate) fn resolve(
     catalog: &MaterialCatalog,
     resolver: &StableElementResolver,
     opening_sources: &[AdmittedPublicVenueSource],
+    rng: RngSeedContext<'_>,
 ) -> Result<(), MaterialWorldError> {
     let mut pd = candidate
         .city_pd_opening()
@@ -40,6 +44,8 @@ pub(crate) fn resolve(
                 return Err(MaterialWorldError::Wire);
             }
         }
+        // A detention is decided beside the visit, on the detention record, never in its place.
+        CityPdDecision::Detain(_) => return Err(MaterialWorldError::Wire),
         CityPdDecision::Selected(intent) => {
             let [funding] = attendance.as_slice() else {
                 return Err(MaterialWorldError::Wire);
@@ -90,7 +96,11 @@ pub(crate) fn resolve(
                 )
                 .map_err(|_| MaterialWorldError::Wire)?;
                 record_acquisitions(&mut pd, &mut receipt, sources, intent.resolve_period)?;
-                pd.state.cases[index].status = CityPdCaseStatus::Closed;
+                // The visit closes its case only when it documented something new; otherwise the
+                // case stays open and City PD returns to the venue the next period it can pay for.
+                if receipt.closes_its_case() {
+                    pd.state.cases[index].status = CityPdCaseStatus::Closed;
+                }
                 pd.state.cases.sort_by_key(|case| case.case_id);
                 candidate.set_public_venue(catalog, venue, resolver)?;
             }
@@ -103,13 +113,144 @@ pub(crate) fn resolve(
             });
         }
     }
+    close_period(candidate, catalog, resolver, pd, rng)
+}
+
+/// The rest of City PD's period once its visit resolved: the detentions that begin in it, the
+/// case a stoppage opens, the outcome each detention files, and the decisions for the next
+/// period, which the State's tree turn and every force that weighs make from the file as the
+/// period left it.
+fn close_period(
+    candidate: &mut PreparedMaterialWorld,
+    catalog: &MaterialCatalog,
+    resolver: &StableElementResolver,
+    mut pd: CityPdRegister,
+    rng: RngSeedContext<'_>,
+) -> Result<(), MaterialWorldError> {
+    let period = candidate.register().completed_tick();
+    let subject = detention_subject(candidate);
+    resolve_detentions(candidate, &mut pd, rng, period, subject.as_ref())?;
+    open_stoppage_case(candidate, &mut pd, period, subject.as_ref())?;
+    file_detention_outcome(candidate, &mut pd, period)?;
+    let forces = *candidate.forces();
     pd.decide_next(
         catalog,
         candidate.register().state(),
-        candidate.register().completed_tick(),
+        period,
         resolver,
+        subject.as_ref(),
+        &forces,
     )?;
     candidate.set_city_pd(catalog, pd, resolver)
+}
+
+/// The organization a detention may fall on, when the campaign has one.
+fn detention_subject(candidate: &PreparedMaterialWorld) -> Option<DetentionSubject> {
+    let register = candidate.register();
+    DetentionSubject::of(register.organizer_config()?, register.organizer_state()?)
+}
+
+/// Resolve City PD's detention record at `period`: begin what it decided, apply the support the
+/// organization's meeting paid, file the leads the meeting's slid acts left, and file each
+/// public record it holds as a case under the members the roster shows it to name.
+fn resolve_detentions(
+    candidate: &PreparedMaterialWorld,
+    pd: &mut CityPdRegister,
+    rng: RngSeedContext<'_>,
+    period: u64,
+    subject: Option<&DetentionSubject>,
+) -> Result<(), MaterialWorldError> {
+    let Some(record) = &pd.detention else {
+        return Ok(());
+    };
+    // The organization met earlier in this period; its receipt carries the support it paid and
+    // the leads its slid acts left, and its roster the records that name each member.
+    let register = candidate.register();
+    let meeting = register
+        .organizer_journal()
+        .and_then(|journal| journal.periods.iter().find(|entry| entry.period == period))
+        .and_then(|entry| entry.meeting.as_ref());
+    let roster = register
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+        .map(|book| &book.roster);
+    let organization = subject
+        .zip(roster)
+        .map(|(subject, roster)| OrganizationPeriodFile {
+            organization_id: subject.organization_id,
+            meeting,
+            roster,
+        });
+    pd.detention = Some(city_pd_detention::resolve(
+        record,
+        rng,
+        period,
+        &pd.state.cases,
+        organization.as_ref(),
+    )?);
+    Ok(())
+}
+
+/// Open City PD's case from the call standing at the organization's workplace, where the State
+/// held watch-the-workplace as the period opened and City PD's file, with the records this
+/// period filed, links the workplace to the organization (ADR344 R3).
+fn open_stoppage_case(
+    candidate: &PreparedMaterialWorld,
+    pd: &mut CityPdRegister,
+    period: u64,
+    subject: Option<&DetentionSubject>,
+) -> Result<(), MaterialWorldError> {
+    let register = candidate.register();
+    let stoppage = register
+        .organizer_config()
+        .zip(register.organizer_state())
+        .and_then(|(config, state)| city_pd_stoppage::observed_stoppage(config, state));
+    let watch = StoppageWatch {
+        campaign_id: pd.config.campaign_id,
+        tree: pd.state_tree.as_ref(),
+        detention: pd.detention.as_ref(),
+        subject,
+        stoppage,
+    };
+    city_pd_stoppage::open_case(&mut pd.state.cases, &watch, period)?;
+    Ok(())
+}
+
+/// Keep, on each detention that began in `period`, the identity of the outcome event the
+/// period's record files for it, so that the organization's support act can cite it later.
+fn file_detention_outcome(
+    candidate: &PreparedMaterialWorld,
+    pd: &mut CityPdRegister,
+    period: u64,
+) -> Result<(), MaterialWorldError> {
+    let before = candidate
+        .city_pd_opening()
+        .ok_or(MaterialWorldError::Wire)?;
+    let outcomes = crate::city_pd_period_events::detention_outcome_events(
+        before,
+        pd,
+        candidate.register().organizer_journal(),
+        candidate.register().organizer_config(),
+        period,
+    )
+    .map_err(|_| MaterialWorldError::Wire)?;
+    let mut began: Vec<_> = pd
+        .detention
+        .iter_mut()
+        .flat_map(|record| &mut record.held)
+        .filter(|row| row.detention.from_period == period)
+        .collect();
+    if began.len() != outcomes.len() {
+        return Err(MaterialWorldError::Wire);
+    }
+    for (member, outcome) in outcomes {
+        let row = began
+            .iter_mut()
+            .find(|row| row.detention.participant_id == member)
+            .ok_or(MaterialWorldError::Wire)?;
+        row.outcome_event = Some(outcome);
+    }
+    Ok(())
 }
 
 fn new_receipt(
@@ -155,11 +296,9 @@ fn record_acquisitions(
         {
             continue;
         }
-        let PublicVenueRecordKind::ContactCompleted {
-            organizer_receipt_id,
-            ..
-        } = source.record.kind
-        else {
+        // The venue publishes the organizer's completed contact, its held agitation and its
+        // called strike, and each is a case on the organization under the receipt it names.
+        let Some(organizer_receipt_id) = source.record.kind.organizer_receipt_id() else {
             return Err(MaterialWorldError::Wire);
         };
         let mut case = CityPdCase {

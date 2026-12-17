@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 6] = [
+const SOURCES: [SourceSchema; 12] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -72,6 +72,73 @@ const SOURCES: [SourceSchema; 6] = [
             "eb616d229236bfc5173dadd4ce7d28470e63ebbe4397bba87e35e9b2acd2e100",
         ],
     },
+    // e458015ae^, 250 catalog objects: the layout before the causal event store.
+    SourceSchema {
+        marker: "054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942",
+        footprints: [
+            "dea51ef2d59e521d004fb0336a6fa1dd0e04327a67faccb7ff6c166b6c034289",
+            "b80862c6e67e2f64b86a6463ab24639b3e512467dd11dfe00d3870f159f46c44",
+            "e67f2354159cfed6fe6357303e4d1239427ede9431821f6f8d05a01406b09862",
+            "5d8f34f8988ebe71b6129ffb930a7bc74e0f6e8a81f0612ff25cd15221499d76",
+        ],
+    },
+    // b53ed504^, 254 catalog objects: the layout before membership money and the 128 MiB
+    // checkpoint section.
+    SourceSchema {
+        marker: "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9",
+        footprints: [
+            "52d9c916c52a6ae2454240531f3f39398847f9d569e1ca9072f2d2953d2e0299",
+            "e622ff0b93b89ac657f91cc603572e09d753942f108934a83b194da790be08b0",
+            "7893dc099e92c5f35c7205644ba52db315e2d72468a751dfcf37fd9124397dfd",
+            "e9c24a4dfb4f7cec2d3b5cd39040575ea80abc805c2e102c1cb229c236d5c119",
+        ],
+    },
+    // cc38e7366 (dev before PER-410), 256 catalog objects: the wide graph tables, membership
+    // money and the version 3 envelope; the last layout before graph digests and keyframes.
+    SourceSchema {
+        marker: "16d8d8ba760695a9dccc557a3d0daaffcbe0c178cce4498abbfed8fd68b94647",
+        footprints: [
+            "6836bda5dcc1f60ed591e5d831a46bd237591ab39ff9b72ad62acb59fbc70e4b",
+            "1dfae6f446e189b7db255e7de7f24503ad8ad561fc5929fe1e0b22de8ad12b38",
+            "7c6197eb3384af731ac7ee20c378156c2b53e5d9132a40dd68aef175dead91ae",
+            "a125c185d970a04d25f895a183a256d5bbe4900d5b354ef604fe880208ea9db7",
+        ],
+    },
+    // 4273ddec3 (dev after PER-410), 246 catalog objects: graph component digests and keyframes
+    // and the version 4 envelope; the last layout before observer history checkpoints.
+    SourceSchema {
+        marker: "2f9fd18247c97767fca28a29aa68872476a3fa1dc3685a6ffb58dd4bc78593fc",
+        footprints: [
+            "17282f5a8ff60ace2c6a5147f66f341c7fe75aa41871ac92b87475aabee1f3b5",
+            "3add1008299c4006f52765bb50365ee20d8d674bf44c0ce4756a73b7730eb6aa",
+            "689165de67799fdf7030bcc38ceadbf6aad5b35b974c13a05802d464c7c185ed",
+            "a20c714f0d69c5da92454b07e27172a30c17b8decac0996c4e8c1bd12a20160b",
+        ],
+    },
+    // 3859e23cd (dev before the money purposes check), 248 catalog objects: observer history
+    // checkpoints; the last layout whose money journal refused bills, organization payments and
+    // public debt.
+    SourceSchema {
+        marker: "a0bdc08c70f77ce6c0eda3d1d6d34db41c27aec8a8d77a59df64e1611b49d3f1",
+        footprints: [
+            "d7fdb0d2aa4ba23222f525a1fcb8b303fe204c84707308f4cf9f94b31dfa060c",
+            "ef0527e298da065bed0323efd4438132cb57ae39de995f1339d99df854fbae81",
+            "8307fd39d831546d356f000ec9a3913f4e240cd1b994bcfdcae1b13da98b7e31",
+            "28b13de8982b8f3c17f2ff83941720447ff9d73600c5299c8cada40158a0f513",
+        ],
+    },
+    // 66005bb7c (the money purposes check, PR #1245), 248 catalog objects: the last layout whose
+    // stored site statement had sixty lines and whose stored company balance had no line for
+    // advances on equipment or public debt held.
+    SourceSchema {
+        marker: "0182cab12e79f71d78a9ea5247504fb82d382615e4040c00c1cb453875f1ac46",
+        footprints: [
+            "01ded333950eb16426783e0bc6ca194040f01443f102acbe153b80500dfd8d83",
+            "8548bf492baf921fb25a7825a75c854264d7bfec537e3e26ebd76ce447ba7ba4",
+            "316ffa8f5e9bd3fe8c19b4604ad378d6c25459a9d76801b0a5622dae5e58a4fa",
+            "f500b40a2e3cd7bf3b6e093c7e03bc2253b747aa0cda174e03f02cfd28c1d344",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -79,19 +146,18 @@ const SOURCES: [SourceSchema; 6] = [
 /// When the stored layout changes, the two tests `the_current_layout_is_the_one_this_file_names`
 /// and `the_current_layout_is_not_its_own_predecessor` fail. Then, in this order: take the values
 /// these constants held, for they name the layout that has just become a predecessor, and add
-/// them to `SOURCES` as a new entry; make the live test
-/// `predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_database` restore
-/// that layout in its private source and copy from it; decide in `rows.rs` (`carries`) whether a
-/// table the new layout adds is carried by the older ones; and only then set these constants to
-/// the new layout's values. Run the live focus `money_journal` for any such change.
+/// them to `SOURCES` as a new entry; decide in `carries` below which tables that layout holds and
+/// whether a table the new layout adds is carried by the older ones; and only then set these
+/// constants to the new layout's values. No live test restores a predecessor any longer: only a
+/// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942";
+const CURRENT_MARKER: &str = "6c969d0c23b8a0feb0895526a52232b53f54d926ef2300586160049665cc5231";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "dea51ef2d59e521d004fb0336a6fa1dd0e04327a67faccb7ff6c166b6c034289",
-    "b80862c6e67e2f64b86a6463ab24639b3e512467dd11dfe00d3870f159f46c44",
-    "e67f2354159cfed6fe6357303e4d1239427ede9431821f6f8d05a01406b09862",
-    "5d8f34f8988ebe71b6129ffb930a7bc74e0f6e8a81f0612ff25cd15221499d76",
+    "05c45b5a8c1a9ccb9022a680a4beb084b5f9dc950f6e785fb4f206891b15570f",
+    "512bd24764e9a6846ef78382535f460c98775296700fa245021c0e3b1880f54d",
+    "1541041e3ce9f1403b3686dd3e714199e9d4af4e8d94e3ab1eed8ce14216597e",
+    "bed8f00dbbd73bd32c15963c31455c3d72bd5aa00da698f4fa23a8c4b9162aef",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -106,9 +172,59 @@ const WITHOUT_MEMBER_VALUES: [&str; 5] = [
     "928796a327c81ef7b0bb716a2afddfd8cb761b1a4adf69e8edff3dbf11aa3f7b",
 ];
 
+/// The tables of the causal event layout (PER-381); no admitted predecessor has them.
+pub(super) const CAUSAL_EVENT_TABLES: [&str; 2] = [
+    "babylon_state.causal_event_v1",
+    "babylon_state.event_decision_v1",
+];
+
+/// The table the layout of memberships carrying money added (PER-405).
+const MEMBER_MONEY: &str = "babylon_state.graph_hyperedge_member_currency_v1";
+/// The layout that table replaced: the causal event layout, which holds every other table.
+const BEFORE_MEMBER_MONEY: &str =
+    "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9";
+/// The layout of membership money, the last before graph digests and keyframes (PER-410). It
+/// holds membership money and the causal event tables.
+const BEFORE_KEYFRAME: &str = "16d8d8ba760695a9dccc557a3d0daaffcbe0c178cce4498abbfed8fd68b94647";
+
+/// The table the layout of stored observer history checkpoints added (observer load).
+const HISTORY_CHECKPOINT: &str = "babylon_state.history_checkpoint_v1";
+/// The layout that table replaced: the graph keyframe layout (PER-410). It holds the causal
+/// event tables, and neither membership money nor the wide graph tables.
+const BEFORE_HISTORY_CHECKPOINT: &str =
+    "2f9fd18247c97767fca28a29aa68872476a3fa1dc3685a6ffb58dd4bc78593fc";
+/// The layout of history checkpoints, the last before the stored money journal admitted bills,
+/// organization payments and public debt (ADR362). It holds every table the current layout holds:
+/// the two differ in the purposes the journal's checks name.
+const BEFORE_MONEY_PURPOSES: &str =
+    "a0bdc08c70f77ce6c0eda3d1d6d34db41c27aec8a8d77a59df64e1611b49d3f1";
+/// The layout of the widened money purposes, the last before the stored statements held the
+/// claims the circuit's net-asset law counts (PER-379, PER-393, ADR362). It holds every table the
+/// current layout holds: the two differ in the lines of the stored site statement and the
+/// columns of the stored company balance, which no inspection copy carries.
+const BEFORE_STATEMENT_CLAIM_LINES: &str =
+    "0182cab12e79f71d78a9ea5247504fb82d382615e4040c00c1cb453875f1ac46";
+
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
 pub(super) fn carries(marker: &str, table: &str) -> bool {
-    !(table == MEMBER_VALUES && WITHOUT_MEMBER_VALUES.contains(&marker))
+    let predecessor = SOURCES.iter().any(|source| source.marker == marker);
+    if table == HISTORY_CHECKPOINT {
+        return marker == BEFORE_MONEY_PURPOSES
+            || marker == BEFORE_STATEMENT_CLAIM_LINES
+            || !predecessor;
+    }
+    if table == MEMBER_MONEY {
+        return marker == BEFORE_KEYFRAME || !predecessor;
+    }
+    let lacks_member_values = table == MEMBER_VALUES && WITHOUT_MEMBER_VALUES.contains(&marker);
+    let lacks_causal_events = CAUSAL_EVENT_TABLES.contains(&table)
+        && predecessor
+        && marker != BEFORE_MEMBER_MONEY
+        && marker != BEFORE_KEYFRAME
+        && marker != BEFORE_HISTORY_CHECKPOINT
+        && marker != BEFORE_MONEY_PURPOSES
+        && marker != BEFORE_STATEMENT_CLAIM_LINES;
+    !(lacks_member_values || lacks_causal_events)
 }
 
 fn admit(marker: &str, footprint: &str) -> Result<&'static str, InspectionCopyError> {
@@ -206,13 +322,81 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 1);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 7);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
         assert!(carries(CURRENT_MARKER, MEMBER_VALUES));
         assert!(carries("unknown marker", MEMBER_VALUES));
         assert!(carries("unknown marker", "babylon_state.tick_commit"));
+    }
+
+    #[test]
+    fn only_the_layouts_of_history_checkpoints_carry_their_table() {
+        for source in &SOURCES {
+            assert_eq!(
+                carries(source.marker, HISTORY_CHECKPOINT),
+                source.marker == BEFORE_MONEY_PURPOSES
+                    || source.marker == BEFORE_STATEMENT_CLAIM_LINES,
+                "only the last two admitted predecessors stored history checkpoints"
+            );
+        }
+        assert!(!carries(BEFORE_HISTORY_CHECKPOINT, HISTORY_CHECKPOINT));
+        assert!(carries(CURRENT_MARKER, HISTORY_CHECKPOINT));
+        for marker in [BEFORE_MONEY_PURPOSES, BEFORE_STATEMENT_CLAIM_LINES] {
+            assert!(
+                !carries(marker, MEMBER_MONEY),
+                "the layouts of history checkpoints hold no membership money"
+            );
+        }
+        assert!(carries(
+            "the layout of history checkpoints",
+            HISTORY_CHECKPOINT
+        ));
+        for table in CAUSAL_EVENT_TABLES {
+            assert!(
+                carries(BEFORE_HISTORY_CHECKPOINT, table),
+                "the graph keyframe layout holds {table}"
+            );
+        }
+        assert!(
+            !carries(BEFORE_HISTORY_CHECKPOINT, MEMBER_MONEY),
+            "the graph keyframe layout dropped membership money"
+        );
+    }
+
+    #[test]
+    fn only_the_layout_of_membership_money_carries_its_table() {
+        for source in &SOURCES {
+            assert_eq!(
+                carries(source.marker, MEMBER_MONEY),
+                source.marker == BEFORE_KEYFRAME
+            );
+        }
+        assert!(!carries(BEFORE_MEMBER_MONEY, MEMBER_MONEY));
+        assert!(carries("the layout of membership money", MEMBER_MONEY));
+        assert!(carries(BEFORE_MEMBER_MONEY, MEMBER_VALUES));
+    }
+
+    #[test]
+    fn no_predecessor_but_the_last_five_carries_the_causal_event_tables() {
+        for table in CAUSAL_EVENT_TABLES {
+            for source in &SOURCES {
+                assert_eq!(
+                    carries(source.marker, table),
+                    source.marker == BEFORE_MEMBER_MONEY
+                        || source.marker == BEFORE_KEYFRAME
+                        || source.marker == BEFORE_HISTORY_CHECKPOINT
+                        || source.marker == BEFORE_MONEY_PURPOSES
+                        || source.marker == BEFORE_STATEMENT_CLAIM_LINES,
+                    "{table} came with the causal event layout, the last five predecessors"
+                );
+            }
+            assert!(
+                carries(CURRENT_MARKER, table),
+                "the current layout holds {table}"
+            );
+        }
     }
 
     #[test]

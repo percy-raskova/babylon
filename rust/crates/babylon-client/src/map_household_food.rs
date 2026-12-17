@@ -143,7 +143,7 @@ impl<'a> FoodPanel<'a> {
         let Some(selected) = obs.selected_place() else {
             return panels;
         };
-        if snapshot.scenario_label != "national-world" || obs.session.organizer_enabled {
+        if snapshot.scenario_label != "national-world" {
             return panels;
         }
         let period = obs.session.viewed_tick;

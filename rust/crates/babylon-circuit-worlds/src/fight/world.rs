@@ -6,6 +6,7 @@ use crate::fight::organization::Line;
 use crate::ids::{self, OrganizationSlot};
 use crate::{Household, Workplace, WorldError};
 use babylon_kernel::currency::Currency;
+use babylon_material_circuit as engine;
 use babylon_material_circuit::OrganizationAccountId;
 
 /// Whether a world asks for the fight.
@@ -54,8 +55,9 @@ pub const FOUNDING_ACCOUNTS_PER_WORKPLACE: usize = 2;
 /// Designed (A15, call 38): a step of pay at the small figures, millionths of a dollar ($1 an hour).
 pub const PAY_STEP_MICRO: i128 = 1_000_000;
 
-/// Designed (call 38): at the national figures a step is 250 basis points of the workplace's opening wage.
-pub const NATIONAL_PAY_STEP_BPS: i128 = 250;
+/// Designed (call 38): at the national figures a step is 250 basis points of the workplace's opening wage; the
+/// engine's pay fight owns the figure and the step (`babylon_material_circuit::national_pay_step`).
+pub use babylon_material_circuit::NATIONAL_PAY_STEP_BPS;
 
 impl World {
     /// This world, asking for the fight with `opening`.
@@ -75,12 +77,10 @@ pub fn pay_step(world: &World, workplace: Workplace) -> Currency {
     match world.scale {
         Scale::Small => Currency::from_micro_units(PAY_STEP_MICRO),
         Scale::National => {
-            let wage = opening::wage(world, workplace).micro_units();
-            let step = wage.checked_mul(NATIONAL_PAY_STEP_BPS).map_or_else(
-                || wage / 10_000 * NATIONAL_PAY_STEP_BPS,
-                |product| product / 10_000,
-            );
-            Currency::from_micro_units(step)
+            let wage = opening::wage(world, workplace);
+            engine::national_pay_step(wage).unwrap_or_else(|_| {
+                Currency::from_micro_units(wage.micro_units() / 10_000 * NATIONAL_PAY_STEP_BPS)
+            })
         }
     }
 }

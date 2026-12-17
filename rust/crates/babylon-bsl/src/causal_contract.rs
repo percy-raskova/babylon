@@ -1186,7 +1186,10 @@ fn write_effect(write: &Write) -> EffectSignature {
         }
         Write::EdgeAttribute { field, .. } => EffectSignature::EdgeField(field.clone()),
         Write::HyperedgeAttribute { field, .. } => EffectSignature::HyperedgeField(field.clone()),
-        Write::MembershipAttribute { field, .. } => EffectSignature::MembershipField(field.clone()),
+        Write::MembershipAttribute { field, .. }
+        | Write::MembershipCurrencyAttribute { field, .. } => {
+            EffectSignature::MembershipField(field.clone())
+        }
     }
 }
 

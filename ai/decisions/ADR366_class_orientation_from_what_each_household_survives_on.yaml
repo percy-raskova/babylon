@@ -94,9 +94,8 @@ ADR366_class_orientation_from_what_each_household_survives_on:
       needs (comforts and luxuries) than its rent share, so without its
       rent it would cut into its needs.
     - liberal: otherwise.
-    From the design doc, an oppressed-nation household never lands
-    fascist. No household carries a nation yet, so the guard has nothing
-    to read and is not built; it waits for nation to be read.
+    The nationalism guard (ADR171 OQ9) is not built and not defined
+    here; R8 rules how this record ships before it.
     A class's shares are its persons by corner; the spread of households
     across corners is the response shape, and no curve is imposed. There
     is no threshold constant and no draw.
@@ -140,6 +139,20 @@ ADR366_class_orientation_from_what_each_household_survives_on:
     the movement. The observer reader counts each class's persons by
     corner (ClassOrientation), the class screen shows them under each
     class, and a world saved before the orientation reads as not yet read.
+    R8. THE NATIONALISM GUARD (Director, 2026-12-17). ADR171 OQ9 says the
+    oppressed-nation-bourgeois-nationalism guard ships before any
+    consciousness wiring, and ADR317 records it as not built; neither
+    defines it. Asked whether to define it or ship this record without it,
+    the Director chose to ship without it: "I do agree with your
+    suggestion for number 3". So class orientation ships while no
+    household carries a nation, and the guard becomes required before any
+    household carries one. The wiring gate enforces it: `bsl-lint wiring`
+    refuses a content declaration of a household field (household/... or
+    :member NodeType/HOUSEHOLD) whose name holds the word nation, or a
+    word that begins with it, until the registry row
+    feature/nationalism-guard is live or god-mode. The guard's definition
+    is the Director's, from the theory of nation (MIM's line, Lenin and
+    Stalin), and is not made here.
   consequences: |
     Until the movement comes through a Contact fight, no household can be
     revolutionary, and every household that went without is stranded.

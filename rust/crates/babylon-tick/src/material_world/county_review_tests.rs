@@ -103,6 +103,7 @@ fn state_for(config: &CountyReviewConfig) -> CountyReviewState {
         .expect("the donors place over their households"),
         last_facts: None,
         last_session: None,
+        government: None,
     }
 }
 

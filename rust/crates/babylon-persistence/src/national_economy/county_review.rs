@@ -563,6 +563,7 @@ pub(crate) fn assemble(
         roster,
         last_facts: None,
         last_session: None,
+        government: None,
     };
     babylon_practice_contract::validate_county_review_state(&config, &state)?;
     Ok(CountyReviewOpening { config, state })

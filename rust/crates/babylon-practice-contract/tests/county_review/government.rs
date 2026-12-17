@@ -226,7 +226,11 @@ fn the_seating_cites_the_count_it_seats() {
     let count = count();
     let events =
         practice_contract::county_seating_events(&count, COUNTY, 0).expect("the seating's events");
-    assert_eq!(events.len(), 3, "the seating, then one outcome a counted seat");
+    assert_eq!(
+        events.len(),
+        3,
+        "the seating, then one outcome a counted seat"
+    );
     let act = &events[0];
     assert_eq!(act.kind, EventKind::Act);
     assert_eq!(act.actor, Some(EventActor::StateApparatus(COUNTY)));

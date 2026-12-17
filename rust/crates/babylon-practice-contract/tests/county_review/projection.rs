@@ -419,6 +419,7 @@ fn the_preview_after_a_roll_forward_with_hires_still_answers() {
         roster: r,
         last_facts: Some(f),
         last_session: Some(outcome.record),
+        government: None,
     };
     let pv = practice_contract::preview_contact(&c, &state, key)
         .expect("the preview is not refused")
@@ -452,6 +453,7 @@ fn a_crew_with_nobody_at_work_and_a_group_with_no_taxed_wages_stand_at_zero() {
         roster: r,
         last_facts: Some(f),
         last_session: None,
+        government: None,
     };
     let p = project(&c, &state, &ledger(), &[C]);
     let earned = view(&p, C).earned.as_ref().expect("C is contacted");

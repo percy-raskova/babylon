@@ -202,6 +202,7 @@ pub(crate) fn county_register(options: Options) -> CountyReviewRegister {
             roster,
             last_facts: None,
             last_session: None,
+            government: None,
         },
     )
     .expect("the opening state follows its configuration")

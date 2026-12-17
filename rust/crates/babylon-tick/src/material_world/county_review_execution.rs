@@ -177,6 +177,7 @@ fn kept(
         roster,
         last_facts: Some(facts.clone()),
         last_session,
+        government: None,
     }
 }
 

@@ -8,6 +8,7 @@
 mod away;
 mod codec;
 mod decimal;
+mod government;
 mod place;
 mod preview;
 mod projection;
@@ -17,6 +18,10 @@ mod split;
 mod types;
 
 pub use codec::*;
+pub use government::{
+    county_count_events, county_seating_events, CountyCount, CountyGovernment,
+    CountyGovernmentTerms, COUNTY_COUNT, COUNTY_SEATING, COUNTY_SEAT_COUNTED, COUNTY_SEAT_TAKEN,
+};
 pub use place::*;
 pub use preview::*;
 pub use projection::*;

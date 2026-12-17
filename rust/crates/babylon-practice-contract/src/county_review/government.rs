@@ -167,7 +167,10 @@ pub(super) fn validate_government(
     };
     let seats_held = waiting.count.seats.iter().all(|seat| {
         body.seats.iter().any(|held| held.number == seat.seat)
-            && (seat.winner == seat.holder || seat.winner == seat.challenger)
+            && seat
+                .slates
+                .iter()
+                .any(|slate| slate.organization == seat.winner)
     });
     let in_order = waiting
         .count
@@ -240,7 +243,8 @@ fn outcomes_of(
 
 /// The events of a count from `ordinal`, in the period it was taken: the county administration
 /// `actor` takes the count, whose decision is the count itself, and each seat counted is an
-/// outcome of it naming its holder, its challenger, each one's votes and the winner.
+/// outcome of it naming each slate on its ballot with its votes, in the order a tie is decided,
+/// and the winner.
 ///
 /// # Errors
 ///
@@ -260,13 +264,15 @@ pub fn county_count_events(
     outcomes_of(
         act,
         count.count.seats.iter().map(|seat| {
+            let slates: Vec<String> = seat
+                .slates
+                .iter()
+                .map(|slate| format!("slate/{}/{}", slate.organization, slate.votes))
+                .collect();
             format!(
-                "{COUNTY_SEAT_COUNTED}/{}/holder/{}/{}/challenger/{}/{}/winner/{}",
+                "{COUNTY_SEAT_COUNTED}/{}/{}/winner/{}",
                 seat.seat,
-                seat.holder,
-                seat.holder_votes,
-                seat.challenger,
-                seat.challenger_votes,
+                slates.join("/"),
                 seat.winner
             )
         }),

@@ -143,9 +143,15 @@ pub enum GovernmentError {
     SlateNotCanonical,
     /// A slate challenges a seat its own organization holds.
     SlateHoldsSeat,
-    /// Two slates challenge one seat, or an organization has two slates. Reach is counted slate
-    /// by slate, so it cannot say which households know two programmes.
-    SeatContestedTwice,
+    /// An organization has two slates in one count.
+    SlateGivenTwice,
+    /// Two slates on the ballots of one seat have reached households of one position in its
+    /// district. Reach is counted slate by slate, so the count cannot say which households know
+    /// both programmes.
+    ReachOfTwoSlates,
+    /// A slate's seats are not the seats its organization stands for on the ballot, or its
+    /// organization stands for none.
+    SlateNotOnBallot,
     /// The name is of no party line on the closed list, or of a party the game does not hold.
     LineNotListed,
     /// The name is of no way a party nominates.
@@ -156,6 +162,16 @@ pub enum GovernmentError {
     OpeningLinesShape,
     /// A qualifying petition needs no signature.
     InvalidPetition,
+    /// A candidacy names no organization, a filing in no period, or a holder standing again that
+    /// is not the incumbents.
+    CandidacyNotCanonical,
+    /// An organization stands twice for one seat in a cycle (MCL 168.695, applied to the
+    /// organization that names the person).
+    CandidacyTwice,
+    /// A filing in the primary of a party that nominates by caucus or convention (MCL 168.532).
+    NoPrimaryOnLine,
+    /// The nominees are not one for each primary of the ballot, each a slate of that primary.
+    NomineesNotOfBallot,
     /// A value could not be written or read as canonical JSON.
     Codec,
     /// A value exceeds its size bound.

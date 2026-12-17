@@ -551,6 +551,7 @@ fn a_held_slice_gives_no_contact_hours() {
         from_period: 6,
         periods: 2,
         supported_at: None,
+        force: None,
     }];
     let accepted = slices::choose(&config, &five.state, OrganizerChoice::PauseStanding);
     let resources = organization::resources(&config, 6);
@@ -583,6 +584,7 @@ fn a_held_slice_gives_no_contact_hours() {
         &OrganizationDetentions {
             in_force: &held,
             support_hourly_micros: 0,
+            state_support_hourly_micros: None,
             support_funds_micros: 0,
         },
         &[],

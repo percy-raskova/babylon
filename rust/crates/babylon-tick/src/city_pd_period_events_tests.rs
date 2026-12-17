@@ -22,6 +22,7 @@ const fn detention(member: u8) -> Detention {
         from_period: MEETING - 1,
         periods: 3,
         supported_at: None,
+        force: None,
     }
 }
 

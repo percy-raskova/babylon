@@ -22,7 +22,7 @@ use babylon_material_circuit::{Employer, GaveWay, HouseholdDecision, Stoppage, S
 use babylon_practice_contract::{
     CausalEvent, EventCause, EventError, EventKind, EventLog, EventPractice, OrganizerChoice,
     OrganizerConfig, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerStrikeCall,
-    OrganizerStrikeTerms, PeriodEvents, PeriodEventsError, PracticeId,
+    OrganizerStrikeTerms, PeriodEvents, PeriodEventsError, PracticeId, StateForces,
 };
 use babylon_tick::causal_events;
 use babylon_tick::material_world::{
@@ -539,6 +539,7 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
     let first = causal_events::material_period_events(
         session.material(),
         called.material().register(),
+        &StateForces::default(),
         Some(&accepted),
         Some(&stops),
     )
@@ -555,6 +556,7 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
     let second = causal_events::material_period_events(
         session.material(),
         struck.material().register(),
+        &StateForces::default(),
         None,
         Some(&won),
     )
@@ -666,6 +668,7 @@ fn a_call_withdrawn_in_the_period_still_causes_what_its_stoppage_won() {
     let events = causal_events::material_period_events(
         session.material(),
         withdrawn.material().register(),
+        &StateForces::default(),
         Some(&accepted),
         Some(&won),
     )
@@ -685,6 +688,7 @@ fn an_outcome_of_the_pay_fight_with_no_call_to_cite_is_refused() {
         causal_events::material_period_events(
             session.material(),
             candidate.material().register(),
+            &StateForces::default(),
             None,
             Some(&stray),
         )

@@ -431,10 +431,13 @@ fn city_pd_terms_are_designed_sourced_and_required_from_schema_7() {
             babylon_practice_contract::RECOMMENDED_SUPPORT_PERIODS
         )
     );
-    // A policy that authors neither parses and plays no detention; one alone is refused.
-    let neither = SOURCE
-        .replace("detention_hours = 8\n", "")
-        .replace("detention_support_periods = 1\n", "");
+    // A policy that authors neither parses and plays no detention; one alone is refused. City
+    // PD's terms come first; the forces above it (ADR347) author their own.
+    let neither = SOURCE.replacen("detention_hours = 8\n", "", 1).replacen(
+        "detention_support_periods = 1\n",
+        "",
+        1,
+    );
     assert_ne!(neither, SOURCE);
     assert_eq!(
         NationalGamePolicy::parse(&neither)
@@ -2168,5 +2171,73 @@ fn agitation_terms_are_designed_two_hexes_of_detroit_and_absent_from_an_earlier_
             NationalGamePolicy::parse(&format!("{before}{changed}")).is_err(),
             "{to} is refused"
         );
+    }
+}
+
+#[test]
+fn the_state_and_federal_forces_are_sourced_and_optional() {
+    let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped national policy");
+    let state = policy
+        .forces
+        .state_police
+        .expect("the shipped policy authors the state force");
+    assert_eq!(state.positions, 3_856, "Observed: the MSP's FY2024-25 FTE");
+    assert!(state.positions_source.contains("House Fiscal Agency"));
+    assert_eq!(
+        (state.detention_hours, state.detention_support_periods),
+        (8, Some(1))
+    );
+    let federal = policy
+        .forces
+        .federal_force
+        .expect("the shipped policy authors the federal force");
+    assert_eq!(
+        federal.positions, 37_083,
+        "the FBI's FY2025 national positions"
+    );
+    assert!(federal
+        .positions_source
+        .contains("Federal Bureau of Investigation"));
+    assert_eq!(
+        (federal.detention_hours, federal.detention_support_periods),
+        (8, None),
+        "the federal force allows no support"
+    );
+    // A policy without the tables carries neither force.
+    let start = SOURCE
+        .find("\n[state_police]\n")
+        .expect("the shipped policy holds [state_police]");
+    let end = SOURCE
+        .find("\n[county_review]\n")
+        .expect("the county review follows the forces");
+    let without = format!("{}{}", &SOURCE[..start], &SOURCE[end..]);
+    let bare = NationalGamePolicy::parse(&without).expect("the forces are optional");
+    assert_eq!(bare.forces, national_economy::GameForces::default());
+    for changed in [
+        SOURCE.replace("positions = 3856", "positions = 0"),
+        SOURCE.replace("national_positions = 37083", "national_positions = 0"),
+        SOURCE.replace(
+            "[state_police]\nevidence_class = \"Observed\"",
+            "[state_police]\nevidence_class = \"Designed\"",
+        ),
+        SOURCE.replace(
+            "[federal_force]\nevidence_class = \"Derived\"",
+            "[federal_force]\nevidence_class = \"Observed\"",
+        ),
+        SOURCE.replace(
+            "national_positions_source = \"Federal",
+            "national_positions_source = \"\"\n# Federal",
+        ),
+        SOURCE.replace(
+            "[federal_force]\n",
+            "[federal_force]\ndetention_support_periods = 1\n",
+        ),
+        SOURCE.replace(
+            "[state_police]\n",
+            "[state_police]\nnational_positions = 1\nnational_positions_source = \"x\"\n",
+        ),
+    ] {
+        assert_ne!(changed, SOURCE, "the mutation must change the input");
+        assert!(NationalGamePolicy::parse(&changed).is_err());
     }
 }

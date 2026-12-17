@@ -14,10 +14,12 @@
 //! public work raises the count; an act leaves it 13 periods after it
 //! happened, so quiet periods let it fall.
 
+use std::collections::BTreeMap;
+
 use babylon_material_circuit::{CircuitAccounting, DebtBook, MaterialCircuitState};
 use babylon_practice_contract::{
-    CityPdCase, CityPdConfig, EventCost, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,
-    StateTreeRecord, TreeNodeId,
+    CityPdCase, CityPdConfig, EventCost, ForceKind, PerceivedThreat, StateAdoptionDecision,
+    StateForces, StateTreeMemory, StateTreeRecord, TreeNodeId,
 };
 
 use super::CityPdRegisterError;
@@ -35,14 +37,33 @@ pub struct StateTreeTurn {
     pub decision: StateAdoptionDecision,
     /// The threat the decision read.
     pub threat: PerceivedThreat,
-    /// What the State had after upkeep, which the decision read.
+    /// The force whose paid time the decision read: the payer of the next node
+    /// in line, or City PD when nothing is left (ADR347 C.2).
+    pub payer: ForceKind,
+    /// What that force had after its upkeep, which the decision read.
     pub available: EventCost,
-    /// What the State has left after upkeep and the cost of any node it adopted.
+    /// What City PD has left after its upkeep and the cost of any node it
+    /// adopted, which its detention reads.
     pub remaining: EventCost,
-    /// The upkeep paid this period.
-    pub upkeep_paid: EventCost,
+    /// What each force the campaign carries has left after its upkeep and the
+    /// cost of any node it adopted.
+    pub forces_remaining: BTreeMap<ForceKind, EventCost>,
+    /// The upkeep each force paid this period; a force that paid none is absent.
+    pub upkeep_paid: BTreeMap<ForceKind, EventCost>,
     /// Nodes whose upkeep could not be paid, dropped from the holding.
     pub lapsed: Vec<TreeNodeId>,
+}
+
+impl StateTreeTurn {
+    /// What `force` has left after this turn; nothing for a force the campaign
+    /// does not carry.
+    #[must_use]
+    pub fn remaining_of(&self, force: ForceKind) -> EventCost {
+        self.forces_remaining
+            .get(&force)
+            .copied()
+            .unwrap_or_default()
+    }
 }
 
 /// The force's paid time in one period: its positions' hours at its payroll, each times the share of the
@@ -95,23 +116,32 @@ pub fn force_share(config: &CityPdConfig, material: &MaterialCircuitState) -> Op
 /// The State's tree turn at the end of `period`. `known_members` is the
 /// number of members City PD's file names.
 ///
+/// Each held node's upkeep is charged to its payer's paid time, City PD's from
+/// `config` and the state and federal forces' from `forces`, and a node whose
+/// payer cannot keep it lapses with every node that requires it. The adoption
+/// check reads the paid time the next node's payer has left (ADR347 C.2). A
+/// node whose force the campaign does not carry can be neither kept nor
+/// adopted.
+///
 /// # Errors
 ///
-/// Returns [`CityPdRegisterError::Limit`] when the force's hours overflow, and
+/// Returns [`CityPdRegisterError::Limit`] when a force's hours overflow, and
 /// [`CityPdRegisterError::Decision`] when an adoption the decision chose is
 /// refused.
 pub fn state_tree_turn(
     config: &CityPdConfig,
+    forces: &StateForces,
     cases: &[CityPdCase],
     record: &StateTreeRecord,
     known_members: u64,
     period: u64,
 ) -> Result<StateTreeTurn, CityPdRegisterError> {
-    state_tree_turn_paid(config, None, cases, record, known_members, period)
+    state_tree_turn_paid(config, None, forces, cases, record, known_members, period)
 }
 
-/// [`state_tree_turn`] on the force's paid time: `paid` is the payroll paid and asked at the last opening
-/// ([`force_share`]), `None` for a force paid whole.
+/// [`state_tree_turn`] on City PD's paid time: `paid` is the payroll paid and asked at the last opening
+/// ([`force_share`]), `None` for a force paid whole. The state and federal forces keep their whole
+/// paid time: no account pays them before state budgets exist (ADR347 B.2).
 ///
 /// # Errors
 ///
@@ -119,22 +149,33 @@ pub fn state_tree_turn(
 pub fn state_tree_turn_paid(
     config: &CityPdConfig,
     paid: Option<(i128, i128)>,
+    forces: &StateForces,
     cases: &[CityPdCase],
     record: &StateTreeRecord,
     known_members: u64,
     period: u64,
 ) -> Result<StateTreeTurn, CityPdRegisterError> {
     let catalog = babylon_practice_contract::state_tree_catalog();
-    let budget = force_budget_paid(config, paid)?;
-    let settlement = babylon_practice_contract::settle_upkeep(&catalog, &record.holding, budget);
-    let available = EventCost {
-        hours: budget.hours.saturating_sub(settlement.paid.hours),
-        money_micros: budget
-            .money_micros
-            .checked_sub(settlement.paid.money_micros)
-            .ok_or(CityPdRegisterError::Limit)?
-            .max(0),
-    };
+    let mut budgets = forces
+        .paid_time(&config.payroll(None))
+        .map_err(|_| CityPdRegisterError::Limit)?;
+    // City PD's paid time follows the share of its payroll the county paid (ADR362 R7). The
+    // state and federal forces' payrolls are named, not moved, so each has its whole.
+    budgets.insert(ForceKind::CityPd, force_budget_paid(config, paid)?);
+    let settlement = babylon_practice_contract::settle_upkeep_by_payer(
+        &catalog,
+        &record.holding,
+        babylon_practice_contract::state_tree_payer,
+        &budgets,
+    );
+    let payer = babylon_practice_contract::state_tree_next_in_line(&catalog, &settlement.holding)
+        .and_then(|node| babylon_practice_contract::state_tree_payer(&node.id))
+        .unwrap_or(ForceKind::CityPd);
+    let available = settlement
+        .remaining
+        .get(&payer)
+        .copied()
+        .unwrap_or_default();
     let threat = PerceivedThreat::from_city_pd(cases, known_members, period);
     let decision = babylon_practice_contract::decide_state_adoption(
         &catalog,
@@ -144,37 +185,47 @@ pub fn state_tree_turn_paid(
         available,
         STATE_TREE_UPKEEP_HORIZON_PERIODS,
     );
+    let mut forces_remaining = settlement.remaining;
     let next = match &decision {
-        StateAdoptionDecision::Adopt(id) => StateTreeRecord {
-            holding: babylon_practice_contract::adopt(&catalog, &settlement.holding, id, available)
+        StateAdoptionDecision::Adopt(id) => {
+            let spent = catalog.get(id).ok_or(CityPdRegisterError::Decision)?.cost;
+            if let Some(left) = forces_remaining.get_mut(&payer) {
+                *left = EventCost {
+                    hours: left.hours.saturating_sub(spent.hours),
+                    money_micros: left
+                        .money_micros
+                        .checked_sub(spent.money_micros)
+                        .ok_or(CityPdRegisterError::Limit)?
+                        .max(0),
+                };
+            }
+            StateTreeRecord {
+                holding: babylon_practice_contract::adopt(
+                    &catalog,
+                    &settlement.holding,
+                    id,
+                    available,
+                )
                 .map_err(|_| CityPdRegisterError::Decision)?,
-            memory: StateTreeMemory::after_adoption(threat, period),
-        },
+                memory: StateTreeMemory::after_adoption(threat, period),
+            }
+        }
         StateAdoptionDecision::Hold(_) => StateTreeRecord {
             holding: settlement.holding,
             memory: record.memory,
         },
     };
-    let spent = match &decision {
-        StateAdoptionDecision::Adopt(id) => {
-            catalog.get(id).ok_or(CityPdRegisterError::Decision)?.cost
-        }
-        StateAdoptionDecision::Hold(_) => EventCost::default(),
-    };
-    let remaining = EventCost {
-        hours: available.hours.saturating_sub(spent.hours),
-        money_micros: available
-            .money_micros
-            .checked_sub(spent.money_micros)
-            .ok_or(CityPdRegisterError::Limit)?
-            .max(0),
-    };
     Ok(StateTreeTurn {
         record: next,
         decision,
         threat,
+        payer,
         available,
-        remaining,
+        remaining: forces_remaining
+            .get(&ForceKind::CityPd)
+            .copied()
+            .unwrap_or_default(),
+        forces_remaining,
         upkeep_paid: settlement.paid,
         lapsed: settlement.lapsed,
     })
@@ -183,8 +234,9 @@ pub fn state_tree_turn_paid(
 #[cfg(test)]
 pub(super) mod tests {
     use babylon_practice_contract::{
-        CityPdCaseSource, CityPdCaseStatus, StateHoldReason, CITY_PD_SCHEMA_VERSION,
-        DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE,
+        CityPdCaseSource, CityPdCaseStatus, ForceDetention, ForceJurisdiction, ForcePayroll,
+        StateHoldReason, CITY_PD_SCHEMA_VERSION, DETAIN_KNOWN_ORGANIZERS, FEDERAL_CHARGES,
+        FUSION_CENTER, WATCH_THE_WORKPLACE,
     };
 
     use super::*;
@@ -253,21 +305,48 @@ pub(super) mod tests {
     #[test]
     fn the_state_adopts_one_node_each_time_its_documented_threat_grows() {
         let force = config(3529);
-        let first = state_tree_turn(&force, &open_cases(1), &opening(), 0, 3).expect("a turn");
+        let first = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &open_cases(1),
+            &opening(),
+            0,
+            3,
+        )
+        .expect("a turn");
         assert!(
             held(&first.record, DETAIN_KNOWN_ORGANIZERS),
             "one open case adopts node 2"
         );
         assert_eq!(first.record.memory.last_adoption_period, Some(3));
-        let same = state_tree_turn(&force, &open_cases(1), &first.record, 0, 4).expect("a turn");
+        let same = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &open_cases(1),
+            &first.record,
+            0,
+            4,
+        )
+        .expect("a turn");
         assert_eq!(
             same.decision,
             StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown),
             "the same file adopts nothing more"
         );
         assert!(!held(&same.record, WATCH_THE_WORKPLACE));
-        assert!(same.upkeep_paid.hours > 0, "the held nodes' upkeep is paid");
-        let grown = state_tree_turn(&force, &open_cases(2), &same.record, 0, 5).expect("a turn");
+        assert!(
+            same.upkeep_paid[&ForceKind::CityPd].hours > 0,
+            "the held nodes' upkeep is paid"
+        );
+        let grown = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &open_cases(2),
+            &same.record,
+            0,
+            5,
+        )
+        .expect("a turn");
         assert!(
             held(&grown.record, WATCH_THE_WORKPLACE),
             "a second open case adopts node 3"
@@ -277,7 +356,15 @@ pub(super) mod tests {
     #[test]
     fn a_force_without_the_hours_holds_and_drops_what_it_cannot_keep() {
         let none = config(0);
-        let turn = state_tree_turn(&none, &open_cases(1), &opening(), 0, 3).expect("a turn");
+        let turn = state_tree_turn(
+            &none,
+            &StateForces::default(),
+            &open_cases(1),
+            &opening(),
+            0,
+            3,
+        )
+        .expect("a turn");
         assert_eq!(
             turn.decision,
             StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
@@ -342,15 +429,29 @@ pub(super) mod tests {
         // The organization agitates every period from period 1; its organizer is the one member
         // City PD's file names once the first record is read.
         let acts: Vec<u64> = (1..=12).collect();
-        let second =
-            state_tree_turn(&force, &file_after(&acts, 2), &opening, 1, 2).expect("a turn");
+        let second = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &file_after(&acts, 2),
+            &opening,
+            1,
+            2,
+        )
+        .expect("a turn");
         assert_eq!(second.threat.public_acts_last_13, 1);
         assert!(
             held(&second.record, DETAIN_KNOWN_ORGANIZERS),
             "the first documented act adopts node 2"
         );
-        let third =
-            state_tree_turn(&force, &file_after(&acts, 3), &second.record, 1, 3).expect("a turn");
+        let third = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &file_after(&acts, 3),
+            &second.record,
+            1,
+            3,
+        )
+        .expect("a turn");
         assert_eq!(
             (third.threat.open_cases, third.threat.public_acts_last_13),
             (1, 2),
@@ -360,12 +461,21 @@ pub(super) mod tests {
             held(&third.record, WATCH_THE_WORKPLACE),
             "the second documented act adopts node 3"
         );
-        let fourth =
-            state_tree_turn(&force, &file_after(&acts, 4), &third.record, 1, 4).expect("a turn");
+        let fourth = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &file_after(&acts, 4),
+            &third.record,
+            1,
+            4,
+        )
+        .expect("a turn");
         assert_eq!(fourth.threat.public_acts_last_13, 3);
+        // The next node, the fusion center, is the state force's to pay for (ADR347 C.2), and
+        // this campaign carries no state force.
         assert_eq!(
             fourth.decision,
-            StateAdoptionDecision::Hold(StateHoldReason::NothingLeft)
+            StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
         );
     }
 
@@ -395,10 +505,17 @@ pub(super) mod tests {
         // Three acts in periods 1 to 3, then quiet until period 20.
         let quiet = [1, 2, 3];
         let count = |period| {
-            state_tree_turn(&force, &file_after(&quiet, period), &record, 1, period)
-                .expect("a turn")
-                .threat
-                .public_acts_last_13
+            state_tree_turn(
+                &force,
+                &StateForces::default(),
+                &file_after(&quiet, period),
+                &record,
+                1,
+                period,
+            )
+            .expect("a turn")
+            .threat
+            .public_acts_last_13
         };
         assert_eq!(count(4), 3);
         assert_eq!(
@@ -407,8 +524,15 @@ pub(super) mod tests {
             "the act of period 1 leaves the count in period 14"
         );
         assert_eq!(count(16), 0, "quiet periods let the count fall to nothing");
-        let cooled =
-            state_tree_turn(&force, &file_after(&quiet, 19), &record, 1, 19).expect("a turn");
+        let cooled = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &file_after(&quiet, 19),
+            &record,
+            1,
+            19,
+        )
+        .expect("a turn");
         assert_eq!(
             cooled.decision,
             StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown)
@@ -418,8 +542,15 @@ pub(super) mod tests {
         let resumed = [1, 2, 3, 19, 20, 21];
         let mut decisions = Vec::new();
         for period in 20..=22 {
-            let turn = state_tree_turn(&force, &file_after(&resumed, period), &record, 1, period)
-                .expect("a turn");
+            let turn = state_tree_turn(
+                &force,
+                &StateForces::default(),
+                &file_after(&resumed, period),
+                &record,
+                1,
+                period,
+            )
+            .expect("a turn");
             decisions.push((turn.threat.public_acts_last_13, turn.decision));
         }
         assert_eq!(
@@ -458,7 +589,8 @@ pub(super) mod tests {
         cases.push(strike);
         cases.push(documented(10, 4, 5));
         let force = config(3529);
-        let counted = state_tree_turn(&force, &cases, &opening(), 0, 5).expect("a turn");
+        let counted = state_tree_turn(&force, &StateForces::default(), &cases, &opening(), 0, 5)
+            .expect("a turn");
         assert_eq!(
             (
                 counted.threat.open_cases,
@@ -476,6 +608,7 @@ pub(super) mod tests {
         let paid = state_tree_turn_paid(
             &force,
             Some((payroll, payroll)),
+            &StateForces::default(),
             &open_cases(1),
             &opening(),
             0,
@@ -484,11 +617,26 @@ pub(super) mod tests {
         .expect("a turn");
         assert_eq!(
             paid,
-            state_tree_turn(&force, &open_cases(1), &opening(), 0, 3).expect("a turn")
+            state_tree_turn(
+                &force,
+                &StateForces::default(),
+                &open_cases(1),
+                &opening(),
+                0,
+                3
+            )
+            .expect("a turn")
         );
-        let unpaid =
-            state_tree_turn_paid(&force, Some((0, payroll)), &open_cases(1), &opening(), 0, 3)
-                .expect("a turn");
+        let unpaid = state_tree_turn_paid(
+            &force,
+            Some((0, payroll)),
+            &StateForces::default(),
+            &open_cases(1),
+            &opening(),
+            0,
+            3,
+        )
+        .expect("a turn");
         assert_eq!(
             unpaid.decision,
             StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
@@ -517,11 +665,214 @@ pub(super) mod tests {
             memory: StateTreeMemory::after_adoption(PerceivedThreat::from_city_pd(&cases, 0, 0), 0),
             ..opening()
         };
-        let turn = state_tree_turn(&config(3529), &cases, &opening, 0, 1).expect("a turn");
+        let turn = state_tree_turn(
+            &config(3529),
+            &StateForces::default(),
+            &cases,
+            &opening,
+            0,
+            1,
+        )
+        .expect("a turn");
         assert_eq!(
             turn.decision,
             StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown),
             "the case the campaign opens with does not advance the tree"
         );
+    }
+
+    fn force(kind: ForceKind, actor_id: u64, positions: u64) -> ForcePayroll {
+        let wage = 24_000_000;
+        ForcePayroll {
+            kind,
+            actor_id,
+            jurisdiction: match kind {
+                ForceKind::CityPd => ForceJurisdiction::Place(*b"26163"),
+                ForceKind::StatePolice => ForceJurisdiction::State(*b"26"),
+                ForceKind::Federal => ForceJurisdiction::Nation,
+            },
+            positions,
+            hours_per_position: 160,
+            hourly_wage_micros: wage,
+            payroll_micros: i128::from(positions) * 160 * wage,
+            payroll_site_account_id: [30; 32],
+            detention: Some(
+                ForceDetention::priced(
+                    kind,
+                    8,
+                    wage,
+                    kind.allows_support().then_some((1, 20_000_000)),
+                )
+                .expect("the terms price"),
+            ),
+        }
+    }
+
+    /// The state and federal forces at the given positions.
+    pub(in crate::material_world) fn forces(state: u64, federal: u64) -> StateForces {
+        StateForces {
+            state_police: Some(force(ForceKind::StatePolice, 2, state)),
+            federal: Some(force(ForceKind::Federal, 3, federal)),
+        }
+    }
+
+    /// Play turns from the opening, one more open case each period, and return
+    /// the turns.
+    fn grow(forces: &StateForces, periods: u8) -> Vec<StateTreeTurn> {
+        let pd = config(3529);
+        let mut record = opening();
+        let mut turns = Vec::new();
+        for period in 1..=periods {
+            let turn = state_tree_turn(
+                &pd,
+                forces,
+                &open_cases(period),
+                &record,
+                0,
+                u64::from(period),
+            )
+            .expect("a turn");
+            record = turn.record.clone();
+            turns.push(turn);
+        }
+        turns
+    }
+
+    #[test]
+    fn the_state_adopts_the_fusion_center_then_federal_charges_as_its_threat_grows() {
+        let turns = grow(&forces(3856, 1100), 4);
+        let adopted: Vec<_> = turns
+            .iter()
+            .map(|turn| match &turn.decision {
+                StateAdoptionDecision::Adopt(id) => Some(id.as_str().to_owned()),
+                StateAdoptionDecision::Hold(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            adopted,
+            [
+                DETAIN_KNOWN_ORGANIZERS,
+                WATCH_THE_WORKPLACE,
+                FUSION_CENTER,
+                FEDERAL_CHARGES
+            ]
+            .map(|slug| Some(slug.to_owned()))
+        );
+        let payers: Vec<_> = turns.iter().map(|turn| turn.payer).collect();
+        assert_eq!(
+            payers,
+            [
+                ForceKind::CityPd,
+                ForceKind::CityPd,
+                ForceKind::StatePolice,
+                ForceKind::Federal
+            ],
+            "each adoption reads its payer's paid time"
+        );
+        let fusion = &turns[2];
+        assert_eq!(
+            fusion.available,
+            EventCost {
+                hours: 3856 * 160,
+                money_micros: 3856 * 160 * 24_000_000
+            },
+            "the state force's whole paid time, which nothing yet charges"
+        );
+        assert_eq!(
+            fusion.remaining_of(ForceKind::StatePolice).hours,
+            3856 * 160 - 40,
+            "the state force pays the fusion center's cost"
+        );
+        assert_eq!(
+            fusion.remaining,
+            fusion.remaining_of(ForceKind::CityPd),
+            "City PD's detention reads City PD's own time"
+        );
+        let federal = &turns[3];
+        assert_eq!(
+            federal
+                .upkeep_paid
+                .get(&ForceKind::StatePolice)
+                .map(|cost| cost.hours),
+            Some(8),
+            "the state force keeps the fusion center"
+        );
+        assert_eq!(
+            federal.remaining_of(ForceKind::Federal).hours,
+            1100 * 160 - 40,
+            "the federal force pays federal charges' cost"
+        );
+        let after = state_tree_turn(
+            &config(3529),
+            &forces(3856, 1100),
+            &open_cases(5),
+            &federal.record,
+            0,
+            5,
+        )
+        .expect("a turn");
+        assert_eq!(
+            after.decision,
+            StateAdoptionDecision::Hold(StateHoldReason::NothingLeft)
+        );
+        assert_eq!(after.upkeep_paid.len(), 3, "each force keeps its own nodes");
+    }
+
+    #[test]
+    fn a_node_whose_force_cannot_pay_is_not_adopted() {
+        let none = grow(&StateForces::default(), 3);
+        assert_eq!(
+            none[2].decision,
+            StateAdoptionDecision::Hold(StateHoldReason::CannotPay),
+            "a campaign without the state force never adopts the fusion center"
+        );
+        assert_eq!(none[2].payer, ForceKind::StatePolice);
+        assert_eq!(none[2].available, EventCost::default());
+        // A force with too few positions for the cost and a year's upkeep holds.
+        let short = grow(&forces(0, 1100), 3);
+        assert_eq!(
+            short[2].decision,
+            StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
+        );
+    }
+
+    #[test]
+    fn a_lapse_of_the_fusion_center_takes_federal_charges_with_it() {
+        let turns = grow(&forces(3856, 1100), 4);
+        let all_held = turns[3].record.clone();
+        let lapsed = state_tree_turn(
+            &config(3529),
+            &StateForces {
+                state_police: None,
+                ..forces(3856, 1100)
+            },
+            &open_cases(4),
+            &all_held,
+            0,
+            5,
+        )
+        .expect("a turn");
+        assert_eq!(
+            lapsed.lapsed,
+            [FUSION_CENTER, FEDERAL_CHARGES]
+                .map(|slug| TreeNodeId::new(slug).expect("an authored slug"))
+                .to_vec(),
+            "node 6 lapses with node 5 though the federal force could pay"
+        );
+        assert!(held(&lapsed.record, WATCH_THE_WORKPLACE));
+        assert!(!held(&lapsed.record, FEDERAL_CHARGES));
+    }
+
+    #[test]
+    fn before_node_three_the_turn_is_city_pds_alone() {
+        // With or without the forces, the turns up to node 3 read and leave the same.
+        let with = grow(&forces(3856, 1100), 2);
+        let without = grow(&StateForces::default(), 2);
+        for (with, without) in with.iter().zip(&without) {
+            assert_eq!(with.record, without.record);
+            assert_eq!(with.decision, without.decision);
+            assert_eq!(with.available, without.available);
+            assert_eq!(with.remaining, without.remaining);
+        }
     }
 }

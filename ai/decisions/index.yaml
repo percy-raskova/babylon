@@ -63,6 +63,11 @@ decisions:
     status: proposed
     date: '2026-12-12'
     file: ADR348_an_invitation_reaches_a_slice_of_a_pool.yaml
+  ADR347_state_and_federal_forces_escalate:
+    title: A state force and a federal force join City PD through State tree nodes 5 and 6, and god mode shows tier pages from county to nation
+    status: accepted
+    date: '2026-12-12'
+    file: ADR347_state_and_federal_forces_escalate.yaml
   ADR346_observer_history_checkpoints:
     title: Each committed period stores the observer's folded order history, bound into its envelope, so a cold read starts from it
     status: accepted

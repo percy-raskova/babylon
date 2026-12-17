@@ -17,6 +17,7 @@ mod strike_pay;
 
 pub use collection_preview::OrganizerCollectionPreview;
 
+pub(crate) use material_preview::decimal_i128;
 pub use material_preview::*;
 
 #[path = "organizer_runtime/snapshot.rs"]

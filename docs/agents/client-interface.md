@@ -418,21 +418,34 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
   `Navigate::Show`, and the G key sends that command while the world takes input. No campaign
   opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
-  class values show only in the full view. The known-only view reaches the workspace, and the
-  feedback line and the scene name the refusal (UI-09). Its word in the control protocol's
-  `primary_view` is `"Classes"`.
+  full view shows every company. The known-only view shows the county's public statistics:
+  the totals of each class, the workforce groups, and every owner as one node with no company
+  named. Its word in the control protocol's `primary_view` is `"Classes"`.
   The read is `src/class_graph/read.rs`. The resource `ClassGraphReading` holds the key of
-  one committed observation of the county, and the graph or the named refusal. The read runs
-  only in the workspace and in the full view, and the reading empties when either ends.
+  one committed observation of the county, and the graph or the named refusal. The view
+  decides the reading: the full view reads `county_class_graph_for_frame`, and the known-only
+  view reads `county_public_class_graph_for_frame`, which sums the stored graph in persistence
+  and returns no company. A sum over fewer than two units (`PUBLIC_UNITS`) is one unit's own
+  figure, so the public reading withholds it and counts what it withheld. A reading that
+  answers another view than its key is refused and never held. The read runs only in the
+  workspace, and the reading empties when the workspace ends and turns with the view.
   The scene is `src/classes/`. `mapping.rs` turns a reading into nodes and hyperedges: a node
   for each class that holds a household, each workforce group and each owner, and a hyperedge
   that joins a group or an owner to the classes that share households with it. Households
   decide whether a class is present, not persons: the ownership and the public revenue hold
   money and no person. A class with no household has no node, and one line of the overlay
   names it. An owner shows the label of its company from the roster of the foundation, or the
-  name of its graph node where the roster does not hold it. `ClassesPlugin` installs the Rapier layout of
+  name of its graph node where the roster does not hold it. One line of the overlay
+  (`SceneNote`) reads the arrows, what the public reading withheld, and the classes with no
+  household. `ClassesPlugin` installs the Rapier layout of
   `src/class_layout.rs`, and `scene.rs` draws each part where the layout puts it, on render
-  layer 3 with a camera of its own. The camera is active only in the workspace, and it takes
+  layer 3 with a camera of its own. The scene draws the flows of ADR322's bridge as unlit
+  arrows with cone heads, apart from the lit hyperedge rods: from each class with hours, an
+  arrow of the hours it worked into the county's production (a pale mark at the centre of the
+  workforce groups), and an arrow of the hours it commanded back through wages. One scale
+  covers all of them, and each class's label reads both numbers. No arrow joins one class to
+  another. A thin gold arrow carries each owner's distributions out of production; it is
+  money, so its width measures nothing, and the scene's note says so. The camera is active only in the workspace, and it takes
   the pointer and the keys as the map's camera does (`src/orbit.rs`). The parts stay spawned
   and hide by state (UI-04). An equal reading is not laid out again. `labels.rs` is a kit
   surface that leaves with the workspace. It puts a kit text at each node. While no graph is

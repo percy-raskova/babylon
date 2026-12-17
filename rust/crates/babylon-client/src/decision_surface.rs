@@ -408,6 +408,7 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
             "the classes of the county and their sizes at the committed period",
             "the firms whose workforce and ownership tie classes together",
             "the relations a class shares with another through one firm",
+            "the hours each class worked and the hours it commanded back through wages",
         ],
         visible_uncertainty: &[
             "a relation between classes does not prove organization or readiness for collective action",
@@ -415,7 +416,7 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
             "the scene shows one county, not the country",
         ],
         fog_requirements: &[
-            "class values show only in the full view, and the known-only view names that refusal",
+            "company names show only in the full view; the known-only view shows the county's public statistics and every owner as one node",
             "full-observer and known-only views never mix on one page",
             "same campaign, committed period, perspective and generation as the map",
         ],
@@ -558,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn the_class_hypergraph_surface_asks_its_question_as_a_full_view_observation() {
+    fn the_class_hypergraph_surface_asks_its_question_and_names_companies_only_in_the_full_view() {
         let contract = contract_for(SurfaceId::ClassHypergraph);
         assert!(contract.validate().is_ok());
         assert_eq!(SurfaceId::ClassHypergraph.to_string(), "class-hypergraph");
@@ -569,11 +570,10 @@ mod tests {
             Some("Which classes in Wayne County does this firm's workforce and ownership tie together, and where would agitation travel?")
         );
         assert!(
-            contract
-                .fog_requirements
-                .iter()
-                .any(|line| line.contains("full view")),
-            "the surface states that its values need the full view (UI-09)"
+            contract.fog_requirements.iter().any(|line| line
+                .contains("company names show only in the full view")
+                && line.contains("public statistics")),
+            "the surface states what each view shows (UI-09)"
         );
         assert!(SurfaceId::ALL.contains(&SurfaceId::ClassHypergraph));
         assert!(

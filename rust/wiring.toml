@@ -875,8 +875,8 @@ kind = "feature"
 status = "god-mode"
 producer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
 consumer = "rust/crates/babylon-client/src/app.rs::ClassesPlugin"
-effect = "The 3D class hypergraph of Wayne."
-reason = "Opens only on the undocumented G key and refuses in the known-only view; Wayne is hard-coded. Needs a button, a hint and a known-only reading."
+effect = "The 3D class hypergraph of Wayne; the known-only view reads the county's public statistics."
+reason = "Opens only on the undocumented G key; Wayne is hard-coded. Needs a button and a hint."
 tracking = "PER-405"
 
 [[subsystem]]
@@ -1014,9 +1014,11 @@ tracking = "PER-372"
 [[subsystem]]
 id = "feature/hypergraph-flow-arrows"
 kind = "feature"
-status = "not-built"
-effect = "Flow arrows on the class hypergraph (value and rent flows)."
-reason = "No arrow or flow code in classes/, class_layout or class_graph."
+status = "god-mode"
+producer = "rust/crates/babylon-client/src/classes/scene.rs::place_flows"
+consumer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
+effect = "Arrows of hours worked and hours commanded between each class and production, and owners' distributions, on the class hypergraph."
+reason = "Drawn in the classes workspace, which opens only on the undocumented G key."
 tracking = "PER-207"
 
 [[subsystem]]

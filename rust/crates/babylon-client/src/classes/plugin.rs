@@ -5,17 +5,12 @@ use bevy::prelude::*;
 use super::{drawn, labels, scene};
 use crate::class_graph;
 use crate::class_layout::HypergraphLayoutPlugin;
-use crate::navigation::{Navigate, Navigation, NavigationSet, Perspective, Reach, Workspace};
+use crate::navigation::{Navigate, Navigation, NavigationSet, Reach, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::ObserverFeedback;
 
 /// The key that opens the workspace from the live world.
 const ENTRY_KEY: KeyCode = KeyCode::KeyG;
-
-/// What the known-only view says in place of the class values (rule UI-09).
-pub(crate) const KNOWN_ONLY_REFUSAL: &str =
-    "KNOWN ONLY · The class hypergraph is a full-view reading. Switch the view to read its values.";
 
 /// What the player asks of the Classes workspace.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,8 +32,7 @@ pub struct ClassesPlugin;
 
 impl Plugin for ClassesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ObserverFeedback>()
-            .add_message::<ClassesCommand>()
+        app.add_message::<ClassesCommand>()
             .add_plugins(HypergraphLayoutPlugin)
             .add_systems(Update, inputs.in_set(ObserverSet::Input))
             .add_systems(
@@ -73,8 +67,6 @@ fn inputs(
 fn navigate(
     mut commands: MessageReader<ClassesCommand>,
     position: Navigation,
-    time: Res<Time>,
-    mut feedback: ResMut<ObserverFeedback>,
     mut intents: MessageWriter<Navigate>,
 ) {
     // The reducer applies an intent after this system, so the commands of one frame follow
@@ -88,9 +80,6 @@ fn navigate(
             ClassesCommand::Open => {
                 reach.enter(Workspace::Classes);
                 intents.write(Navigate::ClosePopover);
-                if position.perspective() == Perspective::PlayerKnowledge {
-                    feedback.reject(KNOWN_ONLY_REFUSAL, time.elapsed_secs_f64());
-                }
             }
         }
     }
@@ -153,7 +142,7 @@ mod tests {
     use bevy::camera::visibility::RenderLayers;
     use bevy::prelude::*;
 
-    use super::{support, ClassesCommand, ClassesScene, ENTRY_KEY, KNOWN_ONLY_REFUSAL};
+    use super::{support, ClassesCommand, ClassesScene, ENTRY_KEY};
     use crate::decision_surface::{DeclaredSurface, SurfaceId};
     use crate::navigation::{
         support as navigation, ClassesRail, NavigationSnapshot as At, Perspective, Place,
@@ -230,19 +219,14 @@ mod tests {
     }
 
     #[test]
-    fn the_known_only_view_reaches_the_workspace_and_names_what_it_does_not_show() {
+    fn the_known_only_view_enters_the_workspace_and_refuses_nothing() {
         let mut app = app_at(At::in_game());
+        app.init_resource::<ObserverFeedback>();
         navigation::view(&mut app, Perspective::PlayerKnowledge);
         assert_eq!(open(&mut app), At::in_game_at(Place::CLASSES));
-        assert_eq!(
-            app.world().resource::<ObserverFeedback>().message,
-            Some(KNOWN_ONLY_REFUSAL)
-        );
-
-        let mut full = app_at(At::in_game());
-        assert_eq!(navigation::perspective(&full), Perspective::FullObserver);
-        open(&mut full);
-        assert_eq!(full.world().resource::<ObserverFeedback>().message, None);
+        assert_eq!(navigation::perspective(&app), Perspective::PlayerKnowledge);
+        assert_eq!(app.world().resource::<ObserverFeedback>().message, None);
+        assert_eq!(navigation::refusals(&app), 0);
     }
 
     #[test]

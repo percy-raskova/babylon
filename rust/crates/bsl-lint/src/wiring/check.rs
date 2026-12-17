@@ -12,7 +12,9 @@
 //! dependencies and the file sits in that crate's non-test module tree, and
 //! its non-test code names the consumer symbol. A BSL consumer counts when it
 //! is itself a reached rule file. Anchors must resolve (rule c), and a crate
-//! neither binary links must not claim to be live (rule d).
+//! neither binary links must not claim to be live (rule d). The floating
+//! ratchet (rule e, [`ratchet`]) holds the floating rows level or falling
+//! against a base registry.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -25,6 +27,7 @@ use crate::finding::{Finding, Severity};
 use crate::repo::Repo;
 use crate::wiring::entries;
 use crate::wiring::entries::{Entry, Kind, REGISTRY_PATH};
+use crate::wiring::ratchet;
 use crate::wiring::source_index::SourceIndex;
 use crate::wiring::workspace;
 use crate::wiring::workspace::{Member, GAME_BINARIES};
@@ -91,6 +94,11 @@ pub fn survey(repo: &Repo, roots: &[String]) -> Result<Survey, String> {
     let (entries, faults) = entries::parse(&text)?;
     for fault in faults {
         context.fail(fault.line, fault.what, &fault.fix);
+    }
+    if let Some(base) = ratchet::find_base(&root, roots.is_empty())? {
+        for breach in ratchet::check(&entries, &base)? {
+            context.fail(breach.line, breach.what, &breach.fix);
+        }
     }
     let members = workspace::load(&root)?;
     let closure = workspace::game_closure(&members);

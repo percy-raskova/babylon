@@ -100,6 +100,20 @@ repos:
         pass_filenames: false
         files: '^(rust/.*\.rs|rust/rustfmt\.toml|rust/rust-toolchain\.toml)$'
 
+      # The wiring gate (docs/agents/wiring-gate.md, PER-97): refuses the
+      # commit when a staged Rust, BSL or rust/wiring.toml change leaves a
+      # subsystem unregistered or unwired, or adds a floating row without a
+      # PER issue and target. always_run because pre-commit drops deleted
+      # paths; the gate filters staged paths itself and exits at once when
+      # none is a wiring input. It runs `mise run check:wiring-gate` and
+      # refuses when mise or cargo is missing.
+      - id: wiring-gate
+        name: wiring gate (every subsystem wired, ADR109)
+        entry: python3 tools/wiring_gate.py hook --scope staged
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: client-interface-gate
         name: client interface gate (ADR350)
         entry: python3 tools/check_client_interface.py

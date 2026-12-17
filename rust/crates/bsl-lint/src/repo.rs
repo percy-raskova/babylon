@@ -24,7 +24,7 @@ pub struct Repo {
 /// inherited with no `GIT_WORK_TREE`, it makes git treat the child's cwd as
 /// the toplevel — `discover()` mis-roots, and a scratch-repo test resolves
 /// the REAL repo's tags. Discovery must come from the process cwd alone.
-fn git_command() -> Command {
+pub(crate) fn git_command() -> Command {
     let mut cmd = Command::new("git");
     for var in [
         "GIT_DIR",

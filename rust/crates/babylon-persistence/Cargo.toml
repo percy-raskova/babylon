@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 babylon-bsl = { path = "../babylon-bsl" }
+babylon-decision = { path = "../babylon-decision" }
 babylon-graph = { path = "../babylon-graph" }
 babylon-material-circuit = { path = "../babylon-material-circuit" }
 babylon-kernel = { path = "../babylon-kernel" }

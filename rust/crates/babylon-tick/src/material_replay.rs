@@ -50,7 +50,8 @@ use babylon_material_circuit::{
     PeriodOrders, UnitId,
 };
 use babylon_practice_contract::{
-    OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents, PeriodEventsError,
+    CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
+    PeriodEventsError,
 };
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
@@ -134,6 +135,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) forces: &'a StateForces,
     /// The orders of the period (ADR323), when it has any; the register stores what they did.
     pub(crate) orders: Option<&'a PeriodOrders>,
+    /// City PD's recorded model odds for this period (Amendment AN), when the host asked.
+    pub(crate) city_pd_odds: Option<&'a CityPdRecordedOdds>,
 }
 impl MaterialBaseInputs<'_> {
     fn agency_inputs(
@@ -912,6 +915,21 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         commitment: Option<&OrganizerCommitment>,
         orders: Option<&PeriodOrders>,
     ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
+        self.prepare_advance_with_recorded_odds(actions, commitment, orders, None)
+    }
+
+    /// Prepare the period with City PD's recorded model odds (Amendment AN; PER-398): the odds
+    /// the host recorded after the last close, rolled on the period's keyed draw. `None` is
+    /// `prepare_advance_with_orders`, and City PD keeps its rotation.
+    /// # Errors
+    /// As `prepare_advance_with_orders`; `Material(Wire)` for odds of another actor or period.
+    pub fn prepare_advance_with_recorded_odds(
+        &self,
+        actions: &OrderedPracticeActionBatch,
+        commitment: Option<&OrganizerCommitment>,
+        orders: Option<&PeriodOrders>,
+        city_pd_odds: Option<&CityPdRecordedOdds>,
+    ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
         if self.duration.complete(self.completed_tick()) {
             return Err(MaterialReplayError::Horizon);
         }
@@ -934,6 +952,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 venue_sources: &self.venue_sources,
                 forces: &self.forces,
                 orders,
+                city_pd_odds,
             },
         )?;
         if self.material.city_pd().map(|pd| &pd.config)

@@ -583,6 +583,7 @@ fn pending(kind: ForceKind, actor_id: u64, ranking: Vec<RankedParticipant>) -> P
         period: 4,
         decision_basis_digest: ranking_digest,
         decision: CityPdDecision::Detain(intent),
+        roll: None,
     };
     receipt.decision_id =
         practice_contract::city_pd_decision_id(&receipt).expect("the decision has an id");

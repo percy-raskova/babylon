@@ -172,6 +172,7 @@ pub(super) fn restore<C>(
         closed_fund,
         body_attribution,
         history,
+        decision: None,
     })
 }
 

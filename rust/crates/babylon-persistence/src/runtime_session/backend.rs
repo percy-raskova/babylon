@@ -1,5 +1,6 @@
 //! Explicit New/Open admission reuses the single durable material runtime.
 
+use crate::material_runtime::decision_host::DecisionHost;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_tick::material_replay::IdentifiedMaterialTick;
 use postgres::{Config, NoTls};
@@ -247,7 +248,7 @@ pub(super) fn open(
             DurableMaterialRuntime::create_new(config, campaign, foundation)
         }
     };
-    let runtime = runtime.map_err(|error| match error {
+    let mut runtime = runtime.map_err(|error| match error {
         MaterialRuntimeError::AlreadyExists => RuntimeSessionErrorCode::CampaignAlreadyExists,
         MaterialRuntimeError::MissingCampaign => RuntimeSessionErrorCode::CampaignAbsent,
         MaterialRuntimeError::LegacyCampaign | MaterialRuntimeError::FoundationMismatch => {
@@ -255,6 +256,7 @@ pub(super) fn open(
         }
         _ => RuntimeSessionErrorCode::StorageRefused,
     })?;
+    runtime.set_decision_host(DecisionHost::open());
     let foundation_digest = michigan_economy::digest_hex(&runtime.session().foundation_digest());
     let tail = durable_tail(config, campaign)?;
     let admitted_tail = RuntimeSessionTail {

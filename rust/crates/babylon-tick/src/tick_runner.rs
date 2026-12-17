@@ -2383,6 +2383,10 @@ where
     let mut material = None;
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
     let opening_venue_sources = material_base.as_ref().map(|inputs| inputs.venue_sources);
+    // Read before the material cycle takes the inputs: City PD rolls after it.
+    let city_pd_odds = material_base
+        .as_ref()
+        .and_then(|inputs| inputs.city_pd_odds);
     let organizer_opening = material_base.as_ref().and_then(|inputs| {
         inputs
             .opening
@@ -2703,6 +2707,7 @@ where
                     )
                 })?,
                 identity.rng_seed(),
+                city_pd_odds,
             )
             .map_err(|error| {
                 transaction_error(identity, format!("City PD observation refused: {error}"))

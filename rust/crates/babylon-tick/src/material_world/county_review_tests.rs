@@ -107,7 +107,7 @@ pub(super) fn state_for(config: &CountyReviewConfig) -> CountyReviewState {
     }
 }
 
-fn county_with(config: CountyReviewConfig) -> CountyReviewRegister {
+pub(super) fn county_with(config: CountyReviewConfig) -> CountyReviewRegister {
     let state = state_for(&config);
     CountyReviewRegister::try_new(config, state)
         .expect("the opening state follows its configuration")
@@ -148,7 +148,7 @@ fn world() -> (MaterialCatalog, MaterialCircuitState) {
     (catalog, state)
 }
 
-fn plain_register() -> (MaterialCatalog, MaterialWorldRegister) {
+pub(super) fn plain_register() -> (MaterialCatalog, MaterialWorldRegister) {
     let (catalog, state) = world();
     let register =
         MaterialWorldRegister::try_new(&catalog, 0, state).expect("the paid world opens");
@@ -801,7 +801,7 @@ fn the_county_review_counts_only_its_own_account() {
 
 /// An organizer with one participant, the county review it may reach a household for, and a
 /// journal that holds the closed period 1 with no receipt: the contact the rule reads is none.
-fn organizer_for(
+pub(super) fn organizer_for(
     county: &CountyReviewConfig,
 ) -> (OrganizerConfig, OrganizerState, OrganizerPeriodJournal) {
     let partner = |actor_id: u64, authority: u8, label: &str| OrganizerPartner {

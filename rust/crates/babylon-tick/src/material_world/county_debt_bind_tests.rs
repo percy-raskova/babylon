@@ -22,20 +22,20 @@ use super::county_review;
 use super::state_tree_turn;
 use super::state_tree_turn::tests as tree_fixture;
 
-const fn dollars(n: i128) -> i128 {
+pub(super) const fn dollars(n: i128) -> i128 {
     n * 1_000_000
 }
 
-fn money(n: i128) -> Currency {
+pub(super) fn money(n: i128) -> Currency {
     Currency::from_micro_units(n)
 }
 
 /// The business of the county that lends and that City PD's payroll and the grant pay.
-fn site() -> SiteId {
+pub(super) fn site() -> SiteId {
     SiteId::from_bytes([1; 32])
 }
 
-fn household() -> FinalDemandPrincipalId {
+pub(super) fn household() -> FinalDemandPrincipalId {
     FinalDemandPrincipalId::from_bytes([9; 32])
 }
 
@@ -44,7 +44,7 @@ fn agency() -> AccountId {
     AccountId::Organization(OrganizationAccountId::from_bytes([2; 32]))
 }
 
-fn county() -> PublicAccountId {
+pub(super) fn county() -> PublicAccountId {
     PublicAccountId::from_bytes([8; 32])
 }
 
@@ -150,7 +150,7 @@ fn rows() -> Vec<PublicAllocation> {
 /// The county at the opening of period 2: it owes 1,300 dollars and 3 of interest due to the business, it
 /// received nothing in the period that closed, so it is at its bound and sells no bonds, and it protects its
 /// creditors (the Director's first word).
-fn world() -> (MaterialCatalog, MaterialCircuitState) {
+pub(super) fn world() -> (MaterialCatalog, MaterialCircuitState) {
     let lender_cash = dollars(1_000);
     let owed = dollars(1_303);
     let book = MonetaryBook::open(vec![
@@ -276,21 +276,21 @@ fn catalog() -> MaterialCatalog {
     MaterialCatalog::try_new(catalog).expect("the world's catalog is valid")
 }
 
-fn economy(state: &MaterialCircuitState) -> &MonetaryCircuit {
+pub(super) fn economy(state: &MaterialCircuitState) -> &MonetaryCircuit {
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         panic!("the world keeps money")
     };
     e
 }
 
-fn economy_mut(state: &mut MaterialCircuitState) -> &mut MonetaryCircuit {
+pub(super) fn economy_mut(state: &mut MaterialCircuitState) -> &mut MonetaryCircuit {
     let CircuitAccounting::Monetary(e) = &mut state.accounting else {
         panic!("the world keeps money")
     };
     e
 }
 
-fn debt(state: &MaterialCircuitState) -> &DebtBook {
+pub(super) fn debt(state: &MaterialCircuitState) -> &DebtBook {
     &economy(state).financial.debt_books[0]
 }
 
@@ -306,20 +306,25 @@ fn total(state: &MaterialCircuitState) -> i128 {
 /// taxes, moved as existing cash with the matching cost entries), and holds its cap to its rows
 /// (`hold_cap_to_lines`), since nothing it received was followed by the budget.
 fn between_periods(state: &mut MaterialCircuitState) {
+    between_periods_receiving(state, RECEIPTS);
+}
+
+/// As [`between_periods`], the county receiving `receipts` dollars.
+pub(super) fn between_periods_receiving(state: &mut MaterialCircuitState, receipts: i128) {
     let e = economy_mut(state);
     e.book
         .transfer_cash(
             AccountId::Site(site()),
             AccountId::Public(county()),
-            money(dollars(RECEIPTS)),
+            money(dollars(receipts)),
             CashTransferPurpose::Tax,
         )
         .expect("the business pays its taxes");
     let mut costs = e.costs.snapshot();
     for c in &mut costs.accounts {
         let change = match c.account {
-            AccountId::Site(s) if s == site() => -dollars(RECEIPTS),
-            AccountId::Public(p) if p == county() => dollars(RECEIPTS),
+            AccountId::Site(s) if s == site() => -dollars(receipts),
+            AccountId::Public(p) if p == county() => dollars(receipts),
             _ => 0,
         };
         c.retained_earnings = money(c.retained_earnings.micro_units() + change);
@@ -329,7 +334,7 @@ fn between_periods(state: &mut MaterialCircuitState) {
 }
 
 /// What City PD's force was paid at the period's opening, of what it asked.
-fn force_paid(state: &MaterialCircuitState) -> (i128, i128) {
+pub(super) fn force_paid(state: &MaterialCircuitState) -> (i128, i128) {
     debt(state).force_share().expect("the force was asked")
 }
 

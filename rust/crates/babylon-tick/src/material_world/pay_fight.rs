@@ -412,8 +412,9 @@ pub(super) fn whole_member_workplaces(
 /// household, workplace and unit. None where the organization has no account of its own.
 ///
 /// A slice whose member identity `held` names is held by a force in the next period and pays no dues while held
-/// (the Director's ruling of 2026-12-16): the share owes dues on the hours of its other households alone, counted
-/// as its hours are.
+/// (the Director's ruling of 2026-12-16): the share owes dues on its hours less one worker's hours for each held
+/// household. A held household is one of the share's workers, so it lowers dues even where the group employs fewer
+/// than the share's households there.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
@@ -437,8 +438,8 @@ pub(super) fn member_shares(
             .find(|row| (row.household, row.site_id, row.unit_id) == (household, site_id, unit_id));
         let (employed, hours_per_worker) =
             group.map_or((0, 0), |row| (row.workers, row.hours_per_worker));
-        let hours = households
-            .min(employed)
+        let working = households.min(employed);
+        let hours = working
             .checked_mul(hours_per_worker)
             .ok_or(MaterialWorldError::Arithmetic)?;
         let mut held_households = 0_u64;
@@ -449,9 +450,8 @@ pub(super) fn member_shares(
                     .ok_or(MaterialWorldError::Arithmetic)?;
             }
         }
-        let dues_hours = households
+        let dues_hours = working
             .saturating_sub(held_households)
-            .min(employed)
             .checked_mul(hours_per_worker)
             .ok_or(MaterialWorldError::Arithmetic)?;
         out.push(MemberShare {

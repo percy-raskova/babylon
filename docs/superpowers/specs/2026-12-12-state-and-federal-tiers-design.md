@@ -615,10 +615,12 @@ was a slice with no hours, and the forces detained people who had left. The Dire
    record keeps the period each force first detained (`first_detentions`), because a held row
    leaves the record when its member is free. The field is absent until a force first detains.
 2. **A held slice costs the organization.** While held it makes no contacts and pays no dues: a
-   member share owes dues on `dues_hours`, its hours less those of its held households. Its bail
-   is each household's hours at the force's going wage, each household priced at the hours a
-   household that joins whole gives. State bail still goes to the county at the state force's
-   price, and a federal detention still allows none.
+   member share owes dues on `dues_hours`, its hours less one worker's hours for each held
+   household. A held household counts among the share's workers, so a hold lowers dues even where
+   the workplace employs fewer than the share's households. Its bail is each household's hours
+   at the force's going wage, each household priced at the hours a household that joins whole
+   gives. State bail still goes to the county at the state force's price, and a federal
+   detention still allows none.
 3. **Former members rank last.** Someone no longer on the roster stands as a former member and
    ranks after every current one. The Director re-ruled the rest of this rule on 2026-12-17 (see
    below): as first built, someone the file had not named in 13 periods also dropped from the known

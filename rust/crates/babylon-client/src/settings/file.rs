@@ -65,9 +65,9 @@ pub(crate) enum InterfaceSize {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum ModelDevice {
     /// The processor.
-    #[default]
     Cpu,
     /// The graphics card, when the engine finds one; else it falls back to the processor.
+    #[default]
     Gpu,
 }
 
@@ -159,13 +159,23 @@ impl Default for SoundSettings {
 /// The keys are agreed with the decision-model lane (`babylon-decision`, draft PR #1237). The
 /// engine reads this table itself between periods, so a change applies at the next period.
 /// Unknown keys in the table are kept: the engine may add its own.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct DecisionModelSettings {
-    /// Whether City PD's choice uses the decision model; off, it uses its rotation rule.
+    /// Whether City PD's choice uses the decision model; off, it uses its rotation rule. On by
+    /// default: where the model cannot start, City PD keeps its rotation and the menu says why.
     pub enabled: bool,
     /// Where the engine runs the model.
     pub device: ModelDevice,
+}
+
+impl Default for DecisionModelSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            device: ModelDevice::Gpu,
+        }
+    }
 }
 
 /// The `[debug]` table.
@@ -404,8 +414,8 @@ mod tests {
         assert!(!settings.display.reduced_motion);
         assert_eq!(settings.sound.music_volume.get(), 25);
         assert_eq!(settings.sound.effects_volume.get(), 40);
-        assert!(!settings.decision_model.enabled, "the model starts off");
-        assert_eq!(settings.decision_model.device, ModelDevice::Cpu);
+        assert!(settings.decision_model.enabled, "the model starts on");
+        assert_eq!(settings.decision_model.device, ModelDevice::Gpu);
         assert_eq!(settings.debug.god_mode, GodMode::default());
     }
 
@@ -448,10 +458,10 @@ mod tests {
 
     #[test]
     fn a_partial_file_takes_the_default_for_each_key_it_leaves_out() {
-        let stored = super::parse("version = 1\n[decision_model]\nenabled = true\n")
+        let stored = super::parse("version = 1\n[decision_model]\nenabled = false\n")
             .expect("a partial file is valid");
         let mut expected = PlayerSettings::default();
-        expected.decision_model.enabled = true;
+        expected.decision_model.enabled = false;
         assert_eq!(stored.settings, expected);
     }
 

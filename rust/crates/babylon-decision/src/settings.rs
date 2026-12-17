@@ -2,8 +2,8 @@
 //! lane's status report back to that menu.
 //!
 //! File: `$XDG_CONFIG_HOME/babylon/settings.toml` (else `~/.config/...`),
-//! section `[decision_model]`: `enabled = true|false` (default false),
-//! `device = "cpu"|"gpu"` (default cpu). `BABYLON_DECISION_DEVICE` overrides
+//! section `[decision_model]`: `enabled = true|false` (default true),
+//! `device = "cpu"|"gpu"` (default gpu, falling back to the CPU). `BABYLON_DECISION_DEVICE` overrides
 //! the device. The client writes the file; this crate only reads it. A
 //! setting is read between periods, when the host asks; what it decided is
 //! recorded per period, so no replay depends on it.
@@ -47,8 +47,8 @@ pub struct DecisionSettings {
 impl Default for DecisionSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
-            device: DecisionDevice::Cpu,
+            enabled: true,
+            device: DecisionDevice::Gpu,
             ignored: Vec::new(),
         }
     }
@@ -208,7 +208,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_off_on_cpu() {
+    fn defaults_are_on_the_gpu() {
         assert_eq!(
             DecisionSettings::resolve(None, None),
             DecisionSettings::default()
@@ -232,7 +232,7 @@ mod tests {
             Some("[decision_model]\nenabled = \"yes\"\ndevice = \"tpu\"\n"),
             Some("npu"),
         );
-        assert_eq!((s.enabled, s.device), (false, DecisionDevice::Cpu));
+        assert_eq!((s.enabled, s.device), (true, DecisionDevice::Gpu));
         assert_eq!(s.ignored.len(), 3);
         let broken = DecisionSettings::resolve(Some("[decision_model\n"), None);
         assert_eq!(broken.ignored.len(), 1);

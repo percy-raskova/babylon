@@ -195,10 +195,10 @@ fn the_page_lists_its_sections_and_rows_with_their_values_in_order() {
     let rest = [
         "DECISION MODEL",
         "City PD uses the decision model",
-        "Off",
+        "On",
         "Run the model on",
-        "CPU",
-        "Off; City PD uses its rotation rule",
+        "GPU",
+        "Not started yet",
         "DEBUG",
         "God mode",
         "On",
@@ -238,10 +238,10 @@ fn a_click_steps_a_row_and_writes_the_file() {
     click(&mut app, SettingKey::DecisionModel);
     click(&mut app, SettingKey::ModelDevice);
     let written = files.written();
-    assert!(written.decision_model.enabled);
-    assert_eq!(written.decision_model.device, ModelDevice::Gpu);
+    assert!(!written.decision_model.enabled, "the model starts on, so a click turns it off");
+    assert_eq!(written.decision_model.device, ModelDevice::Cpu);
     let text = fs::read_to_string(&files.settings).expect("the file is text");
-    for line in ["[decision_model]", "enabled = true", "device = \"gpu\""] {
+    for line in ["[decision_model]", "enabled = false", "device = \"cpu\""] {
         assert!(text.lines().any(|found| found == line), "{line}:\n{text}");
     }
 }
@@ -303,7 +303,7 @@ fn restore_defaults_puts_every_setting_back_and_writes_the_file() {
     let mut changed = PlayerSettings::default();
     changed.display.reduced_motion = true;
     changed.sound.music_volume = Percent::new_clamped(100);
-    changed.decision_model.enabled = true;
+    changed.decision_model.enabled = false;
     changed.debug.god_mode = GodMode::Off;
     file::write(&files.settings, changed, &Table::new()).expect("the fixture is writable");
     let mut store = files.store();
@@ -326,6 +326,9 @@ fn restore_defaults_puts_every_setting_back_and_writes_the_file() {
 #[test]
 fn the_status_line_reads_the_lane_file_when_the_page_opens() {
     let files = Files::new();
+    let mut off = PlayerSettings::default();
+    off.decision_model.enabled = false;
+    file::write(&files.settings, off, &Table::new()).expect("the fixture is writable");
     files.write_status(
         r#"{"requested":"gpu","running":"cpu","detail":"no GPU found","updated_unix":1}"#,
     );

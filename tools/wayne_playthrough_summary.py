@@ -84,6 +84,24 @@ def choice_name(r):
     return k
 
 
+def id_text(value):
+    """An id as the record writes it: 32 bytes as a list of numbers, shown as its first 8 hex digits; text as it is."""
+    if isinstance(value, list):
+        return bytes(value).hex()[:8]
+    return value
+
+
+def detention_counts(periods):
+    """How many periods each detention stood on the meeting, by member, first period, length and answer."""
+    dets = Counter()
+    for r in periods:
+        for d in (r["snapshot"]["view"].get("meeting") or {}).get("detentions", []):
+            dets[
+                (id_text(d["member"]), d["from_period"], d.get("periods"), str(d.get("answer")))
+            ] += 1
+    return dets
+
+
 def workers(rec):
     roster = (rec or {}).get("roster") or []
     return sum(x.get("households", 1) for x in roster)
@@ -224,11 +242,7 @@ def main(path):
         for x in ((r.get("city_pd_close") or {}).get("summary") or {}).get("recent_visits") or []:
             vis[(x["case"], x["resolve"], x["outcome"])] += 1
     p(f"  visits (case, resolve, outcome): {sorted(vis)}")
-    dets = Counter()
-    for r in periods:
-        for d in (r["snapshot"]["view"].get("meeting") or {}).get("detentions", []):
-            dets[(d["member"], d["from_period"], d.get("periods"), str(d.get("answer")))] += 1
-    p(f"  detentions on the meeting: {sorted(dets)}")
+    p(f"  detentions on the meeting: {sorted(detention_counts(periods))}")
     sup = [
         (r["period"], r.get("meeting")) for r in periods if (r.get("meeting") or {}).get("support")
     ]

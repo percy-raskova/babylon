@@ -13,7 +13,7 @@ use super::{
     RuntimeSessionErrorCode, RuntimeSessionPreset, RuntimeSessionTail, RuntimeSessionTarget,
     SessionBackend,
 };
-use crate::economic_catalog::{CapturedEconomicCatalog, EconomicCatalogError};
+use crate::economic_catalog::{CapturedEconomicCatalog, EconomicCatalogError, ModRules};
 use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
 use crate::material_runtime;
@@ -224,6 +224,7 @@ pub(super) fn open(
     config: &Config,
     target: &RuntimeSessionTarget,
     defines_path: &Path,
+    mods_path: Option<&Path>,
 ) -> Result<(DurableBackend, String), RuntimeSessionErrorCode> {
     let campaign = target.campaign()?;
     crate::postgres_catalog::validate_connection_target(config)
@@ -243,7 +244,7 @@ pub(super) fn open(
             )
         }
         RuntimeSessionTarget::New { preset, .. } => {
-            let foundation = new_foundation(*preset, defines_path, campaign)?;
+            let foundation = new_foundation(*preset, defines_path, mods_path, campaign)?;
             DurableMaterialRuntime::create_new(config, campaign, foundation)
         }
     };
@@ -283,20 +284,23 @@ pub(super) fn open(
 /// The country a national preset founds, captured; none for the other presets. A new national game
 /// plays the adjusted country on the twelve trades (PER-371); the observer-only national economy
 /// stays the shipped ten-trade world. The class game is the game with the class hypergraph on (ADR342).
+/// A national game adds the mod rules after its shipped rules; the observer-only economy takes none.
 fn national_catalog(
     preset: RuntimeSessionPreset,
     campaign: CampaignId,
+    mods: &ModRules,
 ) -> Option<Result<CapturedEconomicCatalog, EconomicCatalogError>> {
     match preset {
-        RuntimeSessionPreset::NationalWorld => {
-            Some(CapturedEconomicCatalog::capture_national_campaign(
+        RuntimeSessionPreset::NationalWorld => Some(
+            CapturedEconomicCatalog::capture_national_campaign_with_mods(
                 crate::economic_catalog::national_game_catalog_input(),
                 campaign,
-            ))
-        }
+                mods,
+            ),
+        ),
         RuntimeSessionPreset::NationalWorldClasses => Some(
             crate::economic_catalog::national_class_game_catalog_input().and_then(|input| {
-                CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+                CapturedEconomicCatalog::capture_national_campaign_with_mods(input, campaign, mods)
             }),
         ),
         RuntimeSessionPreset::NationalEconomy => Some(CapturedEconomicCatalog::capture(
@@ -307,12 +311,38 @@ fn national_catalog(
     }
 }
 
+/// The mod rules a new national game adds: the `.bsl` files of the mods folder, read once here. The
+/// other presets read no mods folder.
+fn new_game_mods(
+    preset: RuntimeSessionPreset,
+    mods_path: Option<&Path>,
+) -> Result<ModRules, RuntimeSessionErrorCode> {
+    match (preset, mods_path) {
+        (
+            RuntimeSessionPreset::NationalWorld | RuntimeSessionPreset::NationalWorldClasses,
+            Some(path),
+        ) => ModRules::read_folder(path).map_err(|error| {
+            eprintln!("Mods folder refused: {error}");
+            RuntimeSessionErrorCode::ScenarioMismatch
+        }),
+        _ => Ok(ModRules::none()),
+    }
+}
+
 fn new_foundation(
     preset: RuntimeSessionPreset,
     defines_path: &Path,
+    mods_path: Option<&Path>,
     campaign: CampaignId,
 ) -> Result<MaterialRuntimeFoundation, RuntimeSessionErrorCode> {
-    let national = national_catalog(preset, campaign);
+    let mods = new_game_mods(preset, mods_path)?;
+    for file in mods.files() {
+        eprintln!(
+            "New national game adds the rules of mod file {}",
+            file.name()
+        );
+    }
+    let national = national_catalog(preset, campaign, &mods);
     if let Some(captured) = national {
         let captured = captured.map_err(|error| {
             eprintln!("National source admission refused: {error}");
@@ -405,6 +435,7 @@ mod defines_tests {
         let foundation = new_foundation(
             RuntimeSessionPreset::NationalEconomy,
             Path::new("/unused-michigan-defines"),
+            None,
             CampaignId::from_uuid(Uuid::from_u128(31)),
         )
         .expect("national observer sources admit a new economic foundation");
@@ -437,6 +468,7 @@ mod defines_tests {
         let captured = national_catalog(
             RuntimeSessionPreset::NationalWorld,
             CampaignId::from_uuid(Uuid::from_u128(31)),
+            &ModRules::none(),
         )
         .expect("a national preset")
         .expect("the game's sources admit");
@@ -464,6 +496,7 @@ mod defines_tests {
         assert!(national_catalog(
             RuntimeSessionPreset::Standard,
             CampaignId::from_uuid(Uuid::from_u128(31)),
+            &ModRules::none(),
         )
         .is_none());
     }
@@ -475,12 +508,20 @@ mod defines_tests {
     fn national_world_classes_new_captures_the_game_with_the_class_hypergraph() {
         use crate::economic_catalog::SourceArtifactKind;
         let campaign = CampaignId::from_uuid(Uuid::from_u128(31));
-        let captured = national_catalog(RuntimeSessionPreset::NationalWorldClasses, campaign)
-            .expect("a national preset")
-            .expect("the class game's sources admit");
-        let game = national_catalog(RuntimeSessionPreset::NationalWorld, campaign)
-            .expect("a national preset")
-            .expect("the game's sources admit");
+        let captured = national_catalog(
+            RuntimeSessionPreset::NationalWorldClasses,
+            campaign,
+            &ModRules::none(),
+        )
+        .expect("a national preset")
+        .expect("the class game's sources admit");
+        let game = national_catalog(
+            RuntimeSessionPreset::NationalWorld,
+            campaign,
+            &ModRules::none(),
+        )
+        .expect("a national preset")
+        .expect("the game's sources admit");
         assert_eq!(captured.compiler_version(), game.compiler_version());
         assert_eq!(captured.view().preset_id, "national-world");
         assert_eq!(captured.view().duration, game.view().duration);
@@ -502,6 +543,38 @@ mod defines_tests {
                 || text.contains("\n[class_hypergraph]\nenabled = true\n")
         );
         assert_eq!(captured.digest(), game.digest());
+    }
+
+    /// A new national game reads the mods folder once and captures its rules after the shipped ones;
+    /// the observer presets read no mods folder. The capture is read, not founded.
+    #[test]
+    fn national_world_new_captures_the_mods_folder_rules() {
+        use crate::economic_catalog::SourceArtifactKind;
+        let folder =
+            std::env::temp_dir().join(format!("babylon-new-game-mods-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("the fixture folder is creatable");
+        let rule = crate::economic_catalog::rule_pack_tests::MOD_RULE;
+        std::fs::write(folder.join("organization-period.bsl"), rule).expect("the mod file");
+        let mods = new_game_mods(RuntimeSessionPreset::NationalWorld, Some(&folder))
+            .expect("the folder reads");
+        let observer = new_game_mods(RuntimeSessionPreset::NationalEconomy, Some(&folder))
+            .expect("the observer reads no folder");
+        std::fs::remove_dir_all(&folder).expect("the fixture folder is removable");
+        assert_eq!(mods.files().len(), 1);
+        assert!(observer.is_empty());
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(31));
+        let captured = national_catalog(RuntimeSessionPreset::NationalWorld, campaign, &mods)
+            .expect("a national preset")
+            .expect("the game's sources and the mod admit");
+        let rules = captured
+            .source(SourceArtifactKind::Rules)
+            .expect("the captured rule pack");
+        let tail = format!("\n; mod organization-period.bsl\n{rule}");
+        assert!(
+            rules.ends_with(tail.as_bytes()),
+            "the pack ends with the mod file"
+        );
     }
 
     #[test]
@@ -532,12 +605,12 @@ mod defines_tests {
         ] {
             let campaign = CampaignId::from_uuid(Uuid::from_u128(31));
             assert!(matches!(
-                new_foundation(preset, &path, campaign),
+                new_foundation(preset, &path, None, campaign),
                 Err(RuntimeSessionErrorCode::DefinesMissing)
             ));
             std::fs::write(&manifest, b"{}").expect("the fixture sink accepts the authored bytes");
             assert!(matches!(
-                new_foundation(preset, &path, campaign),
+                new_foundation(preset, &path, None, campaign),
                 Err(RuntimeSessionErrorCode::DefinesInvalid)
             ));
             std::fs::remove_file(&manifest).expect("the fixture file exists before removal");
@@ -552,7 +625,7 @@ mod defines_tests {
         let preset = super::super::RuntimeSessionPreset::Standard;
         let campaign = CampaignId::from_uuid(Uuid::from_u128(17));
         assert!(matches!(
-            new_foundation(preset, &path, campaign),
+            new_foundation(preset, &path, None, campaign),
             Err(RuntimeSessionErrorCode::DefinesMissing)
         ));
         let source = include_str!(concat!(
@@ -560,7 +633,7 @@ mod defines_tests {
             "/../../../content/scenarios/michigan/defines.toml"
         ));
         std::fs::write(&path, source).expect("the fixture sink accepts the authored bytes");
-        let first = new_foundation(preset, &path, campaign)
+        let first = new_foundation(preset, &path, None, campaign)
             .expect("the fixture call `new_foundation` succeeds for the authored inputs");
         std::fs::write(
             &path,
@@ -570,7 +643,7 @@ mod defines_tests {
             ),
         )
         .expect("the fixture sink accepts the authored bytes");
-        let second = new_foundation(preset, &path, campaign)
+        let second = new_foundation(preset, &path, None, campaign)
             .expect("the fixture call `new_foundation` succeeds for the authored inputs");
         assert_ne!(first.digest(), second.digest());
         assert_ne!(
@@ -580,7 +653,7 @@ mod defines_tests {
         std::fs::write(&path, "malformed = [")
             .expect("the fixture sink accepts the authored bytes");
         assert!(matches!(
-            new_foundation(preset, &path, campaign),
+            new_foundation(preset, &path, None, campaign),
             Err(RuntimeSessionErrorCode::DefinesMalformed)
         ));
         std::fs::remove_file(path).expect("the fixture file exists before removal");

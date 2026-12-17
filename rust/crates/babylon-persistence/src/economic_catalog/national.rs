@@ -218,7 +218,13 @@ fn validate_graph_sources(
         return Err(EconomicCatalogError::Source(Kind::NationalGamePolicy));
     }
     validate_declarations(input)?;
-    let expected_rules = if input.county_review.is_some() {
+    admit_rule_pack(input, graph)
+}
+
+/// The captured rule pack holds every shipped rule the campaign's sections require, unchanged, and
+/// any rule a modder added passes the BSL checker and the governance tables.
+pub(super) fn admit_rule_pack(input: &EconomicCatalogInput, graph: NationalGraph) -> Result<()> {
+    let shipped = if input.county_review.is_some() {
         super::preset::national_county_review_rules(graph)
     } else if input.city_pd.is_some() {
         super::preset::national_city_pd_rules(graph)
@@ -227,10 +233,22 @@ fn validate_graph_sources(
     } else {
         super::preset::national_material_rules(graph)
     };
-    if super::capture::source(input, Kind::Rules)? != expected_rules {
-        return Err(EconomicCatalogError::Source(Kind::Rules));
-    }
-    Ok(())
+    let declarations = std::str::from_utf8(super::capture::source(input, Kind::GraphDeclarations)?)
+        .map_err(|_| EconomicCatalogError::Source(Kind::GraphDeclarations))?;
+    let prelude = input
+        .sources
+        .iter()
+        .find(|row| row.kind() == Kind::PreludeDeclarations)
+        .map(|row| std::str::from_utf8(row.bytes()))
+        .transpose()
+        .map_err(|_| EconomicCatalogError::Source(Kind::PreludeDeclarations))?;
+    super::rule_pack::admit(
+        super::capture::source(input, Kind::Rules)?,
+        &shipped,
+        declarations,
+        prelude,
+    )
+    .map_err(EconomicCatalogError::RulePack)
 }
 
 fn validate_declarations(input: &EconomicCatalogInput) -> Result<()> {

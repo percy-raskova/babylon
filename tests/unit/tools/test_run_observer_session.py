@@ -173,6 +173,7 @@ def test_session_exit_never_cycles_the_native_process_pair(
     )
     assert launcher.main(["--new", "--no-build"]) == exit_code
     assert len(calls) == 1
+    assert calls[0]["mods_path"] == launcher.DEFAULT_MODS.resolve()
 
 
 def test_unadmitted_initial_target_never_replaces_the_saved_pointer(
@@ -375,6 +376,7 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
             if preset is None
             else launcher._new_target(CAMPAIGN, preset)
         ),
+        mods_path=tmp_path / "my mods",
     )
     assert code == 0
     assert len(fds) == 4 and len(children) == 2
@@ -385,6 +387,8 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
         "--stdio",
         "--defines",
         str(tmp_path / "custom values.toml"),
+        "--mods",
+        str(tmp_path / "my mods"),
     ]
     assert client["args"] == (
         [str(tmp_path / "client"), "--campaign", str(CAMPAIGN)]

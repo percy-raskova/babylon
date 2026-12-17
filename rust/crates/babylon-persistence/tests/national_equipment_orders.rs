@@ -11,8 +11,8 @@
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    equipment_advance_order_id, equipment_purchase_order_id, AccountClaimKind, AdjustmentReceipt,
-    CircuitAccounting, MaterialCatalog, MaterialCircuitState, OrderId, OutboundOrderId,
+    AccountClaimKind, AdjustmentReceipt, CircuitAccounting, MaterialCatalog, MaterialCircuitState,
+    OrderId, OutboundOrderId,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -40,7 +40,10 @@ fn placed_in(catalog: &MaterialCatalog, last: u64) -> BTreeMap<OrderId, u64> {
         for policy in &content.investment_policies {
             for period in 0..=last {
                 periods.insert(
-                    equipment_purchase_order_id(period, policy.process_id),
+                    babylon_material_circuit::equipment_purchase_order_id(
+                        period,
+                        policy.process_id,
+                    ),
                     period,
                 );
             }
@@ -65,13 +68,9 @@ fn outstanding(label: &str, catalog: &MaterialCatalog, state: &MaterialCircuitSt
     let periods = placed_in(catalog, state.period);
     let mut by_period = BTreeMap::<u64, Placed>::new();
     for order in &state.orders {
-        let Ok(record) =
-            economy
-                .book
-                .purchase(OutboundOrderId::Delivery(equipment_advance_order_id(
-                    order.order_id,
-                )))
-        else {
+        let Ok(record) = economy.book.purchase(OutboundOrderId::Delivery(
+            babylon_material_circuit::equipment_advance_order_id(order.order_id),
+        )) else {
             continue;
         };
         let period = periods

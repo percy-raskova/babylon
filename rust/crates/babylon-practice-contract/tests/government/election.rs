@@ -298,7 +298,12 @@ fn figures(row: RowCount) -> (u64, u64, u64, u64, u64) {
 
 /// Every vote for a challenger, over the seats counted.
 fn switched(count: &BodyCount) -> u64 {
-    count.seats.iter().map(|seat| seat.challenger_votes).sum()
+    count
+        .seats
+        .iter()
+        .flat_map(|seat| &seat.rows)
+        .map(|row| row.switched)
+        .sum()
 }
 
 #[test]
@@ -349,7 +354,11 @@ fn a_household_the_county_pays_and_nobody_reached_votes_for_the_holder() {
     assert_eq!(figures(row(&held, 1, CLINIC)), (30, 0, 30, 0, 0));
     for seat in &held.seats {
         assert_eq!(
-            (seat.holder_votes, seat.challenger_votes, seat.winner),
+            (
+                seat.votes_for(INCUMBENTS),
+                seat.votes_for(ORGANIZATION),
+                seat.winner
+            ),
             (40, 0, INCUMBENTS),
             "seat {}: the county's own payroll is the holder's standing vote",
             seat.seat
@@ -520,8 +529,8 @@ fn the_slate_with_the_most_votes_takes_the_seat_and_a_tie_keeps_the_holder() {
     assert_eq!(figures(row(&tied, 1, CLINIC)), (30, 20, 10, 20, 0));
     assert_eq!(
         (
-            tied.seats[0].holder_votes,
-            tied.seats[0].challenger_votes,
+            tied.seats[0].votes_for(INCUMBENTS),
+            tied.seats[0].votes_for(ORGANIZATION),
             tied.seats[0].winner
         ),
         (20, 20, INCUMBENTS),
@@ -530,15 +539,19 @@ fn the_slate_with_the_most_votes_takes_the_seat_and_a_tie_keeps_the_holder() {
     let won = canvass(21);
     assert_eq!(
         (
-            won.seats[0].holder_votes,
-            won.seats[0].challenger_votes,
+            won.seats[0].votes_for(INCUMBENTS),
+            won.seats[0].votes_for(ORGANIZATION),
             won.seats[0].winner
         ),
         (19, 21, ORGANIZATION)
     );
     for seat in &won.seats[1..] {
         assert_eq!(
-            (seat.holder_votes, seat.challenger_votes, seat.winner),
+            (
+                seat.votes_for(INCUMBENTS),
+                seat.votes_for(ORGANIZATION),
+                seat.winner
+            ),
             (40, 0, INCUMBENTS),
             "seat {}: a canvass lands in its own district and in no other",
             seat.seat
@@ -552,6 +565,7 @@ fn the_slate_with_the_most_votes_takes_the_seat_and_a_tie_keeps_the_holder() {
             seated_period: 53,
             term_ends_period: 105,
             seated_by: Some(EventId([5; 32])),
+            line: None,
         })
         .expect("the winner is seated");
     assert_eq!(seated.seats_held_by(ORGANIZATION), 1);
@@ -579,8 +593,17 @@ fn a_seat_nobody_challenges_is_not_counted() {
         "only the seat that was filed for is counted"
     );
     assert_eq!(
-        (held.seats[0].holder, held.seats[0].challenger),
-        (INCUMBENTS, ORGANIZATION)
+        (held.seats[0].holder, held.seats[0].standing),
+        (INCUMBENTS, Some(INCUMBENTS))
+    );
+    assert_eq!(
+        held.seats[0]
+            .slates
+            .iter()
+            .map(|slate| (slate.organization, slate.line))
+            .collect::<Vec<_>>(),
+        vec![(INCUMBENTS, None), (ORGANIZATION, None)],
+        "the holder stands again, and the challenger without a line"
     );
     assert_eq!(
         held.hour_charges,
@@ -603,29 +626,98 @@ fn a_seat_nobody_challenges_is_not_counted() {
     );
 }
 
+/// The owner's ruling of 17 December 2026 on the design's question 5 (B.9.5, H.5): the households
+/// the county pays, and that no slate on their ballot has reached, vote for the organization that
+/// holds the body, wherever it stands, and not for the holder of their district's seat.
 #[test]
-fn the_households_the_county_pays_keep_whoever_holds_the_seat() {
+fn the_households_the_county_pays_keep_whoever_holds_the_body() {
     let county = usual();
-    let body = opening()
-        .with_seat(Seat {
+    let seated = |body: Body, number: u16| {
+        body.with_seat(Seat {
             body: WAYNE,
-            number: 2,
+            number,
             organization: ORGANIZATION,
             seated_period: 53,
             term_ends_period: 105,
             seated_by: Some(EventId([5; 32])),
+            line: None,
         })
-        .expect("the organization is seated");
+        .expect("the organization is seated")
+    };
+    let body = seated(opening(), 2);
+    assert_eq!(body.held_by(), Ok(Some(INCUMBENTS)));
     let challenge = [slate(INCUMBENTS, Vec::new(), vec![2], nobody())];
     let held = count_under(&county, &body, &michigan(), &challenge).expect("the count is held");
     assert_eq!(
         (
             held.seats[0].holder,
-            held.seats[0].holder_votes,
+            held.seats[0].standing,
+            held.seats[0].votes_for(INCUMBENTS),
+            held.seats[0].votes_for(ORGANIZATION),
             held.seats[0].winner
         ),
-        (ORGANIZATION, 40, ORGANIZATION)
+        (ORGANIZATION, Some(INCUMBENTS), 40, 0, INCUMBENTS),
+        "the payroll votes for the body's holder, which files against the seat it lost"
     );
+    let body_held = (1..=8).fold(opening(), seated);
+    assert_eq!(body_held.held_by(), Ok(Some(ORGANIZATION)));
+    let held =
+        count_under(&county, &body_held, &michigan(), &challenge).expect("the count is held");
+    assert_eq!(
+        (
+            held.seats[0].standing,
+            held.seats[0].votes_for(ORGANIZATION),
+            held.seats[0].winner
+        ),
+        (Some(ORGANIZATION), 40, ORGANIZATION),
+        "with 8 seats the payroll's standing vote is the organization's own"
+    );
+}
+
+/// Design B.9.4: a seat's ballot holds every slate that stands for it. Reach is counted slate by
+/// slate, so two slates may stand where their reach falls on different households.
+#[test]
+fn a_seat_two_slates_challenge_is_counted() {
+    let county = usual();
+    let slates = [
+        slate(
+            ORGANIZATION,
+            vec![county_floor(20 * DOLLAR)],
+            vec![1],
+            at_doors(1, CLINIC, 21),
+        ),
+        slate(
+            THIRD,
+            vec![county_floor(20 * DOLLAR)],
+            vec![1],
+            at_doors(1, RELIEF, 10),
+        ),
+    ];
+    let held = count(&county, &slates);
+    let seat = &held.seats[0];
+    assert_eq!(
+        seat.slates
+            .iter()
+            .map(|slate| slate.organization)
+            .collect::<Vec<u64>>(),
+        vec![INCUMBENTS, ORGANIZATION, THIRD],
+        "the holder first, then by filing and number: the order a tie is decided in"
+    );
+    assert_eq!(
+        (
+            seat.votes_for(INCUMBENTS),
+            seat.votes_for(ORGANIZATION),
+            seat.votes_for(THIRD),
+            seat.winner
+        ),
+        (9, 21, 0, ORGANIZATION)
+    );
+    assert_eq!(
+        figures(row(&held, 1, RELIEF)),
+        (10, 10, 0, 0, 0),
+        "a programme that leaves a relief unit as it was puts nothing at stake"
+    );
+    assert_eq!(figures(row(&held, 1, CLINIC)), (30, 21, 9, 21, 0));
 }
 
 #[test]
@@ -777,11 +869,17 @@ fn hours_are_charged_and_votes_stop_when_a_groups_hours_run_out() {
         "one hour for each vote admitted"
     );
     assert_eq!(
-        (held.seats[0].holder_votes, held.seats[0].challenger_votes),
+        (
+            held.seats[0].votes_for(INCUMBENTS),
+            held.seats[0].votes_for(ORGANIZATION)
+        ),
         (20, 15)
     );
     assert_eq!(
-        (held.seats[1].holder_votes, held.seats[1].challenger_votes),
+        (
+            held.seats[1].votes_for(INCUMBENTS),
+            held.seats[1].votes_for(ORGANIZATION)
+        ),
         (10, 0)
     );
 }
@@ -1076,19 +1174,19 @@ fn a_ballot_the_count_cannot_read_is_refused() {
     );
     assert_eq!(
         with(vec![
-            slate(ORGANIZATION, floor(), vec![1, 2], nobody()),
-            slate(THIRD, floor(), vec![2], nobody()),
-        ]),
-        Some(GovernmentError::SeatContestedTwice),
-        "reach is counted slate by slate: it cannot say which households know both programmes"
-    );
-    assert_eq!(
-        with(vec![
             slate(ORGANIZATION, floor(), vec![1], nobody()),
             slate(ORGANIZATION, floor(), vec![2], nobody()),
         ]),
-        Some(GovernmentError::SeatContestedTwice),
+        Some(GovernmentError::SlateGivenTwice),
         "an organization has one slate"
+    );
+    assert_eq!(
+        with(vec![
+            slate(ORGANIZATION, floor(), vec![1, 2], at_doors(2, CLINIC, 5)),
+            slate(THIRD, floor(), vec![2], at_doors(2, CLINIC, 5)),
+        ]),
+        Some(GovernmentError::ReachOfTwoSlates),
+        "reach is counted slate by slate: it cannot say which households know both programmes"
     );
     assert_eq!(
         with(vec![slate(INCUMBENTS, floor(), vec![1], nobody())]),

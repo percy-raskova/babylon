@@ -1004,6 +1004,9 @@ document is designed on its recommended option.
      any road is safe after its first count. E.9 and E.10 do not happen.
    - Either answer is one function of the count (the standing slate of step 11), so the ruling can
      come after step 11 starts. At the opening the two readings give the same count.
+   - **Ruled by the owner, 17 December 2026: as recommended.** The payroll's standing vote goes to
+     the body's majority holder wherever it stands on the ballot, in one function of the count
+     (`payroll_standing_vote`, `government/election.rs`, step 11).
 
 ## I. Judgment calls for the Director to check
 

@@ -33,7 +33,10 @@ use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
     CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId, MEMBER_DUES_BPS,
 };
-use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, VoteShare, GOVERNMENT_OPENING};
+use babylon_practice_contract::{
+    BodyTerms, CountyElectionCalendar, GovernmentError, Nomination, Party, PartyLine, PartyTerms,
+    VoteShare, GOVERNMENT_OPENING,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -308,6 +311,61 @@ struct RawCountyGovernment {
     /// Whole dollars.
     filing_fee_usd: u64,
     filing_fee_source: String,
+    /// Each party's line and how it nominates (MCL 168.532).
+    parties: Option<BTreeMap<String, String>>,
+    parties_source: Option<String>,
+    /// The line of each seat as the game opens, by seat number from 1.
+    opening_lines: Option<Vec<String>>,
+    opening_lines_source: Option<String>,
+    qualifying_petition_signatures: Option<u64>,
+    qualifying_petition_source: Option<String>,
+}
+
+/// The body's parties as written: all six keys, or none. Absent, no seat has a line and no primary is held
+/// (design F.3 step 10). A line off the list, or of a party the table does not write, is refused by name.
+fn county_parties(raw: &RawCountyGovernment) -> Result<Option<PartyTerms>, Error> {
+    let parties_error = || Error::Profile("county government parties".into());
+    let line_error = |_: GovernmentError| Error::Profile("county government line".into());
+    let written = (
+        &raw.parties,
+        &raw.parties_source,
+        &raw.opening_lines,
+        &raw.opening_lines_source,
+        raw.qualifying_petition_signatures,
+        &raw.qualifying_petition_source,
+    );
+    let (parties, opening_lines, signatures, sources) = match written {
+        (None, None, None, None, None, None) => return Ok(None),
+        (Some(parties), Some(a), Some(lines), Some(b), Some(signatures), Some(c)) => {
+            (parties, lines, signatures, [a, b, c])
+        }
+        _ => return Err(parties_error()),
+    };
+    if sources.into_iter().any(|source| source.trim().is_empty()) {
+        return Err(parties_error());
+    }
+    let mut admitted = Vec::with_capacity(parties.len());
+    for (line, nominates) in parties {
+        admitted.push(Party {
+            line: line.parse::<PartyLine>().map_err(line_error)?,
+            nominates: nominates
+                .parse::<Nomination>()
+                .map_err(|_| parties_error())?,
+        });
+    }
+    admitted.sort_by_key(|party| party.line);
+    let lines = opening_lines
+        .iter()
+        .map(|line| line.parse::<PartyLine>().map_err(line_error))
+        .collect::<Result<Vec<_>, _>>()?;
+    if lines.len() != usize::from(raw.seats) {
+        return Err(parties_error());
+    }
+    match PartyTerms::new(admitted, lines, signatures) {
+        Ok(terms) => Ok(Some(terms)),
+        Err(GovernmentError::LineNotListed) => Err(line_error(GovernmentError::LineNotListed)),
+        Err(_) => Err(parties_error()),
+    }
 }
 
 /// The `[county_government]` table admitted: under schema 8 only, for the county review's own county, and only
@@ -349,6 +407,7 @@ fn county_government(
         },
     };
     terms.validate().map_err(|_| terms_error())?;
+    let parties = county_parties(&raw)?;
     let calendar =
         CountyElectionCalendar::new(GOVERNMENT_OPENING, raw.last_election_year, raw.term_years)
             .map_err(|_| terms_error())?;
@@ -361,6 +420,7 @@ fn county_government(
         terms,
         calendar,
         filing_fee,
+        parties,
     }))
 }
 

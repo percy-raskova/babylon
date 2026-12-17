@@ -2334,6 +2334,141 @@ fn the_county_government_table_is_refused_when_wrong() {
     );
 }
 
+/// The keys of `[county_government]` that give the body its parties (design F.3 step 10).
+const PARTY_KEYS: [&str; 6] = [
+    "parties = ",
+    "parties_source = ",
+    "opening_lines = ",
+    "opening_lines_source = ",
+    "qualifying_petition_signatures = ",
+    "qualifying_petition_source = ",
+];
+
+/// The `[county_government]` table without the lines that start with any of `keys`.
+fn without_keys(table: &str, keys: &[&str]) -> String {
+    table
+        .lines()
+        .filter(|line| !keys.iter().any(|key| line.starts_with(key)))
+        .flat_map(|line| [line, "\n"])
+        .collect()
+}
+
+/// Elections and government design, B.9.1, B.9.2 and F.3 step 10: the game reads the Commission's
+/// parties, its lines as the game opens, and the qualifying petition's signatures; absent them no
+/// seat has a line and no primary is held.
+#[test]
+fn the_county_government_reads_its_parties_and_lines() {
+    let government = NationalGamePolicy::parse(&game_defines())
+        .expect("the game's policy")
+        .county_government
+        .expect("the county's government");
+    let parties = government.parties.expect("the game's parties");
+    assert_eq!(
+        parties.parties(),
+        babylon_practice_contract::michigan_parties().as_slice(),
+        "MCL 168.532: both parties nominate at the August primary"
+    );
+    assert_eq!(
+        parties.opening_lines(),
+        babylon_practice_contract::wayne_county_commission_opening_lines().as_slice(),
+        "district 9 on the smaller party's line, the other 14 on the larger party's"
+    );
+    assert_eq!(
+        parties.opening_lines()[8],
+        babylon_practice_contract::PartyLine::SmallerParty
+    );
+    assert_eq!(
+        parties.qualifying_petition_signatures(),
+        babylon_practice_contract::MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+        "MCL 168.544f: the statute's minimum"
+    );
+    let table = county_government_table();
+    let with = |table: &str| format!("{TWELVE}\n{table}");
+    let lineless = NationalGamePolicy::parse(&with(&without_keys(&table, &PARTY_KEYS)))
+        .expect("a body without parties")
+        .county_government
+        .expect("the county's government");
+    assert_eq!(
+        lineless.parties, None,
+        "absent the parties no seat has a line and no primary is held"
+    );
+    assert_eq!(lineless.terms, government.terms);
+    assert_eq!(lineless.calendar, government.calendar);
+}
+
+#[test]
+fn the_county_governments_parties_are_refused_when_wrong() {
+    let table = county_government_table();
+    let with = |table: &str| format!("{TWELVE}\n{table}");
+    let parties_error = NationalGamePolicyError::Profile("county government parties".to_owned());
+    for key in PARTY_KEYS {
+        expect_error_on(&with(&without_keys(&table, &[key])), parties_error.clone());
+    }
+    let opening_lines = table
+        .lines()
+        .find(|line| line.starts_with("opening_lines = "))
+        .expect("the table writes the opening's lines")
+        .to_owned();
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &opening_lines,
+            &opening_lines.replacen("\"smaller_party\"", "\"green_party\"", 1),
+        )),
+        NationalGamePolicyError::Profile("county government line".to_owned()),
+    );
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &opening_lines,
+            &opening_lines.replacen("\"larger_party\", ", "", 1),
+        )),
+        parties_error.clone(),
+    );
+    let parties = table
+        .lines()
+        .find(|line| line.starts_with("parties = "))
+        .expect("the table writes its parties")
+        .to_owned();
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &parties,
+            &parties.replacen("smaller_party", "green_party", 1),
+        )),
+        NationalGamePolicyError::Profile("county government line".to_owned()),
+    );
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &parties,
+            &parties.replacen("\"primary\"", "\"lot\"", 1),
+        )),
+        parties_error.clone(),
+    );
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            "qualifying_petition_signatures = 900\n",
+            "qualifying_petition_signatures = 0\n",
+        )),
+        parties_error.clone(),
+    );
+    let source = table
+        .lines()
+        .find(|line| line.starts_with("opening_lines_source = "))
+        .expect("the lines name their source")
+        .to_owned();
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &source,
+            "opening_lines_source = \" \"",
+        )),
+        parties_error,
+    );
+}
+
 #[test]
 fn the_state_and_federal_forces_are_sourced_and_optional() {
     let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped national policy");

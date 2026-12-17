@@ -265,7 +265,7 @@ fn the_households_the_county_pays_are_the_holders_standing_vote_on_waynes_openin
         count
             .seats
             .iter()
-            .map(|seat| seat.holder_votes)
+            .map(|seat| seat.votes_for(INCUMBENTS))
             .collect::<Vec<u64>>()
     );
     assert_eq!(standing, on_the_payroll + on_relief + on_both);

@@ -186,11 +186,11 @@ fn a_fixture_counts_at_51_and_seats_at_53() {
     assert_eq!(waiting.count.seats.len(), 1, "only seat 1 was challenged");
     let seat = &waiting.count.seats[0];
     assert_eq!(
-        (seat.seat, seat.holder, seat.challenger),
-        (1, INCUMBENTS, CHALLENGER)
+        (seat.seat, seat.holder, seat.standing),
+        (1, INCUMBENTS, Some(INCUMBENTS))
     );
     assert!(
-        seat.challenger_votes > seat.holder_votes,
+        seat.votes_for(CHALLENGER) > seat.votes_for(INCUMBENTS),
         "the reached household at work is paid more under the floor: {seat:?}"
     );
     assert_eq!(seat.winner, CHALLENGER);

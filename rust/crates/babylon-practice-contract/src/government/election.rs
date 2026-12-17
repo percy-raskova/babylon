@@ -12,11 +12,16 @@
 //! - **Who votes when offered nothing** (design Section H, question 1) is decided in
 //!   `worth_of_an_unknown_slate` and nowhere else.
 //! - **The shape of a district** (question 2) is decided in [`district_share`] and nowhere else.
-//! - **One challenger a seat.** Reach is a count of households for each slate, district and
-//!   position. Two such counts cannot say which households know both programmes, so a seat that
-//!   two slates challenge is refused.
-//! - **The holder's slate is the period that closed.** Whoever holds the seat, its slate is worth
-//!   what the county's rows paid. The holder's own programme, if it has one, is not read.
+//! - **Whose is the payroll's standing vote** (design Section H, question 5, ruled by the owner on
+//!   17 December 2026) is decided in [`payroll_standing_vote`] and nowhere else: the organization
+//!   that holds the body, wherever it stands on the household's ballot.
+//! - **Slates a household knows.** Reach is a count of households for each slate, district and
+//!   position. Two such counts cannot say which households know both programmes, so where two
+//!   slates on the ballots of one seat have both reached one position in its district the count
+//!   is refused. Any number of slates may stand for a seat otherwise.
+//! - **What a slate is worth.** To a household that knows its programme, what the county paid
+//!   changed by the programme; to any other household, what the county paid where the slate is the
+//!   payroll's standing slate, and nothing otherwise.
 //! - **A pledge is weighed as it would first stand.** A bill is weighed in its own first period:
 //!   its status under the register there, and the rate of its floor there, for the whole year. A
 //!   later step of a floor and the end of a row are not read.
@@ -35,9 +40,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use babylon_kernel::clock::TICKS_PER_YEAR;
 use serde::{Deserialize, Serialize};
 
+use super::ballot::{Ballot, Elected, Nominee};
 use super::body::{Body, Seat};
 use super::law;
 use super::law::{GovernmentError, LawJurisdiction, LawRegister, LawRow, LawStatus, Lever};
+use super::party::{Candidacy, Filing, PartyLine, Road};
 use crate::county_review;
 use crate::{CountyReviewConfig, HourCharge, PayMode, PositionKey, Roster, Ties};
 
@@ -270,7 +277,7 @@ impl Slate {
     }
 }
 
-/// The count of one position in one district.
+/// The count of one position in one district, in one contest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RowCount {
@@ -278,49 +285,85 @@ pub struct RowCount {
     pub key: PositionKey,
     /// The district's households there.
     pub households: u64,
-    /// Of those, the households that know the challenger's programme.
+    /// Of those, the households that know the programme of a slate in this contest.
     pub reached: u64,
-    /// Households that voted for the holder.
+    /// Households that voted for the payroll's standing slate.
     pub kept: u64,
-    /// Households that voted for the challenger.
+    /// Households that voted for another slate: the one that reached them.
     pub switched: u64,
-    /// Households that would have voted, and whose group had no hour left.
+    /// Households that would have voted in this contest, and whose group had no hour left.
     pub without_hours: u64,
 }
 
-/// The count of one seat.
+/// One slate's votes in a contest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlateVotes {
+    /// The slate's organization.
+    pub organization: u64,
+    /// The line it stands on, or none.
+    pub line: Option<PartyLine>,
+    /// Its votes.
+    pub votes: u64,
+}
+
+/// The count of one contest for a seat: a party's primary, or the general election.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SeatCount {
     /// The seat's number.
     pub seat: u16,
+    /// The line whose primary this is, or none for the general election.
+    pub primary: Option<PartyLine>,
     /// The organization that held the seat at the count.
     pub holder: u64,
-    /// The organization that challenged it.
-    pub challenger: u64,
+    /// The payroll's standing slate: the organization that holds the body, where it stands in
+    /// this contest ([`payroll_standing_vote`]).
+    pub standing: Option<u64>,
+    /// Every slate of the contest, in the order a tie is decided: the seat's holder, then by
+    /// filing, then by organization number.
+    pub slates: Vec<SlateVotes>,
     /// One row for each position the district holds a household of, in the roster's order.
     pub rows: Vec<RowCount>,
-    /// The votes for the holder.
-    pub holder_votes: u64,
-    /// The votes for the challenger.
-    pub challenger_votes: u64,
-    /// The organization that takes the seat: the one with the most votes, and the holder on a
-    /// tie.
+    /// The organization that takes the seat, or the line's nomination: the slate with the most
+    /// votes, and the first in the slates' order on a tie.
     pub winner: u64,
 }
 
-/// The count of a body: the seats that were challenged, and the hours the votes cost.
+impl SeatCount {
+    /// The votes for `organization`'s slate, nothing where it did not stand.
+    #[must_use]
+    pub fn votes_for(&self, organization: u64) -> u64 {
+        self.slates
+            .iter()
+            .find(|slate| slate.organization == organization)
+            .map_or(0, |slate| slate.votes)
+    }
+}
+
+/// The count of a body: the contests that were counted, and the hours the votes cost.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BodyCount {
     /// The body: the legislature of this jurisdiction.
     pub body: LawJurisdiction,
-    /// One count for each seat a slate filed for, in order of number. A seat nobody challenges is
-    /// not counted, and its holder keeps it.
+    /// One count for each contest with two slates or more, in order of seat and of line. A seat
+    /// nobody challenges is not counted, and its holder keeps it.
     pub seats: Vec<SeatCount>,
     /// The hours to charge each group for its households' votes, in group order, omitted when
     /// zero: charged to the group's time book as the hours of a session are.
     pub hour_charges: Vec<HourCharge>,
+}
+
+/// The general election of a body (design B.9.4): the seats counted, and the seats whose ballot
+/// had one slate, which take them without a count.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GeneralCount {
+    /// The seats counted.
+    pub count: BodyCount,
+    /// The seats whose ballot had one slate, in order of seat.
+    pub unopposed: Vec<Elected>,
 }
 
 fn sum(a: u64, b: u64) -> Result<u64, GovernmentError> {
@@ -362,21 +405,9 @@ pub fn district_share(households: u64, seats: u16, seat: u16) -> Result<u64, Gov
     )
 }
 
-/// The one rule (design B.3): the slate a household votes for, by its place in `worths_micros`,
-/// or none when it does not vote.
-///
-/// `worths_micros` holds, for each slate on the ballot for the household's seat, what the
-/// household's own books would hold from the county over the next year under that slate, as far
-/// as the household knows. It votes for the slate with the largest when the largest exceeds the
-/// next by more than `vote_cost_micros`. With one slate, or none, there is no choice.
-///
-/// # Errors
-///
-/// `Arithmetic` for a difference that leaves its range.
-pub fn household_vote(
-    worths_micros: &[i128],
-    vote_cost_micros: i128,
-) -> Result<Option<usize>, GovernmentError> {
+/// The slate with the largest worth and its lead over the next, by its place in `worths_micros`;
+/// none with one slate or none.
+fn leading(worths_micros: &[i128]) -> Result<Option<(usize, i128)>, GovernmentError> {
     let mut largest: Option<(usize, i128)> = None;
     let mut next: Option<i128> = None;
     for (slate, worth) in worths_micros.iter().copied().enumerate() {
@@ -397,44 +428,57 @@ pub fn household_vote(
     let lead = largest
         .checked_sub(next)
         .ok_or(GovernmentError::Arithmetic)?;
-    Ok((lead > vote_cost_micros).then_some(slate))
+    Ok(Some((slate, lead)))
+}
+
+/// The one rule (design B.3): the slate a household votes for, by its place in `worths_micros`,
+/// or none when it does not vote.
+///
+/// `worths_micros` holds, for each slate on the ballot for the household's seat, what the
+/// household's own books would hold from the county over the next year under that slate, as far
+/// as the household knows. It votes for the slate with the largest when the largest exceeds the
+/// next by more than `vote_cost_micros`. With one slate, or none, there is no choice.
+///
+/// # Errors
+///
+/// `Arithmetic` for a difference that leaves its range.
+pub fn household_vote(
+    worths_micros: &[i128],
+    vote_cost_micros: i128,
+) -> Result<Option<usize>, GovernmentError> {
+    Ok(
+        leading(worths_micros)?
+            .and_then(|(slate, lead)| (lead > vote_cost_micros).then_some(slate)),
+    )
 }
 
 /// What a slate whose programme a household does not know is worth to it: nothing. It cannot
 /// count on anything from it (design B.3).
 ///
-/// This is why a household the county pays, and that no challenger reached, votes to keep the
-/// holder. Design Section H, question 1 is decided here and nowhere else. Under its first
+/// This is why a household the county pays, and that no slate reached, votes for the payroll's
+/// standing slate. Design Section H, question 1 is decided here and nowhere else. Under its first
 /// alternative, where a household that was offered nothing does not vote, an unknown slate would
-/// be worth what the holder's is, which is why the holder's worth is passed.
-fn worth_of_an_unknown_slate(_under_the_holder_micros: i128) -> i128 {
+/// be worth what the standing slate's is, which is why that worth is passed.
+fn worth_of_an_unknown_slate(_under_the_standing_slate_micros: i128) -> i128 {
     0
 }
 
-/// Whom the households of one position vote for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Choice {
-    Holder,
-    Challenger,
-    Nobody,
-}
-
-/// The one rule between the holder's slate and the challenger's.
-fn choice(
-    under_the_holder_micros: i128,
-    under_the_challenger_micros: i128,
-    vote_cost_micros: i128,
-) -> Result<Choice, GovernmentError> {
-    let ballot = [under_the_holder_micros, under_the_challenger_micros];
-    Ok(match household_vote(&ballot, vote_cost_micros)? {
-        Some(0) => Choice::Holder,
-        Some(_) => Choice::Challenger,
-        None => Choice::Nobody,
-    })
+/// The payroll's standing vote: the slate that a household the county pays, and that no slate on
+/// its ballot has reached, votes for (design B.3, B.9.5; ADR364 R19).
+///
+/// RULED by the owner on 17 December 2026 (design Section H, question 5): it is the organization
+/// that holds the body, `body_holder`, wherever it stands on the household's ballot, because what
+/// the household is paid is set by the appropriation the body's majority passes, not by its
+/// district's seat. Where that organization is not among `on_the_ballot`, or no organization holds
+/// the body, the standing vote goes to nobody: no slate on the ballot is one the household can
+/// count on, and it does not vote. The standing vote never passes to a line.
+#[must_use]
+pub fn payroll_standing_vote(body_holder: Option<u64>, on_the_ballot: &[u64]) -> Option<u64> {
+    body_holder.filter(|holder| on_the_ballot.contains(holder))
 }
 
 /// What every comparison of a count reads.
-struct Books {
+pub(super) struct Books {
     /// One unit of relief, in millionths of a dollar.
     unit_price_micros: i128,
     /// What a vote costs: its hours at the county's going wage.
@@ -550,7 +594,7 @@ fn pledged_county_floor(
 }
 
 /// One slate as the count reads it.
-struct Challenge<'ballot> {
+pub(super) struct Challenge<'ballot> {
     slate: &'ballot Slate,
     /// The floor its programme would set under the county's own workers' pay.
     floor: Option<i128>,
@@ -593,35 +637,6 @@ impl<'ballot> Challenge<'ballot> {
     }
 }
 
-/// The seats that are challenged, each with its holder's row and its one challenger, in order of
-/// number.
-fn ballot<'ballot>(
-    body: &'ballot Body,
-    challenges: &'ballot [Challenge<'ballot>],
-) -> Result<BTreeMap<u16, (&'ballot Seat, &'ballot Challenge<'ballot>)>, GovernmentError> {
-    let mut organizations = BTreeSet::new();
-    let mut contested = BTreeMap::new();
-    for challenge in challenges {
-        if !organizations.insert(challenge.slate.organization) {
-            return Err(GovernmentError::SeatContestedTwice);
-        }
-        for number in &challenge.slate.seats {
-            let seat = body
-                .seats
-                .iter()
-                .find(|seat| seat.number == *number)
-                .ok_or(GovernmentError::NoSuchSeat)?;
-            if seat.organization == challenge.slate.organization {
-                return Err(GovernmentError::SlateHoldsSeat);
-            }
-            if contested.insert(*number, (seat, challenge)).is_some() {
-                return Err(GovernmentError::SeatContestedTwice);
-            }
-        }
-    }
-    Ok(contested)
-}
-
 /// Admits the votes of one position in one district while its group has hours. `wanted` is the
 /// households nobody reached that would vote, then the reached that would. Returns the two
 /// admitted, and takes their hours from `hours`.
@@ -648,100 +663,331 @@ fn times_hours(votes: u64) -> Result<u64, GovernmentError> {
         .ok_or(GovernmentError::Arithmetic)
 }
 
-/// Counts one position in one district: `households` of it, of which `reached` know the
-/// challenger's programme.
-fn count_row(
-    books: &Books,
-    floor: Option<i128>,
-    (key, households, reached): (PositionKey, u64, u64),
-    hours: &mut u64,
-) -> Result<RowCount, GovernmentError> {
-    let under_the_holder = books.worth(&key, None)?;
-    let cost = books.vote_cost_micros;
-    let choices = [
-        choice(
-            under_the_holder,
-            worth_of_an_unknown_slate(under_the_holder),
-            cost,
-        )?,
-        choice(under_the_holder, books.worth(&key, floor)?, cost)?,
-    ];
-    let of_each = [difference(households, reached)?, reached];
-    let mut wanted = [0_u64; 2];
-    for ((wanted, choice), households) in wanted.iter_mut().zip(choices).zip(of_each) {
-        if choice != Choice::Nobody {
-            *wanted = households;
-        }
-    }
-    let admitted = admit(wanted, hours)?;
-    let mut counted = RowCount {
-        key,
-        households,
-        reached,
-        kept: 0,
-        switched: 0,
-        without_hours: 0,
-    };
-    for ((choice, wanted), admitted) in choices.into_iter().zip(wanted).zip(admitted) {
-        let votes = match choice {
-            Choice::Holder => &mut counted.kept,
-            Choice::Challenger => &mut counted.switched,
-            Choice::Nobody => continue,
-        };
-        *votes = sum(*votes, admitted)?;
-        counted.without_hours = sum(counted.without_hours, difference(wanted, admitted)?)?;
-    }
-    Ok(counted)
+/// One slate in a contest: its candidacy, and its campaign where it gave one.
+struct Entrant<'campaign> {
+    candidacy: Candidacy,
+    campaign: Option<&'campaign Challenge<'campaign>>,
 }
 
-/// Counts one seat: its district's part of each row of the roster, in the roster's order.
+/// One contest for a seat: a party's primary or the general election, its slates in the order a
+/// tie is decided, and the payroll's standing slate where it stands in it.
+pub(super) struct Contest<'campaign> {
+    seat: &'campaign Seat,
+    primary: Option<PartyLine>,
+    entrants: Vec<Entrant<'campaign>>,
+    standing: Option<u64>,
+}
+
+impl<'campaign> Contest<'campaign> {
+    /// The contest of `candidacies` for `seat`, each slate with its organization's campaign if it
+    /// gave one. The slates stand in the order a tie is decided: the seat's holder first (design
+    /// B.4), then the slate that filed first, then the lower organization number (design B.9.3,
+    /// a Designed rule).
+    pub(super) fn new(
+        seat: &'campaign Seat,
+        primary: Option<PartyLine>,
+        candidacies: &[Candidacy],
+        body_holder: Option<u64>,
+        campaigns: &'campaign [Challenge<'campaign>],
+    ) -> Self {
+        let mut entrants: Vec<Entrant<'campaign>> = candidacies
+            .iter()
+            .map(|candidacy| Entrant {
+                candidacy: *candidacy,
+                campaign: campaigns
+                    .iter()
+                    .find(|campaign| campaign.slate.organization == candidacy.organization),
+            })
+            .collect();
+        entrants.sort_by_key(|entrant| {
+            let candidacy = entrant.candidacy;
+            (
+                candidacy.organization != seat.organization,
+                candidacy.filing,
+                candidacy.organization,
+            )
+        });
+        let on_the_ballot: Vec<u64> = entrants
+            .iter()
+            .map(|entrant| entrant.candidacy.organization)
+            .collect();
+        Self {
+            seat,
+            primary,
+            standing: payroll_standing_vote(body_holder, &on_the_ballot),
+            entrants,
+        }
+    }
+}
+
+/// What a count reads once it has checked its arguments: the electorate's books, and each slate's
+/// campaign.
+pub(super) struct Reading<'campaign> {
+    pub(super) books: Books,
+    pub(super) campaigns: Vec<Challenge<'campaign>>,
+}
+
+impl<'campaign> Reading<'campaign> {
+    /// Checks the body, the register, the electorate and every slate, each organization once.
+    pub(super) fn new(
+        electorate: &Electorate<'_>,
+        body: &Body,
+        register: &LawRegister,
+        slates: &'campaign [Slate],
+    ) -> Result<Self, GovernmentError> {
+        body.validate()?;
+        register.validate()?;
+        let books = Books::read(electorate, body)?;
+        let mut organizations = BTreeSet::new();
+        let mut campaigns = Vec::with_capacity(slates.len());
+        for slate in slates {
+            if !organizations.insert(slate.organization) {
+                return Err(GovernmentError::SlateGivenTwice);
+            }
+            campaigns.push(Challenge::read(slate, body, register, electorate.roster)?);
+        }
+        Ok(Self { books, campaigns })
+    }
+
+    /// As [`Reading::new`], for a ballot of candidacies: each slate's seats are the seats its
+    /// organization stands for on `ballot`, and stands for at least one.
+    pub(super) fn of_ballot(
+        electorate: &Electorate<'_>,
+        body: &Body,
+        register: &LawRegister,
+        ballot: &Ballot,
+        slates: &'campaign [Slate],
+    ) -> Result<Self, GovernmentError> {
+        let reading = Self::new(electorate, body, register, slates)?;
+        for slate in slates {
+            let seats = ballot.seats_of(slate.organization);
+            if seats.is_empty() || seats != slate.seats {
+                return Err(GovernmentError::SlateNotOnBallot);
+            }
+        }
+        Ok(reading)
+    }
+}
+
+/// The seat of `number`.
+pub(super) fn seat_of(body: &Body, number: u16) -> Result<&Seat, GovernmentError> {
+    body.seats
+        .iter()
+        .find(|seat| seat.number == number)
+        .ok_or(GovernmentError::NoSuchSeat)
+}
+
+/// What the households of one position in one district know: the slate of the seat's contests
+/// that reached them, by contest and place in it, and how many it reached.
+type Reacher = (usize, usize, u64);
+
+/// The one slate of a seat's contests that reached households of `key` in the seat's district.
+fn reacher(contests: &[Contest<'_>], key: PositionKey) -> Result<Option<Reacher>, GovernmentError> {
+    let mut found = None;
+    for (contest_index, contest) in contests.iter().enumerate() {
+        for (entrant_index, entrant) in contest.entrants.iter().enumerate() {
+            let reached = entrant
+                .campaign
+                .and_then(|campaign| campaign.known.get(&(contest.seat.number, key)))
+                .copied()
+                .unwrap_or(0);
+            if reached == 0 {
+                continue;
+            }
+            if found.is_some() {
+                return Err(GovernmentError::ReachOfTwoSlates);
+            }
+            found = Some((contest_index, entrant_index, reached));
+        }
+    }
+    Ok(found)
+}
+
+/// Where the households of one position vote, by the one rule: the contest and the slate in it,
+/// or none. `reached_by` is the slate that reached them, if one did.
+///
+/// A household votes in one contest at most (MCL 168.576: one party's ticket in a primary): the
+/// one whose lead, the largest worth less the next, is largest, where that lead is worth more than
+/// the vote. Of two contests that move it alike, it takes the first: the larger party's ballot
+/// before the smaller's. The general election is one contest.
+fn choose(
+    books: &Books,
+    contests: &[Contest<'_>],
+    key: &PositionKey,
+    reached_by: Option<(usize, usize)>,
+) -> Result<Option<(usize, usize)>, GovernmentError> {
+    let paid = books.worth(key, None)?;
+    let mut chosen: Option<(usize, usize, i128)> = None;
+    for (contest_index, contest) in contests.iter().enumerate() {
+        let mut worths = Vec::with_capacity(contest.entrants.len());
+        for (entrant_index, entrant) in contest.entrants.iter().enumerate() {
+            let organization = entrant.candidacy.organization;
+            worths.push(if reached_by == Some((contest_index, entrant_index)) {
+                books.worth(key, entrant.campaign.and_then(|campaign| campaign.floor))?
+            } else if contest.standing == Some(organization) {
+                paid
+            } else {
+                worth_of_an_unknown_slate(paid)
+            });
+        }
+        let Some((entrant_index, lead)) = leading(&worths)? else {
+            continue;
+        };
+        let moves = lead > books.vote_cost_micros;
+        if moves && chosen.is_none_or(|(_, _, held)| lead > held) {
+            chosen = Some((contest_index, entrant_index, lead));
+        }
+    }
+    Ok(chosen.map(|(contest_index, entrant_index, _)| (contest_index, entrant_index)))
+}
+
+/// Counts every contest of one seat: its district's part of each row of the roster, in the
+/// roster's order. `contests` are the seat's, in order of line.
 fn count_seat(
     electorate: &Electorate<'_>,
     books: &Books,
     seats: u16,
-    (seat, challenge): (&Seat, &Challenge<'_>),
+    contests: &[Contest<'_>],
     hours: &mut [u64],
-) -> Result<SeatCount, GovernmentError> {
-    let mut rows = Vec::new();
-    let (mut holder_votes, mut challenger_votes) = (0_u64, 0_u64);
+) -> Result<Vec<SeatCount>, GovernmentError> {
+    let Some(number) = contests.first().map(|contest| contest.seat.number) else {
+        return Ok(Vec::new());
+    };
+    let mut rows: Vec<Vec<RowCount>> = vec![Vec::new(); contests.len()];
+    let mut votes: Vec<Vec<u64>> = contests
+        .iter()
+        .map(|contest| vec![0; contest.entrants.len()])
+        .collect();
     for row in &electorate.roster.rows {
-        let households = district_share(row.households, seats, seat.number)?;
+        let households = district_share(row.households, seats, number)?;
         if households == 0 {
             continue;
         }
-        let reached = challenge
-            .known
-            .get(&(seat.number, row.key))
-            .copied()
-            .unwrap_or(0);
+        let known_by = reacher(contests, row.key)?;
+        let known = known_by.map_or(0, |(_, _, households)| households);
+        let classes = [difference(households, known)?, known];
+        let choices = [
+            choose(books, contests, &row.key, None)?,
+            choose(
+                books,
+                contests,
+                &row.key,
+                known_by.map(|(contest, entrant, _)| (contest, entrant)),
+            )?,
+        ];
+        let mut wanted = [0_u64; 2];
+        for ((wanted, choice), households) in wanted.iter_mut().zip(choices).zip(classes) {
+            if choice.is_some() {
+                *wanted = households;
+            }
+        }
         let group_hours = usize::try_from(row.key.group)
             .ok()
             .and_then(|group| hours.get_mut(group))
             .ok_or(GovernmentError::FreeHoursShape)?;
-        let counted = count_row(
-            books,
-            challenge.floor,
-            (row.key, households, reached),
-            group_hours,
-        )?;
-        holder_votes = sum(holder_votes, counted.kept)?;
-        challenger_votes = sum(challenger_votes, counted.switched)?;
-        rows.push(counted);
+        let admitted = admit(wanted, group_hours)?;
+        for (contest_index, rows) in rows.iter_mut().enumerate() {
+            let reached = match known_by {
+                Some((known_in, _, households)) if known_in == contest_index => households,
+                _ => 0,
+            };
+            rows.push(RowCount {
+                key: row.key,
+                households,
+                reached,
+                kept: 0,
+                switched: 0,
+                without_hours: 0,
+            });
+        }
+        for ((choice, wanted), admitted) in choices.into_iter().zip(wanted).zip(admitted) {
+            let Some((contest_index, entrant_index)) = choice else {
+                continue;
+            };
+            let contest = &contests[contest_index];
+            let counted = rows[contest_index]
+                .last_mut()
+                .ok_or(GovernmentError::Arithmetic)?;
+            let organization = contest.entrants[entrant_index].candidacy.organization;
+            let votes_for = if contest.standing == Some(organization) {
+                &mut counted.kept
+            } else {
+                &mut counted.switched
+            };
+            *votes_for = sum(*votes_for, admitted)?;
+            counted.without_hours = sum(counted.without_hours, difference(wanted, admitted)?)?;
+            let tally = &mut votes[contest_index][entrant_index];
+            *tally = sum(*tally, admitted)?;
+        }
     }
-    // The slate with the most votes takes the seat. A tie keeps the holder.
-    let winner = if challenger_votes > holder_votes {
-        challenge.slate.organization
-    } else {
-        seat.organization
-    };
+    contests
+        .iter()
+        .zip(rows)
+        .zip(votes)
+        .map(|((contest, rows), votes)| seat_count(contest, rows, &votes))
+        .collect()
+}
+
+/// A contest's count from its rows and each slate's votes: the slate with the most votes takes the
+/// seat, and on a tie the first in the tie's order.
+fn seat_count(
+    contest: &Contest<'_>,
+    rows: Vec<RowCount>,
+    votes: &[u64],
+) -> Result<SeatCount, GovernmentError> {
+    let mut winner = 0;
+    for (index, tally) in votes.iter().enumerate() {
+        if votes.get(winner).is_some_and(|most| tally > most) {
+            winner = index;
+        }
+    }
+    let slates: Vec<SlateVotes> = contest
+        .entrants
+        .iter()
+        .zip(votes)
+        .map(|(entrant, votes)| SlateVotes {
+            organization: entrant.candidacy.organization,
+            line: entrant.candidacy.road.line(),
+            votes: *votes,
+        })
+        .collect();
     Ok(SeatCount {
-        seat: seat.number,
-        holder: seat.organization,
-        challenger: challenge.slate.organization,
+        seat: contest.seat.number,
+        primary: contest.primary,
+        holder: contest.seat.organization,
+        standing: contest.standing,
+        winner: slates
+            .get(winner)
+            .map(|slate| slate.organization)
+            .ok_or(GovernmentError::Arithmetic)?,
+        slates,
         rows,
-        holder_votes,
-        challenger_votes,
-        winner,
+    })
+}
+
+/// Counts `contests`, in order of seat and of line, from the electorate's free hours, and the
+/// hours its votes take.
+pub(super) fn count_contests(
+    electorate: &Electorate<'_>,
+    books: &Books,
+    body: &Body,
+    contests: &[Contest<'_>],
+) -> Result<BodyCount, GovernmentError> {
+    let mut hours = electorate.free_hours.to_vec();
+    let mut seats = Vec::with_capacity(contests.len());
+    for of_a_seat in contests.chunk_by(|a, b| a.seat.number == b.seat.number) {
+        seats.extend(count_seat(
+            electorate,
+            books,
+            body.terms.seats,
+            of_a_seat,
+            &mut hours,
+        )?);
+    }
+    Ok(BodyCount {
+        body: body.jurisdiction,
+        seats,
+        hour_charges: hour_charges(electorate.free_hours, &hours)?,
     })
 }
 
@@ -761,15 +1007,19 @@ fn hour_charges(had: &[u64], left: &[u64]) -> Result<Vec<HourCharge>, Government
     Ok(charges)
 }
 
-/// Counts a body's election (design B.4): every seat a slate filed for, in order of number.
+/// Counts a body's election where no ballot of candidacies is kept (design B.4): every seat a
+/// slate filed for, in order of number, its holder standing again on its line and each slate
+/// standing without party affiliation.
 ///
 /// A seat is counted from its district's part of each row of the roster. Each household follows
-/// the one rule ([`household_vote`]) between the holder's slate, which is worth what the
-/// county's rows paid it in the period that closed, and the challenger's, which is worth that
-/// changed by its programme where the household knows the programme and nothing where it does
-/// not. A vote takes [`VOTE_HOURS`] of the household group's free hours, and votes are admitted
-/// in the order of the count while the group has hours. The slate with the most votes takes the
-/// seat, and a tie keeps the holder. A seat nobody challenges is not counted.
+/// the one rule ([`household_vote`]) between the slates on its ballot: a slate whose programme it
+/// knows is worth what the county's rows paid it in the period that closed, changed by the
+/// programme; the payroll's standing slate ([`payroll_standing_vote`]) is worth what the county
+/// paid; any other is worth nothing. A vote takes [`VOTE_HOURS`] of the household group's free
+/// hours, and votes are admitted in the order of the count while the group has hours. The slate
+/// with the most votes takes the seat, and a tie keeps the holder, then goes to the lower
+/// organization number: the slates filed in no period the count knows. A seat nobody challenges
+/// is not counted.
 ///
 /// The count is a function of its arguments and nothing else: the same state gives the same
 /// count, in whatever order the slates are given.
@@ -780,36 +1030,102 @@ fn hour_charges(had: &[u64], left: &[u64]) -> Result<Vec<HourCharge>, Government
 /// `Electorate` with the County Review's own refusal of the configuration or the roster;
 /// `ElectorateOutsideBody`, `FreeHoursShape`, `CountyPayNotCanonical`, `InvalidRate` and
 /// `AwayAtCountyCrew` for an electorate the count cannot read; `BillOutsideBody`,
-/// `ReachOutsideRoster`, `ReachExceedsHouseholds`, `NoSuchSeat`, `SlateHoldsSeat` and
-/// `SeatContestedTwice` for a ballot it cannot read; and `Arithmetic`.
+/// `ReachOutsideRoster`, `ReachExceedsHouseholds`, `NoSuchSeat`, `SlateHoldsSeat`,
+/// `SlateGivenTwice` and `ReachOfTwoSlates` for a ballot it cannot read; and `Arithmetic`.
 pub fn count_body(
     electorate: &Electorate<'_>,
     body: &Body,
     register: &LawRegister,
     slates: &[Slate],
 ) -> Result<BodyCount, GovernmentError> {
-    body.validate()?;
-    register.validate()?;
-    let books = Books::read(electorate, body)?;
-    let mut challenges = Vec::with_capacity(slates.len());
+    let reading = Reading::new(electorate, body, register, slates)?;
+    let mut filed: BTreeMap<u16, Vec<Candidacy>> = BTreeMap::new();
     for slate in slates {
-        challenges.push(Challenge::read(slate, body, register, electorate.roster)?);
+        for number in &slate.seats {
+            let seat = seat_of(body, *number)?;
+            if seat.organization == slate.organization {
+                return Err(GovernmentError::SlateHoldsSeat);
+            }
+            filed
+                .entry(*number)
+                .or_insert_with(|| {
+                    vec![Candidacy {
+                        organization: seat.organization,
+                        seat: seat.number,
+                        road: seat.line.map_or(Road::WithoutAffiliation, Road::Primary),
+                        filing: Filing::StandsAgain,
+                    }]
+                })
+                .push(Candidacy {
+                    organization: slate.organization,
+                    seat: seat.number,
+                    road: Road::WithoutAffiliation,
+                    filing: Filing::Filed { period: 0 },
+                });
+        }
     }
-    let contested = ballot(body, &challenges)?;
-    let mut hours = electorate.free_hours.to_vec();
-    let mut seats = Vec::with_capacity(contested.len());
-    for contest in contested.into_values() {
-        seats.push(count_seat(
-            electorate,
-            &books,
-            body.terms.seats,
-            contest,
-            &mut hours,
-        )?);
+    let body_holder = body.held_by()?;
+    let mut contests = Vec::with_capacity(filed.len());
+    for (number, candidacies) in &filed {
+        let seat = seat_of(body, *number)?;
+        contests.push(Contest::new(
+            seat,
+            None,
+            candidacies,
+            body_holder,
+            &reading.campaigns,
+        ));
     }
-    Ok(BodyCount {
-        body: body.jurisdiction,
-        seats,
-        hour_charges: hour_charges(electorate.free_hours, &hours)?,
+    count_contests(electorate, &reading.books, body, &contests)
+}
+
+/// Counts a body's general election (design B.9.4): for each seat, each line's nominee of
+/// `nominees` and each candidacy of `ballot` without party affiliation. A seat with one slate is
+/// not counted, and that slate takes the seat. A seat with none is not counted, and its holder
+/// keeps it. Otherwise the seat is counted as [`count_body`] counts one, the payroll's standing
+/// slate being the body's holder where it stands. `slates` are the campaigns of the organizations
+/// that stand, each for the seats it stands for on the ballot; an organization that gave none
+/// reached nobody.
+///
+/// # Errors
+///
+/// The refusals of [`count_body`] but `SlateHoldsSeat`; `SlateNotOnBallot` for a slate whose
+/// seats are not its organization's on the ballot; and `NomineesNotOfBallot`.
+pub fn count_general(
+    electorate: &Electorate<'_>,
+    body: &Body,
+    register: &LawRegister,
+    ballot: &Ballot,
+    nominees: &[Nominee],
+    slates: &[Slate],
+) -> Result<GeneralCount, GovernmentError> {
+    let reading = Reading::of_ballot(electorate, body, register, ballot, slates)?;
+    let body_holder = body.held_by()?;
+    let mut contests = Vec::new();
+    let mut unopposed = Vec::new();
+    for candidacies in ballot.general(nominees)? {
+        let [first, ..] = candidacies.as_slice() else {
+            continue;
+        };
+        let seat = seat_of(body, first.seat)?;
+        if candidacies.len() == 1 {
+            unopposed.push(Elected {
+                seat: seat.number,
+                organization: first.organization,
+                line: first.road.line(),
+            });
+            continue;
+        }
+        contests.push(Contest::new(
+            seat,
+            None,
+            &candidacies,
+            body_holder,
+            &reading.campaigns,
+        ));
+    }
+    Ok(GeneralCount {
+        count: count_contests(electorate, &reading.books, body, &contests)?,
+        unopposed,
     })
 }

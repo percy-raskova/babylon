@@ -375,7 +375,9 @@ fn contacts(resolved: &ResolvedOrganizerPeriod) -> Vec<(u64, Vec<OrganizerMember
 
 /// Periods 1 to 5 of a campaign whose member households give an hour a period: the two slices
 /// invited in period 4 join in period 5.
-pub(super) fn joined(config: &OrganizerConfig) -> (ResolvedOrganizerPeriod, OrganizerPeriodJournal) {
+pub(super) fn joined(
+    config: &OrganizerConfig,
+) -> (ResolvedOrganizerPeriod, OrganizerPeriodJournal) {
     let (four, mut journal) = organized(config, true);
     let five = period(
         config,

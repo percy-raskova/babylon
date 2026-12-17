@@ -2,14 +2,14 @@
 //!
 //! Each adapter fills only the fields its receipt carries. A field the receipt
 //! does not carry (a target, draws, written effects) stays empty. Only an act
-//! of agitation carries a site: the hex its receipt's choice names.
+//! of agitation and a canvass carry a site: the hex its receipt's choice names.
 
 use super::{
     CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventPractice, GridCell,
 };
 use crate::{
-    CityPdDecision, CityPdDecisionReceipt, CityPdReceipt, OrganizerChoice,
-    OrganizerDoctrinePayment, OrganizerOutcome, OrganizerReceipt, PracticeId,
+    CityPdDecision, CityPdDecisionReceipt, CityPdReceipt, OrganizerChoice, OrganizerOutcome,
+    OrganizerPeriodJournalEntries, OrganizerReceipt, PracticeId,
 };
 
 /// One act and the outcome it caused, if the engine has written it.
@@ -33,9 +33,11 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
             },
         )),
         // A contact at another workplace of the county is the same verb as the workplace contact
-        // (ADR360 R1).
+        // (ADR360 R1). A canvass is the organizer's contact at a door: Organize, a base practice,
+        // so every doctrine line may run a campaign (elections and government design C.1, C.4).
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::InviteToHearing(_) => Some((
             PracticeId::Organize,
@@ -72,19 +74,60 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
         )),
         // Withdrawing a call is the organization pausing what it keeps standing, as PauseStanding is.
         // A declaration files as its node, not as a practice: `organizer_choice_tree_node` names it.
+        // The campaign's other acts file in their cells with no practice, because the practice
+        // list is closed and pinned: `organizer_choice_cell` names their cells.
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::WithdrawStrike
-        | OrganizerChoice::DeclareDoctrine { .. } => None,
+        | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => None,
     }
 }
 
-/// The hex an organizer choice happens at. Only agitation names one; no other choice carries a hex.
+/// The 3x3 cell an organizer choice files into: its practice's cell, the doctrine cell for a
+/// declaration, and for the campaign's acts with no practice their own cells (elections and
+/// government design C.1). Standing-work controls file nowhere.
+#[must_use]
+pub const fn organizer_choice_cell(choice: OrganizerChoice) -> Option<GridCell> {
+    if let Some((_, cell)) = organizer_choice_practice(choice) {
+        return Some(cell);
+    }
+    let (row, column) = match choice {
+        OrganizerChoice::DeclareDoctrine { .. } => return Some(crate::DOCTRINE_ADOPTION_CELL),
+        // The organization builds itself as a party: its programme.
+        OrganizerChoice::DeclareCampaign { .. } => (
+            GridCell::ROW_BUILD_ORGANIZATION,
+            GridCell::COLUMN_ORGANIZATION,
+        ),
+        // A filing builds the organization's standing before the county's body, another actor.
+        OrganizerChoice::FileCandidacy { .. } => (
+            GridCell::ROW_BUILD_ORGANIZATION,
+            GridCell::COLUMN_OTHER_ACTORS,
+        ),
+        // The members' order manages the organization's own hours.
+        OrganizerChoice::SendMembers { .. } => (
+            GridCell::ROW_MANAGE_RESOURCES,
+            GridCell::COLUMN_ORGANIZATION,
+        ),
+        // A motion projects power through the county's body.
+        OrganizerChoice::MoveBill { .. } => {
+            (GridCell::ROW_PROJECT_POWER, GridCell::COLUMN_OTHER_ACTORS)
+        }
+        _ => return None,
+    };
+    Some(GridCell { row, column })
+}
+
+/// The hex an organizer choice happens at. Only agitation and a canvass name one; no other choice
+/// carries a hex.
 #[must_use]
 pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
     match choice {
-        OrganizerChoice::Agitate { site } => Some(site),
+        OrganizerChoice::Agitate { site } | OrganizerChoice::Canvass { site } => Some(site),
         OrganizerChoice::Inquiry(_)
         | OrganizerChoice::Collect
         | OrganizerChoice::LocalAid
@@ -98,7 +141,11 @@ pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::OrganizeAt { .. }
-        | OrganizerChoice::DeclareDoctrine { .. } => None,
+        | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => None,
     }
 }
 
@@ -132,28 +179,35 @@ fn adopted_hours(receipt: &OrganizerReceipt) -> Option<u64> {
 /// the act's one cause. The act takes `ordinal` in the receipt's period and the
 /// outcome the next ordinal. The cost holds the hours spent, or for an adoption
 /// the node's whole hour cost however many periods of study paid it, and the money the
-/// act paid: the price of `payment`, the period's doctrine payment (PER-409),
-/// where it names this receipt, so a declaration of a node with a money price
-/// shows what it cost. Every other act moves no money of the organization.
+/// act paid: from `entries`, the period's evidence, the price of its doctrine
+/// payment (PER-409) or the fee of its filing, where it names this receipt, so a
+/// declaration of a node with a money price and a filing show what they cost.
+/// Every other act moves no money of the organization.
 ///
 /// # Errors
 ///
 /// Returns [`EventError::Arithmetic`] when `ordinal` is the last one.
 pub fn organizer_receipt_events(
     receipt: &OrganizerReceipt,
-    payment: Option<&OrganizerDoctrinePayment>,
+    entries: Option<&OrganizerPeriodJournalEntries>,
     order_digest: [u8; 32],
     ordinal: u32,
 ) -> Result<ActEvents, EventError> {
     let filed = organizer_choice_practice(receipt.choice);
     let declared = organizer_choice_tree_node(receipt.choice);
+    let doctrine = entries
+        .and_then(|entries| entries.doctrine_payment.as_ref())
+        .filter(|payment| payment.receipt_id == receipt.receipt_id)
+        .map(|payment| payment.amount_micros);
+    let fee = entries
+        .and_then(|entries| entries.campaign_payment.as_ref())
+        .filter(|payment| payment.receipt_id == receipt.receipt_id)
+        .map(|payment| payment.amount_micros);
     let act = CausalEvent {
         kind: EventKind::Act,
         actor: Some(EventActor::Organization(receipt.actor_id)),
         // A declaration is the adoption act of its node: it files in the doctrine cell of the 3x3.
-        cell: filed
-            .map(|(_, cell)| cell)
-            .or(declared.map(|_| crate::DOCTRINE_ADOPTION_CELL)),
+        cell: organizer_choice_cell(receipt.choice),
         practice: filed
             .map(|(practice, _)| EventPractice::Practice(practice))
             .or(declared.map(EventPractice::TreeNode)),
@@ -164,9 +218,7 @@ pub fn organizer_receipt_events(
         writes: vec![],
         cost: EventCost {
             hours: adopted_hours(receipt).unwrap_or(receipt.hours_spent),
-            money_micros: payment
-                .filter(|payment| payment.receipt_id == receipt.receipt_id)
-                .map_or(0, |payment| payment.amount_micros),
+            money_micros: doctrine.or(fee).unwrap_or(0),
         },
         period: receipt.period,
         ordinal,

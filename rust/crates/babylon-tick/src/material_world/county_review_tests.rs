@@ -814,6 +814,7 @@ fn organizer_for(
     };
     let config = OrganizerConfig {
         doctrine: None,
+        election: None,
         agitation: None,
         dues: None,
         organization: None,

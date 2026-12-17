@@ -208,6 +208,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     super::strike_workplace::validate_county_workplaces(config)?;
     super::organization::validate_terms(config)?;
     super::agitation::validate_terms(config)?;
+    super::campaign::validate_terms(config)?;
     super::aid::validate_aid_bindings(config)?;
     super::collection::validate_collection_config(config)?;
     if config
@@ -497,6 +498,7 @@ fn validate_period_rows(
     super::hearing::validate_entries(config, entries)?;
     super::organization::validate_meeting_receipt(config, entries)?;
     super::doctrine::validate_receipt(config, entries)?;
+    super::campaign::validate_entries(config, entries)?;
     super::aid::validate_period_allocations(config, entries)?;
     Ok(())
 }
@@ -637,6 +639,7 @@ pub fn validate_organizer_pair(
     super::organization::validate_book_pair(config, state)?;
     super::agitation::validate_book_pair(config, state)?;
     super::doctrine::validate_book_pair(config, state)?;
+    super::campaign::validate_book_pair(config, state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -843,6 +846,7 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
         || (receipt.outcome == OrganizerOutcome::AgitationHeld
             && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
         || super::doctrine::outcome_without_declaration(receipt)
+        || super::campaign::outcome_without_act(receipt)
         || receipt.actor_id == 0
         || receipt.period == 0
         || own_hours != receipt.hours_spent
@@ -983,6 +987,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         organization: super::organization::opening_book(config)?,
         agitation: super::agitation::opening_book(config),
         doctrine: super::doctrine::opening_book(config),
+        election: super::campaign::opening_book(config),
     })
 }
 
@@ -1387,6 +1392,13 @@ pub(super) fn required_hours(
         OrganizerChoice::DeclareDoctrine { .. } => {
             super::doctrine::declaration_hours(config, state, choice)
         }
+        OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => {
+            super::campaign::act_hours(config, choice).unwrap_or(0)
+        }
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike => 0,
@@ -1412,6 +1424,7 @@ fn choice_refusal(
         .or_else(|| strike_refusal(config, state, command.choice))
         .or_else(|| super::strike_workplace::county_refusal(config, state, command.choice))
         .or_else(|| super::agitation::refusal(config, command.choice))
+        .or_else(|| super::campaign::refusal(config, state, command.choice, resolves_period))
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
@@ -1489,6 +1502,10 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
             | OrganizerChoice::CallStrike { .. }
             | OrganizerChoice::Agitate { .. }
             | OrganizerChoice::DeclareDoctrine { .. }
+            | OrganizerChoice::DeclareCampaign { .. }
+            | OrganizerChoice::FileCandidacy { .. }
+            | OrganizerChoice::Canvass { .. }
+            | OrganizerChoice::MoveBill { .. }
             | OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Reinforce
             | OrganizerChoice::OrganizeAt { .. }

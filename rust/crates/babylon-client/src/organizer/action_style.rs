@@ -13,6 +13,10 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::MoveBill { .. }
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. } => resource_hud::VIOLET,
@@ -22,7 +26,8 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding
-        | OrganizerChoice::WithdrawStrike => theme::GRAY,
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::SendMembers { .. } => theme::GRAY,
     }
 }
 

@@ -536,6 +536,11 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
         OrganizerChoice::Agitate { .. } => "Agitate among the class",
         OrganizerChoice::DeclareDoctrine { .. } => "Declare a doctrine node",
+        OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign for the county's body",
+        OrganizerChoice::FileCandidacy { .. } => "File a member for a seat of the county's body",
+        OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood's doors",
+        OrganizerChoice::SendMembers { .. } => "Send the members' contact hours",
+        OrganizerChoice::MoveBill { .. } => "Move a bill from the organization's seat",
     };
     let outcome = match receipt.outcome {
         OrganizerOutcome::CollectionCompleted => {
@@ -579,6 +584,16 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::WorkplaceInvestigated => {
             "The workplace was investigated; the forecast of a call there is known"
         }
+        OrganizerOutcome::CampaignDeclared => "The campaign and its programme were declared",
+        OrganizerOutcome::CandidacyFiled => {
+            "The candidacy was filed; the fee is owed to the county"
+        }
+        OrganizerOutcome::FilingFeeShort => {
+            "Nothing was filed; the organization's account could not pay the fee"
+        }
+        OrganizerOutcome::CanvassMade => "The neighbourhood was canvassed",
+        OrganizerOutcome::MembersSent => "The members' contact hours go where the order sends them",
+        OrganizerOutcome::BillMoved => "The bill was moved for the body's vote",
     };
     let response = match receipt.partner_response {
         OrganizerPartnerResponse::Participated => "participated",

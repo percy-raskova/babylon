@@ -870,6 +870,8 @@ struct WorkplaceReach<'a> {
     offers: &'a ContactOffers,
     /// The hours of members' contact that reach one household.
     contact_cost_hours: u64,
+    /// Whether the campaign sends the members' hours to doors rather than to their workplaces.
+    at_doors: bool,
     sitting: EventId,
 }
 
@@ -919,10 +921,18 @@ fn reach_the_workplaces(
             }
         }
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
-        let contacts = members_contacts_at(reach, place, receipt, free_total - spent)?;
+        // At doors the members' hours reach households of the home district, not of their
+        // workplace: no workplace's count limits them and they invite nobody there.
+        let left_to_reach = if reach.at_doors {
+            u64::MAX
+        } else {
+            free_total - spent
+        };
+        let contacts = members_contacts_at(reach, place, receipt, left_to_reach)?;
         let reached = spent
             + contacts
                 .as_ref()
+                .filter(|contacts| !contacts.at_doors)
                 .map_or(0, |contacts| contacts.households_reached);
         made.extend(contacts);
         if reached == 0 {
@@ -1034,6 +1044,7 @@ fn members_contacts_at(
         receipt_id,
         hours,
         households_reached: contacts,
+        at_doors: reach.at_doors,
     }))
 }
 
@@ -1585,6 +1596,7 @@ pub fn resolve_organization_period(
         detentions
             .support_funds_micros
             .checked_sub(super::doctrine::owed_micros(&journal))
+            .and_then(|funds| funds.checked_sub(super::campaign::owed_micros(&journal)))
             .ok_or(OrganizerError::Arithmetic)?,
         period,
     )?;
@@ -1759,10 +1771,12 @@ pub fn resolve_organization_period(
             pools: workplace.pools,
             offers: &offers,
             contact_cost_hours: terms.member_contact_cost_hours,
+            at_doors: super::campaign::members_at_doors(config, &state),
             sitting,
         },
         &mut state,
     )?;
+    super::campaign::record_member_contacts(config, &mut state, &member_contacts)?;
     let mut invitations: Vec<_> = reached
         .into_iter()
         .map(|(household, reached_by)| OrganizationInvitation {

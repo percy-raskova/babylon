@@ -283,6 +283,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "Each household there decides whether to stop; the owners give way once a stoppage costs them more than a year of what is asked.".into()
         }
         PossibleBenefit::StrikeWithdrawal => "The call ends; whoever stopped goes back.".into(),
+        PossibleBenefit::Campaign => {
+            "The households our campaign reaches know the programme when the county counts.".into()
+        }
         PossibleBenefit::WorkplaceInvestigation => {
             "What a call there would cost the employer and the strikers becomes known to us.".into()
         }

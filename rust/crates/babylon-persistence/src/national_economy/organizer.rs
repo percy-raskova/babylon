@@ -270,6 +270,7 @@ pub(crate) fn assemble(
             .doctrine
             .as_ref()
             .map(|_| OrganizerDoctrineTerms::default()),
+        election: None,
         agitation: agitation_terms(&policy)?,
         dues: dues_terms(&policy),
         organization: organization_terms(&policy),

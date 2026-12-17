@@ -233,7 +233,9 @@ impl Reconstruction<'_> {
                     }
                 }
                 PublicVenueRecordKind::AuthoredInitialNotice
-                | PublicVenueRecordKind::PaidVisit { .. } => return Err(invalid()),
+                | PublicVenueRecordKind::PaidVisit { .. }
+                | PublicVenueRecordKind::CandidacyFiled { .. }
+                | PublicVenueRecordKind::CanvassMade { .. } => return Err(invalid()),
             };
             let token = public_venue::admit_public_venue_source(self.history, proof)
                 .map_err(|_| invalid())?;

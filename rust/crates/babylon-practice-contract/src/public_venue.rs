@@ -171,13 +171,22 @@ pub enum PublicVenueRecordKind {
     /// reports them and nothing else; who gave the hours and where stays the organization's own
     /// record.
     MemberContactsMade { organizer_receipt_id: [u8; 32] },
+    /// A candidacy the organization filed for a seat of the county's body (elections and government
+    /// design C.2, C.3). A filing is a public record of the county clerk, so the record names the
+    /// organizer's receipt and nothing else: which member stands, for which seat, stays the
+    /// organization's own record. City PD opens a case from it as from every record that carries a
+    /// receipt.
+    CandidacyFiled { organizer_receipt_id: [u8; 32] },
+    /// A canvass the organizer made at the doors of the neighbourhood hex (design B.6, C.2): it
+    /// knocks in the open, so the record names the organizer's receipt and nothing else.
+    CanvassMade { organizer_receipt_id: [u8; 32] },
 }
 
 impl PublicVenueRecordKind {
     /// The organizer's receipt for the act this record publishes: a completed contact, a held
-    /// agitation, a called strike or a contact made at another workplace; for the members' own
-    /// contacts, the receipt of the meeting that reports them. None for the desk's own notice and
-    /// for City PD's check-in.
+    /// agitation, a called strike, a contact made at another workplace, a filed candidacy or a
+    /// canvass; for the members' own contacts, the receipt of the meeting that reports them. None
+    /// for the desk's own notice and for City PD's check-in.
     #[must_use]
     pub const fn organizer_receipt_id(&self) -> Option<[u8; 32]> {
         match self {
@@ -196,6 +205,12 @@ impl PublicVenueRecordKind {
                 organizer_receipt_id,
             }
             | Self::MemberContactsMade {
+                organizer_receipt_id,
+            }
+            | Self::CandidacyFiled {
+                organizer_receipt_id,
+            }
+            | Self::CanvassMade {
                 organizer_receipt_id,
             } => Some(*organizer_receipt_id),
             Self::AuthoredInitialNotice | Self::PaidVisit { .. } => None,
@@ -297,6 +312,12 @@ impl PublicVenueRecord {
                 organizer_receipt_id,
             }
             | PublicVenueRecordKind::MemberContactsMade {
+                organizer_receipt_id,
+            }
+            | PublicVenueRecordKind::CandidacyFiled {
+                organizer_receipt_id,
+            }
+            | PublicVenueRecordKind::CanvassMade {
                 organizer_receipt_id,
             } if self.period > 0 && *organizer_receipt_id != [0; 32] => Ok(()),
             _ => Err(PublicVenueError::InvalidRecord),

@@ -7,6 +7,8 @@ mod agitation;
 pub use agitation::*;
 
 mod aid;
+mod campaign;
+pub use campaign::*;
 mod doctrine;
 pub use doctrine::*;
 mod hearing;

@@ -2165,7 +2165,12 @@ impl PublicAct {
             | OrganizerChoice::InviteToHearing(_)
             | OrganizerChoice::ReviewContact(_)
             | OrganizerChoice::WithdrawStrike
-            | OrganizerChoice::DeclareDoctrine { .. } => None,
+            | OrganizerChoice::DeclareDoctrine { .. }
+            | OrganizerChoice::DeclareCampaign { .. }
+            | OrganizerChoice::FileCandidacy { .. }
+            | OrganizerChoice::Canvass { .. }
+            | OrganizerChoice::SendMembers { .. }
+            | OrganizerChoice::MoveBill { .. } => None,
         }
     }
 

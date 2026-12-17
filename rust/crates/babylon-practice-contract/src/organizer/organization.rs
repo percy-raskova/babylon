@@ -107,6 +107,10 @@ pub struct OrganizerMemberContacts {
     pub hours: Vec<OrganizerMemberContactHours>,
     /// The households reached: the hours given over the hours one household takes, exactly.
     pub households_reached: u64,
+    /// Whether the hours went to doors in the home district for the campaign, where they invite
+    /// nobody, rather than to the workplace (design B.6). Not written for the workplace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_doors: bool,
 }
 
 impl OrganizerMemberContacts {

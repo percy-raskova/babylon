@@ -13,12 +13,12 @@ use babylon_practice_contract as practice_contract;
 use practice_contract::{
     CountyDebtOrder, EventActor, EventCost, EventPractice, GridCell, LawJurisdiction, LawValue,
     Lever, MembershipDecision, OrganizationDetentions, OrganizationMemberId, OrganizationWorkplace,
-    OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig, OrganizerElectionBook,
-    OrganizerElectionCycle, OrganizerElectionTerms, OrganizerError, OrganizerMaterialSupport,
-    OrganizerMemberHours, OrganizerOutcome, OrganizerPeriodJournal, OrganizerProgramme,
-    OrganizerRate, OrganizerRefusal, OrganizerState, OrganizerWorkplaceReach, PracticeId,
-    PublicVenuePolicy, PublicVenueRecord, PublicVenueRecordKind, ResolvedOrganizerPeriod,
-    DOCTRINE_ADOPTION_CELL, MICHIGAN_COUNTY_FILING_FEE_MICROS, SOCIAL_INVESTIGATION,
+    OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
+    OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms, OrganizerError,
+    OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState, OrganizerWorkplaceReach,
+    PracticeId, PublicVenuePolicy, PublicVenueRecord, PublicVenueRecordKind,
+    ResolvedOrganizerPeriod, MICHIGAN_COUNTY_FILING_FEE_MICROS, SOCIAL_INVESTIGATION,
 };
 
 use super::{agitation, aid, doctrine, growth, organization, slices, support};
@@ -27,8 +27,9 @@ use super::{agitation, aid, doctrine, growth, organization, slices, support};
 const HOME_SEAT: u16 = 3;
 /// The organizer body's standing hours in the fixture: participant 201.
 const BODY_HOURS: u64 = 16;
-/// What a contact costs the organizer in the fixture, and so each act of the campaign.
-const CONTACT_HOURS: u64 = 2;
+/// What a contact costs the organizer in the fixture, and so each act of the campaign (the
+/// national game's contact costs 2 hours, as the design's table reads).
+const CONTACT_HOURS: u64 = 8;
 /// A county pay floor of $20 an hour.
 const TWENTY_DOLLARS: i128 = 20_000_000;
 
@@ -115,12 +116,9 @@ fn resolve(
     choice: OrganizerChoice,
     funds_micros: i128,
 ) -> ResolvedOrganizerPeriod {
-    let accepted = practice_contract::admit_organizer(
-        config,
-        state,
-        &support::command(config, state, choice),
-    )
-    .expect("the choice is admitted");
+    let accepted =
+        practice_contract::admit_organizer(config, state, &support::command(config, state, choice))
+            .expect("the choice is admitted");
     let mut time = aid::time(config, 201, BODY_HOURS);
     time.period = state.period + 1;
     practice_contract::resolve_organizer_period_with_time(
@@ -295,11 +293,17 @@ fn election_terms_read_the_commissions_calendar() {
 fn a_declaration_keeps_its_programme_for_the_next_election() {
     let config = campaigning();
     let state = agitation::at_period(&config, 3);
-    assert_eq!(agitation::refusal(&config, &state, declare(programme())), None);
+    assert_eq!(
+        agitation::refusal(&config, &state, declare(programme())),
+        None
+    );
     let resolved = resolve(&config, &state, declare(programme()), 0);
     let receipt = &resolved.journal.receipts[0];
     assert_eq!(receipt.outcome, OrganizerOutcome::CampaignDeclared);
-    assert_eq!(receipt.hours_spent, CONTACT_HOURS, "a declaration costs 2 hours");
+    assert_eq!(
+        receipt.hours_spent, CONTACT_HOURS,
+        "a declaration costs a contact's hours"
+    );
     let campaign = election(&resolved.state)
         .campaign
         .as_ref()
@@ -308,14 +312,18 @@ fn a_declaration_keeps_its_programme_for_the_next_election() {
     assert_eq!(campaign.declared_by, receipt.receipt_id);
     assert_eq!(campaign.election_year, 2028, "the next count is in 2028");
     assert_eq!(campaign.programme, programme());
-    assert!(campaign.candidacies.is_empty());
+    assert_eq!(campaign.candidacies, vec![]);
     assert_eq!(campaign.members_to, OrganizerMemberHours::Workplaces);
     assert_eq!(campaign.doors, 0);
 
     // The pledge is a row of the county's law, in force two periods after the seating.
     let pledged = campaign
         .programme
-        .programme(*b"26163", 55, practice_contract::EventId(campaign.declared_by))
+        .programme(
+            *b"26163",
+            55,
+            practice_contract::EventId(campaign.declared_by),
+        )
         .expect("the pledge is a programme");
     assert_eq!(pledged.bills.len(), 1);
     assert_eq!(
@@ -382,14 +390,23 @@ fn every_act_of_the_campaign_but_its_declaration_needs_a_campaign() {
 #[test]
 fn a_filing_is_admitted_up_to_the_filing_period_and_refused_after() {
     let config = campaigning();
-    let mut state = declared_at(&config, 3);
-    state.period = 43;
+    let state = declared_at(&config, 42);
+    assert_eq!(state.period, 43);
     assert_eq!(
         agitation::refusal(&config, &state, file(HOME_SEAT, organizer(&state))),
         None,
         "a filing that resolves in period 44 is in time"
     );
-    state.period = 44;
+    let state = declared_at(&config, 43);
+    assert_eq!(
+        election(&state)
+            .campaign
+            .as_ref()
+            .expect("a campaign")
+            .election_year,
+        2028,
+        "declared in the filing period, the campaign runs for its election"
+    );
     assert_eq!(
         agitation::refusal(&config, &state, file(HOME_SEAT, organizer(&state))),
         Some(OrganizerRefusal::PastFilingPeriod),
@@ -429,7 +446,11 @@ fn a_filing_names_a_member_of_the_roster_for_a_seat_of_the_body() {
         "an organization stands once for a seat in a cycle"
     );
     assert_eq!(
-        agitation::refusal(&config, &filed.state, file(HOME_SEAT + 1, organizer(&state))),
+        agitation::refusal(
+            &config,
+            &filed.state,
+            file(HOME_SEAT + 1, organizer(&state))
+        ),
         None,
         "it may stand in another district"
     );
@@ -470,7 +491,10 @@ fn a_filing_pays_the_fee_from_the_organizations_account() {
             amount_micros: MICHIGAN_COUNTY_FILING_FEE_MICROS,
         })
     );
-    let campaign = election(&filed.state).campaign.as_ref().expect("a campaign");
+    let campaign = election(&filed.state)
+        .campaign
+        .as_ref()
+        .expect("a campaign");
     assert_eq!(campaign.candidacies.len(), 1);
     assert_eq!(campaign.candidacies[0].seat, HOME_SEAT);
     assert_eq!(campaign.candidacies[0].member, member);
@@ -478,13 +502,9 @@ fn a_filing_pays_the_fee_from_the_organizations_account() {
     assert_eq!(campaign.candidacies[0].receipt_id, receipt.receipt_id);
     practice_contract::validate_organizer_period_entries(&config, &filed.journal)
         .expect("the period's evidence is valid");
-    let events = practice_contract::organizer_receipt_events(
-        receipt,
-        Some(&filed.journal),
-        [7; 32],
-        0,
-    )
-    .expect("the receipt's events");
+    let events =
+        practice_contract::organizer_receipt_events(receipt, Some(&filed.journal), [7; 32], 0)
+            .expect("the receipt's events");
     assert_eq!(
         events.act.cost,
         EventCost {
@@ -506,14 +526,16 @@ fn a_filing_pays_the_fee_from_the_organizations_account() {
         OrganizerOutcome::FilingFeeShort
     );
     assert_eq!(short.journal.receipts[0].hours_spent, 0);
-    assert!(short.journal.receipts[0].time_use.is_empty());
+    assert_eq!(short.journal.receipts[0].time_use, vec![]);
     assert_eq!(short.journal.campaign_payment, None);
-    assert!(election(&short.state)
-        .campaign
-        .as_ref()
-        .expect("a campaign")
-        .candidacies
-        .is_empty());
+    assert_eq!(
+        election(&short.state)
+            .campaign
+            .as_ref()
+            .expect("a campaign")
+            .candidacies,
+        vec![]
+    );
 
     // A forged payment is no evidence.
     let mut forged = filed.journal.clone();
@@ -569,10 +591,11 @@ fn a_canvass_reaches_a_door_and_the_readiness_at_its_hex_reaches_more() {
         0,
     );
     let units = |state: &OrganizerState| {
-        state.agitation.as_ref().expect("a stock").units(
-            agitation::neighbourhood(),
-            agitation::class(&config),
-        )
+        state
+            .agitation
+            .as_ref()
+            .expect("a stock")
+            .units(agitation::neighbourhood(), agitation::class(&config))
     };
     let mut faded = agitated.state.agitation.clone().expect("a stock");
     faded.fade();
@@ -587,7 +610,11 @@ fn a_canvass_reaches_a_door_and_the_readiness_at_its_hex_reaches_more() {
             .doors,
         1 + u64::from(ready)
     );
-    assert_eq!(units(&canvassed.state), 0, "the canvass spends the readiness");
+    assert_eq!(
+        units(&canvassed.state),
+        0,
+        "the canvass spends the readiness"
+    );
 
     // A canvass happens at the neighbourhood hex and nowhere else.
     assert_eq!(
@@ -654,7 +681,8 @@ fn every_doctrine_trunk_may_campaign_and_no_node_changes_an_act_of_the_campaign(
 
 /// C.1: each act in its cell of the 3x3 grid. A canvass is Organize, a base practice; the
 /// declaration, the filings, the members' order and a motion file in their cells with no practice,
-/// because the practice list is closed and pinned.
+/// because the practice list is closed and pinned. A declaration of a campaign shares its cell
+/// with a doctrine adoption, and is told from it by carrying no node.
 #[test]
 fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
     let cell = |row, column| GridCell { row, column };
@@ -663,12 +691,18 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
         (
             declare(programme()),
             None,
-            cell(GridCell::ROW_BUILD_ORGANIZATION, GridCell::COLUMN_ORGANIZATION),
+            cell(
+                GridCell::ROW_BUILD_ORGANIZATION,
+                GridCell::COLUMN_ORGANIZATION,
+            ),
         ),
         (
             file(HOME_SEAT, member),
             None,
-            cell(GridCell::ROW_BUILD_ORGANIZATION, GridCell::COLUMN_OTHER_ACTORS),
+            cell(
+                GridCell::ROW_BUILD_ORGANIZATION,
+                GridCell::COLUMN_OTHER_ACTORS,
+            ),
         ),
         (
             canvass(),
@@ -680,7 +714,10 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
                 to: OrganizerMemberHours::Doors,
             },
             None,
-            cell(GridCell::ROW_MANAGE_RESOURCES, GridCell::COLUMN_ORGANIZATION),
+            cell(
+                GridCell::ROW_MANAGE_RESOURCES,
+                GridCell::COLUMN_ORGANIZATION,
+            ),
         ),
         (
             OrganizerChoice::MoveBill {
@@ -726,7 +763,6 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
             practice.map(EventPractice::Practice),
             "{choice:?}"
         );
-        assert_ne!(events.act.cell, Some(DOCTRINE_ADOPTION_CELL));
         assert_eq!(
             events.act.actor,
             Some(EventActor::Organization(organization::ORGANIZATION))
@@ -765,7 +801,15 @@ fn moving_a_bill_needs_a_seat() {
     assert_eq!(receipt.outcome, OrganizerOutcome::BillMoved);
     assert_eq!(receipt.hours_spent, CONTACT_HOURS);
     let row = &moved.journal.motion.as_ref().expect("the motion").bill;
-    assert_eq!(moved.journal.motion.as_ref().expect("the motion").receipt_id, receipt.receipt_id);
+    assert_eq!(
+        moved
+            .journal
+            .motion
+            .as_ref()
+            .expect("the motion")
+            .receipt_id,
+        receipt.receipt_id
+    );
     assert_eq!(row.lever, Lever::OrderWhenShort);
     assert_eq!(row.jurisdiction, LawJurisdiction::Place(*b"26163"));
     assert_eq!(row.value, LawValue::DebtOrder(CountyDebtOrder::Force));
@@ -858,6 +902,10 @@ fn a_candidacy_names_its_member_and_a_canvass_the_organizer() {
 /// until it is changed, and it costs the organizer no hours. Contacts at a workplace carry the
 /// programme too: the campaign keeps the households they reach there.
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one campaign's members are sent to doors, kept there and sent back, period by period"
+)]
 fn members_hours_go_to_doors_or_to_workplaces_and_never_both() {
     let mut config = growth::config(1);
     config.election = Some(election_terms());
@@ -921,7 +969,10 @@ fn members_hours_go_to_doors_or_to_workplaces_and_never_both() {
         met.invitations.iter().all(|row| row.slice.is_none()),
         "hours at doors invite nobody at the workplace"
     );
-    let campaign = election(&seven.state).campaign.as_ref().expect("a campaign");
+    let campaign = election(&seven.state)
+        .campaign
+        .as_ref()
+        .expect("a campaign");
     assert_eq!(campaign.members_to, OrganizerMemberHours::Doors);
     assert_eq!(campaign.doors, 3);
     assert_eq!(campaign.workplaces[0].households, 3, "nothing more at work");
@@ -930,7 +981,11 @@ fn members_hours_go_to_doors_or_to_workplaces_and_never_both() {
     let eight = next(&seven.state, &mut journal, OrganizerChoice::PauseStanding);
     assert!(eight.journal.meeting.as_ref().expect("met").member_contacts[0].at_doors);
     assert_eq!(
-        election(&eight.state).campaign.as_ref().expect("a campaign").doors,
+        election(&eight.state)
+            .campaign
+            .as_ref()
+            .expect("a campaign")
+            .doors,
         6
     );
 

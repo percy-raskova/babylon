@@ -305,14 +305,13 @@ fn organizer_acts(
     let entries =
         journal.and_then(|journal| journal.periods.iter().find(|entry| entry.period == period));
     let receipts = entries.map_or(&[][..], |entry| entry.receipts.as_slice());
-    // The period's doctrine payment (PER-409) is the money its declaration's act cost.
-    let payment = entries.and_then(|entry| entry.doctrine_payment.as_ref());
+    // The period's doctrine payment (PER-409) and filing fee are the money their acts cost.
     let mut acts = Vec::with_capacity(receipts.len());
     let mut ordinal = 0_u32;
     for receipt in receipts {
         let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
         let act =
-            babylon_practice_contract::organizer_receipt_events(receipt, payment, digest, ordinal)?;
+            babylon_practice_contract::organizer_receipt_events(receipt, entries, digest, ordinal)?;
         let last = act.outcome.as_ref().map_or(ordinal, |event| event.ordinal);
         ordinal = last.checked_add(1).ok_or(EventError::Arithmetic)?;
         acts.push((receipt, act));

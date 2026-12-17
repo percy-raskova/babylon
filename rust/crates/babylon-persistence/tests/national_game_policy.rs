@@ -2349,7 +2349,7 @@ fn without_keys(table: &str, keys: &[&str]) -> String {
     table
         .lines()
         .filter(|line| !keys.iter().any(|key| line.starts_with(key)))
-        .map(|line| format!("{line}\n"))
+        .flat_map(|line| [line, "\n"])
         .collect()
 }
 

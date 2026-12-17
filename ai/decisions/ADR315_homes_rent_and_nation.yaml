@@ -73,6 +73,10 @@ ADR315_homes_rent_and_nation:
     every household; an institution's rule may depend on the make-up of a
     place, as a named policy row with a public record. No rule reads one
     household's nation.
+    (Amended by ADR367 R4, 2026-12-17: a public program may also name a
+    nation; what it pays or does reaches the members of that nation's
+    hyperedge by their counts, as a named policy row with a public record.
+    Outside such a program no rule reads a household's nation.)
 
     H3 to H5. HOMES, HOLDINGS AND RENT. A home is owned and lived in, let,
     empty, or held by the county. An owner pays no rent and buys upkeep. A

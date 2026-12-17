@@ -1,5 +1,5 @@
 meta:
-  version: 1.131.0
+  version: 1.132.0
   updated: '2026-12-17'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -41,7 +41,14 @@ meta:
   # above ADR362).
   # ADR366 = class orientation (ADR364 elections and ADR365 class bodies are on open
   # branches).
+  # ADR367 = the nationalism guard and the fascist offer (mainline, next free slot
+  # above ADR366).
 decisions:
+  ADR367_the_nationalism_guard_and_the_fascist_offer:
+    title: The nationalism guard counts national liberation by what a movement does to the oppressor, not by who does it; the fascist offer is a public program that pays the Settler nation and the repression payroll
+    status: accepted
+    date: '2026-12-17'
+    file: ADR367_the_nationalism_guard_and_the_fascist_offer.yaml
   ADR366_class_orientation_from_what_each_household_survives_on:
     title: Each period every household lands liberal, revolutionary, fascist or stranded by whether going along or the movement keeps it, read from the period's own money; a Contact fight the State failed proves the movement's provision, and the order's hold is a count of persons
     status: accepted

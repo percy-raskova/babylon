@@ -1,6 +1,9 @@
 #[path = "county_review/codec.rs"]
 mod codec;
 
+#[path = "county_review/government.rs"]
+mod government;
+
 #[path = "county_review/moves.rs"]
 mod moves;
 
@@ -18,3 +21,4 @@ mod split;
 
 #[path = "county_review/support.rs"]
 mod support;
+

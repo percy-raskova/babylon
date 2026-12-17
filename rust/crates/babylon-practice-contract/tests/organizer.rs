@@ -1,8 +1,44 @@
+#[path = "organizer/agitation.rs"]
+mod agitation;
+
 #[path = "organizer/aid.rs"]
 mod aid;
 
 #[path = "organizer/compact.rs"]
 mod compact;
 
+#[path = "organizer/hearing.rs"]
+mod hearing;
+
+#[path = "organizer/organization.rs"]
+mod organization;
+
+#[path = "organizer/slices.rs"]
+mod slices;
+
+#[path = "organizer/review.rs"]
+mod review;
+
 #[path = "organizer/support.rs"]
 mod support;
+
+#[path = "organizer/strike.rs"]
+mod strike;
+
+#[path = "organizer/detention.rs"]
+mod detention;
+
+#[path = "organizer/doctrine.rs"]
+mod doctrine;
+
+#[path = "organizer/doctrine_study.rs"]
+mod doctrine_study;
+
+#[path = "organizer/admitted.rs"]
+mod admitted;
+
+#[path = "organizer/organize_at.rs"]
+mod organize_at;
+
+#[path = "organizer/growth.rs"]
+mod growth;

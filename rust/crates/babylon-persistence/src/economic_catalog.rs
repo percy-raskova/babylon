@@ -4,6 +4,7 @@
 //! distinct. These input rows never own a second mutable material world.
 
 mod capture;
+mod class_graph;
 mod codec;
 mod compile;
 mod control;
@@ -13,9 +14,14 @@ mod graph;
 mod michigan;
 mod model;
 mod national;
+mod places;
 mod preset;
 
-pub use preset::national_catalog_input;
+pub use preset::{
+    national_catalog_input, national_catalog_input_for, national_class_game_catalog_input,
+    national_game_catalog_input, national_mechanized_game_catalog_input,
+    NATIONAL_GAME_FINAL_PERIOD,
+};
 mod session;
 mod sources;
 mod view;
@@ -37,4 +43,4 @@ pub use error::EconomicCatalogError;
 pub use compile::CompiledEconomicOpening;
 pub use michigan::import_michigan_opening;
 
-pub use capture::CapturedEconomicCatalog;
+pub use capture::{CapturedEconomicCatalog, NationalOpponent};

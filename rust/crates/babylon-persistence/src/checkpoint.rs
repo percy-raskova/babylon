@@ -1,6 +1,9 @@
 //! Database-free durable tick, checkpoint, and Archive work identities.
 
 use std::collections::TryReserveError;
+use std::time::Instant;
+
+use crate::advance_timing::PreparationTiming;
 
 use babylon_kernel::tick_content_hash::TickContentHash;
 use babylon_tick::replay_session::IdentifiedTickReport;
@@ -295,9 +298,14 @@ impl ArchiveDirtyReceipt {
 pub(crate) fn compose_checkpoint_rows(
     report: &IdentifiedTickReport,
     resolve_tick: CommittedResolveTick,
+    timing: &mut PreparationTiming,
 ) -> Result<CheckpointRows, RustPersistenceRuntimeError> {
+    let started = Instant::now();
     let source_sections = checkpoint_source_sections(report)?;
+    timing.second_checkpoint_source = started.elapsed();
+    let started = Instant::now();
     let rows = encode_checkpoint_rows_from_sources(&source_sections)?;
+    timing.second_checkpoint_rows = started.elapsed();
     Ok(CheckpointRows {
         source_tick: resolve_tick,
         rows,
@@ -310,12 +318,29 @@ fn encode_checkpoint_rows_from_sources(
     let mut rows = reserve_vec("checkpoint semantic rows", source_sections.len())?;
     let mut body_bytes = 0_usize;
     for source in source_sections {
-        let row = semantic_codec::encode_checkpoint_row(
-            source.tag.tag(),
-            0,
-            CheckpointCompleteness::Full.tag(),
-            &source.bytes,
-        )?;
+        // Since committed_material_tick_v4 the stable graph section is named by its length and
+        // digest; the period's graph keyframe and component digests hold the graph itself.
+        let row = if source.tag == FullCheckpointSectionTag::StableGraph {
+            semantic_codec::encode_checkpoint_reference_row(
+                source.tag.tag(),
+                0,
+                CheckpointCompleteness::Full.tag(),
+                u64::try_from(source.bytes.len()).map_err(|_| {
+                    RustPersistenceRuntimeError::IntegerConversion {
+                        field: "checkpoint stable graph length",
+                        value: source.bytes.len(),
+                    }
+                })?,
+                &content_digest::sha256_of(&source.bytes),
+            )?
+        } else {
+            semantic_codec::encode_checkpoint_row(
+                source.tag.tag(),
+                0,
+                CheckpointCompleteness::Full.tag(),
+                &source.bytes,
+            )?
+        };
         body_bytes = checked_row_body_sum(body_bytes, &row)?;
         rows.push(row);
     }
@@ -449,6 +474,8 @@ fn stable_graph_row_count(
         rows.edge_f64().len(),
         rows.node_currency().len(),
         rows.hyperedge_f64().len(),
+        rows.membership_f64().len(),
+        rows.membership_currency().len(),
     ]
     .into_iter()
     .try_fold(0_usize, usize::checked_add)

@@ -156,6 +156,7 @@ impl CapturedFreight {
         let to = LogisticsNodeId::from_bytes(id("detroit-port-entry-terminal"));
         let catalog =
             MaterialCatalog::try_new(babylon_material_circuit::MaterialCatalogDefinition {
+                market_clearing: None,
                 capacity_policy: CapacitySupply::FiniteSchedule,
                 site_logistics_nodes: vec![
                     SiteLogisticsNode {
@@ -195,6 +196,8 @@ impl CapturedFreight {
                 }],
                 merchants: vec![],
                 handling_coefficients: vec![],
+                company_portfolios: None,
+                company_payouts: vec![],
                 maintenance_binding: None,
                 aid_mandates: vec![],
                 household_time_policy: vec![],

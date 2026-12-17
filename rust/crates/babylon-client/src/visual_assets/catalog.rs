@@ -11,6 +11,8 @@ pub enum VisualAssetId {
     InterfaceAtlas,
     /// The six-cell map-marker atlas.
     MarkerAtlas,
+    /// Artist-replaceable economic and organizer map symbols.
+    EconomicMapAtlas,
     /// The four-cell projection-provenance atlas.
     ProvenanceAtlas,
     /// The four-cell frame atlas.
@@ -37,6 +39,12 @@ pub enum VisualAssetId {
     BannerTopology,
     /// The collapse-story banner.
     BannerCollapse,
+    /// Anonymous collective illustration for Wayne Organizing Collective.
+    GroupWayneCollective,
+    /// Anonymous collective illustration for Workplace Committee.
+    GroupWorkplaceCommittee,
+    /// Anonymous collective illustration for Neighborhood Contact Group.
+    GroupNeighborhoodContact,
 }
 
 /// Immutable metadata for one entry in the visual-asset catalog.
@@ -56,7 +64,7 @@ pub struct VisualAssetDescriptor {
 }
 
 /// The fixed, manifest-ordered catalog of all embedded visual images.
-pub const VISUAL_ASSET_CATALOG: [VisualAssetDescriptor; 17] = [
+pub const VISUAL_ASSET_CATALOG: [VisualAssetDescriptor; 21] = [
     VisualAssetDescriptor {
         id: VisualAssetId::TitleMark,
         label: "Title mark",
@@ -104,6 +112,14 @@ pub const VISUAL_ASSET_CATALOG: [VisualAssetDescriptor; 17] = [
         height: 128,
         columns: 3,
         rows: 1,
+    },
+    VisualAssetDescriptor {
+        id: VisualAssetId::EconomicMapAtlas,
+        label: "Economic map symbols",
+        width: 512,
+        height: 384,
+        columns: 4,
+        rows: 3,
     },
     VisualAssetDescriptor {
         id: VisualAssetId::HeroRedApparatus,
@@ -190,6 +206,30 @@ pub const VISUAL_ASSET_CATALOG: [VisualAssetDescriptor; 17] = [
         label: "Liberty at dusk",
         width: 1672,
         height: 941,
+        columns: 1,
+        rows: 1,
+    },
+    VisualAssetDescriptor {
+        id: VisualAssetId::GroupWayneCollective,
+        label: "Wayne Organizing Collective",
+        width: 512,
+        height: 512,
+        columns: 1,
+        rows: 1,
+    },
+    VisualAssetDescriptor {
+        id: VisualAssetId::GroupWorkplaceCommittee,
+        label: "Workplace Committee",
+        width: 512,
+        height: 512,
+        columns: 1,
+        rows: 1,
+    },
+    VisualAssetDescriptor {
+        id: VisualAssetId::GroupNeighborhoodContact,
+        label: "Neighborhood Contact Group",
+        width: 512,
+        height: 512,
         columns: 1,
         rows: 1,
     },

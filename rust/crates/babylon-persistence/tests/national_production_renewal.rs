@@ -44,7 +44,10 @@ fn money(n: i128) -> Currency {
 }
 fn receipts(period: u64) -> MaterialTickReceipts {
     MaterialTickReceipts {
+        agency_paid: vec![],
         household_time: vec![],
+        household_lifecycle: vec![],
+        resident_workforce_attrition: vec![],
         aid: vec![],
         collections: vec![],
         installation: vec![],
@@ -56,6 +59,8 @@ fn receipts(period: u64) -> MaterialTickReceipts {
         public_budgets: vec![],
         taxes: vec![],
         distributions: vec![],
+        company_basis: vec![],
+        company_distributions: vec![],
         contributions: vec![],
         service_performance: vec![],
         household_services: vec![],
@@ -81,6 +86,16 @@ fn receipts(period: u64) -> MaterialTickReceipts {
         local_fulfillments: vec![],
         local_transfers: vec![],
         maintenance: None,
+        market_clearings: Vec::new(),
+        household_wants: Vec::new(),
+        household_tiers: Vec::new(),
+        public_programs: Vec::new(),
+        adjustments: Vec::new(),
+        withheld: Vec::new(),
+        rates: Vec::new(),
+        fund_payments: Vec::new(),
+        wage_shares: Vec::new(),
+        organization_payments: Vec::new(),
     }
 }
 fn recurring(retailer: u8) -> RecurringEconomy {
@@ -143,6 +158,7 @@ fn accounting(retailer: u8) -> CircuitAccounting {
 }
 fn seed(retailer: u8, opening: u64) -> (MaterialCatalog, MaterialCircuitState) {
     let catalog = MaterialCatalog::try_new(babylon_material_circuit::MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         site_logistics_nodes: vec![],
         process_outputs: vec![ProcessOutput {
@@ -167,6 +183,8 @@ fn seed(retailer: u8, opening: u64) -> (MaterialCatalog, MaterialCircuitState) {
         route_stages: vec![],
         merchants: vec![],
         handling_coefficients: vec![],
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         aid_mandates: vec![],
         household_time_policy: vec![],

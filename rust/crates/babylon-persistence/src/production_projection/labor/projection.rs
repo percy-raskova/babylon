@@ -33,6 +33,31 @@ pub(in crate::production_projection) struct LaborTotals {
     pub(in crate::production_projection) installation_used: u64,
 }
 
+/// Reconcile actual batch, handling, maintenance and installation hours to member attendance.
+pub(crate) fn validate_completed_labor(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    state: &MaterialCircuitState,
+    receipt: &MaterialTickReceipts,
+) -> Result<(), ProductionProjectionError> {
+    let maintenance =
+        super::super::maintenance::completed(catalog, state, Some(opening), Some(receipt))?;
+    close_labor(catalog, opening, state, receipt, maintenance).map(|_| ())
+}
+
+fn close_labor(
+    catalog: &MaterialCatalog,
+    prior: &MaterialCircuitState,
+    state: &MaterialCircuitState,
+    receipt: &MaterialTickReceipts,
+    maintenance: Option<&MaintenanceReceipt>,
+) -> Result<(Budgets, Totals), ProductionProjectionError> {
+    let available = budgets(catalog, prior)?;
+    let equipment = super::super::equipment::validate(catalog, prior, state, receipt)?;
+    let totals = completed_totals(catalog, prior, receipt, maintenance, &available, &equipment)?;
+    Ok((available, totals))
+}
+
 pub(in crate::production_projection) fn project_labor_accounts(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
@@ -47,10 +72,7 @@ pub(in crate::production_projection) fn project_labor_accounts(
             if prior.period.checked_add(1) == Some(state.period)
                 && receipt.resolve_tick == prior.period =>
         {
-            let available = budgets(catalog, prior)?;
-            let equipment = super::super::equipment::validate(catalog, prior, state, receipt)?;
-            let totals =
-                completed_totals(catalog, prior, receipt, maintenance, &available, &equipment)?;
+            let (available, totals) = close_labor(catalog, prior, state, receipt, maintenance)?;
             (Some(available), totals)
         }
         _ => return Err(ProductionProjectionError::History),
@@ -112,7 +134,7 @@ pub(in crate::production_projection) fn budgets(
             return Err(ProductionProjectionError::State);
         }
     }
-    for (key, _) in process_labor(catalog)?.into_values() {
+    for (key, _) in process_labor(catalog, state)?.into_values() {
         result.entry(key).or_insert(0);
     }
     for merchant in &catalog.merchants {
@@ -136,7 +158,7 @@ pub(in crate::production_projection) fn completed_totals(
     available: &Budgets,
     equipment: &EquipmentFacts,
 ) -> Result<Totals, ProductionProjectionError> {
-    let sources = process_labor(catalog)?;
+    let sources = process_labor(catalog, opening)?;
     let mut processes = BTreeMap::<ProcessId, (Principal, u64, u64)>::new();
     for plan in &opening.production_commitments {
         let (key, coefficient) = sources
@@ -220,16 +242,19 @@ pub(in crate::production_projection) fn add_handling_time(
     Ok(())
 }
 
-/// One checked immutable lookup replaces a coefficient scan for every process.
+/// One checked immutable lookup replaces a coefficient scan for every process: a batch's hours at the step the
+/// process stands at in `state` (PER-388).
 pub(in crate::production_projection) fn process_labor(
     catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
 ) -> Result<BTreeMap<ProcessId, (Principal, u64)>, ProductionProjectionError> {
-    let mut coefficients: BTreeMap<_, _> = catalog
-        .labor_coefficients
+    let rows = babylon_material_circuit::technique::labour_rows(catalog, state)
+        .map_err(ProductionProjectionError::of_technique)?;
+    let mut coefficients: BTreeMap<_, _> = rows
         .iter()
         .map(|row| (row.process_id, (row.unit_id, row.quantity_per_batch)))
         .collect();
-    if coefficients.len() != catalog.labor_coefficients.len() {
+    if coefficients.len() != rows.len() {
         return Err(ProductionProjectionError::State);
     }
     let mut result = BTreeMap::new();

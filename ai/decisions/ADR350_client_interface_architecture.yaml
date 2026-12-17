@@ -1,0 +1,153 @@
+ADR350_client_interface_architecture:
+  title: The Bevy client follows one interface architecture with a state tree, theme, kit and gate
+  date: '2026-11-29'
+  status: accepted
+  issue: PER-372
+  evidence_class: Designed
+  authority:
+    - >-
+      The Director directed on 2026-11-29 that the client's interface structure become
+      "the official architecture of babylon", "so moving forward we don't repeat the same mistakes".
+    - >-
+      The agent designed the layers, the state tree and the gate from the traced code under that
+      direction. The Director did not rule each state name.
+    - >-
+      The Director ruled on 2026-11-29, in answer to the agent's questions. Stage 2 starts now on
+      this lane ("Stage 2 now"), and the households-and-homes lane resolves the shared files at its
+      merge. Stage 2 moves the title and pause menus onto the kit. The look of the kit is approved,
+      and the cut-corner frame comes before a client screen takes the kit. The repository's token
+      file leads the design system. The view sets the palette. On hover the gold key's frame takes
+      the ink colour.
+    - The Director has not ruled the order of stages 3 to 6 against the lanes in flight.
+  context: |
+    An audit of the client on dev at 56483608e traced every mode. The client has
+    about 94,000 lines in 141 files and 19 plugins. It keeps the right boundary:
+    the world stays in the engine and PostgreSQL, snapshots sit in resources,
+    components are drawn things, and intent leaves as five command message types.
+
+    The interface inside that boundary has no shared structure:
+
+    - It declares no Bevy state. About 20 hand-written enums and a set of
+      open and visible flags hold the modes.
+    - The top-level fields can represent 23,040 combinations. The traced
+      screens need about fifty.
+    - The money map has 256 representable flag combinations for 11 legal modes.
+      A priority chain in render_mode() decides which one shows.
+    - The guard on menu_open, splash_visible and comparison_open repeats at
+      about 57 sites in 17 files. Code clears the time and lens popover by
+      hand in about 20 places.
+    - Five modules write the flags. A game starts as a side effect of the title
+      menu closing.
+    - Three palettes exist. With the in-game wiki lane merged, 26 colour
+      literals sit outside them, 204 interface nodes are built by hand, and
+      the source names Bevy's deprecated Interaction 90 times.
+    - At least six loaders carry three hand-written status types. Thirteen
+      subject and selection types name the same game subjects.
+
+    Each fault came from a correct local change that had no structure to join.
+    A rule in prose did not stop the next change from repeating it.
+
+    The in-game wiki lane (ADR352, merged into this lane at 5702fcec6) is the
+    exception. It builds each card to one contract: one subject, one decision
+    question, one typed read at one committed observation, one pure
+    composition, and a citation. It also adds a fourth hand-written loader
+    status, three rounded corners, one colour literal, and a page panel whose
+    visibility repeats the menu, splash and comparison guard.
+  decision: |
+    docs/agents/client-interface.md is the governed specification. It holds the
+    layers, rules UI-01 to UI-10, the state tree, the gate measures and the
+    stages. This record holds the decision and its reasons.
+
+    1. Keep the boundary. The world does not move into Bevy entities.
+    2. Six layers, each using only the layers below it: screens, navigation,
+       read models, kit, theme, reads. The theme and the kit form a new crate,
+       babylon-interface, that depends on Bevy only. A crate edge makes the
+       direction a compile error, lets the kit build once, and lets a gallery
+       run with no database.
+    3. One Bevy state tree holds every mode: Screen with TitleMenu, Overlay,
+       Popover and Workspace below it; MapRail, MapLayer and MoneyMode under
+       the map; ProductionRail; OrganizerInspector; and Perspective as its own
+       state. Derived states WorldLive and Comparing replace repeated guards.
+       State types live in babylon-client/src/navigation/, and only its
+       reducer writes NextState.
+    4. SessionPhase stays a resource. One module already writes it, and it
+       follows the transport, not the player's navigation.
+    5. Menus and panels despawn when their state exits. Heavy scenes hide.
+    6. One loader pattern and one subject identity replace the separate ones,
+       and both take the form of the wiki card contract. The subject identity
+       is ArchivePageRef. A read is keyed by one committed observation and its
+       view. Its result is rows, missing with a reason, or refused with a
+       reason, and never an invented value.
+    7. A play campaign opens in the known-only view and an observer campaign in
+       the full view, as the 28 November 2026 wiki ruling requires. The
+       Perspective state sets the kit's palette, and no other code writes it.
+    8. A gate counts eight measures in the production source of the client.
+       rust/crates/babylon-client/interface_gate.toml holds a ceiling for each.
+       An enforced count must equal its ceiling, so a ceiling only goes down. A
+       measure whose replacement does not exist yet is reported and not
+       enforced: the modal guard until WorldLive, and hand-built nodes until
+       the client depends on the kit, which stage 2 brings. In the
+       babylon-interface crate the gate
+       holds colour literals outside the theme, rounded corners and the
+       deprecated interaction names at zero.
+    9. A ceiling can rise, and a measure can gain an exempt path, only through
+       an allowance row that names a Linear issue and a reason. An allowance
+       is a recorded debt. The ceilings are the counts on this lane with the
+       in-game wiki merged, so that lane needs no row. The households and
+       homes lane adds two colour literals and records one row at its merge.
+    10. Migration runs in seven stages, 0 to 6. Stage 0 is this record, the
+        specification and the gate. Stage 1 adds the crate and changes no
+        existing screen. Stage 2 adds the kit to the client and moves the title
+        and pause menus onto it.
+  alternatives: |
+    Rules in prose only. The audit shows that prose did not hold: the Design
+    Bible and the palette existed while the literals and flags grew.
+
+    Move the world into entities. This would duplicate authoritative state and
+    weaken the boundary that the persistence gates protect.
+
+    One refactor of the whole client now. Two large lanes are in flight on the
+    same files, and no stage could be seen in the window before the next began.
+
+    Adopt bevy_feathers as the kit. Its own documentation states that it is
+    for tools and not for games, and it has its own look.
+
+    Keep the theme and kit as modules in the client. A module edge does not
+    stop a widget from importing a game type.
+  consequences: |
+    New client code has one place for each concern, and the gate fails a change
+    that adds a counted spelling of a mode flag, a colour literal, a rounded
+    corner, a deprecated interaction name, or a state type or state change
+    outside navigation.
+
+    The specification names a navigation module that does not exist yet.
+    Stage 1 created the crate that it names, and the client does not depend on
+    that crate yet. The specification states which rules bind now and which
+    wait for a stage.
+
+    The gate counts patterns in text. It is a proxy: a spelling that its
+    expressions do not know passes. The whole-branch review of this lane found
+    such spellings, and the expressions now count them. A stage replaces a
+    count with a type when the type exists.
+
+    Stage 2 changes 5 client files that the households-and-homes lane also
+    changes. That lane resolves them at its merge. Stages 3 to 6 conflict with
+    lanes in flight until the Director orders them.
+
+    From stage 2 the count of hand-built nodes is enforced, so a lane that adds
+    one records an allowance row.
+  verification: |
+    mise run check:client-interface passes on dev at the recorded ceilings and
+    runs in check:static and at commit. Its unit tests prove that a count above
+    or below an enforced ceiling fails, that a reported measure does not fail,
+    and that a raised ceiling needs an allowance row.
+
+    Each later stage shows its screens in the real window, compares them with
+    the design system, and names every legal transition in a state test.
+  related:
+    - ADR352_in_game_wiki_card_contract
+    - ADR351_campaign_workspace_in_database
+    - ADR186_bevy_cutover_amendment_af
+    - ADR256_same_window_campaign_lifecycle
+    - ADR262_native_organizer_practice
+    - ADR286_google_rust_style_conformance

@@ -1,10 +1,10 @@
-version: 2
+version: 3
 name: captured_economic_catalog
 purpose: One immutable captured source table regenerates the current economic opening.
 evidence_class: Designed
 encoding:
   domain: "babylon.economic-catalog.v1\0"
-  layout: u16_big_endian_2
+  layout: u16_big_endian_3
   timebase: u64_big_endian_days_per_period_28
   identity:
     - compiler_version
@@ -24,6 +24,11 @@ encoding:
     - u8_closed_presence_tag
     - u32_big_endian_config_byte_length
     - exact_current_canonical_organizer_config_bytes
+  city_pd_footer: A second presence tag and length carry the optional City PD configuration.
+  county_review_footer: A third presence tag and length carry the optional county review configuration. It is written
+    only under national-world-v12 and v13; the roster the review opens with is regenerated from the opening, never
+    encoded.
+    A catalog of an earlier compiler ends after the City PD footer and keeps its bytes.
   organizer_presence: Absent is tag zero and length zero; present is tag one and positive bounded length.
   maximum_organizer_config_bytes: 33554432
   organizer_source_basis: SHA256 of the exact current source frame with an absent organizer footer.
@@ -68,9 +73,29 @@ source_roles:
   michigan_control_overrides_canonical_json: 33
   michigan_spatial_products: 34
   national_households: 35
+  national_ages: 36
+  # Kind 37 is captured only under national policy schema 8; kinds 6 and 11 hold that set's table and mapping.
+  national_trade_pay: 37
 admission:
-  compilers: [national-world-v5, michigan-control-v2]
-  national_identity: {scenario: economy/national-world, preset: national-world, compiler: national-world-v5}
+  compilers: [national-world-v7, national-world-v8, national-world-v9, national-world-v10, national-world-v11,
+              national-world-v12, national-world-v13, national-company-scale-v1, national-company-scale-v2,
+              national-company-scale-v3, national-company-scale-v4, michigan-control-v2]
+  national_identity: {scenario: economy/national-world, preset: national-world, compiler: national-world-v12}
+  national_twelve_trades: A national policy of schema 8 compiles as national-world-v13. It captures the version 2
+    cohort table and mapping as kinds 6 and 11 and the pay table as kind 37; under schema 7 and earlier kind 37 is
+    unexpected and the sources keep every byte.
+  national_age_source: The national lifecycle requires a captured age table and exact resident and age-16-plus
+    county controls.
+  national_support_claimant: National policy schema 6 accounts for an independently funded Wayne household
+    cohort against the same county source margins. Earlier policy versions keep their original opening.
+    The equivalent national company scale experiment uses national-company-scale-v4.
+  national_city_pd: National policy schema 7 names the City PD's payroll on the county's local-government
+    public-provisioning workplace that employs the force and derives the City PD's wage, visit price and
+    appropriation separately from the scenario wage. Earlier policy versions keep their original opening.
+  national_county_review: National policy schema 7 names the county review's session terms. The county's groups
+    are its household cohorts, its crews are the staffing members of its ordinary groups, and the roll of each group
+    is its household-support line over the unit price the opening pays one job-seeking person. The review adds no
+    opening row. Earlier policy versions keep their original opening.
   source_coverage: Each importer requires its exact dependency set and refuses extra roles.
   source_semantics: Captured bytes enter their source-specific checked native readers.
   missingness: Suppression, absent observations and incomplete subtotals remain explicit.
@@ -86,7 +111,7 @@ admission:
   organizer_opening: Captured organizer configuration and complete initial state must equal exact source regeneration.
   organizer_campaign: Captured configuration binds the campaign identity; national admission regenerates it from
     captured policy and actual household, workplace and route identities.
-  unsupported_layout: Refuse layout one; preserve old saves as data without a compatibility reader.
+  unsupported_layout: Require layout three before reading any source or optional configuration.
   native_graph_nodes: 262144 maximum; the measured sparse-household opening uses 179772 aggregate nodes.
   native_graph_relationships: 65536 per edge and hyperedge family; node admission does not widen these.
 refusals:

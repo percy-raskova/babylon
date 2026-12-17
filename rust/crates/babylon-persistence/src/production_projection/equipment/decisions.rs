@@ -4,13 +4,15 @@ use super::{
     ProductiveEquipment, Result,
 };
 use babylon_material_circuit::{
-    EquipmentCohortId, EquipmentPosition, InstallationTarget, InstalledEquipmentCohort, ProcessId,
+    technique, EquipmentCohortId, EquipmentPosition, InstallationTarget, InstalledEquipmentCohort,
+    MaterialCatalog, ProcessId,
 };
 use std::collections::BTreeMap;
 
 type Units = BTreeMap<ProcessId, u64>;
 
 pub(super) fn validate(
+    catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     position: &EquipmentPosition,
     equipment: &ProductiveEquipment,
@@ -18,6 +20,10 @@ pub(super) fn validate(
     definitions: &Definitions<'_>,
     post_wear: &BTreeMap<EquipmentCohortId, InstalledEquipmentCohort>,
 ) -> Result<()> {
+    let held_machines_installed = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.equipment_from_realized_surplus);
     let plans: BTreeMap<_, _> = super::super::lifecycle::recurring(prior)
         .into_iter()
         .flat_map(|r| &r.production)
@@ -52,13 +58,15 @@ pub(super) fn validate(
         let planned = plans.get(&r.process_id).copied();
         let target = match policy.target {
             InstallationTarget::FixedUnits(n) => n,
+            // A plan's machines at the rate its process aims at: one step on while a step is pending (PER-388).
             InstallationTarget::ProductionPlan { replacement_units } => {
                 let batches = planned.ok_or(ProductionProjectionError::State)?;
                 if definition.batches_per_unit_per_period == 0 {
                     return Err(ProductionProjectionError::State);
                 }
-                batches
-                    .div_ceil(definition.batches_per_unit_per_period)
+                technique::aim(catalog, position, r.process_id, definition)
+                    .and_then(|rate| rate.units_for(batches))
+                    .map_err(ProductionProjectionError::of_technique)?
                     .max(replacement_units)
             }
         };
@@ -70,7 +78,9 @@ pub(super) fn validate(
         if r.period != prior.period
             || r.site_id != binding.site_id
             || r.captured_plan_batches != planned.unwrap_or(0)
-            || r.target_units != target
+            // Under equipment from realized surplus a target may stand above the plan's by the machines held.
+            || r.target_units < target
+            || (r.target_units > target && !held_machines_installed)
             || r.installed_units != live
             || r.pending_units != work_in_progress
             || r.requested_units != target.saturating_sub(position)

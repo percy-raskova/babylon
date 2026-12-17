@@ -4,7 +4,7 @@ use super::{
     ProductionProjectionError, Result,
 };
 use babylon_material_circuit::{
-    CommodityKind, GoodsPriceCostBasis, MaterialCatalog, OutboundOrderId, SiteId,
+    CommodityKind, GoodsPriceCostBasis, MarketMoment, MaterialCatalog, OutboundOrderId, SiteId,
 };
 use lifecycle::PeriodOrders;
 use std::collections::{BTreeMap, BTreeSet};
@@ -152,6 +152,25 @@ impl Flows {
                 (row.retailer_site_id, row.good_id, row.unit_id),
                 row.ordered
                     .checked_sub(row.fulfilled)
+                    .ok_or(ProductionProjectionError::State)?,
+            )?;
+        }
+        // A short goods market's price answers its shortage once, and the posted price steps up with it: the
+        // units its buyers asked at the posted price and did not buy wait as unserved demand does.
+        for row in &receipt.market_clearings {
+            if !matches!(
+                row.moment,
+                MarketMoment::HouseholdGoods | MarketMoment::Restocking
+            ) {
+                continue;
+            }
+            row.validate()
+                .map_err(|_| ProductionProjectionError::State)?;
+            add(
+                &mut self.waiting,
+                (row.site_id, row.good_id, row.unit_id),
+                row.demand_at_quote
+                    .checked_sub(row.sold_quantity)
                     .ok_or(ProductionProjectionError::State)?,
             )?;
         }

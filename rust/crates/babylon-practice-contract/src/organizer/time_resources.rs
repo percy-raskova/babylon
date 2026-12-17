@@ -1,6 +1,7 @@
 //! Period-specific finite time; aliases bind one shared supply exactly once.
 use super::{
-    OrganizerConfig, OrganizerError, OrganizerPartner, OrganizerTimeBindingMode, OrganizerTimeUse,
+    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerPartner,
+    OrganizerPeriodJournalEntries, OrganizerTimeBindingMode, OrganizerTimeUse,
 };
 use crate::{
     PracticeIntent, PracticeResourceAllocationContract, PracticeResourceAllocationMode,
@@ -303,6 +304,29 @@ pub(super) fn allocate_hours(
     Ok(Some(time_use))
 }
 
+/// Whether a receipt of `choice` paid its hours from the organizer body's own standing hours rather
+/// than from a participant's promise to a practice. A doctrine declaration does (see `doctrine`), as the
+/// held line's upkeep and the meeting's struggle do; `doctrine::declare` takes those hours from the
+/// supplied budgets itself.
+pub(super) const fn paid_from_standing_hours(choice: OrganizerChoice) -> bool {
+    matches!(choice, OrganizerChoice::DeclareDoctrine { .. })
+}
+
+/// The hours the period's receipts so far took from participants' promises and the supplied budgets
+/// do not yet carry: what a later allocation in the same period subtracts first. A collection's hours
+/// are left out because the material close debited them itself, and a declaration's because the
+/// organizer body's standing hours paid them and the declaration already took them from the budgets.
+pub(super) fn promised_uses(
+    entries: &OrganizerPeriodJournalEntries,
+) -> impl Iterator<Item = &OrganizerTimeUse> {
+    entries
+        .receipts()
+        .filter(|receipt| {
+            receipt.choice != OrganizerChoice::Collect && !paid_from_standing_hours(receipt.choice)
+        })
+        .flat_map(|receipt| &receipt.time_use)
+}
+
 /// Detached current-period allocation remainder. The caller supplies only
 /// already-performed political uses; gift fulfillment was removed by the host.
 pub(super) fn remaining_after_uses(
@@ -346,6 +370,50 @@ pub(super) fn remaining_after_uses(
     for row in &mut remaining.participants {
         row.commitments.retain(|p| p.hours > 0);
     }
+    // The remainder is a detached allocation view, not a campaign: the organizer's body may have
+    // no promised hour left, so it cannot open a roster and carries no organization terms.
+    remaining.organization = None;
     super::validate_organizer_config(&remaining)?;
     Ok((remaining, supply))
+}
+
+/// Select a full single-actor contribution (a hearing invitation or a review contact) from actual remaining budgets.
+pub(super) fn allocate_single_actor_hours(
+    config: &OrganizerConfig,
+    intent: &PracticeIntent,
+    hours: u64,
+    resources: &OrganizerPeriodTimeResources,
+) -> Result<Option<Vec<OrganizerTimeUse>>, OrganizerError> {
+    let actor_id = u64::from_be_bytes(intent.actor_org_id.to_bytes());
+    let mut available: BTreeMap<_, _> = resources
+        .capacities
+        .iter()
+        .map(|capacity| (capacity.resource_id, capacity.available))
+        .collect();
+    let mut funded = config.clone();
+    let mut remaining = hours;
+    for participant in &mut funded.participants {
+        let Some(promise) = participant
+            .commitments
+            .iter_mut()
+            .find(|row| row.actor_id == actor_id)
+        else {
+            continue;
+        };
+        let binding = resources
+            .bindings
+            .iter()
+            .find(|row| row.contributor_id == participant.contributor_id)
+            .ok_or(OrganizerError::TimeBindingMismatch)?;
+        let budget = available
+            .get_mut(&binding.budget_id)
+            .ok_or(OrganizerError::TimeCapacityMissing)?;
+        promise.hours = promise.hours.min(*budget).min(remaining);
+        *budget -= promise.hours;
+        remaining -= promise.hours;
+    }
+    if remaining > 0 {
+        return Ok(None);
+    }
+    allocate_hours(&funded, intent, None, hours, resources, None)
 }

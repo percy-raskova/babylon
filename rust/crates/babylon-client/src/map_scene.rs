@@ -1,4 +1,5 @@
 //! Rebuild geographic geometry only when the admitted campaign scope changes.
+use super::symbols::MapLabelExclusions;
 use super::{
     relationships, CountySlab, MapGeometry, MapLegend, MapOrbit, ObserverMapCamera, BASE_HEIGHT,
     DATA_HEIGHT, MAP_LAYER, METRES_TO_SCENE,
@@ -6,10 +7,11 @@ use super::{
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
+use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
-use crate::observer_ui::{ObserverUiState, ObserverViewport};
-use crate::production::PrimaryView;
+use crate::observer_ui::ObserverViewport;
 use crate::tessellate::Tessellation;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -23,7 +25,10 @@ use relationships::CountyAnchors;
 pub(super) struct MapScene;
 
 #[derive(Component)]
-struct InsetLabel(Vec3);
+struct GeographicLabel {
+    anchor: Vec3,
+    view: Option<Workspace>,
+}
 
 #[derive(SystemParam)]
 pub(super) struct SceneAssets<'w> {
@@ -63,10 +68,54 @@ pub(super) fn setup_map(
     spawn_map_scene(
         &mut commands,
         extent,
+        origin,
         &mut assets.meshes,
         &mut assets.materials,
     );
     spawn_insets(&mut commands, &atlas, counties, origin);
+    let Some(wayne_index) = atlas
+        .index_of_fips("26163")
+        .filter(|index| counties.contains(index))
+    else {
+        return;
+    };
+    let adjacent = atlas
+        .neighbors(wayne_index)
+        .iter()
+        .map(|index| *index as usize);
+    for index in std::iter::once(wayne_index)
+        .chain(adjacent)
+        .filter(|index| counties.contains(index))
+    {
+        let Some(county) = atlas.county(index) else {
+            continue;
+        };
+        let anchor = super::scene_point(county.centroid, origin, BASE_HEIGHT);
+        let wayne = index == wayne_index;
+        commands.spawn((
+            Text::new(county.name.to_uppercase()),
+            TextFont {
+                font_size: FontSize::Px(if wayne { 22.0 } else { 13.0 }),
+                ..default()
+            },
+            TextColor(if wayne { theme::PAPER } else { theme::GRAY }),
+            ObserverFontRole::Display,
+            Node {
+                position_type: PositionType::Absolute,
+                ..default()
+            },
+            BackgroundColor(theme::INK.with_alpha(if wayne { 0.72 } else { 0.5 })),
+            ZIndex(4),
+            Pickable::IGNORE,
+            Visibility::Hidden,
+            GeographicLabel {
+                anchor,
+                view: Some(Workspace::Organizer),
+            },
+            MapScene,
+            DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
+        ));
+    }
 }
 
 fn scope_bounds(atlas: &CountyAtlas, counties: &[usize]) -> Option<Rect> {
@@ -128,6 +177,7 @@ fn spawn_county(
 fn spawn_map_scene(
     commands: &mut Commands,
     extent: Vec2,
+    origin: Vec2,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) {
@@ -198,7 +248,7 @@ fn spawn_map_scene(
         MapScene,
     ));
     commands.insert_resource(orbit);
-    commands.insert_resource(MapGeometry { extent });
+    commands.insert_resource(MapGeometry { extent, origin });
     commands.spawn((
         Text::new("Campaign county geography"),
         TextFont {
@@ -225,7 +275,10 @@ fn spawn_map_scene(
 
 pub(super) fn camera_far(extent: Vec2, orbit: &MapOrbit) -> f32 {
     // The far corner remains inside the frustum at maximum allowed pan and zoom.
-    orbit.distance.max(orbit.fitted_distance * 3.0) + extent.length() * 1.5 + DATA_HEIGHT + 100.0
+    orbit.rig.distance.max(orbit.fitted_distance * 3.0)
+        + extent.length() * 1.5
+        + DATA_HEIGHT
+        + 100.0
 }
 
 fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize], origin: Vec2) {
@@ -263,7 +316,10 @@ fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize]
             ZIndex(4),
             Pickable::IGNORE,
             Visibility::Hidden,
-            InsetLabel(anchor),
+            GeographicLabel {
+                anchor,
+                view: Some(Workspace::Map),
+            },
             MapScene,
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ));
@@ -272,8 +328,8 @@ fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize]
 
 #[derive(SystemParam)]
 pub(super) struct InsetPlacement<'w, 's> {
-    view: Res<'w, PrimaryView>,
-    ui: Res<'w, ObserverUiState>,
+    exclusions: Res<'w, MapLabelExclusions>,
+    position: Navigation<'w>,
     viewport: Res<'w, ObserverViewport>,
     scale: Res<'w, UiScale>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
@@ -282,7 +338,7 @@ pub(super) struct InsetPlacement<'w, 's> {
         'w,
         's,
         (
-            &'static InsetLabel,
+            &'static GeographicLabel,
             &'static ComputedNode,
             &'static mut Node,
             &'static mut Visibility,
@@ -290,14 +346,11 @@ pub(super) struct InsetPlacement<'w, 's> {
     >,
 }
 
-pub(super) fn place_insets(mut placement: InsetPlacement) {
-    let active = *placement.view == PrimaryView::Map
-        && !placement.ui.menu_open
-        && !placement.ui.splash_visible
-        && !placement.ui.comparison_open
-        && placement.ui.disclosure.is_none();
+pub(super) fn place_geographic_labels(mut placement: InsetPlacement) {
+    let active = placement.position.world_clear();
+    let mut county_labels = Vec::new();
     for (label, computed, mut node, mut visibility) in &mut placement.labels {
-        let rect = if active {
+        let rect = if active && label.view == placement.position.workspace() {
             match (
                 placement.viewport.0,
                 placement.camera.single(),
@@ -308,7 +361,7 @@ pub(super) fn place_insets(mut placement: InsetPlacement) {
                     (size.is_finite() && size.min_element() > 0.0)
                         .then(|| {
                             camera
-                                .world_to_viewport(&GlobalTransform::from(*transform), label.0)
+                                .world_to_viewport(&GlobalTransform::from(*transform), label.anchor)
                                 .ok()
                                 .and_then(|anchor| {
                                     crate::production_layout::place_label(anchor, bounds, size, &[])
@@ -321,12 +374,23 @@ pub(super) fn place_insets(mut placement: InsetPlacement) {
         } else {
             None
         };
+        // Keep the geographic names at their counties and give the player controls priority.
+        let rect = rect.filter(|label_rect| {
+            placement.position.workspace() != Some(Workspace::Organizer)
+                || placement
+                    .exclusions
+                    .0
+                    .iter()
+                    .chain(&county_labels)
+                    .all(|occupied| label_rect.intersect(occupied.inflate(6.0)).is_empty())
+        });
         visibility.set_if_neq(if rect.is_some() {
             Visibility::Visible
         } else {
             Visibility::Hidden
         });
         if let Some(rect) = rect {
+            county_labels.push(rect);
             let left = px(rect.min.x / placement.scale.0);
             let top = px(rect.min.y / placement.scale.0);
             if node.left != left {
@@ -347,16 +411,63 @@ pub(super) fn fit_orbit(orbit: &mut MapOrbit, extent: Vec2, aspect: f32) {
     let half_angle = (vertical.tan() * aspect.min(1.0)).atan();
     let radius = extent.length() * 0.5 + BASE_HEIGHT + DATA_HEIGHT;
     let fitted = radius / half_angle.sin();
-    let relative_zoom = orbit.distance / orbit.fitted_distance;
+    let relative_zoom = orbit.rig.distance / orbit.fitted_distance;
     if fitted.is_finite() && fitted > 0.0 && fitted.to_bits() != orbit.fitted_distance.to_bits() {
         orbit.fitted_distance = fitted;
-        orbit.distance = fitted * relative_zoom.clamp(0.08, 3.0);
+        orbit.rig.distance = fitted * relative_zoom.clamp(0.08, 3.0);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
+
+    #[test]
+    fn geographic_names_are_placed_only_in_a_live_world_with_no_popover() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(NavigationPlugin)
+            .init_resource::<MapLabelExclusions>()
+            .insert_resource(ObserverViewport(Some(projection_fixture::VIEWPORT)))
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, place_geographic_labels);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn(projection_fixture::map_camera());
+        let label = app
+            .world_mut()
+            .spawn((
+                GeographicLabel {
+                    anchor: Vec3::ZERO,
+                    view: Some(Workspace::Map),
+                },
+                ComputedNode {
+                    size: Vec2::new(60.0, 20.0),
+                    ..default()
+                },
+                Node::default(),
+                Visibility::Hidden,
+            ))
+            .id();
+        for position in projection_fixture::covered_positions()
+            .into_iter()
+            .chain([NavigationSnapshot::in_game()])
+        {
+            let placed = position == NavigationSnapshot::in_game();
+            support::put_at(&mut app, position);
+            app.update();
+            assert_eq!(
+                *app.world().get::<Visibility>(label).expect("the label"),
+                if placed {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                },
+                "geographic name at {position:?}"
+            );
+        }
+    }
+
     #[test]
     fn national_camera_fits_corners_and_keeps_maximum_pan_zoom_finite() {
         let extent = Vec2::new(4625.4, 4310.3);
@@ -378,9 +489,9 @@ mod tests {
                     }
                 }
             }
-            orbit.distance = orbit.fitted_distance * 3.0;
-            orbit.target.x = extent.x;
-            orbit.target.z = extent.y;
+            orbit.rig.distance = orbit.fitted_distance * 3.0;
+            orbit.rig.target.x = extent.x;
+            orbit.rig.target.z = extent.y;
             let camera = orbit.transform().translation;
             for corner in [
                 Vec3::new(-extent.x * 0.5, 0.0, -extent.y * 0.5),
@@ -389,5 +500,53 @@ mod tests {
                 assert!(camera.distance(corner) < camera_far(extent, &orbit));
             }
         }
+    }
+}
+
+/// A camera that places the world origin at the centre of a 1000 by 800 viewport, for tests of
+/// systems that project labels and symbols.
+#[cfg(test)]
+pub(super) mod projection_fixture {
+    use super::ObserverMapCamera;
+    use crate::navigation::NavigationSnapshot;
+    use bevy::camera::{ComputedCameraValues, RenderTargetInfo};
+    use bevy::prelude::*;
+
+    /// Every position where the world is not live with no popover over it.
+    pub(in super::super) fn covered_positions() -> Vec<NavigationSnapshot> {
+        crate::navigation::support::positions()
+            .into_iter()
+            .filter(|position| !position.world_clear())
+            .collect()
+    }
+
+    /// The viewport the camera projects into.
+    pub(in super::super) const VIEWPORT: Rect = Rect {
+        min: Vec2::ZERO,
+        max: Vec2::new(1000.0, 800.0),
+    };
+
+    /// The camera, five units back from the origin and looking at it.
+    pub(in super::super) fn map_camera() -> impl Bundle {
+        (
+            ObserverMapCamera,
+            Camera {
+                computed: ComputedCameraValues {
+                    clip_from_view: bevy::math::proj::perspective(
+                        std::f32::consts::FRAC_PI_4,
+                        1.25,
+                        0.1,
+                        100.0,
+                    ),
+                    target_info: Some(RenderTargetInfo {
+                        physical_size: UVec2::new(1000, 800),
+                        scale_factor: 1.0,
+                    }),
+                    ..default()
+                },
+                ..default()
+            },
+            Transform::from_xyz(0.0, 0.0, 5.0),
+        )
     }
 }

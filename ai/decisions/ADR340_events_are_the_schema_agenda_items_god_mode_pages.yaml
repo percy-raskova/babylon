@@ -1,0 +1,112 @@
+ADR340_events_are_the_schema_agenda_items_god_mode_pages:
+  title: Every record is an event and acts are events; the design's events are agenda items; god mode shows everything on a page
+  date: '2026-12-03'
+  status: accepted
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-12-03, in the project chat, on the event schema:
+        events and actions are separated, actions are a kind of event, one
+        schema aimed at emergence, nothing scripted. The Director agreed
+        that actors the engine runs (capital, the state) act through the
+        same action schema as the player, and that the acts, recorded with
+        their causes (ADR314 A23), form a causal DAG of decisions.
+    - >-
+        Director, 2026-12-03, in the project chat: the hex is where an
+        action happens, not what the player aims at (Amendment U, ADR317);
+        for v1 a campaign runs 260 ticks from founding and returns the
+        world state, with the Party clock kept as the long-term plan;
+        development runs in god mode first, everything visible, filters
+        later. Canon verbs were left to the lead's judgment, "interesting
+        enough for a demonstration".
+    - >-
+        Director, 2026-12-03, asked "Pick what the word event means in the
+        events design": "Event is the schema; card is agenda item".
+    - >-
+        Director, 2026-12-03, asked "Choose what god mode shows on an
+        event's page": "Show everything on the page" ("God mode also puts
+        each actor's ranking, odds and the formulas behind an outcome on
+        the event's page itself."). This was not the lead's recommendation,
+        which was to lift fog and keep the page free of formulas.
+    - >-
+        Director, 2026-12-03, in this thread, on the events design: "lets
+        approve this".
+  context: |
+    The design "Events on the agenda"
+    (`docs/superpowers/specs/2026-11-26-events-on-the-agenda-design.md`,
+    rules E1 to E23) was approved on 27 November (ADR327 S5). Its storm law
+    was signed on 28 November as Amendment AN (ADR329). A later note that
+    called it unapproved with four questions open was stale: the four were
+    the design's first four calls for the Director to check (section 11),
+    closed by "Approve as written" and by Amendment AN.
+
+    The rulings of 3 December were made after the approval. None conflicts
+    with the design. Two touch its words: the design uses "event" for news
+    an organization could act on (its section 5), while the Director's
+    schema uses "event" for every record; and the design's pages hide
+    unearned quantities (E4) and never say why an actor chose (E16), while
+    development runs in god mode first.
+  decision: |
+    D1. EVENT IS THE SCHEMA. From 3 December "event" names the one schema of
+    records with causes. An act is a kind of event. What the events design
+    calls an event (news an organization could act on, E1 to E17) is read
+    as an AGENDA ITEM. The approved text keeps its bytes; this record and a
+    note at the head of the design set the reading. The design's other
+    words (record, news, occasion, agenda, ceremony, act, seal, reckoning,
+    long tail, page) stand.
+
+    D2. ONE ACT SCHEMA FOR EVERY ACTOR. Organizations, capital and the state
+    act through the same act schema as the player. E12 ("every organization
+    with reach to the people hit has the same occasion from the same close,
+    through the same machinery") is read to include them. No branch is
+    written for the player alone.
+
+    D3. CAUSES FORM A DAG. Every event names all of its causes, so the
+    record is a directed acyclic graph of acts and outcomes. E2's "next
+    link" and E15's long tail follow that graph back and forward; a record
+    may have more than one cause. E16's pick 3, "the page links who did
+    what after what, as the record has it", is a walk of that graph.
+
+    D4. GOD MODE SHOWS EVERYTHING ON THE PAGE. In god mode an agenda item's
+    ceremony and its page show every quantity and private particular as
+    known, and also each actor's ranking, odds and the formulas behind an
+    outcome. E4 (the quantity is earned) and E16 (no mechanical why) and
+    E10 (an option never shows a percentage, odds, a score, a multiplier or
+    a result) govern the player's view outside god mode, and become the
+    filters built later. God mode never enters the tick hash.
+
+    D5. NO CHANGE FROM THE HEX AND THE CLOCK. An agenda item's parties (E2)
+    are the targets of the acts it offers; the hex is where an act happens
+    (Amendment U, ADR317). The v1 campaign of 260 ticks changes no rule of
+    the design; its pacing count (call 16) is read over twenty years.
+  amends:
+    - >-
+        The events design, section 5's definition of event: read as agenda
+        item (D1). E4, E10 and E16 apply outside god mode (D4).
+  lead_readings_for_the_director_to_check:
+    - >-
+        Canon verbs (left to the lead): the ratified 3x3 grid (ADR177,
+        ADR187) is the player-facing grammar, and the nine practices of
+        `PracticeId` are concrete acts filed into its cells as sub-modes.
+        E9's "every other act of the workspace one key away" is the grid.
+        The code already maps three (`practice_machine_verb`): organize to
+        mobilize/canvass, agitate to mobilize/agitate, mutual aid to aid.
+        Proposed for the rest: strike to mobilize/strike (ruled, ADR176
+        item 12); investigate to investigate; blockade, occupation and
+        damage to attack; capital strike outside the player's grid, an act
+        open only to the actor that owns the named commitment, under the
+        same schema (D2). The attack cell's sub-modes have no ruling yet.
+  open_questions:
+    - >-
+        Kept open from ADR329 until storms are planned: whether a branch of
+        the timeline keeps its replay session, the words "drawn once" in
+        A22's design text, and whether a storm may write without a
+        projection.
+  related:
+    - ADR177_verb_matrix_ratified_main_ruleset
+    - ADR187_article_v_3x3_ratified
+    - ADR224_bsl_causal_composition_contract
+    - ADR314_how_the_economy_adjusts
+    - ADR317_field_and_particles
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR329_amendment_an_storms_and_dice

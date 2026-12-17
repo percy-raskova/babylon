@@ -121,6 +121,7 @@ impl CapturedRuntimeCheckpoint {
         // Cold callers supply no borrowed state/receipt witness. Keep the owned
         // complete proof for runtime restore; Archive can then release that proof.
         Ok(StoredMaterialTick {
+            company_draws: stored.company_draws,
             identity: stored.identity,
             envelope: stored.envelope,
             graph: stored.graph,
@@ -128,8 +129,10 @@ impl CapturedRuntimeCheckpoint {
             sections: stored.sections,
             register: Cow::Owned(stored.register.into_owned()),
             events: stored.events,
+            closed_fund: stored.closed_fund,
             lookup_identity: stored.lookup_identity,
             lookup_chain: stored.lookup_chain,
+            history_checkpoint: stored.history_checkpoint,
         })
     }
 }

@@ -4,6 +4,8 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::CapturedEconomicCatalog;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::{DurableMaterialRuntime, MaterialRuntimeFoundation};
+use babylon_persistence::money_journal::MoneyJournalWriter;
+use std::collections::BTreeSet;
 
 use postgres::{Config, NoTls};
 use std::fs;
@@ -138,9 +140,78 @@ fn capture_foundation() -> (MaterialRuntimeFoundation, [u8; 32]) {
     let started = Instant::now();
     let catalog = CapturedEconomicCatalog::capture(national_capture::input(), None)
         .expect("the fixture captures the authored state");
-    assert_eq!(catalog.opening().sites.len(), 60_634);
-    // Three aid children partition retained parent budgets; they add no people.
-    assert_eq!(catalog.opening().households.len(), 15_696);
+    let witness = catalog
+        .national_generation()
+        .expect("captured current grain witness");
+    assert_eq!(
+        witness.counties.len(),
+        3_144,
+        "complete source county coverage"
+    );
+    let represented: BTreeSet<_> = witness
+        .source_incidence
+        .iter()
+        .map(|i| i.destination_site)
+        .collect();
+    let domestic = catalog
+        .opening()
+        .sites
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.location,
+                babylon_kernel::economic_location::EconomicLocation::County(_)
+            )
+        })
+        .count();
+    assert_eq!(
+        domestic,
+        represented.len(),
+        "each generated domestic site has source incidence"
+    );
+    assert!(
+        catalog.opening().sites.len() < 60_634,
+        "actual principal reduction before relation expansion"
+    );
+    let mut represented_households: BTreeSet<_> = witness
+        .household_incidence
+        .iter()
+        .map(|incidence| incidence.destination)
+        .collect();
+    let aid = catalog
+        .national_aid_capture()
+        .expect("captured protected children");
+    for child in &aid.children {
+        assert!(
+            represented_households.contains(&child.parent),
+            "protected parent remains live"
+        );
+        assert!(
+            represented_households.insert(child.principal),
+            "each child is distinct"
+        );
+    }
+    let domestic_households: BTreeSet<_> = catalog
+        .opening()
+        .households
+        .iter()
+        .filter(|household| {
+            matches!(
+                household.location,
+                babylon_kernel::economic_location::EconomicLocation::County(_)
+            )
+        })
+        .map(|household| household.principal_id)
+        .collect();
+    assert_eq!(
+        domestic_households, represented_households,
+        "exact current household incidence"
+    );
+    assert_eq!(
+        catalog.opening().households.len(),
+        domestic_households.len() + 18,
+        "twelve external groups and six dependencies remain separate"
+    );
     let foundation = catalog
         .create_foundation(
             ReplaySessionId::try_from("national-save-growth-current17")
@@ -257,6 +328,11 @@ fn actual_encoded_national_tick_measures_postgresql_growth_and_recovery() {
         national_playable::qualify(&config, campaign, periods, run_started);
         return;
     }
+    babylon_persistence::observer_reader::provision_observer_role(&config)
+        .expect("grant the full observer its confined views");
+    let observer = national_playable::accounting_reader();
+    let publisher = MoneyJournalWriter::connect(&config).expect("owned projection publisher");
+    let mut cursor = None;
     let (foundation, foundation_digest) = capture_foundation();
     let started = Instant::now();
     let mut runtime = DurableMaterialRuntime::create(&config, campaign, foundation)
@@ -296,6 +372,9 @@ fn actual_encoded_national_tick_measures_postgresql_growth_and_recovery() {
             world
         );
         eprintln!("authoritative national tick={tick} parity_elapsed={parity_elapsed:?}");
+        publisher
+            .publish_with_cursor(&observer, campaign, tick, &mut cursor)
+            .expect("all source-bound economic facts published before storage measurement");
         snapshot(&format!("tick-{tick:02}"), campaign);
         drop(runtime);
         let started = Instant::now();

@@ -5,11 +5,14 @@ mod session;
 
 #[cfg(test)]
 pub(crate) use session::BslSqlValue;
+#[cfg(test)]
+pub(crate) use session::PRUNE_GRAPH_KEYFRAMES;
 pub(crate) use session::{
     bytea_copy_text, capture_campaign_foundation, finish_csv_copy, insert_campaign_foundation_rows,
-    insert_typed_tick_pre_marker_rows, reconstruct_graph_foundation_session,
-    verify_captured_foundation_components, verify_runtime_schema, verify_runtime_schema_client,
-    write_bsl_csv_row, write_csv_row, CapturedCampaignFoundation,
+    insert_typed_tick_pre_marker_rows, prepare_committed_tick_timed,
+    reconstruct_graph_foundation_session, verify_captured_foundation_components,
+    verify_runtime_schema, verify_runtime_schema_client, verify_runtime_schema_client_timed,
+    write_bsl_csv_row, write_csv_row, CapturedCampaignFoundation, PeriodGraphStorage,
 };
 pub use session::{
     hydrate_campaign_foundation, prepare_committed_tick, CommittedTickReceipt,
@@ -33,16 +36,24 @@ use postgres::GenericClient;
 
 #[cfg(test)]
 mod live_tests {
+    use postgres::Error as PostgresError;
+    #[path = "city_pd_atomic.rs"]
+    mod city_pd_atomic;
+    #[path = "live_membership_values.rs"]
+    mod live_membership_values;
     #[path = "material_open.rs"]
     mod material_open;
+    #[path = "organizer_allocation_atomic.rs"]
+    mod organizer_allocation_atomic;
     #[path = "territory_controls/controls.rs"]
     mod territory_controls;
     use super::super::postgres_catalog;
     use super::*;
-    use crate::material_storage::LookupAnchor;
+    use crate::material_storage::{LookupAnchor, MaterialProvenance};
     use crate::michigan_content::MichiganContentPreset;
     use crate::michigan_material::MichiganDeliveryPreset;
     use crate::michigan_material::MichiganMaterialCatalog;
+    use crate::test_support::EventContinuityDatabase;
     use babylon_kernel::content_digest;
     use babylon_material_circuit::MaterialCatalog;
     use babylon_tick::material_world::MaterialWorldRegister;
@@ -61,7 +72,7 @@ mod live_tests {
         catalog: &MaterialCatalog,
         base: &[u8],
     ) -> Vec<u8> {
-        let opening = crate::material_storage::seed(catalog, base)
+        let opening = crate::material_storage::seed(catalog, base, None)
             .expect("the fixture seeds the authored rows");
         let mut chain = crate::material_storage::initial_lookup_chain(&opening)
             .expect("the opening register builds its first lookup chain");
@@ -90,8 +101,11 @@ mod live_tests {
         let lookup = loaded.expect("the fixture carries the loaded value");
         let row=owner.query_one("SELECT register_storage_bytes,receipt_storage_bytes FROM babylon_state.material_tick_v3 WHERE campaign_id=$1::uuid AND resolve_tick=2",&[campaign.as_uuid()]).expect("the seeded row is present exactly once");
         let (register, mut receipts) = crate::material_storage::decode(
-            catalog,
-            &opening,
+            MaterialProvenance {
+                catalog,
+                opening: &opening,
+                resolver: None,
+            },
             2,
             row.get::<_, &[u8]>(0),
             row.get::<_, &[u8]>(1),
@@ -124,8 +138,11 @@ mod live_tests {
         assert_eq!(encoded.lookup.entries(), lookup.lookup.entries());
         assert_eq!(
             crate::material_storage::decode(
-                catalog,
-                &opening,
+                MaterialProvenance {
+                    catalog,
+                    opening: &opening,
+                    resolver: None
+                },
                 2,
                 &encoded.register_storage_bytes,
                 &encoded.receipt_storage_bytes,
@@ -137,6 +154,49 @@ mod live_tests {
             receipts
         );
         encoded.receipt_storage_bytes
+    }
+
+    fn publication_statistics(client: &mut Client) -> Vec<(String, String, String)> {
+        client
+            .query(
+                "SELECT relation.relname,attribute.attname,statistics.xmin::text \
+                 FROM pg_catalog.pg_statistic AS statistics \
+                 JOIN pg_catalog.pg_class AS relation ON relation.oid=statistics.starelid \
+                 JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace \
+                 JOIN pg_catalog.pg_attribute AS attribute \
+                   ON attribute.attrelid=relation.oid AND attribute.attnum=statistics.staattnum \
+                 WHERE namespace.nspname='babylon_state' AND relation.relname IN (\
+                 'event_field_chunk_v1','event_parent_chunk_v1','event_text_lookup_v1',\
+                 'event_key_lookup_v1','graph_string_lookup_v1','tick_choice_receipt_v1',\
+                 'tick_commit','graph_node_chunk_v1','graph_node_f64_chunk_v1',\
+                 'graph_node_vector_v1','graph_node_lookup_v1') \
+                 ORDER BY relation.relname,attribute.attname",
+                &[],
+            )
+            .expect("publication statistics are visible in the owned database")
+            .iter()
+            .map(|row| (row.get(0), row.get(1), row.get(2)))
+            .collect()
+    }
+
+    fn assert_first_publication_statistics(rows: &[(String, String, String)]) {
+        for (relation, column) in [
+            ("event_field_chunk_v1", "event_ordinals"),
+            ("event_parent_chunk_v1", "event_ordinals"),
+            ("event_text_lookup_v1", "text_id"),
+            ("graph_string_lookup_v1", "string_id"),
+            ("tick_commit", "resolve_tick"),
+            ("graph_node_chunk_v1", "vector_id"),
+            ("graph_node_f64_chunk_v1", "qname_id"),
+            ("graph_node_vector_v1", "node_ids"),
+            ("graph_node_lookup_v1", "node_id"),
+        ] {
+            assert!(
+                rows.iter()
+                    .any(|(table, attribute, _)| table == relation && attribute == column),
+                "first committed rows need planner statistics for {relation}.{column}"
+            );
+        }
     }
 
     #[test]
@@ -165,6 +225,13 @@ mod live_tests {
         let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0033_0c01_1055));
         let mut runtime = DurableMaterialRuntime::create(&config, campaign, foundation)
             .expect("the test database creates the fixture campaign");
+        let mut owner = config
+            .connect(NoTls)
+            .expect("the test database accepts the connection");
+        assert!(
+            publication_statistics(&mut owner).is_empty(),
+            "cold tables have no statistics"
+        );
         let before = runtime.session().material().canonical_bytes().to_vec();
         let mut sink = CollectingSink::default();
         let actions = OrderedPracticeActionBatch::empty(
@@ -178,9 +245,10 @@ mod live_tests {
         assert_eq!(runtime.session().material().canonical_bytes(), before);
         assert!(runtime.diagnostic_receipt().is_none());
         assert_eq!(sink.events.len(), 0);
-        let mut owner = config
-            .connect(NoTls)
-            .expect("the test database accepts the connection");
+        assert!(
+            publication_statistics(&mut owner).is_empty(),
+            "failed publication rolls back statistics"
+        );
         let count: i64 = owner
             .query_one(
                 "SELECT count(*) FROM babylon_state.tick_commit WHERE campaign_id=$1::uuid",
@@ -193,6 +261,8 @@ mod live_tests {
         runtime
             .advance_and_commit(&mut sink, &actions)
             .expect("the prepared tick advances and commits");
+        let first_statistics = publication_statistics(&mut owner);
+        assert_first_publication_statistics(&first_statistics);
         let mut stale = DurableMaterialRuntime::open(&config, campaign, digest)
             .expect("the fixture opens the authored source");
         let actions = OrderedPracticeActionBatch::empty(
@@ -210,6 +280,11 @@ mod live_tests {
                 .expect("the fixture call `diagnostic_receipt` succeeds for the authored inputs")
                 .commit_disposition(),
             ReplayCommitDisposition::ReconciledAfterAmbiguousCommit
+        );
+        assert_eq!(
+            publication_statistics(&mut owner),
+            first_statistics,
+            "second publication and acknowledgement recovery do not refresh statistics"
         );
         let reopened = DurableMaterialRuntime::open(&config, campaign, digest)
             .expect("the fixture opens the authored source");
@@ -246,6 +321,11 @@ mod live_tests {
                 .advance_and_commit(&mut refused_sink, &actions)
                 .expect("the prepared tick advances and commits"),
             identity
+        );
+        assert_eq!(
+            publication_statistics(&mut owner),
+            first_statistics,
+            "reopening and stale-command reconciliation preserve the first refresh"
         );
         drop(owner);
         drop(reopened);
@@ -366,15 +446,6 @@ mod live_tests {
         );
         database.cleanup();
     }
-    fn event_control_config() -> Config {
-        let mut config = validated_base_config();
-        let database =
-            std::env::var("BABYLON_EVENT_COPY_DATABASE").expect("the fixture variable is bound");
-        assert!(database.starts_with("per337_event_continuity_"));
-        config.dbname(&database);
-        config
-    }
-
     fn event_control_runtime(
         config: &Config,
         suffix: u128,
@@ -449,7 +520,8 @@ mod live_tests {
     #[test]
     #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
     fn live_event_copy_matches_reference_rows_and_rolls_back() {
-        let config = event_control_config();
+        let database = EventContinuityDatabase::create("copy");
+        let config = database.config().clone();
         let mut runtime = event_control_runtime(&config, 0x337_c0f1);
         let campaign = runtime.campaign_id();
         let actions = OrderedPracticeActionBatch::empty(
@@ -580,7 +652,19 @@ mod live_tests {
             .expect("the test database applies the setup statement");
         client
             .execute(
-                "INSERT INTO babylon_state.tick_commit VALUES($1,1,3,$2,$2)",
+                "INSERT INTO babylon_state.graph_component_digest_v1 SELECT $1,1,tag,0,0,$2 FROM pg_catalog.generate_series(1,9) tag",
+                &[campaign.as_uuid(), &&[1_u8; 32][..]],
+            )
+            .expect("the test database applies the setup statement");
+        client
+            .execute(
+                "INSERT INTO babylon_state.graph_keyframe_v1 VALUES($1,1,1,0,$2,'\\x00'::bytea)",
+                &[campaign.as_uuid(), &&[1_u8; 32][..]],
+            )
+            .expect("the test database applies the setup statement");
+        client
+            .execute(
+                "INSERT INTO babylon_state.tick_commit VALUES($1,1,4,$2,$2)",
                 &[campaign.as_uuid(), &&[1_u8; 32][..]],
             )
             .expect("the test database applies the setup statement");
@@ -589,7 +673,8 @@ mod live_tests {
     #[test]
     #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
     fn live_event_marker_continuity_is_atomic_and_immutable() {
-        let config = event_control_config();
+        let database = EventContinuityDatabase::create("marker");
+        let config = database.config().clone();
         let mut runtime = event_control_runtime(&config, 0x337_ce11);
         let campaign = runtime.campaign_id();
         let mut client = config
@@ -680,7 +765,8 @@ mod live_tests {
     #[test]
     #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
     fn live_event_arrays_refuse_shape_null_and_inactive_lanes_atomically() {
-        let config = event_control_config();
+        let database = EventContinuityDatabase::create("arrays");
+        let config = database.config().clone();
         let runtime = event_control_runtime(&config, 0x337_a221);
         let campaign = runtime.campaign_id();
         let mut client = config
@@ -705,7 +791,8 @@ mod live_tests {
     #[test]
     #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
     fn live_event_marker_refuses_chunk_gap_missing_choice_and_orphan_field() {
-        let config = event_control_config();
+        let database = EventContinuityDatabase::create("guard");
+        let config = database.config().clone();
         let runtime = event_control_runtime(&config, 0x337_a222);
         let campaign = runtime.campaign_id();
         let mut client = config
@@ -864,26 +951,46 @@ mod live_tests {
 
         fn create_from_template(base: &Config, template: &str, label: &str) -> Self {
             assert!(label.bytes().all(|byte| byte.is_ascii_lowercase()));
-            assert!(template
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'));
-            let name = format!("per281_runtime_{label}_{}", std::process::id());
-            let mut admin = base.clone();
-            admin.dbname("postgres");
-            let sql = format!("CREATE DATABASE \"{name}\" OWNER test TEMPLATE \"{template}\"");
-            admin
-                .connect(NoTls)
-                .expect("admin connection")
-                .batch_execute(&sql)
+            let mut database = Self::uncreated(base, label);
+            let mut admin = database.admin.connect(NoTls).expect("admin connection");
+            database
+                .create_clone(&mut admin, template)
                 .expect("runtime clone creation");
-            let database = Self {
-                name,
-                admin,
-                active: true,
-            };
+            database.active = true;
             session::verify_runtime_schema(&database.config(base))
                 .expect("current schema authority");
             database
+        }
+
+        fn uncreated(base: &Config, label: &str) -> Self {
+            let name = format!("per281_runtime_{label}_{}", std::process::id());
+            let mut admin = base.clone();
+            admin.dbname("postgres");
+            Self {
+                name,
+                admin,
+                active: false,
+            }
+        }
+
+        // The outer owner may retire this sole clone only after the test exits
+        // and seals its transcript. No in-test operation arms its destructor.
+        fn retained_allocation(base: &Config) -> Self {
+            Self::uncreated(base, "allocationatomic")
+        }
+
+        fn create_clone(
+            &self,
+            admin: &mut postgres::Client,
+            template: &str,
+        ) -> Result<(), PostgresError> {
+            assert!(template
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+            admin.batch_execute(&format!(
+                r#"CREATE DATABASE "{}" OWNER test TEMPLATE "{template}""#,
+                self.name
+            ))
         }
 
         fn cleanup(mut self) {
@@ -893,6 +1000,9 @@ mod live_tests {
         }
 
         fn try_drop_database(&self) -> Result<(), ()> {
+            if !self.active {
+                return Err(());
+            }
             let sql = format!("DROP DATABASE IF EXISTS \"{}\" WITH (FORCE)", self.name);
             self.admin
                 .connect(NoTls)

@@ -1,6 +1,6 @@
 //! Independent native service wire witnesses; no Rust layout or encoder-derived fixture.
 use babylon_tick::material_world;
-const DOMAIN: &[u8] = b"babylon.material-tick-receipts.v18\0";
+const DOMAIN: &[u8] = b"babylon.material-tick-receipts.v20\0";
 fn quantities(bytes: &mut Vec<u8>, values: &[u64]) {
     for value in values {
         bytes.extend_from_slice(&value.to_be_bytes());
@@ -58,9 +58,9 @@ fn row(tag: u8, key: u8) -> Vec<u8> {
 }
 fn envelope(tag: u8, rows: &[Vec<u8>]) -> Vec<u8> {
     let mut bytes = DOMAIN.to_vec();
-    bytes.extend_from_slice(&18_u32.to_be_bytes());
+    bytes.extend_from_slice(&20_u32.to_be_bytes());
     quantities(&mut bytes, &[1]);
-    for family in 1..=36 {
+    for family in 1..=37 {
         bytes.push(family);
         quantities(
             &mut bytes,
@@ -94,6 +94,37 @@ fn service_receipts_keep_performance_satisfaction_market_and_output_distinct() {
         ),
         (2, 6)
     );
+}
+#[test]
+fn a_priced_out_market_decision_round_trips_and_keeps_its_direction() {
+    // Requested 3, admitted 3, performed 3 of 4: the price was the market's, so the next one is not
+    // below the old (2 to 3).
+    let mut priced_out = row(22, 1);
+    priced_out[160..168].copy_from_slice(&3_u64.to_be_bytes());
+    assert_eq!(priced_out[224], 3);
+    priced_out[224] = 6;
+    let decoded = material_world::decode_material_receipts(&envelope(22, &[priced_out.clone()]))
+        .expect("reason 6 is a declared decision");
+    let market = &decoded.service_markets[0];
+    assert_eq!(market.reason as u8, 6);
+    assert_eq!(
+        (
+            market.old_price.micro_units(),
+            market.next_price.micro_units()
+        ),
+        (2, 3)
+    );
+    // A price that fell is not a priced-out decision, and neither is an admission left unperformed.
+    let mut fell = priced_out.clone();
+    fell[208..224].copy_from_slice(&1_i128.to_be_bytes());
+    assert!(material_world::decode_material_receipts(&envelope(22, &[fell])).is_err());
+    let mut unperformed = priced_out;
+    unperformed[160..168].copy_from_slice(&2_u64.to_be_bytes());
+    assert!(material_world::decode_material_receipts(&envelope(22, &[unperformed])).is_err());
+    // The tag after it is still undeclared.
+    let mut beyond = row(22, 1);
+    beyond[224] = 7;
+    assert!(material_world::decode_material_receipts(&envelope(22, &[beyond])).is_err());
 }
 #[test]
 fn service_rows_refuse_false_partitions_costs_periods_and_noncanonical_keys() {

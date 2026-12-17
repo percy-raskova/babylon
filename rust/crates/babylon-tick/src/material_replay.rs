@@ -3,15 +3,30 @@
 //! Physical closing and admitted staffing join the detached graph transaction
 //! before identity finalization. One acknowledgement publishes both owners.
 
+#[path = "company_portfolio_bridge.rs"]
+pub(crate) mod portfolios;
+use crate::class_reading::{self, ClassReadingEffects, ClassReadingError, ClassReceipts};
+use crate::class_wage_hours::{self, HouseholdWageHours};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
 use crate::material_state::MaterialStateRows;
-use crate::material_world::{MaterialWorldError, MaterialWorldRegister, PreparedMaterialWorld};
+use crate::material_world::{
+    CountyReviewRegister, MaterialWorldError, MaterialWorldRegister, PayFightAsks,
+    PayFightRegister, PreparedMaterialWorld,
+};
+use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
     ReplayTickError, ReplayTickSession,
 };
+use babylon_bsl::causal_contract::AuditReceipt;
+use babylon_graph::stable_element::StableElementResolver;
+use babylon_kernel::currency::Currency;
+use babylon_practice_contract::PublicVenueHistory;
+use babylon_practice_contract::StateForces;
+pub use portfolios::CompanyGraphError;
+use std::collections::BTreeSet;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::allocator_state::AllocatorState;
@@ -29,9 +44,14 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    AidResolveInput, AidTransport, CircuitAccounting, MaterialCatalog, MaterialCircuitError,
+    AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
+    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    MaterialCircuitTransition, OrganizationAccountId, PeriodCloseInputs, PeriodOrderError,
+    PeriodOrders, UnitId,
 };
-use babylon_practice_contract::{OrderedPracticeActionBatch, OrganizerCommitment};
+use babylon_practice_contract::{
+    OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents, PeriodEventsError,
+};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
@@ -44,6 +64,13 @@ pub const TICK_IDENTITY_BYTES: usize = TICK_DOMAIN.len() + 12 + 7 * 32;
 pub enum MaterialBaseError {
     World(MaterialWorldError),
     Staffing(MaterialStaffingError),
+    /// The class reading of ADR342 refused the period's receipts or its hypergraph.
+    ClassReading(ClassReadingError),
+    Company(CompanyGraphError),
+    CompanyFieldOwner {
+        rule_id: String,
+        field: String,
+    },
     /// A BSL rule could overwrite a graph field owned by native staffing.
     StaffingFieldOwner {
         rule_id: String,
@@ -55,6 +82,9 @@ pub enum MaterialBaseError {
         error: ContractError,
     },
     Period,
+    /// The orders of the period were refused by the close (ADR323), or given to a catalog whose people do not
+    /// look for work in their place.
+    Order(PeriodOrderError),
     MissingCandidate,
     /// Accepted gift did not match its captured material mandate exactly.
     AidMandateMismatch,
@@ -86,13 +116,78 @@ impl From<MaterialStaffingError> for MaterialBaseError {
     }
 }
 
+pub(crate) struct MaterialBaseClose {
+    pub(crate) world: PreparedMaterialWorld,
+    pub(crate) staffing: StaffingEffects,
+    pub(crate) company_writes: Vec<AuditReceipt>,
+    /// The class reading's audit receipts; empty unless the graph carries the class layer.
+    pub(crate) class_writes: Vec<AuditReceipt>,
+}
+
 pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) catalog: &'a MaterialCatalog,
     pub(crate) opening: &'a MaterialWorldRegister,
     pub(crate) labor: &'a StaffingComposition,
     pub(crate) commitment: Option<&'a OrganizerCommitment>,
+    pub(crate) venue_sources: &'a [AdmittedPublicVenueSource],
+    /// The state and federal forces the campaign carries (ADR347 E.2).
+    pub(crate) forces: &'a StateForces,
+    /// The orders of the period (ADR323), when it has any; the register stores what they did.
+    pub(crate) orders: Option<&'a PeriodOrders>,
 }
 impl MaterialBaseInputs<'_> {
+    fn agency_inputs(
+        &self,
+        resolver: &StableElementResolver,
+    ) -> Result<Vec<AgencyAttendanceInput>, MaterialBaseError> {
+        let Some(pd) = self.opening.city_pd() else {
+            return Ok(Vec::new());
+        };
+        pd.validate(
+            self.catalog,
+            self.opening.state(),
+            self.opening.completed_tick(),
+            resolver,
+        )
+        .map_err(|error| MaterialBaseError::World(MaterialWorldError::CityPd(error)))?;
+        let decision = pd
+            .state
+            .last_decision
+            .as_ref()
+            .ok_or(MaterialWorldError::Wire)?;
+        let babylon_practice_contract::CityPdDecision::Selected(intent) = &decision.decision else {
+            return Ok(Vec::new());
+        };
+        if intent.source_period != self.opening.completed_tick()
+            || intent.resolve_period != self.opening.state().period
+        {
+            return Err(MaterialWorldError::PeriodMismatch.into());
+        }
+        let principal =
+            FinalDemandPrincipalId::from_bytes(pd.config.investigator_household_account_id);
+        let residence = self
+            .opening
+            .state()
+            .final_demand_principals
+            .iter()
+            .find(|row| row.id == principal)
+            .ok_or(MaterialWorldError::Wire)?
+            .location;
+        Ok(vec![AgencyAttendanceInput {
+            intent_id: intent.intent_id,
+            shift_id: babylon_material_circuit::agency_shift_id(
+                intent.resolve_period,
+                intent.intent_id,
+            ),
+            agency: OrganizationAccountId::from_bytes(pd.config.agency_account_id),
+            principal_id: principal,
+            residence,
+            labor_unit_id: UnitId::from_bytes(pd.config.labor_unit_id),
+            due_period: intent.resolve_period,
+            hours: pd.config.visit_hours,
+            hourly_rate: Currency::from_micro_units(pd.config.hourly_wage_micros),
+        }])
+    }
     pub(crate) fn validate_actions(
         &self,
         actions: &OrderedPracticeActionBatch,
@@ -119,7 +214,7 @@ impl MaterialBaseInputs<'_> {
         }
     }
     fn aid_inputs(&self) -> Result<Vec<AidResolveInput>, MaterialBaseError> {
-        use babylon_practice_contract::{OrganizerAidKind, OrganizerChoice};
+        use babylon_practice_contract::{OrganizerAidKind, OrganizerAllocation, OrganizerChoice};
         let Some(accepted) = self.commitment else {
             return Ok(Vec::new());
         };
@@ -167,22 +262,153 @@ impl MaterialBaseInputs<'_> {
         {
             return Err(MaterialBaseError::AidMandateMismatch);
         }
-        // The capture bounds the request; the material owner determines actual fulfillment.
+        let binding = config
+            .aid_bindings
+            .iter()
+            .find(|row| row.kind == gift.kind)
+            .ok_or(MaterialBaseError::AidMandateMismatch)?;
+        let OrganizerAllocation::Aid {
+            food_quantity,
+            cash_micros,
+        } = accepted.command.allocation
+        else {
+            return Err(MaterialBaseError::AidMandateMismatch);
+        };
+        if binding.maximum_food_quantity != mandate.maximum_quantity
+            || binding.maximum_cash_micros != mandate.maximum_cash.micro_units()
+            || binding.initial_food_quantity != mandate.initial_quantity
+            || binding.initial_cash_micros != mandate.initial_cash.micro_units()
+            || matches!(
+                binding.receiving_consent,
+                babylon_practice_contract::OrganizerGiftConsent::Accept
+            ) != matches!(
+                mandate.food_receiving,
+                babylon_material_circuit::AidReceiving::Accept
+            )
+            || matches!(
+                binding.cash_receiving_consent,
+                babylon_practice_contract::OrganizerGiftConsent::Accept
+            ) != matches!(
+                mandate.cash_receiving,
+                babylon_material_circuit::AidReceiving::Accept
+            )
+        {
+            return Err(MaterialBaseError::AidMandateMismatch);
+        }
         Ok(vec![AidResolveInput {
             mandate_id: mandate.id,
             source_hash: mandate.source_hash,
             admitted_period: accepted.command.expected_period,
             donor_actor: gift.donor_actor_id,
             recipient_actor: gift.recipient_actor_id,
-            quantity: mandate.maximum_quantity,
+            quantity: food_quantity,
+            cash: babylon_kernel::currency::Currency::from_micro_units(cash_micros),
         }])
     }
+    /// The close. A catalog whose people look for work in their place closes with what the stop rule
+    /// remembers of each workplace, read from the graph (PER-371); any other closes as it always has.
+    fn close(
+        &self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        inputs: PeriodCloseInputs<'_>,
+    ) -> Result<ClosedMaterialPeriod, MaterialBaseError> {
+        if self.catalog.seeks_in_place() != self.labor.seeks_in_place() {
+            return Err(MaterialStaffingError::NodeBinding.into());
+        }
+        if !self.catalog.seeks_in_place() {
+            // The orders of a period are carried only where people look for work in their place (the country).
+            if self.orders.is_some() {
+                return Err(MaterialBaseError::Order(
+                    PeriodOrderError::StaffingWithoutSeekers,
+                ));
+            }
+            return Ok(
+                babylon_material_circuit::close_material_period_with_portfolios(
+                    self.catalog,
+                    self.opening.state(),
+                    inputs.aid,
+                    inputs.collections,
+                    inputs.agency,
+                    inputs.previous,
+                    inputs.selections,
+                )?,
+            );
+        }
+        let standing = material_staffing::read_standing(graph, context, self.labor)?;
+        let inputs = PeriodCloseInputs {
+            standing: Some(&standing),
+            ..inputs
+        };
+        match self.orders {
+            None => Ok(babylon_material_circuit::close_material_period_with_inputs(
+                self.catalog,
+                self.opening.state(),
+                &inputs,
+            )?),
+            Some(orders) => babylon_material_circuit::close_material_period_with_ordered_inputs(
+                self.catalog,
+                self.opening.state(),
+                &inputs,
+                orders,
+            )
+            .map_err(|error| match error {
+                babylon_material_circuit::OrderedCloseError::Order(order) => {
+                    MaterialBaseError::Order(order)
+                }
+                babylon_material_circuit::OrderedCloseError::Circuit(circuit) => circuit.into(),
+            }),
+        }
+    }
+
+    /// The staffing and the finish of a closed period: by place for a catalog that seeks in place, else
+    /// pool by pool.
+    fn staff(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        closed: ClosedMaterialPeriod,
+    ) -> Result<(StaffingEffects, MaterialCircuitTransition), MaterialBaseError> {
+        if self.catalog.seeks_in_place() {
+            let (effects, placed) = material_staffing::apply_place_staffing(
+                graph,
+                context,
+                self.labor,
+                self.catalog,
+                &closed,
+            )?;
+            let transition = closed.finish_with_place_staffing(self.catalog, &placed)?;
+            return Ok((effects, transition));
+        }
+        let bindings = self
+            .labor
+            .bindings()
+            .iter()
+            .map(|row| row.pool().clone())
+            .collect::<Vec<_>>();
+        let requests = closed.staffing_requests(self.catalog, &bindings)?;
+        let effects = material_staffing::apply_material_staffing(
+            graph,
+            context,
+            self.labor,
+            closed.closing_period(),
+            &requests,
+            closed.household_lifecycle(),
+        )?;
+        let transition = closed.finish_with_workforce(
+            self.catalog,
+            effects.next_labor().to_vec(),
+            effects.next_member_labor().to_vec(),
+        )?;
+        Ok((effects, transition))
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         tick: i64,
-    ) -> Result<(PreparedMaterialWorld, Option<StaffingEffects>), MaterialBaseError> {
+    ) -> Result<MaterialBaseClose, MaterialBaseError> {
         if u64::try_from(tick).ok() != self.opening.completed_tick().checked_add(1) {
             return Err(MaterialBaseError::Period);
         }
@@ -195,6 +421,7 @@ impl MaterialBaseInputs<'_> {
                 self.opening.state(),
             )?;
             let aid_inputs = self.aid_inputs()?;
+            let agency_inputs = self.agency_inputs(context.resolver)?;
             let collection_inputs = match (
                 self.opening.organizer_config(),
                 self.opening.organizer_state(),
@@ -211,38 +438,98 @@ impl MaterialBaseInputs<'_> {
                 (None, None) if self.commitment.is_none() => vec![],
                 _ => return Err(MaterialWorldError::Wire.into()),
             };
-            let closed = babylon_material_circuit::close_material_period_with_support(
-                self.catalog,
-                self.opening.state(),
-                &aid_inputs,
-                &collection_inputs,
+            let previous = self.opening.company_portfolios();
+            let selections = previous
+                .map(|register| portfolios::selections(graph, context, register))
+                .transpose()
+                .map_err(MaterialBaseError::Company)?
+                .unwrap_or_default();
+            let closed = self.close(
+                &*graph,
+                context,
+                PeriodCloseInputs {
+                    aid: &aid_inputs,
+                    collections: &collection_inputs,
+                    agency: &agency_inputs,
+                    previous,
+                    selections: &selections,
+                    standing: None,
+                },
             )?;
-            let bindings = composition
-                .bindings()
-                .iter()
-                .map(|row| row.pool().clone())
-                .collect::<Vec<_>>();
-            let requests = closed.staffing_requests(self.catalog, &bindings)?;
-            let effects = material_staffing::apply_material_staffing(
+            let (effects, mut transition) = self.staff(graph, context, closed)?;
+            transition.staffing_members = effects.member_receipts().to_vec();
+            transition
+                .resident_workforce_attrition
+                .clone_from(&effects.attrition);
+            // After payments and staffing close, the period's relations are read into the
+            // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
+            let class_writes = read_classes(
                 graph,
                 context,
                 composition,
-                closed.closing_period(),
-                &requests,
-            )?;
-            let mut transition = closed.finish_with_workforce(
                 self.catalog,
-                effects.next_labor().to_vec(),
-                effects.next_member_labor().to_vec(),
+                self.opening.state(),
+                &transition,
             )?;
-            transition.staffing_members = effects.member_receipts().to_vec();
-            Ok((
-                self.opening
-                    .prepare_transition(self.catalog, transition, self.commitment)?,
-                Some(effects),
-            ))
+            let world = self.opening.prepare_transition(
+                self.catalog,
+                transition,
+                self.commitment,
+                self.venue_sources,
+                self.forces,
+                self.orders,
+            )?;
+            let company_writes = world
+                .register()
+                .company_portfolios()
+                .map(|register| portfolios::publish(graph, context, register))
+                .transpose()
+                .map_err(MaterialBaseError::Company)?
+                .unwrap_or_default();
+            Ok(MaterialBaseClose {
+                world,
+                staffing: effects,
+                company_writes,
+                class_writes,
+            })
         }
     }
+}
+
+/// The class reading of one closed period, read from the transition's receipts and, for the
+/// hours back through wages, from the period's opening state.
+fn read_classes(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    composition: &StaffingComposition,
+    catalog: &MaterialCatalog,
+    before: &MaterialCircuitState,
+    transition: &MaterialCircuitTransition,
+) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    // Without the class layer the ledger is not folded, so the period's bytes are unchanged.
+    let wage_hours = if class_reading::has_class_layer(graph) {
+        class_wage_hours::read_wage_hours(catalog, before, transition)
+            .map_err(|error| MaterialBaseError::ClassReading(ClassReadingError::WageHours(error)))?
+    } else {
+        HouseholdWageHours::new()
+    };
+    class_reading::apply_class_reading(
+        graph,
+        context,
+        composition,
+        ClassReceipts {
+            staffing_members: &transition.staffing_members,
+            member_labor_use: &transition.member_labor_use,
+            wage_accruals: &transition.wage_accruals,
+            company_distributions: &transition.company_distributions,
+            public_budgets: &transition.public_budgets,
+            adjustments: &transition.adjustments,
+            household_lifecycle: &transition.household_lifecycle,
+            wage_hours: &wage_hours,
+        },
+    )
+    .map(ClassReadingEffects::into_audit_receipts)
+    .map_err(MaterialBaseError::ClassReading)
 }
 
 /// Closed errors at the material session boundary.
@@ -255,6 +542,8 @@ pub enum MaterialReplayError {
     ClockExhausted,
     StaleCandidate,
     Identity,
+    /// The period's causal events do not form a record.
+    Events(PeriodEventsError),
 }
 impl std::fmt::Display for MaterialReplayError {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
@@ -429,14 +718,26 @@ pub struct MaterialReplaySession<G> {
     foundation_digest: [u8; 32],
     duration: CampaignDuration,
     labor: StaffingComposition,
+    venue_sources: Vec<AdmittedPublicVenueSource>,
+    /// The state and federal forces, recomputed from the captured content at admission and
+    /// never stored; a restore keeps them (ADR347 E.2). Boxed, so the session stays the size it
+    /// was.
+    forces: Box<StateForces>,
 }
 /// Fully prepared candidate; dropping it publishes nothing.
 pub struct PreparedMaterialTick<G> {
     graph: PreparedReplayTick<G>,
     material: PreparedMaterialWorld,
     identity: IdentifiedMaterialTick,
+    events: PeriodEvents,
 }
 impl<G> PreparedMaterialTick<G> {
+    /// The period's causal events and the decision bodies they name, which
+    /// the period commit stores with the marker. They are not hashed.
+    #[must_use]
+    pub const fn events(&self) -> &PeriodEvents {
+        &self.events
+    }
     #[must_use]
     pub const fn graph_report(&self) -> &IdentifiedTickReport {
         self.graph.report()
@@ -479,9 +780,21 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         if material.catalog_digest() != catalog.catalog_digest() {
             return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
         }
+        material.validate_city_pd_resolver(&catalog, graph.stable_resolver())?;
         graph.validate_material_cycle()?;
         graph.validate_organizer_cycle(material.organizer_state().is_some())?;
-        graph.validate_staffing_ownership()?;
+        graph.validate_city_pd_cycle(material.city_pd().is_some())?;
+        graph.validate_county_review_cycle(material.county_review().is_some())?;
+        graph.validate_material_field_ownership(catalog.company_portfolios.is_some())?;
+        let venue_sources = match material.public_venue() {
+            Some(history) => vec![crate::public_venue::admit_public_venue_source(
+                history,
+                crate::public_venue::PublicVenueSourceProof::InitialNotice,
+            )
+            .map_err(|_| MaterialReplayError::Material(MaterialWorldError::Wire))?],
+            None => Vec::new(),
+        };
+        validate_venue_sources(material.public_venue(), &venue_sources)?;
         Ok(Self {
             graph,
             material,
@@ -489,11 +802,37 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             foundation_digest,
             duration,
             labor,
+            venue_sources,
+            forces: Box::default(),
         })
+    }
+
+    /// The session with the state and federal forces its admission recomputed (ADR347 E.2).
+    /// They are no part of the register's bytes, so the opening's digest does not change.
+    /// # Errors
+    /// Refuses a malformed force, or forces for a campaign without City PD.
+    pub fn with_forces(mut self, forces: StateForces) -> Result<Self, MaterialReplayError> {
+        let carried = forces.state_police.is_some() || forces.federal.is_some();
+        if forces.validate().is_err() || (carried && self.material.city_pd().is_none()) {
+            return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
+        }
+        self.forces = Box::new(forces);
+        Ok(self)
+    }
+
+    /// The state and federal forces the session carries.
+    #[must_use]
+    pub fn forces(&self) -> &StateForces {
+        &self.forces
     }
     #[must_use]
     pub const fn graph_session(&self) -> &ReplayTickSession<G> {
         &self.graph
+    }
+    /// The staffing composition the session was bound with: the nodes that hold its people.
+    #[must_use]
+    pub const fn labor(&self) -> &StaffingComposition {
+        &self.labor
     }
     #[must_use]
     pub const fn material(&self) -> &MaterialWorldRegister {
@@ -555,31 +894,100 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         actions: &OrderedPracticeActionBatch,
         commitment: Option<&OrganizerCommitment>,
     ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
+        self.prepare_advance_with_orders(actions, commitment, None)
+    }
+
+    /// Prepare the current action batch with the orders of the period (ADR323), which the register stores as
+    /// receipts of the period. In a world that weighs the pay fight the orders are the ones its last close's
+    /// weighings wrote, and this close is weighed in turn once every rule has run: the organizer's call standing
+    /// after this period's practice is the weighings' call, the organization's own account is the fund that pays
+    /// its members strike pay (PF3), and the section keeps the book and the next period's orders. `None` is `prepare_advance_with_organizer`.
+    /// # Errors
+    /// As `prepare_advance_with_organizer`; `MaterialBase(Order(..))` for orders the close refuses;
+    /// `Material(Wire)` for orders given to a world whose own weighings order the period; `Material(PayFight(..))`
+    /// for a refusal of the weighings.
+    pub fn prepare_advance_with_orders(
+        &self,
+        actions: &OrderedPracticeActionBatch,
+        commitment: Option<&OrganizerCommitment>,
+        orders: Option<&PeriodOrders>,
+    ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
         if self.duration.complete(self.completed_tick()) {
             return Err(MaterialReplayError::Horizon);
         }
         if !self.duration.can_advance(self.completed_tick()) {
             return Err(MaterialReplayError::ClockExhausted);
         }
-        let (graph, material) = self.graph.prepare_material_advance(
+        validate_venue_sources(self.material.public_venue(), &self.venue_sources)?;
+        let weighed_orders = self.material.pay_fight().and_then(PayFightRegister::orders);
+        if orders.is_some() && weighed_orders.is_some() {
+            return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
+        }
+        let orders = orders.or(weighed_orders);
+        let (graph, mut material) = self.graph.prepare_material_advance(
             actions,
             MaterialBaseInputs {
                 catalog: &self.catalog,
                 opening: &self.material,
                 labor: &self.labor,
                 commitment,
+                venue_sources: &self.venue_sources,
+                forces: &self.forces,
+                orders,
             },
         )?;
+        if self.material.city_pd().map(|pd| &pd.config)
+            != material.register().city_pd().map(|pd| &pd.config)
+            || self
+                .material
+                .county_review()
+                .map(CountyReviewRegister::config)
+                != material
+                    .register()
+                    .county_review()
+                    .map(CountyReviewRegister::config)
+            || self.material.public_venue().map(|venue| &venue.policy)
+                != material
+                    .register()
+                    .public_venue()
+                    .map(|venue| &venue.policy)
+        {
+            return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
+        }
+        validate_venue_sources(material.register().public_venue(), material.venue_sources())?;
+        let pay_fight = if self.material.pay_fight().is_some() {
+            let register = material.register();
+            let asks = match (register.organizer_config(), register.organizer_state()) {
+                (Some(config), Some(state)) => PayFightAsks::of(config, state),
+                _ => PayFightAsks::default(),
+            };
+            Some(material.weigh_pay_fight(&self.catalog, &asks, self.graph.stable_resolver())?)
+        } else {
+            None
+        };
         let identity = IdentifiedMaterialTick::compose(
             self.foundation_digest,
             graph.report(),
             &self.material,
             &material,
         )?;
+        let events = crate::causal_events::material_period_events_with_debt(
+            &self.material,
+            material.register(),
+            &self.forces,
+            commitment,
+            pay_fight.as_ref(),
+            self.catalog
+                .market_clearing
+                .as_ref()
+                .and_then(|policy| policy.public_debt.as_ref()),
+        )
+        .map_err(MaterialReplayError::Events)?;
         Ok(PreparedMaterialTick {
             graph,
             material,
             identity,
+            events,
         })
     }
     /// Preflight all owners, commit once, then publish both components using only infallible moves.
@@ -616,7 +1024,9 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 }
                 PreparedReplayCommitError::Commit(error) => MaterialCommitError::Commit(error),
             })?;
-        self.material = prepared.material.into_register();
+        let (material, venue_sources) = prepared.material.into_parts();
+        self.material = material;
+        self.venue_sources = venue_sources;
         Ok((prepared.identity, disposition))
     }
 }
@@ -632,12 +1042,54 @@ impl MaterialReplaySession<HypergraphStore> {
         graph_registers: &[u8],
         material: MaterialWorldRegister,
     ) -> Result<(), MaterialReplayError> {
+        self.restore_full_checkpoint_with_sources(
+            graph_state,
+            graph_material,
+            graph_registers,
+            material,
+            self.venue_sources.clone(),
+        )
+    }
+
+    /// Restore using source tokens authenticated against their original committed periods.
+    /// # Errors
+    /// Refuses missing, duplicate, foreign or unauthenticated source tokens before publication.
+    pub fn restore_full_checkpoint_with_sources(
+        &mut self,
+        graph_state: &StableGraphState,
+        graph_material: &MaterialStateRows,
+        graph_registers: &[u8],
+        material: MaterialWorldRegister,
+        venue_sources: Vec<AdmittedPublicVenueSource>,
+    ) -> Result<(), MaterialReplayError> {
         let tick = material.completed_tick();
         // A foreign catalog is a provenance refusal of the stored frame, not a
         // horizon refusal; `new` refuses the same discrepancy with `Wire`.
         if material.catalog_digest() != self.catalog.catalog_digest() {
             return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
         }
+        if material.city_pd().map(|pd| &pd.config) != self.material.city_pd().map(|pd| &pd.config)
+            || material.county_review().map(CountyReviewRegister::config)
+                != self
+                    .material
+                    .county_review()
+                    .map(CountyReviewRegister::config)
+            || material.pay_fight().is_some() != self.material.pay_fight().is_some()
+        {
+            return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
+        }
+        // Never adopt another graph session's resolved dossier handles, even
+        // when its resolver manifest happens to match this one.
+        let material = if material.city_pd().is_some() {
+            MaterialWorldRegister::decode_external_with_resolver(
+                &self.catalog,
+                material.canonical_bytes().to_vec(),
+                self.graph.stable_resolver(),
+            )?
+        } else {
+            material
+        };
+        validate_venue_sources(material.public_venue(), &venue_sources)?;
         if tick == 0 || !self.duration.contains(tick) {
             return Err(MaterialReplayError::Horizon);
         }
@@ -645,6 +1097,43 @@ impl MaterialReplaySession<HypergraphStore> {
         self.graph
             .restore_full_checkpoint(tick, graph_state, graph_material, graph_registers)?;
         self.material = material;
+        self.venue_sources = venue_sources;
         Ok(())
     }
+}
+
+fn validate_venue_sources(
+    history: Option<&PublicVenueHistory>,
+    sources: &[AdmittedPublicVenueSource],
+) -> Result<(), MaterialReplayError> {
+    use babylon_practice_contract::PublicVenueRecordKind;
+    let Some(history) = history else {
+        return if sources.is_empty() {
+            Ok(())
+        } else {
+            Err(MaterialReplayError::Material(MaterialWorldError::Wire))
+        };
+    };
+    let expected: BTreeSet<_> = history
+        .records
+        .iter()
+        .filter(|record| {
+            record.kind == PublicVenueRecordKind::AuthoredInitialNotice
+                || record.kind.organizer_receipt_id().is_some()
+        })
+        .map(|record| record.source_id)
+        .collect();
+    let actual: BTreeSet<_> = sources
+        .iter()
+        .map(|source| source.record().source_id)
+        .collect();
+    if expected != actual
+        || actual.len() != sources.len()
+        || sources
+            .iter()
+            .any(|source| !history.records.contains(source.record()))
+    {
+        return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
+    }
+    Ok(())
 }

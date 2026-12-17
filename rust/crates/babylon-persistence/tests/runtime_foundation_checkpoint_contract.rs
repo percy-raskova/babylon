@@ -375,8 +375,25 @@ fn restart_root_is_one_exact_nine_section_full_checkpoint() {
         .iter()
         .zip(checkpoint.rows())
         .zip(exact_section_bytes);
-    for ((section, row), exact_bytes) in checkpoint_sections {
+    for (index, ((section, row), exact_bytes)) in checkpoint_sections.enumerate() {
         assert_eq!(section.sha256(), content_digest::sha256_of(exact_bytes));
+        if index == 0 {
+            // Since committed_material_tick_v4 the stable graph section row names the graph by
+            // completeness, decoded length and digest; the graph keyframe holds its bytes.
+            let payload = row.payload();
+            let reference_start = payload.len() - 41;
+            assert_eq!(payload[reference_start], 1);
+            assert_eq!(
+                u64::from_be_bytes(
+                    payload[reference_start + 1..reference_start + 9]
+                        .try_into()
+                        .expect("the fixture slice has the target length"),
+                ),
+                u64::try_from(exact_bytes.len()).expect("the fixture value fits the target range")
+            );
+            assert_eq!(&payload[reference_start + 9..], section.sha256().as_slice());
+            continue;
+        }
         let exact_start = row.payload().len() - exact_bytes.len();
         assert_eq!(row.payload()[exact_start - 5], 1);
         let encoded_len = u32::from_be_bytes(

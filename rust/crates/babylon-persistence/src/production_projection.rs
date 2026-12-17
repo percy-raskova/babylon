@@ -1,4 +1,6 @@
 //! Exact committed material presentation using one captured economic opening.
+pub(crate) mod causes;
+
 pub(crate) mod context;
 
 pub(crate) mod diagnostics;
@@ -6,7 +8,7 @@ pub(crate) mod diagnostics;
 mod equipment;
 
 #[cfg(test)]
-mod equipment_fixture;
+pub(crate) mod equipment_fixture;
 
 mod events;
 
@@ -28,6 +30,9 @@ pub(crate) mod lifecycle;
 
 mod maintenance;
 
+#[cfg(test)]
+mod mechanized_tests;
+
 pub(crate) mod material_balance;
 
 mod merchants;
@@ -38,6 +43,8 @@ mod outbound;
 
 pub(crate) mod prices;
 
+#[cfg(test)]
+mod adjusted_country_tests;
 #[cfg(test)]
 mod prices_tests;
 
@@ -58,7 +65,7 @@ pub(crate) mod staffing;
 #[cfg(test)]
 mod tests;
 
-mod aid;
+pub(crate) mod aid;
 
 #[cfg(test)]
 #[path = "production_projection/aid_projection_tests.rs"]
@@ -70,3 +77,5 @@ mod projection;
 #[cfg(test)]
 pub(crate) use projection::project_material_observation;
 pub(crate) use projection::{project_economic_current, ProductionProjectionError};
+
+pub(crate) use labor::validate_completed_labor;

@@ -1,9 +1,11 @@
 //! The single private production reducer shared by current material transitions.
 
 use crate::valuation::CostClose;
+use crate::CompanyBasisAsset;
 use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::clearing::MarketTable;
 use crate::inventory;
 use crate::inventory::{InventoryKey, InventoryLedger};
 use crate::services::ServiceClose;
@@ -15,6 +17,7 @@ use crate::InputOutputCoefficient;
 use crate::LaborCoefficient;
 use crate::MaterialCatalog;
 use crate::MaterialCircuitState;
+use crate::MoneyTransferReceipt;
 use crate::ProcessOutput;
 use crate::ProductionCommitment;
 use crate::ServiceStage;
@@ -50,7 +53,10 @@ pub(crate) struct ProcessLaborRequest {
     pub(crate) hours: u64,
 }
 
-fn process_output(catalog: &MaterialCatalog, process: ProcessId) -> Option<&ProcessOutput> {
+pub(crate) fn process_output(
+    catalog: &MaterialCatalog,
+    process: ProcessId,
+) -> Option<&ProcessOutput> {
     catalog
         .process_outputs
         .binary_search_by_key(&process, |row| row.process_id)
@@ -58,12 +64,13 @@ fn process_output(catalog: &MaterialCatalog, process: ProcessId) -> Option<&Proc
         .map(|index| &catalog.process_outputs[index])
 }
 
-fn labor_coefficient(catalog: &MaterialCatalog, process: ProcessId) -> Option<&LaborCoefficient> {
-    catalog
-        .labor_coefficients
-        .binary_search_by_key(&process, |row| row.process_id)
-        .ok()
-        .map(|index| &catalog.labor_coefficients[index])
+/// The labour of a batch of a process at the step it stands at (PER-388).
+fn labor_coefficient(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    process: ProcessId,
+) -> Result<LaborCoefficient, MaterialCircuitError> {
+    crate::technique::labour(catalog, state, process)?.ok_or(MaterialCircuitError::ProcessInvariant)
 }
 
 fn input_coefficients(catalog: &MaterialCatalog, process: ProcessId) -> &[InputOutputCoefficient] {
@@ -179,9 +186,13 @@ fn initial_production_allocations(
     commitments: &[ProductionCommitment],
     period: u64,
     resources: ProductionResources,
+    funded: Option<&InventoryLedger>,
 ) -> Result<Vec<u64>, MaterialCircuitError> {
     let mut service_requests = BTreeMap::<InventoryKey, u64>::new();
-    if period == state.period {
+    if let Some(funded) = funded {
+        // A market policy admits the orders in their stage; the cap is what buyers could fund.
+        service_requests.extend(funded.iter().map(|(&key, &quantity)| (key, quantity)));
+    } else if period == state.period {
         for order in state
             .service_orders
             .iter()
@@ -256,6 +267,7 @@ fn add_production_request(
 
 fn production_resource_groups(
     catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
     commitments: &[ProductionCommitment],
     allocations: &[u64],
     resources: ProductionResources,
@@ -266,8 +278,7 @@ fn production_resource_groups(
         .enumerate()
         .take(MAX_MATERIAL_CIRCUIT_ROWS + 1);
     for (index, commitment) in bounded_commitments {
-        let labor = labor_coefficient(catalog, commitment.process_id)
-            .ok_or(MaterialCircuitError::ProcessInvariant)?;
+        let labor = labor_coefficient(catalog, state, commitment.process_id)?;
         if matches!(resources, ProductionResources::InputsAndLabor) {
             add_production_request(
                 &mut groups,
@@ -381,12 +392,20 @@ fn allocate_production_batches(
     commitments: &[ProductionCommitment],
     period: u64,
     resources: ProductionResources,
+    funded: Option<&InventoryLedger>,
 ) -> Result<Vec<u64>, MaterialCircuitError> {
     let mut allocations =
-        initial_production_allocations(catalog, state, commitments, period, resources)?;
-    let groups = production_resource_groups(catalog, commitments, &allocations, resources)?;
+        initial_production_allocations(catalog, state, commitments, period, resources, funded)?;
+    let groups = production_resource_groups(catalog, state, commitments, &allocations, resources)?;
     apply_production_resource_limits(state, inventory, period, &groups, &mut allocations)?;
     Ok(allocations)
+}
+
+/// What a stage of services reads and writes beyond production itself.
+pub(crate) struct ServiceStageBooks<'a> {
+    pub(crate) services: &'a mut ServiceClose,
+    pub(crate) movements: &'a mut Vec<MoneyTransferReceipt>,
+    pub(crate) markets: &'a mut MarketTable,
 }
 
 fn execute_production(
@@ -396,8 +415,13 @@ fn execute_production(
     receipts: &mut Vec<ProductionReceipt>,
     costs: &mut CostClose,
     phase: Option<ServiceStage>,
-    services: &mut ServiceClose,
+    books: ServiceStageBooks<'_>,
 ) -> Result<(), MaterialCircuitError> {
+    let ServiceStageBooks {
+        services,
+        movements,
+        markets,
+    } = books;
     let mut commitments = Vec::new();
     let mut later = Vec::new();
     for row in std::mem::take(&mut state.production_commitments) {
@@ -410,6 +434,26 @@ fn execute_production(
         }
     }
     state.production_commitments = later;
+    // With a market policy the stage's orders are not admitted yet: batches are capped by what
+    // buyers could fund at the posted prices, and the orders are priced once the output is known.
+    let mut funded = match phase {
+        Some(this) if catalog.market_clearing.is_some() => {
+            Some(services.funded_at_quotes(catalog, state, this)?)
+        }
+        _ => None,
+    };
+    // A product a household's shared request reaches may be carried to (C6): its batches are its plan's, and are
+    // cut to what its admitted orders need once the stage's markets are admitted.
+    let open = match (phase, funded.as_mut()) {
+        (Some(this), Some(funded)) => {
+            let open = services.open_to_carry(catalog, this)?;
+            for key in &open {
+                funded.insert(*key, u64::MAX);
+            }
+            open
+        }
+        _ => BTreeSet::new(),
+    };
     let mut allocations = allocate_production_batches(
         catalog,
         state,
@@ -417,7 +461,19 @@ fn execute_production(
         &commitments,
         state.period,
         ProductionResources::InputsAndLabor,
+        funded.as_ref(),
     )?;
+    // Only a market policy admits orders in their stage; without one `allocate` shares the output.
+    if let Some(stage) = phase.filter(|_| catalog.market_clearing.is_some()) {
+        let potential = crate::services::potential_output(catalog, &commitments, &allocations)?;
+        services.admit_stage(catalog, state, stage, &potential, costs, movements, markets)?;
+        services.cut_to_admitted(
+            catalog,
+            state.period,
+            &open,
+            (&commitments, &mut allocations),
+        )?;
+    }
     if phase.is_some() {
         services.allocate(catalog, state, &commitments, &mut allocations)?;
     }
@@ -442,7 +498,7 @@ pub(crate) fn execute_shared_production(
     state: &mut MaterialCircuitState,
     costs: &mut CostClose,
     phase: Option<ServiceStage>,
-    services: &mut ServiceClose,
+    books: ServiceStageBooks<'_>,
 ) -> Result<Vec<ProductionReceipt>, MaterialCircuitError> {
     let mut inventory = inventory::take_inventory(state);
     let mut receipts = Vec::new();
@@ -453,7 +509,7 @@ pub(crate) fn execute_shared_production(
         &mut receipts,
         costs,
         phase,
-        services,
+        books,
     )?;
     inventory::publish_inventory(state, inventory);
     Ok(receipts)
@@ -509,11 +565,12 @@ fn credit_production_allocations(
             .quantity_per_batch
             .checked_mul(batches)
             .ok_or(MaterialCircuitError::Arithmetic)?;
+        let labor = labor_coefficient(catalog, state, output.process_id)?;
         let wear = costs.wear(catalog, state, output.process_id, batches)?;
         let inputs = inputs[index]
             .checked_add(wear)
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
-        costs.output(catalog, &output, batches, inputs)?;
+        costs.output(&labor, &output, batches, inputs)?;
         inventory::credit_inventory(
             inventory,
             (output.site_id, output.good_id, output.unit_id),
@@ -551,7 +608,12 @@ fn consume_production_inputs(
             .checked_mul(batches)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         let available = inventory.get(&(site, good, unit)).copied().unwrap_or(0);
-        let withdrawn = costs.input((AccountId::Site(site), good, unit), available, quantity)?;
+        let withdrawn = costs.input(
+            (AccountId::Site(site), good, unit),
+            available,
+            quantity,
+            CompanyBasisAsset::Process(site, process),
+        )?;
         input_cost = input_cost
             .checked_add(withdrawn)
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
@@ -562,9 +624,7 @@ fn consume_production_inputs(
             MaterialCircuitError::ProcessInvariant,
         )?;
     }
-    let labor = labor_coefficient(catalog, process)
-        .cloned()
-        .ok_or(MaterialCircuitError::ProcessInvariant)?;
+    let labor = labor_coefficient(catalog, state, process)?;
     let labor_used = labor
         .quantity_per_batch
         .checked_mul(batches)
@@ -594,7 +654,7 @@ fn recurring_demand_cap(state: &MaterialCircuitState, process: ProcessId) -> u64
 
 /// Existing funded freight can inform plans but never enters current usable
 /// stock. Each remaining stage's declared loss is applied to its forecast.
-fn planning_inventory(
+pub(crate) fn planning_inventory(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     next_period: u64,
@@ -680,6 +740,7 @@ fn derive_next_period_production(
         &candidates,
         next_period,
         ProductionResources::InputsAndLabor,
+        None,
     )?;
     let bounded_candidates = candidates
         .into_iter()
@@ -715,13 +776,13 @@ pub(crate) fn derive_shared_labor_requests(
         &candidates,
         next_period,
         ProductionResources::InputsOnly,
+        None,
     )?;
     candidates
         .iter()
         .zip(allocations)
         .map(|(candidate, batches)| {
-            let coefficient = labor_coefficient(catalog, candidate.process_id)
-                .ok_or(MaterialCircuitError::ProcessInvariant)?;
+            let coefficient = labor_coefficient(catalog, state, candidate.process_id)?;
             Ok(ProcessLaborRequest {
                 process_id: candidate.process_id,
                 site_id: candidate.site_id,
@@ -750,6 +811,7 @@ pub(crate) fn prospective_batches(
         &candidates,
         period,
         ProductionResources::InputsOnly,
+        None,
     )?;
     candidates
         .iter()

@@ -7,6 +7,7 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 - [Architecture Overview](architecture.md) — canonical Rust, persistence, and observer boundary
 - [Coding Standards](coding-standards.md) — typed contracts, TDD, commits, and mechanical style
 - [Rust Style](rust-style.md) — Google Rust Style Guide conformance and the EXC-01 to EXC-05 register
+- [Client Interface](client-interface.md) — layers, rules UI-01 to UI-10, the state tree and the interface gate
 
 ## Operations
 
@@ -33,8 +34,6 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 
 ## Specifications
 
-- Plans: `.specify/plans/`
-- Specs: `.specify/specs/`
 - Constitution: `CONSTITUTION.md`
 - Data Catalog: `data-catalog.yaml`
 
@@ -43,16 +42,6 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 - Decisions: `ai/decisions.yaml`
 - Roadmap: `ai/roadmap.md`
 - State: `ai/state.yaml`
-
-## Agent Skills
-
-- `.opencode/skills/specification-discover/` — Problem decomposition and scope control
-- `.opencode/skills/specification-plan/` — Design artifacts and implementation planning
-- `.opencode/skills/specification-specify/` — API contracts and interface definitions
-- `.opencode/skills/specification-build/` — TDD implementation and code generation
-- `.opencode/skills/specification-validate/` — Tests, checklists, and acceptance criteria
-- `.opencode/skills/specification-govern/` — Constitutional compliance and amendment review
-- `.opencode/skills/wiki-maintain/` — Wiki ingest, query, and lint operations
 
 ## Changelog
 

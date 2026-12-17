@@ -9,8 +9,10 @@ use std::collections::BTreeMap;
 // Planning combines stocks, future freight, prebooked services and bounded service policies.
 // This temporary ledger is not a durable stock allowance: final canonical admission still
 // checks MAX_INVENTORY_ROWS after all service quantities have expired.
-const MAX_WORKING_INVENTORY_ROWS: usize =
-    MAX_INVENTORY_ROWS + crate::MAX_SERVICE_ORDERS + 2 * crate::MAX_MATERIAL_CIRCUIT_ROWS;
+const MAX_WORKING_INVENTORY_ROWS: usize = MAX_INVENTORY_ROWS
+    + crate::MAX_SERVICE_ORDERS
+    + crate::MAX_MATERIAL_CIRCUIT_ROWS
+    + crate::MAX_FREIGHT_LOTS;
 pub(crate) type InventoryKey = (SiteId, GoodId, UnitId);
 pub(crate) type InventoryLedger = BTreeMap<InventoryKey, u64>;
 
@@ -90,7 +92,7 @@ mod tests {
 
     #[test]
     fn transient_inventory_has_its_own_exact_finite_insertion_bound() {
-        let limit = 393_216;
+        let limit = 720_896;
         let mut inventory: InventoryLedger = (0..limit - 1).map(|i| (key(i), 1)).collect();
         credit_inventory(&mut inventory, key(limit - 1), 7)
             .expect("the fixture inventory admits the credit");

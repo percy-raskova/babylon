@@ -1,6 +1,24 @@
 //! Separate read-only economic observer and per-signal granted preview capabilities.
 
+mod class_graph;
+mod company_decision;
+mod household;
+mod site_procurement;
+mod tiers;
+pub use household::HouseholdPeriodReport;
+pub use site_procurement::{
+    CommodityOutcome, EarlierOrderDelivery, ProcurementQuantities, SiteProcurementOrder,
+    SiteProcurementReading, StockPosition,
+};
 mod counties;
+
+pub use class_graph::{
+    ClassLink, ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, OtherOwners, OwnerNode,
+    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS,
+};
+
+pub use company_decision::CompanyDecisionReport;
+pub(crate) use company_decision::CompanyDraws;
 
 mod history;
 
@@ -11,15 +29,13 @@ pub use history::{ProductionHistoryTarget, ProductionOutputPoint};
 #[path = "observer_reader/observer.rs"]
 mod observer;
 
-use observer::{
-    confine_authority, read_commit_identity, read_committed_counties, read_foundation,
-    MATERIAL_READ_TRANSACTION_OPTIONS, SNAPSHOT_COLUMNS,
-};
+pub(crate) use observer::{confine_authority, ReceiptPurpose, MATERIAL_READ_TRANSACTION_OPTIONS};
 pub use observer::{
     provision_observer_role, CampaignSummary, CommittedMaterialObservation,
     CommittedMaterialReceipts, ObserverCountyEconomy, ObserverEconomyError, ObserverEconomyReader,
     ObserverEconomySnapshot, ObserverVisibility, OBSERVER_DSN_ENV, OBSERVER_ROLE_NAME,
 };
+use observer::{read_commit_identity, read_committed_counties, read_foundation, SNAPSHOT_COLUMNS};
 
 use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;

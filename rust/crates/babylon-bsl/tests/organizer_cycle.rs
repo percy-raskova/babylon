@@ -14,11 +14,16 @@ use babylon_bsl::vocabulary::ClosedVocabulary;
 use babylon_graph::memory::MemoryGraph;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId, RngSeedContext};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 fn source(operation: &str, role: &str, position: &str) -> String {
+    let id = match operation {
+        "city-pd-observe" => "state-opponent/observe-public-activity".to_owned(),
+        "county-review" => "welfare/county-review-session".to_owned(),
+        _ => format!("organizer/{operation}"),
+    };
     format!(
-        "(rule organizer/{operation} :role {role} :evidence designed \
+        "(rule {id} :role {role} :evidence designed \
          :material-basis \"Resolve captured commitments and earned reports.\" \
          :fuel 1000000 (anchor :{position} ooda) ({operation}))"
     )
@@ -30,6 +35,7 @@ fn load(source: &str) -> Result<LoadedRule, LoadError> {
         &LoadContext {
             vocabulary: &BindingVocabulary::default(),
             types: &TypeEnv {
+                membership_fields: BTreeMap::new(),
                 fields: HashMap::new(),
                 exemptions: &[],
             },
@@ -45,10 +51,12 @@ fn load(source: &str) -> Result<LoadedRule, LoadError> {
 }
 
 #[test]
-fn organizer_operations_load_only_as_explicit_native_execution() {
+fn scheduled_operations_load_only_as_explicit_native_execution() {
     for (operation, role, position) in [
         ("organizer-products", "mechanic", "before"),
         ("organizer-practice", "intent", "after"),
+        ("city-pd-observe", "intent", "after"),
+        ("county-review", "intent", "after"),
     ] {
         let rule = load(&source(operation, role, position)).expect("governed organizer operation");
         assert_ne!(rule.execution, RuleExecution::Graph);
@@ -59,10 +67,12 @@ fn organizer_operations_load_only_as_explicit_native_execution() {
 }
 
 #[test]
-fn organizer_graph_refusal_identifies_the_operation_even_without_subjects() {
+fn native_graph_refusal_identifies_the_operation_even_without_subjects() {
     for (operation, role, position) in [
         ("organizer-products", "mechanic", "before"),
         ("organizer-practice", "intent", "after"),
+        ("city-pd-observe", "intent", "after"),
+        ("county-review", "intent", "after"),
     ] {
         let loaded = load(&source(operation, role, position)).expect("the fixture artifact loads");
         let mut graph = MemoryGraph::new();
@@ -77,6 +87,7 @@ fn organizer_graph_refusal_identifies_the_operation_even_without_subjects() {
         let error = tick::run_tick(
             &loaded,
             &TypeEnv {
+                membership_fields: BTreeMap::new(),
                 fields: HashMap::new(),
                 exemptions: &[],
             },
@@ -108,10 +119,12 @@ fn organizer_graph_refusal_identifies_the_operation_even_without_subjects() {
 }
 
 #[test]
-fn organizer_native_bodies_are_not_certified_by_a_graph_only_synthetic_audit() {
+fn native_bodies_are_not_certified_by_a_graph_only_synthetic_audit() {
     for (operation, role, position) in [
         ("organizer-products", "mechanic", "before"),
         ("organizer-practice", "intent", "after"),
+        ("city-pd-observe", "intent", "after"),
+        ("county-review", "intent", "after"),
     ] {
         let loaded = load(&source(operation, role, position)).expect("the fixture artifact loads");
         assert_eq!(
@@ -129,10 +142,12 @@ fn organizer_native_bodies_are_not_certified_by_a_graph_only_synthetic_audit() {
 }
 
 #[test]
-fn organizer_operations_refuse_nested_extra_or_wrong_role_execution() {
+fn native_operations_refuse_nested_extra_or_wrong_role_execution() {
     for (operation, role, position) in [
         ("organizer-products", "mechanic", "before"),
         ("organizer-practice", "intent", "after"),
+        ("city-pd-observe", "intent", "after"),
+        ("county-review", "intent", "after"),
     ] {
         let original = source(operation, role, position);
         for replacement in [
@@ -152,4 +167,30 @@ fn organizer_operations_refuse_nested_extra_or_wrong_role_execution() {
             .replace("organizer/organizer-practice", "unapproved/practice")
     )
     .is_err());
+    assert!(load(&source("city-pd-observe", "intent", "after").replace(
+        "state-opponent/observe-public-activity",
+        "unapproved/observation"
+    ))
+    .is_err());
+    assert!(load(
+        &source("county-review", "intent", "after")
+            .replace("welfare/county-review-session", "unapproved/review")
+    )
+    .is_err());
+}
+
+#[test]
+fn the_county_review_operation_classifies_as_an_intent_after_ooda() {
+    let rule = load(&source("county-review", "intent", "after")).expect("governed county review");
+    assert_eq!(rule.execution, RuleExecution::CountyReview);
+    assert_eq!(
+        rule.contract.role,
+        babylon_bsl::causal_contract::RuleRole::Intent
+    );
+    assert_eq!(rule.contract.rule_id, "welfare/county-review-session");
+    assert_eq!(
+        babylon_bsl::causal_contract::effect_footprint(&rule.rule)
+            .expect("the footprint of the loaded rule is walkable"),
+        vec![babylon_bsl::causal_contract::EffectSignature::CountyReview]
+    );
 }

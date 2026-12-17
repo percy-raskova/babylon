@@ -272,7 +272,7 @@ fn attendance(period: u64) -> Vec<AttendancePlan> {
         })
         .collect()
 }
-fn labor(period: u64) -> Vec<LaborCapacityRow> {
+pub fn labor(period: u64) -> Vec<LaborCapacityRow> {
     attendance(period)
         .into_iter()
         .map(|r| LaborCapacityRow {
@@ -283,7 +283,7 @@ fn labor(period: u64) -> Vec<LaborCapacityRow> {
         })
         .collect()
 }
-fn members(period: u64) -> Vec<MemberLaborCapacityRow> {
+pub fn members(period: u64) -> Vec<MemberLaborCapacityRow> {
     labor(period)
         .into_iter()
         .map(|r| MemberLaborCapacityRow {
@@ -332,11 +332,22 @@ fn time_policies() -> Vec<HouseholdTimePolicy> {
         .collect()
 }
 
+pub fn opening() -> (MaterialCatalog, MaterialCircuitState) {
+    opening_with_agency(0)
+}
+
+pub fn opening_with_agency(agency_cash: i128) -> (MaterialCatalog, MaterialCircuitState) {
+    opening_with_cash(agency_cash, 0)
+}
+
 #[allow(
     clippy::too_many_lines,
-    reason = "a conformance scenario builds its whole fixture and asserts the full trajectory in one test"
+    reason = "the conformance fixture declares the complete material scenario together"
 )]
-pub fn opening() -> (MaterialCatalog, MaterialCircuitState) {
+pub fn opening_with_cash(
+    agency_cash: i128,
+    public_cash: i128,
+) -> (MaterialCatalog, MaterialCircuitState) {
     let location = "county:26163"
         .parse()
         .expect("the authored literal parses as the declared type");
@@ -356,11 +367,14 @@ pub fn opening() -> (MaterialCatalog, MaterialCircuitState) {
             })
             .chain(
                 [
-                    (AccountId::Household(donor()), 27_856_000_000),
+                    (
+                        AccountId::Household(donor()),
+                        27_856_000_000 - agency_cash - public_cash,
+                    ),
                     (AccountId::Household(recipient()), 0),
                     (AccountId::Household(suppliers()), 0),
-                    (organization(), 0),
-                    (public(), 0),
+                    (organization(), agency_cash),
+                    (public(), public_cash),
                 ]
                 .map(|(id, m)| CashAccount { id, cash: money(m) }),
             )
@@ -406,6 +420,7 @@ pub fn opening() -> (MaterialCatalog, MaterialCircuitState) {
         ..FinancialInstitutions::empty()
     };
     let catalog = babylon_material_circuit::MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         commodities: (1..=7)
             .map(|g| CommodityDefinition {
@@ -464,8 +479,11 @@ pub fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                 good_id: good(g),
                 unit_id: unit(g),
                 hours_per_unit: 1,
+                units: 1,
             })
             .to_vec(),
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         aid_mandates: vec![],
         household_time_policy: vec![],
@@ -553,7 +571,11 @@ pub fn opening() -> (MaterialCatalog, MaterialCircuitState) {
         labor_unit_id: hours(),
         hours_per_unit: 2,
         maximum_quantity: 4,
-        cash_per_unit: money(100_000),
+        maximum_cash: money(1_450_000_000),
+        initial_quantity: 1,
+        initial_cash: money(0),
+        food_receiving: babylon_material_circuit::AidReceiving::Accept,
+        cash_receiving: babylon_material_circuit::AidReceiving::Accept,
         transport: AidTransport::Local,
     }];
     if economy.recurring.is_some() {
@@ -630,6 +652,7 @@ pub fn aid(period: u64) -> AidResolveInput {
         donor_actor: 101,
         recipient_actor: 120,
         quantity: 4,
+        cash: money(400_000),
     }
 }
 pub fn close(
@@ -639,8 +662,14 @@ pub fn close(
     collection: &[CollectionResolveInput],
 ) -> Result<MaterialCircuitTransition, MaterialCircuitError> {
     let period = state.period + 1;
-    babylon_material_circuit::close_material_period_with_support(catalog, state, aid, collection)?
-        .finish_with_workforce(catalog, labor(period), members(period))
+    babylon_material_circuit::close_material_period_with_support(
+        catalog,
+        state,
+        aid,
+        collection,
+        &[],
+    )?
+    .finish_with_workforce(catalog, labor(period), members(period))
 }
 pub fn coordinate(catalog: &MaterialCatalog, transition: &mut MaterialCircuitTransition) {
     assert_eq!(transition.state.period, 3);

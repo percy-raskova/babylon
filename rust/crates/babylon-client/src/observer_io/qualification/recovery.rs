@@ -2,11 +2,13 @@
 use super::{Configuration, NativeAudit, Record, Scope};
 use crate::observer::{ObserverSession, SessionPhase};
 use babylon_kernel::clock::CampaignDuration;
+#[cfg(test)]
+use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 use babylon_persistence::runtime_session::{
-    OrganizerSnapshot, RuntimeSessionRequest, RuntimeSessionScope, RuntimeSessionTarget,
-    RUNTIME_SESSION_PROTOCOL_VERSION,
+    OrganizerBodyDisclosure, OrganizerSnapshot, RuntimeSessionRequest, RuntimeSessionScope,
+    RuntimeSessionTarget, RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 use babylon_persistence::ProductionEvidenceDigest;
 
@@ -117,10 +119,19 @@ impl Pending {
         session: &ObserverSession,
         actual: &OrganizerSnapshot,
     ) -> Result<(), String> {
+        let mut comparable = actual.clone();
+        if let (
+            OrganizerBodyDisclosure::Partial(actual),
+            OrganizerBodyDisclosure::Partial(original),
+        ) = (&mut comparable.body, &self.original_status.body)
+        {
+            // Handles belong to reconstructed graphs, not cross-restart identity.
+            actual.runtime_hyperedge_id = original.runtime_hyperedge_id;
+        }
         if self.ready_elapsed_ns.is_none()
             || session.runtime_scope() != Some(&self.next)
             || !self.source.agrees(session)
-            || actual != &self.original_status
+            || comparable != self.original_status
         {
             return Err("native restored organizer differs from its original status".into());
         }
@@ -212,6 +223,7 @@ impl NativeAudit {
             || !matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
             || session.advance_pending()
             || self.advance.is_some()
+            || !self.proof_allows_next_source()
             || session.organizer_control_pending()
             || session.archive_verified_tick != source.tick
         {
@@ -323,6 +335,9 @@ impl NativeAudit {
 pub(super) mod tests {
     use super::super::tests::Directory;
     use super::super::{aid, Candidate};
+    use babylon_persistence::runtime_session::OrganizerAidFunding;
+    use babylon_persistence::runtime_session::OrganizerAllocation;
+    use babylon_persistence::runtime_session::OrganizerMeetingOrder;
 
     use super::super::tests;
     use super::*;
@@ -334,7 +349,7 @@ pub(super) mod tests {
         let directory = Directory::new();
         let (mut audit, mut session) = tests::fixture(&directory);
         let status: OrganizerSnapshot = serde_json::from_str(include_str!(
-            "../../../../babylon-persistence/tests/fixtures/national_organizer_opening_v11.json"
+            "../../../../babylon-persistence/tests/fixtures/national_organizer_opening_v20.json"
         ))
         .expect("the authored JSON matches the declared schema");
         session.ready(0, None);
@@ -430,6 +445,7 @@ pub(super) mod tests {
                 RuntimeSessionTail {
                     resolve_tick: 0,
                     tick_content_hash: None,
+                    world_hash: None,
                 },
             )
             .expect("the fixture admits the authored value");
@@ -455,7 +471,7 @@ pub(super) mod tests {
             identity: audit.boundary.clone().expect("the fixture value clones"),
             recovery: work.recovery,
             record: Record {
-                version: 4,
+                version: 5,
                 scope: "authenticated_native_material_and_aid_facts_only",
                 runtime_epoch: session
                     .runtime_scope()
@@ -487,6 +503,39 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn organizer_body_consumer_recovery_compares_stable_key_not_runtime_handle() {
+        use babylon_persistence::runtime_session::{OrganizerBodyDisclosure, OrganizerBodyPart};
+        let (_directory, mut audit, mut session, status) = source();
+        let (id, previous, next) = send(&mut audit, &mut session);
+        ready(&mut audit, &mut session, id, &previous, next, &status);
+        let recovery = audit.recovery.as_mut().expect("recovery staged");
+        recovery.original_status.body = OrganizerBodyDisclosure::Partial(OrganizerBodyPart {
+            runtime_hyperedge_id: 7,
+            scenario: "economy/national-world".into(),
+            local_name: "organizer-participant-body-42".into(),
+            contributors: vec![101],
+            evidence_class: ArchiveEvidenceClass::Designed,
+        });
+        let mut actual = recovery.original_status.clone();
+        let OrganizerBodyDisclosure::Partial(part) = &mut actual.body else {
+            panic!("partial body")
+        };
+        part.runtime_hyperedge_id = 99;
+        assert!(
+            recovery.verify_status(&session, &actual).is_ok(),
+            "a graph handle can change on reopen"
+        );
+        let OrganizerBodyDisclosure::Partial(part) = &mut actual.body else {
+            panic!("partial body")
+        };
+        part.local_name.push_str("-foreign");
+        assert!(
+            recovery.verify_status(&session, &actual).is_err(),
+            "a changed stable key is refused"
+        );
+    }
+
+    #[test]
     fn checkpoint_reopen_preserves_the_original_folds_and_requires_the_full_read() {
         let (directory, mut audit, mut session, status) = source();
         let original_practices = audit.custody.practices();
@@ -502,7 +551,10 @@ pub(super) mod tests {
             1
         );
         let mut wrong = status.clone();
-        wrong.aid[0].payer_cash += 1;
+        let OrganizerAidFunding::Organization { cash_micros } = &mut wrong.aid[0].funding else {
+            panic!("controlled treasury")
+        };
+        *cash_micros += 1;
         assert!(audit.status(&session, wrong).is_err());
         assert!(audit.awaiting_recovery_status());
         audit
@@ -651,6 +703,7 @@ pub(super) mod tests {
                 RuntimeSessionTail {
                     resolve_tick: 1,
                     tick_content_hash: Some("a".repeat(64)),
+                    world_hash: None,
                 },
             )
             .expect("the fixture admits the authored value");
@@ -676,6 +729,8 @@ pub(super) mod tests {
         let (_directory, mut audit, mut session, mut status) = source();
         let commitment = OrganizerCommitment {
             command: OrganizerCommand {
+                meeting: OrganizerMeetingOrder::default(),
+                allocation: OrganizerAllocation::None,
                 campaign_id: *session.campaign.canonical_bytes(),
                 actor_id: status.view.actor_id,
                 authority_id: status.view.authority_id,

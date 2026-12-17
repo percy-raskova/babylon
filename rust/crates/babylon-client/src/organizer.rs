@@ -1,25 +1,68 @@
 //! Native organizational decisions over the one authoritative runtime connection.
+#[cfg(test)]
+use serde_json::Value;
 
+#[cfg(test)]
+use crate::observer::Perspective;
+#[cfg(test)]
+use babylon_persistence::ArchiveEvidenceClass;
+mod action_style;
+mod amount_editor;
+mod archive_nav;
 mod draft;
 
+mod county;
+mod developments;
 mod editor;
+pub(crate) mod interface_tour;
 
+mod event_page;
+mod events;
 mod evidence;
+mod hearing;
+mod meeting;
+mod membership;
+pub(crate) mod navigation;
 
+mod partner_copy;
 mod presentation;
 
+mod scene;
+
+mod board;
+mod closing_report;
+mod county_debt_ledger;
+mod county_debt_panel;
+mod decision_panel;
+mod detention;
+mod doctrine;
+mod organize_sites;
+mod organizing_demand;
+pub(crate) mod processing_feedback;
+mod reading_entry;
+pub(crate) mod resource_hud;
+mod strike_fund;
+mod strike_sites;
+mod withdraw;
+mod workspace;
+pub(crate) use board::Overlay as OrganizerOverlay;
+pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
+pub(crate) mod workspace_copy;
+
 pub(crate) mod qualification_input;
+mod qualification_wire;
 
 pub(crate) mod ui;
 
 #[path = "organizer/client.rs"]
 mod client;
 
+pub(crate) use crate::navigation::OrganizerInspector;
 #[cfg(test)]
 use client::transport;
 pub use client::OrganizerPlugin;
 use client::RequestKind;
-pub(crate) use client::{report_reading, OrganizerClient, OrganizerInspector};
+pub(crate) use client::{report_reading, OrganizerClient, StatusDisposition};
 
 #[cfg(test)]
 use crate::observer::{ObserverSession, SessionPhase};
@@ -36,16 +79,53 @@ use draft::OrganizerDraft;
 use bevy::prelude::*;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use babylon_persistence::runtime_session::OrganizerAidFunding;
+    pub(crate) fn aid_dispatch_fixture(
+    ) -> babylon_persistence::runtime_session::OrganizerAidTransfer {
+        use babylon_persistence::runtime_session::{
+            OrganizerAidCashStatus, OrganizerAidMaterialPostings, OrganizerAidTransfer,
+            OrganizerFoodDelivery,
+        };
+        OrganizerAidTransfer {
+            original_commitment_id: [11; 32],
+            material_commitment_id: [12; 32],
+            mandate_id: [13; 32],
+            dispatch_period: 3,
+            period: 3,
+            good_id: [14; 32],
+            unit_id: [15; 32],
+            status: OrganizerFoodDelivery::AwaitingDelivery,
+            cash_status: OrganizerAidCashStatus::Granted,
+            material_postings: OrganizerAidMaterialPostings {
+                dispatched_quantity: 4,
+                fulfillment_hours: 8,
+                payer_cash_granted_micros: 12,
+                lost_quantity: 0,
+            },
+        }
+    }
     use super::*;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::runtime_session::OrganizerAidKind;
     use babylon_persistence::runtime_session::OrganizerAidTransportPreview;
     use babylon_persistence::runtime_session::OrganizerGiftConsent;
     use babylon_persistence::runtime_session::{
-        OrganizerAgreement, OrganizerObservation, OrganizerReport, OrganizerStandingWork,
+        CityPdEncounter, OrganizerAgreement, OrganizerBodyDisclosure, OrganizerBodyPart,
+        OrganizerBodyScope, OrganizerBodySource, OrganizerObservation, OrganizerPosition,
+        OrganizerReport, OrganizerStandingWork, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
     };
     use uuid::Uuid;
+
+    pub(crate) fn body_scope() -> OrganizerBodyScope {
+        OrganizerBodyScope {
+            campaign_id: *Uuid::from_u128(927).as_bytes(),
+            actor_id: 90,
+            period: 3,
+            content_digest: [2; 32],
+            source: None,
+        }
+    }
 
     pub(crate) fn ready() -> (OrganizerClient, ObserverSession) {
         let campaign = Uuid::from_u128(927);
@@ -55,6 +135,11 @@ mod tests {
         assert!(session.installed(&session.context()));
         session.organizer_enabled = true;
         let view = OrganizerView {
+            doctrine: None,
+            meeting: None,
+            agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
             period: 3,
             actor_id: 90,
             authority_id: [1; 16],
@@ -68,6 +153,7 @@ mod tests {
             available_hours: 16,
             inquiry_hours: 12,
             contact_hours: 8,
+            public_workplace_contact: false,
             content_digest: [2; 32],
             resource_digest: [3; 32],
             standing: OrganizerStandingWork {
@@ -81,12 +167,29 @@ mod tests {
             total_receipt_count: 0,
             receipts: Vec::new(),
             positions: Vec::new(),
+            aid_partners: vec![],
+            hearing: None,
+            hearing_receipt: None,
+            hearing_review: None,
+            strike: None,
             aid_options: Vec::new(),
+            other_strike_workplaces: Vec::new(),
+            strike_forecast: Vec::new(),
+            county_workplaces: Vec::new(),
+            investigated_workplaces: Vec::new(),
+            organizing_demands: Vec::new(),
+            county_forecast: Vec::new(),
         };
         (
             OrganizerClient {
                 campaign: Some(campaign),
-                draft: Some(OrganizerDraft::new(91)),
+                draft: Some(OrganizerDraft::new(
+                    91,
+                    babylon_practice_contract::OrganizerAllocation::Collection {
+                        target_cash_micros: 400_000,
+                    },
+                    babylon_persistence::runtime_session::OrganizerAllocation::None,
+                )),
                 view: Some(view),
                 ..default()
             },
@@ -94,28 +197,657 @@ mod tests {
         )
     }
 
+    #[test]
+    fn collection_command_carries_the_personal_selected_target_and_ordinary_choices_do_not() {
+        use babylon_practice_contract::OrganizerAllocation;
+        let (mut client, session) = ready();
+        client
+            .draft
+            .as_mut()
+            .expect("personal draft")
+            .collection_allocation = OrganizerAllocation::Collection {
+            target_cash_micros: 123_000_000,
+        };
+        let command = client
+            .make_command(&session, OrganizerChoice::Collect)
+            .expect("selected collection");
+        assert_eq!(
+            command.allocation,
+            OrganizerAllocation::Collection {
+                target_cash_micros: 123_000_000
+            }
+        );
+        assert_eq!(
+            client
+                .make_command(&session, OrganizerChoice::Hold)
+                .expect("hold")
+                .allocation,
+            OrganizerAllocation::None
+        );
+    }
+
+    #[test]
+    fn admitted_collection_terms_seed_a_new_draft_and_its_reviewed_command() {
+        use babylon_practice_contract::OrganizerAllocation;
+        let (_, _, _, mut snapshot) = status_fixture();
+        let campaign = Uuid::new_v4();
+        let mut session = ObserverSession::new(CampaignId::from_uuid(campaign));
+        session.connected_fixture();
+        session.ready(3, None);
+        assert!(session.installed(&session.context()));
+        session.organizer_enabled = true;
+        snapshot.body_scope.campaign_id = *campaign.as_bytes();
+        snapshot.city_pd_encounters.clear();
+        snapshot.collection = Some(OrganizerCollectionPreview {
+            period: 3,
+            mandate_id: [8; 32],
+            actor_id: snapshot.view.actor_id,
+            contributor_id: 1,
+            contributor_label: "Fixture contributor".into(),
+            source_hash: [16; 32],
+            cash_consent: OrganizerGiftConsent::Accept,
+            initial_cash_micros: 280_000_000,
+            maximum_cash_micros: 1_450_000_000,
+            protected_cash_floor_micros: 0,
+            collection_hours: 2,
+            organization_cash_micros: 1_000_000,
+        });
+        let mut client = OrganizerClient {
+            campaign: Some(campaign),
+            ..default()
+        };
+        client.queue(&mut session, RequestKind::Status, None);
+        let request = client.pending.as_ref().expect("status request").id;
+        assert_eq!(
+            client.status(request, snapshot, &mut session),
+            Ok(StatusDisposition::Installed)
+        );
+        assert!(
+            client.draft_writable,
+            "a missing draft initializes normally"
+        );
+        let allocation = OrganizerAllocation::Collection {
+            target_cash_micros: 280_000_000,
+        };
+        let draft = client
+            .draft
+            .as_mut()
+            .expect("new draft from admitted terms");
+        assert_eq!(draft.collection_allocation, allocation);
+        draft.choice = OrganizerChoice::Collect;
+        let command = client
+            .make_command(&session, client.choice())
+            .expect("selected command");
+        assert_eq!(command.allocation, allocation);
+        client.queue(&mut session, RequestKind::Preview, Some(command.clone()));
+        let request = client.pending.as_ref().expect("preview request").id;
+        client
+            .previewed(
+                request,
+                OrganizerPreview {
+                    review: None,
+                    choice: OrganizerChoice::Collect,
+                    allocation,
+                    current_period: 3,
+                    resolves_period: 4,
+                    available_hours: 16,
+                    required_hours: 2,
+                    replaces_standing_work: true,
+                    refusal: None,
+                    observations: vec![],
+                },
+                &mut session,
+            )
+            .expect("matching authenticated preview");
+        assert_eq!(client.reviewed_command, Some(command));
+        assert!(client.commitment.is_none());
+    }
+
+    #[test]
+    fn admitted_aid_terms_seed_a_new_draft_and_its_exact_reviewed_command() {
+        use babylon_practice_contract::OrganizerAllocation;
+        let (_, _, _, mut snapshot) = status_fixture();
+        let campaign = Uuid::new_v4();
+        let mut session = ObserverSession::new(CampaignId::from_uuid(campaign));
+        session.connected_fixture();
+        session.ready(3, None);
+        assert!(session.installed(&session.context()));
+        session.organizer_enabled = true;
+        snapshot.body_scope.campaign_id = *campaign.as_bytes();
+        snapshot.city_pd_encounters.clear();
+        let mut terms = aid_fixture();
+        terms.initial_food_quantity = 1;
+        terms.initial_cash_micros = 0;
+        snapshot.aid = vec![terms];
+        let mut client = OrganizerClient {
+            campaign: Some(campaign),
+            ..default()
+        };
+        client.queue(&mut session, RequestKind::Status, None);
+        let request = client.pending.as_ref().expect("status request").id;
+        assert_eq!(
+            client.status(request, snapshot, &mut session),
+            Ok(StatusDisposition::Installed)
+        );
+        assert!(
+            client.draft_writable,
+            "a missing draft initializes normally"
+        );
+        let allocation = OrganizerAllocation::Aid {
+            food_quantity: 1,
+            cash_micros: 0,
+        };
+        let draft = client
+            .draft
+            .as_mut()
+            .expect("new draft from admitted terms");
+        assert_eq!(draft.aid_allocation, allocation);
+        draft.choice = OrganizerChoice::LocalAid;
+        let command = client
+            .make_command(&session, client.choice())
+            .expect("selected command");
+        assert_eq!(command.allocation, allocation);
+        client.queue(&mut session, RequestKind::Preview, Some(command.clone()));
+        let request = client.pending.as_ref().expect("preview request").id;
+        client
+            .previewed(
+                request,
+                OrganizerPreview {
+                    review: None,
+                    choice: OrganizerChoice::LocalAid,
+                    allocation,
+                    current_period: 3,
+                    resolves_period: 4,
+                    available_hours: 16,
+                    required_hours: 2,
+                    replaces_standing_work: true,
+                    refusal: None,
+                    observations: vec![],
+                },
+                &mut session,
+            )
+            .expect("matching authenticated preview");
+        assert_eq!(client.reviewed_command, Some(command));
+        assert!(client.commitment.is_none());
+        let selected = OrganizerAllocation::Aid {
+            food_quantity: 0,
+            cash_micros: 123_000_000,
+        };
+        client.draft.as_mut().expect("draft").aid_allocation = selected;
+        let selected_command = client
+            .make_command(&session, OrganizerChoice::LocalAid)
+            .expect("selected cash-only command");
+        assert_eq!(selected_command.allocation, selected);
+        client.queue(&mut session, RequestKind::Preview, Some(selected_command));
+        let request = client.pending.as_ref().expect("preview request").id;
+        let stale = OrganizerPreview {
+            review: None,
+            choice: OrganizerChoice::LocalAid,
+            allocation,
+            current_period: 3,
+            resolves_period: 4,
+            available_hours: 16,
+            required_hours: 2,
+            replaces_standing_work: true,
+            refusal: None,
+            observations: vec![],
+        };
+        assert!(client.previewed(request, stale, &mut session).is_err());
+        assert!(client.reviewed_command.is_none());
+    }
+
+    #[test]
+    fn real_independent_leg_status_seeds_draft_and_authenticated_review() {
+        use super::amount_editor::AmountField;
+        use babylon_practice_contract::{OrganizerAllocation, OrganizerConfig, OrganizerState};
+        for bytes in [
+            include_str!("../../babylon-persistence/tests/fixtures/food_only_no_payer_v20.json"),
+            include_str!("../../babylon-persistence/tests/fixtures/cash_only_no_food_v20.json"),
+        ] {
+            let capture: Value = serde_json::from_str(bytes).expect("producer capture");
+            let snapshot: OrganizerSnapshot =
+                serde_json::from_value(capture["snapshot"].clone()).expect("ordinary status");
+            let config: OrganizerConfig =
+                serde_json::from_value(capture["config"].clone()).expect("captured authority");
+            let state: OrganizerState =
+                serde_json::from_value(capture["state"].clone()).expect("captured state");
+            let expected: OrganizerCommitment =
+                serde_json::from_value(capture["accepted"].clone()).expect("actual admission");
+            let campaign = Uuid::from_bytes(config.campaign_id);
+            let mut session = ObserverSession::new(CampaignId::from_uuid(campaign));
+            session.connected_fixture();
+            session.ready(0, None);
+            assert!(session.installed(&session.context()));
+            session.organizer_enabled = true;
+            let mut client = OrganizerClient {
+                campaign: Some(campaign),
+                ..default()
+            };
+            client.queue(&mut session, RequestKind::Status, None);
+            let request = client.pending.as_ref().expect("status request").id;
+            assert_eq!(
+                client.status(request, snapshot, &mut session),
+                Ok(StatusDisposition::Installed)
+            );
+            let draft = client.draft.as_mut().expect("new draft from real status");
+            assert_eq!(draft.aid_allocation, expected.command.allocation);
+            draft.choice = expected.command.choice;
+            if let OrganizerAllocation::Aid { cash_micros: 3, .. } = expected.command.allocation {
+                assert_eq!(AmountField::Cash.text(&client), "0.000003");
+                assert!(
+                    super::amount_editor::allocation(&client).is_err(),
+                    "whole-dollar editor must not round a captured sub-dollar value"
+                );
+            }
+            let command = client
+                .make_command(&session, client.choice())
+                .expect("independent selected leg");
+            let mut normalized = command.clone();
+            normalized.nonce = expected.command.nonce;
+            assert_eq!(normalized, expected.command);
+            let preview = babylon_practice_contract::preview_organizer(&config, &state, &command)
+                .expect("engine-authenticated preview");
+            assert_eq!(
+                serde_json::to_value(&preview).expect("preview"),
+                capture["preview"]
+            );
+            client.queue(&mut session, RequestKind::Preview, Some(command.clone()));
+            let request = client.pending.as_ref().expect("preview request").id;
+            client
+                .previewed(request, preview, &mut session)
+                .expect("ordinary review accepts authentic selected allocation");
+            assert_eq!(client.reviewed_command, Some(command.clone()));
+            let accepted = babylon_practice_contract::admit_organizer(&config, &state, &command)
+                .expect("actual command admission");
+            assert_eq!(accepted.command, command);
+            client.draft.as_mut().expect("draft").aid_allocation = OrganizerAllocation::Aid {
+                food_quantity: 1,
+                cash_micros: 3,
+            };
+            assert!(
+                client.make_command(&session, client.choice()).is_none(),
+                "positive unwired leg cannot submit"
+            );
+        }
+    }
+
+    #[test]
+    fn collection_review_refuses_a_preview_for_a_different_selected_target() {
+        use babylon_practice_contract::OrganizerAllocation;
+        let (mut client, mut session) = ready();
+        let command = client
+            .make_command(&session, OrganizerChoice::Collect)
+            .expect("selected collection");
+        client.queue(&mut session, RequestKind::Preview, Some(command));
+        let id = client.pending.as_ref().expect("pending preview").id;
+        let changed = OrganizerPreview {
+            review: None,
+            choice: OrganizerChoice::Collect,
+            allocation: OrganizerAllocation::Collection {
+                target_cash_micros: 1,
+            },
+            current_period: 3,
+            resolves_period: 4,
+            available_hours: 16,
+            required_hours: 2,
+            replaces_standing_work: true,
+            refusal: None,
+            observations: vec![],
+        };
+        assert!(client.previewed(id, changed, &mut session).is_err());
+        assert!(client.reviewed_command.is_none());
+        assert!(client.commitment.is_none());
+    }
+
+    pub(crate) fn status_fixture() -> (
+        OrganizerClient,
+        ObserverSession,
+        RuntimeSessionRequest,
+        OrganizerSnapshot,
+    ) {
+        let (mut client, mut session) = ready();
+        client.queue(&mut session, RequestKind::Status, None);
+        let request = client.outbox.take().expect("status request queued");
+        let mut view = client.view.clone().expect("fixture view");
+        view.organization_label = "Updated collective".into();
+        let snapshot = OrganizerSnapshot {
+            county_review: None,
+            body: OrganizerBodyDisclosure::Unavailable,
+            body_scope: body_scope(),
+            collection: None,
+            collection_resolutions: Vec::new(),
+            aid: Vec::new(),
+            pending_aid: Vec::new(),
+            aid_resolutions: Vec::new(),
+            city_pd_encounters: vec![encounter_fixture()],
+            view,
+            pending: None,
+            duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
+        };
+        (client, session, request, snapshot)
+    }
+
+    pub(crate) fn encounter_fixture() -> CityPdEncounter {
+        CityPdEncounter {
+            schema_version: CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+            campaign_id: *Uuid::from_u128(927).as_bytes(),
+            controlled_actor_id: 90,
+            authority_id: [1; 16],
+            content_digest: [2; 32],
+            resource_digest: [3; 32],
+            subject_id: 91,
+            resolve_period: 2,
+            visitor_actor_id: 94,
+            receipt_id: [4; 32],
+            venue_source_id: [5; 32],
+            visit_core_id: [6; 32],
+            access_evidence_id: [7; 32],
+        }
+    }
+
+    #[test]
+    fn organizer_body_scope_refuses_stale_and_foreign() {
+        let (mut client, mut session, request, snapshot) = status_fixture();
+        session.inspect_tick(2);
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("fixture queues organizer status");
+        };
+        let previous = client.view.clone();
+        assert_eq!(
+            client.status(request_id, snapshot, &mut session),
+            Ok(StatusDisposition::Superseded),
+            "a response captured before history navigation is superseded"
+        );
+        assert_eq!(
+            client.view, previous,
+            "superseded status preserves the view"
+        );
+
+        client.queue(&mut session, RequestKind::Status, None);
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } =
+            client.outbox.take().expect("history status queued")
+        else {
+            panic!("fixture queues organizer status");
+        };
+        let (_, _, _, snapshot) = status_fixture();
+        assert_eq!(
+            client.status(request_id, snapshot, &mut session),
+            Ok(StatusDisposition::Installed),
+            "the existing period-filtered view remains available"
+        );
+        let (body, scope) = client.body_for(&session).expect("historical availability");
+        assert_eq!(*body, OrganizerBodyDisclosure::Unavailable);
+        assert_eq!(scope.period, 2);
+        assert_eq!(scope.source, None);
+    }
+
+    #[test]
+    fn organizer_body_scope_refuses_foreign_metadata() {
+        for field in ["campaign", "actor", "period", "content", "missing_source"] {
+            let (mut client, mut session, request, mut snapshot) = status_fixture();
+            let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+                panic!("initial status request")
+            };
+            assert_eq!(
+                client.status(request_id, snapshot.clone(), &mut session),
+                Ok(StatusDisposition::Installed)
+            );
+            let previous_body = client
+                .body_for(&session)
+                .map(|(body, scope)| (body.clone(), scope.clone()));
+            client.queue(&mut session, RequestKind::Status, None);
+            let request = client.outbox.take().expect("second status request");
+            match field {
+                "campaign" => snapshot.body_scope.campaign_id = [8; 16],
+                "actor" => snapshot.body_scope.actor_id += 1,
+                "period" => snapshot.body_scope.period += 1,
+                "content" => snapshot.body_scope.content_digest = [9; 32],
+                "missing_source" => snapshot.body = OrganizerBodyDisclosure::KnownAbsent,
+                _ => unreachable!(),
+            }
+            let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+                panic!("status request")
+            };
+            let previous = client.view.clone();
+            assert!(
+                client.status(request_id, snapshot, &mut session).is_err(),
+                "refuse {field}"
+            );
+            assert_eq!(
+                client.view, previous,
+                "refusal preserves prior view for {field}"
+            );
+            assert_eq!(
+                client
+                    .body_for(&session)
+                    .map(|(body, scope)| (body.clone(), scope.clone())),
+                previous_body,
+                "refusal preserves admitted body for {field}"
+            );
+        }
+    }
+
+    #[test]
+    fn organizer_body_scope_refuses_stale_context() {
+        for field in [
+            "perspective",
+            "generation",
+            "viewed",
+            "freshness",
+            "tail_hash",
+            "world_hash",
+            "foundation",
+        ] {
+            let (mut client, mut session, request, snapshot) = status_fixture();
+            let previous = client.view.clone();
+            match field {
+                "perspective" => {
+                    session.set_perspective(Perspective::PlayerKnowledge);
+                }
+                "generation" => session.generation += 1,
+                "viewed" => session.inspect_tick(2),
+                "freshness" => session.durable_tick += 1,
+                "tail_hash" => session.content_hash = Some("04".repeat(32)),
+                "world_hash" => session.world_hash = Some("05".repeat(32)),
+                "foundation" => session.foundation_digest = Some("05".repeat(32)),
+                _ => unreachable!(),
+            }
+            let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+                panic!("status request")
+            };
+            assert_ne!(
+                client.status(request_id, snapshot, &mut session),
+                Ok(StatusDisposition::Installed),
+                "stale {field} cannot install"
+            );
+            assert_eq!(client.view, previous, "stale {field} preserves prior view");
+        }
+    }
+
+    fn populate_partial_body(snapshot: &mut OrganizerSnapshot) {
+        snapshot.view.positions = [101, 102]
+            .into_iter()
+            .map(|contributor_id| OrganizerPosition {
+                contributor_id,
+                label: "Known".into(),
+                promised_hours: 1,
+                concern: String::new(),
+                objection: String::new(),
+                review_condition: String::new(),
+            })
+            .collect();
+        snapshot.body = OrganizerBodyDisclosure::Partial(OrganizerBodyPart {
+            runtime_hyperedge_id: 7,
+            scenario: "economy/national-world".into(),
+            local_name: "organizer-participant-body-90".into(),
+            contributors: vec![101, 102],
+            evidence_class: ArchiveEvidenceClass::Designed,
+        });
+    }
+
+    #[test]
+    fn organizer_body_scope_validates_committed_disclosure() {
+        for field in [
+            "valid",
+            "known_absent",
+            "foreign_hash",
+            "foreign_world_hash",
+            "hidden_contributor",
+            "unordered",
+            "unattributed",
+        ] {
+            let (mut client, mut session, _, mut snapshot) = status_fixture();
+            client.pending = None;
+            client.outbox = None;
+            session.content_hash = Some("04".repeat(32));
+            session.world_hash = Some("05".repeat(32));
+            client.queue(&mut session, RequestKind::Status, None);
+            let request = client.outbox.take().expect("status request");
+            snapshot.body_scope.source = Some(OrganizerBodySource::Committed {
+                tick_content_hash: [4; 32],
+                world_hash: [5; 32],
+            });
+            populate_partial_body(&mut snapshot);
+            match field {
+                "foreign_hash" => {
+                    snapshot.body_scope.source = Some(OrganizerBodySource::Committed {
+                        tick_content_hash: [6; 32],
+                        world_hash: [5; 32],
+                    });
+                }
+                "foreign_world_hash" => {
+                    snapshot.body_scope.source = Some(OrganizerBodySource::Committed {
+                        tick_content_hash: [4; 32],
+                        world_hash: [6; 32],
+                    });
+                }
+                "hidden_contributor" => {
+                    if let OrganizerBodyDisclosure::Partial(part) = &mut snapshot.body {
+                        part.contributors.push(103);
+                    }
+                }
+                "unordered" => {
+                    if let OrganizerBodyDisclosure::Partial(part) = &mut snapshot.body {
+                        part.contributors.reverse();
+                    }
+                }
+                "unattributed" => {
+                    if let OrganizerBodyDisclosure::Partial(part) = &mut snapshot.body {
+                        part.evidence_class = ArchiveEvidenceClass::Observed;
+                    }
+                }
+                "known_absent" => snapshot.body = OrganizerBodyDisclosure::KnownAbsent,
+                "valid" => {}
+                _ => unreachable!(),
+            }
+            let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+                panic!("status request")
+            };
+            let prior = client.view.clone();
+            let result = client.status(request_id, snapshot, &mut session);
+            if field == "valid" || field == "known_absent" {
+                assert_eq!(result, Ok(StatusDisposition::Installed));
+                if field == "valid" {
+                    assert!(matches!(
+                        client.body_for(&session),
+                        Some((OrganizerBodyDisclosure::Partial(_), _))
+                    ));
+                    session.world_hash = Some("06".repeat(32));
+                    assert!(
+                        client.body_for(&session).is_none(),
+                        "changed admitted world invalidates body"
+                    );
+                    session.world_hash = Some("05".repeat(32));
+                } else {
+                    assert!(matches!(
+                        client.body_for(&session),
+                        Some((OrganizerBodyDisclosure::KnownAbsent, _))
+                    ));
+                }
+                session.durable_tick += 1;
+                assert!(
+                    client.body_for(&session).is_none(),
+                    "advance invalidates admitted body"
+                );
+            } else {
+                assert!(result.is_err(), "refuse {field}");
+                assert_eq!(client.view, prior, "refusal preserves prior view");
+            }
+        }
+    }
+
+    #[test]
+    fn organizer_body_foundation_source_requires_admitted_digest() {
+        let (mut client, mut session, _, mut snapshot) = status_fixture();
+        client.pending = None;
+        client.outbox = None;
+        session.ready(0, None);
+        assert!(session.installed(&session.context()));
+        session.foundation_digest = Some("04".repeat(32));
+        snapshot.view.period = 0;
+        snapshot.city_pd_encounters.clear();
+        snapshot.body = OrganizerBodyDisclosure::KnownAbsent;
+        snapshot.body_scope.period = 0;
+        snapshot.body_scope.source = Some(OrganizerBodySource::Foundation {
+            foundation_digest: [4; 32],
+        });
+        client.queue(&mut session, RequestKind::Status, None);
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } =
+            client.outbox.take().expect("status request")
+        else {
+            panic!("status request")
+        };
+        assert_eq!(
+            client.status(request_id, snapshot.clone(), &mut session),
+            Ok(StatusDisposition::Installed)
+        );
+        let prior = client.view.clone();
+        client.queue(&mut session, RequestKind::Status, None);
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } =
+            client.outbox.take().expect("second request")
+        else {
+            panic!("status request")
+        };
+        snapshot.body_scope.source = Some(OrganizerBodySource::Foundation {
+            foundation_digest: [5; 32],
+        });
+        assert!(client.status(request_id, snapshot, &mut session).is_err());
+        assert_eq!(
+            client.view, prior,
+            "foreign foundation cannot replace admitted view"
+        );
+    }
+
     fn aid_fixture() -> OrganizerMaterialAidPreview {
         OrganizerMaterialAidPreview {
+            initial_food_quantity: 1,
+            initial_cash_micros: 0,
+            cash_receiving_consent:
+                babylon_persistence::runtime_session::OrganizerGiftConsent::Accept,
             kind: OrganizerAidKind::Local,
             mandate_id: [4; 32],
             period: 3,
             donor_id: [5; 32],
-            recipient_id: [6; 32],
+            recipient_actor_id: 6,
             good_id: [7; 32],
             unit_id: [8; 32],
-            donor_stock: 12,
-            own_need: 4,
-            grams_per_unit: 1000,
-            payer_cash: 120,
-            gift_cash_per_unit: 10,
-            ordinary_offer: None,
+            food: Some(
+                babylon_persistence::runtime_session::OrganizerAidFoodPreview {
+                    donor_stock: 12,
+                    own_need: 4,
+                    grams_per_unit: 1000,
+                    ordinary_offer: None,
+                    labor_unit_id: [9; 32],
+                    fulfillment_hours_per_unit: 2,
+                    time: None,
+                    transport: OrganizerAidTransportPreview::Local,
+                },
+            ),
+            funding: OrganizerAidFunding::Organization { cash_micros: 120 },
+            maximum_cash_micros: 10,
             maximum_quantity: 8,
-            labor_unit_id: [9; 32],
-            fulfillment_hours_per_unit: 2,
             coordination_hours: 3,
             receiving_consent: OrganizerGiftConsent::Accept,
-            time: None,
-            transport: OrganizerAidTransportPreview::Local,
         }
     }
 
@@ -142,9 +874,37 @@ mod tests {
         assert!(!client.choice_available(OrganizerChoice::LocalAid));
         client.aid[0].period = 3;
         client.aid[0].receiving_consent = OrganizerGiftConsent::Refuse;
-        assert!(!client.choice_available(OrganizerChoice::LocalAid));
+        assert!(
+            !client.choice_available(OrganizerChoice::LocalAid),
+            "mismatched authenticated receiving terms refuse"
+        );
+        client.view.as_mut().expect("view").aid_options[0].receiving_consent =
+            OrganizerGiftConsent::Refuse;
+        assert!(
+            client.choice_available(OrganizerChoice::LocalAid),
+            "explicit cash acceptance survives food refusal"
+        );
+        client.aid[0].cash_receiving_consent = OrganizerGiftConsent::Refuse;
+        assert!(
+            !client.choice_available(OrganizerChoice::LocalAid),
+            "neither leg has receiving permission"
+        );
         client.aid[0].receiving_consent = OrganizerGiftConsent::Accept;
+        client.view.as_mut().expect("view").aid_options[0].receiving_consent =
+            OrganizerGiftConsent::Accept;
+        assert!(
+            client.choice_available(OrganizerChoice::LocalAid),
+            "food acceptance survives cash refusal"
+        );
         client.pending_aid.push(OrganizerAidPending {
+            allocation: babylon_persistence::runtime_session::OrganizerAllocation::Aid {
+                food_quantity: 4,
+                cash_micros: 18,
+            },
+            dispatch_support: crate::organizer::tests::aid_dispatch_fixture(),
+            response: None,
+            lost_quantity: 0,
+
             kind: client.aid[0].kind,
             original_commitment_id: [10; 32],
             material_commitment_id: [11; 32],
@@ -271,11 +1031,15 @@ mod tests {
             .status(
                 request_id,
                 OrganizerSnapshot {
+                    county_review: None,
+                    body: OrganizerBodyDisclosure::Unavailable,
+                    body_scope: body_scope(),
                     collection: None,
                     collection_resolutions: Vec::new(),
                     aid: Vec::new(),
                     pending_aid: Vec::new(),
                     aid_resolutions: Vec::new(),
+                    city_pd_encounters: Vec::new(),
                     view: client.view.clone().expect("the fixture value clones"),
                     pending: Some(accepted.clone()),
                     duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
@@ -297,6 +1061,38 @@ mod tests {
         assert!(!client.available(&session));
         assert!(client.outbox.is_none());
         assert!(client.reviewed_command.is_none());
+    }
+
+    #[test]
+    fn status_with_new_disclosure_invalidates_review() {
+        let (mut client, mut session, request, mut snapshot) = status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("expected status request");
+        };
+        snapshot.view = client.view.clone().expect("fixture view");
+        session.duration = Some(snapshot.duration);
+        let command = client
+            .make_command(&session, OrganizerChoice::Hold)
+            .expect("fixture command");
+        client.review_context = Some(session.context());
+        client.reviewed_command = Some(command.clone());
+        client.preview = Some(OrganizerPreview {
+            review: None,
+            allocation: babylon_practice_contract::OrganizerAllocation::None,
+            choice: command.choice,
+            current_period: command.expected_period,
+            resolves_period: command.expected_period + 1,
+            available_hours: 16,
+            required_hours: 8,
+            replaces_standing_work: true,
+            refusal: None,
+            observations: Vec::new(),
+        });
+        client
+            .status(request_id, snapshot, &mut session)
+            .expect("coherent status");
+        assert!(client.reviewed_command.is_none());
+        assert!(client.preview.is_none());
     }
 
     #[test]
@@ -328,21 +1124,24 @@ mod tests {
             valid_through_period: 5,
             source_product_id: Some([6; 32]),
         });
-        client.inspector = OrganizerInspector::Evidence;
-        let (_, held) = presentation::inspector(&client, 2);
+        let (_, held) = presentation::inspector(&client, OrganizerInspector::Evidence, 2);
         assert!(!held.contains("999"));
-        let (_, current) = presentation::inspector(&client, 3);
+        let (_, current) = presentation::inspector(&client, OrganizerInspector::Evidence, 3);
         assert!(current.contains("999 kg"));
-        assert!(current.contains("Acquired period 3"));
+        assert!(current.contains("Received period 3"));
         assert!(current.contains("HISTORICAL REPORT"));
-        client.inspector = OrganizerInspector::Relationships;
-        let (_, held_relationships) = presentation::inspector(&client, 2);
+        let (_, held_relationships) =
+            presentation::inspector(&client, OrganizerInspector::Relationships, 2);
         assert!(
             held_relationships.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 3")
         );
         assert!(held_relationships.contains("Held history is period 2"));
         assert!(held_relationships.contains("periods 3"));
-        assert!(presentation::inspector(&client, 3).1.contains("periods 3"));
+        assert!(
+            presentation::inspector(&client, OrganizerInspector::Relationships, 3)
+                .1
+                .contains("periods 3")
+        );
     }
     #[test]
     fn completed_status_keeps_the_final_observation_load_and_then_closes_decisions() {
@@ -362,11 +1161,15 @@ mod tests {
                 .status(
                     request_id,
                     OrganizerSnapshot {
+                        county_review: None,
+                        body: OrganizerBodyDisclosure::Unavailable,
+                        body_scope: body_scope(),
                         collection: None,
                         collection_resolutions: Vec::new(),
                         aid: Vec::new(),
                         pending_aid: Vec::new(),
                         aid_resolutions: Vec::new(),
+                        city_pd_encounters: Vec::new(),
                         view: client.view.clone().expect("the fixture value clones"),
                         pending: None,
                         duration: babylon_kernel::clock::CampaignDuration::Finite {
@@ -409,6 +1212,7 @@ mod tests {
             contributor_label: "Fixture contributor".into(),
             source_hash: [16; 32],
             cash_consent: OrganizerGiftConsent::Accept,
+            initial_cash_micros: 400_000,
             maximum_cash_micros: 400_000,
             protected_cash_floor_micros: 0,
             collection_hours: 2,
@@ -477,3 +1281,7 @@ mod tests {
         assert!(!historical.choice_available(OrganizerChoice::Collect));
     }
 }
+
+#[cfg(test)]
+#[path = "organizer/playback_tests.rs"]
+mod playback_tests;

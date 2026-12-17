@@ -1,11 +1,16 @@
 //! PER-24: the shipped Bevy viewer must enumerate every visible surface and
 //! keep administrative exemptions outside every gameplay gate.
 
+mod support;
+
+use babylon_client::classes::ClassesPlugin;
 use babylon_client::decision_surface;
 use babylon_client::decision_surface::{
     DecisionSurfaceContract, DecisionSurfaceRole, DeclaredSurface, SurfaceAction, SurfaceId,
     SHIPPED_SURFACE_MANIFEST,
 };
+use babylon_client::kit_surface::KitClientPlugin;
+use babylon_client::navigation::{Navigate, NavigationPlugin, Place, ProductionRail};
 use babylon_client::observer_audio::ObserverAudioSettings;
 use bevy::asset::AssetPlugin;
 use bevy::image::ImagePlugin;
@@ -20,7 +25,7 @@ use uuid::Uuid;
 fn observer_app() -> App {
     use babylon_client::observer::{ObserverSession, SessionPhase};
     use babylon_client::observer_io::ObserverSet;
-    use babylon_client::observer_ui::{ObserverFrame, ObserverUiState};
+    use babylon_client::observer_ui::ObserverFrame;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 
@@ -74,15 +79,23 @@ fn observer_app() -> App {
         ],
         production: Some(production_observation()),
     });
-    app.add_plugins(babylon_client::visual_assets::VisualAssetsPlugin)
+    // The class hypergraph needs what `DefaultPlugins` gives the client: transforms for its
+    // layout, and the kit for its labels.
+    app.add_plugins(TransformPlugin)
+        .add_plugins(KitClientPlugin::default())
+        .add_plugins(babylon_client::visual_assets::VisualAssetsPlugin)
+        // The plugins below send intents; the reducer applies them.
+        .add_plugins(NavigationPlugin)
         .add_plugins(babylon_client::map::MapPlugin)
         .add_plugins(babylon_client::observer_ui::ObserverShellPlugin)
         .add_plugins(babylon_client::observer_map3d::ObserverMap3dPlugin)
         .add_plugins(babylon_client::production::ProductionPlugin)
+        .add_plugins(ClassesPlugin)
         .add_plugins(babylon_client::campaign_browser::CampaignBrowserPlugin)
         .add_plugins(babylon_client::observer_history::ObserverHistoryPlugin)
         .add_plugins(babylon_client::organizer::OrganizerPlugin)
         .add_plugins(babylon_client::ui::dossier_card::DossierCardPlugin)
+        .add_plugins(babylon_client::wiki::page::WikiPlugin)
         .add_plugins(babylon_client::session_log::SessionLogPlugin)
         .init_resource::<ObserverAudioSettings>()
         .init_resource::<UiScale>()
@@ -104,12 +117,7 @@ fn observer_app() -> App {
         );
     app.finish();
     app.update();
-    {
-        let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-        ui.splash_visible = false;
-        ui.menu_open = false;
-        ui.history_open = true;
-    }
+    support::open_the_live_world(&mut app);
     // World now waits for an explicit cohort choice before drawing shipments
     // or production. Exercise that same command in the shipped composition.
     let context = app.world().resource::<ObserverSession>().context();
@@ -118,7 +126,40 @@ fn observer_app() -> App {
             site_id: "source".into(),
             context,
         });
+    app.update();
+    // History is a rail of the production view the selection opened.
+    app.world_mut()
+        .write_message(Navigate::Show(Place::Production(ProductionRail::History)));
     app.update(); // Exercise committed event buttons without requesting history.
+    app
+}
+
+/// The scene's composition: the headless base, `install_scene`, one step and three updates.
+fn small_world_app() -> App {
+    use babylon_client::small_world;
+    use babylon_client::small_world::SceneCommand;
+
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        AssetPlugin::default(),
+        ImagePlugin::default(),
+        bevy::text::TextPlugin,
+        TexturePlugin,
+        bevy::picking::PickingPlugin,
+    ))
+    .init_asset::<Mesh>()
+    .init_asset::<StandardMaterial>()
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        10,
+    )));
+    small_world::install_scene(&mut app, None).expect("the scene installs on the headless base");
+    app.finish();
+    app.cleanup();
+    app.world_mut().write_message(SceneCommand::Step);
+    for _ in 0..3 {
+        app.update();
+    }
     app
 }
 
@@ -241,6 +282,7 @@ fn production_observation() -> babylon_persistence::production_observation::Prod
         observed_contexts: Vec::new(),
         national_observed_contexts: Vec::new(),
         process_attributions: Vec::new(),
+        workplace_causes: Vec::new(),
         provenance: vec!["Designed read-only test fixture".into()],
     }
 }
@@ -437,9 +479,23 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         SurfaceId::ObserverShell,
         SurfaceId::ObserverProduction,
         SurfaceId::OrganizerWorkspace,
+        SurfaceId::ArchiveWiki,
+        SurfaceId::ClassHypergraph,
     ]);
     assert_eq!(observer_ids, observer_surfaces);
-    assert_eq!(observer_ids, SurfaceId::ALL.into_iter().collect());
+
+    // The scene of the small test economy is the sixth surface: its composition has no
+    // observer in it, so it is built beside the observer's and judged by the same rule.
+    let mut scene = small_world_app();
+    let scene_ids = visual_surface_ids(scene.world_mut());
+    assert_eq!(scene_ids, HashSet::from([SurfaceId::SmallWorld]));
+    assert_eq!(
+        observer_ids
+            .union(&scene_ids)
+            .copied()
+            .collect::<HashSet<_>>(),
+        SurfaceId::ALL.into_iter().collect()
+    );
 
     let world = observer.world_mut();
     let mesh_surfaces: HashSet<_> = world
@@ -567,7 +623,7 @@ fn county_dossier_is_gameplay_role_but_gate_ineligible_until_an_action_opens() {
 }
 
 #[test]
-fn aid_cards_without_authenticated_material_terms_are_not_visible_choices() {
+fn observer_view_does_not_expose_unauthenticated_aid_as_visible_choices() {
     let mut app = observer_app();
     let world = app.world_mut();
     let parents = world
@@ -575,20 +631,29 @@ fn aid_cards_without_authenticated_material_terms_are_not_visible_choices() {
         .iter(world)
         .filter(|(text, _)| {
             matches!(
-                text.0.as_str(),
-                "Organize local aid" | "Organize remote solidarity"
+                text.0.lines().last(),
+                Some("Organize local aid" | "Organize remote solidarity")
             )
         })
         .map(|(_, parent)| parent.parent())
         .collect::<Vec<_>>();
     assert_eq!(parents.len(), 2);
     for parent in parents {
-        assert_eq!(
-            world
-                .get::<Node>(parent)
-                .expect("the fixture world holds the addressed component")
-                .display,
-            Display::None
+        let mut ancestor = Some(parent);
+        let mut hidden = false;
+        while let Some(entity) = ancestor {
+            if world
+                .get::<Node>(entity)
+                .is_some_and(|node| node.display == Display::None)
+            {
+                hidden = true;
+                break;
+            }
+            ancestor = world.get::<ChildOf>(entity).map(ChildOf::parent);
+        }
+        assert!(
+            hidden,
+            "the observer fixture must not expose an unauthenticated aid choice"
         );
         assert_eq!(
             world

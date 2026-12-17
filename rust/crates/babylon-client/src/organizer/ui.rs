@@ -1,23 +1,52 @@
 //! Native Bevy controls and evidence inspectors for the lawful organizer projection.
 
-use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerInquiry};
+use super::amount_editor::{self, AmountField};
+use super::navigation::OrganizerFocus;
+use super::{board, workspace, workspace_copy as copy};
+use crate::visit_history::position::NavigationFocus;
+use crate::visit_history::position::ReadingRegion;
+use crate::visit_history::NavigationHistory;
+
+#[path = "report_view.rs"]
+mod report_view;
+
+#[path = "partner_map.rs"]
+mod partner_map;
+
+use super::archive_nav;
+use super::scene::{
+    BodyShape, OrganizerScene, OrganizerSceneMode, OrganizerSubject, RelationKind, SceneNode,
+};
+use super::workspace::{ChoiceComparison, DispatchDestination};
+#[cfg(test)]
+use crate::observer_focus::ObserverFocusPolicy;
+use crate::wiki::nav::WikiPageRequested;
+use babylon_persistence::runtime_session::{
+    AgendaItemId, MeetingChoice, OrganizationMemberId, OrganizerChoice,
+};
+#[cfg(test)]
+use babylon_persistence::ArchiveEvidenceClass;
+use babylon_practice_contract::DetentionAnswer;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
+use board::{ComparisonCard, Overlay, PaperAction};
+use copy::{DatedLink, Destination};
 
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::prelude::*;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::Workspace;
+use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place, Reach};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
 };
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverCommand, ObserverFontRole, ObserverUiState};
-use crate::production::PrimaryView;
+use crate::observer_ui::{ObserverCommand, ObserverFontRole};
 
 use super::editor::FocusState;
 use super::qualification_input::HandlerReceipt;
@@ -26,29 +55,57 @@ use crate::observer::SessionPhase;
 use crate::observer_controls::ControlAvailability;
 use crate::ui;
 use crate::ui::Interaction;
-use babylon_kernel::clock::CampaignDuration;
-use babylon_persistence::runtime_session::OrganizerGiftConsent;
 use bevy::input_focus::FocusCause;
 use bevy::text::LineBreak;
 use bevy::ui::UiSystems;
 
-#[derive(Message, Clone, Copy, Debug)]
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OrganizerAction {
     Open,
+    SetSceneMode(OrganizerSceneMode),
+    SelectSubject(OrganizerSubject),
+    ShowAidPartners,
+    PreparePartnerOffer,
     Choose(OrganizerChoice),
+    FocusAmount(AmountField),
+    DraftFromReport,
     Review,
     Confirm,
+    Withdraw,
     Advance,
     Refresh,
     Inspect(OrganizerInspector),
     OpenReferences,
+    InspectSubjectEvidence,
+    Follow(DatedLink),
     PreviousEvidence,
     NextEvidence,
     KeepEvidence,
     RemoveReference,
     CloseInspector,
     ArchiveWorkplace,
+    ArchiveReport,
+    ArchiveSelection,
     ArchiveOrganization,
+    /// Open the organizer's own organization wiki page through the archive
+    /// context the wiki panel already shows in.
+    OpenOrganizationWiki,
+    /// Moves the county roster by this many pages.
+    RosterPage(i8),
+    /// Picks the position in this slot of the roster's page for a review contact.
+    ChooseRosterSlot(u8),
+    /// Answers one item of the next meeting's agenda in the personal draft.
+    MeetingAnswer(AgendaItemId, MeetingChoice),
+    /// Answers one member's detention for the next meeting in the personal draft.
+    DetentionAnswer(OrganizationMemberId, DetentionAnswer),
+}
+
+/// Feedback for an accepted local navigation or draft selection.
+#[derive(Event, Clone, Copy)]
+pub(crate) enum OrganizerFeedback {
+    Select,
+    Open,
+    Back,
 }
 
 /// Route shell shortcuts through the same availability checks as organizer controls.
@@ -60,34 +117,85 @@ pub(crate) struct OrganizerEvidenceRequested;
 
 #[derive(Event)]
 pub(crate) struct OrganizerArchiveRequested {
-    pub organization: bool,
+    pub target: OrganizerArchiveTarget,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OrganizerArchiveTarget {
+    Browse,
+    Workplace,
+    Collective,
+    PartnerOrganization(u64),
 }
 
 #[derive(Component)]
 pub(crate) struct OrganizerInspectorRoot;
 #[derive(Component)]
-struct OrganizerRoot;
+pub(super) struct OrganizerRoot;
+#[derive(Component)]
+pub(crate) struct SceneRoot;
+#[derive(Component)]
+struct SceneContent;
+#[derive(Component)]
+pub(super) struct SceneDetail;
+
+#[derive(Component)]
+pub(super) struct SceneEvidence;
+#[derive(Component)]
+struct RelationStage;
+#[derive(Component)]
+struct RelationBody;
+#[derive(Component)]
+struct RelationSubject(OrganizerSubject);
+#[derive(Component, Clone, Copy)]
+struct RelationEdge {
+    from: OrganizerSubject,
+    to: OrganizerSubject,
+    kind: RelationKind,
+}
+
+#[derive(Resource, Default)]
+struct RenderedScene {
+    scene: Option<OrganizerScene>,
+    mode: Option<OrganizerSceneMode>,
+    historical: Option<bool>,
+    availability: Option<SceneAvailability>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SceneAvailability {
+    Ready,
+    Loading,
+    HistoricalUnavailable,
+    Refused(String),
+    Unavailable,
+}
 #[derive(Component)]
 struct InspectorShield;
-#[derive(Component, Clone, Copy)]
-struct ActionButton(OrganizerAction);
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ActionButton(pub(super) OrganizerAction);
+#[derive(Component)]
+struct ButtonStateMarker;
 #[derive(Component)]
 struct NotesField;
 #[derive(Component)]
-struct DetailControls(OrganizerInspector);
+pub(super) struct DetailControls(pub(super) OrganizerInspector);
 #[derive(Component)]
 struct ScrollHint(Entity);
 
 #[derive(Component, Clone, Copy)]
-enum TextPart {
+pub(super) enum TextPart {
     Title,
     Situation,
     Means,
+    InspectorMeans,
     Context,
     Aftermath,
     ChoiceHeading,
+    ReviewAvailability,
     Approach(OrganizerChoice),
     ChoiceMarker(OrganizerChoice),
+    SceneModeMarker(OrganizerSceneMode),
     Review,
     Message,
     Notes,
@@ -95,9 +203,10 @@ enum TextPart {
     ReferenceSummary,
     InspectorTitle,
     InspectorBody,
+    RosterLine(u8),
 }
 
-fn text(value: impl Into<String>, size: f32, color: Color) -> impl Bundle {
+pub(super) fn text(value: impl Into<String>, size: f32, color: Color) -> impl Bundle {
     (
         Text::new(value),
         TextFont {
@@ -107,7 +216,6 @@ fn text(value: impl Into<String>, size: f32, color: Color) -> impl Bundle {
         TextColor(color),
         TextLayout::linebreak(LineBreak::WordOrCharacter),
         Node {
-            min_width: px(0),
             max_width: percent(100),
             flex_shrink: 0.0,
             ..default()
@@ -117,7 +225,7 @@ fn text(value: impl Into<String>, size: f32, color: Color) -> impl Bundle {
     )
 }
 
-fn column() -> Node {
+pub(super) fn column() -> Node {
     Node {
         flex_direction: FlexDirection::Column,
         row_gap: px(14),
@@ -126,7 +234,7 @@ fn column() -> Node {
     }
 }
 
-fn row() -> Node {
+pub(super) fn row() -> Node {
     Node {
         flex_wrap: FlexWrap::Wrap,
         column_gap: px(8),
@@ -137,14 +245,19 @@ fn row() -> Node {
     }
 }
 
-pub(crate) fn button(parent: &mut ChildSpawnerCommands, label: &str, action: OrganizerAction) {
+pub(crate) fn button(
+    parent: &mut ChildSpawnerCommands,
+    label: &str,
+    action: OrganizerAction,
+) -> Entity {
     parent
         .spawn((
             ui::pressable(),
             ActionButton(action),
+            NavigationFocus::Organizer(OrganizerFocus::from_action(action)),
             ObserverFocusTarget::action(None),
             Node {
-                padding: UiRect::axes(px(12), px(10)),
+                padding: UiRect::axes(px(8), px(5)),
                 border: UiRect::bottom(px(2)),
                 min_width: px(0),
                 flex_shrink: 0.0,
@@ -154,205 +267,755 @@ pub(crate) fn button(parent: &mut ChildSpawnerCommands, label: &str, action: Org
             BorderColor::all(theme::GRAY),
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
-        .with_child(text(label, 15.0, theme::PAPER));
+        .with_children(|children| {
+            children
+                .spawn(text(label, 14.0, theme::PAPER))
+                .insert(Node {
+                    flex_shrink: 0.0,
+                    ..default()
+                });
+            children.spawn((text("", 15.0, theme::PAPER), ButtonStateMarker));
+            if let OrganizerAction::SetSceneMode(mode) = action {
+                children.spawn((
+                    text("", 15.0, theme::PAPER),
+                    TextPart::SceneModeMarker(mode),
+                ));
+            }
+        })
+        .id()
+}
+
+fn relation_subject(parent: &mut ChildSpawnerCommands, node: &SceneNode) {
+    parent
+        .spawn((
+            ui::pressable(),
+            ActionButton(OrganizerAction::SelectSubject(node.subject)),
+            RelationSubject(node.subject),
+            ObserverFocusTarget::action(None),
+            Node {
+                padding: UiRect::axes(px(10), px(8)),
+                border: UiRect::bottom(px(2)),
+                min_width: px(0),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            BackgroundColor(theme::PANEL),
+            BorderColor::all(theme::GRAY),
+            DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
+        ))
+        .with_children(|children| {
+            board::thumbnail(children, node.subject);
+            children
+                .spawn(text(node.caption(), 15.0, theme::PAPER))
+                .insert(Node {
+                    flex_grow: 1.0,
+                    flex_basis: px(0),
+                    min_width: px(0),
+                    flex_shrink: 1.0,
+                    ..default()
+                });
+            children.spawn((text("", 15.0, theme::PAPER), ButtonStateMarker));
+        });
 }
 
 fn spawn(mut commands: Commands) {
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            height: percent(100),
-            display: Display::None,
-            ..default()
-        },
-        BackgroundColor(theme::INK.with_alpha(0.8)),
-        ZIndex(24),
-        InspectorShield,
-        DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
-    ));
-
-    spawn_workspace(&mut commands);
-    spawn_inspector(&mut commands);
-}
-
-fn spawn_workspace(commands: &mut Commands) {
     commands
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: px(24),
-                right: px(24),
-                top: px(88),
-                bottom: px(60),
-                row_gap: px(14),
+                width: percent(100),
+                height: percent(100),
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(theme::INK.with_alpha(0.8)),
+            ZIndex(24),
+            InspectorShield,
+            Overlay,
+            DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
+        ))
+        .with_children(|shield| {
+            let resources = super::resource_hud::spawn(shield);
+            shield.commands().entity(resources).insert((
+                TextPart::InspectorMeans,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(18),
+                    right: px(18),
+                    top: px(8),
+                    height: px(60),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+            shield
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(18),
+                        right: px(18),
+                        top: px(72),
+                        height: px(28),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
+                .with_children(super::processing_feedback::spawn);
+        });
+
+    spawn_scene(&mut commands);
+    board::spawn_workspace(&mut commands);
+    report_view::spawn(&mut commands);
+}
+
+fn spawn_scene(commands: &mut Commands) {
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(16),
+                right: percent(28),
+                top: px(107),
+                bottom: px(266),
                 display: Display::None,
                 ..column()
             },
-            BackgroundColor(theme::INK),
-            ZIndex(7),
-            OrganizerRoot,
-            TabGroup::new(8),
+            ZIndex(8),
+            SceneRoot,
+            Name::new("wayne.subject"),
+            Pickable::IGNORE,
+            TabGroup::new(9),
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|root| {
-            spawn_identity(root);
-            root.spawn(Node {
-                flex_grow: 1.0,
-                min_height: px(0),
-                column_gap: px(18),
-                ..default()
-            })
-            .with_children(|body| {
-                spawn_briefing(body);
-                spawn_approaches(body);
+            root.spawn((
+                Overlay,
+                Node {
+                    align_self: AlignSelf::Start,
+                    ..row()
+                },
+            ))
+            .with_children(|modes| {
+                button(
+                    modes,
+                    "Places",
+                    OrganizerAction::SetSceneMode(OrganizerSceneMode::Places),
+                );
+                button(
+                    modes,
+                    "Relationships",
+                    OrganizerAction::SetSceneMode(OrganizerSceneMode::Relationships),
+                );
             });
-            spawn_decision_footer(root);
+            root.spawn((
+                Node {
+                    flex_grow: 1.0,
+                    min_height: px(0),
+                    ..column()
+                },
+                SceneContent,
+                Pickable::IGNORE,
+            ));
         });
 }
 
-fn spawn_identity(root: &mut ChildSpawnerCommands) {
-    root.spawn(Node {
-        justify_content: JustifyContent::SpaceBetween,
-        align_items: AlignItems::Center,
-        column_gap: px(24),
-        flex_shrink: 0.0,
-        ..default()
-    })
-    .with_children(|header| {
-        header
-            .spawn(Node {
-                row_gap: px(2),
-                ..column()
-            })
-            .with_children(|identity| {
-                identity.spawn(text("YOU DIRECT", 11.0, theme::GRAY));
-                identity
-                    .spawn((
-                        text("Wayne Organizing Collective", 27.0, theme::PAPER),
-                        TextPart::Title,
-                    ))
-                    .insert(ObserverFontRole::Display);
-            });
-        header.spawn((
-            text("Opening the organization…", 16.0, theme::YELLOW),
-            TextPart::Means,
-            ObserverFocusTarget::reading(None),
-        ));
-    });
+fn scene_refresh_pending(scope: &Scope) -> bool {
+    scope.client.status_due
+        || scope
+            .client
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.kind == RequestKind::Status)
+        || scope.session.advance_pending()
+        || scope.session.lifecycle_pending()
+        || matches!(
+            scope.session.phase,
+            SessionPhase::Connecting | SessionPhase::Loading | SessionPhase::Advancing
+        )
 }
 
-fn spawn_briefing(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        Node {
-            flex_grow: 1.0,
-            flex_basis: px(0),
-            min_height: px(0),
-            padding: UiRect::all(px(16)),
-            row_gap: px(4),
-            ..column()
-        },
-        BackgroundColor(theme::PANEL),
-    ))
-    .with_children(|briefing| spawn_scrolling_reading(briefing, spawn_briefing_content));
-}
-
-fn spawn_briefing_content(briefing: &mut ChildSpawnerCommands) {
-    briefing.spawn(text("OUR SITUATION", 13.0, theme::YELLOW));
-    briefing.spawn((
-        text("", 15.0, theme::PAPER),
-        TextPart::Context,
-        ObserverFocusTarget::reading(None),
-    ));
-    briefing.spawn(text("WORKPLACE REPORT", 12.0, theme::YELLOW));
-    briefing.spawn((
-        text("Opening the latest report…", 15.0, theme::PAPER),
-        TextPart::Situation,
-        ObserverFocusTarget::reading(None),
-    ));
-    briefing.spawn(text("LAST PERIOD", 12.0, theme::YELLOW));
-    briefing.spawn((
-        text("", 14.0, theme::PAPER),
-        TextPart::Aftermath,
-        ObserverFocusTarget::reading(None),
-    ));
-    briefing.spawn(row()).with_children(|links| {
-        button(
-            links,
-            "Workplace evidence",
-            OrganizerAction::Inspect(OrganizerInspector::Evidence),
-        );
-        button(
-            links,
-            "Relationships",
-            OrganizerAction::Inspect(OrganizerInspector::Relationships),
-        );
-        button(
-            links,
-            "Direction / routine",
-            OrganizerAction::Inspect(OrganizerInspector::Direction),
-        );
-        button(
-            links,
-            "Practice history",
-            OrganizerAction::Inspect(OrganizerInspector::Receipts),
-        );
-        button(
-            links,
-            "Personal notes",
-            OrganizerAction::Inspect(OrganizerInspector::Notes),
-        );
-    });
-}
-
-fn spawn_approaches(body: &mut ChildSpawnerCommands) {
-    body.spawn(Node {
-        flex_grow: 2.0,
-        flex_basis: px(0),
-        min_height: px(0),
-        row_gap: px(4),
-        ..column()
-    })
-    .with_children(|choices| spawn_scrolling_reading(choices, spawn_approach_grid));
-}
-
-fn spawn_approach_grid(choices: &mut ChildSpawnerCommands) {
-    choices.spawn((text("", 13.0, theme::YELLOW), TextPart::ChoiceHeading));
-    spawn_approach(choices, OrganizerChoice::Collect);
-    for pair in [
-        [
-            OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
-            OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived),
-        ],
-        [OrganizerChoice::Reinforce, OrganizerChoice::Hold],
-        [OrganizerChoice::LocalAid, OrganizerChoice::RemoteAid],
-    ] {
-        choices
-            .spawn(Node {
-                column_gap: px(10),
-                min_width: px(0),
-                ..default()
-            })
-            .with_children(|cards| {
-                for choice in pair {
-                    spawn_approach(cards, choice);
-                }
-            });
+fn scene_availability(scope: &Scope, scene: Option<&OrganizerScene>) -> SceneAvailability {
+    if scene.is_some() {
+        SceneAvailability::Ready
+    } else if scope.session.phase == SessionPhase::Failed || scope.session.runtime_disconnected() {
+        SceneAvailability::Refused(
+            scope
+                .session
+                .error
+                .clone()
+                .unwrap_or_else(|| "Organizer connection lost.".into()),
+        )
+    } else if scene_refresh_pending(scope) {
+        SceneAvailability::Loading
+    } else if let Some(message) = scope.client.status_refusal(&scope.session) {
+        SceneAvailability::Refused(message.into())
+    } else if scope.session.viewed_tick != scope.session.durable_tick {
+        SceneAvailability::HistoricalUnavailable
+    } else {
+        SceneAvailability::Unavailable
     }
 }
 
-fn spawn_scrolling_reading(
+fn scene_placeholder(availability: &SceneAvailability) -> &str {
+    match availability {
+        SceneAvailability::Ready => "",
+        SceneAvailability::Loading => "Loading organizer scene…",
+        SceneAvailability::HistoricalUnavailable => {
+            "Historical organizer scene is unavailable for this period."
+        }
+        SceneAvailability::Refused(message) => message,
+        SceneAvailability::Unavailable => "Organizer scene is unavailable.",
+    }
+}
+
+fn render_scene(
+    mut commands: Commands,
+    scope: Scope,
+    mut rendered: ResMut<RenderedScene>,
+    mut roots: Query<&mut Node, (With<SceneRoot>, Without<SceneContent>)>,
+    contents: Query<Entity, With<SceneContent>>,
+    mut details: Query<&mut Text, With<SceneDetail>>,
+    mut evidence: Query<&mut Node, (With<SceneEvidence>, Without<SceneRoot>)>,
+) {
+    let primary = scope.view.workspace() == Some(Workspace::Organizer)
+        && scope.session.organizer_enabled
+        && scope.position.world_live()
+        && (!scope.position.inspector().is_reading()
+            || (scope.session.viewed_tick != scope.session.durable_tick
+                && !super::reading_entry::in_history(scope.position.inspector())));
+    for mut root in &mut roots {
+        let mut next = root.clone();
+        next.display = if primary {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        root.set_if_neq(next);
+    }
+    let next = scope.client.scene_for(&scope.session);
+    let historical = scope.session.viewed_tick != scope.session.durable_tick;
+    let availability = scene_availability(&scope, next.as_ref());
+    let placeholder = scene_placeholder(&availability);
+    let report_subject_selected = next.as_ref().is_some_and(|scene| {
+        scene.nodes.iter().any(|node| {
+            Some(node.subject) == scope.client.selected_subject
+                && scope
+                    .client
+                    .view
+                    .as_ref()
+                    .and_then(|view| node.subject.report_subject(view))
+                    .is_some()
+        })
+    });
+    for mut node in &mut evidence {
+        node.display = if report_subject_selected {
+            Display::Flex
+        } else {
+            Display::None
+        };
+    }
+    for mut detail in &mut details {
+        let value = next.as_ref().map_or_else(
+            || placeholder.into(),
+            |scene| retained_scene_detail(&scope, scene),
+        );
+        detail.set_if_neq(Text::new(value));
+    }
+    if rendered.scene == next
+        && rendered.mode == Some(scope.client.scene_mode)
+        && rendered.historical == Some(historical)
+        && rendered.availability.as_ref() == Some(&availability)
+    {
+        return;
+    }
+    rendered.scene.clone_from(&next);
+    rendered.mode = Some(scope.client.scene_mode);
+    rendered.historical = Some(historical);
+    rendered.availability = Some(availability.clone());
+    for content in &contents {
+        commands.entity(content).despawn_children();
+        commands.entity(content).with_children(|parent| {
+            let Some(scene) = &next else {
+                parent.spawn((
+                    text(placeholder, 17.0, theme::PAPER),
+                    BackgroundColor(theme::INK),
+                ));
+                if scope.session.viewed_tick != scope.session.durable_tick {
+                    parent.spawn(row()).with_children(|links| {
+                        button(
+                            links,
+                            "Historical evidence",
+                            OrganizerAction::Inspect(OrganizerInspector::Evidence),
+                        );
+                        button(
+                            links,
+                            "Practice history",
+                            OrganizerAction::Inspect(OrganizerInspector::Receipts),
+                        );
+                        button(
+                            links,
+                            "Personal notes",
+                            OrganizerAction::Inspect(OrganizerInspector::Notes),
+                        );
+                    });
+                }
+                return;
+            };
+            if scope.client.scene_mode == OrganizerSceneMode::Places {
+                spawn_places(parent, scene);
+            } else {
+                spawn_relationships(parent, scene);
+            }
+        });
+    }
+}
+
+fn retained_scene_detail(scope: &Scope, scene: &OrganizerScene) -> String {
+    let selected = scope
+        .client
+        .selected_subject
+        .or_else(|| scene.nodes.first().map(|node| node.subject));
+    let mut detail = scene_detail(Some(scene), selected);
+    if let Some(partner) = scope.client.selected_aid_partner(&scope.session) {
+        use std::fmt::Write as _;
+        let location = partner_map::county(partner).and_then(|id| {
+            let atlas = scope.atlas.as_ref()?;
+            atlas.county(atlas.index_of_fips(id.as_str())?)
+        });
+        if let Some(county) = location {
+            write!(detail, "\nRecipient county · {}", county.name).expect("writing to a String");
+        } else {
+            detail.push_str("\nRecipient county unavailable");
+        }
+    }
+    if scope.session.phase == SessionPhase::Failed || scope.session.runtime_disconnected() {
+        let error = scope
+            .session
+            .error
+            .as_deref()
+            .unwrap_or("Organizer connection lost.");
+        format!("Organizer scene error: {error}\n{detail}")
+    } else if scene_refresh_pending(scope) {
+        format!("Refreshing organizer scene · showing the last committed view.\n{detail}")
+    } else if let Some(message) = scope.client.status_refusal(&scope.session) {
+        format!("Organizer scene refresh refused: {message}\n{detail}")
+    } else {
+        detail
+    }
+}
+
+fn scene_detail(scene: Option<&OrganizerScene>, selected: Option<OrganizerSubject>) -> String {
+    let Some(scene) = scene else {
+        return "Organizer scene unavailable for this period".into();
+    };
+    let Some(node) =
+        selected.and_then(|subject| scene.nodes.iter().find(|node| node.subject == subject))
+    else {
+        return "Select a subject to inspect its disclosed relations".into();
+    };
+    let relationships = [
+        RelationKind::Agreement,
+        RelationKind::RoutineContact,
+        RelationKind::EarnedContact,
+        RelationKind::BodyIncidence,
+    ]
+    .into_iter()
+    .filter_map(|kind| {
+        let labels = scene
+            .relations
+            .iter()
+            .filter(|relation| {
+                (relation.from == node.subject || relation.to == node.subject)
+                    && relation.kind == kind
+            })
+            .map(|relation| {
+                if kind == RelationKind::Agreement {
+                    let partner = if relation.from == node.subject {
+                        relation.to
+                    } else {
+                        relation.from
+                    };
+                    scene
+                        .nodes
+                        .iter()
+                        .find(|other| other.subject == partner)
+                        .map_or_else(
+                            || relation.label.clone(),
+                            |other| format!("{} · {}", other.label, relation.label),
+                        )
+                } else {
+                    relation.label.clone()
+                }
+            })
+            .collect::<Vec<_>>();
+        (!labels.is_empty()).then(|| {
+            if kind == RelationKind::Agreement {
+                labels.join("\n")
+            } else {
+                relation_summary(kind, &labels.iter().map(String::as_str).collect::<Vec<_>>())
+            }
+        })
+    })
+    .collect::<Vec<_>>()
+    .join("\n");
+    if relationships.is_empty() {
+        node.caption()
+    } else {
+        format!("{}\n{}", node.caption(), relationships)
+    }
+}
+
+fn spawn_places(parent: &mut ChildSpawnerCommands, scene: &OrganizerScene) {
+    parent
+        .spawn((
+            Node {
+                align_self: AlignSelf::Start,
+                width: px(255),
+                max_height: percent(100),
+                overflow: Overflow::scroll_y(),
+                padding: UiRect::all(px(12)),
+                row_gap: px(6),
+                ..column()
+            },
+            Overlay,
+            ReadingRegion::OrganizerScene,
+            NavigationFocus::Reading(ReadingRegion::OrganizerScene),
+            ObserverFocusTarget::reading(None),
+            crate::observer_map3d::symbols::MapObstruction,
+            Visibility::Inherited,
+            BackgroundColor(theme::INK.with_alpha(0.9)),
+        ))
+        .with_children(|dock| {
+            dock.spawn(text("Groups and places", 28.0, theme::PAPER))
+                .insert(ObserverFontRole::Display);
+            if scene.mapped_aid_partners > 1 {
+                button(
+                    dock,
+                    "Show aid partners on map",
+                    OrganizerAction::ShowAidPartners,
+                );
+            }
+            dock.spawn(Node {
+                row_gap: px(3),
+                ..column()
+            })
+            .with_children(|buttons| {
+                for node in &scene.nodes {
+                    let subject = button(
+                        buttons,
+                        &node.caption(),
+                        OrganizerAction::SelectSubject(node.subject),
+                    );
+                    buttons.commands().entity(subject).insert(Node {
+                        width: percent(100),
+                        max_width: percent(100),
+                        padding: UiRect::axes(px(8), px(3)),
+                        border: UiRect::bottom(px(2)),
+                        flex_shrink: 0.0,
+                        row_gap: px(0),
+                        ..column()
+                    });
+                }
+            });
+        });
+    parent.spawn(Node {
+        flex_grow: 1.0,
+        ..default()
+    });
+}
+
+fn spawn_relationships(parent: &mut ChildSpawnerCommands, scene: &OrganizerScene) {
+    parent
+        .spawn((
+            Node {
+                flex_grow: 1.0,
+                min_height: px(0),
+                row_gap: px(8),
+                ..column()
+            },
+            Overlay,
+            BackgroundColor(theme::INK.with_alpha(0.86)),
+        ))
+        .with_children(|stage| {
+            stage.spawn(text(&scene.body_status, 14.0, theme::YELLOW));
+            let region = stage
+                .spawn((
+                    Node {
+                        position_type: PositionType::Relative,
+                        flex_grow: 1.0,
+                        min_height: px(0),
+                        overflow: Overflow::scroll_y(),
+                        justify_content: JustifyContent::SpaceBetween,
+                        padding: UiRect::axes(percent(2), px(8)),
+                        ..default()
+                    },
+                    RelationStage,
+                    ReadingRegion::OrganizerScene,
+                    NavigationFocus::Reading(ReadingRegion::OrganizerScene),
+                    ObserverFocusTarget::reading(None),
+                ))
+                .with_children(|space| {
+                    spawn_relation_edges(space, scene);
+                    spawn_relation_subjects(space, scene);
+                })
+                .id();
+            stage
+                .spawn((text("", 12.0, theme::GRAY), ScrollHint(region)))
+                .insert(Node {
+                    height: px(16),
+                    min_height: px(16),
+                    flex_shrink: 0.0,
+                    ..default()
+                });
+        });
+}
+
+fn spawn_relation_edges(space: &mut ChildSpawnerCommands, scene: &OrganizerScene) {
+    let mut pairs = scene
+        .relations
+        .iter()
+        .filter(|relation| relation.kind != RelationKind::BodyIncidence)
+        .map(|relation| (relation.from, relation.to, relation.kind))
+        .collect::<Vec<_>>();
+    pairs.sort_unstable();
+    pairs.dedup();
+    for (from, to, kind) in pairs {
+        space.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                height: px(2),
+                ..default()
+            },
+            BackgroundColor(relation_color(kind)),
+            UiTransform::IDENTITY,
+            Pickable::IGNORE,
+            RelationEdge { from, to, kind },
+        ));
+    }
+}
+
+fn relation_color(kind: RelationKind) -> Color {
+    match kind {
+        RelationKind::Agreement => theme::YELLOW,
+        RelationKind::RoutineContact => theme::BLUE,
+        RelationKind::EarnedContact => theme::COPPER,
+        RelationKind::BodyIncidence => theme::GRAY,
+    }
+}
+
+fn relation_summary(kind: RelationKind, labels: &[&str]) -> String {
+    if kind == RelationKind::EarnedContact {
+        let count = labels.len();
+        format!(
+            "{count} earned contact{} in recent receipts",
+            if count == 1 { "" } else { "s" }
+        )
+    } else {
+        labels.join(" · ")
+    }
+}
+
+fn relation_labels(
     parent: &mut ChildSpawnerCommands,
+    scene: &OrganizerScene,
+    subject: OrganizerSubject,
+) {
+    let mut kinds = scene
+        .relations
+        .iter()
+        .filter(|relation| relation.to == subject)
+        .map(|relation| relation.kind)
+        .collect::<Vec<_>>();
+    kinds.sort_unstable();
+    kinds.dedup();
+    if kinds.is_empty() {
+        return;
+    }
+    parent
+        .spawn(Node {
+            row_gap: px(3),
+            ..column()
+        })
+        .with_children(|group| {
+            for kind in kinds {
+                let labels = scene
+                    .relations
+                    .iter()
+                    .filter(|relation| relation.to == subject && relation.kind == kind)
+                    .map(|relation| relation.label.as_str())
+                    .collect::<Vec<_>>();
+                group
+                    .spawn(Node {
+                        column_gap: px(6),
+                        ..row()
+                    })
+                    .with_children(|line| {
+                        line.spawn((
+                            text(kind.marker(), 12.0, theme::INK),
+                            BackgroundColor(relation_color(kind)),
+                            Pickable::IGNORE,
+                        ))
+                        .insert(Node {
+                            min_width: px(20),
+                            height: px(20),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        });
+                        line.spawn((
+                            text(relation_summary(kind, &labels), 12.0, theme::PAPER),
+                            Pickable::IGNORE,
+                        ))
+                        .insert(Node {
+                            flex_grow: 1.0,
+                            flex_shrink: 1.0,
+                            min_width: px(0),
+                            ..default()
+                        });
+                    });
+            }
+        });
+}
+
+fn spawn_relation_subjects(space: &mut ChildSpawnerCommands, scene: &OrganizerScene) {
+    let mut members = scene.body_members.clone();
+    if members.is_empty() {
+        if let Some(node) = scene
+            .nodes
+            .iter()
+            .find(|node| matches!(node.subject, OrganizerSubject::Collective(_)))
+        {
+            members.push(node.subject);
+        }
+    }
+    let radius = match scene.body_shape {
+        Some(BodyShape::Halo) => percent(50),
+        Some(BodyShape::Capsule) => px(45),
+        Some(BodyShape::Membrane) => px(20),
+        None => px(0),
+    };
+    space
+        .spawn((
+            Node {
+                width: percent(38),
+                flex_shrink: 0.0,
+                align_self: AlignSelf::FlexStart,
+                padding: UiRect::all(px(12)),
+                row_gap: px(8),
+                border: UiRect::all(px(if scene.body_shape.is_some() { 2 } else { 0 })),
+                border_radius: BorderRadius::all(radius),
+                ..column()
+            },
+            BorderColor::all(theme::YELLOW),
+            RelationBody,
+        ))
+        .with_children(|body| {
+            for member in &members {
+                if let Some(node) = scene.nodes.iter().find(|node| node.subject == *member) {
+                    relation_subject(body, node);
+                    relation_labels(body, scene, node.subject);
+                }
+            }
+        });
+    space
+        .spawn(Node {
+            width: percent(42),
+            flex_shrink: 0.0,
+            align_self: AlignSelf::FlexStart,
+            row_gap: px(12),
+            ..column()
+        })
+        .with_children(|others| {
+            for node in &scene.nodes {
+                if !members.contains(&node.subject) {
+                    relation_subject(others, node);
+                    relation_labels(others, scene, node.subject);
+                }
+            }
+        });
+}
+
+fn position_relations(
+    stage: Query<(&ComputedNode, &UiGlobalTransform), With<RelationStage>>,
+    subjects: Query<(&RelationSubject, &ComputedNode, &UiGlobalTransform)>,
+    mut edges: Query<(&RelationEdge, &mut Node, &mut UiTransform)>,
+) {
+    let Ok((computed, stage_transform)) = stage.single() else {
+        return;
+    };
+    let matrix = stage_transform.affine();
+    if !matrix.is_finite() || matrix.matrix2.determinant().abs() <= f32::EPSILON {
+        return;
+    }
+    let inverse = matrix.inverse();
+    let point = |subject| {
+        subjects
+            .iter()
+            .find(|(node, _, _)| node.0 == subject)
+            .map(|(_, size, transform)| {
+                let scale = computed.inverse_scale_factor();
+                (
+                    (inverse.transform_point2(transform.affine().translation)
+                        + computed.size() * 0.5
+                        + computed.scroll_position)
+                        * scale,
+                    size.size() * scale * 0.5,
+                )
+            })
+    };
+    for (edge, mut node, mut transform) in &mut edges {
+        let (Some((from, from_half)), Some((to, to_half))) = (point(edge.from), point(edge.to))
+        else {
+            continue;
+        };
+        let delta = to - from;
+        let distance = delta.length();
+        if !distance.is_finite() || distance <= f32::EPSILON {
+            continue;
+        }
+        let direction = delta / distance;
+        let boundary = |half: Vec2| (half.x / direction.x.abs()).min(half.y / direction.y.abs());
+        let start = from + direction * boundary(from_half);
+        let end = to - direction * boundary(to_half);
+        let length = (end - start).dot(direction).max(0.0);
+        let parallel = match edge.kind {
+            RelationKind::Agreement | RelationKind::BodyIncidence => 0.0,
+            RelationKind::RoutineContact => -3.0,
+            RelationKind::EarnedContact => 3.0,
+        };
+        let center = start + direction * (length * 0.5) + direction.perp() * parallel;
+        if !center.is_finite() || !length.is_finite() {
+            continue;
+        }
+        let mut next = node.clone();
+        next.left = px(center.x - length * 0.5);
+        next.top = px(center.y - 1.0);
+        next.width = px(length);
+        transform.set_if_neq(UiTransform::from_rotation(Rot2::radians(
+            delta.y.atan2(delta.x),
+        )));
+        node.set_if_neq(next);
+    }
+}
+
+pub(super) fn spawn_scrolling_reading(
+    parent: &mut ChildSpawnerCommands,
+    region: ReadingRegion,
     contents: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
     let reading = parent
-        .spawn(Node {
-            flex_grow: 1.0,
-            min_height: px(0),
-            row_gap: px(10),
-            overflow: Overflow::scroll_y(),
-            ..column()
-        })
+        .spawn((
+            Node {
+                flex_grow: 1.0,
+                min_height: px(0),
+                row_gap: px(10),
+                overflow: Overflow::scroll_y(),
+                ..column()
+            },
+            region,
+            NavigationFocus::Reading(region),
+            ObserverFocusTarget::reading(None),
+        ))
         .with_children(contents)
         .id();
     parent
@@ -390,15 +1053,14 @@ fn paint_scroll_hints(regions: Query<&ComputedNode>, mut hints: Query<(&ScrollHi
     }
 }
 
-fn spawn_approach(cards: &mut ChildSpawnerCommands, choice: OrganizerChoice) {
+pub(super) fn spawn_approach(cards: &mut ChildSpawnerCommands, choice: OrganizerChoice) {
     cards
         .spawn((
             ui::pressable(),
             ActionButton(OrganizerAction::Choose(choice)),
             ObserverFocusTarget::action(None),
             Node {
-                flex_grow: 1.0,
-                flex_basis: px(0),
+                flex_shrink: 0.0,
                 padding: UiRect::all(px(14)),
                 border: UiRect::left(px(3)),
                 row_gap: px(6),
@@ -409,155 +1071,13 @@ fn spawn_approach(cards: &mut ChildSpawnerCommands, choice: OrganizerChoice) {
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|card| {
+            card.spawn((text("", 11.0, theme::PAPER), ButtonStateMarker));
             card.spawn((
                 text("SELECT", 11.0, theme::YELLOW),
                 TextPart::ChoiceMarker(choice),
             ));
-            card.spawn(text(presentation::choice(choice), 18.0, theme::PAPER));
+            card.spawn(text(presentation::heading(choice), 18.0, theme::PAPER));
             card.spawn((text("", 14.0, theme::GRAY), TextPart::Approach(choice)));
-        });
-}
-
-fn spawn_decision_footer(root: &mut ChildSpawnerCommands) {
-    root.spawn((
-        Node {
-            padding: UiRect::all(px(14)),
-            column_gap: px(20),
-            flex_shrink: 0.0,
-            border: UiRect::top(px(2)),
-            ..default()
-        },
-        BackgroundColor(theme::PANEL),
-        BorderColor::all(theme::YELLOW),
-    ))
-    .with_children(|footer| {
-        footer
-            .spawn(Node {
-                flex_grow: 1.0,
-                flex_basis: px(0),
-                row_gap: px(6),
-                ..column()
-            })
-            .with_children(|summary| {
-                summary.spawn((
-                    text("", 15.0, theme::PAPER),
-                    TextPart::Review,
-                    ObserverFocusTarget::reading(None),
-                ));
-                summary.spawn((text("", 13.0, theme::YELLOW), TextPart::Message));
-                summary.spawn((text("", 11.0, theme::GRAY), TextPart::DraftStatus));
-            });
-        footer
-            .spawn(Node {
-                width: px(338),
-                flex_shrink: 0.0,
-                row_gap: px(8),
-                ..column()
-            })
-            .with_children(|controls| {
-                controls.spawn(row()).with_children(|buttons| {
-                    button(buttons, "Review choice", OrganizerAction::Review);
-                    button(buttons, "Confirm ruling", OrganizerAction::Confirm);
-                });
-                button(controls, "Advance one period", OrganizerAction::Advance);
-            });
-    });
-}
-
-fn spawn_inspector(commands: &mut Commands) {
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: percent(9),
-                right: percent(9),
-                top: px(98),
-                bottom: px(48),
-                padding: UiRect::all(px(22)),
-                border: UiRect::all(px(2)),
-                display: Display::None,
-                ..column()
-            },
-            BackgroundColor(theme::INK),
-            BorderColor::all(theme::YELLOW),
-            ZIndex(25),
-            OrganizerInspectorRoot,
-            TabGroup::modal(),
-            DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
-        ))
-        .with_children(|panel| {
-            panel.spawn(row()).with_children(|bar| {
-                bar.spawn((
-                    text("Evidence", 24.0, theme::YELLOW),
-                    TextPart::InspectorTitle,
-                ));
-                button(
-                    bar,
-                    "Return to decision [Esc]",
-                    OrganizerAction::CloseInspector,
-                );
-                button(
-                    bar,
-                    "Cited workplace Archive",
-                    OrganizerAction::ArchiveWorkplace,
-                );
-                button(
-                    bar,
-                    "Our practice Archive",
-                    OrganizerAction::ArchiveOrganization,
-                );
-            });
-            panel.spawn((text("", 12.0, theme::GRAY), TextPart::DraftStatus));
-            panel.spawn((text("", 13.0, theme::YELLOW), TextPart::Message));
-            panel
-                .spawn((column(), DetailControls(OrganizerInspector::Evidence)))
-                .with_children(|controls| {
-                    controls.spawn(row()).with_children(|buttons| {
-                        button(
-                            buttons,
-                            "Previous report",
-                            OrganizerAction::PreviousEvidence,
-                        );
-                        button(buttons, "Next report", OrganizerAction::NextEvidence);
-                        button(
-                            buttons,
-                            "Keep report in draft",
-                            OrganizerAction::KeepEvidence,
-                        );
-                        button(
-                            buttons,
-                            "Remove saved reference",
-                            OrganizerAction::RemoveReference,
-                        );
-                    });
-                });
-            panel
-                .spawn((row(), DetailControls(OrganizerInspector::Direction)))
-                .with_children(|controls| {
-                    button(
-                        controls,
-                        "Pause routine",
-                        OrganizerAction::Choose(OrganizerChoice::PauseStanding),
-                    );
-                    button(
-                        controls,
-                        "Authorize / resume routine",
-                        OrganizerAction::Choose(OrganizerChoice::ResumeStanding),
-                    );
-                    button(
-                        controls,
-                        "Refresh committed situation",
-                        OrganizerAction::Refresh,
-                    );
-                });
-            spawn_scrolling_reading(panel, |body| {
-                spawn_notes(body);
-                body.spawn((
-                    text("", 17.0, theme::PAPER),
-                    TextPart::InspectorBody,
-                    ObserverFocusTarget::reading(None),
-                ));
-            });
         });
 }
 
@@ -578,33 +1098,130 @@ fn spawn_notes(body: &mut ChildSpawnerCommands) {
         });
 }
 
+/// Whether `choice` is offered by the organizer's current inspector.
+fn choice_visible(
+    choice: OrganizerChoice,
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    session: &ObserverSession,
+) -> bool {
+    match open {
+        OrganizerInspector::Practices => !matches!(
+            choice,
+            OrganizerChoice::InviteToHearing(_) | OrganizerChoice::DeclareDoctrine { .. }
+        ),
+        OrganizerInspector::Doctrine => super::doctrine::declares(choice, client, session),
+        OrganizerInspector::Hearing => {
+            matches!(choice, OrganizerChoice::InviteToHearing(_))
+                && session.viewed_tick == session.durable_tick
+                && client
+                    .view
+                    .as_ref()
+                    .and_then(super::hearing::invitation)
+                    .is_some()
+        }
+        OrganizerInspector::Direction => matches!(
+            choice,
+            OrganizerChoice::PauseStanding | OrganizerChoice::ResumeStanding
+        ),
+        OrganizerInspector::Closed => {
+            workspace::comparison(client, session).is_some_and(|comparison| {
+                comparison
+                    .alternatives
+                    .iter()
+                    .any(|term| term.choice == choice)
+            })
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn visible(
     action: OrganizerAction,
     client: &OrganizerClient,
     session: &ObserverSession,
-    ui: &ObserverUiState,
-    view: PrimaryView,
+    position: NavigationSnapshot,
+    view: Option<Workspace>,
 ) -> bool {
-    if !session.organizer_enabled || ui.splash_visible || ui.menu_open || ui.comparison_open {
+    if !session.organizer_enabled || !position.world_live() {
         return false;
     }
+    let open = position.inspector();
     if matches!(action, OrganizerAction::Open) {
-        return client.inspector == OrganizerInspector::Closed;
+        return !open.is_reading();
+    }
+    if let Some(shown) = super::county::control_visible(action, client, open) {
+        return view == Some(Workspace::Organizer) && shown;
+    }
+    if let Some(shown) = super::meeting::control_visible(action, client, session, open) {
+        return view == Some(Workspace::Organizer) && shown;
+    }
+    if let Some(shown) = super::reading_entry::control_visible(action, client, session, open) {
+        return view == Some(Workspace::Organizer) && shown;
+    }
+    if session.viewed_tick != session.durable_tick
+        && matches!(
+            action,
+            OrganizerAction::Inspect(
+                OrganizerInspector::Relationships
+                    | OrganizerInspector::Direction
+                    | OrganizerInspector::Review
+                    | OrganizerInspector::Practices
+            )
+        )
+    {
+        return false;
+    }
+    if let OrganizerAction::Follow(link) = action {
+        return view == Some(Workspace::Organizer)
+            && matches!(
+                open,
+                OrganizerInspector::Closed | OrganizerInspector::Receipts
+            )
+            && link.current(session);
+    }
+    if let OrganizerAction::FocusAmount(field) = action {
+        return view == Some(Workspace::Organizer)
+            && !open.is_reading()
+            && field.applies(client.choice())
+            && session.viewed_tick == session.durable_tick;
+    }
+    if action == OrganizerAction::Inspect(OrganizerInspector::Hearing) {
+        return view == Some(Workspace::Organizer)
+            && !open.is_reading()
+            && super::hearing::has_entry(client, session);
+    }
+    if action == OrganizerAction::DraftFromReport {
+        return view == Some(Workspace::Organizer)
+            && open == OrganizerInspector::Evidence
+            && client.report_aid_choice(session).is_some();
+    }
+    if action == OrganizerAction::PreparePartnerOffer {
+        return view == Some(Workspace::Organizer)
+            && !open.is_reading()
+            && session.viewed_tick == session.durable_tick
+            && client.selected_aid_partner(session).is_some();
+    }
+    if matches!(action, OrganizerAction::Confirm) {
+        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Review;
+    }
+    if let OrganizerAction::Choose(choice) = action {
+        return view == Some(Workspace::Organizer) && choice_visible(choice, client, open, session);
     }
     if matches!(action, OrganizerAction::OpenReferences) {
-        return view == PrimaryView::Organizer && client.inspector == OrganizerInspector::Notes;
+        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Notes;
+    }
+    if matches!(action, OrganizerAction::Refresh) {
+        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Direction;
+    }
+    if matches!(action, OrganizerAction::ArchiveReport) {
+        return open == OrganizerInspector::Evidence;
     }
     if matches!(
         action,
-        OrganizerAction::Refresh
-            | OrganizerAction::Choose(
-                OrganizerChoice::PauseStanding | OrganizerChoice::ResumeStanding
-            )
+        OrganizerAction::ArchiveWorkplace | OrganizerAction::ArchiveSelection
     ) {
-        return view == PrimaryView::Organizer && client.inspector == OrganizerInspector::Direction;
-    }
-    if matches!(action, OrganizerAction::ArchiveWorkplace) {
-        return view == PrimaryView::Organizer || client.inspector != OrganizerInspector::Closed;
+        return view == Some(Workspace::Organizer) || open.is_reading();
     }
     if matches!(
         action,
@@ -613,15 +1230,39 @@ pub(super) fn visible(
             | OrganizerAction::KeepEvidence
             | OrganizerAction::RemoveReference
     ) {
-        return view == PrimaryView::Organizer && client.inspector == OrganizerInspector::Evidence;
+        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Evidence;
     }
     if matches!(
         action,
-        OrganizerAction::CloseInspector | OrganizerAction::ArchiveOrganization
+        OrganizerAction::CloseInspector
+            | OrganizerAction::ArchiveOrganization
+            | OrganizerAction::OpenOrganizationWiki
     ) {
-        return client.inspector != OrganizerInspector::Closed;
+        return open.is_reading();
     }
-    view == PrimaryView::Organizer && client.inspector == OrganizerInspector::Closed
+    view == Some(Workspace::Organizer) && !open.is_reading()
+}
+
+fn link_enabled(link: DatedLink, client: &OrganizerClient, session: &ObserverSession) -> bool {
+    client.campaign == Some(*session.campaign.as_uuid())
+        && link.current(session)
+        && match link.destination {
+            Destination::Subject(subject) => {
+                enabled(OrganizerAction::SelectSubject(subject), client, session)
+            }
+            Destination::Detail(DispatchDestination::Report(id)) => {
+                client.lawful_evidence(id, session.viewed_tick).is_some()
+            }
+            Destination::Detail(DispatchDestination::Inspector(inspector)) => {
+                enabled(OrganizerAction::Inspect(inspector), client, session)
+            }
+            Destination::Detail(DispatchDestination::ArchiveOrganization) => {
+                enabled(OrganizerAction::ArchiveOrganization, client, session)
+            }
+            Destination::Detail(DispatchDestination::ArchiveWorkplace) => {
+                enabled(OrganizerAction::ArchiveWorkplace, client, session)
+            }
+        }
 }
 
 pub(super) fn enabled(
@@ -630,14 +1271,37 @@ pub(super) fn enabled(
     session: &ObserverSession,
 ) -> bool {
     match action {
-        OrganizerAction::Choose(choice) => {
-            client.available(session) && client.choice_available(choice)
+        OrganizerAction::ShowAidPartners => client
+            .scene_for(session)
+            .is_some_and(|scene| scene.mapped_aid_partners > 1),
+        OrganizerAction::PreparePartnerOffer => {
+            client.selected_aid_partner(session).is_some_and(|partner| {
+                client.draft_writable
+                    && workspace::reviewable(client, session, partner_map::choice(partner.kind))
+            })
         }
+        OrganizerAction::Choose(choice) => workspace::reviewable(client, session, choice),
+        OrganizerAction::RosterPage(_) | OrganizerAction::ChooseRosterSlot(_) => {
+            super::county::control_enabled(action, client, session)
+        }
+        OrganizerAction::DraftFromReport => {
+            client.report_aid_choice(session).is_some_and(|choice| {
+                client.available(session)
+                    && workspace::reviewable(client, session, choice)
+                    && client.draft_writable
+                    && (client
+                        .selected_evidence_id(session.viewed_tick)
+                        .is_some_and(|id| client.evidence_is_saved(id))
+                        || client.can_keep_evidence(session).is_ok())
+            })
+        }
+        OrganizerAction::FocusAmount(_) => amount_editor::editing_allowed(client, session),
         OrganizerAction::Review => {
-            client.available(session) && client.choice_available(client.choice())
+            amount_editor::allocation(client).is_ok()
+                && enabled(OrganizerAction::Choose(client.choice()), client, session)
         }
         OrganizerAction::Advance => {
-            crate::observer_controls::availability(ObserverCommand::Step, session)
+            crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
                 == ControlAvailability::Enabled
         }
         OrganizerAction::Confirm => {
@@ -648,8 +1312,29 @@ pub(super) fn enabled(
                     preview.refusal.is_none() && preview.current_period == session.durable_tick
                 })
                 && client.reviewed_command.is_some()
+                && match client.choice() {
+                    choice @ (OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid) => {
+                        presentation::aid_terms_attributed(client, choice)
+                    }
+                    _ => true,
+                }
         }
-        OrganizerAction::Inspect(_) | OrganizerAction::OpenReferences => client.view.is_some(),
+        OrganizerAction::Withdraw => super::withdraw::enabled(client, session),
+        OrganizerAction::InspectSubjectEvidence => client.selected_report_subject().is_some(),
+        OrganizerAction::Inspect(OrganizerInspector::Hearing) => {
+            super::hearing::has_entry(client, session)
+        }
+        OrganizerAction::Inspect(OrganizerInspector::Meeting) => {
+            super::meeting::has_entry(client, session)
+        }
+        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
+            super::meeting::control_enabled(action, client, session)
+        }
+        OrganizerAction::Inspect(reading) => {
+            super::reading_entry::has_entry(reading, client, session)
+                .unwrap_or(client.view.is_some())
+        }
+        OrganizerAction::OpenReferences => client.view.is_some(),
         OrganizerAction::PreviousEvidence => client
             .evidence_neighbor(false, session.viewed_tick)
             .is_some(),
@@ -661,7 +1346,14 @@ pub(super) fn enabled(
         OrganizerAction::Refresh => {
             client.pending.is_none() && !session.advance_pending() && !session.lifecycle_pending()
         }
-        OrganizerAction::ArchiveWorkplace | OrganizerAction::ArchiveOrganization => {
+        OrganizerAction::ArchiveReport => {
+            archive_nav::report_archive_target(client, session.viewed_tick).is_some()
+                && enabled(OrganizerAction::ArchiveWorkplace, client, session)
+        }
+        OrganizerAction::ArchiveWorkplace
+        | OrganizerAction::ArchiveSelection
+        | OrganizerAction::ArchiveOrganization
+        | OrganizerAction::OpenOrganizationWiki => {
             client.view.is_some()
                 && (matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
                     || (session.phase == SessionPhase::Advancing
@@ -671,16 +1363,22 @@ pub(super) fn enabled(
                             .as_ref()
                             .is_some_and(|view| view.period == session.viewed_tick)))
         }
+        OrganizerAction::SetSceneMode(_) => client.scene_for(session).is_some(),
+        OrganizerAction::SelectSubject(subject) => client
+            .scene_for(session)
+            .is_some_and(|scene| scene.nodes.iter().any(|node| node.subject == subject)),
+        OrganizerAction::Follow(link) => link_enabled(link, client, session),
         OrganizerAction::Open | OrganizerAction::CloseInspector => true,
     }
 }
 
 #[derive(SystemParam)]
-struct Scope<'w> {
-    client: Res<'w, OrganizerClient>,
-    session: Res<'w, ObserverSession>,
-    ui: Res<'w, ObserverUiState>,
-    view: Res<'w, PrimaryView>,
+pub(super) struct Scope<'w> {
+    atlas: Option<Res<'w, crate::atlas::CountyAtlas>>,
+    pub(super) client: Res<'w, OrganizerClient>,
+    pub(super) session: Res<'w, ObserverSession>,
+    pub(super) view: Navigation<'w>,
+    pub(super) position: Navigation<'w>,
 }
 
 fn pointer_buttons(
@@ -694,8 +1392,8 @@ fn pointer_buttons(
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
-                *scope.view,
+                scope.position.snapshot(),
+                scope.view.workspace(),
             )
         {
             actions.write(button.0);
@@ -719,8 +1417,8 @@ fn keyboard_button(
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
-                *scope.view,
+                scope.position.snapshot(),
+                scope.view.workspace(),
             )
         {
             actions.write(button.0);
@@ -751,151 +1449,432 @@ fn sync_targets(scope: Scope, mut targets: FocusTargets) {
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
-                *scope.view,
+                scope.position.snapshot(),
+                scope.view.workspace(),
             ) && enabled(button.0, &scope.client, &scope.session)
         } else {
-            let inspector = matches!(text, Some(TextPart::InspectorBody));
+            let inspector = matches!(text, Some(TextPart::InspectorBody | TextPart::Review));
             scope.session.organizer_enabled
-                && !scope.ui.menu_open
-                && !scope.ui.splash_visible
-                && !scope.ui.comparison_open
+                && scope.position.world_live()
                 && if notes.is_some() {
-                    *scope.view == PrimaryView::Organizer
-                        && scope.client.inspector == OrganizerInspector::Notes
+                    scope.view.workspace() == Some(Workspace::Organizer)
+                        && scope.position.inspector() == OrganizerInspector::Notes
                 } else if inspector {
                     !matches!(
-                        scope.client.inspector,
+                        scope.position.inspector(),
                         OrganizerInspector::Closed | OrganizerInspector::Notes
                     )
                 } else {
-                    *scope.view == PrimaryView::Organizer
-                        && scope.client.inspector == OrganizerInspector::Closed
+                    scope.view.workspace() == Some(Workspace::Organizer)
+                        && !scope.position.inspector().is_reading()
                 }
         };
+        next.available &= !scope.position.touring();
         target.set_if_neq(next);
     }
 }
 
 #[derive(SystemParam)]
-struct ActionState<'w> {
-    client: ResMut<'w, OrganizerClient>,
-    session: ResMut<'w, ObserverSession>,
-    ui: ResMut<'w, ObserverUiState>,
-    view: ResMut<'w, PrimaryView>,
-    focus: ResMut<'w, InputFocus>,
-    atlas: Res<'w, crate::atlas::CountyAtlas>,
-    selected: ResMut<'w, crate::map::SelectedCounty>,
-    time: Res<'w, Time>,
+pub(super) struct ActionState<'w> {
+    pub(super) client: ResMut<'w, OrganizerClient>,
+    pub(super) session: ResMut<'w, ObserverSession>,
+    pub(super) focus: ResMut<'w, InputFocus>,
+    pub(super) atlas: Res<'w, crate::atlas::CountyAtlas>,
+    pub(super) selected: ResMut<'w, crate::map::SelectedCounty>,
+    pub(super) time: Res<'w, Time>,
+    pub(super) navigate: MessageWriter<'w, Navigate>,
+    pub(super) position: Navigation<'w>,
+    pub(super) history: Option<ResMut<'w, NavigationHistory>>,
+}
+
+fn route_link(
+    action: OrganizerAction,
+    client: &mut OrganizerClient,
+    period: u64,
+) -> Option<OrganizerAction> {
+    let OrganizerAction::Follow(link) = action else {
+        return Some(action);
+    };
+    Some(match link.destination {
+        Destination::Subject(subject) => OrganizerAction::SelectSubject(subject),
+        Destination::Detail(DispatchDestination::Report(id)) => client
+            .open_evidence_report(id, period)
+            .then_some(OrganizerAction::Inspect(OrganizerInspector::Evidence))?,
+        Destination::Detail(DispatchDestination::Inspector(inspector)) => {
+            OrganizerAction::Inspect(inspector)
+        }
+        Destination::Detail(DispatchDestination::ArchiveWorkplace) => {
+            OrganizerAction::ArchiveWorkplace
+        }
+        Destination::Detail(DispatchDestination::ArchiveOrganization) => {
+            OrganizerAction::ArchiveOrganization
+        }
+    })
+}
+
+fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
+    match action {
+        OrganizerAction::SetSceneMode(_)
+        | OrganizerAction::SelectSubject(_)
+        | OrganizerAction::RosterPage(_)
+        | OrganizerAction::ChooseRosterSlot(_)
+        | OrganizerAction::MeetingAnswer(..)
+        | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Choose(_) => Some(OrganizerFeedback::Select),
+        OrganizerAction::Inspect(_)
+        | OrganizerAction::InspectSubjectEvidence
+        | OrganizerAction::OpenReferences
+        | OrganizerAction::Review => Some(OrganizerFeedback::Open),
+        OrganizerAction::CloseInspector => Some(OrganizerFeedback::Back),
+        _ => None,
+    }
+}
+
+fn action_available(action: OrganizerAction, state: &mut ActionState, reach: Reach) -> bool {
+    if state.position.touring() {
+        return false;
+    }
+    // An earlier action of this frame may have moved the place.
+    let snapshot = state.position.snapshot();
+    let at = reach.place().map_or(snapshot, |place| snapshot.at(place));
+    if !visible(action, &state.client, &state.session, at, reach.workspace()) {
+        return false;
+    }
+    if enabled(action, &state.client, &state.session) {
+        return true;
+    }
+    let allocation_error = (action == OrganizerAction::Review
+        && state.client.available(&state.session))
+    .then(|| amount_editor::allocation(&state.client).err())
+    .flatten();
+    state.client.message = allocation_error
+        .unwrap_or_else(|| copy::unavailable_message(action, &state.client, &state.session).into());
+    false
+}
+
+fn pauses_playback(action: OrganizerAction) -> bool {
+    matches!(action, OrganizerAction::Inspect(inspector) if inspector != OrganizerInspector::Closed)
+        || matches!(
+            action,
+            OrganizerAction::Review
+                | OrganizerAction::FocusAmount(_)
+                | OrganizerAction::DraftFromReport
+                | OrganizerAction::OpenReferences
+                | OrganizerAction::InspectSubjectEvidence
+                | OrganizerAction::ArchiveSelection
+                | OrganizerAction::ArchiveReport
+                | OrganizerAction::ArchiveWorkplace
+                | OrganizerAction::ArchiveOrganization
+                | OrganizerAction::OpenOrganizationWiki
+                | OrganizerAction::Refresh
+        )
 }
 
 fn actions(
     mut events: MessageReader<OrganizerAction>,
     mut state: ActionState,
+    fields: Query<(Entity, &AmountField)>,
     mut commands: Commands,
     mut observer_commands: MessageWriter<ObserverCommand>,
+    mut wiki: Option<MessageWriter<WikiPageRequested>>,
     mut qualification: Option<ResMut<HandlerReceipt>>,
 ) {
-    for (action, message_id) in events.read_with_id() {
-        let action = *action;
-        if !visible(
+    let mut reach = Reach::from(&state.position);
+    for (&action, message_id) in events.read_with_id() {
+        if !action_available(action, &mut state, reach) {
+            if let Some(receipt) = qualification.as_deref_mut() {
+                receipt.organizer_finished(message_id, false, &state.client);
+            }
+            continue;
+        }
+        let period = state.session.viewed_tick;
+        let Some(action) = route_link(action, &mut state.client, period) else {
+            continue;
+        };
+        if pauses_playback(action) {
+            state.session.pause_playback();
+        }
+        if let Some(cue) = feedback(action) {
+            commands.trigger(cue);
+        }
+        let performed = perform_action(
             action,
-            &state.client,
-            &state.session,
-            &state.ui,
-            *state.view,
-        ) {
-            if let Some(receipt) = qualification.as_deref_mut() {
-                receipt.organizer_finished(message_id, false, &state.client);
-            }
+            &mut state,
+            &mut reach,
+            &fields,
+            &mut commands,
+            &mut observer_commands,
+            &mut wiki,
+        );
+        reach.ask(&mut state.navigate);
+        if !performed {
             continue;
-        }
-        if !enabled(action, &state.client, &state.session) {
-            if let Some(receipt) = qualification.as_deref_mut() {
-                receipt.organizer_finished(message_id, false, &state.client);
-            }
-            state.client.message =
-                unavailable_message(action, &state.client, &state.session).into();
-            continue;
-        }
-        let ActionState {
-            client,
-            session,
-            ui,
-            view,
-            focus,
-            atlas,
-            selected,
-            time,
-        } = &mut state;
-        match action {
-            OrganizerAction::Open => {
-                **view = PrimaryView::Organizer;
-                ui.archive_open = false;
-                ui.history_open = false;
-                if let Some(entity) = client.return_focus.take() {
-                    focus.set(entity, FocusCause::Navigated);
-                }
-            }
-            OrganizerAction::Choose(choice) => {
-                choose_approach(client, focus, time.elapsed_secs_f64(), choice);
-            }
-            OrganizerAction::Review => review_approach(client, session),
-            OrganizerAction::Confirm => confirm_approach(client, session),
-            OrganizerAction::Advance => {
-                observer_commands.write(ObserverCommand::Step);
-            }
-            OrganizerAction::Refresh => {
-                client.status_due = true;
-            }
-            OrganizerAction::Inspect(inspector) => {
-                client.return_focus = focus.get();
-                client.inspector = inspector;
-                if inspector == OrganizerInspector::Evidence {
-                    client.open_evidence_reports(session.viewed_tick);
-                }
-            }
-            OrganizerAction::OpenReferences => {
-                if client.inspector == OrganizerInspector::Closed {
-                    client.return_focus = focus.get();
-                }
-                client.inspector = OrganizerInspector::Evidence;
-                client.open_saved_references();
-            }
-            OrganizerAction::PreviousEvidence
-            | OrganizerAction::NextEvidence
-            | OrganizerAction::KeepEvidence
-            | OrganizerAction::RemoveReference => {
-                change_evidence(action, client, session, time.elapsed_secs_f64());
-            }
-            OrganizerAction::ArchiveWorkplace | OrganizerAction::ArchiveOrganization => {
-                if client.inspector == OrganizerInspector::Closed {
-                    client.return_focus = focus.get();
-                }
-                selected.0 = atlas.index_of_fips("26163");
-                commands.trigger(OrganizerArchiveRequested {
-                    organization: matches!(action, OrganizerAction::ArchiveOrganization),
-                });
-                client.inspector = OrganizerInspector::Closed;
-                **view = PrimaryView::Map;
-                ui.archive_open = true;
-                ui.history_open = false;
-            }
-            OrganizerAction::CloseInspector => {
-                client.inspector = OrganizerInspector::Closed;
-                if let Some(entity) = client.return_focus.take() {
-                    focus.set(entity, FocusCause::Navigated);
-                }
-            }
         }
         if let Some(receipt) = qualification.as_deref_mut() {
             receipt.organizer_finished(message_id, true, &state.client);
         }
+        if let Some(navigation) = state.history.as_deref_mut() {
+            record_navigation(action, navigation);
+        }
+    }
+}
+
+fn record_navigation(action: OrganizerAction, navigation: &mut NavigationHistory) {
+    if action == OrganizerAction::CloseInspector {
+        navigation.closed_detail();
+    } else if matches!(
+        action,
+        OrganizerAction::Open
+            | OrganizerAction::SetSceneMode(_)
+            | OrganizerAction::SelectSubject(_)
+            | OrganizerAction::Review
+            | OrganizerAction::Inspect(_)
+            | OrganizerAction::OpenReferences
+            | OrganizerAction::InspectSubjectEvidence
+            | OrganizerAction::PreviousEvidence
+            | OrganizerAction::NextEvidence
+            | OrganizerAction::ArchiveWorkplace
+            | OrganizerAction::ArchiveOrganization
+            | OrganizerAction::ArchiveReport
+            | OrganizerAction::ArchiveSelection
+    ) {
+        navigation.accepted();
+    }
+}
+
+fn perform_action(
+    action: OrganizerAction,
+    state: &mut ActionState,
+    reach: &mut Reach,
+    fields: &Query<(Entity, &AmountField)>,
+    commands: &mut Commands,
+    observer_commands: &mut MessageWriter<ObserverCommand>,
+    wiki: &mut Option<MessageWriter<WikiPageRequested>>,
+) -> bool {
+    let ActionState {
+        client,
+        session,
+        focus,
+        atlas,
+        selected,
+        time,
+        navigate,
+        position,
+        history: _,
+    } = state;
+    match action {
+        OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
+        OrganizerAction::Open => {
+            open_organizer(reach, client, focus, atlas, selected);
+            if position.world_live() {
+                navigate.write(Navigate::ClosePopover);
+            }
+        }
+        OrganizerAction::SetSceneMode(mode) => client.scene_mode = mode,
+        OrganizerAction::SelectSubject(subject) => {
+            select_subject(subject, client, atlas, selected, session, commands);
+        }
+        OrganizerAction::ShowAidPartners => {
+            commands.trigger(crate::observer_map3d::FrameOrganizerCounties(
+                client
+                    .known_aid_partners(session)
+                    .iter()
+                    .filter_map(partner_map::county)
+                    .collect(),
+            ));
+        }
+        OrganizerAction::PreparePartnerOffer => {
+            if let Some(partner) = client.selected_aid_partner(session) {
+                let choice = partner_map::choice(partner.kind);
+                choose_approach(client, reach, focus, time.elapsed_secs_f64(), choice);
+            }
+        }
+        OrganizerAction::Choose(choice) => {
+            choose_approach(client, reach, focus, time.elapsed_secs_f64(), choice);
+        }
+        OrganizerAction::RosterPage(_) | OrganizerAction::ChooseRosterSlot(_) => {
+            let now = time.elapsed_secs_f64();
+            return super::county::perform_control(action, client, |client, choice| {
+                choose_approach(client, reach, focus, now, choice);
+            });
+        }
+        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
+            return super::meeting::perform(action, client, session);
+        }
+        OrganizerAction::FocusAmount(field) => {
+            if let Some((entity, _)) = fields.iter().find(|(_, value)| **value == field) {
+                focus.set(entity, FocusCause::Navigated);
+            }
+        }
+        OrganizerAction::DraftFromReport => {
+            return draft_from_report(client, session, reach, focus, time.elapsed_secs_f64());
+        }
+        OrganizerAction::Review => {
+            return review_approach(client, session, reach, focus);
+        }
+        OrganizerAction::Confirm => {
+            confirm_approach(client, session);
+            close_inspector(client, reach, focus);
+        }
+        OrganizerAction::Withdraw => super::withdraw::request(client, session),
+        OrganizerAction::Advance => {
+            observer_commands.write(ObserverCommand::Step);
+        }
+        OrganizerAction::Refresh => {
+            client.status_due = true;
+        }
+        OrganizerAction::Inspect(_)
+        | OrganizerAction::InspectSubjectEvidence
+        | OrganizerAction::OpenReferences => {
+            return perform_inspection(action, client, session, reach, focus);
+        }
+        OrganizerAction::PreviousEvidence
+        | OrganizerAction::NextEvidence
+        | OrganizerAction::KeepEvidence
+        | OrganizerAction::RemoveReference => {
+            change_evidence(action, client, session, time.elapsed_secs_f64());
+        }
+        OrganizerAction::ArchiveWorkplace
+        | OrganizerAction::ArchiveOrganization
+        | OrganizerAction::ArchiveReport
+        | OrganizerAction::ArchiveSelection => {
+            return archive_nav::open_archive(action, state, reach, commands);
+        }
+        OrganizerAction::OpenOrganizationWiki => {
+            return archive_nav::open_organization_wiki(state, reach, commands, wiki);
+        }
+        OrganizerAction::CloseInspector => {
+            close_inspector(client, reach, focus);
+        }
+    }
+    true
+}
+
+/// Opens the inspector an inspection action names; false when the subject has no report to show.
+fn perform_inspection(
+    action: OrganizerAction,
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    reach: &mut Reach,
+    focus: &InputFocus,
+) -> bool {
+    match action {
+        OrganizerAction::Inspect(inspector) => {
+            inspect(client, reach, focus, inspector, session.viewed_tick);
+        }
+        OrganizerAction::InspectSubjectEvidence => {
+            if !client.open_selected_subject_reports(session.viewed_tick) {
+                return false;
+            }
+            client.return_focus = focus.get();
+            reach.inspect(OrganizerInspector::Evidence);
+        }
+        OrganizerAction::OpenReferences => {
+            if !reach.inspector().is_reading() {
+                client.return_focus = focus.get();
+            }
+            reach.inspect(OrganizerInspector::Evidence);
+            client.open_saved_references();
+        }
+        _ => unreachable!("only inspection actions are routed here"),
+    }
+    true
+}
+
+fn inspect(
+    client: &mut OrganizerClient,
+    reach: &mut Reach,
+    focus: &InputFocus,
+    inspector: OrganizerInspector,
+    period: u64,
+) {
+    if !reach.inspector().is_reading() {
+        client.return_focus = focus.get();
+    }
+    reach.inspect(inspector);
+    if inspector == OrganizerInspector::Evidence {
+        client.open_evidence_reports(period);
+    }
+}
+
+fn draft_from_report(
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    reach: &mut Reach,
+    focus: &mut InputFocus,
+    now: f64,
+) -> bool {
+    let Some(choice) = client.report_aid_choice(session) else {
+        return false;
+    };
+    let Some(id) = client.selected_evidence_id(session.viewed_tick) else {
+        return false;
+    };
+    if !client.evidence_is_saved(id) {
+        if let Err(reason) = client.keep_evidence(session, now) {
+            client.message = reason.into();
+            return false;
+        }
+    }
+    if let Some(draft) = client.draft.as_mut() {
+        draft.selected_reference = Some(id);
+    }
+    close_inspector(client, reach, focus);
+    choose_approach(client, reach, focus, now, choice);
+    if client.message.is_empty() {
+        client.message = "Report cited in your draft. Adjust the amounts before review.".into();
+    } else {
+        client.message.insert_str(0, "Report cited in your draft. ");
+    }
+    true
+}
+
+fn close_inspector(client: &mut OrganizerClient, reach: &mut Reach, focus: &mut InputFocus) {
+    reach.inspect(OrganizerInspector::Closed);
+    if let Some(entity) = client.return_focus.take() {
+        focus.set(entity, FocusCause::Navigated);
+    }
+}
+
+fn open_organizer(
+    reach: &mut Reach,
+    client: &mut OrganizerClient,
+    focus: &mut InputFocus,
+    atlas: &crate::atlas::CountyAtlas,
+    selected: &mut crate::map::SelectedCounty,
+) {
+    reach.show(Place::ORGANIZER);
+    selected.0 = atlas.index_of_fips("26163");
+    if let Some(entity) = client.return_focus.take() {
+        focus.set(entity, FocusCause::Navigated);
+    }
+}
+
+fn select_subject(
+    subject: OrganizerSubject,
+    client: &mut OrganizerClient,
+    atlas: &crate::atlas::CountyAtlas,
+    selected: &mut crate::map::SelectedCounty,
+    session: &ObserverSession,
+    commands: &mut Commands,
+) {
+    client.selected_subject = Some(subject);
+    let county = if let OrganizerSubject::AidPartner(_) = subject {
+        client
+            .selected_aid_partner(session)
+            .and_then(partner_map::county)
+    } else {
+        Some("26163".parse().expect("Wayne organizer home GEOID"))
+    };
+    selected.0 = county.and_then(|county| atlas.index_of_fips(county.as_str()));
+    if let Some(county) = county {
+        commands.trigger(crate::observer_map3d::FrameOrganizerCounties(vec![county]));
     }
 }
 
 fn choose_approach(
     client: &mut OrganizerClient,
+    reach: &mut Reach,
     focus: &mut InputFocus,
     now: f64,
     choice: OrganizerChoice,
@@ -905,21 +1884,35 @@ fn choose_approach(
     }
     client.clear_review();
     client.dirty(now);
-    client.message.clear();
-    if client.inspector == OrganizerInspector::Direction {
-        client.inspector = OrganizerInspector::Closed;
+    client.message = amount_editor::reconcile(client).err().unwrap_or_default();
+    if super::reading_entry::closes_on_choice(reach.inspector()) {
+        reach.inspect(OrganizerInspector::Closed);
         if let Some(entity) = client.return_focus.take() {
             focus.set(entity, FocusCause::Navigated);
         }
     }
 }
 
-fn review_approach(client: &mut OrganizerClient, session: &mut ObserverSession) {
-    if let Some(command) = client.make_command(session, client.choice()) {
-        client.queue(session, RequestKind::Preview, Some(command));
-        client.message =
-            "Checking the next-period commitment against current authority and time…".into();
+fn review_approach(
+    client: &mut OrganizerClient,
+    session: &mut ObserverSession,
+    reach: &mut Reach,
+    focus: &InputFocus,
+) -> bool {
+    if let Err(reason) = amount_editor::reconcile(client) {
+        client.message = reason;
+        return false;
     }
+    let Some(command) = client.make_command(session, client.choice()) else {
+        client.message = "Current terms do not support the selected request.".into();
+        return false;
+    };
+    client.queue(session, RequestKind::Preview, Some(command));
+    client.return_focus = focus.get();
+    reach.inspect(OrganizerInspector::Review);
+    client.message =
+        "Checking the next-period commitment against current authority and time…".into();
+    true
 }
 
 fn confirm_approach(client: &mut OrganizerClient, session: &mut ObserverSession) {
@@ -954,96 +1947,47 @@ fn change_evidence(
     }
 }
 
-fn unavailable_message(
-    action: OrganizerAction,
-    client: &OrganizerClient,
-    session: &ObserverSession,
-) -> &'static str {
-    match action {
-        OrganizerAction::Advance => {
-            if let ControlAvailability::Disabled(reason) =
-                crate::observer_controls::availability(ObserverCommand::Step, session)
-            {
-                return reason;
-            }
-        }
-        OrganizerAction::KeepEvidence => {
-            return client
-                .can_keep_evidence(session)
-                .err()
-                .unwrap_or("This report cannot be retained.")
-        }
-        OrganizerAction::RemoveReference => {
-            return client
-                .can_remove_reference(session)
-                .err()
-                .unwrap_or("No saved reference is selected.")
-        }
-        OrganizerAction::PreviousEvidence | OrganizerAction::NextEvidence => {
-            return "No other report is available in that direction."
-        }
-        _ => {}
-    }
-    if session.viewed_tick != session.durable_tick {
-        "Return Live before changing the organization's commitments."
-    } else if session.phase == SessionPhase::Complete {
-        "This campaign is complete. Its reports and practice receipts remain available."
-    } else if client
-        .pending
-        .as_ref()
-        .is_some_and(|pending| pending.kind == RequestKind::Submit)
-    {
-        "Waiting for durable acceptance of this ruling. Refresh its status after the response."
-    } else if client.commitment.is_some() {
-        "A ruling is already accepted for this period. Advance or inspect its status."
-    } else if matches!(action, OrganizerAction::Choose(OrganizerChoice::Collect))
-        || client.choice() == OrganizerChoice::Collect
-    {
-        if client
-            .collection_preview()
-            .is_some_and(|terms| terms.cash_consent == OrganizerGiftConsent::Refuse)
-        {
-            "The household independently refused cash consent. Other work does not grant that permission."
-        } else {
-            "Refresh the current attributed collection terms before reviewing this ruling."
-        }
-    } else {
-        "Wait for the committed situation or review the selected approach."
-    }
+/// The shell state that opening the evidence reader changes.
+#[derive(SystemParam)]
+struct EvidenceShell<'w> {
+    position: Navigation<'w>,
+    navigate: MessageWriter<'w, Navigate>,
 }
 
 fn open_evidence(
     _event: On<OrganizerEvidenceRequested>,
     mut client: ResMut<OrganizerClient>,
-    mut view: ResMut<PrimaryView>,
     focus: Res<InputFocus>,
-    session: Res<ObserverSession>,
-    mut ui: ResMut<ObserverUiState>,
+    mut session: ResMut<ObserverSession>,
+    mut shell: EvidenceShell,
+    mut navigation: Option<ResMut<NavigationHistory>>,
 ) {
-    if session.organizer_enabled {
-        ui.archive_open = false;
-        ui.history_open = false;
-        ui.disclosure = None;
+    if session.organizer_enabled && !shell.position.touring() {
+        session.pause_playback();
+        if shell.position.world_live() {
+            shell.navigate.write(Navigate::ClosePopover);
+        }
         client.return_focus = focus.get();
-        client.inspector = OrganizerInspector::Evidence;
+        // Only a game has a workspace. From the title, an organizer campaign opens in its own.
+        let mut reach = Reach::from(&shell.position);
+        reach.inspect(OrganizerInspector::Evidence);
+        reach.ask(&mut shell.navigate);
         client.open_evidence_reports(session.viewed_tick);
-        *view = PrimaryView::Organizer;
+        if let Some(navigation) = navigation.as_deref_mut() {
+            navigation.accepted();
+        }
     }
 }
 
 fn escape(
     keys: Res<ButtonInput<KeyCode>>,
-    client: Res<OrganizerClient>,
-    ui: Res<ObserverUiState>,
-    view: Res<PrimaryView>,
+    position: Navigation,
     mut claimed: ResMut<ObserverKeyboardClaim>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
-    if !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && *view == PrimaryView::Organizer
-        && client.inspector != OrganizerInspector::Closed
+    if position.world_live()
+        && position.workspace() == Some(Workspace::Organizer)
+        && position.inspector().is_reading()
         && keys.just_pressed(KeyCode::Escape)
     {
         claimed.claim(KeyCode::Escape);
@@ -1051,22 +1995,37 @@ fn escape(
     }
 }
 
+#[derive(SystemParam)]
+struct NotesInput<'w> {
+    focus: Res<'w, InputFocus>,
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    client: ResMut<'w, OrganizerClient>,
+    session: Res<'w, ObserverSession>,
+    time: Res<'w, Time>,
+    position: Navigation<'w>,
+}
+
 fn notes_input(
     mut event: On<FocusedInput<KeyboardInput>>,
     fields: Query<&ObserverFocusTarget, With<NotesField>>,
-    focus: Res<InputFocus>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut client: ResMut<OrganizerClient>,
-    session: Res<ObserverSession>,
-    time: Res<Time>,
+    input: NotesInput,
 ) {
+    let NotesInput {
+        focus,
+        keys,
+        mut client,
+        session,
+        time,
+        position,
+    } = input;
     let Some(entity) = focus.get() else {
         return;
     };
     let Ok(target) = fields.get(entity) else {
         return;
     };
-    if !target.available
+    if position.touring()
+        || !target.available
         || target.context != Some(session.context())
         || event.original_event_target() != entity
         || event.input.state != ButtonState::Pressed
@@ -1133,12 +2092,14 @@ type PaintedButtons<'w, 's> = Query<
     's,
     (
         &'static ActionButton,
+        Option<&'static PaperAction>,
         &'static Interaction,
         &'static mut Node,
         &'static mut BackgroundColor,
         &'static mut BorderColor,
     ),
     (
+        Without<ComparisonCard>,
         Without<OrganizerRoot>,
         Without<OrganizerInspectorRoot>,
         Without<InspectorShield>,
@@ -1179,11 +2140,9 @@ struct Paint<'w, 's> {
 }
 
 fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
-    let primary = *scope.view == PrimaryView::Organizer
+    let primary = scope.view.workspace() == Some(Workspace::Organizer)
         && scope.session.organizer_enabled
-        && !scope.ui.menu_open
-        && !scope.ui.splash_visible
-        && !scope.ui.comparison_open;
+        && scope.position.world_live();
     paint_layout(&scope, primary, &mut paint);
     if scope.client.is_changed()
         || scope.session.is_changed()
@@ -1197,7 +2156,7 @@ fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
 
 fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     for (details, mut node) in &mut paint.detail_controls {
-        let display = if primary && scope.client.inspector == details.0 {
+        let display = if primary && scope.position.inspector() == details.0 {
             Display::Flex
         } else {
             Display::None
@@ -1207,15 +2166,7 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
         }
     }
     for mut node in &mut paint.roots {
-        let bottom = if scope.ui.history_open {
-            px(260)
-        } else {
-            px(60)
-        };
-        if node.bottom != bottom {
-            node.bottom = bottom;
-        }
-        let next = if primary {
+        let next = if primary && !scope.position.inspector().is_reading() {
             Display::Flex
         } else {
             Display::None
@@ -1225,7 +2176,11 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
         }
     }
     for mut node in &mut paint.inspectors {
-        let next = if primary && scope.client.inspector != OrganizerInspector::Closed {
+        let next = if primary
+            && (scope.session.viewed_tick == scope.session.durable_tick
+                || super::reading_entry::in_history(scope.position.inspector()))
+            && scope.position.inspector().is_reading()
+        {
             Display::Flex
         } else {
             Display::None
@@ -1235,7 +2190,11 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
         }
     }
     for mut node in &mut paint.shields {
-        let next = if primary && scope.client.inspector != OrganizerInspector::Closed {
+        let next = if primary
+            && (scope.session.viewed_tick == scope.session.durable_tick
+                || super::reading_entry::in_history(scope.position.inspector()))
+            && scope.position.inspector().is_reading()
+        {
             Display::Flex
         } else {
             Display::None
@@ -1246,11 +2205,51 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     }
 }
 
+/// The terms of one approach: the full terms and the draft's detail for the selected approach,
+/// the compact terms for any other.
+fn approach_text(
+    scope: &Scope,
+    comparison: Option<&ChoiceComparison>,
+    choice: OrganizerChoice,
+) -> String {
+    let current = scope
+        .client
+        .view
+        .as_ref()
+        .filter(|view| view.period == scope.session.viewed_tick);
+    let term = comparison.and_then(|comparison| {
+        comparison
+            .all_practices
+            .iter()
+            .find(|term| term.choice == choice)
+    });
+    let (Some(view), Some(term)) = (current, term) else {
+        return if current.is_some() {
+            String::new()
+        } else {
+            "Awaiting current terms".into()
+        };
+    };
+    if choice == scope.client.choice() {
+        format!(
+            "{}\n\nDetails · selected draft\n{}",
+            copy::terms(view, term),
+            presentation::client_approach(&scope.client, view, choice)
+        )
+    } else {
+        copy::compact_terms(view, term)
+    }
+}
+
 fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
     let historical = scope.session.viewed_tick != scope.session.durable_tick;
     let complete = scope.session.phase == SessionPhase::Complete;
-    let (inspector_title, inspector_body) =
-        presentation::inspector(&scope.client, scope.session.viewed_tick);
+    let (inspector_title, inspector_body) = presentation::inspector_text(
+        &scope.client,
+        scope.position.inspector(),
+        &scope.session,
+        (scope.position.perspective(), scope.position.god_mode()),
+    );
     let note_focused = focus
         .get()
         .is_some_and(|entity| paint.notes.contains(entity));
@@ -1259,34 +2258,71 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
     } else {
         FocusState::Unfocused
     };
+    let comparison = workspace::comparison(&scope.client, &scope.session);
+    let roster = super::county::roster_lines(&scope.client, scope.position.inspector());
     for (part, mut text) in &mut paint.texts {
         let value = match part {
             TextPart::Title => scope.client.view.as_ref().map_or_else(|| "Wayne Organizing Collective".into(), |view| view.organization_label.clone()),
-            TextPart::Situation => scope.client.view.as_ref().map_or_else(|| "Awaiting the committed organizer situation…".into(), |view| presentation::situation(view, scope.session.viewed_tick)),
-            TextPart::Means => scope.client.view.as_ref().map_or_else(String::new, |view| {
-                let endpoint = scope.session.duration.and_then(CampaignDuration::final_period).map_or_else(String::new, |value| format!(" / {value}"));
-                if historical { format!("HISTORY · period {}{endpoint}\nCurrent period {} · {} organizer-hours", scope.session.viewed_tick, view.period, view.available_hours) }
-                else { format!("PERIOD {}{endpoint} · 4 weeks\n{} organizer-hours available", view.period, view.available_hours) }
-            }),
-            TextPart::Context => scope.client.view.as_ref().map_or_else(String::new, presentation::context),
-            TextPart::Aftermath => scope.client.view.as_ref().map_or_else(String::new, |view| presentation::aftermath(&scope.client, view, scope.session.viewed_tick)),
-            TextPart::ChoiceHeading => if complete { "CAMPAIGN COMPLETE".into() } else if historical { "CURRENT CHOICES · RETURN LIVE TO DECIDE".into() } else { "CHOOSE OUR WORK FOR THE NEXT PERIOD".into() },
-            TextPart::Approach(choice) => if complete { "No further period remains. Inspect our practice history and retained reports.".into() } else { scope.client.view.as_ref().map_or_else(String::new, |view| presentation::client_approach(&scope.client, view, *choice)) },
+            TextPart::Situation => board::subject_reading(scope),
+            TextPart::Means | TextPart::InspectorMeans | TextPart::Aftermath => continue,
+            TextPart::Context => scope.client.view.as_ref().filter(|view| view.period == scope.session.viewed_tick).map_or_else(String::new, presentation::context),
+            TextPart::ReviewAvailability if complete => presentation::closing_report(&scope.client, &scope.session),
+            TextPart::ReviewAvailability => copy::review_reason(&scope.client, comparison.as_ref()),
+            TextPart::ChoiceHeading => if complete { "Campaign complete".into() } else if historical { "Past commitments".into() } else { format!("Work for period {}", scope.session.viewed_tick.saturating_add(1)) },
+            TextPart::Approach(_) if historical => String::new(),
+            TextPart::Approach(choice) => {
+                if complete {
+                    "No further period remains. Inspect our practice history and retained reports."
+                        .into()
+                } else {
+                    approach_text(scope, comparison.as_ref(), *choice)
+                }
+            }
             TextPart::ChoiceMarker(choice) => {
-                if complete { "CLOSED".into() }
-                else if scope.client.commitment.as_ref().is_some_and(|value| value.command.choice == *choice) { "ACCEPTED".into() }
-                else if scope.client.choice() == *choice { "SELECTED DRAFT".into() }
-                else { "SELECT".into() }
-            },
+                if complete {
+                    "CLOSED".into()
+                } else if scope
+                    .client
+                    .commitment
+                    .as_ref()
+                    .is_some_and(|value| value.command.choice == *choice)
+                {
+                    "ACCEPTED".into()
+                } else if scope.client.choice() == *choice {
+                    comparison
+                        .as_ref()
+                        .and_then(|v| v.all_practices.iter().find(|p| p.choice == *choice))
+                        .map_or_else(
+                            || "SELECTED DRAFT · unavailable".into(),
+                            |p| format!("SELECTED DRAFT · {}", copy::availability(p.availability)),
+                        )
+                } else {
+                    comparison
+                        .as_ref()
+                        .and_then(|v| v.all_practices.iter().find(|p| p.choice == *choice))
+                        .map_or_else(
+                            || "Unavailable".into(),
+                            |p| copy::availability(p.availability),
+                        )
+                }
+            }
+            TextPart::SceneModeMarker(mode) => if *mode == scope.client.scene_mode { " · SELECTED".into() } else { String::new() },
             TextPart::Review => presentation::review(&scope.client, historical, complete, scope.session.phase == SessionPhase::Advancing),
             TextPart::ReferenceSummary => format!("{} report reference(s) in this personal draft. References help you review evidence; they never execute a practice.", scope.client.draft.as_ref().map_or(0, |draft| draft.references.len())),
             TextPart::DraftStatus => if !scope.client.draft_writable { "Draft saving unavailable · original file retained".into() } else if scope.client.draft_dirty { "Draft changes awaiting save".into() } else { "Personal draft saved".into() },
-            TextPart::Message => scope.client.message.clone(),
+            TextPart::Message => if let Some(error) = &scope.session.error {
+                format!("Operation failed: {error}")
+            } else if scope.session.advance_pending() {
+                format!("Advance requested from P{} · awaiting commit", scope.session.durable_tick)
+            } else if scope.client.message.is_empty() {
+                scope.client.commitment.as_ref().map_or_else(|| amount_editor::allocation(&scope.client).err().unwrap_or_default(), |ruling| format!("Ruling accepted · advance to resolve P{}", ruling.resolves_period))
+            } else { scope.client.message.clone() },
             TextPart::Notes => scope.client.draft.as_ref().map_or_else(String::new, |draft| {
                 if draft.notes.text.is_empty() && note_focus == FocusState::Unfocused { "Click or Tab here to write personal notes.".into() }
                 else { draft.notes.display(note_focus) }
             }),
             TextPart::InspectorTitle => inspector_title.clone(), TextPart::InspectorBody => inspector_body.clone(),
+            TextPart::RosterLine(slot) => roster.get(usize::from(*slot)).cloned().unwrap_or_default(),
         };
         if text.0 != value {
             text.0 = value;
@@ -1294,33 +2330,75 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
     }
 }
 
+fn button_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
+    match action {
+        OrganizerAction::Choose(choice) => choice == client.choice(),
+        OrganizerAction::SetSceneMode(mode) => mode == client.scene_mode,
+        OrganizerAction::SelectSubject(subject) => Some(subject) == client.selected_subject,
+        OrganizerAction::ChooseRosterSlot(slot) => super::county::slot_selected(client, slot),
+        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
+            super::meeting::control_selected(action, client)
+        }
+        OrganizerAction::Follow(link) => {
+            matches!(link.destination, Destination::Subject(subject) if Some(subject) == client.selected_subject)
+        }
+        _ => false,
+    }
+}
+
+fn button_background(
+    paper: Option<&PaperAction>,
+    interaction: Interaction,
+    available: bool,
+    highlighted: bool,
+    accent: Color,
+) -> Color {
+    if paper.is_some() {
+        if !available || interaction == Interaction::Pressed {
+            theme::INK
+        } else {
+            theme::PANEL
+        }
+    } else if !available {
+        theme::INK
+    } else if interaction == Interaction::Pressed {
+        accent.with_alpha(0.10)
+    } else if interaction == Interaction::Hovered {
+        accent.with_alpha(0.08)
+    } else if highlighted {
+        accent.with_alpha(0.04)
+    } else {
+        theme::PANEL
+    }
+}
+
 fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
-    for (button, interaction, mut node, mut background, mut border) in &mut *buttons {
+    for (button, paper, interaction, mut node, mut background, mut border) in &mut *buttons {
+        if super::reading_entry::has_own_control(button.0)
+            || matches!(
+                button.0,
+                OrganizerAction::FocusAmount(_)
+                    | OrganizerAction::DraftFromReport
+                    | OrganizerAction::PreparePartnerOffer
+                    | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
+                    | OrganizerAction::RosterPage(_)
+                    | OrganizerAction::ChooseRosterSlot(_)
+            )
+        {
+            node.display = if visible(
+                button.0,
+                &scope.client,
+                &scope.session,
+                scope.position.snapshot(),
+                scope.view.workspace(),
+            ) {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        }
         if matches!(button.0, OrganizerAction::Open) {
             let next = if scope.session.organizer_enabled {
-                Display::Flex
-            } else {
-                Display::None
-            };
-            if node.display != next {
-                node.display = next;
-            }
-        }
-        if let OrganizerAction::Choose(
-            choice @ (OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid),
-        ) = button.0
-        {
-            let next = if scope.client.aid_preview(choice).is_some() {
-                Display::Flex
-            } else {
-                Display::None
-            };
-            if node.display != next {
-                node.display = next;
-            }
-        }
-        if matches!(button.0, OrganizerAction::Choose(OrganizerChoice::Collect)) {
-            let next = if scope.client.collection.is_some() {
                 Display::Flex
             } else {
                 Display::None
@@ -1333,11 +2411,10 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
             button.0,
             &scope.client,
             &scope.session,
-            &scope.ui,
-            *scope.view,
+            scope.position.snapshot(),
+            scope.view.workspace(),
         ) && enabled(button.0, &scope.client, &scope.session);
-        let selected =
-            matches!(button.0, OrganizerAction::Choose(choice) if choice == scope.client.choice());
+        let selected = button_selected(button.0, &scope.client);
         let next_action = available
             && match button.0 {
                 OrganizerAction::Review => scope.client.preview.is_none(),
@@ -1345,29 +2422,115 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 OrganizerAction::Advance => scope.client.commitment.is_some(),
                 _ => false,
             };
-        let color = if !available {
-            theme::INK
-        } else if *interaction == Interaction::Pressed {
-            theme::RED.with_alpha(0.4)
-        } else if *interaction == Interaction::Hovered || selected || next_action {
-            theme::YELLOW.with_alpha(0.2)
-        } else {
-            theme::PANEL
-        };
+        let accent = super::action_style::accent(button.0);
+        let color = button_background(
+            paper,
+            *interaction,
+            available,
+            selected || next_action,
+            accent,
+        );
         background.set_if_neq(BackgroundColor(color));
-        border.set_if_neq(BorderColor::all(if selected || next_action {
-            theme::YELLOW
+        border.set_if_neq(BorderColor::all(if !available {
+            theme::GRAY.with_alpha(0.3)
+        } else if selected
+            || next_action
+            || (paper.is_some() && available && *interaction == Interaction::Hovered)
+        {
+            accent
         } else if available {
-            theme::GRAY
+            accent.with_alpha(0.7)
         } else {
             theme::GRAY.with_alpha(0.3)
         }));
     }
 }
 
+fn paint_button_markers(
+    scope: Scope,
+    buttons: Query<(&ActionButton, &Interaction, &Children)>,
+    mut markers: Query<&mut Text, With<ButtonStateMarker>>,
+) {
+    for (button, interaction, children) in &buttons {
+        let available = visible(
+            button.0,
+            &scope.client,
+            &scope.session,
+            scope.position.snapshot(),
+            scope.view.workspace(),
+        ) && enabled(button.0, &scope.client, &scope.session);
+        let marker = match (available, *interaction == Interaction::Hovered) {
+            (true, true) => " · HOVER",
+            (false, true) => " · HOVER · UNAVAILABLE",
+            (false, false) => " · UNAVAILABLE",
+            (true, false) => "",
+        };
+        for child in children.iter() {
+            if let Ok(mut text) = markers.get_mut(child) {
+                text.set_if_neq(Text::new(marker));
+            }
+        }
+    }
+}
+
+fn normalize_history_inspector(
+    session: Res<ObserverSession>,
+    mut client: ResMut<OrganizerClient>,
+    mut focus: ResMut<InputFocus>,
+    position: Navigation,
+    mut navigate: MessageWriter<Navigate>,
+) {
+    let mut reach = Reach::from(&position);
+    if session.viewed_tick != session.durable_tick
+        && matches!(
+            reach.inspector(),
+            OrganizerInspector::Relationships
+                | OrganizerInspector::Direction
+                | OrganizerInspector::Review
+                | OrganizerInspector::Practices
+        )
+    {
+        reach.inspect(OrganizerInspector::Closed);
+        reach.ask(&mut navigate);
+        if let Some(entity) = client.return_focus.take() {
+            focus.set(entity, FocusCause::Navigated);
+        }
+    }
+}
+
 pub(super) fn install(app: &mut App) {
-    app.add_message::<OrganizerAction>()
+    app.add_systems(Update, partner_map::paint.in_set(ObserverSet::Paint));
+    app.add_systems(
+        Update,
+        super::county::paint_labels.in_set(ObserverSet::Paint),
+    );
+    app.add_systems(Update, super::meeting::sync_rows.in_set(ObserverSet::Paint));
+    app.add_systems(
+        Update,
+        (
+            (
+                super::closing_report::open_when_complete,
+                super::detention::open_when_detained,
+            )
+                .in_set(ObserverSet::Input)
+                .before(actions),
+            super::closing_report::paint_head.in_set(ObserverSet::Paint),
+        ),
+    );
+    board::install(app);
+    amount_editor::install(app);
+    report_view::install(app);
+    app.init_resource::<RenderedScene>()
+        .add_systems(
+            PreUpdate,
+            super::navigation::sync_focus_keys.in_set(ObserverFocusSystems::Eligibility),
+        )
+        .add_message::<OrganizerAction>()
         .add_systems(Startup, spawn)
+        .add_systems(
+            PreUpdate,
+            normalize_history_inspector.before(ObserverFocusSystems::Eligibility),
+        )
         .add_systems(
             PreUpdate,
             sync_targets.in_set(ObserverFocusSystems::Eligibility),
@@ -1378,8 +2541,14 @@ pub(super) fn install(app: &mut App) {
                 .chain()
                 .in_set(ObserverSet::Input),
         )
-        .add_systems(Update, paint.in_set(ObserverSet::Paint))
-        .add_systems(PostUpdate, paint_scroll_hints.after(UiSystems::Layout))
+        .add_systems(
+            Update,
+            (paint, render_scene, paint_button_markers).in_set(ObserverSet::Paint),
+        )
+        .add_systems(
+            PostUpdate,
+            (paint_scroll_hints, position_relations).after(UiSystems::Layout),
+        )
         .add_observer(requested)
         .add_observer(keyboard_button)
         .add_observer(notes_input)
@@ -1387,9 +2556,57 @@ pub(super) fn install(app: &mut App) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) fn install_evidence_observer_for_test(app: &mut App) {
+    app.add_message::<Navigate>().add_observer(open_evidence);
+}
+
+#[cfg(test)]
+#[path = "hearing_tests.rs"]
+mod hearing_tests;
+
+#[cfg(test)]
+#[path = "meeting_tests.rs"]
+mod meeting_tests;
+
+#[cfg(test)]
+#[path = "county_tests.rs"]
+pub(in crate::organizer) mod county_tests;
+
+#[cfg(test)]
+#[path = "report_reading_tests.rs"]
+mod report_reading_tests;
+
+#[cfg(test)]
+#[path = "render_geometry_tests.rs"]
+mod render_geometry_tests;
+#[cfg(test)]
+#[path = "resource_header_tests.rs"]
+mod resource_header_tests;
+
+#[cfg(test)]
+#[path = "hud_interaction_tests.rs"]
+mod hud_interaction_tests;
+
+#[cfg(test)]
+#[path = "native_capture_tests.rs"]
+mod native_capture_tests;
+
+#[cfg(test)]
+#[path = "closing_report_tests.rs"]
+mod closing_report_tests;
+#[cfg(test)]
+#[path = "historical_status_tests.rs"]
+mod historical_status_tests;
+
+#[cfg(test)]
+pub(crate) mod tests {
     use super::super::draft::OrganizerDraft;
     use super::super::editor::NoteEditor;
+    use crate::navigation::support;
+    use crate::observer_ui::ObserverUiState;
+    use crate::visit_history::{NavigationAction, NavigationButton};
+    use babylon_persistence::runtime_session::OrganizerAllocation;
+    use std::collections::BTreeSet;
 
     use super::super::OrganizerCommand;
     use super::super::OrganizerPreview;
@@ -1398,21 +2615,2514 @@ mod tests {
     use crate::map::SelectedCounty;
     use crate::observer::ObservationContext;
     use crate::observer::SessionPhase;
+    use crate::observer_focus::ObserverFocusKind;
     use crate::observer_focus::ObserverKeyboardClaim;
     use crate::observer_ui::ObserverCommand;
     use crate::observer_ui::ObserverFrame;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::ObserverEconomySnapshot;
     use babylon_persistence::runtime_session::OrganizerGiftConsent;
+    use babylon_persistence::runtime_session::OrganizerInquiry;
     use babylon_persistence::runtime_session::OrganizerPauseReason;
-    use babylon_persistence::runtime_session::RuntimeSessionResponse;
-    use babylon_persistence::runtime_session::{OrganizerStandingWork, OrganizerView};
+    use babylon_persistence::runtime_session::OrganizerSnapshot;
+    use babylon_persistence::runtime_session::{
+        OrganizerAidKind, OrganizerStandingWork, OrganizerView,
+    };
+    use babylon_persistence::runtime_session::{RuntimeSessionRequest, RuntimeSessionResponse};
+    use bevy::text::TextLayoutInfo;
     use bevy::time::TimeUpdateStrategy;
     use std::sync::mpsc::Sender;
     use uuid::Uuid;
 
+    /// The Reinforce card's heading: its verb and cell over the act.
+    const REINFORCE_HEADING: &str =
+        "Organize · Project power / Population\nReinforce workplace contact";
+
     #[derive(Resource, Default)]
-    struct ArchiveRequests(Vec<bool>);
+    struct ObservedCommands(Vec<ObserverCommand>);
+
+    fn observe_commands(
+        mut events: MessageReader<ObserverCommand>,
+        mut seen: ResMut<ObservedCommands>,
+    ) {
+        seen.0.extend(events.read().copied());
+    }
+
+    pub(super) fn admitted_scene_fixture() -> (App, Option<OrganizerDraft>) {
+        use babylon_persistence::runtime_session::{
+            OrganizerBodySource, OrganizerObservation, OrganizerReport,
+        };
+        let (_, _, _, mut snapshot) = super::super::tests::status_fixture();
+        let (mut client, mut session) = super::super::tests::ready();
+        session.content_hash = Some(crate::dossier::hex_bytes([4; 32]));
+        session.world_hash = Some(crate::dossier::hex_bytes([5; 32]));
+        snapshot.body_scope.source = Some(OrganizerBodySource::Committed {
+            tick_content_hash: [4; 32],
+            world_hash: [5; 32],
+        });
+        for period in [2, 3] {
+            snapshot.view.observations.push(OrganizerObservation {
+                observation_id: [u8::try_from(period).expect("fixture period fits"); 32],
+                actor_id: 90,
+                subject_id: 91,
+                source_actor_id: 92,
+                observed_period: period - 1,
+                acquired_period: period,
+                receipt_id: Some([7; 32]),
+                report: OrganizerReport::Work {
+                    performed_labor_hours: 2,
+                    output_kg: 777,
+                    previous_labor_hours: None,
+                    previous_output_kg: None,
+                },
+            });
+        }
+        client.queue(&mut session, RequestKind::Status, None);
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } =
+            client.outbox.take().expect("status request")
+        else {
+            panic!("status request")
+        };
+        client
+            .status(request_id, snapshot, &mut session)
+            .expect("admitted status");
+        let draft = client.draft.clone();
+        let (mut app, _, _) = organizer_navigation();
+        app.insert_resource(client).insert_resource(session);
+        app.init_resource::<ObservedCommands>()
+            .add_systems(Update, observe_commands.after(ObserverSet::Input));
+        app.update();
+        app.update();
+        (app, draft)
+    }
+
+    #[test]
+    fn captured_workplace_targets_are_named_after_selecting_neighborhood() {
+        let (mut app, _) = admitted_scene_fixture();
+        let neighborhood = OrganizerSubject::NeighborhoodGroup(93);
+        app.world_mut()
+            .write_message(OrganizerAction::SelectSubject(neighborhood));
+        app.update();
+
+        for (choice, label) in [
+            (
+                OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
+                "Investigate · Manage resources / Other actors\nAsk about work and output",
+            ),
+            (
+                OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived),
+                "Investigate · Manage resources / Other actors\nAsk about maintenance",
+            ),
+            (OrganizerChoice::Reinforce, REINFORCE_HEADING),
+        ] {
+            let card = {
+                let world = app.world_mut();
+                world
+                    .query::<(&TextPart, &Text)>()
+                    .iter(world)
+                    .find_map(|(part, text)| {
+                        matches!(part, TextPart::Approach(value) if *value == choice)
+                            .then(|| text.0.clone())
+                    })
+                    .expect("approach card")
+            };
+            assert!(
+                card.contains("Target: Fixture workplace · Partner: Fixture workplace contacts"),
+                "{card}"
+            );
+            press_named(&mut app, label);
+            review_selected(&mut app);
+            app.update();
+            let review = painted_text(&mut app, false);
+            let target = review
+                .find("Target: Fixture workplace · Partner: Fixture workplace contacts")
+                .expect("captured target visible");
+            let cost = review.find("Cost:").expect("finite cost visible");
+            let displaced = review
+                .find("Replaces neighborhood work once")
+                .expect("displaced work visible");
+            let partner = review
+                .find("Partner participation is independent")
+                .expect("independent response visible");
+            let resolves = review
+                .find("Resolves period 4")
+                .expect("resolution period visible");
+            assert!(
+                target < cost && cost < displaced && displaced < partner && partner < resolves,
+                "{review}"
+            );
+            assert_eq!(
+                app.world().resource::<OrganizerClient>().selected_subject,
+                Some(neighborhood)
+            );
+        }
+    }
+
+    #[test]
+    fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
+        use babylon_persistence::runtime_session::OrganizerPosition;
+        let (mut app, _) = admitted_scene_fixture();
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("view");
+            view.public_workplace_contact = true;
+            view.positions.push(OrganizerPosition {
+                contributor_id: 90,
+                label: "Fixture contributor".into(),
+                promised_hours: 2,
+                concern: "Households need food".into(),
+                objection: String::new(),
+                review_condition: String::new(),
+            });
+        }
+        app.update();
+        let context = {
+            let world = app.world_mut();
+            world
+                .query::<(&TextPart, &Text)>()
+                .iter(world)
+                .find_map(|(part, text)| matches!(part, TextPart::Context).then(|| text.0.clone()))
+                .expect("context")
+        };
+        assert!(
+            context.contains("Contributor concerns (background)"),
+            "{context}"
+        );
+        assert!(context.contains("Households need food"), "{context}");
+        press_named(&mut app, REINFORCE_HEADING);
+        review_selected(&mut app);
+        app.update();
+        let review = painted_text(&mut app, false);
+        let reviewed_draft = app.world().resource::<OrganizerClient>().draft.clone();
+        assert!(
+            review.contains("Target: Fixture workplace · Partner: Fixture workplace contacts"),
+            "{review}"
+        );
+        assert!(
+            review.contains("contact the workplace partner") && review.contains("report sharing"),
+            "{review}"
+        );
+        assert!(review.contains("not household aid"), "{review}");
+        assert!(
+            review.contains("If contact is completed")
+                && review.contains("can renew")
+                && review.contains("does not itself provide a report"),
+            "{review}"
+        );
+        assert!(
+            review.contains("Cost: 8 of 16 organizer-hours")
+                && review.contains("Replaces neighborhood work once"),
+            "{review}"
+        );
+        assert!(
+            review.contains("Partner participation is independent")
+                && review.contains("Confirm alone"),
+            "{review}"
+        );
+        app.world_mut()
+            .write_message(OrganizerAction::SelectSubject(
+                OrganizerSubject::NeighborhoodGroup(93),
+            ));
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            Some(OrganizerSubject::NeighborhoodGroup(93))
+        );
+        assert_eq!(painted_text(&mut app, false), review);
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().draft,
+            reviewed_draft
+        );
+        assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            client.commitment = Some(super::super::OrganizerCommitment {
+                command: client.reviewed_command.clone().expect("reviewed command"),
+                resolves_period: 4,
+                commitment_id: [4; 32],
+            });
+        }
+        app.update();
+        let accepted = painted_text(&mut app, false);
+        assert!(
+            accepted.contains("ACCEPTED") && accepted.contains("Fixture workplace contacts"),
+            "{accepted}"
+        );
+        assert!(
+            accepted.contains("contact the workplace partner")
+                && accepted.contains("not household aid"),
+            "{accepted}"
+        );
+        assert!(
+            accepted.contains("If contact is completed") && accepted.contains("can renew"),
+            "{accepted}"
+        );
+        assert!(accepted.contains("Advance to resolve"), "{accepted}");
+    }
+
+    #[test]
+    fn accepted_workplace_ruling_keeps_its_target_after_selection_changes() {
+        let (mut app, _) = admitted_scene_fixture();
+        press_named(&mut app, REINFORCE_HEADING);
+        review_selected(&mut app);
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            client.commitment = Some(super::super::OrganizerCommitment {
+                command: client.reviewed_command.clone().expect("reviewed command"),
+                resolves_period: 4,
+                commitment_id: [4; 32],
+            });
+        }
+        app.world_mut()
+            .write_message(OrganizerAction::SelectSubject(
+                OrganizerSubject::NeighborhoodGroup(93),
+            ));
+        app.update();
+        let accepted = painted_text(&mut app, false);
+        assert!(
+            accepted.contains("Target: Fixture workplace · Partner: Fixture workplace contacts"),
+            "{accepted}"
+        );
+        assert!(accepted.contains("Advance to resolve"), "{accepted}");
+    }
+
+    #[test]
+    fn scene_navigation_preserves_draft_and_action_target() {
+        let (mut app, draft) = admitted_scene_fixture();
+        let committee = OrganizerSubject::WorkplaceCommittee(92);
+        let entity = {
+            let world = app.world_mut();
+            let mut query = world.query::<(Entity, &ActionButton)>();
+            query.iter(world).find_map(|(entity, action)|
+                matches!(action.0, OrganizerAction::SelectSubject(subject) if subject == committee).then_some(entity)
+            ).expect("committee target")
+        };
+        *app.world_mut()
+            .get_mut::<Interaction>(entity)
+            .expect("interaction") = Interaction::Hovered;
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            None
+        );
+        app.world_mut()
+            .write_message(OrganizerAction::SelectSubject(committee));
+        app.world_mut().write_message(OrganizerAction::SetSceneMode(
+            OrganizerSceneMode::Relationships,
+        ));
+        app.update();
+        press_named(&mut app, "Inspect selected evidence");
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Evidence
+        );
+        assert_eq!(
+            app.world()
+                .resource::<OrganizerClient>()
+                .selected_evidence_id(3),
+            Some([3; 32])
+        );
+        press_named(&mut app, "Next report");
+        assert_eq!(
+            app.world()
+                .resource::<OrganizerClient>()
+                .selected_evidence_id(3),
+            Some([2; 32])
+        );
+        press_named(&mut app, "Cited workplace Archive");
+        assert_eq!(
+            app.world().resource::<ArchiveRequests>().0,
+            [OrganizerArchiveTarget::Workplace]
+        );
+        assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
+        app.world_mut().write_message(OrganizerAction::Open);
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            Some(committee)
+        );
+        press_named(&mut app, "Inspect selected evidence");
+        press_named(&mut app, "Back");
+        app.world_mut()
+            .write_message(OrganizerAction::SelectSubject(
+                OrganizerSubject::NeighborhoodGroup(93),
+            ));
+        app.update();
+        let client = app.world().resource::<OrganizerClient>();
+        assert_eq!(
+            client.selected_subject,
+            Some(OrganizerSubject::NeighborhoodGroup(93))
+        );
+        assert_eq!(client.draft, draft);
+        let view = client.view.as_ref().expect("view");
+        assert_eq!(
+            (view.actor_id, view.workplace_id, view.workplace_partner_id),
+            (90, 91, 92)
+        );
+        assert!(client.outbox.is_none());
+        assert!(!app.world().resource::<ObserverSession>().advance_pending());
+        press_named(&mut app, "Review choice");
+        assert!(matches!(
+            app.world().resource::<OrganizerClient>().outbox,
+            Some(RuntimeSessionRequest::PreviewOrganizer { .. })
+        ));
+        assert!(!app.world().resource::<ObserverSession>().advance_pending());
+        assert!(!app
+            .world()
+            .resource::<ObservedCommands>()
+            .0
+            .contains(&ObserverCommand::Step));
+        inspect_period(&mut app, 0);
+        app.update();
+        let client = app.world().resource::<OrganizerClient>();
+        let session = app.world().resource::<ObserverSession>();
+        assert!(!enabled(OrganizerAction::Confirm, client, session));
+        assert!(client.lawful_evidence([2; 32], 0).is_none());
+        assert_eq!(client.draft, draft);
+    }
+
+    fn partial_scene_fixture() -> App {
+        use babylon_persistence::runtime_session::{
+            OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodySource, OrganizerPosition,
+        };
+        let (_, _, _, mut snapshot) = super::super::tests::status_fixture();
+        let (mut client, mut session) = super::super::tests::ready();
+        session.content_hash = Some(crate::dossier::hex_bytes([4; 32]));
+        session.world_hash = Some(crate::dossier::hex_bytes([5; 32]));
+        snapshot.body_scope.source = Some(OrganizerBodySource::Committed {
+            tick_content_hash: [4; 32],
+            world_hash: [5; 32],
+        });
+        snapshot.view.positions.push(OrganizerPosition {
+            contributor_id: 90,
+            label: "Disclosed contributor".into(),
+            promised_hours: 2,
+            concern: String::new(),
+            objection: String::new(),
+            review_condition: String::new(),
+        });
+        snapshot.body = OrganizerBodyDisclosure::Partial(OrganizerBodyPart {
+            runtime_hyperedge_id: 7,
+            scenario: "economy/national-world".into(),
+            local_name: "organizer-participant-body-90".into(),
+            contributors: vec![90],
+            evidence_class: ArchiveEvidenceClass::Designed,
+        });
+        client.queue(&mut session, RequestKind::Status, None);
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } =
+            client.outbox.take().expect("status fixture")
+        else {
+            panic!("status fixture")
+        };
+        assert!(client.status(request_id, snapshot, &mut session).is_ok());
+        let (mut app, _, _) = organizer_navigation();
+        app.insert_resource(client).insert_resource(session);
+        app.update();
+        app.update();
+        app
+    }
+
+    #[test]
+    fn scene_selection_and_privacy() {
+        use babylon_persistence::runtime_session::OrganizerBodyDisclosure;
+        let mut app = partial_scene_fixture();
+        let subject = OrganizerSubject::WorkplaceCommittee(92);
+        let entity = {
+            let world = app.world_mut();
+            let mut query = world.query::<(Entity, &ActionButton)>();
+            query
+                .iter(world)
+                .find_map(|(entity, action)| {
+                    matches!(action.0, OrganizerAction::SelectSubject(value) if value == subject)
+                        .then_some(entity)
+                })
+                .expect("admitted subject button")
+        };
+        *app.world_mut()
+            .get_mut::<Interaction>(entity)
+            .expect("pressable") = Interaction::Hovered;
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            None
+        );
+        let context = app.world().resource::<ObserverSession>().context();
+        app.world_mut().trigger(ObserverKeyboardActivate {
+            entity,
+            context: Some(context),
+        });
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            Some(subject)
+        );
+        assert_eq!(
+            app.world().resource::<SelectedCounty>().0,
+            app.world().resource::<CountyAtlas>().index_of_fips("26163")
+        );
+        app.world_mut().write_message(OrganizerAction::SetSceneMode(
+            OrganizerSceneMode::Relationships,
+        ));
+        app.update();
+        app.update();
+        assert_relationship_geometry(&mut app);
+        let before = relationship_targets(&mut app);
+        // Synthetic bypass of producer admission: the actual projector removes hidden
+        // incidence. This tests that even a perturbed disclosure cannot move targets.
+        if let Some(OrganizerBodyDisclosure::Partial(part)) =
+            &mut app.world_mut().resource_mut::<OrganizerClient>().body
+        {
+            part.runtime_hyperedge_id = 999;
+            part.contributors.push(999);
+        } else {
+            panic!("partial body fixture");
+        }
+        app.update();
+        assert_eq!(relationship_targets(&mut app), before);
+        inspect_period(&mut app, 2);
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            Some(subject)
+        );
+        let world = app.world_mut();
+        let mut details = world.query_filtered::<&Text, With<SceneDetail>>();
+        assert!(details
+            .iter(world)
+            .all(|text| text.0.contains("unavailable")));
+        let mut actions = world.query::<&ActionButton>();
+        assert!(!actions
+            .iter(world)
+            .any(|action| matches!(action.0, OrganizerAction::SelectSubject(_))));
+        // Returning live invalidates this admitted context until a fresh status.
+        // A subsequent held period must still get its own history controls.
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .inspect_tick(3);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .inspect_tick(2);
+        app.update();
+        let world = app.world_mut();
+        let mut text = world.query::<&Text>();
+        assert!(text
+            .iter(world)
+            .any(|value| value.0 == "Historical evidence"));
+    }
+
+    fn assert_relationship_geometry(app: &mut App) {
+        {
+            let world = app.world_mut();
+            let mut bodies = world.query_filtered::<(Entity, &Node), With<RelationBody>>();
+            let (body, outline) = bodies.single(world).expect("partial body boundary");
+            assert_eq!(outline.border_radius, BorderRadius::all(px(45)));
+            let mut nodes = world.query::<(&RelationSubject, &ChildOf)>();
+            let inside = nodes
+                .iter(world)
+                .filter(|(_, parent)| parent.parent() == body)
+                .map(|(subject, _)| subject.0)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                inside,
+                vec![
+                    OrganizerSubject::Collective(90),
+                    OrganizerSubject::Contributor(90)
+                ]
+            );
+        }
+        let (stage, endpoints, edge) = {
+            let world = app.world_mut();
+            let mut stages = world.query_filtered::<Entity, With<RelationStage>>();
+            let stage = stages.single(world).expect("relationship stage");
+            let mut nodes = world.query::<(Entity, &RelationSubject)>();
+            let endpoints = nodes
+                .iter(world)
+                .map(|(entity, subject)| (entity, subject.0))
+                .collect::<Vec<_>>();
+            let mut edges = world.query::<(Entity, &RelationEdge)>();
+            let (edge, relation) = edges
+                .iter(world)
+                .next()
+                .expect("disclosed relationship line");
+            (stage, (endpoints, relation.from, relation.to), edge)
+        };
+        app.world_mut().entity_mut(stage).insert((
+            ComputedNode {
+                size: Vec2::new(600.0, 400.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+            UiGlobalTransform::default(),
+        ));
+        for (entity, subject) in endpoints.0 {
+            let position = if subject == endpoints.1 {
+                Vec2::new(-150.0, 0.0)
+            } else if subject == endpoints.2 {
+                Vec2::new(150.0, 0.0)
+            } else {
+                Vec2::ZERO
+            };
+            app.world_mut().entity_mut(entity).insert((
+                UiGlobalTransform::from_translation(position),
+                ComputedNode {
+                    size: Vec2::new(100.0, 50.0),
+                    inverse_scale_factor: 1.0,
+                    ..default()
+                },
+            ));
+        }
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(edge).expect("line geometry").width,
+            px(200),
+            "the connector must stop at each subject boundary"
+        );
+        let initial_top = app.world().get::<Node>(edge).expect("line geometry").top;
+        let Val::Px(initial_top) = initial_top else {
+            panic!("projected endpoint top")
+        };
+        app.world_mut()
+            .get_mut::<ComputedNode>(stage)
+            .expect("stage geometry")
+            .scroll_position = Vec2::new(0.0, 40.0);
+        app.update();
+        assert_eq!(
+            app.world().get::<Node>(edge).expect("line geometry").top,
+            px(initial_top + 40.0),
+            "the connector stays attached when its stage scrolls"
+        );
+    }
+
+    fn relationship_targets(app: &mut App) -> Vec<(OrganizerSubject, Node, [f32; 6])> {
+        let world = app.world_mut();
+        let mut targets = world.query::<(&RelationSubject, &Node, &UiGlobalTransform)>();
+        let mut result = targets
+            .iter(world)
+            .map(|(subject, node, transform)| {
+                (subject.0, node.clone(), transform.affine().to_cols_array())
+            })
+            .collect::<Vec<_>>();
+        result.sort_by_key(|(subject, _, _)| *subject);
+        result
+    }
+
+    fn in_scene_content(world: &World, entity: Entity) -> bool {
+        let mut current = entity;
+        while let Some(parent) = world.get::<ChildOf>(current) {
+            current = parent.parent();
+            if world.get::<SceneContent>(current).is_some() {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn scene_review_history_fallback_activates_by_pointer_and_keyboard() {
+        for initial in [
+            OrganizerInspector::Relationships,
+            OrganizerInspector::Direction,
+        ] {
+            for (label, target) in [
+                ("Historical evidence", OrganizerInspector::Evidence),
+                ("Practice history", OrganizerInspector::Receipts),
+                ("Personal notes", OrganizerInspector::Notes),
+            ] {
+                for keyboard in [false, true] {
+                    let (mut app, original_focus, draft) = organizer_navigation();
+                    {
+                        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+                        session.connected_fixture();
+                        session.ready(3, None);
+                        let context = session.context();
+                        assert!(session.installed(&context));
+                    }
+                    {
+                        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+                        client.view.as_mut().expect("view").period = 3;
+                        client.return_focus = Some(original_focus);
+                        client.selected_subject = Some(OrganizerSubject::Collective(90));
+                        client.scene_mode = OrganizerSceneMode::Relationships;
+                    }
+                    support::show(&mut app, Place::Organizer(initial));
+                    app.init_resource::<ObserverFocusPolicy>();
+                    crate::observer_ui::install_shell_focus_policy(&mut app);
+                    app.update();
+                    assert!(app
+                        .world()
+                        .resource::<ObserverFocusPolicy>()
+                        .modal
+                        .is_some());
+                    inspect_period(&mut app, 2);
+                    app.update();
+                    app.update();
+                    assert_eq!(
+                        support::position(&app).inspector(),
+                        OrganizerInspector::Closed
+                    );
+                    assert!(app
+                        .world()
+                        .resource::<ObserverFocusPolicy>()
+                        .modal
+                        .is_none());
+                    assert_eq!(
+                        app.world().resource::<InputFocus>().get(),
+                        Some(original_focus)
+                    );
+                    let entity = {
+                        let world = app.world_mut();
+                        let mut buttons = world.query::<(Entity, &ActionButton, &Children)>();
+                        buttons
+                            .iter(world)
+                            .find_map(|(entity, _, children)| {
+                                (in_scene_content(world, entity)
+                                    && children.iter().any(|child| {
+                                        world.get::<Text>(child).is_some_and(|text| text.0 == label)
+                                    }))
+                                .then_some(entity)
+                            })
+                            .expect("visible historical control")
+                    };
+                    assert!(
+                        app.world()
+                            .get::<ObserverFocusTarget>(entity)
+                            .expect("focus target")
+                            .available,
+                        "{initial:?}, {target:?}, keyboard={keyboard}"
+                    );
+                    app.world_mut()
+                        .resource_mut::<InputFocus>()
+                        .set(entity, FocusCause::Navigated);
+                    if keyboard {
+                        let context = app.world().resource::<ObserverSession>().context();
+                        app.world_mut().trigger(ObserverKeyboardActivate {
+                            entity,
+                            context: Some(context),
+                        });
+                    } else {
+                        *app.world_mut()
+                            .get_mut::<Interaction>(entity)
+                            .expect("pointer target") = Interaction::Pressed;
+                    }
+                    app.update();
+                    let client = app.world().resource::<OrganizerClient>();
+                    assert_eq!(support::position(&app).inspector(), target);
+                    assert_eq!(client.draft.as_ref(), Some(&draft));
+                    assert_eq!(
+                        client.selected_subject,
+                        Some(OrganizerSubject::Collective(90))
+                    );
+                    assert_eq!(client.scene_mode, OrganizerSceneMode::Relationships);
+                    assert_eq!(client.return_focus, Some(entity));
+                    assert!(client.outbox.is_none());
+                    assert!(!confirmation_enabled(&app));
+                }
+            }
+        }
+    }
+
+    pub(super) fn scene_text(app: &mut App) -> String {
+        let world = app.world_mut();
+        let mut texts = world.query::<(Entity, &Text)>();
+        texts
+            .iter(world)
+            .filter(|(entity, _)| in_scene_content(world, *entity))
+            .map(|(_, text)| text.0.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
+        let (mut client, mut session, request, _snapshot) = super::super::tests::status_fixture();
+        client.scene_mode = OrganizerSceneMode::Relationships;
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status fixture")
+        };
+        let (mut app, _, _) = organizer_navigation();
+        app.insert_resource(client).insert_resource(session);
+        app.update();
+        assert!(scene_text(&mut app).contains("Loading organizer scene"));
+        app.world_mut()
+            .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+                let mut session = world.resource_mut::<ObserverSession>();
+                assert!(client.refused(Some(request_id), "Status refused".into(), &mut session));
+            });
+        app.update();
+        assert!(scene_text(&mut app).contains("Status refused"));
+        let (new_client, new_session, request, snapshot) = super::super::tests::status_fixture();
+        client = new_client;
+        client.scene_mode = OrganizerSceneMode::Relationships;
+        session = new_session;
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status fixture")
+        };
+        assert!(client.status(request_id, snapshot, &mut session).is_ok());
+        app.insert_resource(client).insert_resource(session);
+        app.update();
+        assert!(scene_text(&mut app).contains("Collective structure unknown"));
+        inspect_period(&mut app, 2);
+        app.update();
+        assert!(scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.durable_tick = 4;
+            session.viewed_tick = 4;
+        }
+        app.world_mut().resource_mut::<OrganizerClient>().status_due = true;
+        app.update();
+        assert!(scene_text(&mut app).contains("Loading organizer scene"));
+        let mut partial = partial_scene_fixture();
+        partial
+            .world_mut()
+            .write_message(OrganizerAction::SetSceneMode(
+                OrganizerSceneMode::Relationships,
+            ));
+        partial.update();
+        let client = partial
+            .world_mut()
+            .remove_resource::<OrganizerClient>()
+            .expect("partial client");
+        let session = partial
+            .world_mut()
+            .remove_resource::<ObserverSession>()
+            .expect("partial session");
+        app.insert_resource(client).insert_resource(session);
+        app.update();
+        let visible = scene_text(&mut app);
+        assert!(visible.contains("Partial view of our collective"));
+        assert!(!visible.contains("Body key"), "{visible}");
+        assert!(
+            !visible.contains("organizer-participant-body-90"),
+            "{visible}"
+        );
+        app.world_mut()
+            .write_message(OrganizerAction::Inspect(OrganizerInspector::Relationships));
+        app.update();
+        let details = painted_text(&mut app, true);
+        assert!(
+            details.contains("organizer-participant-body-90"),
+            "{details}"
+        );
+    }
+
+    #[test]
+    fn relationship_map_summarizes_recent_contacts_without_losing_receipts() {
+        use babylon_persistence::runtime_session::{
+            OrganizerOutcome, OrganizerPartnerResponse, OrganizerReceipt,
+        };
+        let mut app = partial_scene_fixture();
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("view");
+            view.period = 3;
+            for period in 1..=3 {
+                view.receipts.push(OrganizerReceipt {
+                    receipt_id: [u8::try_from(period).expect("fixture period fits"); 32],
+                    commitment_id: Some([4; 32]),
+                    actor_id: 90,
+                    period,
+                    choice: OrganizerChoice::Reinforce,
+                    standing_work: false,
+                    outcome: OrganizerOutcome::ContactCompleted,
+                    hours_spent: 2,
+                    partner_actor_id: Some(92),
+                    partner_response: OrganizerPartnerResponse::Participated,
+                    observation_ids: vec![],
+                    contact_product_id: Some([5; 32]),
+                    time_use: vec![],
+                });
+            }
+            view.total_receipt_count = 3;
+        }
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.durable_tick = 3;
+            session.viewed_tick = 3;
+        }
+        app.world_mut().write_message(OrganizerAction::SetSceneMode(
+            OrganizerSceneMode::Relationships,
+        ));
+        app.update();
+        let visible = scene_text(&mut app);
+        assert!(
+            visible.contains("3 earned contacts in recent receipts"),
+            "{visible}"
+        );
+        assert!(!visible.contains("Earned contact · period 1"), "{visible}");
+        app.world_mut()
+            .write_message(OrganizerAction::Inspect(OrganizerInspector::Receipts));
+        app.update();
+        let history = painted_text(&mut app, true);
+        for period in 1..=3 {
+            assert!(history.contains(&format!("PERIOD {period}")), "{history}");
+        }
+    }
+
+    #[test]
+    fn historical_status_refusal_is_scoped_and_cleared_on_recovery() {
+        let (mut client, mut session, request, snapshot) = super::super::tests::status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status fixture")
+        };
+        client
+            .status(request_id, snapshot.clone(), &mut session)
+            .expect("live status");
+        let (mut app, _, _) = organizer_navigation();
+        app.insert_resource(client).insert_resource(session);
+        inspect_period(&mut app, 2);
+        app.world_mut().resource_mut::<OrganizerClient>().message = "Draft saved".into();
+        app.update();
+        assert!(scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+        assert!(!scene_text(&mut app).contains("Draft saved"));
+        let queue_status = |app: &mut App| {
+            app.world_mut()
+                .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+                    let mut session = world.resource_mut::<ObserverSession>();
+                    client.queue(&mut session, RequestKind::Status, None);
+                    client.pending.as_ref().expect("status pending").id
+                })
+        };
+        let pending = queue_status(&mut app);
+        app.update();
+        assert!(scene_text(&mut app).contains("Loading organizer scene"));
+        app.world_mut()
+            .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+                let mut session = world.resource_mut::<ObserverSession>();
+                assert!(client.refused(
+                    Some(pending),
+                    "Historical status refused".into(),
+                    &mut session
+                ));
+            });
+        app.update();
+        assert!(scene_text(&mut app).contains("Historical status refused"));
+        assert!(!scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+        assert!(!app.world().resource::<OrganizerClient>().status_due);
+        assert!(app.world().resource::<OrganizerClient>().pending.is_none());
+        inspect_period(&mut app, 1);
+        app.update();
+        assert!(scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+        assert!(!scene_text(&mut app).contains("Historical status refused"));
+        inspect_period(&mut app, 2);
+        let pending = queue_status(&mut app);
+        app.update();
+        assert!(scene_text(&mut app).contains("Loading organizer scene"));
+        app.world_mut()
+            .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+                let mut session = world.resource_mut::<ObserverSession>();
+                client
+                    .status(pending, snapshot, &mut session)
+                    .expect("recovered status");
+            });
+        app.update();
+        assert!(scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+        assert!(!scene_text(&mut app).contains("Historical status refused"));
+        inspect_period(&mut app, 3);
+        app.world_mut().resource_mut::<OrganizerClient>().message = "Draft saved".into();
+        app.update();
+        assert!(scene_text(&mut app).contains("Organizer scene is unavailable"));
+        assert!(!scene_text(&mut app).contains("Draft saved"));
+    }
+
+    #[test]
+    fn refresh_marks_the_retained_scene_without_replacing_focused_subject() {
+        let mut app = partial_scene_fixture();
+        let subject = {
+            let world = app.world_mut();
+            let mut buttons = world.query::<(Entity, &ActionButton)>();
+            buttons
+                .iter(world)
+                .find_map(|(entity, action)| {
+                    matches!(action.0, OrganizerAction::SelectSubject(_)).then_some(entity)
+                })
+                .expect("scene subject")
+        };
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(subject, FocusCause::Navigated);
+        app.world_mut().resource_mut::<OrganizerClient>().status_due = true;
+        app.update();
+        let detail = |app: &mut App| {
+            let world = app.world_mut();
+            let mut details = world.query_filtered::<&Text, With<SceneDetail>>();
+            details.single(world).expect("scene detail").0.clone()
+        };
+        assert!(detail(&mut app).contains("Refreshing organizer scene"));
+        assert!(app.world().get_entity(subject).is_ok());
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(subject));
+        app.world_mut().resource_mut::<OrganizerClient>().status_due = false;
+        app.update();
+        assert!(!detail(&mut app).contains("Refreshing organizer scene"));
+        assert!(app.world().get_entity(subject).is_ok());
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(subject));
+    }
+
+    #[test]
+    fn retained_scene_shows_refused_refresh_and_recovers_without_losing_focus() {
+        let mut app = partial_scene_fixture();
+        let (subject, snapshot) = {
+            let world = app.world_mut();
+            let mut buttons = world.query::<(Entity, &ActionButton)>();
+            let subject = buttons
+                .iter(world)
+                .find_map(|(entity, action)| {
+                    matches!(action.0, OrganizerAction::SelectSubject(_)).then_some(entity)
+                })
+                .expect("scene subject");
+            let client = world.resource::<OrganizerClient>();
+            let (_, _, _, mut snapshot) = super::super::tests::status_fixture();
+            snapshot.view = client.view.clone().expect("admitted view");
+            snapshot.body = client.body.clone().expect("admitted body");
+            snapshot.body_scope = client.body_scope.clone().expect("admitted scope");
+            (subject, snapshot)
+        };
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(subject, FocusCause::Navigated);
+        let queue_status = |app: &mut App| {
+            app.world_mut()
+                .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+                    let mut session = world.resource_mut::<ObserverSession>();
+                    client.queue(&mut session, RequestKind::Status, None);
+                    client.pending.as_ref().expect("status pending").id
+                })
+        };
+        let detail = |app: &mut App| {
+            let world = app.world_mut();
+            let mut details = world.query_filtered::<&Text, With<SceneDetail>>();
+            details.single(world).expect("scene detail").0.clone()
+        };
+        let pending = queue_status(&mut app);
+        app.update();
+        assert!(detail(&mut app).contains("Refreshing organizer scene"));
+        app.world_mut()
+            .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+                let mut session = world.resource_mut::<ObserverSession>();
+                assert!(client.refused(Some(pending), "Refresh refused".into(), &mut session));
+            });
+        app.update();
+        assert!(detail(&mut app).contains("Refresh refused"));
+        assert!(app.world().get_entity(subject).is_ok());
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(subject));
+        let pending = queue_status(&mut app);
+        app.update();
+        assert!(detail(&mut app).contains("Refreshing organizer scene"));
+        app.world_mut()
+            .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+                let mut session = world.resource_mut::<ObserverSession>();
+                client
+                    .status(pending, snapshot, &mut session)
+                    .expect("recovered status");
+            });
+        app.update();
+        assert!(!detail(&mut app).contains("Refresh refused"));
+        assert!(!detail(&mut app).contains("Refreshing organizer scene"));
+        assert!(app.world().get_entity(subject).is_ok());
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(subject));
+    }
+
+    #[test]
+    fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
+        use babylon_persistence::runtime_session::{
+            OrganizerAidKind, OrganizerAidPending, OrganizerOutcome, OrganizerPartnerResponse,
+            OrganizerReceipt,
+        };
+        let (mut app, _) = reference_fixture();
+        press_named(&mut app, "Keep report in draft");
+        press_named(&mut app, "Back");
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            client.pending_aid.push(OrganizerAidPending {
+                allocation: babylon_persistence::runtime_session::OrganizerAllocation::Aid {
+                    food_quantity: 4,
+                    cash_micros: 18,
+                },
+                dispatch_support: crate::organizer::tests::aid_dispatch_fixture(),
+                response: None,
+                lost_quantity: 0,
+
+                kind: OrganizerAidKind::Remote,
+                original_commitment_id: [11; 32],
+                material_commitment_id: [12; 32],
+                mandate_id: [13; 32],
+                admitted_period: 1,
+                dispatch_period: 3,
+                good_id: [14; 32],
+                unit_id: [15; 32],
+            });
+            let view = client.view.as_mut().expect("view");
+            view.total_observation_count = 901;
+            view.total_receipt_count = 902;
+            view.receipts.push(OrganizerReceipt {
+                receipt_id: [1; 32],
+                commitment_id: None,
+                actor_id: view.actor_id,
+                period: 3,
+                choice: OrganizerChoice::Hold,
+                standing_work: true,
+                outcome: OrganizerOutcome::EvidenceWithheld,
+                hours_spent: 99,
+                partner_actor_id: None,
+                partner_response: OrganizerPartnerResponse::NotRequested,
+                observation_ids: vec![],
+                contact_product_id: None,
+                time_use: vec![],
+            });
+        }
+        inspect_period(&mut app, 1);
+        app.update();
+        press_named(&mut app, "Historical evidence");
+        let reports = painted_text(&mut app, true);
+        assert!(!reports.contains("901"));
+        assert!(!reports.contains("777 kg"));
+        assert!(reports.contains("as-of total is unavailable"));
+        press_named(&mut app, "Back");
+        press_named(&mut app, "Personal notes");
+        press_named(&mut app, "Open saved references");
+        let saved = painted_text(&mut app, true);
+        assert!(saved.contains("CURRENT PERSONAL DRAFT"));
+        assert!(!saved.contains("777 kg"));
+        press_named(&mut app, "Back");
+        press_named(&mut app, "Practice history");
+        let receipts = painted_text(&mut app, true);
+        assert!(!receipts.contains("902"));
+        assert!(!receipts.contains("99 organizer-hours"));
+        assert!(!receipts.contains("Pending remote solidarity"));
+        assert!(!receipts.contains("No practice has completed"));
+        assert!(receipts.contains("as-of total is unavailable"));
+        assert!(receipts.contains("Our practice Archive"));
+        press_named(&mut app, "Back");
+        inspect_period(&mut app, 2);
+        app.update();
+        press_named(&mut app, "Historical evidence");
+        let earlier_report = painted_text(&mut app, true);
+        assert!(earlier_report.contains("777 kg"));
+        assert!(earlier_report.contains("NOT IN CURRENT PERSONAL DRAFT"));
+    }
+
+    #[test]
+    fn ordinary_and_relationship_controls_show_non_color_state_without_activation() {
+        let mut app = partial_scene_fixture();
+        app.world_mut().write_message(OrganizerAction::SetSceneMode(
+            OrganizerSceneMode::Relationships,
+        ));
+        app.update();
+        app.update();
+        let (relation, disabled, choice) = {
+            let world = app.world_mut();
+            let mut query = world.query::<(Entity, &ActionButton, Option<&RelationSubject>)>();
+            let relation = query
+                .iter(world)
+                .find_map(|(entity, _, relation)| relation.map(|_| entity))
+                .expect("relation");
+            let disabled = query
+                .iter(world)
+                .find_map(|(entity, button, _)| {
+                    matches!(button.0, OrganizerAction::Confirm).then_some(entity)
+                })
+                .expect("confirm");
+            let choice = query
+                .iter(world)
+                .find_map(|(entity, button, _)| {
+                    matches!(
+                        button.0,
+                        OrganizerAction::Choose(OrganizerChoice::Reinforce)
+                    )
+                    .then_some(entity)
+                })
+                .expect("choice");
+            (relation, disabled, choice)
+        };
+        let caption = |app: &App, entity| {
+            app.world()
+                .get::<Children>(entity)
+                .expect("caption")
+                .iter()
+                .filter_map(|child| app.world().get::<Text>(child).map(|text| text.0.as_str()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert!(caption(&app, disabled).contains("UNAVAILABLE"));
+        let before = app.world().resource::<OrganizerClient>().selected_subject;
+        *app.world_mut()
+            .get_mut::<Interaction>(relation)
+            .expect("interaction") = Interaction::Hovered;
+        app.update();
+        assert!(caption(&app, relation).contains("HOVER"));
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            before
+        );
+        let chosen = app.world().resource::<OrganizerClient>().choice();
+        *app.world_mut()
+            .get_mut::<Interaction>(choice)
+            .expect("choice interaction") = Interaction::Hovered;
+        app.update();
+        assert!(caption(&app, choice).contains("HOVER"));
+        assert_eq!(app.world().resource::<OrganizerClient>().choice(), chosen);
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(relation, FocusCause::Navigated);
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            before
+        );
+        *app.world_mut()
+            .get_mut::<Interaction>(disabled)
+            .expect("interaction") = Interaction::Pressed;
+        app.update();
+        let context = app.world().resource::<ObserverSession>().context();
+        app.world_mut().trigger(ObserverKeyboardActivate {
+            entity: disabled,
+            context: Some(context),
+        });
+        app.update();
+        assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
+        assert!(app
+            .world()
+            .resource::<OrganizerClient>()
+            .commitment
+            .is_none());
+    }
+
+    #[test]
+    fn scene_review_mode_selection_has_persistent_text_cue() {
+        let (mut client, mut session, request, snapshot) = super::super::tests::status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status fixture")
+        };
+        assert!(client.status(request_id, snapshot, &mut session).is_ok());
+        let (mut app, _, _) = organizer_navigation();
+        app.insert_resource(client).insert_resource(session);
+        app.update();
+        app.update();
+        let (places, relationships) = {
+            let world = app.world_mut();
+            let mut buttons = world.query::<(Entity, &ActionButton)>();
+            let ids = buttons
+                .iter(world)
+                .filter_map(|(entity, button)| match button.0 {
+                    OrganizerAction::SetSceneMode(mode) => Some((mode, entity)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (
+                ids.iter()
+                    .find(|(mode, _)| *mode == OrganizerSceneMode::Places)
+                    .expect("places")
+                    .1,
+                ids.iter()
+                    .find(|(mode, _)| *mode == OrganizerSceneMode::Relationships)
+                    .expect("relationships")
+                    .1,
+            )
+        };
+        let caption = |app: &App, entity| {
+            let world = app.world();
+            world
+                .get::<Children>(entity)
+                .expect("mode caption")
+                .iter()
+                .filter_map(|child| world.get::<Text>(child).map(|text| text.0.as_str()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert!(caption(&app, places).contains("SELECTED"));
+        assert!(!caption(&app, relationships).contains("SELECTED"));
+        *app.world_mut()
+            .get_mut::<Interaction>(relationships)
+            .expect("hover") = Interaction::Hovered;
+        app.update();
+        assert!(caption(&app, places).contains("SELECTED"));
+        assert!(!caption(&app, relationships).contains("SELECTED"));
+        let context = app.world().resource::<ObserverSession>().context();
+        app.world_mut().trigger(ObserverKeyboardActivate {
+            entity: relationships,
+            context: Some(context),
+        });
+        app.update();
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().scene_mode,
+            OrganizerSceneMode::Relationships
+        );
+        assert!(!caption(&app, places).contains("SELECTED"));
+        assert!(caption(&app, relationships).contains("SELECTED"));
+    }
+
+    #[test]
+    fn organizer_text_is_measured_at_readable_width_with_the_real_font() {
+        let size = crate::test_support::measure_ui_text(text(
+            "The organization has time to investigate workplace conditions.",
+            16.0,
+            Color::WHITE,
+        ));
+        assert!(
+            size.x > 100.0 && size.y < 100.0,
+            "actual text layout: {size:?}"
+        );
+    }
+
+    #[derive(Resource, Default)]
+    struct ArchiveRequests(Vec<OrganizerArchiveTarget>);
+
+    pub(crate) fn measured_board(viewport: UVec2, scale: f32, larger: bool, long: bool) -> App {
+        let (mut app, body_font) = crate::test_support::ui_text_app();
+        let display = Font::from_bytes(
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../assets/fonts/BarlowCondensed-SemiBold.ttf"
+            ))
+            .to_vec(),
+        );
+        let display_font = app.world_mut().resource_mut::<Assets<Font>>().add(display);
+        let (mut client, mut session, request, snapshot) = super::super::tests::status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status fixture");
+        };
+        client
+            .status(request_id, snapshot, &mut session)
+            .expect("admitted scene");
+        if let Some(view) = client.view.as_mut() {
+            let national: OrganizerSnapshot = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../babylon-persistence/tests/fixtures/national_organizer_opening_v20.json"
+            )))
+            .expect("captured national opening");
+            if viewport.x > 1400 {
+                view.contact_hours = national.view.contact_hours;
+                view.available_hours = national.view.available_hours;
+            }
+            view.agreements = national.view.agreements.clone();
+            for agreement in &mut view.agreements {
+                agreement.actor_id = view.actor_id;
+                agreement.partner_actor_id =
+                    if agreement.partner_actor_id == national.view.workplace_partner_id {
+                        view.workplace_partner_id
+                    } else {
+                        view.neighborhood_partner_id
+                    };
+            }
+            view.organization_label = national.view.organization_label;
+            view.neighborhood_partner_label = national.view.neighborhood_partner_label;
+            view.workplace_label = national.view.workplace_label;
+            view.workplace_partner_label = national.view.workplace_partner_label;
+            view.positions = national.view.positions;
+            if long {
+                view.workplace_label = "Wayne County repair and maintenance workplace committee serving the eastern industrial district".into();
+            }
+        }
+        {
+            let world = app.world_mut();
+            let mut cameras = world.query::<&mut Camera>();
+            let mut camera = cameras.single_mut(world).expect("UI camera");
+            camera
+                .computed
+                .target_info
+                .as_mut()
+                .expect("target")
+                .physical_size = viewport;
+            camera.viewport.as_mut().expect("viewport").physical_size = viewport;
+        }
+        app.insert_resource(UiScale(scale))
+            .insert_resource(client)
+            .insert_resource(session)
+            .insert_resource(ObserverUiState {
+                larger_interface: larger,
+                ..default()
+            })
+            .add_message::<crate::navigation::Navigate>()
+            .init_resource::<InputFocus>()
+            .add_systems(Startup, spawn)
+            .init_resource::<RenderedScene>()
+            .add_systems(PreUpdate, sync_targets)
+            .add_systems(
+                Update,
+                (paint, render_scene, paint_button_markers).in_set(ObserverSet::Paint),
+            )
+            .add_systems(PostUpdate, paint_scroll_hints.after(UiSystems::Layout));
+        board::install(&mut app);
+        amount_editor::install(&mut app);
+        report_view::install(&mut app);
+        app.add_plugins(crate::navigation::NavigationPlugin);
+        app.finish();
+        app.cleanup();
+        support::place_at(&mut app, NavigationSnapshot::in_game_at(Place::ORGANIZER));
+        app.update();
+        {
+            let world = app.world_mut();
+            let mut fonts = world.query::<(&ObserverFontRole, &mut TextFont)>();
+            for (role, mut font) in fonts.iter_mut(world) {
+                font.font = if matches!(role, ObserverFontRole::Display) {
+                    display_font.clone()
+                } else {
+                    body_font.clone()
+                }
+                .into();
+            }
+        }
+        for _ in 0..4 {
+            app.update();
+        }
+        app
+    }
+
+    pub(super) fn workspace_rect(app: &App, entity: Entity) -> Rect {
+        let world = app.world();
+        Rect::from_center_size(
+            world
+                .get::<UiGlobalTransform>(entity)
+                .expect("transform")
+                .translation,
+            world.get::<ComputedNode>(entity).expect("layout").size(),
+        )
+    }
+
+    fn install_relationship_art(app: &mut App) {
+        use bevy::asset::{AssetApp, RenderAssetUsages};
+        use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
+        use bevy::ui::widget;
+        app.init_asset::<Image>()
+            .init_asset::<TextureAtlasLayout>()
+            .add_systems(
+                PostUpdate,
+                (
+                    widget::update_image_content_size_system.before(bevy::ui::ui_layout_system),
+                    widget::text_system.after(bevy::ui::ui_layout_system),
+                ),
+            );
+        let illustrations: [&[u8]; 3] = [
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../assets/visual/group-wayne-collective.webp"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../assets/visual/group-workplace-committee.webp"
+            )),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../assets/visual/group-neighborhood-contact.webp"
+            )),
+        ];
+        let images = illustrations.map(|bytes| {
+            let image = Image::from_buffer(
+                bytes,
+                ImageType::Extension("webp"),
+                CompressedImageFormats::NONE,
+                true,
+                ImageSampler::linear(),
+                RenderAssetUsages::default(),
+            )
+            .expect("the shipped group illustration decodes");
+            app.world_mut().resource_mut::<Assets<Image>>().add(image)
+        });
+        let portraits = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &ChildOf)>()
+                .iter(world)
+                .filter_map(|(entity, parent)| {
+                    world.get::<ImageNode>(entity)?;
+                    let subject = world.get::<RelationSubject>(parent.parent())?;
+                    let index = match subject.0 {
+                        OrganizerSubject::Collective(_) => 0,
+                        OrganizerSubject::WorkplaceCommittee(_) => 1,
+                        OrganizerSubject::NeighborhoodGroup(_) => 2,
+                        OrganizerSubject::AidPartner(_)
+                        | OrganizerSubject::Contributor(_)
+                        | OrganizerSubject::Workplace(_) => return None,
+                    };
+                    Some((entity, images[index].clone()))
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            portraits.len(),
+            3,
+            "all admitted group illustrations participate in layout"
+        );
+        for (entity, image) in portraits {
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(ImageNode::new(image));
+        }
+    }
+
+    fn measured_relationship_board(viewport: UVec2, scale: f32) -> App {
+        let mut app = measured_board(viewport, scale, false, false);
+        let body_font = {
+            let world = app.world_mut();
+            world
+                .query::<(&TextPart, &TextFont)>()
+                .iter(world)
+                .find_map(|(part, font)| {
+                    matches!(part, TextPart::Situation).then_some(font.font.clone())
+                })
+                .expect("the workspace has an embedded reading face")
+        };
+        app.world_mut().resource_mut::<OrganizerClient>().scene_mode =
+            OrganizerSceneMode::Relationships;
+        app.update();
+        app.update();
+        install_relationship_art(&mut app);
+        {
+            let world = app.world_mut();
+            for (role, mut font) in world
+                .query::<(&ObserverFontRole, &mut TextFont)>()
+                .iter_mut(world)
+            {
+                if matches!(role, ObserverFontRole::Body) {
+                    font.font = body_font.clone();
+                }
+            }
+        }
+        for _ in 0..6 {
+            app.update();
+        }
+        app
+    }
+
+    pub(super) fn glyph_rects(app: &App, entity: Entity) -> Vec<Rect> {
+        let world = app.world();
+        let node = world
+            .get::<ComputedNode>(entity)
+            .expect("measured text node");
+        let transform = world
+            .get::<UiGlobalTransform>(entity)
+            .expect("text transform")
+            .affine();
+        let text = world
+            .get::<TextLayoutInfo>(entity)
+            .expect("resolved native glyphs");
+        text.glyphs
+            .iter()
+            .filter(|glyph| glyph.atlas_info.rect.size().min_element() > 0.0)
+            .map(|glyph| {
+                let local = node.content_box().min + glyph.position;
+                let half = glyph.atlas_info.rect.size() * 0.5;
+                Rect::from_corners(
+                    transform.transform_point2(local - half),
+                    transform.transform_point2(local + half),
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn assert_glyphs_in(app: &App, entity: Entity, bounds: Rect) {
+        let glyphs = glyph_rects(app, entity);
+        assert!(
+            !glyphs.is_empty(),
+            "projected text has no rendered glyphs: {:?}",
+            app.world().get::<Text>(entity)
+        );
+        let outside = glyphs.iter().find(|glyph| {
+            (glyph.intersect(bounds).size() - glyph.size())
+                .abs()
+                .max_element()
+                > 1.1
+        });
+        assert!(outside.is_none(), "actual glyph must fit its clipping boundary: {:?}; node {:?}; bounds {bounds:?}; outside {outside:?}",
+            app.world().get::<Text>(entity), workspace_rect(app, entity));
+    }
+
+    fn relationship_readings(app: &mut App) -> (Entity, Vec<Entity>) {
+        let scene = app
+            .world()
+            .resource::<OrganizerClient>()
+            .scene_for(app.world().resource::<ObserverSession>())
+            .expect("actual admitted scene projection");
+        let (stage, texts, captions) = {
+            let world = app.world_mut();
+            let stage = world
+                .query_filtered::<Entity, With<RelationStage>>()
+                .single(world)
+                .expect("one relationship reading region");
+            let captions = world
+                .query::<(Entity, &RelationSubject, &Children)>()
+                .iter(world)
+                .map(|(entity, subject, children)| {
+                    (entity, subject.0, children.iter().collect::<Vec<_>>())
+                })
+                .collect::<Vec<_>>();
+            let texts = world
+                .query::<(Entity, &Text)>()
+                .iter(world)
+                .filter_map(|(entity, text)| {
+                    let mut ancestor = entity;
+                    while let Some(parent) = world.get::<ChildOf>(ancestor) {
+                        ancestor = parent.parent();
+                        if ancestor == stage {
+                            return (!text.0.is_empty()).then_some(entity);
+                        }
+                    }
+                    None
+                })
+                .collect::<Vec<_>>();
+            (stage, texts, captions)
+        };
+        assert!(
+            !texts.is_empty(),
+            "admitted relationship captions and typed facts exist"
+        );
+        assert_eq!(
+            captions.len(),
+            scene.nodes.len(),
+            "every admitted subject stays represented"
+        );
+        for (card, subject, children) in captions {
+            let expected = scene
+                .nodes
+                .iter()
+                .find(|node| node.subject == subject)
+                .expect("typed disclosed subject")
+                .caption();
+            let caption = children
+                .into_iter()
+                .find(|child| {
+                    app.world()
+                        .get::<Text>(*child)
+                        .is_some_and(|text| text.0 == expected)
+                })
+                .expect("later painting must preserve the actual admitted caption");
+            assert_glyphs_in(app, caption, workspace_rect(app, caption));
+            assert_glyphs_in(app, caption, workspace_rect(app, card));
+        }
+        (stage, texts)
+    }
+
+    fn assert_relationship_reading_scrolls(app: &mut App, stage: Entity, texts: Vec<Entity>) {
+        for entity in texts {
+            let rect = workspace_rect(app, entity);
+            let bounds = workspace_rect(app, stage);
+            let computed = app
+                .world()
+                .get::<ComputedNode>(stage)
+                .expect("reading layout");
+            let maximum =
+                crate::observer_focus::scroll_max(computed).expect("scrollable relationships");
+            let position = computed.scroll_position.y * computed.inverse_scale_factor;
+            let next = (position + (rect.min.y - bounds.min.y) * computed.inverse_scale_factor)
+                .clamp(0.0, maximum.y);
+            app.world_mut()
+                .get_mut::<ScrollPosition>(stage)
+                .expect("existing reading position")
+                .y = next;
+            app.update();
+            app.update();
+            assert_glyphs_in(app, entity, workspace_rect(app, stage));
+        }
+    }
+
+    #[test]
+    fn native_relationship_captions_and_disclosed_facts_have_visible_glyphs() {
+        for (viewport, scale) in [
+            (UVec2::new(1366, 768), 1.0),
+            (UVec2::new(1920, 1080), 1.0),
+            (UVec2::new(1920, 1080), 1.25),
+        ] {
+            let mut app = measured_relationship_board(viewport, scale);
+            let (stage, texts) = relationship_readings(&mut app);
+            assert_relationship_reading_scrolls(&mut app, stage, texts);
+        }
+    }
+
+    fn assert_in_view(app: &App, entity: Entity, limit: Rect) {
+        let rect = workspace_rect(app, entity);
+        assert!(
+            rect.size().min_element() > 0.0,
+            "{entity:?}: empty {rect:?}, text {:?}, node {:?}",
+            app.world().get::<Text>(entity),
+            app.world().get::<Node>(entity)
+        );
+        let clipped = limit.intersect(rect);
+        assert!(
+            (clipped.size() - rect.size()).abs().max_element() <= 1.1,
+            "{entity:?}: {rect:?} clipped to {clipped:?} by {limit:?}"
+        );
+    }
+
+    #[test]
+    fn native_workspace_roster_labels_stay_inside_their_panel() {
+        for (viewport, scale) in [
+            (UVec2::new(1366, 768), 1.0),
+            (UVec2::new(1920, 1080), 1.0),
+            (UVec2::new(1920, 1080), 1.25),
+        ] {
+            let mut app = measured_board(viewport, scale, false, false);
+            let subjects = {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &ActionButton, &Children, &ChildOf)>()
+                    .iter(world)
+                    .filter(|(_, action, _, _)| {
+                        matches!(action.0, OrganizerAction::SelectSubject(_))
+                    })
+                    .map(|(entity, _, children, parent)| {
+                        (entity, children.iter().collect::<Vec<_>>(), parent.parent())
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(subjects.len(), 5, "all disclosed subjects remain reachable");
+            for (button, children, list) in subjects {
+                let panel = app
+                    .world()
+                    .get::<ChildOf>(list)
+                    .expect("roster panel")
+                    .parent();
+                let panel_bounds = workspace_rect(&app, panel);
+                assert_in_view(&app, button, panel_bounds);
+                for child in children {
+                    if app
+                        .world()
+                        .get::<Text>(child)
+                        .is_some_and(|text| !text.0.is_empty())
+                    {
+                        assert_in_view(&app, child, workspace_rect(&app, button));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn native_workspace_dossier_attributes_each_agreement_to_its_partner() {
+        let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+        let world = app.world_mut();
+        let detail = world
+            .query_filtered::<&Text, With<SceneDetail>>()
+            .single(world)
+            .expect("selected collective dossier");
+        for partner in [
+            "Wayne Workplace Committee",
+            "Wayne Neighborhood Contact Group",
+        ] {
+            assert!(
+                detail
+                    .0
+                    .lines()
+                    .any(|line| line.contains(partner) && line.contains("Agreement · periods 0–1")),
+                "each agreement must retain its disclosed partner: {}",
+                detail.0
+            );
+        }
+        assert_eq!(
+            detail
+                .0
+                .lines()
+                .filter(|line| line.contains("Agreement"))
+                .count(),
+            2,
+            "independent agreements must remain distinguishable: {}",
+            detail.0
+        );
+    }
+
+    #[test]
+    fn native_workspace_dossier_exposes_scrolling_and_reaches_its_last_links() {
+        let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+        let (reading, hint) = {
+            let world = app.world_mut();
+            // The period dispatch also scrolls now that the county entry buttons share its panel.
+            let dossier = world
+                .query::<(&TextPart, &ChildOf)>()
+                .iter(world)
+                .find_map(|(part, parent)| {
+                    matches!(part, TextPart::Situation).then_some(parent.parent())
+                })
+                .expect("the dossier reading region");
+            let mut hints = world.query::<(Entity, &ScrollHint, &Text)>();
+            hints
+                .iter(world)
+                .find_map(|(entity, hint, text)| {
+                    (hint.0 == dossier && text.0.contains("More below")).then_some((hint.0, entity))
+                })
+                .expect("the clipped dossier must show a persistent scroll cue")
+        };
+        let reading_bounds = workspace_rect(&app, reading);
+        assert_in_view(
+            &app,
+            hint,
+            Rect::from_corners(Vec2::ZERO, Vec2::new(1366.0, 768.0)),
+        );
+        assert!(
+            workspace_rect(&app, hint).min.y >= reading_bounds.max.y,
+            "the scroll cue must remain outside the scrolling content"
+        );
+        let focused_readings = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &ObserverFocusTarget, &TextPart)>()
+                .iter(world)
+                .filter(|(_, target, part)| {
+                    target.available
+                        && target.kind == ObserverFocusKind::Reading
+                        && matches!(part, TextPart::Situation)
+                })
+                .map(|(entity, _, _)| entity)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            focused_readings.len(),
+            1,
+            "the dossier has one reading target"
+        );
+        let maximum = crate::observer_focus::scroll_max(
+            app.world()
+                .get::<ComputedNode>(reading)
+                .expect("reading layout"),
+        )
+        .expect("dossier scroll extent");
+        app.world_mut()
+            .get_mut::<ScrollPosition>(reading)
+            .expect("dossier scroll position")
+            .y = maximum.y;
+        app.update();
+        app.update();
+        let links = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &Children)>()
+                .iter(world)
+                .filter_map(|(entity, children)| {
+                    children
+                        .iter()
+                        .any(|child| {
+                            world.get::<Text>(child).is_some_and(|text| {
+                                matches!(text.0.as_str(), "Personal notes" | "Trends")
+                            })
+                        })
+                        .then_some(entity)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            links.len(),
+            2,
+            "both final navigation controls remain present"
+        );
+        for link in links {
+            assert_in_view(&app, link, workspace_rect(&app, reading));
+        }
+        assert!(
+            app.world()
+                .get::<Text>(hint)
+                .expect("scroll cue")
+                .0
+                .contains("More above"),
+            "cue after scrolling: {:?}; computed {:?}; requested {:?}",
+            app.world().get::<Text>(hint),
+            app.world().get::<ComputedNode>(reading),
+            app.world().get::<ScrollPosition>(reading)
+        );
+    }
+
+    fn paper_contrast(foreground: Color, background: Color) -> f32 {
+        fn luminance(color: [f32; 3]) -> f32 {
+            let linear = color.map(|channel| {
+                if channel <= 0.04045 {
+                    channel / 12.92
+                } else {
+                    ((channel + 0.055) / 1.055).powf(2.4)
+                }
+            });
+            0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        let background = background.to_srgba();
+        let paper = Color::srgb_u8(229, 217, 191).to_srgba();
+        let background = [
+            background.red * background.alpha + paper.red * (1.0 - background.alpha),
+            background.green * background.alpha + paper.green * (1.0 - background.alpha),
+            background.blue * background.alpha + paper.blue * (1.0 - background.alpha),
+        ];
+        let foreground = foreground.to_srgba();
+        let text = luminance([foreground.red, foreground.green, foreground.blue]);
+        let surface = luminance(background);
+        (text.max(surface) + 0.05) / (text.min(surface) + 0.05)
+    }
+
+    #[test]
+    fn native_workspace_paper_actions_preserve_admission_and_readable_labels() {
+        let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+        let review = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &ActionButton)>()
+                .iter(world)
+                .find_map(|(entity, button)| {
+                    (button.0 == OrganizerAction::Review).then_some(entity)
+                })
+                .expect("paper Review action")
+        };
+        for (available, interaction) in [
+            (true, Interaction::None),
+            (true, Interaction::Hovered),
+            (true, Interaction::Pressed),
+            (false, Interaction::None),
+        ] {
+            if !available {
+                app.world_mut().resource_mut::<ObserverSession>().phase = SessionPhase::Advancing;
+            }
+            *app.world_mut()
+                .get_mut::<Interaction>(review)
+                .expect("paper action interaction") = interaction;
+            app.update();
+            let client = app.world().resource::<OrganizerClient>();
+            let session = app.world().resource::<ObserverSession>();
+            assert_eq!(enabled(OrganizerAction::Review, client, session), available);
+            let unavailable = app
+                .world()
+                .get::<Children>(review)
+                .expect("review labels")
+                .iter()
+                .any(|child| {
+                    app.world()
+                        .get::<Text>(child)
+                        .is_some_and(|text| text.0.contains("UNAVAILABLE"))
+                });
+            assert_eq!(unavailable, !available);
+            let background = app
+                .world()
+                .get::<BackgroundColor>(review)
+                .expect("paper action surface")
+                .0;
+            for child in app
+                .world()
+                .get::<Children>(review)
+                .expect("paper action labels")
+                .iter()
+            {
+                if app
+                    .world()
+                    .get::<Text>(child)
+                    .is_some_and(|text| !text.0.is_empty())
+                {
+                    let foreground = app
+                        .world()
+                        .get::<TextColor>(child)
+                        .expect("paper action ink")
+                        .0;
+                    assert!(paper_contrast(foreground, background) >= 4.5,
+                        "Review label contrast must remain readable; available={available}, contrast={}", paper_contrast(foreground, background));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn native_workspace_opening_dispatch_uses_its_content_height() {
+        let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.viewed_tick = 0;
+            session.durable_tick = 0;
+        }
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .view
+            .as_mut()
+            .expect("admitted opening")
+            .period = 0;
+        app.update();
+        app.update();
+        let (copy, reading) = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &TextPart, &Text, &ChildOf)>()
+                .iter(world)
+                .find_map(|(entity, part, text, parent)| {
+                    matches!(part, TextPart::Aftermath).then_some((
+                        entity,
+                        parent.parent(),
+                        text.0.clone(),
+                    ))
+                })
+                .map(|(entity, parent, text)| {
+                    assert!(
+                        text.contains("Opening period"),
+                        "actual opening copy: {text}"
+                    );
+                    (entity, parent)
+                })
+                .expect("opening dispatch")
+        };
+        let panel = app
+            .world()
+            .get::<ChildOf>(reading)
+            .expect("dispatch panel")
+            .parent();
+        assert!(
+            // The four county entry buttons add a wrapping row to the compact panel.
+            workspace_rect(&app, panel).height() < 200.0,
+            "opening copy should not reserve a full decision-sized panel: {:?}",
+            workspace_rect(&app, panel)
+        );
+        assert_in_view(&app, copy, workspace_rect(&app, panel));
+        let overlay = app.world().get::<Overlay>(panel);
+        assert!(
+            overlay.is_some(),
+            "compact dispatch keeps its actual overlay input boundary"
+        );
+    }
+
+    enum ReceiptOrder {
+        Original,
+        Reversed,
+    }
+
+    fn measured_pending_support_dispatch(
+        viewport: UVec2,
+        scale: f32,
+        receipt_order: ReceiptOrder,
+    ) -> (App, Entity) {
+        use babylon_persistence::runtime_session::{
+            OrganizerOutcome, OrganizerPartnerResponse, OrganizerReceipt,
+        };
+        let mut app = measured_board(viewport, scale, false, false);
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.viewed_tick = 1;
+            session.durable_tick = 1;
+        }
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("admitted P1 organizer view");
+            view.period = 1;
+            // The native P1 dispatch has two stages of one original command,
+            // zero organizer hours, and no requested partner practice.
+            view.receipts = [
+                OrganizerOutcome::AidAwaitingSupport,
+                OrganizerOutcome::AidScheduled,
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(index, outcome)| OrganizerReceipt {
+                receipt_id: [if index == 0 { 1 } else { 3 }; 32],
+                commitment_id: Some([2; 32]),
+                actor_id: view.actor_id,
+                period: 1,
+                choice: OrganizerChoice::RemoteAid,
+                standing_work: false,
+                outcome,
+                hours_spent: 0,
+                partner_actor_id: None,
+                partner_response: OrganizerPartnerResponse::NotRequested,
+                observation_ids: Vec::new(),
+                contact_product_id: None,
+                time_use: Vec::new(),
+            })
+            .collect();
+            let mut actual = view.receipts[0].clone();
+            actual.receipt_id = [4; 32];
+            actual.outcome = OrganizerOutcome::AidPracticeCompleted;
+            actual.hours_spent = 2;
+            actual.partner_actor_id = Some(view.neighborhood_partner_id);
+            actual.partner_response = OrganizerPartnerResponse::Participated;
+            view.receipts.push(actual.clone());
+            actual.receipt_id = [5; 32];
+            actual.commitment_id = Some([6; 32]);
+            view.receipts.push(actual);
+            if matches!(receipt_order, ReceiptOrder::Reversed) {
+                view.receipts.reverse();
+            }
+            view.total_receipt_count = 4;
+        }
+        app.update();
+        app.update();
+        let aftermath = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &TextPart)>()
+                .iter(world)
+                .find_map(|(entity, part)| matches!(part, TextPart::Aftermath).then_some(entity))
+                .expect("the dispatch retains its admitted reading target")
+        };
+        let font = app
+            .world()
+            .get::<TextFont>(aftermath)
+            .expect("embedded body font")
+            .font
+            .clone();
+        {
+            let world = app.world_mut();
+            for (role, mut text) in world
+                .query::<(&ObserverFontRole, &mut TextFont)>()
+                .iter_mut(world)
+            {
+                if matches!(role, ObserverFontRole::Body) {
+                    text.font = font.clone();
+                }
+            }
+        }
+        for _ in 0..4 {
+            app.update();
+        }
+        (app, aftermath)
+    }
+
+    fn assert_current_aid_stages(app: &App, aftermath: Entity, viewport: UVec2, scale: f32) {
+        let (reversed, reverse_aftermath) =
+            measured_pending_support_dispatch(viewport, scale, ReceiptOrder::Reversed);
+        assert_eq!(
+            app.world().get::<Text>(aftermath),
+            reversed.world().get::<Text>(reverse_aftermath),
+            "commitment stages must not depend on input order"
+        );
+        let world = app.world();
+        let body = world.get::<Text>(aftermath).expect("typed P1 dispatch");
+        assert!(
+            body.0
+                .contains("Support committed; awaiting material resolution")
+                && body.0.contains("Support remains in transit"),
+            "both actual stages remain distinct: {}",
+            body.0
+        );
+        assert_eq!(body.0.matches("Period 1 · accepted ruling").count(), 2,
+                "one heading per actual commitment; independent same-choice commitment stays distinct: {}", body.0);
+        assert_eq!(
+            body.0.matches("Organize remote solidarity").count(),
+            2,
+            "one action heading per commitment: {}",
+            body.0
+        );
+        assert!(
+            body.0.contains("Independent response") && body.0.contains("2 organizer-hours spent"),
+            "actual response and hours lead the stages: {}",
+            body.0
+        );
+        assert!(
+            body.0.find("Independent response") < body.0.find("awaiting material resolution"),
+            "current result precedes original provisional stage: {}",
+            body.0
+        );
+    }
+
+    #[test]
+    fn native_workspace_dispatch_exposes_its_two_stage_receipt_continuation() {
+        for (viewport, scale) in [
+            (UVec2::new(1366, 768), 1.0),
+            (UVec2::new(1920, 1080), 1.0),
+            (UVec2::new(1920, 1080), 1.25),
+        ] {
+            let (mut app, aftermath) =
+                measured_pending_support_dispatch(viewport, scale, ReceiptOrder::Original);
+            assert_current_aid_stages(&app, aftermath, viewport, scale);
+            let world = app.world();
+            let target = world
+                .get::<ObserverFocusTarget>(aftermath)
+                .expect("existing reading target");
+            assert!(
+                target.available && target.kind == ObserverFocusKind::Reading,
+                "the existing contextual reading remains eligible"
+            );
+            let reading = world
+                .get::<ChildOf>(aftermath)
+                .expect("dispatch reading")
+                .parent();
+            let panel = world
+                .get::<ChildOf>(reading)
+                .expect("dispatch overlay")
+                .parent();
+            assert!(
+                world.get::<Overlay>(panel).is_some(),
+                "actual overlay bounds still own map input"
+            );
+            let maximum = crate::observer_focus::scroll_max(
+                world
+                    .get::<ComputedNode>(reading)
+                    .expect("real-font reading layout"),
+            )
+            .expect("scrolling dispatch");
+            assert!(
+                maximum.y > 1.0,
+                "actual typed P1 content overflows: {maximum:?}"
+            );
+            let hint = {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &ScrollHint, &Text)>()
+                    .iter(world)
+                    .find_map(|(entity, hint, text)| {
+                        (hint.0 == reading && text.0.contains("More below")).then_some(entity)
+                    })
+                    .expect("clipped receipt continuation must have a visible scroll cue")
+            };
+            assert_in_view(&app, hint, workspace_rect(&app, panel));
+            assert!(
+                workspace_rect(&app, hint).min.y >= workspace_rect(&app, reading).max.y,
+                "the cue stays visible outside the scrolling content"
+            );
+            let continuation = {
+                let world = app.world_mut();
+                world.query::<(Entity, &ActionButton)>().iter(world).find_map(|(entity, action)| {
+                    matches!(action.0, OrganizerAction::Follow(link)
+                        if matches!(link.destination, Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Receipts))))
+                        .then_some(entity)
+                }).expect("dated practice receipt continuation")
+            };
+            app.world_mut()
+                .get_mut::<ScrollPosition>(reading)
+                .expect("existing dispatch scroll position")
+                .y = maximum.y;
+            app.update();
+            app.update();
+            assert_in_view(&app, continuation, workspace_rect(&app, reading));
+            for child in app
+                .world()
+                .get::<Children>(continuation)
+                .expect("receipt continuation labels")
+                .iter()
+            {
+                if app
+                    .world()
+                    .get::<Text>(child)
+                    .is_some_and(|text| !text.0.is_empty())
+                {
+                    assert_in_view(&app, child, workspace_rect(&app, reading));
+                }
+            }
+            assert!(
+                app.world()
+                    .get::<Text>(hint)
+                    .expect("persistent cue")
+                    .0
+                    .contains("More above"),
+                "scrolling to the continuation exposes the return reading direction"
+            );
+        }
+    }
+
+    fn assert_comparison_review_geometry(app: &mut App, bounds: Rect) {
+        app.world_mut().resource_mut::<OrganizerClient>().scene_mode =
+            OrganizerSceneMode::Relationships;
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        assert!(
+            world
+                .query_filtered::<Entity, With<RelationStage>>()
+                .single(world)
+                .is_ok(),
+            "measured Relationships stage"
+        );
+        support::show(app, Place::Organizer(OrganizerInspector::Review));
+        app.update();
+        let confirm = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &ActionButton)>()
+                .iter(world)
+                .find_map(|(entity, button)| {
+                    (button.0 == OrganizerAction::Confirm).then_some(entity)
+                })
+                .expect("confirmation")
+        };
+        assert_in_view(app, confirm, bounds);
+    }
+
+    #[test]
+    fn native_comparison_measures_projected_costs_and_terms_inside_the_visible_cards() {
+        for (viewport, scale) in [
+            (UVec2::new(1366, 768), 1.0),
+            (UVec2::new(1920, 1080), 1.0),
+            (UVec2::new(1920, 1080), 1.25),
+        ] {
+            let mut app = measured_board(viewport, scale, false, false);
+            let bounds = Rect::from_corners(Vec2::ZERO, viewport.as_vec2());
+            let cards = {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<(Entity, &Children, &ChildOf), With<ComparisonCard>>()
+                    .iter(world)
+                    .map(|(entity, kids, pair)| {
+                        (entity, kids.iter().collect::<Vec<_>>(), pair.parent())
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(cards.len(), 2);
+            assert!(
+                workspace_rect(&app, cards[0].0)
+                    .intersect(workspace_rect(&app, cards[1].0))
+                    .width()
+                    <= 1.0
+            );
+            for (entity, children, pair) in cards {
+                assert_in_view(&app, entity, bounds);
+                let area = workspace_rect(&app, entity).intersect(workspace_rect(&app, pair));
+                let mut copy = String::new();
+                for child in children {
+                    assert_in_view(&app, child, area);
+                    copy.push_str(&app.world().get::<Text>(child).expect("printed card line").0);
+                    if let Some(spans) = app.world().get::<Children>(child) {
+                        for span in spans {
+                            if let Some(text) = app.world().get::<TextSpan>(*span) {
+                                copy.push_str(&text.0);
+                            }
+                        }
+                    }
+                }
+                let cost = if viewport.x > 1400 {
+                    "2 of 2"
+                } else {
+                    "8 of 16"
+                };
+                assert!(
+                    copy.contains(cost) && copy.contains("Resolves P4"),
+                    "{copy}"
+                );
+                let concepts = copy.to_lowercase();
+                assert!(
+                    concepts.contains("work") && concepts.contains("contact"),
+                    "{copy}"
+                );
+            }
+            let fixed = {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &ActionButton)>()
+                    .iter(world)
+                    .filter_map(|(entity, action)| {
+                        matches!(
+                            action.0,
+                            OrganizerAction::Review
+                                | OrganizerAction::Advance
+                                | OrganizerAction::Inspect(OrganizerInspector::Practices)
+                        )
+                        .then_some(entity)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(
+                fixed.len(),
+                4,
+                "Review, Advance, All practices and Details stay visible"
+            );
+            for entity in fixed {
+                assert_in_view(&app, entity, bounds);
+            }
+            assert_comparison_review_geometry(&mut app, bounds);
+        }
+    }
+
+    #[test]
+    fn pending_historical_and_unknown_terms_keep_the_native_deck_readable() {
+        for (viewport, scale) in [(UVec2::new(1366, 768), 1.0), (UVec2::new(1920, 1080), 1.25)] {
+            for state in ["pending", "historical", "unknown"] {
+                let mut app = measured_board(viewport, scale, false, false);
+                match state {
+                    "pending" => {
+                        app.world_mut()
+                            .resource_mut::<ObserverSession>()
+                            .begin_advance()
+                            .expect("admitted live session can advance");
+                    }
+                    "historical" => {
+                        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+                        session.inspect_tick(2);
+                        let context = session.context();
+                        assert!(session.installed(&context));
+                    }
+                    "unknown" => app.world_mut().resource_mut::<OrganizerClient>().view = None,
+                    _ => unreachable!("authored frame states"),
+                }
+                app.update();
+                app.update();
+                let bounds = Rect::from_corners(Vec2::ZERO, viewport.as_vec2());
+                let cards = {
+                    let world = app.world_mut();
+                    world
+                        .query_filtered::<(Entity, &Children, &ChildOf), With<ComparisonCard>>()
+                        .iter(world)
+                        .map(|(entity, children, pair)| {
+                            (entity, children.iter().collect::<Vec<_>>(), pair.parent())
+                        })
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(cards.len(), 2, "{state} comparison");
+                for (entity, children, pair) in cards {
+                    assert_in_view(&app, entity, bounds);
+                    let area = workspace_rect(&app, entity).intersect(workspace_rect(&app, pair));
+                    for child in children {
+                        if !app
+                            .world()
+                            .get::<Text>(child)
+                            .expect("card line")
+                            .0
+                            .is_empty()
+                        {
+                            assert_in_view(&app, child, area);
+                        }
+                    }
+                }
+                if state == "pending" {
+                    let world = app.world_mut();
+                    let message = world
+                        .query::<(Entity, &TextPart, &Text, &ComputedNode)>()
+                        .iter(world)
+                        .find_map(|(entity, part, text, computed)| {
+                            (matches!(part, TextPart::Message)
+                                && text.0.contains("Advance requested from P3")
+                                && computed.size().min_element() > 0.0)
+                                .then_some(entity)
+                        })
+                        .expect("visible pending advance message");
+                    assert_in_view(&app, message, bounds);
+                }
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum InterfaceSize {
+        Standard,
+        Larger,
+    }
+
+    fn measured_pending_aid(viewport: UVec2, interface: InterfaceSize) -> App {
+        use bevy::asset::AssetApp as _;
+        let larger = matches!(interface, InterfaceSize::Larger);
+        let fitted = if viewport.x > 1400 { 1.25 } else { 1.0 };
+        let scale = fitted * if larger { 1.15 } else { 1.0 };
+        let mut app = measured_board(viewport, scale, larger, false);
+        app.init_asset::<Image>()
+            .init_asset::<TextureAtlasLayout>()
+            .add_systems(
+                PostUpdate,
+                bevy::ui::widget::text_system.after(bevy::ui::ui_layout_system),
+            );
+        let font = {
+            let world = app.world_mut();
+            world
+                .query::<(&TextPart, &TextFont)>()
+                .iter(world)
+                .find_map(|(part, font)| {
+                    matches!(part, TextPart::Situation).then_some(font.font.clone())
+                })
+                .expect("embedded reading face")
+        };
+        let snapshot: OrganizerSnapshot = serde_json::from_str(include_str!(
+            "../../../babylon-persistence/tests/fixtures/national_organizer_pending_v20.json"
+        ))
+        .expect("actual national pending remote aid");
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.ready(1, None);
+            let context = session.context();
+            assert!(session.installed(&context));
+        }
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            client.draft_writable = true;
+            client.draft_dirty = false;
+            client.view = Some(snapshot.view);
+            client.aid = snapshot.aid;
+            client.pending_aid = snapshot.pending_aid;
+            let draft = client.draft.as_mut().expect("saved personal draft");
+            draft.choice = OrganizerChoice::RemoteAid;
+            draft.aid_allocation = babylon_persistence::runtime_session::OrganizerAllocation::Aid {
+                food_quantity: 2,
+                cash_micros: 280_000_000,
+            };
+        }
+        for _ in 0..6 {
+            app.update();
+        }
+        {
+            let world = app.world_mut();
+            for (role, mut text) in world
+                .query::<(&ObserverFontRole, &mut TextFont)>()
+                .iter_mut(world)
+            {
+                if matches!(role, ObserverFontRole::Body) {
+                    text.font = font.clone();
+                }
+            }
+        }
+        for _ in 0..4 {
+            app.update();
+        }
+        app
+    }
+
+    #[test]
+    fn pending_aid_keeps_reason_and_routine_navigation_in_the_initial_native_view() {
+        for (viewport, interface) in [
+            (UVec2::new(1366, 768), InterfaceSize::Standard),
+            (UVec2::new(1366, 768), InterfaceSize::Larger),
+            (UVec2::new(1920, 1080), InterfaceSize::Standard),
+            (UVec2::new(1920, 1080), InterfaceSize::Larger),
+        ] {
+            let mut app = measured_pending_aid(viewport, interface);
+            let bounds = Rect::from_corners(Vec2::ZERO, viewport.as_vec2());
+            let (direction, reason) = {
+                let world = app.world_mut();
+                let direction = world
+                    .query::<(Entity, &ActionButton)>()
+                    .iter(world)
+                    .find_map(|(entity, action)| {
+                        (action.0 == OrganizerAction::Inspect(OrganizerInspector::Direction))
+                            .then_some(entity)
+                    })
+                    .expect("existing Direction action");
+                let reason = world
+                    .query::<(Entity, &Text)>()
+                    .iter(world)
+                    .find_map(|(entity, text)| {
+                        (text.0.contains("Review blocked") && text.0.contains("saved, unsubmitted"))
+                            .then_some(entity)
+                    })
+                    .expect("specific route reason beside disabled Review");
+                (direction, reason)
+            };
+            assert_in_view(&app, direction, bounds);
+            assert_in_view(&app, reason, bounds);
+            assert_glyphs_in(&app, reason, bounds);
+            assert!(
+                app.world()
+                    .get::<ObserverFocusTarget>(direction)
+                    .is_some_and(|target| target.available),
+                "fixed Direction remains focusable at {viewport:?}, {interface:?}"
+            );
+            let client = app.world().resource::<OrganizerClient>();
+            let session = app.world().resource::<ObserverSession>();
+            assert!(!enabled(OrganizerAction::Review, client, session));
+            assert!(workspace::reviewable(
+                client,
+                session,
+                OrganizerChoice::LocalAid
+            ));
+            assert_eq!(client.choice(), OrganizerChoice::RemoteAid);
+            assert_eq!(
+                client.draft.as_ref().expect("saved draft").aid_allocation,
+                babylon_persistence::runtime_session::OrganizerAllocation::Aid {
+                    food_quantity: 2,
+                    cash_micros: 280_000_000
+                }
+            );
+            app.world_mut()
+                .resource_mut::<OrganizerClient>()
+                .draft_dirty = true;
+            app.update();
+            let pending_save = &app.world().get::<Text>(reason).expect("same reason").0;
+            assert!(
+                pending_save.contains("awaiting save")
+                    && !pending_save.contains("saved, unsubmitted"),
+                "editing a blocked draft must not invent disk persistence: {pending_save}"
+            );
+            app.world_mut()
+                .resource_mut::<OrganizerClient>()
+                .draft_writable = false;
+            app.update();
+            let refused_save = &app.world().get::<Text>(reason).expect("same reason").0;
+            assert!(
+                refused_save.contains("saving unavailable"),
+                "saving failure remains visible near the blocked action: {refused_save}"
+            );
+        }
+    }
 
     #[test]
     fn scroll_cues_follow_resolved_geometry_without_layout_change_notifications() {
@@ -1487,49 +5197,101 @@ mod tests {
         }
     }
 
-    fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
-        let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(927)));
-        session.phase = SessionPhase::Ready;
-        session.organizer_enabled = true;
-        let draft = OrganizerDraft {
+    pub(crate) fn dossier_navigation_fixture() -> (App, Entity, String) {
+        let (app, focus, draft) = organizer_navigation();
+        (app, focus, format!("{draft:?}"))
+    }
+
+    pub(crate) fn draft_debug(app: &App) -> String {
+        format!(
+            "{:?}",
+            app.world()
+                .resource::<OrganizerClient>()
+                .draft
+                .as_ref()
+                .expect("fixture draft")
+        )
+    }
+
+    fn record_archive_request(
+        event: On<OrganizerArchiveRequested>,
+        mut requests: ResMut<ArchiveRequests>,
+    ) {
+        requests.0.push(event.target);
+    }
+
+    fn navigation_draft() -> OrganizerDraft {
+        OrganizerDraft {
+            aid_allocation: OrganizerAllocation::None,
+            collection_allocation: OrganizerAllocation::None,
             workplace_id: 91,
             choice: OrganizerChoice::Reinforce,
             notes: NoteEditor::from_text("Keep this draft while reading evidence.".into())
                 .expect("the authored input admits the derived value"),
             references: Vec::new(),
             selected_reference: None,
-        };
+            meeting_struggle: BTreeSet::new(),
+            meeting_support: BTreeSet::new(),
+        }
+    }
+
+    fn navigation_view() -> OrganizerView {
+        OrganizerView {
+            doctrine: None,
+            meeting: None,
+            agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
+            period: 0,
+            actor_id: 90,
+            authority_id: [1; 16],
+            organization_label: "Fixture collective".into(),
+            workplace_id: 91,
+            workplace_label: "Fixture workplace".into(),
+            workplace_partner_id: 92,
+            workplace_partner_label: "Fixture workplace contacts".into(),
+            neighborhood_partner_id: 93,
+            neighborhood_partner_label: "Fixture neighborhood contacts".into(),
+            available_hours: 16,
+            inquiry_hours: 12,
+            contact_hours: 8,
+            public_workplace_contact: false,
+            content_digest: [2; 32],
+            resource_digest: [3; 32],
+            standing: OrganizerStandingWork {
+                partner_actor_id: 93,
+                authorized: true,
+                paused_reason: None,
+            },
+            agreements: Vec::new(),
+            total_observation_count: 0,
+            observations: Vec::new(),
+            total_receipt_count: 0,
+            receipts: Vec::new(),
+            positions: Vec::new(),
+            aid_partners: vec![],
+            hearing: None,
+            hearing_receipt: None,
+            hearing_review: None,
+            strike: None,
+            aid_options: Vec::new(),
+            other_strike_workplaces: Vec::new(),
+            strike_forecast: Vec::new(),
+            county_workplaces: Vec::new(),
+            investigated_workplaces: Vec::new(),
+            organizing_demands: Vec::new(),
+            county_forecast: Vec::new(),
+        }
+    }
+
+    pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
+        let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(927)));
+        session.phase = SessionPhase::Ready;
+        session.organizer_enabled = true;
+        let draft = navigation_draft();
         let client = OrganizerClient {
             draft: Some(draft.clone()),
-            view: Some(OrganizerView {
-                period: 0,
-                actor_id: 90,
-                authority_id: [1; 16],
-                organization_label: "Fixture collective".into(),
-                workplace_id: 91,
-                workplace_label: "Fixture workplace".into(),
-                workplace_partner_id: 92,
-                workplace_partner_label: "Fixture workplace contacts".into(),
-                neighborhood_partner_id: 93,
-                neighborhood_partner_label: "Fixture neighborhood contacts".into(),
-                available_hours: 16,
-                inquiry_hours: 12,
-                contact_hours: 8,
-                content_digest: [2; 32],
-                resource_digest: [3; 32],
-                standing: OrganizerStandingWork {
-                    partner_actor_id: 93,
-                    authorized: true,
-                    paused_reason: None,
-                },
-                agreements: Vec::new(),
-                total_observation_count: 0,
-                observations: Vec::new(),
-                total_receipt_count: 0,
-                receipts: Vec::new(),
-                positions: Vec::new(),
-                aid_options: Vec::new(),
-            }),
+            view: Some(navigation_view()),
             ..default()
         };
         let mut app = App::new();
@@ -1549,12 +5311,7 @@ mod tests {
         )
         .insert_resource(session)
         .insert_resource(client)
-        .insert_resource(PrimaryView::Organizer)
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .insert_resource(
             CountyAtlas::parse(include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -1568,16 +5325,17 @@ mod tests {
         .init_resource::<ObserverKeyboardClaim>()
         .init_resource::<ArchiveRequests>()
         .add_message::<ObserverCommand>()
+        .add_message::<crate::navigation::Navigate>()
         .add_systems(
             Update,
             crate::observer_ui::keyboard.before(ObserverSet::Input),
         )
-        .add_observer(
-            |event: On<OrganizerArchiveRequested>, mut requests: ResMut<ArchiveRequests>| {
-                requests.0.push(event.organization);
-            },
-        );
+        .add_observer(record_archive_request);
         install(&mut app);
+        app.init_resource::<ObserverFocusPolicy>()
+            .add_plugins(crate::visit_history::VisitHistoryPlugin);
+        crate::observer_ui::install_shell_focus_policy(&mut app);
+        support::place_at(&mut app, NavigationSnapshot::in_game_at(Place::ORGANIZER));
         let focus = app.world_mut().spawn_empty().id();
         app.world_mut()
             .resource_mut::<InputFocus>()
@@ -1597,10 +5355,10 @@ mod tests {
         app.world_mut().write_message(OrganizerAction::Open);
         app.update();
         assert_eq!(
-            *app.world().resource::<PrimaryView>(),
-            PrimaryView::Organizer
+            support::position(app).workspace(),
+            Some(Workspace::Organizer)
         );
-        assert!(!app.world().resource::<ObserverUiState>().archive_open);
+        assert!(!support::position(app).shows_dossier());
         assert_eq!(app.world().resource::<InputFocus>().get(), Some(focus));
         let client = app.world().resource::<OrganizerClient>();
         assert_eq!(client.draft.as_ref(), Some(draft));
@@ -1651,8 +5409,10 @@ mod tests {
             });
     }
 
-    fn preview_for(command: &OrganizerCommand) -> OrganizerPreview {
+    pub(super) fn preview_for(command: &OrganizerCommand) -> OrganizerPreview {
         OrganizerPreview {
+            review: None,
+            allocation: command.allocation,
             choice: command.choice,
             current_period: command.expected_period,
             resolves_period: command.expected_period + 1,
@@ -1672,14 +5432,48 @@ mod tests {
         )
     }
 
-    fn inspect_period(app: &mut App, period: u64) {
+    pub(super) fn inspect_period(app: &mut App, period: u64) {
         let mut session = app.world_mut().resource_mut::<ObserverSession>();
         session.inspect_tick(period);
         let context = session.context();
         assert!(session.installed(&context));
     }
 
-    fn press_named(app: &mut App, label: &str) {
+    pub(super) fn press_named(app: &mut App, label: &str) {
+        if label == "Back" {
+            let entity = {
+                let world = app.world_mut();
+                let mut buttons = world.query::<(Entity, &NavigationButton)>();
+                buttons
+                    .iter(world)
+                    .find_map(|(entity, button)| {
+                        if button.0 != NavigationAction::Back {
+                            return None;
+                        }
+                        let mut cursor = Some(entity);
+                        while let Some(current) = cursor {
+                            if world
+                                .get::<Node>(current)
+                                .is_some_and(|node| node.display == Display::None)
+                            {
+                                return None;
+                            }
+                            cursor = world.get::<ChildOf>(current).map(ChildOf::parent);
+                        }
+                        Some(entity)
+                    })
+                    .expect("visible native Back control")
+            };
+            app.world_mut().trigger(crate::ui::primary_click(entity));
+            app.update();
+            assert!(
+                app.world().get_entity(entity).is_ok(),
+                "native Back survives the panel closure"
+            );
+            app.update();
+            return;
+        }
+        let position = crate::navigation::support::position(app);
         let world = app.world_mut();
         let action = world
             .query::<(&ActionButton, &Children)>()
@@ -1695,11 +5489,26 @@ mod tests {
                     .then_some(action.0)
             })
             .unwrap_or_else(|| panic!("native button missing: {label}"));
-        let _ = world.write_message(action);
+        if matches!(action, OrganizerAction::Choose(_))
+            && !visible(
+                action,
+                world.resource::<OrganizerClient>(),
+                world.resource::<ObserverSession>(),
+                position,
+                support::workspace_in(world),
+            )
+            && support::inspector_in(world) == OrganizerInspector::Closed
+            && world.resource::<ObserverSession>().viewed_tick
+                == world.resource::<ObserverSession>().durable_tick
+        {
+            world.write_message(OrganizerAction::Inspect(OrganizerInspector::Practices));
+            app.update();
+        }
+        let _ = app.world_mut().write_message(action);
         app.update();
     }
 
-    fn painted_text(app: &mut App, inspector: bool) -> String {
+    pub(super) fn painted_text(app: &mut App, inspector: bool) -> String {
         let world = app.world_mut();
         world
             .query::<(&TextPart, &Text)>()
@@ -1751,7 +5560,7 @@ mod tests {
                 });
             }
         }
-        press_named(&mut app, "Workplace evidence");
+        press_named(&mut app, "Acquired reports");
         (app, draft)
     }
 
@@ -1789,8 +5598,8 @@ mod tests {
         app.world_mut()
             .resource_mut::<OrganizerClient>()
             .draft_writable = false;
-        press_named(&mut app, "Return to decision [Esc]");
-        press_named(&mut app, "Reinforce workplace contact");
+        press_named(&mut app, "Back");
+        press_named(&mut app, REINFORCE_HEADING);
         assert!(panel_has_visible_text(
             &mut app,
             false,
@@ -1882,7 +5691,7 @@ mod tests {
             Some(&draft)
         );
         assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-        press_named(&mut app, "Return to decision [Esc]");
+        press_named(&mut app, "Back");
         app.update();
         assert!(
             !app.world()
@@ -1912,7 +5721,10 @@ mod tests {
             .run_system_once(crate::observer_ui::keyboard)
             .expect("the Bevy system completes one run");
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Closed);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed
+        );
         assert_eq!(client.draft.as_ref(), Some(&draft));
         assert!(client.outbox.is_none());
         assert_eq!(app.world().resource::<InputFocus>().get(), Some(focus));
@@ -1975,7 +5787,7 @@ mod tests {
             .query::<&Text>()
             .iter(world)
             .any(|text| text.0.contains("changes awaiting save")));
-        press_named(&mut app, "Return to decision [Esc]");
+        press_named(&mut app, "Back");
         inspect_period(&mut app, 2);
         press_named(&mut app, "Personal notes");
         press_named(&mut app, "Open saved references");
@@ -2001,8 +5813,13 @@ mod tests {
     fn evicted_draft_reference_stays_saved_and_routes_to_earned_archive() {
         let (mut app, _) = reference_fixture();
         press_named(&mut app, "Keep report in draft");
-        press_named(&mut app, "Return to decision [Esc]");
+        press_named(&mut app, "Back");
         let retained = app.world().resource::<OrganizerClient>().draft.clone();
+        let period = app.world().resource::<ObserverSession>().viewed_tick;
+        let subject = Some(OrganizerSubject::NeighborhoodGroup(93));
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .selected_subject = subject;
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
             let view = client
@@ -2014,15 +5831,27 @@ mod tests {
         }
         press_named(&mut app, "Personal notes");
         press_named(&mut app, "Open saved references");
-        assert!(painted_text(&mut app, true).contains("Open Cited workplace Archive"));
+        assert!(painted_text(&mut app, true).contains("Open Report Archive"));
         assert!(!painted_text(&mut app, true).contains("777 kg"));
         assert_eq!(app.world().resource::<OrganizerClient>().draft, retained);
         assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-        press_named(&mut app, "Cited workplace Archive");
-        assert_eq!(app.world().resource::<ArchiveRequests>().0, vec![false]);
-        assert!(app.world().resource::<ObserverUiState>().archive_open);
+        press_named(&mut app, "Report Archive");
+        assert_eq!(
+            app.world().resource::<ArchiveRequests>().0,
+            [OrganizerArchiveTarget::Browse]
+        );
+        assert!(support::position(&app).shows_dossier());
         assert_eq!(app.world().resource::<OrganizerClient>().draft, retained);
         assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
+        app.world_mut().write_message(OrganizerAction::Open);
+        app.update();
+        assert_eq!(
+            app.world().resource::<ObserverSession>().viewed_tick,
+            period
+        );
+        let client = app.world().resource::<OrganizerClient>();
+        assert_eq!(client.selected_subject, subject);
+        assert_eq!(client.draft, retained);
     }
 
     #[test]
@@ -2030,7 +5859,7 @@ mod tests {
         for fault in 0..4 {
             let (mut app, _) = reference_fixture();
             press_named(&mut app, "Keep report in draft");
-            press_named(&mut app, "Return to decision [Esc]");
+            press_named(&mut app, "Back");
             {
                 let mut client = app.world_mut().resource_mut::<OrganizerClient>();
                 let observations = &mut client
@@ -2240,14 +6069,14 @@ mod tests {
             .press(KeyCode::KeyI);
         app.update();
         assert_eq!(
-            *app.world().resource::<PrimaryView>(),
-            PrimaryView::Map,
+            support::position(&app).workspace(),
+            Some(Workspace::Map),
             "the Archive must become the visible primary surface"
         );
-        assert!(app.world().resource::<ObserverUiState>().archive_open);
+        assert!(support::position(&app).shows_dossier());
         assert_eq!(
             app.world().resource::<ArchiveRequests>().0,
-            [false],
+            [OrganizerArchiveTarget::Workplace],
             "the shortcut must request the lawful workplace dossier"
         );
         assert_eq!(
@@ -2440,16 +6269,13 @@ mod tests {
                 .write_message(OrganizerAction::CloseInspector);
             app.update();
             assert_eq!(
-                app.world().resource::<OrganizerClient>().inspector,
+                support::position(app).inspector(),
                 OrganizerInspector::Closed
             );
             app.world_mut()
                 .write_message(OrganizerAction::Inspect(inspector));
             app.update();
-            assert_eq!(
-                app.world().resource::<OrganizerClient>().inspector,
-                inspector
-            );
+            assert_eq!(support::position(app).inspector(), inspector);
             let expected = if inspector == OrganizerInspector::Relationships {
                 "CURRENT COMMUNICATION AGREEMENTS"
             } else {
@@ -2460,8 +6286,11 @@ mod tests {
         app.world_mut()
             .write_message(OrganizerAction::ArchiveWorkplace);
         app.update();
-        assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
-        assert_eq!(app.world().resource::<ArchiveRequests>().0, vec![false]);
+        assert_eq!(support::position(app).workspace(), Some(Workspace::Map));
+        assert_eq!(
+            app.world().resource::<ArchiveRequests>().0,
+            [OrganizerArchiveTarget::Workplace]
+        );
         assert_eq!(
             app.world()
                 .get::<Text>(reading)
@@ -2492,6 +6321,11 @@ mod tests {
         );
     }
 
+    pub(crate) fn focused_notes_navigation() -> (App, Entity, Entity) {
+        let (app, window, focus, _) = focused_organizer(true);
+        (app, window, focus)
+    }
+
     fn focused_organizer(notes: bool) -> (App, Entity, Entity, OrganizerDraft) {
         use crate::observer_focus::ObserverFocusPlugin;
         use bevy::input::InputPlugin;
@@ -2520,7 +6354,7 @@ mod tests {
                 .expect("the fixture holds exactly one matching row")
         } else {
             app.world_mut()
-                .query::<(Entity, &ActionButton)>()
+                .query_filtered::<(Entity, &ActionButton), With<ComparisonCard>>()
                 .iter(app.world())
                 .find_map(|(entity, button)| {
                     matches!(
@@ -2558,9 +6392,14 @@ mod tests {
     #[test]
     fn focused_organizer_circuit_shortcut_opens_earned_evidence_and_restores_draft_focus() {
         let (mut app, window, focus, draft) = focused_organizer(false);
+        app.world_mut().resource_mut::<ObserverSession>().playing = true;
         typing_key(&mut app, window, KeyCode::KeyP, "p");
+        assert!(!app.world().resource::<ObserverSession>().playing);
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Evidence);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Evidence
+        );
         assert_eq!(client.return_focus, Some(focus));
         assert_eq!(client.draft.as_ref(), Some(&draft));
         assert!(
@@ -2580,7 +6419,10 @@ mod tests {
             .write_message(OrganizerAction::CloseInspector);
         app.update();
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Closed);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed
+        );
         assert_eq!(client.draft.as_ref(), Some(&draft));
         assert_eq!(app.world().resource::<InputFocus>().get(), Some(focus));
     }
@@ -2589,9 +6431,12 @@ mod tests {
     fn focused_organizer_archive_shortcut_keeps_selection_and_return_focus() {
         let (mut app, window, focus, draft) = focused_organizer(false);
         typing_key(&mut app, window, KeyCode::KeyI, "i");
-        assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
-        assert!(app.world().resource::<ObserverUiState>().archive_open);
-        assert_eq!(app.world().resource::<ArchiveRequests>().0, [false]);
+        assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
+        assert!(support::position(&app).shows_dossier());
+        assert_eq!(
+            app.world().resource::<ArchiveRequests>().0,
+            [OrganizerArchiveTarget::Workplace]
+        );
         assert_eq!(
             app.world().resource::<OrganizerClient>().return_focus,
             Some(focus)
@@ -2604,18 +6449,296 @@ mod tests {
     }
 
     #[test]
+    fn dated_report_navigation_keeps_its_observed_and_acquired_period_and_rejects_old_generation() {
+        let (mut app, draft) = admitted_scene_fixture();
+        let subject = OrganizerSubject::NeighborhoodGroup(93);
+        app.world_mut()
+            .write_message(OrganizerAction::SelectSubject(subject));
+        app.update();
+        app.world_mut().resource_mut::<ObserverSession>().playing = true;
+        let (button, original) = {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &ActionButton)>()
+                .iter(world)
+                .find_map(|(entity, button)| match button.0 {
+                    OrganizerAction::Follow(link)
+                        if link.destination
+                            == Destination::Detail(DispatchDestination::Report([3; 32])) =>
+                    {
+                        Some((entity, link))
+                    }
+                    _ => None,
+                })
+                .expect("dated report in the actual period dispatch")
+        };
+        let dispatch = {
+            let world = app.world_mut();
+            world
+                .query::<(&TextPart, &Text)>()
+                .iter(world)
+                .find_map(|(part, text)| {
+                    matches!(part, TextPart::Aftermath).then(|| text.0.clone())
+                })
+                .expect("period dispatch")
+        };
+        assert!(dispatch.contains("observed P2, acquired P3"), "{dispatch}");
+        assert!(!dispatch.contains("observed P1, acquired P2"), "{dispatch}");
+        *app.world_mut()
+            .get_mut::<Interaction>(button)
+            .expect("dispatch target") = Interaction::Pressed;
+        app.update();
+        let client = app.world().resource::<OrganizerClient>();
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Evidence
+        );
+        assert!(!app.world().resource::<ObserverSession>().playing);
+        assert_eq!(client.selected_evidence_id(3), Some([3; 32]));
+        assert_eq!(client.draft, draft);
+        press_named(&mut app, "Back");
+        assert_eq!(
+            app.world().resource::<OrganizerClient>().selected_subject,
+            Some(subject)
+        );
+        inspect_period(&mut app, 2);
+        app.update();
+        inspect_period(&mut app, 3);
+        app.update();
+        app.world_mut()
+            .write_message(OrganizerAction::Follow(original));
+        app.world_mut().resource_mut::<ObserverSession>().playing = true;
+        app.update();
+        let client = app.world().resource::<OrganizerClient>();
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed
+        );
+        assert_eq!(client.draft, draft);
+        assert!(client.outbox.is_none());
+        assert!(
+            app.world().resource::<ObserverSession>().playing,
+            "stale links cannot pause"
+        );
+    }
+
+    #[test]
+    fn native_review_opens_the_authenticated_terms_before_confirm_can_submit() {
+        let (mut app, _) = admitted_scene_fixture();
+        let control = |app: &mut App, action: OrganizerAction| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &ActionButton)>()
+                .iter(world)
+                .find_map(|(entity, button)| (button.0 == action).then_some(entity))
+                .expect("native action")
+        };
+        app.world_mut().resource_mut::<ObserverSession>().playing = true;
+        let review = control(&mut app, OrganizerAction::Review);
+        let confirm = control(&mut app, OrganizerAction::Confirm);
+        *app.world_mut()
+            .get_mut::<Interaction>(review)
+            .expect("Review button") = Interaction::Pressed;
+        app.update();
+        let command = app
+            .world_mut()
+            .resource_scope(|world, mut client: Mut<OrganizerClient>| {
+                assert_eq!(support::inspector_in(world), OrganizerInspector::Review);
+                let Some(RuntimeSessionRequest::PreviewOrganizer {
+                    request_id,
+                    command,
+                    ..
+                }) = client.outbox.take()
+                else {
+                    panic!("review produced preview request");
+                };
+                let mut session = world.resource_mut::<ObserverSession>();
+                assert!(!enabled(OrganizerAction::Confirm, &client, &session));
+                client
+                    .previewed(request_id, preview_for(&command), &mut session)
+                    .expect("matching authenticated preview");
+                assert!(
+                    !session.playing,
+                    "Review keeps the authenticated terms readable"
+                );
+                command
+            });
+        app.update();
+        assert!(panel_has_visible_text(
+            &mut app,
+            true,
+            "Cost: 8 of 16 organizer-hours"
+        ));
+        *app.world_mut()
+            .get_mut::<Interaction>(confirm)
+            .expect("Confirm button") = Interaction::Pressed;
+        app.update();
+        let client = app.world().resource::<OrganizerClient>();
+        assert!(
+            matches!(&client.outbox, Some(RuntimeSessionRequest::SubmitOrganizer { command: submitted, .. }) if *submitted == command)
+        );
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed
+        );
+        assert!(!app.world().resource::<ObserverSession>().advance_pending());
+    }
+
+    #[test]
+    fn all_practices_exposes_nine_choices_without_selecting_or_reviewing_one() {
+        let (mut app, draft) = admitted_scene_fixture();
+        let inquiry = OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost);
+        app.world_mut()
+            .write_message(OrganizerAction::Choose(inquiry));
+        app.update();
+        assert_eq!(app.world().resource::<OrganizerClient>().draft, draft);
+        press_named(&mut app, "All practices");
+        let world = app.world_mut();
+        assert_eq!(support::inspector_in(world), OrganizerInspector::Practices);
+        let mut shown = Vec::new();
+        for (button, parent) in world.query::<(&ActionButton, &ChildOf)>().iter(world) {
+            if let OrganizerAction::Choose(choice) = button.0 {
+                if world
+                    .get::<DetailControls>(parent.parent())
+                    .is_some_and(|section| section.0 == OrganizerInspector::Practices)
+                {
+                    shown.push(choice);
+                }
+            }
+        }
+        assert_eq!(shown, workspace::ALL_PRACTICES);
+        assert!(world.resource::<OrganizerClient>().outbox.is_none());
+        for label in [
+            "Mutual aid · Manage resources / Population\nOrganize local aid",
+            "Mutual aid · Manage resources / Population\nOrganize remote solidarity",
+        ] {
+            press_named(&mut app, label);
+            let client = app.world().resource::<OrganizerClient>();
+            assert_eq!(
+                support::position(&app).inspector(),
+                OrganizerInspector::Practices,
+                "missing material terms keep {label} unavailable"
+            );
+            assert_eq!(
+                client.draft, draft,
+                "{label} cannot select an unauthenticated draft"
+            );
+            assert!(
+                client.outbox.is_none(),
+                "{label} cannot queue an engine request"
+            );
+        }
+        press_named(
+            &mut app,
+            "Investigate · Manage resources / Other actors\nAsk about work and output",
+        );
+        let client = app.world().resource::<OrganizerClient>();
+        assert_eq!(client.choice(), inquiry);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed,
+            "selection returns to the decision and its amount controls"
+        );
+        assert!(client.outbox.is_none());
+    }
+
+    #[test]
+    fn disclosed_visit_is_period_filtered_and_uses_existing_archive_navigation() {
+        let (mut app, focus, draft) = organizer_navigation();
+        {
+            let client = app.world().resource::<OrganizerClient>();
+            assert_eq!(
+                presentation::encounter_history(
+                    client,
+                    client.view.as_ref().expect("fixture view"),
+                    3
+                ),
+                ""
+            );
+        }
+        let (mut client, session, request, snapshot) = crate::organizer::tests::status_fixture();
+        client.draft = Some(draft.clone());
+        app.insert_resource(client).insert_resource(session);
+        let replies = crate::observer_io::tests::install_status_receiver(&mut app);
+        let RuntimeSessionRequest::OrganizerStatus {
+            scope, request_id, ..
+        } = request
+        else {
+            panic!("expected status request");
+        };
+        replies
+            .send(Ok(RuntimeSessionResponse::OrganizerStatus {
+                scope,
+                request_id,
+                snapshot: Box::new(snapshot),
+            }))
+            .expect("response receiver remains open");
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<OrganizerClient>()
+                .city_pd_encounters
+                .len(),
+            1
+        );
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.inspect_tick(1);
+            let context = session.context();
+            assert!(session.installed(&context));
+        }
+        app.update();
+        let aftermath = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<(&TextPart, &Text)>()
+                .iter(world)
+                .find_map(|(part, text)| {
+                    matches!(part, TextPart::Aftermath).then(|| text.0.clone())
+                })
+                .expect("aftermath exists")
+        };
+        assert!(!aftermath(&mut app).contains("CITY PD VISIT"));
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.return_live();
+            let context = session.context();
+            assert!(session.installed(&context));
+        }
+        app.update();
+        let text = aftermath(&mut app);
+        assert!(
+            !text.contains("CITY PD VISIT · PERIOD 2"),
+            "old encounter in the current dispatch: {text}"
+        );
+        press_named(&mut app, "Practice history");
+        let history = painted_text(&mut app, true);
+        assert!(history.contains("CITY PD VISIT · PERIOD 2"), "{history}");
+        assert!(history.contains("Cited workplace Archive"), "{history}");
+        press_named(&mut app, "Cited workplace Archive");
+        assert_eq!(
+            app.world().resource::<ArchiveRequests>().0,
+            [OrganizerArchiveTarget::Workplace]
+        );
+        return_to_organizer(&mut app, focus, &draft);
+    }
+
+    #[test]
     fn organizer_notes_keep_circuit_and_archive_letters_as_text() {
         let (mut app, window, _, draft) = focused_organizer(true);
         typing_key(&mut app, window, KeyCode::KeyP, "p");
         typing_key(&mut app, window, KeyCode::KeyI, "i");
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Notes);
         assert_eq!(
-            *app.world().resource::<PrimaryView>(),
-            PrimaryView::Organizer
+            support::position(&app).inspector(),
+            OrganizerInspector::Notes
+        );
+        assert_eq!(
+            support::position(&app).workspace(),
+            Some(Workspace::Organizer)
         );
         assert_eq!(app.world().resource::<ArchiveRequests>().0.len(), 0);
-        assert!(!app.world().resource::<ObserverUiState>().archive_open);
+        assert!(!support::position(&app).shows_dossier());
         let edited = client
             .draft
             .as_ref()
@@ -2639,82 +6762,24 @@ mod tests {
         app.world_mut()
             .write_message(OrganizerAction::ArchiveWorkplace);
         app.update();
-        assert_eq!(app.world().resource::<ArchiveRequests>().0, [false]);
+        assert_eq!(
+            app.world().resource::<ArchiveRequests>().0,
+            [OrganizerArchiveTarget::Workplace]
+        );
         assert_eq!(
             app.world().resource::<OrganizerClient>().return_focus,
             Some(focus)
         );
         return_to_organizer(&mut app, focus, &draft);
     }
-    #[test]
-    fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
-        let (mut app, _) = reviewed_period_three();
-        {
-            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
-            client.clear_review();
-            client.collection = Some(
-                babylon_persistence::runtime_session::OrganizerCollectionPreview {
-                    period: 3,
-                    mandate_id: [8; 32],
-                    actor_id: client
-                        .view
-                        .as_ref()
-                        .expect("the fixture set the optional field before this read")
-                        .actor_id,
-                    contributor_id: 1,
-                    contributor_label: "Fixture contributor".into(),
-                    source_hash: [16; 32],
-                    cash_consent: OrganizerGiftConsent::Accept,
-                    maximum_cash_micros: 400_000,
-                    protected_cash_floor_micros: 0,
-                    collection_hours: 2,
-                    organization_cash_micros: 1_000_000,
-                },
-            );
-        }
-        app.update();
-        let present = app
-            .world_mut()
-            .query::<(&ActionButton, &Node)>()
-            .iter(app.world())
-            .any(|(button, node)| {
-                matches!(button.0, OrganizerAction::Choose(OrganizerChoice::Collect))
-                    && node.display == Display::Flex
-            });
-        assert!(present, "actual native collection card must be visible");
-        press_named(&mut app, "Collect a voluntary contribution");
-        assert_eq!(
-            app.world().resource::<OrganizerClient>().choice(),
-            OrganizerChoice::Collect
-        );
-        let card = app
-            .world_mut()
-            .query::<(&TextPart, &Text)>()
-            .iter(app.world())
-            .find_map(|(part, text)| {
-                matches!(part, TextPart::Approach(OrganizerChoice::Collect)).then(|| text.0.clone())
-            })
-            .expect("the fixture yields the searched value");
-        assert!(card.contains("up to 0.4 currency; 2 shared material hours"));
-        review_selected(&mut app);
-        // Paint the reviewed model before inspecting the actual native text.
-        app.update();
-        assert!(confirmation_enabled(&app));
-        assert!(painted_text(&mut app, false)
-            .to_lowercase()
-            .contains("protected consumption"));
-        inspect_period(&mut app, 2);
-        app.update();
-        assert!(!confirmation_enabled(&app));
-        press_named(&mut app, "Confirm ruling");
-        assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-        press_named(&mut app, "Practice history");
-        assert_eq!(
-            app.world().resource::<OrganizerClient>().inspector,
-            OrganizerInspector::Receipts
-        );
-        press_named(&mut app, "Our practice Archive");
-        assert_eq!(app.world().resource::<ArchiveRequests>().0, vec![true]);
-        assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-    }
+    include!("aid_review_tests.rs");
+    include!("allocation_input_tests.rs");
 }
+
+#[cfg(test)]
+#[path = "reading_pause_tests.rs"]
+mod reading_pause_tests;
+
+#[cfg(test)]
+#[path = "navigation_intent_tests.rs"]
+mod navigation_intent_tests;

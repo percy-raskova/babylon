@@ -89,6 +89,76 @@ fn hello_and_initial_stop_need_no_campaign_or_database_admission() {
 }
 
 #[test]
+fn stale_version_twelve_refuses_before_organizer_status() {
+    let rows = lifecycle(
+        &[
+            RuntimeSessionRequest::OrganizerStatus {
+                protocol_version: 12,
+                request_id: 1,
+                scope: RuntimeSessionScope::default(),
+            },
+            stop_at(RuntimeSessionScope::default()),
+        ],
+        vec![],
+    );
+    assert!(matches!(
+        rows.as_slice(),
+        [
+            RuntimeSessionResponse::Hello {
+                protocol_version: 23,
+                ..
+            },
+            RuntimeSessionResponse::Error {
+                request_id: Some(1),
+                code: RuntimeSessionErrorCode::UnsupportedVersion,
+                ..
+            },
+            RuntimeSessionResponse::Stopped { request_id: 99, .. },
+        ]
+    ));
+}
+
+#[test]
+fn a_withdrawal_reaches_the_admitted_campaign_and_its_refusal_names_the_request() {
+    let rows = lifecycle(
+        &[
+            RuntimeSessionRequest::WithdrawOrganizer {
+                protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+                request_id: 1,
+                scope: RuntimeSessionScope::default(),
+                commitment_id: [4; 32],
+            },
+            support::switching(RuntimeSessionScope::default(), A, 2),
+            RuntimeSessionRequest::WithdrawOrganizer {
+                protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+                request_id: 3,
+                scope: support::scope(1, A),
+                commitment_id: [4; 32],
+            },
+            stop_at(support::scope(1, A)),
+        ],
+        vec![Ok(support::backend())],
+    );
+    let errors: Vec<_> = rows
+        .iter()
+        .filter_map(|row| match row {
+            RuntimeSessionResponse::Error {
+                request_id, code, ..
+            } => Some((*request_id, *code)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            (Some(1), RuntimeSessionErrorCode::CampaignAbsent),
+            (Some(3), RuntimeSessionErrorCode::OrganizerUnavailable),
+        ],
+        "no campaign is open, then the campaign plays no organizer"
+    );
+}
+
+#[test]
 fn hello_and_switching_are_written_before_fallible_target_admission() {
     let mut output = Vec::new();
     coordinator::serve(
@@ -482,6 +552,7 @@ fn reused_or_lower_ids_cannot_advance_refresh_or_stop_a_current_scope() {
     let advanced_tail = RuntimeSessionTail {
         resolve_tick: 1,
         tick_content_hash: Some(format!("{:064x}", 1)),
+        world_hash: None,
     };
     let rows = lifecycle(
         &[
@@ -493,6 +564,7 @@ fn reused_or_lower_ids_cannot_advance_refresh_or_stop_a_current_scope() {
                 expected_tail: RuntimeSessionTail {
                     resolve_tick: 0,
                     tick_content_hash: None,
+                    world_hash: None,
                 },
             },
             RuntimeSessionRequest::Advance {

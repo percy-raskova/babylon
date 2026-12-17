@@ -6,8 +6,13 @@
 //! current-page search or global progress counter fills missing historical data.
 //! Keyboard and pointer controls share admission and are checked again on apply.
 
+use crate::visit_history::position::NavigationFocus;
+use crate::visit_history::position::ReadingRegion;
+use crate::visit_history::NavigationHistory;
 use babylon_persistence::identity::CampaignId;
+use babylon_persistence::runtime_session::OrganizerView;
 use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind, SemanticArchiveReader};
+use navigation::ArchiveNavigation;
 
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -18,14 +23,18 @@ use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
 use crate::map::SelectedCounty;
+use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer::{ObservationContext, ObserverSession};
-use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
+use crate::observer_focus::{
+    FocusTree, ObserverFocusPolicy, ObserverFocusSystems, ObserverFocusTarget,
+    ObserverKeyboardActivate,
+};
 use crate::observer_io::ObserverSet;
 use crate::observer_layout::ObserverRegion;
 use crate::observer_ui::ObserverCommand;
 use crate::observer_ui::{ObserverFeedback, ObserverFontRole, ObserverFrame, ObserverUiState};
 use crate::organizer::ui::OrganizerAction;
-use crate::organizer::ui::OrganizerArchiveRequested;
+use crate::organizer::ui::{OrganizerArchiveRequested, OrganizerArchiveTarget};
 use crate::organizer::OrganizerClient;
 use crate::palette;
 use crate::ui::dossier_compose;
@@ -33,6 +42,7 @@ use crate::ui::dossier_compose::{
     chronicle_header, DossierSegment, DossierTone, SignalDetailLevel, DOSSIER_DECISION_QUESTION,
     INVESTIGATE_SEALED_CHIP,
 };
+use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
 use babylon_persistence::archive_revision::{
     ArchiveChangeCursor, ArchiveDossierBounds, ArchiveDossierLink, ArchiveDossierRead,
     ArchiveLinkedPageState, ArchiveReadScope,
@@ -50,6 +60,12 @@ use uuid::Uuid;
 /// campaign the runtime writes by default.
 const DEFAULT_CAMPAIGN_UUID: u128 = 0x2810_0000_0000_0000_0000_0000_0000_0001;
 const CAMPAIGN_ENV: &str = "BABYLON_CAMPAIGN_ID";
+
+use super::dossier_navigation as navigation;
+
+#[cfg(test)]
+#[path = "dossier_navigation_tests.rs"]
+mod navigation_tests;
 
 /// The canonical campaign identity the dossier card reads under:
 /// `BABYLON_CAMPAIGN_ID` when it is a canonical UUID, else the runtime's
@@ -206,9 +222,22 @@ pub enum DossierFetchState {
 }
 
 #[derive(Resource, Default, Debug, PartialEq, Eq)]
-struct DossierPresentation {
-    cursor: Option<ArchiveChangeCursor>,
-    details_open: bool,
+pub(super) struct DossierPresentation {
+    pub(super) cursor: Option<ArchiveChangeCursor>,
+    pub(super) details_open: bool,
+    pub(super) technical_open: bool,
+}
+
+impl DossierPresentation {
+    fn signal_detail(&self) -> SignalDetailLevel {
+        if self.details_open && self.technical_open {
+            SignalDetailLevel::Technical
+        } else if self.details_open {
+            SignalDetailLevel::Expanded
+        } else {
+            SignalDetailLevel::Collapsed
+        }
+    }
 }
 
 /// The decision that opened this reading remains reachable while navigating its pages.
@@ -278,9 +307,17 @@ struct PlaceChipNode {
     base_border: Color,
 }
 
+/// The subject page's way-in to its archive wiki page: one request carrying
+/// the exact subject identity. Opening the wiki never mutates dossier view
+/// state, so it is its own message, not a dossier control.
+#[derive(Component, Clone, Debug)]
+struct WikiWayInNode {
+    request: WikiPageRequested,
+}
+
 const CARD_SURFACE: SurfaceId = SurfaceId::CountyDossier;
 
-fn tone_color(tone: DossierTone) -> Color {
+pub(crate) fn tone_color(tone: DossierTone) -> Color {
     match tone {
         DossierTone::Bone => palette::BONE,
         DossierTone::BoneDim => palette::BONE.with_alpha(0.7),
@@ -342,6 +379,7 @@ fn spawn_dossier_card(mut commands: Commands) {
             Visibility::Hidden,
             DeclaredSurface::new(CARD_SURFACE),
             DossierCardRoot,
+            ReadingRegion::Archive,
             TabGroup::new(20),
         ))
         .with_children(|card| {
@@ -355,6 +393,7 @@ fn spawn_dossier_card(mut commands: Commands) {
                 },
                 ObserverFontRole::Display,
                 zone(DossierZone::Title),
+                NavigationFocus::Reading(ReadingRegion::Archive),
                 ObserverFocusTarget::reading(None),
             ));
             card.spawn((
@@ -470,18 +509,33 @@ fn spawn_sealed_actions(card: &mut ChildSpawnerCommands) {
 }
 
 #[derive(SystemParam)]
-struct DossierReadIdentity<'w> {
-    campaign: Res<'w, DossierCampaignId>,
-    refresh: Res<'w, DossierRefresh>,
-    selected: Res<'w, SelectedCounty>,
-    atlas: Option<Res<'w, CountyAtlas>>,
-    observer: Option<Res<'w, ObserverSession>>,
-    organizer: Option<Res<'w, OrganizerClient>>,
-    frame: Option<Res<'w, ObserverFrame>>,
+pub(super) struct DossierReadIdentity<'w> {
+    pub(super) campaign: Res<'w, DossierCampaignId>,
+    pub(super) refresh: Res<'w, DossierRefresh>,
+    pub(super) selected: Res<'w, SelectedCounty>,
+    pub(super) atlas: Option<Res<'w, CountyAtlas>>,
+    pub(super) observer: Option<Res<'w, ObserverSession>>,
+    pub(super) organizer: Option<Res<'w, OrganizerClient>>,
+    pub(super) frame: Option<Res<'w, ObserverFrame>>,
+}
+
+fn disclosed_organization(view: &OrganizerView, actor_id: u64) -> Option<&str> {
+    if actor_id == view.actor_id {
+        Some(&view.organization_label)
+    } else if actor_id == view.workplace_partner_id {
+        Some(&view.workplace_partner_label)
+    } else if actor_id == view.neighborhood_partner_id {
+        Some(&view.neighborhood_partner_label)
+    } else {
+        view.aid_partners
+            .iter()
+            .find(|p| p.actor_id == actor_id)
+            .map(|p| p.label.as_str())
+    }
 }
 
 impl DossierReadIdentity<'_> {
-    fn organizer_subject(&self, page: &DossierPageView) -> bool {
+    pub(super) fn organizer_subject(&self, page: &DossierPageView) -> bool {
         let DossierPageView::Subject(request) = page else {
             return false;
         };
@@ -499,7 +553,12 @@ impl DossierReadIdentity<'_> {
             && request.scope.campaign == session.campaign
             && match request.kind.as_str() {
                 "workplace" => request.id == view.workplace_id.to_string(),
-                "organization" => request.id == view.actor_id.to_string(),
+                "organization" => request
+                    .id
+                    .parse()
+                    .ok()
+                    .and_then(|id| disclosed_organization(view, id))
+                    .is_some(),
                 _ => false,
             }
     }
@@ -511,7 +570,7 @@ impl DossierReadIdentity<'_> {
             .map(|county| county.fips)
     }
 
-    fn scope(&self, view: &DossierPageView) -> Option<DossierRequestScope> {
+    pub(super) fn scope(&self, view: &DossierPageView) -> Option<DossierRequestScope> {
         let county = self.county()?;
         let session = self.observer.as_ref()?;
         let snapshot = self.frame.as_ref()?.for_session(session)?;
@@ -541,7 +600,7 @@ impl DossierReadIdentity<'_> {
         })
     }
 
-    fn admits(&self, installed: &InstalledDossier, view: &DossierPageView) -> bool {
+    pub(super) fn admits(&self, installed: &InstalledDossier, view: &DossierPageView) -> bool {
         let Some(expected) = self.scope(view) else {
             return false;
         };
@@ -565,7 +624,7 @@ impl DossierReadIdentity<'_> {
 }
 
 impl SubjectPageRequest {
-    fn target(&self) -> Option<ArchivePageRef> {
+    pub(super) fn target(&self) -> Option<ArchivePageRef> {
         let kind = match self.kind.as_str() {
             "county" => ArchiveSubjectKind::County,
             "place" => ArchiveSubjectKind::Place,
@@ -598,7 +657,9 @@ fn drive_dossier_fetch(
     mut view: ResMut<DossierPageView>,
     mut presentation: ResMut<DossierPresentation>,
 ) {
+    let missing_read = matches!(*state, DossierFetchState::Idle) && projection.0.is_none();
     if last.is_some()
+        && !missing_read
         && !identity.campaign.is_changed()
         && !identity.refresh.is_changed()
         && !identity.selected.is_changed()
@@ -655,7 +716,7 @@ fn drive_dossier_fetch(
         scope: scope.clone(),
         cursor: presentation.cursor.clone(),
     };
-    if last.as_ref() == Some(&key) {
+    if last.as_ref() == Some(&key) && !missing_read {
         return;
     }
     *last = Some(key);
@@ -816,12 +877,14 @@ fn set_segment_rows(commands: &mut Commands, zone: Entity, rows: &[Vec<DossierSe
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-enum DossierControl {
+pub(super) enum DossierControl {
     Link(SubjectPageRequest),
     Back(DossierRequestScope),
     More(DossierRequestScope, ArchiveChangeCursor),
     First(DossierRequestScope),
     Details(DossierRequestScope),
+    Technical(DossierRequestScope),
+    OpenDetails(DossierRequestScope, u64),
 }
 impl DossierControl {
     fn scope(&self) -> &DossierRequestScope {
@@ -830,12 +893,17 @@ impl DossierControl {
             Self::Back(scope)
             | Self::More(scope, _)
             | Self::First(scope)
-            | Self::Details(scope) => scope,
+            | Self::Technical(scope)
+            | Self::Details(scope)
+            | Self::OpenDetails(scope, _) => scope,
         }
     }
 }
 
-fn chip_request(link: &ArchiveDossierLink, scope: &DossierRequestScope) -> SubjectPageRequest {
+pub(super) fn chip_request(
+    link: &ArchiveDossierLink,
+    scope: &DossierRequestScope,
+) -> SubjectPageRequest {
     SubjectPageRequest {
         scope: scope.clone(),
         kind: link.target.kind().as_str().into(),
@@ -844,7 +912,7 @@ fn chip_request(link: &ArchiveDossierLink, scope: &DossierRequestScope) -> Subje
     }
 }
 
-fn navigable_link(link: &ArchiveDossierLink) -> bool {
+pub(super) fn navigable_link(link: &ArchiveDossierLink) -> bool {
     matches!(
         link.target_state,
         ArchiveLinkedPageState::KnownReady | ArchiveLinkedPageState::KnownPending
@@ -879,9 +947,22 @@ fn set_chips(
     }
 }
 
+/// Focused activation of the wiki way-in opens its page (ADR352).
+fn wiki_way_in_activate(
+    event: On<ObserverKeyboardActivate>,
+    nodes: Query<&WikiWayInNode>,
+    mut writer: MessageWriter<WikiPageRequested>,
+) {
+    let Ok(node) = nodes.get(event.entity) else {
+        return;
+    };
+    writer.write(node.request.clone());
+}
+
 fn spawn_control(commands: &mut Commands, zone: Entity, label: String, control: DossierControl) {
+    let focus_key = navigation::focus_key(&control);
     commands.entity(zone).with_children(|parent| {
-        parent
+        let entity = parent
             .spawn((
                 Node {
                     padding: UiRect::axes(px(8), px(4)),
@@ -909,7 +990,14 @@ fn spawn_control(commands: &mut Commands, zone: Entity, label: String, control: 
                 },
                 ObserverFontRole::Body,
                 DeclaredSurface::new(CARD_SURFACE),
-            ));
+            ))
+            .id();
+        if let Some(key) = focus_key {
+            parent
+                .commands()
+                .entity(entity)
+                .insert(NavigationFocus::Archive(key));
+        }
     });
 }
 
@@ -919,13 +1007,13 @@ struct DossierReadContext<'w> {
     projection: Res<'w, ActiveCountyDossier>,
     fetch: Res<'w, DossierFetchState>,
     ui: Option<Res<'w, ObserverUiState>>,
+    position: Navigation<'w>,
 }
 impl DossierReadContext<'_> {
     fn visible(&self) -> bool {
         self.identity.selected.0.is_some()
-            && self.ui.as_ref().is_none_or(|ui| {
-                ui.archive_open && !ui.menu_open && !ui.splash_visible && !ui.comparison_open
-            })
+            && self.position.world_live()
+            && self.position.shows_dossier()
     }
     fn admits(&self, control: &DossierControl, view: &DossierPageView) -> bool {
         admitted_control(
@@ -933,7 +1021,7 @@ impl DossierReadContext<'_> {
             &self.identity,
             &self.projection,
             &self.fetch,
-            self.ui.as_deref(),
+            self.position.snapshot(),
             view,
         )
     }
@@ -944,14 +1032,10 @@ fn admitted_control(
     identity: &DossierReadIdentity,
     projection: &ActiveCountyDossier,
     fetch: &DossierFetchState,
-    ui: Option<&ObserverUiState>,
+    position: NavigationSnapshot,
     view: &DossierPageView,
 ) -> bool {
-    if identity.selected.0.is_none()
-        || ui.is_some_and(|ui| {
-            !ui.archive_open || ui.menu_open || ui.splash_visible || ui.comparison_open
-        })
-    {
+    if identity.selected.0.is_none() || !position.world_live() || !position.shows_dossier() {
         return false;
     }
     if let DossierControl::Back(scope) = control {
@@ -982,14 +1066,17 @@ fn admitted_control(
         DossierControl::More(_, cursor) => {
             page.is_some_and(|page| page.changes.next_cursor.as_ref() == Some(cursor))
         }
-        DossierControl::First(_) | DossierControl::Details(_) => page.is_some(),
+        DossierControl::First(_)
+        | DossierControl::Details(_)
+        | DossierControl::Technical(_)
+        | DossierControl::OpenDetails(_, _) => page.is_some(),
     }
 }
 
 #[derive(SystemParam)]
-struct DossierRefusal<'w> {
-    feedback: Option<ResMut<'w, ObserverFeedback>>,
-    time: Option<Res<'w, Time>>,
+pub(super) struct DossierRefusal<'w> {
+    pub(super) feedback: Option<ResMut<'w, ObserverFeedback>>,
+    pub(super) time: Option<Res<'w, Time>>,
 }
 impl DossierRefusal<'_> {
     fn reject(&mut self) {
@@ -1011,14 +1098,181 @@ fn dispatch_control(
     refusal: &mut DossierRefusal,
     requests: &mut MessageWriter<DossierControl>,
     subjects: &mut MessageWriter<SubjectPageRequest>,
-) {
+) -> bool {
     if context.admits(control, view) {
         requests.write(control.clone());
         if let DossierControl::Link(request) = control {
             subjects.write(request.clone());
         }
+        true
     } else {
         refusal.reject();
+        false
+    }
+}
+
+/// A private qualification request for the existing evidence control.
+#[derive(Message)]
+pub(crate) struct OpenArchiveEvidence(pub u64);
+
+#[derive(EntityEvent)]
+struct PrivateEvidenceActivate {
+    #[event_target]
+    entity: Entity,
+    scope: DossierRequestScope,
+    sequence: u64,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct ArchiveEvidenceApplied;
+
+#[derive(Resource, Default)]
+pub(crate) struct ArchiveEvidenceReceipt(Option<(u64, EvidenceRouteResult)>);
+
+enum EvidenceRouteResult {
+    Pending(DossierRequestScope),
+    Finished(Result<(), &'static str>),
+}
+
+impl ArchiveEvidenceReceipt {
+    fn pending(&self, sequence: u64, scope: &DossierRequestScope) -> bool {
+        matches!(&self.0, Some((received, EvidenceRouteResult::Pending(current)))
+            if *received == sequence && current == scope)
+    }
+
+    fn finish(
+        &mut self,
+        sequence: u64,
+        scope: &DossierRequestScope,
+        result: Result<(), &'static str>,
+    ) {
+        if self.pending(sequence, scope) {
+            self.0 = Some((sequence, EvidenceRouteResult::Finished(result)));
+        }
+    }
+
+    pub(crate) fn result(&self, sequence: u64) -> Option<Result<(), &'static str>> {
+        match self.0.as_ref() {
+            Some((received, EvidenceRouteResult::Finished(result))) if *received == sequence => {
+                Some(*result)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[derive(SystemParam)]
+struct EvidenceSelection<'w, 's> {
+    context: DossierReadContext<'w>,
+    view: Res<'w, DossierPageView>,
+    presentation: Res<'w, DossierPresentation>,
+    tree: FocusTree<'w, 's>,
+    policy: Res<'w, ObserverFocusPolicy>,
+    chips: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static PlaceChipNode,
+            Option<&'static CalculatedClip>,
+        ),
+    >,
+}
+
+fn open_archive_evidence(
+    mut requests: MessageReader<OpenArchiveEvidence>,
+    selection: EvidenceSelection,
+    mut receipt: ResMut<ArchiveEvidenceReceipt>,
+    mut commands: Commands,
+) {
+    let EvidenceSelection {
+        context,
+        view,
+        presentation,
+        tree,
+        policy,
+        chips,
+    } = selection;
+    for request in requests.read() {
+        let mut visible = chips.iter().filter_map(|(entity, chip, clip)| {
+            let DossierControl::Details(scope) = &chip.control else {
+                return None;
+            };
+            (tree.retainable(entity, &policy)
+                && !matches!(clip, Some(CalculatedClip::FullyClipped)))
+            .then_some((entity, scope.clone()))
+        });
+        let selected =
+            visible
+                .next()
+                .filter(|_| visible.next().is_none())
+                .filter(|(entity, scope)| {
+                    !presentation.details_open
+                        && tree.tabbable(*entity, &policy)
+                        && context.admits(&DossierControl::Details(scope.clone()), &view)
+                });
+        receipt.0 = Some((
+            request.0,
+            match selected {
+                Some((entity, scope)) => {
+                    commands.trigger(PrivateEvidenceActivate {
+                        entity,
+                        scope: scope.clone(),
+                        sequence: request.0,
+                    });
+                    EvidenceRouteResult::Pending(scope)
+                }
+                None => EvidenceRouteResult::Finished(Err("control_stale_or_unavailable")),
+            },
+        ));
+    }
+}
+
+fn private_evidence_activate(
+    event: On<PrivateEvidenceActivate>,
+    selection: EvidenceSelection,
+    mut refusal: DossierRefusal,
+    mut requests: MessageWriter<DossierControl>,
+    mut subjects: MessageWriter<SubjectPageRequest>,
+    mut receipt: ResMut<ArchiveEvidenceReceipt>,
+) {
+    if !receipt.pending(event.sequence, &event.scope) {
+        return;
+    }
+    let EvidenceSelection {
+        context,
+        view,
+        tree,
+        policy,
+        chips,
+        ..
+    } = selection;
+    let eligible = chips.get(event.entity).is_ok_and(|(_, chip, clip)| {
+        chip.control == DossierControl::Details(event.scope.clone())
+            && tree.tabbable(event.entity, &policy)
+            && !matches!(clip, Some(CalculatedClip::FullyClipped))
+    });
+    let control = DossierControl::OpenDetails(event.scope.clone(), event.sequence);
+    if !eligible {
+        refusal.reject();
+        receipt.finish(
+            event.sequence,
+            &event.scope,
+            Err("ordinary_handler_refused"),
+        );
+    } else if !dispatch_control(
+        &control,
+        &context,
+        &view,
+        &mut refusal,
+        &mut requests,
+        &mut subjects,
+    ) {
+        receipt.finish(
+            event.sequence,
+            &event.scope,
+            Err("ordinary_handler_refused"),
+        );
     }
 }
 
@@ -1068,11 +1322,18 @@ fn keyboard_activate(
     );
 }
 
-type DossierFocusOwners = Or<(With<PlaceChipNode>, With<DossierZone>)>;
+type DossierFocusOwners = Or<(With<PlaceChipNode>, With<WikiWayInNode>, With<DossierZone>)>;
 fn focus_eligibility(
     context: DossierReadContext,
     view: Res<DossierPageView>,
-    mut targets: Query<(&mut ObserverFocusTarget, Option<&PlaceChipNode>), DossierFocusOwners>,
+    mut targets: Query<
+        (
+            &mut ObserverFocusTarget,
+            Option<&PlaceChipNode>,
+            Option<&WikiWayInNode>,
+        ),
+        DossierFocusOwners,
+    >,
 ) {
     let identity = &context.identity;
     if !(identity.campaign.is_changed()
@@ -1081,7 +1342,7 @@ fn focus_eligibility(
         || context.projection.is_changed()
         || context.fetch.is_changed()
         || view.is_changed()
-        || targets.iter_mut().any(|(target, _)| target.is_changed())
+        || targets.iter_mut().any(|(target, _, _)| target.is_changed())
         || identity
             .observer
             .as_ref()
@@ -1090,13 +1351,19 @@ fn focus_eligibility(
             .frame
             .as_ref()
             .is_some_and(DetectChanges::is_changed)
-        || context.ui.as_ref().is_some_and(DetectChanges::is_changed))
+        || context.ui.as_ref().is_some_and(DetectChanges::is_changed)
+        || context.position.is_changed())
     {
         return;
     }
-    for (mut target, chip) in &mut targets {
+    for (mut target, chip, way_in) in &mut targets {
         let mut next = target.clone();
-        if let Some(chip) = chip {
+        if let Some(_way_in) = way_in {
+            // The wiki way-in is painted only on an installed subject page;
+            // it stays focusable exactly while that page is showing. Its
+            // observation context was bound at spawn.
+            next.available = context.visible() && matches!(*view, DossierPageView::Subject(_));
+        } else if let Some(chip) = chip {
             next.context.clone_from(&chip.control.scope().observer);
             next.available = context.admits(&chip.control, &view);
         } else {
@@ -1125,11 +1392,11 @@ fn on_place_chip_out(out: On<PointerOut>, mut chips: Query<(&mut BorderColor, &P
 }
 
 #[derive(SystemParam)]
-struct DossierWriteState<'w> {
-    view: ResMut<'w, DossierPageView>,
-    projection: ResMut<'w, ActiveCountyDossier>,
-    fetch: ResMut<'w, DossierFetchState>,
-    presentation: ResMut<'w, DossierPresentation>,
+pub(super) struct DossierWriteState<'w> {
+    pub(super) view: ResMut<'w, DossierPageView>,
+    pub(super) projection: ResMut<'w, ActiveCountyDossier>,
+    pub(super) fetch: ResMut<'w, DossierFetchState>,
+    pub(super) presentation: ResMut<'w, DossierPresentation>,
 }
 
 /// An earned organizer subject enters the same reader, period scope, and card pipeline.
@@ -1139,6 +1406,7 @@ fn open_organizer_archive(
     identity: DossierReadIdentity,
     mut outputs: DossierWriteState,
     mut origin: ResMut<OrganizerArchiveOrigin>,
+    mut navigation: Option<ResMut<ArchiveNavigation>>,
 ) {
     let Some(view) = &organizer.view else {
         return;
@@ -1150,21 +1418,36 @@ fn open_organizer_archive(
         return;
     }
     origin.0 = Some(session.campaign);
-    let Some(mut scope) = identity.scope(&DossierPageView::Card) else {
-        return;
-    };
-    let (kind, id, label) = if request.organization {
-        (
+    let (kind, id, label) = match request.target {
+        OrganizerArchiveTarget::Browse => {
+            *outputs.view = DossierPageView::Card;
+            *outputs.presentation = DossierPresentation::default();
+            outputs.projection.0 = None;
+            *outputs.fetch = DossierFetchState::Idle;
+            if let Some(navigation) = navigation.as_deref_mut() {
+                navigation.opened(&outputs.view);
+            }
+            return;
+        }
+        OrganizerArchiveTarget::Collective => (
             ArchiveSubjectKind::Organization,
             view.actor_id,
             view.organization_label.clone(),
-        )
-    } else {
-        (
+        ),
+        OrganizerArchiveTarget::Workplace => (
             ArchiveSubjectKind::Workplace,
             view.workplace_id,
             view.workplace_label.clone(),
-        )
+        ),
+        OrganizerArchiveTarget::PartnerOrganization(id) => {
+            let Some(label) = disclosed_organization(view, id) else {
+                return;
+            };
+            (ArchiveSubjectKind::Organization, id, label.into())
+        }
+    };
+    let Some(mut scope) = identity.scope(&DossierPageView::Card) else {
+        return;
     };
     let Ok(target) = ArchivePageRef::try_new(kind, id.to_string()) else {
         return;
@@ -1172,24 +1455,22 @@ fn open_organizer_archive(
     scope.subject = target;
     *outputs.view = DossierPageView::Subject(Box::new(SubjectPageRequest {
         scope,
-        kind: if request.organization {
-            "organization"
-        } else {
-            "workplace"
-        }
-        .into(),
+        kind: kind.as_str().into(),
         id: id.to_string(),
         label: Some(label),
     }));
     *outputs.presentation = DossierPresentation::default();
     outputs.projection.0 = None;
     *outputs.fetch = DossierFetchState::Idle;
+    if let Some(navigation) = navigation.as_deref_mut() {
+        navigation.opened(&outputs.view);
+    }
 }
 
 fn sync_organizer_return(
     mut origin: ResMut<OrganizerArchiveOrigin>,
     session: Option<Res<ObserverSession>>,
-    ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
     mut requests: MessageReader<ObserverCommand>,
     mut navigation: Query<&mut Node, With<OrganizerArchiveReturn>>,
 ) {
@@ -1200,14 +1481,11 @@ fn sync_organizer_return(
     let retains_origin = session
         .as_ref()
         .is_some_and(|session| session.organizer_enabled && origin.0 == Some(session.campaign))
-        && ui.as_ref().is_some_and(|ui| ui.archive_open);
+        && position.shows_dossier();
     if generic_archive || !retains_origin {
         origin.0 = None;
     }
-    let visible = origin.0.is_some()
-        && ui
-            .as_ref()
-            .is_some_and(|ui| !ui.menu_open && !ui.splash_visible && !ui.comparison_open);
+    let visible = origin.0.is_some() && position.world_live();
     for mut node in &mut navigation {
         let display = if visible {
             Display::Flex
@@ -1220,13 +1498,28 @@ fn sync_organizer_return(
     }
 }
 
+/// Accepted Archive routes update the local subject path, shared visit history and the
+/// pending evidence receipt.
+#[derive(SystemParam)]
+struct DossierNavigationState<'w> {
+    navigation: Option<ResMut<'w, ArchiveNavigation>>,
+    history: Option<ResMut<'w, NavigationHistory>>,
+    receipt: Option<ResMut<'w, ArchiveEvidenceReceipt>>,
+}
+
 fn apply_page_requests(
     mut requests: MessageReader<DossierControl>,
     identity: DossierReadIdentity,
     outputs: DossierWriteState,
-    ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
     mut refusal: DossierRefusal,
+    navigation_state: DossierNavigationState,
 ) {
+    let DossierNavigationState {
+        mut navigation,
+        mut history,
+        mut receipt,
+    } = navigation_state;
     let DossierWriteState {
         mut view,
         mut projection,
@@ -1240,12 +1533,42 @@ fn apply_page_requests(
             &identity,
             &projection,
             &state,
-            ui.as_deref(),
+            position.snapshot(),
             &view,
         );
+        if let DossierControl::OpenDetails(scope, sequence) = control {
+            let Some(receipt) = receipt.as_deref_mut() else {
+                continue;
+            };
+            if !receipt.pending(*sequence, scope) {
+                continue;
+            }
+            let result = if admitted && !presentation.details_open {
+                presentation.details_open = true;
+                if let Some(history) = history.as_deref_mut() {
+                    history.accepted();
+                }
+                Ok(())
+            } else {
+                refusal.reject();
+                Err("ordinary_handler_refused")
+            };
+            receipt.finish(*sequence, scope, result);
+            continue;
+        }
         if !admitted {
             refusal.reject();
             continue;
+        }
+        if let Some(navigation) = navigation.as_deref_mut() {
+            navigation.accepted(control);
+        }
+        if let Some(history) = history.as_deref_mut() {
+            if matches!(control, DossierControl::Back(_)) {
+                history.closed_detail();
+            } else {
+                history.accepted();
+            }
         }
         match control {
             DossierControl::Link(request) => {
@@ -1260,8 +1583,14 @@ fn apply_page_requests(
             DossierControl::First(_) => presentation.cursor = None,
             DossierControl::Details(_) => {
                 presentation.details_open = !presentation.details_open;
+                presentation.technical_open = false;
                 continue;
             }
+            DossierControl::Technical(_) => {
+                presentation.technical_open = !presentation.technical_open;
+                continue;
+            }
+            DossierControl::OpenDetails(_, _) => unreachable!("private opens are handled above"),
         }
         projection.0 = None;
         *state = DossierFetchState::Idle;
@@ -1423,11 +1752,7 @@ fn paint_zones(
                         .map(|signal| {
                             dossier_compose::retained_signal_segments(
                                 signal,
-                                if presentation.details_open {
-                                    SignalDetailLevel::Expanded
-                                } else {
-                                    SignalDetailLevel::Collapsed
-                                },
+                                presentation.signal_detail(),
                             )
                         })
                         .collect()
@@ -1442,9 +1767,15 @@ fn paint_zones(
                 }
             }
             DossierZone::Chronicle => {
-                let rows = read
-                    .filter(|_| presentation.details_open)
-                    .map_or_else(Vec::new, evidence_rows);
+                let rows =
+                    read.filter(|_| presentation.details_open)
+                        .map_or_else(Vec::new, |read| {
+                            if presentation.technical_open {
+                                technical_evidence_rows(read)
+                            } else {
+                                evidence_rows(read)
+                            }
+                        });
                 set_segment_rows(commands, entity, &rows);
             }
             DossierZone::Actions => paint_actions(
@@ -1457,12 +1788,38 @@ fn paint_zones(
                     .as_ref(),
                 presentation,
                 context.ui.is_some(),
+                wiki_way_in(view, installed).as_ref(),
             ),
         }
     }
 }
 
 fn evidence_rows(read: &ArchiveDossierRead) -> Vec<Vec<DossierSegment>> {
+    let mut rows = vec![vec![chronicle_header(&read.state)]];
+    let Some(page) = dossier::retained_page(read) else {
+        return rows;
+    };
+    rows.push(vec![DossierSegment {
+        text: format!("Content observed at period {}; published at period {}. Source: retained Archive publication. Exact citations are available in Technical evidence.",
+            page.content_source.tick(), page.effective_tick), tone: DossierTone::Dim,
+    }]);
+    let mut periods: Vec<_> = page
+        .changes
+        .changes
+        .iter()
+        .map(|change| change.publication_tick)
+        .collect();
+    periods.dedup();
+    for period in periods {
+        rows.push(vec![DossierSegment {
+            text: format!("A retained publication changed at period {period}. Historical field labels are unavailable; inspect the exact changes in Technical evidence."),
+            tone: DossierTone::BoneDim,
+        }]);
+    }
+    rows
+}
+
+fn technical_evidence_rows(read: &ArchiveDossierRead) -> Vec<Vec<DossierSegment>> {
     let mut rows = vec![vec![chronicle_header(&read.state)]];
     let Some(page) = dossier::retained_page(read) else {
         return rows;
@@ -1548,6 +1905,62 @@ fn status_segments(
     segments
 }
 
+/// The subject page's way-in to its archive wiki page; the wiki reads at
+/// its own committed observation, so only the exact subject identity and
+/// its retained label cross the boundary.
+fn wiki_way_in(
+    view: &DossierPageView,
+    installed: Option<&InstalledDossier>,
+) -> Option<WikiPageRequested> {
+    let DossierPageView::Subject(request) = view else {
+        return None;
+    };
+    installed?;
+    let subject = request.target()?;
+    WikiPageTarget::new(
+        subject.kind(),
+        subject.id().to_owned(),
+        request.label.clone(),
+    )
+    .map(|target| WikiPageRequested { target })
+}
+
+/// Spawn the wiki way-in control in the dossier's actions zone.
+fn spawn_wiki_way_in(
+    commands: &mut Commands,
+    zone: Entity,
+    request: &WikiPageRequested,
+    focus: Option<ObservationContext>,
+) {
+    commands.entity(zone).with_children(|parent| {
+        parent
+            .spawn((
+                Node {
+                    padding: UiRect::axes(px(8), px(4)),
+                    border: UiRect::bottom(px(1)),
+                    ..default()
+                },
+                BackgroundColor(palette::MUTED_DARK.with_alpha(0.85)),
+                BorderColor::all(palette::DIM),
+                ObserverFocusTarget::action(focus),
+                WikiWayInNode {
+                    request: request.clone(),
+                },
+                DeclaredSurface::new(CARD_SURFACE),
+            ))
+            .with_child((
+                Text::new("Archive wiki"),
+                TextColor(palette::BONE),
+                TextFont {
+                    font_size: FontSize::Px(13.0),
+                    ..default()
+                },
+                ObserverFontRole::Body,
+                DeclaredSurface::new(CARD_SURFACE),
+            ));
+    });
+}
+
 fn paint_actions(
     commands: &mut Commands,
     entity: Entity,
@@ -1555,6 +1968,7 @@ fn paint_actions(
     back_scope: Option<&DossierRequestScope>,
     presentation: &DossierPresentation,
     observer: bool,
+    wiki_way_in: Option<&WikiPageRequested>,
 ) {
     commands.entity(entity).despawn_related::<Children>();
     if let Some(scope) = back_scope {
@@ -1563,6 +1977,14 @@ fn paint_actions(
             entity,
             "Back to county".into(),
             DossierControl::Back(scope.clone()),
+        );
+    }
+    if let Some(request) = wiki_way_in {
+        spawn_wiki_way_in(
+            commands,
+            entity,
+            request,
+            installed.and_then(|read| read.scope.observer.clone()),
         );
     }
     if let Some(installed) = installed {
@@ -1580,6 +2002,17 @@ fn paint_actions(
                 DossierControl::Details(scope.clone()),
             );
             if presentation.details_open {
+                spawn_control(
+                    commands,
+                    entity,
+                    if presentation.technical_open {
+                        "Hide technical evidence"
+                    } else {
+                        "Technical evidence"
+                    }
+                    .into(),
+                    DossierControl::Technical(scope.clone()),
+                );
                 if let Some(cursor) = &page.changes.next_cursor {
                     spawn_control(
                         commands,
@@ -1618,7 +2051,7 @@ fn paint_actions(
 type AddedCardNodes<'w, 's> = Query<
     'w,
     's,
-    (&'static DeclaredSurface, &'static mut Node),
+    (&'static DeclaredSurface, &'static mut Node, Has<Text>),
     (Added<Node>, Without<DossierCardRoot>),
 >;
 
@@ -1675,10 +2108,12 @@ fn polish_observer_card(
             color.0 = next;
         }
     }
-    for (surface, mut node) in &mut nodes {
+    for (surface, mut node, text) in &mut nodes {
         if surface.id == CARD_SURFACE {
             node.flex_shrink = 0.0;
-            node.min_width = px(0);
+            if !text {
+                node.min_width = px(0);
+            }
             node.max_width = percent(100);
         }
     }
@@ -1689,7 +2124,11 @@ pub struct DossierCardPlugin;
 
 impl Plugin for DossierCardPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<SubjectPageRequest>()
+        app.init_resource::<ObserverFocusPolicy>()
+            .init_resource::<ArchiveNavigation>()
+            .add_message::<OpenArchiveEvidence>()
+            .init_resource::<ArchiveEvidenceReceipt>()
+            .add_message::<SubjectPageRequest>()
             .add_message::<DossierControl>()
             .add_message::<ObserverCommand>()
             .init_resource::<DossierPresentation>()
@@ -1701,6 +2140,9 @@ impl Plugin for DossierCardPlugin {
             .init_resource::<DossierFetchState>()
             .init_resource::<DossierRefresh>()
             .add_observer(keyboard_activate)
+            .add_observer(private_evidence_activate)
+            .add_message::<WikiPageRequested>()
+            .add_observer(wiki_way_in_activate)
             .add_systems(
                 PreUpdate,
                 focus_eligibility.in_set(ObserverFocusSystems::Eligibility),
@@ -1709,9 +2151,11 @@ impl Plugin for DossierCardPlugin {
             .add_systems(
                 Update,
                 (
+                    navigation::restore,
                     drive_dossier_fetch,
                     collect_dossier_fetch,
-                    apply_page_requests,
+                    open_archive_evidence,
+                    apply_page_requests.in_set(ArchiveEvidenceApplied),
                     sync_organizer_return,
                     repaint_dossier_card,
                     polish_observer_card
@@ -1725,8 +2169,10 @@ impl Plugin for DossierCardPlugin {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::navigation::Workspace;
+    use crate::navigation::{support, MapRail, NavigationSnapshot, Place};
     use crate::observer::Perspective;
     use crate::observer_ui::ObserverCommand;
     use crate::test_support::EnvVarGuard;
@@ -1742,7 +2188,7 @@ mod tests {
         ArchivePageRef::try_new(kind, id.into())
             .expect("the authored fixture satisfies the constructor invariants")
     }
-    fn frame(session: &ObserverSession, hash: &str) -> ObserverFrame {
+    pub(super) fn frame(session: &ObserverSession, hash: &str) -> ObserverFrame {
         ObserverFrame(
             Some(ObserverEconomySnapshot {
                 campaign_id: session.campaign.as_uuid().to_string(),
@@ -1758,7 +2204,7 @@ mod tests {
             None,
         )
     }
-    fn installed(session: &ObserverSession, hash: &str) -> InstalledDossier {
+    pub(super) fn installed(session: &ObserverSession, hash: &str) -> InstalledDossier {
         let read_scope =
             dossier::observation_scope(session.campaign, session.viewed_tick, Some(hash))
                 .expect("the fixture call `observation_scope` succeeds for the authored inputs");
@@ -1816,13 +2262,13 @@ mod tests {
         )
         .expect("the authored fixture satisfies the constructor invariants")
     }
-    fn page_mut(installed: &mut InstalledDossier) -> &mut ArchiveDossierPage {
+    pub(super) fn page_mut(installed: &mut InstalledDossier) -> &mut ArchiveDossierPage {
         match &mut installed.read.state {
             ArchiveDossierState::Ready { page, .. } => page,
             _ => panic!("ready fixture"),
         }
     }
-    fn chip_app() -> (App, Entity, SubjectPageRequest) {
+    pub(super) fn chip_app() -> (App, Entity, SubjectPageRequest) {
         let campaign = CampaignId::from_uuid(Uuid::nil());
         let mut session = ObserverSession::new(campaign);
         session.ready(1, Some("a".repeat(64)));
@@ -1851,12 +2297,7 @@ mod tests {
         .insert_resource(session)
         .insert_resource(frame)
         .insert_resource(DossierCampaignId(campaign))
-        .insert_resource(ObserverUiState {
-            archive_open: true,
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .insert_resource(ActiveCountyDossier(Some(installed)))
         .init_resource::<DossierRefresh>()
         .init_resource::<DossierFetchState>()
@@ -1866,12 +2307,17 @@ mod tests {
         .add_message::<SubjectPageRequest>()
         .add_message::<DossierControl>()
         .add_observer(keyboard_activate)
+        .add_observer(private_evidence_activate)
         .add_systems(Startup, move |mut commands: Commands| {
             let zone = commands.spawn((Node::default(), TabGroup::new(20))).id();
             set_chips(&mut commands, zone, &links, &scope);
         })
         .add_systems(PreUpdate, focus_eligibility)
-        .add_systems(Update, apply_page_requests);
+        .add_systems(Update, apply_page_requests.in_set(ArchiveEvidenceApplied));
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
         app.update();
         app.update();
         let entity = app
@@ -1880,6 +2326,173 @@ mod tests {
             .single(app.world())
             .expect("the fixture holds exactly one matching row");
         (app, entity, request)
+    }
+
+    fn assert_inflight_reentry(app: &mut App, scope: &DossierRequestScope) {
+        use crate::organizer::ui::OrganizerAction;
+        let pending = AsyncComputeTaskPool::get().spawn(std::future::pending());
+        *app.world_mut().resource_mut::<DossierFetchState>() = DossierFetchState::InFlight {
+            scope: scope.clone(),
+            task: pending,
+        };
+        app.world_mut().write_message(OrganizerAction::Open);
+        app.update();
+        app.world_mut()
+            .write_message(OrganizerAction::ArchiveWorkplace);
+        app.update();
+        assert!(
+            matches!(
+                *app.world().resource::<DossierFetchState>(),
+                DossierFetchState::InFlight { .. }
+            ),
+            "reentry must replace a canceled same-context read"
+        );
+    }
+
+    fn assert_stale_completion_refused(app: &mut App, expected: &InstalledDossier) {
+        use bevy::ecs::system::RunSystemOnce;
+        let stale = expected.clone();
+        let scope = stale.scope.clone();
+        let task = AsyncComputeTaskPool::get().spawn(async move { Ok(stale) });
+        *app.world_mut().resource_mut::<DossierFetchState>() =
+            DossierFetchState::InFlight { scope, task };
+        app.world_mut().resource_mut::<DossierRefresh>().bump();
+        app.world_mut()
+            .run_system_once(collect_dossier_fetch)
+            .expect("collector runs");
+        assert!(app.world().resource::<ActiveCountyDossier>().0.is_none());
+        assert!(matches!(
+            *app.world().resource::<DossierFetchState>(),
+            DossierFetchState::Idle
+        ));
+    }
+
+    #[test]
+    fn organizer_archive_reentry_keeps_or_refetches_the_admitted_workplace() {
+        use crate::organizer::ui::tests as organizer_ui_tests;
+        let env = EnvVarGuard::lock("BABYLON_READER_DSN");
+        env.remove();
+        let (mut app, _focus, draft) = organizer_ui_tests::dossier_navigation_fixture();
+        {
+            let mut session = app.world_mut().resource_mut::<ObserverSession>();
+            session.set_perspective(Perspective::PlayerKnowledge);
+            session.ready(3, Some("a".repeat(64)));
+            let context = session.context();
+            assert!(session.installed(&context));
+        }
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .view
+            .as_mut()
+            .expect("fixture view")
+            .period = 3;
+        let context = app.world().resource::<ObserverSession>().context();
+        let campaign = app.world().resource::<ObserverSession>().campaign;
+        let mut snapshot = frame(app.world().resource::<ObserverSession>(), &"a".repeat(64));
+        snapshot.0.as_mut().expect("fixture frame").visibility = ObserverVisibility::KnownPreview;
+        let county = app
+            .world()
+            .resource::<CountyAtlas>()
+            .index_of_fips("26163")
+            .expect("fixture county");
+        app.world_mut().resource_mut::<SelectedCounty>().0 = Some(county);
+        app.insert_resource(DossierCampaignId(campaign))
+            .insert_resource(snapshot)
+            .init_resource::<ActiveCountyDossier>()
+            .init_resource::<DossierFetchState>()
+            .init_resource::<DossierRefresh>()
+            .init_resource::<DossierPageView>()
+            .init_resource::<DossierPresentation>()
+            .init_resource::<OrganizerArchiveOrigin>()
+            .add_observer(open_organizer_archive)
+            .add_systems(Update, drive_dossier_fetch.after(ObserverSet::Install));
+        app.world_mut()
+            .write_message(OrganizerAction::ArchiveWorkplace);
+        app.update();
+        assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
+        let scope = match app.world().resource::<DossierFetchState>() {
+            DossierFetchState::InFlight { scope, .. } => scope.clone(),
+            other => panic!("expected workplace fetch, got {other:?}"),
+        };
+        assert_inflight_reentry(&mut app, &scope);
+        let mut ready = installed(app.world().resource::<ObserverSession>(), &"a".repeat(64));
+        ready.scope = scope.clone();
+        ready.read.subject = scope.subject.clone();
+        let expected = ready.clone();
+        let task = AsyncComputeTaskPool::get().spawn(async move { Ok(ready) });
+        *app.world_mut().resource_mut::<DossierFetchState>() =
+            DossierFetchState::InFlight { scope, task };
+        app.add_systems(Update, collect_dossier_fetch.after(drive_dossier_fetch));
+        for _ in 0..1000 {
+            app.update();
+            if app.world().resource::<ActiveCountyDossier>().0.is_some() {
+                break;
+            }
+            std::thread::yield_now();
+        }
+        assert_eq!(
+            app.world().resource::<ActiveCountyDossier>().0.as_ref(),
+            Some(&expected)
+        );
+        app.world_mut().write_message(OrganizerAction::Open);
+        app.update();
+        app.world_mut()
+            .write_message(OrganizerAction::ArchiveWorkplace);
+        app.update();
+        let active = app.world().resource::<ActiveCountyDossier>();
+        let fetch = app.world().resource::<DossierFetchState>();
+        assert!(
+            active.0.as_ref() == Some(&expected) || !matches!(*fetch, DossierFetchState::Idle),
+            "same-context reentry must retain the admitted dossier or start a replacement read"
+        );
+        assert_eq!(app.world().resource::<ObserverSession>().context(), context);
+        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(county));
+        app.world_mut().write_message(OrganizerAction::Open);
+        app.update();
+        assert_eq!(organizer_ui_tests::draft_debug(&app), draft);
+
+        assert_stale_completion_refused(&mut app, &expected);
+        assert_partner_archive_navigation(&mut app);
+    }
+
+    fn assert_partner_archive_navigation(app: &mut App) {
+        use babylon_persistence::runtime_session::OrganizerSnapshot;
+        use bevy::ecs::system::RunSystemOnce;
+        let captured: OrganizerSnapshot = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../babylon-persistence/tests/fixtures/national_organizer_pending_v20.json"
+        )))
+        .expect("actual pending national snapshot");
+        let actor_id = captured.view.aid_partners[1].actor_id;
+        app.world_mut().resource_mut::<OrganizerClient>().view = Some(captured.view);
+        app.world_mut().trigger(OrganizerArchiveRequested {
+            target: OrganizerArchiveTarget::PartnerOrganization(actor_id),
+        });
+        let admitted = app
+            .world_mut()
+            .run_system_once(
+                |identity: DossierReadIdentity, page: Res<DossierPageView>| {
+                    identity.organizer_subject(&page)
+                },
+            )
+            .expect("real reader identity");
+        assert!(
+            admitted,
+            "retain this disclosed partner across period refresh"
+        );
+        let DossierPageView::Subject(request) = app.world().resource::<DossierPageView>() else {
+            panic!("expected a disclosed organization page");
+        };
+        assert_eq!(request.kind, "organization");
+        assert_eq!(request.id, actor_id.to_string());
+        app.world_mut().trigger(OrganizerArchiveRequested {
+            target: OrganizerArchiveTarget::Browse,
+        });
+        assert_eq!(
+            *app.world().resource::<DossierPageView>(),
+            DossierPageView::Card
+        );
+        assert!(app.world().resource::<ActiveCountyDossier>().0.is_none());
     }
 
     #[test]
@@ -1906,6 +2519,130 @@ mod tests {
         );
         assert!(app.world().resource::<ActiveCountyDossier>().0.is_none());
         assert_eq!(app.world().resource::<ObserverSession>().viewed_tick, 1);
+    }
+
+    #[test]
+    fn a_keyboard_activated_chip_acts_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let (mut app, entity, request) = chip_app();
+            support::put_at_keeping_place(&mut app, position);
+            app.world_mut().trigger(ObserverKeyboardActivate {
+                entity,
+                context: request.scope.observer.clone(),
+            });
+            app.update();
+            let live = position.world_live();
+            assert_eq!(
+                matches!(
+                    app.world().resource::<DossierPageView>(),
+                    DossierPageView::Subject(_)
+                ),
+                live,
+                "the chip opened its page at {position:?}"
+            );
+            assert_eq!(
+                app.world().resource::<ObserverFeedback>().message.is_some(),
+                !live,
+                "the refusal at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_queued_page_request_is_applied_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let (mut app, entity, _) = chip_app();
+            let control = app
+                .world()
+                .get::<PlaceChipNode>(entity)
+                .expect("the chip carries its control")
+                .control
+                .clone();
+            support::put_at_keeping_place(&mut app, position);
+            app.world_mut().write_message(control);
+            app.update();
+            assert_eq!(
+                matches!(
+                    app.world().resource::<DossierPageView>(),
+                    DossierPageView::Subject(_)
+                ),
+                position.world_live(),
+                "the queued request at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chip_is_admitted_to_focus_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let (mut app, entity, _) = chip_app();
+            support::put_at_keeping_place(&mut app, position);
+            app.update();
+            app.update();
+            assert_eq!(
+                app.world()
+                    .get::<ObserverFocusTarget>(entity)
+                    .expect("the chip carries a focus target")
+                    .available,
+                position.world_live(),
+                "the focus admission at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_card_shows_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let (mut app, _font) = subject_card_app();
+            app.finish();
+            app.cleanup();
+            app.update();
+            app.update();
+            support::put_at_keeping_place(&mut app, position);
+            app.update();
+            app.update();
+            let world = app.world_mut();
+            let shown = world
+                .query_filtered::<&Visibility, With<DossierCardRoot>>()
+                .single(world)
+                .expect("the fixture holds exactly one card")
+                == Visibility::Visible;
+            assert_eq!(shown, position.world_live(), "the card at {position:?}");
+        }
+    }
+
+    #[test]
+    fn the_decision_return_shows_only_where_the_world_is_live() {
+        use bevy::ecs::system::RunSystemOnce;
+        for position in support::positions() {
+            let (mut app, _, _) = chip_app();
+            let campaign = app.world().resource::<ObserverSession>().campaign;
+            app.world_mut()
+                .resource_mut::<ObserverSession>()
+                .organizer_enabled = true;
+            app.insert_resource(OrganizerArchiveOrigin(Some(campaign)))
+                .add_message::<ObserverCommand>()
+                .add_systems(Update, sync_organizer_return);
+            app.world_mut()
+                .run_system_once(spawn_dossier_card)
+                .expect("the Bevy system completes one run");
+            let navigation = app
+                .world_mut()
+                .query_filtered::<Entity, With<OrganizerArchiveReturn>>()
+                .single(app.world())
+                .expect("the fixture holds exactly one matching row");
+            support::put_at_keeping_place(&mut app, position);
+            app.update();
+            assert_eq!(
+                app.world()
+                    .get::<Node>(navigation)
+                    .expect("the return control is a node")
+                    .display
+                    == Display::Flex,
+                position.world_live(),
+                "the decision return at {position:?}"
+            );
+        }
     }
 
     #[test]
@@ -2128,6 +2865,22 @@ mod tests {
                 }
             );
         }
+        assert!(!app
+            .world_mut()
+            .query::<&TextSpan>()
+            .iter(app.world())
+            .any(|span| span.0.contains("Exact retained narrative")));
+        let scope = app
+            .world()
+            .resource::<ActiveCountyDossier>()
+            .0
+            .as_ref()
+            .expect("admitted page")
+            .scope
+            .clone();
+        app.world_mut()
+            .write_message(DossierControl::Technical(scope));
+        app.update();
         assert!(app
             .world_mut()
             .query::<&TextSpan>()
@@ -2315,6 +3068,316 @@ mod tests {
         assert!(app.world().get::<TabIndex>(title).is_some());
     }
 
+    pub(crate) fn evidence_route_app() -> (App, Entity) {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut app, link, _) = chip_app();
+        let zone = app
+            .world()
+            .get::<ChildOf>(link)
+            .expect("chip parent")
+            .parent();
+        let scope = app
+            .world()
+            .resource::<ActiveCountyDossier>()
+            .0
+            .as_ref()
+            .expect("installed page")
+            .scope
+            .clone();
+        let context = app.world().resource::<ObserverSession>().context();
+        app.insert_resource(ObserverFocusPolicy {
+            context: Some(context),
+            modal: None,
+        })
+        .init_resource::<ArchiveEvidenceReceipt>()
+        .add_message::<OpenArchiveEvidence>()
+        .add_systems(
+            Update,
+            open_archive_evidence
+                .after(ObserverSet::Install)
+                .before(apply_page_requests),
+        );
+        app.world_mut()
+            .run_system_once(move |mut commands: Commands| {
+                spawn_control(
+                    &mut commands,
+                    zone,
+                    "Evidence and changes".into(),
+                    DossierControl::Details(scope.clone()),
+                );
+            })
+            .expect("spawn evidence control");
+        app.update();
+        (app, zone)
+    }
+
+    #[test]
+    fn private_evidence_request_routes_and_refuses_unavailable_controls() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut app, _) = evidence_route_app();
+        app.world_mut().write_message(OpenArchiveEvidence(1));
+        app.update();
+        assert_eq!(
+            app.world().resource::<ArchiveEvidenceReceipt>().result(1),
+            Some(Ok(()))
+        );
+        assert!(app.world().resource::<DossierPresentation>().details_open);
+        app.world_mut().write_message(OpenArchiveEvidence(2));
+        app.update();
+        assert_eq!(
+            app.world().resource::<ArchiveEvidenceReceipt>().result(2),
+            Some(Err("control_stale_or_unavailable"))
+        );
+        assert!(app.world().resource::<DossierPresentation>().details_open);
+
+        for scenario in ["hidden", "stale", "ambiguous", "absent", "clipped"] {
+            let (mut app, zone) = evidence_route_app();
+            match scenario {
+                "hidden" => {
+                    app.world_mut().get_mut::<Node>(zone).expect("zone").display = Display::None;
+                }
+                "stale" => app.world_mut().resource_mut::<DossierRefresh>().0 += 1,
+                "ambiguous" => {
+                    let scope = app
+                        .world()
+                        .resource::<ActiveCountyDossier>()
+                        .0
+                        .as_ref()
+                        .expect("page")
+                        .scope
+                        .clone();
+                    app.world_mut()
+                        .run_system_once(move |mut commands: Commands| {
+                            spawn_control(
+                                &mut commands,
+                                zone,
+                                "Duplicate".into(),
+                                DossierControl::Details(scope.clone()),
+                            );
+                        })
+                        .expect("spawn duplicate");
+                    app.update();
+                }
+                "absent" | "clipped" => {
+                    let entity = app
+                        .world_mut()
+                        .query::<(Entity, &PlaceChipNode)>()
+                        .iter(app.world())
+                        .find_map(|(entity, chip)| {
+                            matches!(chip.control, DossierControl::Details(_)).then_some(entity)
+                        })
+                        .expect("details");
+                    if scenario == "absent" {
+                        app.world_mut().despawn(entity);
+                    } else {
+                        app.world_mut()
+                            .entity_mut(entity)
+                            .insert(CalculatedClip::FullyClipped);
+                    }
+                }
+                _ => unreachable!(),
+            }
+            app.world_mut().write_message(OpenArchiveEvidence(3));
+            app.update();
+            assert_eq!(
+                app.world().resource::<ArchiveEvidenceReceipt>().result(3),
+                Some(Err("control_stale_or_unavailable")),
+                "{scenario}"
+            );
+            assert!(
+                !app.world().resource::<DossierPresentation>().details_open,
+                "{scenario}"
+            );
+        }
+    }
+
+    pub(crate) fn evidence_control(app: &mut App) -> (Entity, Option<ObservationContext>) {
+        app.world_mut()
+            .query::<(Entity, &PlaceChipNode)>()
+            .iter(app.world())
+            .find_map(|(entity, chip)| match &chip.control {
+                DossierControl::Details(scope) => Some((entity, scope.observer.clone())),
+                _ => None,
+            })
+            .expect("fixture has one evidence control")
+    }
+
+    #[test]
+    fn private_open_refuses_queued_ordinary_open_without_closing() {
+        let (mut app, _) = evidence_route_app();
+        let durable_tick = app.world().resource::<ObserverSession>().durable_tick;
+        let (entity, context) = evidence_control(&mut app);
+        let selected = app.world().resource::<SelectedCounty>().0;
+        let session = app.world().resource::<ObserverSession>().context();
+        let installed = app.world().resource::<ActiveCountyDossier>().clone();
+        app.world_mut()
+            .trigger(ObserverKeyboardActivate { entity, context });
+        app.world_mut().write_message(OpenArchiveEvidence(10));
+        app.update();
+        assert!(
+            app.world().resource::<DossierPresentation>().details_open,
+            "the private request must not close a disclosure opened ahead of it"
+        );
+        assert_eq!(
+            app.world().resource::<ArchiveEvidenceReceipt>().result(10),
+            Some(Err("ordinary_handler_refused"))
+        );
+        assert_eq!(app.world().resource::<SelectedCounty>().0, selected);
+        assert_eq!(app.world().resource::<ObserverSession>().context(), session);
+        assert_eq!(*app.world().resource::<ActiveCountyDossier>(), installed);
+        assert_eq!(
+            app.world().resource::<ObserverSession>().durable_tick,
+            durable_tick
+        );
+    }
+
+    #[test]
+    fn private_open_receipt_survives_a_later_ordinary_close() {
+        let (mut app, _) = evidence_route_app();
+        let (entity, context) = evidence_control(&mut app);
+        app.add_systems(
+            Update,
+            (move |mut commands: Commands| {
+                commands.trigger(ObserverKeyboardActivate {
+                    entity,
+                    context: context.clone(),
+                });
+            })
+            .after(open_archive_evidence)
+            .before(apply_page_requests),
+        );
+        app.world_mut().write_message(OpenArchiveEvidence(11));
+        app.update();
+        assert!(
+            !app.world().resource::<DossierPresentation>().details_open,
+            "the later ordinary activation retains toggle semantics"
+        );
+        assert_eq!(
+            app.world().resource::<ArchiveEvidenceReceipt>().result(11),
+            Some(Ok(())),
+            "the private open succeeded before the ordinary close"
+        );
+    }
+
+    #[test]
+    fn private_open_refuses_scope_changed_before_handler_consumption() {
+        let (mut app, _) = evidence_route_app();
+        let durable_tick = app.world().resource::<ObserverSession>().durable_tick;
+        let selected = app.world().resource::<SelectedCounty>().0;
+        let session = app.world().resource::<ObserverSession>().context();
+        let installed = app.world().resource::<ActiveCountyDossier>().clone();
+        app.add_systems(
+            Update,
+            (|mut refresh: ResMut<DossierRefresh>| {
+                refresh.0 += 1;
+            })
+            .after(open_archive_evidence)
+            .before(apply_page_requests),
+        );
+        app.world_mut().write_message(OpenArchiveEvidence(12));
+        app.update();
+        assert_eq!(
+            app.world().resource::<ArchiveEvidenceReceipt>().result(12),
+            Some(Err("ordinary_handler_refused"))
+        );
+        assert!(!app.world().resource::<DossierPresentation>().details_open);
+        assert_eq!(app.world().resource::<SelectedCounty>().0, selected);
+        assert_eq!(app.world().resource::<ObserverSession>().context(), session);
+        assert_eq!(*app.world().resource::<ActiveCountyDossier>(), installed);
+        assert_eq!(
+            app.world().resource::<ObserverSession>().durable_tick,
+            durable_tick
+        );
+    }
+
+    /// The subject card with its systems, before the app starts; the app is in a live game.
+    fn subject_card_app() -> (App, Handle<Font>) {
+        let campaign = CampaignId::from_uuid(Uuid::nil());
+        let mut session = ObserverSession::new(campaign);
+        session.ready(1, Some("a".repeat(64)));
+        assert!(session.installed(&session.context()));
+        let frame = frame(&session, &"a".repeat(64));
+        let installed = installed(&session, &"a".repeat(64));
+        let view = DossierPageView::Subject(Box::new(SubjectPageRequest {
+            scope: installed.scope.clone(),
+            kind: "county".into(),
+            id: "26163".into(),
+            label: Some("Wayne County".into()),
+        }));
+        let atlas = CountyAtlas::parse(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../assets/map/county_atlas.bin"
+        )))
+        .expect("fixture atlas");
+        let selected = SelectedCounty(atlas.index_of_fips("26163"));
+        let (mut app, font) = crate::test_support::ui_text_app();
+        app.insert_resource(atlas)
+            .insert_resource(selected)
+            .insert_resource(session)
+            .insert_resource(frame)
+            .insert_resource(DossierCampaignId(campaign))
+            .init_resource::<ObserverUiState>()
+            .insert_resource(ActiveCountyDossier(Some(installed)))
+            .insert_resource(view)
+            .init_resource::<DossierRefresh>()
+            .init_resource::<DossierFetchState>()
+            .init_resource::<DossierPresentation>()
+            .add_systems(Startup, spawn_dossier_card)
+            .add_systems(Update, (repaint_dossier_card, polish_observer_card).chain());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
+        (app, font)
+    }
+
+    #[test]
+    fn archive_control_labels_have_real_font_layout_in_card() {
+        let (mut app, font) = subject_card_app();
+        app.finish();
+        app.cleanup();
+        app.update();
+        for mut text_font in app
+            .world_mut()
+            .query::<&mut TextFont>()
+            .iter_mut(app.world_mut())
+        {
+            text_font.font = font.clone().into();
+        }
+        for _ in 0..4 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let controls: Vec<_> = world
+            .query::<(&PlaceChipNode, &Children, &ComputedNode)>()
+            .iter(world)
+            .filter_map(|(chip, children, node)| {
+                let label = match &chip.control {
+                    DossierControl::Back(_) => "Back to county",
+                    DossierControl::Details(_) => "Evidence and changes",
+                    _ => return None,
+                };
+                Some((label, children[0], node.size()))
+            })
+            .collect();
+        assert_eq!(controls.len(), 2);
+        for (label, child, parent_size) in controls {
+            assert_eq!(world.get::<Text>(child).expect("control label").0, label);
+            let size = world
+                .get::<ComputedNode>(child)
+                .expect("label layout")
+                .size();
+            assert!(
+                size.is_finite() && size.x > 0.0 && size.y > 0.0,
+                "{label}: {size:?}"
+            );
+            assert!(
+                size.x <= parent_size.x,
+                "{label}: {size:?} in {parent_size:?}"
+            );
+        }
+    }
+
     #[test]
     fn pending_evidence_expansion_explicitly_waits_instead_of_claiming_empty_history() {
         let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::nil()));
@@ -2328,7 +3391,7 @@ mod tests {
             page: Some(page),
             reason: ArchiveDossierPending::ReceiptProcessing,
         };
-        let rows = evidence_rows(&installed.read);
+        let rows = technical_evidence_rows(&installed.read);
         assert_eq!(rows[0][0].text, "Changes await Archive completion.");
         let text: String = rows
             .iter()
@@ -2340,6 +3403,84 @@ mod tests {
     }
 
     #[test]
+    fn archive_technical_toggle_keeps_admitted_page_and_exact_citations() {
+        let (mut app, _) = evidence_route_app();
+        app.world_mut().write_message(OpenArchiveEvidence(1));
+        app.update();
+        let installed = app
+            .world()
+            .resource::<ActiveCountyDossier>()
+            .0
+            .as_ref()
+            .expect("admitted page")
+            .clone();
+        assert!(!app.world().resource::<DossierPresentation>().technical_open);
+        app.world_mut()
+            .write_message(DossierControl::Technical(installed.scope.clone()));
+        app.update();
+        assert!(app.world().resource::<DossierPresentation>().technical_open);
+        let retained = app
+            .world()
+            .resource::<ActiveCountyDossier>()
+            .0
+            .as_ref()
+            .expect("toggle must not clear admitted page");
+        assert_eq!(retained.scope, installed.scope);
+        let technical: String = technical_evidence_rows(&retained.read)
+            .iter()
+            .flatten()
+            .map(|part| part.text.as_str())
+            .collect();
+        assert!(
+            technical.contains("Exact retained narrative") && technical.contains(&"02".repeat(32))
+        );
+        let citation: String =
+            dossier_compose::retained_signal_segments(&signal(), SignalDetailLevel::Technical)
+                .iter()
+                .map(|part| part.text.as_str())
+                .collect();
+        assert!(citation.contains("observed-source") && citation.contains("exact/locator"));
+        app.world_mut().resource_mut::<DossierRefresh>().0 += 1;
+        app.world_mut()
+            .write_message(DossierControl::Technical(installed.scope));
+        app.update();
+        assert!(
+            app.world().resource::<DossierPresentation>().technical_open,
+            "stale toggle rejected"
+        );
+    }
+
+    #[test]
+    fn ordinary_archive_evidence_keeps_readable_values_without_technical_publication() {
+        let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::nil()));
+        session.ready(1, Some("a".repeat(64)));
+        let installed = installed(&session, &"a".repeat(64));
+        let text: String = evidence_rows(&installed.read)
+            .iter()
+            .flatten()
+            .map(|part| part.text.as_str())
+            .collect();
+        assert!(
+            text.contains("observed at period 1"),
+            "dated observation: {text}"
+        );
+        assert!(
+            !text.contains("Content SHA256") && !text.contains("Original publication"),
+            "{text}"
+        );
+        let text: String =
+            dossier_compose::retained_signal_segments(&signal(), SignalDetailLevel::Expanded)
+                .iter()
+                .map(|part| part.text.as_str())
+                .collect();
+        assert!(text.contains("Original jobs label: 1469 annual average jobs"));
+        assert!(
+            !text.contains("Field:") && !text.contains("Locator:"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn retained_signal_labels_and_citations_are_not_reconstructed_from_atom_keys() {
         let signal = signal();
         let collapsed =
@@ -2347,7 +3488,7 @@ mod tests {
         assert_eq!(collapsed[0].text, "Original jobs label: ");
         assert_eq!(collapsed[1].text, "1469 annual average jobs");
         let expanded =
-            dossier_compose::retained_signal_segments(&signal, SignalDetailLevel::Expanded);
+            dossier_compose::retained_signal_segments(&signal, SignalDetailLevel::Technical);
         assert!(expanded[2].text.contains("observed-source"));
         assert!(expanded[2].text.contains("exact/locator"));
     }
@@ -2356,7 +3497,7 @@ mod tests {
     fn rendered_signal_rows_stack_and_wrap_without_losing_citation_bytes() {
         let rows = vec![dossier_compose::retained_signal_segments(
             &signal(),
-            SignalDetailLevel::Expanded,
+            SignalDetailLevel::Technical,
         )];
         let expected: String = rows[0].iter().map(|part| part.text.as_str()).collect();
         let mut app = App::new();
@@ -2430,5 +3571,102 @@ mod tests {
         assert!(DossierFetchError::ReadFailed("connection refused".into())
             .to_string()
             .starts_with("Archive fetch failed — "));
+    }
+
+    #[derive(Resource, Default)]
+    struct WikiWayInProbe(Vec<WikiPageRequested>);
+
+    fn probe_wiki_requests(
+        mut reader: MessageReader<WikiPageRequested>,
+        mut probe: ResMut<WikiWayInProbe>,
+    ) {
+        for request in reader.read() {
+            probe.0.push(request.clone());
+        }
+    }
+
+    #[test]
+    fn the_subject_page_way_in_opens_the_archive_wiki_for_its_subject() {
+        let campaign = CampaignId::from_uuid(Uuid::nil());
+        let mut session = ObserverSession::new(campaign);
+        session.ready(1, Some("a".repeat(64)));
+        assert!(session.installed(&session.context()));
+        let frame = frame(&session, &"a".repeat(64));
+        let installed = installed(&session, &"a".repeat(64));
+        let view = DossierPageView::Subject(Box::new(SubjectPageRequest {
+            scope: installed.scope.clone(),
+            kind: "county".into(),
+            id: "26163".into(),
+            label: Some("Wayne County".into()),
+        }));
+        let atlas = CountyAtlas::parse(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../assets/map/county_atlas.bin"
+        )))
+        .expect("fixture atlas");
+        let selected = SelectedCounty(atlas.index_of_fips("26163"));
+        let (mut app, _font) = crate::test_support::ui_text_app();
+        app.insert_resource(atlas)
+            .insert_resource(selected)
+            .insert_resource(session)
+            .insert_resource(frame)
+            .insert_resource(DossierCampaignId(campaign))
+            .init_resource::<ObserverUiState>()
+            .insert_resource(ActiveCountyDossier(Some(installed)))
+            .insert_resource(view)
+            .init_resource::<DossierRefresh>()
+            .init_resource::<DossierFetchState>()
+            .init_resource::<DossierPresentation>()
+            .init_resource::<WikiWayInProbe>()
+            .add_message::<WikiPageRequested>()
+            .add_observer(wiki_way_in_activate)
+            .add_systems(Startup, spawn_dossier_card)
+            .add_systems(PreUpdate, focus_eligibility)
+            .add_systems(Update, probe_wiki_requests)
+            .add_systems(Update, (repaint_dossier_card, polish_observer_card).chain());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.update();
+
+        let way_in: Vec<(Entity, &WikiWayInNode)> = app
+            .world_mut()
+            .query::<(Entity, &WikiWayInNode)>()
+            .iter(app.world())
+            .collect();
+        assert_eq!(way_in.len(), 1, "the subject page carries one way-in");
+        let (entity, node) = way_in[0];
+        let focus = app
+            .world()
+            .get::<crate::observer_focus::ObserverFocusTarget>(entity)
+            .expect("the way-in carries a focus target");
+        assert!(
+            focus.available,
+            "the way-in is admitted into the focus tree on the subject page"
+        );
+        assert_eq!(
+            node.request.target.subject().kind(),
+            ArchiveSubjectKind::County
+        );
+        assert_eq!(node.request.target.subject().id(), "26163");
+        assert_eq!(node.request.target.label(), Some("Wayne County"));
+
+        app.world_mut().trigger(ObserverKeyboardActivate {
+            entity,
+            context: None,
+        });
+        app.update();
+        let probe = app.world().resource::<WikiWayInProbe>();
+        assert_eq!(probe.0.len(), 1, "activation opens one wiki page request");
+        assert_eq!(
+            probe.0[0].target.subject().kind(),
+            ArchiveSubjectKind::County
+        );
+        assert_eq!(probe.0[0].target.subject().id(), "26163");
+        assert_eq!(probe.0[0].target.label(), Some("Wayne County"));
     }
 }

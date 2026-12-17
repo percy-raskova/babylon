@@ -29,8 +29,12 @@ impl PublicBudgetReceipt {
                 PublicTransferTreatment::HouseholdIncomeSupport,
                 AccountId::Household(_)
             ) | (
-                PublicTransferTreatment::ProviderOperatingGrant,
+                PublicTransferTreatment::ProviderOperatingGrant
+                    | PublicTransferTreatment::AgencyPayroll,
                 AccountId::Site(_)
+            ) | (
+                PublicTransferTreatment::AgencyAppropriation,
+                AccountId::Organization(_)
             )
         ) {
             return Err(MaterialCircuitError::FinancialInvariant);

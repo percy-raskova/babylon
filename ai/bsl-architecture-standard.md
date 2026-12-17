@@ -160,7 +160,9 @@ largest exact remainders, and enum-order tie-breaking to partition all `2^64`
 tickets. Only the selected branch body evaluates. Static fuel includes draw
 cost, every mass cost, and the maximum branch-body cost. Branches cannot emit
 or nest a choice. A shared cause uses one joint kernel; the language declares
-no implicit independence. A kernel that participates in a finite projection
+no implicit independence. Amendment AN permits one declared independence,
+between the choices of different actors in one period; it is not built yet.
+A kernel that participates in a finite projection
 can write material state only through `update-node self`. Cross-node, edge,
 hyperedge, and graph-shape writes require one joint carrier kernel and refuse
 V1 enumeration.

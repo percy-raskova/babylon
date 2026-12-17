@@ -1,4 +1,6 @@
 //! Material actor identities; location, technical function and ownership are separate.
+use super::grain::RepresentativeHouseholdKey;
+use super::grain::RepresentativeWorkplaceKey;
 
 use super::NationalGamePolicyError;
 use crate::national_cohorts::CohortKey;
@@ -8,15 +10,24 @@ use babylon_kernel::economic_location::EconomicLocation;
 
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_kernel::content_digest;
-use babylon_material_circuit::{FinalDemandPrincipalId, SiteId, StaffingPoolId};
+use babylon_material_circuit::{FinalDemandPrincipalId, GoodId, SiteId, StaffingPoolId};
 
 /// Qualified BSCN scope shared by every national graph subject.
 pub const NATIONAL_SCENARIO_ID: &str = "economy/national-world";
+
+/// Stable identity of a national scenario commodity, independent of its display label.
+#[must_use]
+pub fn commodity_good_id(key: &str) -> GoodId {
+    let mut bytes = b"NationalGoodV1\0".to_vec();
+    bytes.extend_from_slice(key.as_bytes());
+    GoodId::from_bytes(content_digest::sha256_of(&bytes))
+}
 
 /// The observation supporting activity, or a named Designed placement.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResidentWorkplaceSource {
     Qcew(CohortKey),
+    Representative(RepresentativeWorkplaceKey),
     HouseholdEnterprise,
     ResidentEmployerFallback,
 }
@@ -165,5 +176,49 @@ fn target(
         ownership,
         allocation_weight,
         source,
+    }
+}
+
+/// Construct the current representative from the complete occupied source key.
+pub(super) fn representative_workplace(
+    key: RepresentativeWorkplaceKey,
+    location: EconomicLocation,
+) -> ResidentWorkplaceTarget {
+    let mut bytes = b"NationalRepresentativeWorkplaceV1\0".to_vec();
+    bytes.extend_from_slice(&key.catchment.0);
+    bytes.push(key.position as u8);
+    bytes.extend_from_slice(key.function.source_key().as_bytes());
+    bytes.push(0);
+    bytes.extend_from_slice(key.ownership.source_code().as_bytes());
+    bytes.push(key.source_kind as u8);
+    let digest = content_digest::sha256_of(&bytes);
+    target(
+        location,
+        key.function,
+        key.ownership,
+        0,
+        &bytes,
+        format!("site-{}", content_digest::base32(&digest)),
+        ResidentWorkplaceSource::Representative(key),
+    )
+}
+/// Household ownership is fixed by catchment, position and captured budget kind.
+pub(super) fn representative_household(
+    key: RepresentativeHouseholdKey,
+) -> (FinalDemandPrincipalId, StableElementKey) {
+    let mut bytes = b"NationalRepresentativeHouseholdV1\0".to_vec();
+    bytes.extend_from_slice(&key.catchment.0);
+    bytes.push(key.position as u8);
+    bytes.push(key.budget as u8);
+    let principal = FinalDemandPrincipalId::from_bytes(content_digest::sha256_of(&bytes));
+    (principal, principal_subject(principal))
+}
+pub(super) fn principal_subject(principal: FinalDemandPrincipalId) -> StableElementKey {
+    StableElementKey::Node {
+        scenario: NATIONAL_SCENARIO_ID.into(),
+        local_name: format!(
+            "household-{}",
+            content_digest::base32(&principal.as_bytes())
+        ),
     }
 }

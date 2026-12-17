@@ -4,6 +4,7 @@ use super::EquipmentBinding;
 use super::EquipmentDefinition;
 use super::ProductiveEquipment;
 
+use crate::technique::MachineRate;
 use crate::RollingProcessSupply;
 use crate::{
     EquipmentPosition, InstalledEquipmentCohort, InstalledProcessCapacity, MaterialCircuitError,
@@ -48,7 +49,7 @@ impl ProductiveEquipment {
         Ok((b, &self.definitions[i]))
     }
 
-    /// Exact gross current-period supply from installed cohorts.
+    /// Exact gross current-period supply from installed cohorts at the catalog's technique (step 0).
     ///
     /// # Errors
     /// Refuses a missing binding or an overflowing aggregate.
@@ -57,21 +58,30 @@ impl ProductiveEquipment {
         cohorts: &[InstalledEquipmentCohort],
         period: u64,
     ) -> Result<Vec<InstalledProcessCapacity>> {
+        self.capacities_at(cohorts, period, |_, definition| {
+            Ok(MachineRate::catalog(definition))
+        })
+    }
+
+    /// Exact gross current-period supply from installed cohorts, each process's machines at the rate `rate`
+    /// gives it (PER-388): the cohorts usable by `period` rounded once a process.
+    ///
+    /// # Errors
+    /// Refuses a missing binding, what `rate` refuses, or an overflowing aggregate.
+    pub(crate) fn capacities_at(
+        &self,
+        cohorts: &[InstalledEquipmentCohort],
+        period: u64,
+        rate: impl Fn(ProcessId, &EquipmentDefinition) -> Result<MachineRate>,
+    ) -> Result<Vec<InstalledProcessCapacity>> {
         let mut rows = Vec::with_capacity(self.bindings.len());
         for binding in &self.bindings {
             let (_, definition) = self.definition(binding.process_id)?;
-            let mut capacity = 0_u64;
-            for cohort in &cohorts[cohorts_for(cohorts, binding.process_id)] {
-                if cohort.usable_from_period <= period {
-                    let nameplate = cohort
-                        .units
-                        .checked_mul(definition.batches_per_unit_per_period)
-                        .ok_or(MaterialCircuitError::Arithmetic)?;
-                    capacity = capacity
-                        .checked_add(nameplate.min(cohort.remaining_service_batches))
-                        .ok_or(MaterialCircuitError::Arithmetic)?;
-                }
-            }
+            let capacity =
+                rate(binding.process_id, definition)?.capacity(&crate::technique::usable(
+                    &cohorts[cohorts_for(cohorts, binding.process_id)],
+                    period,
+                ))?;
             rows.push(InstalledProcessCapacity {
                 process_id: binding.process_id,
                 site_id: binding.site_id,
@@ -84,7 +94,8 @@ impl ProductiveEquipment {
 }
 
 impl RollingProcessSupply {
-    /// Exact gross current-period supply, with one captured owner.
+    /// Exact gross current-period supply, with one captured owner, at the catalog's technique (step 0): what the
+    /// opening compiles. `technique::process_capacities` reads each process at the step it stands at.
     /// # Errors
     /// Refuses missing bindings or overflowing aggregate capacity.
     pub fn capacities(

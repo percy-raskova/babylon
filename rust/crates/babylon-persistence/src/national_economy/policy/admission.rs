@@ -1,18 +1,37 @@
-use super::{
-    GameCommodity, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
-    GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameMarketPolicy, GameNeed,
-    GamePrice, GameProfile, GameRecipe, GameServiceReach, NationalGamePolicy,
-    NationalGamePolicyError,
+use super::builder_keys::{
+    self, RawFund, RawHandling, RawKeys, RawLuxuryScale, RawMapBasis, RawOpeningCustom,
+    RawPlaceGrant, RawProgram, RawWant,
 };
+use super::{
+    GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
+    GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
+    GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
+    GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
+    GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
+    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
+    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+};
+use crate::national_economy::grain::NationalGrainError;
+use crate::national_economy::grain::NationalGrainGeneration;
+use crate::national_economy::grain::NationalGrainPolicy;
 use crate::national_transport::CargoClass;
 use babylon_kernel::currency::Currency;
-use babylon_kernel::economic_identity::EconomicFunction;
-use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_material_circuit::{CompanyConditionOrder, CompanyPortfolioPolicy};
 
-use super::GameAidPolicy;
 use super::GameOrganizerPolicy;
+use super::{
+    GameAidPolicy, GameCityPdPolicy, GameCountyReviewPolicy, GameDetentionPolicy, GameForcePolicy,
+    GameForces, GameHouseholdSupportClaimant,
+};
+use crate::national_economy::companies::{
+    CompanyCaptureError, CompanyPolicy, ExperimentalPopulation,
+};
 use babylon_kernel::content_digest;
-use babylon_material_circuit::{CommodityKind, GoodId, HouseholdNeedBasis, ServiceStage, UnitId};
+use babylon_material_circuit::{
+    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId, MEMBER_DUES_BPS,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,31 +40,303 @@ type Error = NationalGamePolicyError;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawPolicy {
+    companies: Option<RawCompanies>,
+    grain: RawGrain,
     schema_version: u16,
     evidence_class: String,
     period_days: u64,
     work_hours_per_person: u64,
-    default_wage_micros_per_hour: i128,
+    default_wage_micros_per_hour: Option<i128>,
     opening_pantry_periods: u64,
     opening_input_periods: u64,
     working_capital_periods: u64,
     retailer_buffer_periods: u64,
     resource_reserve_output_periods: u64,
-    handling_hours_per_unit: u64,
+    handling_hours_per_unit: Option<u64>,
     missing_peer_weight_per_establishment: u64,
     household_enterprise_function: String,
     financial: RawFinancial,
     households: RawHouseholds,
     household_time: RawHouseholdTime,
+    household_lifecycle: Option<RawHouseholdLifecycle>,
     aid: GameAidPolicy,
+    household_support_claimant: Option<RawHouseholdSupportClaimant>,
+    city_pd: Option<RawCityPd>,
+    state_police: Option<RawForce>,
+    federal_force: Option<RawForce>,
+    county_review: Option<RawCountyReview>,
     organizer: GameOrganizerPolicy,
     markets: RawMarkets,
     equipment: RawEquipment,
     commodity: BTreeMap<String, RawCommodity>,
     process: BTreeMap<String, RawRecipe>,
     household_needs: Vec<RawNeed>,
+    household_wants: Option<Vec<RawWant>>,
+    fund: Option<RawFund>,
+    programs: Option<Vec<RawProgram>>,
+    luxury_scale: Option<RawLuxuryScale>,
+    place_grants: Option<Vec<RawPlaceGrant>>,
+    opening_custom: Option<RawOpeningCustom>,
+    equipment_ways: Option<RawEquipmentWays>,
+    class_hypergraph: Option<RawClassHypergraph>,
+    abroad: Option<RawAbroad>,
+    credit: Option<RawCredit>,
+    economy_adjustment: Option<RawEconomyAdjustment>,
+    mechanization: Option<RawMechanization>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawHouseholdSupportClaimant {
+    evidence_class: String,
+    county: String,
+    households: u64,
+    reserve_persons: u64,
+}
+
+impl RawHouseholdSupportClaimant {
+    fn admit(self) -> Result<GameHouseholdSupportClaimant, Error> {
+        if self.evidence_class != "Designed" {
+            return Err(Error::Evidence);
+        }
+        if self.county != "26163" || self.households == 0 || self.households > self.reserve_persons
+        {
+            return Err(Error::Profile("Wayne household support claimant".into()));
+        }
+        Ok(GameHouseholdSupportClaimant {
+            county: babylon_kernel::geography::CountyGeoid::try_from(self.county.as_str())
+                .map_err(|_| Error::Location)?,
+            households: self.households,
+            reserve_persons: self.reserve_persons,
+        })
+    }
+}
+
+/// One raw shape for the forces above City PD (ADR347 B.1): `[state_police]` authors Observed
+/// positions and support, `[federal_force]` the national positions it takes Michigan's share
+/// of and no support.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawForce {
+    evidence_class: String,
+    positions: Option<u64>,
+    positions_source: Option<String>,
+    national_positions: Option<u64>,
+    national_positions_source: Option<String>,
+    detention_hours: u64,
+    detention_support_periods: Option<u64>,
+}
+
+impl RawForce {
+    fn admit_both(state: Option<Self>, federal: Option<Self>) -> Result<GameForces, Error> {
+        Ok(GameForces {
+            state_police: state.map(Self::admit_state_police).transpose()?,
+            federal_force: federal.map(Self::admit_federal).transpose()?,
+        })
+    }
+
+    fn admit_state_police(self) -> Result<GameForcePolicy, Error> {
+        if self.evidence_class != "Observed" {
+            return Err(Error::Evidence);
+        }
+        match self {
+            Self {
+                positions: Some(positions),
+                positions_source: Some(positions_source),
+                national_positions: None,
+                national_positions_source: None,
+                detention_hours,
+                detention_support_periods: Some(support),
+                ..
+            } if positions > 0
+                && !positions_source.trim().is_empty()
+                && detention_hours > 0
+                && support > 0 =>
+            {
+                Ok(GameForcePolicy {
+                    positions,
+                    positions_source,
+                    detention_hours,
+                    detention_support_periods: Some(support),
+                })
+            }
+            _ => Err(Error::Profile(
+                "state police positions, source, detention hours or support".into(),
+            )),
+        }
+    }
+
+    fn admit_federal(self) -> Result<GameForcePolicy, Error> {
+        if self.evidence_class != "Derived" {
+            return Err(Error::Evidence);
+        }
+        match self {
+            Self {
+                positions: None,
+                positions_source: None,
+                national_positions: Some(positions),
+                national_positions_source: Some(positions_source),
+                detention_hours,
+                detention_support_periods: None,
+                ..
+            } if positions > 0 && !positions_source.trim().is_empty() && detention_hours > 0 => {
+                Ok(GameForcePolicy {
+                    positions,
+                    positions_source,
+                    detention_hours,
+                    detention_support_periods: None,
+                })
+            }
+            _ => Err(Error::Profile(
+                "federal force national positions, source or detention hours".into(),
+            )),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCityPd {
+    evidence_class: String,
+    positions: u64,
+    positions_source: String,
+    visits_per_period: u64,
+    visit_hours: u64,
+    detention_hours: Option<u64>,
+    detention_support_periods: Option<u64>,
+}
+
+impl RawCityPd {
+    fn admit(self) -> Result<GameCityPdPolicy, Error> {
+        if self.evidence_class != "Designed" {
+            return Err(Error::Evidence);
+        }
+        if self.positions == 0
+            || self.visits_per_period == 0
+            || self.visit_hours == 0
+            || self.positions_source.trim().is_empty()
+        {
+            return Err(Error::Profile("City PD positions, source or visits".into()));
+        }
+        let detention = match (self.detention_hours, self.detention_support_periods) {
+            (None, None) => None,
+            (Some(force_hours), Some(support_periods))
+                if force_hours > 0 && support_periods > 0 =>
+            {
+                Some(GameDetentionPolicy {
+                    force_hours,
+                    support_periods,
+                })
+            }
+            _ => return Err(Error::Profile("City PD detention hours or support".into())),
+        };
+        Ok(GameCityPdPolicy {
+            positions: self.positions,
+            positions_source: self.positions_source,
+            visits_per_period: self.visits_per_period,
+            visit_hours: self.visit_hours,
+            detention,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCountyReview {
+    evidence_class: String,
+    county: String,
+    first_session_period: u64,
+    session_hours: u64,
+    bring_hours: u64,
+    administration_label: String,
+    claimants_body_label: String,
+    aid_body_label: String,
+}
+
+impl RawCountyReview {
+    fn admit(self) -> Result<GameCountyReviewPolicy, Error> {
+        if self.evidence_class != "Designed" {
+            return Err(Error::Evidence);
+        }
+        let invalid_text =
+            |text: &String| text.trim().is_empty() || text.len() > 128 || text.contains('\0');
+        if self.first_session_period == 0
+            || self.session_hours == 0
+            || self.bring_hours == 0
+            || [
+                &self.administration_label,
+                &self.claimants_body_label,
+                &self.aid_body_label,
+            ]
+            .into_iter()
+            .any(invalid_text)
+        {
+            return Err(Error::Profile("county review terms".into()));
+        }
+        Ok(GameCountyReviewPolicy {
+            county: babylon_kernel::geography::CountyGeoid::try_from(self.county.as_str())
+                .map_err(|_| Error::Location)?,
+            first_session_period: self.first_session_period,
+            session_hours: self.session_hours,
+            bring_hours: self.bring_hours,
+            administration_label: self.administration_label,
+            claimants_body_label: self.claimants_body_label,
+            aid_body_label: self.aid_body_label,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawHouseholdLifecycle {
+    initial_age_distribution: InitialAgeDistribution,
+    births_per_million_working_age_per_period: u32,
+    deaths_per_million_per_period: [u32; 4],
+    external_eligible_age_bps: [u16; 3],
+}
+
+impl RawHouseholdLifecycle {
+    fn admit(self) -> Result<GameHouseholdLifecyclePolicy, Error> {
+        if self
+            .external_eligible_age_bps
+            .into_iter()
+            .map(u32::from)
+            .sum::<u32>()
+            != 10_000
+            || self.births_per_million_working_age_per_period > 1_000_000
+            || self
+                .deaths_per_million_per_period
+                .iter()
+                .any(|rate| *rate > 1_000_000)
+        {
+            return Err(Error::Profile(
+                "household lifecycle rates or external age mix".into(),
+            ));
+        }
+        Ok(GameHouseholdLifecyclePolicy {
+            initial_age_distribution: self.initial_age_distribution,
+            rates: babylon_material_circuit::HouseholdLifecycleRates {
+                births_per_million_working_age_per_period: self
+                    .births_per_million_working_age_per_period,
+                deaths_per_million_per_period: self.deaths_per_million_per_period,
+            },
+            external_eligible_age_bps: self.external_eligible_age_bps,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCompanies {
+    experiment_controller_count: Option<u16>,
+    inherited_grain_policy_sha256: [u8; 32],
+    opening_employment_bps: [u16; 3],
+    opening_treasury_bps: u16,
+    portfolio_weights: [[u16; 4]; 4],
+    high_utilization_bps: u16,
+    history_periods: u8,
+    modest_expansion_bps: u16,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +350,8 @@ struct RawCommodity {
     minimum_price_micros: Option<i128>,
     maximum_price_micros: Option<i128>,
     price_step_micros: Option<i128>,
+    handling_hours: Option<u64>,
+    handling_units: Option<u64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,6 +360,7 @@ struct RawRecipe {
     output_units_per_batch: u64,
     labor_hours_per_batch: u64,
     inputs: BTreeMap<String, u64>,
+    margin_bps: Option<u32>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,25 +369,29 @@ struct RawNeed {
     basis: String,
     units_per_basis: u64,
 }
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawProfile {
     participation_bps: u16,
     opening_employment_bps: u16,
     persons_per_household: u64,
-    wage_micros_per_hour: i128,
+    wage_micros_per_hour: Option<i128>,
+    wage_fraction_bps: Option<u16>,
     price_scale_bps: u16,
-    function_weights_bps: [u16; 10],
+    export_bps: Option<BTreeMap<String, u16>>,
+    function_weights_bps: Vec<u16>,
 }
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawDependency {
     participation_bps: u16,
     opening_employment_bps: u16,
     persons_per_household: u64,
-    wage_micros_per_hour: i128,
+    wage_micros_per_hour: Option<i128>,
+    wage_fraction_bps: Option<u16>,
     price_scale_bps: u16,
-    function_weights_bps: [u16; 10],
+    export_bps: Option<BTreeMap<String, u16>>,
+    function_weights_bps: Vec<u16>,
     missing_population_game_persons: u64,
 }
 
@@ -101,6 +399,7 @@ struct RawDependency {
 #[serde(deny_unknown_fields)]
 struct RawHouseholds {
     private_owner_households_bps: u16,
+    next_forty_households_bps: Option<u16>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -125,45 +424,406 @@ struct RawHouseholdTime {
     unmet_hours_per_unit: BTreeMap<String, u64>,
 }
 
+/// The `[equipment_ways]` table as written (PER-379).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEquipmentWays {
+    makers: u8,
+}
+
+/// The `[class_hypergraph]` table as written (ADR342): the one campaign setting of the class hypergraph.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawClassHypergraph {
+    enabled: bool,
+}
+
+/// The `[abroad]` table as written (PER-378): experiment switches of the economy abroad.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAbroad {
+    #[serde(default)]
+    owning_class: bool,
+    periphery_technique: Option<RawPeripheryTechnique>,
+    ownership: Option<Vec<RawOwnershipClaim>>,
+}
+
+/// A row of `[[abroad.ownership]]` as written (PER-378).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOwnershipClaim {
+    issuer: String,
+    trade: Option<String>,
+    owner: String,
+    share_bps: u16,
+}
+
+/// The ownership table abroad: each row's issuer is `counties` or a place abroad, its trade one of the set or
+/// every private trade, its owner a place other than the issuer (abroad when the issuer is the counties), and its
+/// share above 0; the shares a row set's issuer and trade give away come to at most 10,000.
+fn abroad_ownership(
+    abroad: Option<&mut RawAbroad>,
+    trades: TradeSet,
+) -> Result<Option<Vec<GameOwnershipClaim>>, Error> {
+    let Some(rows) = abroad.and_then(|table| table.ownership.take()) else {
+        return Ok(None);
+    };
+    let bad = || Error::Profile("abroad.ownership".to_owned());
+    let mut claims = Vec::with_capacity(rows.len());
+    for row in rows {
+        let issuer = if row.issuer == "counties" {
+            OwnershipIssuer::Counties
+        } else {
+            match row.issuer.parse::<EconomicLocation>().map_err(|_| bad())? {
+                EconomicLocation::County(_) => return Err(bad()),
+                place => OwnershipIssuer::Abroad(place),
+            }
+        };
+        let owner = row.owner.parse::<EconomicLocation>().map_err(|_| bad())?;
+        let trade = row
+            .trade
+            .map(|key| trades.from_source_key(&key).ok_or_else(bad))
+            .transpose()?;
+        let at_home = matches!(owner, EconomicLocation::County(_));
+        if row.share_bps == 0
+            || issuer == OwnershipIssuer::Abroad(owner)
+            || (issuer == OwnershipIssuer::Counties && at_home)
+        {
+            return Err(bad());
+        }
+        claims.push(GameOwnershipClaim {
+            issuer,
+            trade,
+            owner,
+            share_bps: row.share_bps,
+        });
+    }
+    for claim in &claims {
+        for function in trades.functions() {
+            let given: u32 = claims
+                .iter()
+                .filter(|c| c.issuer == claim.issuer && c.trade.is_none_or(|t| t == *function))
+                .map(|c| u32::from(c.share_bps))
+                .sum();
+            if given > 10_000 {
+                return Err(bad());
+            }
+        }
+    }
+    Ok(Some(claims))
+}
+
+/// The `[abroad.periphery_technique]` table as written (PER-378).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPeripheryTechnique {
+    #[serde(rename = "periphery_below_bps")]
+    periphery_below: u16,
+    #[serde(rename = "price_distortion_bps")]
+    price_distortion: u32,
+    #[serde(rename = "output_per_worker_bps")]
+    output_per_worker: BTreeMap<String, u16>,
+    #[serde(rename = "need_weight_bps", default)]
+    need_weight: BTreeMap<String, u16>,
+    #[serde(rename = "factor_cap_bps", default)]
+    factor_cap: Option<u32>,
+    #[serde(default)]
+    tribute_follows_factor: bool,
+}
+
+/// The periphery technique: a threshold in 1..=10,000, a price distortion factor of 10,000 to 100,000 basis
+/// points, an output per worker above 0 for each of the twelve regions, need weights of at most 10,000 for
+/// household needs the scenario has, and a factor cap, if any, of 10,000 to 1,000,000 basis points.
+fn periphery_technique(
+    abroad: Option<&mut RawAbroad>,
+    household_needs: &[GameNeed],
+) -> Result<Option<GamePeripheryTechnique>, Error> {
+    let Some(raw) = abroad.and_then(|table| table.periphery_technique.take()) else {
+        return Ok(None);
+    };
+    if !(1..=10_000).contains(&raw.periphery_below)
+        || !(10_000..=100_000).contains(&raw.price_distortion)
+        || raw
+            .factor_cap
+            .is_some_and(|cap| !(10_000..=1_000_000).contains(&cap))
+    {
+        return Err(Error::Profile("periphery_technique".to_owned()));
+    }
+    if raw.output_per_worker.len() != ForeignCounterpart::ALL.len() {
+        return Err(Error::Shape);
+    }
+    let output_per_worker = raw
+        .output_per_worker
+        .into_iter()
+        .map(|(key, bps)| {
+            let counterpart =
+                ForeignCounterpart::from_key(&key).ok_or_else(|| Error::Profile(key.clone()))?;
+            if bps == 0 {
+                return Err(Error::Profile(key));
+            }
+            Ok((counterpart, bps))
+        })
+        .collect::<Result<BTreeMap<_, _>, Error>>()?;
+    for (key, bps) in &raw.need_weight {
+        if *bps > 10_000 || !household_needs.iter().any(|need| need.key == *key) {
+            return Err(Error::Profile(key.clone()));
+        }
+    }
+    Ok(Some(GamePeripheryTechnique {
+        periphery_below: raw.periphery_below,
+        price_distortion: raw.price_distortion,
+        output_per_worker,
+        need_weight: raw.need_weight,
+        factor_cap: raw.factor_cap,
+        tribute_follows_factor: raw.tribute_follows_factor,
+    }))
+}
+
+/// The `[credit]` table as written (PER-393): experiment switches of credit.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCredit {
+    bills: bool,
+    public_debt: Option<RawPublicDebt>,
+}
+
+/// `[credit.public_debt]` (ADR362): the switch and its four numbers.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPublicDebt {
+    evidence_class: String,
+    base_rate_bps: u32,
+    base_rate_source: String,
+    step_bps: u32,
+    highest_rate_bps: u32,
+    highest_rate_source: String,
+    bound_periods: u32,
+    /// Whole dollars.
+    opening_debt_usd: u64,
+    opening_debt_class: String,
+    opening_debt_source: String,
+}
+
+/// The `[credit]` table, every instrument off where it is absent.
+fn admit_credit(raw: Option<RawCredit>) -> Result<GameCreditPolicy, Error> {
+    Ok(raw
+        .map(GameCreditPolicy::try_from)
+        .transpose()?
+        .unwrap_or_default())
+}
+
+impl TryFrom<RawCredit> for GameCreditPolicy {
+    type Error = Error;
+    fn try_from(raw: RawCredit) -> Result<Self, Self::Error> {
+        let public_debt = match raw.public_debt {
+            None => None,
+            Some(debt) => {
+                if debt.evidence_class != "Designed"
+                    || debt.base_rate_source.trim().is_empty()
+                    || debt.highest_rate_source.trim().is_empty()
+                    || debt.base_rate_bps > debt.highest_rate_bps
+                    || debt.highest_rate_bps > 10_000
+                    || debt.bound_periods == 0
+                    || debt.opening_debt_class != "Observed"
+                    || debt.opening_debt_source.trim().is_empty()
+                {
+                    return Err(Error::Profile("credit public debt terms".into()));
+                }
+                Some(GamePublicDebt {
+                    base_rate_bps: debt.base_rate_bps,
+                    step_bps: debt.step_bps,
+                    highest_rate_bps: debt.highest_rate_bps,
+                    bound_periods: debt.bound_periods,
+                    opening_debt: Currency::from_micro_units(
+                        i128::from(debt.opening_debt_usd) * 1_000_000,
+                    ),
+                })
+            }
+        };
+        Ok(Self {
+            bills: raw.bills,
+            public_debt,
+        })
+    }
+}
+
+/// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy, and
+/// the experiment switches of mechanization on reinvestment (PER-388), absent in the shipped game, of the pay
+/// fight's weighings (ADR323), which the shipped game writes true (the Director's ruling of 2026-12-08), and of
+/// members' dues (ADR323 PF3), which the shipped game writes true (the Director's ruling of 2026-12-10).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEconomyAdjustment {
+    enabled: bool,
+    mechanize_on_reinvest: Option<bool>,
+    pay_fight_weighings: Option<bool>,
+    member_dues: Option<bool>,
+}
+
+/// The pay fight's weighings: `On` exactly where the table writes the switch true.
+fn pay_fight_weighings(raw: Option<&RawEconomyAdjustment>) -> PayFightWeighings {
+    if raw.and_then(|table| table.pay_fight_weighings) == Some(true) {
+        PayFightWeighings::On
+    } else {
+        PayFightWeighings::Off
+    }
+}
+
+/// Members' dues: the Designed share of pay, exactly where the table writes both the weighings' switch and the
+/// dues' switch true. The weighings write the dues among a period's orders, so a world that does not weigh takes
+/// none.
+fn member_dues_bps(raw: Option<&RawEconomyAdjustment>) -> Option<u16> {
+    raw.filter(|table| table.pay_fight_weighings == Some(true) && table.member_dues == Some(true))
+        .map(|_| MEMBER_DUES_BPS)
+}
+
+/// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
+fn economy_adjustment(raw: Option<&RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
+    let Some(raw) = raw else {
+        return Ok(false);
+    };
+    if trades != TradeSet::Twelve {
+        return Err(Error::Profile("economy_adjustment".to_owned()));
+    }
+    Ok(raw.enabled)
+}
+
+/// The `[mechanization]` table as written (PER-388): the side file `mechanization.toml` of the rebuilt country.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMechanization {
+    evidence_class: String,
+    hours_cut_bps: u16,
+    cost_cut_bps: u16,
+    unlock_share_bps: u16,
+    floor_hours_bps: u16,
+}
+
+/// The terms of mechanization on reinvestment: `Some` exactly where the switch of `[economy_adjustment]` is on
+/// (a table admitted under schema 8 only), with its table `Designed`, its hours cut and its floor above 0 and under
+/// 10,000, its cost cut above 0 and under the hours cut, and its unlock share 1 to 10,000.
+///
+/// # Errors
+/// `Profile("mechanization")` for the switch without its table, the table without the switch, or a term out of
+/// its bounds; `Evidence` for a table that is not `Designed`.
+fn mechanization(
+    raw: Option<RawMechanization>,
+    adjustment: Option<&RawEconomyAdjustment>,
+) -> Result<Option<GameMechanization>, Error> {
+    let refused = || Error::Profile("mechanization".to_owned());
+    let switch = adjustment.and_then(|table| table.mechanize_on_reinvest) == Some(true);
+    let raw = match (raw, switch) {
+        (None, false) => return Ok(None),
+        (Some(raw), true) => raw,
+        _ => return Err(refused()),
+    };
+    if raw.evidence_class != "Designed" {
+        return Err(Error::Evidence);
+    }
+    let within = |bps: u16| (1..10_000).contains(&bps);
+    if !within(raw.hours_cut_bps)
+        || !within(raw.floor_hours_bps)
+        || !(1..raw.hours_cut_bps).contains(&raw.cost_cut_bps)
+        || !(1..=10_000).contains(&raw.unlock_share_bps)
+    {
+        return Err(refused());
+    }
+    Ok(Some(GameMechanization {
+        hours_cut_bps: raw.hours_cut_bps,
+        cost_cut_bps: raw.cost_cut_bps,
+        unlock_share_bps: raw.unlock_share_bps,
+        floor_hours_bps: raw.floor_hours_bps,
+    }))
+}
+
+/// The most makers a process may be given a way to.
+const MOST_EQUIPMENT_WAYS: u8 = 8;
+
+/// The makers a home process gets a way to: admitted under schema 8 only, from 2 to 8.
+fn equipment_ways(raw: Option<RawEquipmentWays>, trades: TradeSet) -> Result<Option<u8>, Error> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if trades != TradeSet::Twelve || !(2..=MOST_EQUIPMENT_WAYS).contains(&raw.makers) {
+        return Err(Error::Profile("equipment_ways".to_owned()));
+    }
+    Ok(Some(raw.makers))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEquipment {
-    batches_per_unit_per_period: u64,
-    service_batches_per_unit: u64,
+    batches_per_unit_per_period: Option<u64>,
+    service_batches_per_unit: Option<u64>,
     installation_hours_per_unit: u64,
     installation_inputs: BTreeMap<String, u64>,
     installation_workforce_hours_bps: u16,
     expansion_earnings_fraction_bps: u16,
-    opening_remaining_service_bps: [u16; 4],
+    opening_remaining_service_bps: Option<[u16; 4]>,
+    workers_per_machine: Option<BTreeMap<String, u64>>,
+    machine_life_periods: Option<u64>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawMarkets {
-    foreign_procurement_bps: u16,
+    foreign_procurement_bps: Option<u16>,
+    import_bps: Option<BTreeMap<String, u16>>,
+    place_services: Option<Vec<String>>,
+    crossing_services: Option<Vec<String>>,
+    country_services: Option<Vec<String>>,
     journey_timing: String,
     service_reach: String,
+    paying_order: Option<Vec<String>>,
+}
+
+/// Read the text under its size bound (E4): the schema is known only once the text is parsed, so a
+/// text above the older bound is parsed and refused as `Bounds` unless it is schema 8 or later.
+fn read_raw(source: &str) -> Result<RawPolicy, Error> {
+    if source.len() > MAX_POLICY_BYTES_SCHEMA_8 {
+        return Err(Error::Bounds);
+    }
+    let large = source.len() > MAX_POLICY_BYTES;
+    let raw: RawPolicy =
+        toml::from_str(source).map_err(|_| if large { Error::Bounds } else { Error::Syntax })?;
+    if large && raw.schema_version < 8 {
+        return Err(Error::Bounds);
+    }
+    Ok(raw)
+}
+
+/// Twelve trades from policy schema 8, ten before.
+const fn trade_set(schema_version: u16) -> TradeSet {
+    if schema_version >= 8 {
+        TradeSet::Twelve
+    } else {
+        TradeSet::Ten
+    }
 }
 
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
-    if source.len() > 65_536 {
-        return Err(Error::Bounds);
-    }
-    let raw: RawPolicy = toml::from_str(source).map_err(|_| Error::Syntax)?;
+    let mut raw = read_raw(source)?;
     validate_globals(&raw)?;
-    validate_organizer(&raw.organizer)?;
-    validate_aid(&raw.aid)?;
-    if !(1..=10_000).contains(&raw.households.private_owner_households_bps) {
-        return Err(Error::Profile("private owner household fraction".into()));
-    }
-    let households = GameHouseholdPolicy {
-        private_owner_households_bps: raw.households.private_owner_households_bps,
-    };
-    let commodities = commodities(raw.commodity)?;
-    let recipes = recipes(raw.process, &commodities)?;
+    let raw_keys = raw_keys(&mut raw);
+    let trades = trade_set(raw.schema_version);
+    let wages = wages(&raw, trades)?;
+    let grain = grain(&raw.grain)?;
+    let county_review_terms = review_and_aid(&mut raw)?;
+    let households = households(&raw.households, trades)?;
+    let mut commodities = commodities(raw.commodity, trades)?;
+    let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
+    let recipes = recipes(raw.process, &commodities, trades)?;
     let household_needs = needs(raw.household_needs, &commodities)?;
-    let counterparts = counterparts(raw.counterpart)?;
-    let dependency = dependency(raw.dependency)?;
+    let periphery_technique = periphery_technique(raw.abroad.as_mut(), &household_needs)?;
+    let counterparts = counterparts(raw.counterpart, trades, &commodities, &crossing_services)?;
+    let dependency = dependency(raw.dependency, trades, &commodities, &crossing_services)?;
+    let keys = builder_keys::admit(
+        raw_keys,
+        trades,
+        &mut commodities,
+        &household_needs,
+        raw.markets.paying_order.as_deref(),
+    )?;
     let financial = financial(raw.financial)?;
     let household_time = household_time(
         raw.household_time,
@@ -171,12 +831,26 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         raw.work_hours_per_person,
         &household_needs,
     )?;
-    let markets = markets(&raw.markets)?;
-    let equipment = equipment(raw.equipment, &commodities)?;
+    let markets = markets(
+        &raw.markets,
+        trades,
+        &commodities,
+        &household_needs,
+        &crossing_services,
+    )?;
+    let equipment = equipment(raw.equipment, &commodities, trades)?;
+    let source_digest = content_digest::sha256_of(source.as_bytes());
+    let grain_identity_policy_digest =
+        grain_identity_digest(raw.companies.as_ref(), source_digest)?;
     Ok(NationalGamePolicy {
+        companies: companies(raw.companies, raw.schema_version)?,
+        grain,
+        source_digest,
+        grain_identity_policy_digest,
         period_days: raw.period_days,
         work_hours_per_person: raw.work_hours_per_person,
-        default_wage: Currency::from_micro_units(raw.default_wage_micros_per_hour),
+        trades,
+        wages,
         opening_pantry_periods: raw.opening_pantry_periods,
         opening_input_periods: raw.opening_input_periods,
         working_capital_periods: raw.working_capital_periods,
@@ -186,22 +860,222 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         missing_peer_weight_per_establishment: raw.missing_peer_weight_per_establishment,
         household_enterprise_function: EconomicFunction::HouseholdServices,
         aid: raw.aid,
+        household_support_claimant: admit_optional(
+            raw.household_support_claimant,
+            RawHouseholdSupportClaimant::admit,
+        )?,
+        city_pd: admit_optional(raw.city_pd, RawCityPd::admit)?,
+        forces: RawForce::admit_both(raw.state_police, raw.federal_force)?,
+        county_review: county_review_terms,
         organizer: raw.organizer,
         financial,
         households,
         household_time,
+        household_lifecycle: admit_optional(raw.household_lifecycle, RawHouseholdLifecycle::admit)?,
         markets,
         equipment,
         commodities,
         recipes,
         household_needs,
+        household_wants: keys.wants,
+        fund: keys.fund,
+        programs: keys.programs,
+        luxury_scales: keys.luxury_scales,
+        place_services: keys.place_services,
+        crossing_services,
+        country_services: keys.country_services,
+        place_grants: keys.place_grants,
+        opening_custom: keys.opening_custom,
+        equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
+        class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
+        abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
+        periphery_technique,
+        abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
+        credit: admit_credit(raw.credit)?,
+        economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
+        mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
+        pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
+        member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
+        map_basis: keys.map_basis,
         counterparts,
         dependency,
     })
 }
 
+/// Admits an optional table: absent stays absent, present must admit.
+fn admit_optional<R, T>(
+    raw: Option<R>,
+    admit: impl FnOnce(R) -> Result<T, Error>,
+) -> Result<Option<T>, Error> {
+    raw.map(admit).transpose()
+}
+
+/// K1: the crossing services, admitted before the shares that name them.
+fn crossing_services(
+    markets: &mut RawMarkets,
+    trades: TradeSet,
+    goods: &BTreeMap<String, GameCommodity>,
+) -> Result<Vec<String>, Error> {
+    builder_keys::service_list(
+        markets.crossing_services.take(),
+        trades == TradeSet::Twelve,
+        goods,
+        &[],
+        "crossing_services",
+    )
+}
+
+/// The grain identity's policy digest: the company table's inherited one, else the text's own.
+fn grain_identity_digest(
+    companies: Option<&RawCompanies>,
+    source_digest: [u8; 32],
+) -> Result<[u8; 32], Error> {
+    let digest = companies.map_or(source_digest, |c| c.inherited_grain_policy_sha256);
+    if digest == [0; 32] {
+        return Err(Error::Shape);
+    }
+    Ok(digest)
+}
+
+/// The handling figures as written, by commodity key.
+fn handling_rows(commodities: &BTreeMap<String, RawCommodity>) -> RawHandling {
+    commodities
+        .iter()
+        .map(|(key, c)| (key.clone(), (c.handling_hours, c.handling_units)))
+        .collect()
+}
+
+/// Take the rebuilt opening's raw keys out of the policy.
+fn raw_keys(raw: &mut RawPolicy) -> RawKeys {
+    RawKeys {
+        handling: handling_rows(&raw.commodity),
+        wants: raw.household_wants.take(),
+        fund: raw.fund.take(),
+        programs: raw.programs.take(),
+        luxury_scale: raw.luxury_scale.take(),
+        basis: raw.grain.basis.take(),
+        place_services: raw.markets.place_services.take(),
+        country_services: raw.markets.country_services.take(),
+        place_grants: raw.place_grants.take(),
+        opening_custom: raw.opening_custom.take(),
+    }
+}
+
+/// Admit the optional company policy; schema 3 orders high demand before spare capacity.
+fn companies(
+    companies: Option<RawCompanies>,
+    schema_version: u16,
+) -> Result<Option<CompanyPolicy>, Error> {
+    companies
+        .map(|c| {
+            let mut terms = CompanyPolicy::try_new(
+                c.opening_employment_bps,
+                c.opening_treasury_bps,
+                CompanyPortfolioPolicy {
+                    condition_order: if schema_version == 3 {
+                        CompanyConditionOrder::HighDemandBeforeSpare
+                    } else {
+                        CompanyConditionOrder::FirstApplicable
+                    },
+                    rows: c.portfolio_weights,
+                    high_utilization_bps: c.high_utilization_bps,
+                    history_periods: c.history_periods,
+                    modest_expansion_bps: c.modest_expansion_bps,
+                },
+            )?;
+            terms.experiment = c
+                .experiment_controller_count
+                .map(|n| {
+                    ExperimentalPopulation::from_count(n).ok_or(CompanyCaptureError::InvalidTargets)
+                })
+                .transpose()?;
+            Ok::<_, CompanyCaptureError>(terms)
+        })
+        .transpose()
+        .map_err(|_| Error::Shape)
+}
+
+/// The `[county_review]` table admitted, checked against the organizer's hearing where it is written.
+fn county_review(
+    raw: Option<RawCountyReview>,
+    organizer: &GameOrganizerPolicy,
+) -> Result<Option<GameCountyReviewPolicy>, Error> {
+    let terms = raw.map(RawCountyReview::admit).transpose()?;
+    if let Some(terms) = &terms {
+        validate_county_review(terms, organizer)?;
+    }
+    Ok(terms)
+}
+
+/// The review's county and its two body labels repeat the hearing's and the local partner's; the
+/// capture reads the names from those, so a table that disagrees with them is refused here.
+/// The organizer's, the county review's and the aid's terms checked; the county review's admitted.
+fn review_and_aid(raw: &mut RawPolicy) -> Result<Option<GameCountyReviewPolicy>, Error> {
+    validate_organizer(&raw.organizer)?;
+    let terms = county_review(raw.county_review.take(), &raw.organizer)?;
+    validate_aid(&raw.aid)?;
+    Ok(terms)
+}
+
+fn validate_county_review(
+    terms: &GameCountyReviewPolicy,
+    organizer: &GameOrganizerPolicy,
+) -> Result<(), Error> {
+    let hearing = organizer
+        .hearing
+        .as_ref()
+        .ok_or_else(|| Error::Profile("county review needs the relief hearing".into()))?;
+    if hearing.county_geoid != terms.county.as_str()
+        || hearing.claimant_label != terms.claimants_body_label
+        || organizer.local_partner_label != terms.aid_body_label
+    {
+        return Err(Error::Profile(
+            "county review names differ from the hearing's".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_organizer(organizer: &GameOrganizerPolicy) -> Result<(), Error> {
+    if organizer.organization.as_ref().is_some_and(|terms| {
+        terms.evidence_class != "Designed"
+            || !(1..=organizer.contributor_hours_cap).contains(&terms.member_assignment_hours)
+            || !(1..=organizer.contributor_hours_cap).contains(&terms.struggle_hours_per_item)
+            || terms.split_threshold == 0
+            // Members' contact hours (ADR363 R2): both written or neither, a household's within the cap.
+            || (terms.member_contact_hours == 0) != (terms.member_contact_cost_hours == 0)
+            || terms.member_contact_hours > organizer.contributor_hours_cap
+    }) {
+        return Err(Error::Profile("organization terms".into()));
+    }
+    if organizer.agitation.as_ref().is_some_and(|terms| {
+        terms.evidence_class != "Designed"
+            || terms.cells().is_none()
+            || !(1..=organizer.contributor_hours_cap).contains(&terms.agitation_hours)
+    }) {
+        return Err(Error::Profile("agitation terms".into()));
+    }
+    if let Some(hearing) = &organizer.hearing {
+        if hearing.evidence_class != "Designed"
+            || babylon_kernel::geography::CountyGeoid::try_from(hearing.county_geoid.as_str())
+                .is_err()
+            || hearing.period == 0
+            || hearing.period.checked_add(1) != Some(hearing.review_period)
+            || !(1..=organizer.contributor_hours_cap).contains(&hearing.attendance_hours)
+            || [
+                &hearing.claimant_label,
+                &hearing.claimant_claim,
+                &hearing.partner_claim,
+            ]
+            .iter()
+            .any(|text| text.trim().is_empty() || text.len() > 128 || text.contains('\0'))
+        {
+            return Err(Error::Profile("Wayne relief hearing terms".into()));
+        }
+    }
     if organizer.collection_maximum_cash_micros <= 0
+        || organizer.collection_initial_cash_micros <= 0
+        || organizer.collection_initial_cash_micros > organizer.collection_maximum_cash_micros
         || organizer.collection_protected_cash_floor_micros < 0
         || organizer
             .collection_maximum_cash_micros
@@ -258,13 +1132,14 @@ fn validate_aid(aid: &GameAidPolicy) -> Result<(), Error> {
         || actors.into_iter().collect::<BTreeSet<_>>().len() != 3
         || contributors.into_iter().collect::<BTreeSet<_>>().len() != 3
         || aid.organization_opening_cash_micros <= 0
-        || aid.gift_cash_micros_per_unit <= 0
+        || aid.maximum_cash_micros <= 0
+        || aid.maximum_cash_micros > 1_450_000_000
+        || aid.initial_cash_micros < 0
+        || aid.initial_cash_micros > aid.maximum_cash_micros
+        || aid.initial_food_quantity > aid.maximum_quantity
+        || (aid.initial_food_quantity == 0 && aid.initial_cash_micros == 0)
         || aid.fulfillment_hours_per_unit == 0
         || !(1..=4).contains(&aid.maximum_quantity)
-        || aid
-            .gift_cash_micros_per_unit
-            .checked_mul(i128::from(aid.maximum_quantity))
-            .is_none()
     {
         return Err(Error::Shape);
     }
@@ -274,16 +1149,12 @@ fn validate_aid(aid: &GameAidPolicy) -> Result<(), Error> {
 fn equipment(
     raw: RawEquipment,
     goods: &BTreeMap<String, GameCommodity>,
+    trades: TradeSet,
 ) -> Result<GameEquipmentPolicy, Error> {
-    if raw.batches_per_unit_per_period == 0
-        || raw.service_batches_per_unit == 0
-        || raw.installation_hours_per_unit == 0
+    let machines = machines(&raw, trades)?;
+    if raw.installation_hours_per_unit == 0
         || !(1..=10_000).contains(&raw.installation_workforce_hours_bps)
         || raw.expansion_earnings_fraction_bps > 10_000
-        || raw
-            .opening_remaining_service_bps
-            .iter()
-            .any(|n| !(1..=10_000).contains(n))
         || raw.installation_inputs.is_empty()
         || raw.installation_inputs.iter().any(|(key, quantity)| {
             *quantity == 0
@@ -295,14 +1166,61 @@ fn equipment(
         return Err(Error::Profile("equipment policy".to_owned()));
     }
     Ok(GameEquipmentPolicy {
-        batches_per_unit_per_period: raw.batches_per_unit_per_period,
-        service_batches_per_unit: raw.service_batches_per_unit,
+        machines,
         installation_hours_per_unit: raw.installation_hours_per_unit,
         installation_inputs: raw.installation_inputs,
         installation_workforce_hours_bps: raw.installation_workforce_hours_bps,
         expansion_earnings_fraction_bps: raw.expansion_earnings_fraction_bps,
-        opening_remaining_service_bps: raw.opening_remaining_service_bps,
     })
+}
+
+/// The machines' keys of the scenario's schema: three batch keys, or workers a machine and a life.
+fn machines(raw: &RawEquipment, trades: TradeSet) -> Result<GameMachines, Error> {
+    let fail = || Error::Profile("equipment policy".to_owned());
+    match (
+        trades,
+        raw.batches_per_unit_per_period,
+        raw.service_batches_per_unit,
+        raw.opening_remaining_service_bps,
+        &raw.workers_per_machine,
+        raw.machine_life_periods,
+    ) {
+        (TradeSet::Ten, Some(batches), Some(service), Some(remaining), None, None) => {
+            if batches == 0 || service == 0 || remaining.iter().any(|n| !(1..=10_000).contains(n)) {
+                return Err(fail());
+            }
+            Ok(GameMachines::Batches {
+                batches_per_unit_per_period: batches,
+                service_batches_per_unit: service,
+                opening_remaining_service_bps: remaining,
+            })
+        }
+        (TradeSet::Twelve, None, None, None, Some(rows), Some(life)) => {
+            let fail = || Error::Profile("workers_per_machine".to_owned());
+            if !(1..=10_000).contains(&life) {
+                return Err(Error::Profile("machine_life_periods".to_owned()));
+            }
+            let mut workers = BTreeMap::new();
+            for (key, count) in rows {
+                let function = trades
+                    .from_source_key(key)
+                    .filter(|f| *f != EconomicFunction::DistributionTransport)
+                    .ok_or_else(fail)?;
+                if *count == 0 {
+                    return Err(fail());
+                }
+                workers.insert(function, *count);
+            }
+            if workers.len() + 1 != trades.functions().len() {
+                return Err(fail());
+            }
+            Ok(GameMachines::Workers {
+                workers_per_machine: workers,
+                life_periods: life,
+            })
+        }
+        _ => Err(Error::Shape),
+    }
 }
 
 fn financial(raw: RawFinancial) -> Result<GameFinancialPolicy, Error> {
@@ -368,14 +1286,22 @@ fn validate_globals(raw: &RawPolicy) -> Result<(), Error> {
     if raw.evidence_class != "Designed" {
         return Err(Error::Evidence);
     }
-    if raw.schema_version != 2
-        || raw.period_days != 28
+    if !matches!(
+        (
+            raw.schema_version,
+            raw.companies.is_some(),
+            raw.household_lifecycle.is_some(),
+            raw.household_support_claimant.is_some(),
+            raw.city_pd.is_some(),
+            raw.county_review.is_some()
+        ),
+        (2, false, false, false, false, false)
+            | (3 | 4, true, false, false, false, false)
+            | (5, true, true, false, false, false)
+            | (6, true, true, true, false, false)
+            | (7 | 8, true, true, true, true, true)
+    ) || raw.period_days != 28
         || !(1..=672).contains(&raw.work_hours_per_person)
-        || raw.default_wage_micros_per_hour <= 0
-        || raw
-            .default_wage_micros_per_hour
-            .checked_mul(i128::from(raw.work_hours_per_person))
-            .is_none()
         || raw.household_enterprise_function != "household_services"
         || [
             raw.opening_pantry_periods,
@@ -386,18 +1312,24 @@ fn validate_globals(raw: &RawPolicy) -> Result<(), Error> {
         .into_iter()
         .any(|n| !(1..=16).contains(&n))
         || raw.resource_reserve_output_periods == 0
-        || raw.handling_hours_per_unit == 0
         || raw.missing_peer_weight_per_establishment == 0
     {
         return Err(Error::Shape);
+    }
+    // One handling figure for every good under schema 7 and earlier, one for each shop good under 8.
+    match (raw.schema_version >= 8, raw.handling_hours_per_unit) {
+        (false, Some(hours)) if hours > 0 => {}
+        (true, None) => {}
+        _ => return Err(Error::Shape),
     }
     Ok(())
 }
 
 fn commodities(
     raw: BTreeMap<String, RawCommodity>,
+    trades: TradeSet,
 ) -> Result<BTreeMap<String, GameCommodity>, Error> {
-    let expected: BTreeSet<_> = [
+    let mut expected: BTreeSet<_> = [
         "food",
         "resources",
         "materials",
@@ -411,15 +1343,39 @@ fn commodities(
     ]
     .into_iter()
     .collect();
+    if trades == TradeSet::Twelve {
+        expected.extend(["consumer_goods", "leisure"]);
+    }
     if raw.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected {
         return Err(Error::Shape);
     }
-    raw.into_iter()
+    let admitted: BTreeMap<String, GameCommodity> = raw
+        .into_iter()
         .map(|(key, raw)| {
             let row = commodity(&key, raw)?;
             Ok((key, row))
         })
-        .collect()
+        .collect::<Result<_, Error>>()?;
+    if trades == TradeSet::Twelve {
+        // Consumer goods are a good that keeps; leisure is a service of the period, of either
+        // stage. No other product is tied to a stage: a scenario may place a service in either.
+        let kind_of = |key: &str| admitted.get(key).map(|commodity| &commodity.kind);
+        if !matches!(
+            kind_of("consumer_goods"),
+            Some(CommodityKind::Storable { .. })
+        ) {
+            return Err(Error::Profile(
+                "consumer_goods must be a storable good".into(),
+            ));
+        }
+        if !matches!(
+            kind_of("leisure"),
+            Some(CommodityKind::PeriodService { .. })
+        ) {
+            return Err(Error::Profile("leisure must be a period service".into()));
+        }
+    }
+    Ok(admitted)
 }
 fn commodity(key: &str, raw: RawCommodity) -> Result<GameCommodity, Error> {
     let fail = || Error::Commodity(key.to_owned());
@@ -461,18 +1417,17 @@ fn commodity(key: &str, raw: RawCommodity) -> Result<GameCommodity, Error> {
     if cargo.is_some() != (matches!(kind, CommodityKind::Storable { .. }) && price.is_some()) {
         return Err(fail());
     }
-    let mut good_bytes = b"NationalGoodV1\0".to_vec();
-    good_bytes.extend_from_slice(key.as_bytes());
     let mut unit_bytes = b"NationalUnitV1\0".to_vec();
     unit_bytes.extend_from_slice(raw.unit_label.as_bytes());
     Ok(GameCommodity {
-        good_id: GoodId::from_bytes(content_digest::sha256_of(&good_bytes)),
+        good_id: crate::national_economy::commodity_good_id(key),
         unit_id: UnitId::from_bytes(content_digest::sha256_of(&unit_bytes)),
         label: raw.label,
         unit_label: raw.unit_label,
         kind,
         cargo,
         price,
+        handling: None,
     })
 }
 fn price(key: &str, raw: &RawCommodity) -> Result<Option<GamePrice>, Error> {
@@ -504,18 +1459,22 @@ fn price(key: &str, raw: &RawCommodity) -> Result<Option<GamePrice>, Error> {
 fn recipes(
     raw: BTreeMap<String, RawRecipe>,
     goods: &BTreeMap<String, GameCommodity>,
+    trades: TradeSet,
 ) -> Result<BTreeMap<EconomicFunction, GameRecipe>, Error> {
-    if raw.len() != 9 {
+    // One recipe for each trade of the set but distribution.
+    if raw.len() + 1 != trades.functions().len() {
         return Err(Error::Shape);
     }
     raw.into_iter()
         .map(|(key, row)| {
-            let function = EconomicFunction::from_source_key(&key)
+            let function = trades
+                .from_source_key(&key)
                 .ok_or_else(|| Error::Recipe(key.clone()))?;
             if function == EconomicFunction::DistributionTransport {
                 return Err(Error::Recipe(key));
             }
             validate_recipe(&key, &row, goods)?;
+            let margin_bps = margin(trades, function, row.margin_bps)?;
             Ok((
                 function,
                 GameRecipe {
@@ -523,11 +1482,31 @@ fn recipes(
                     output_units_per_batch: row.output_units_per_batch,
                     labor_hours_per_batch: row.labor_hours_per_batch,
                     inputs: row.inputs,
+                    margin_bps,
                 },
             ))
         })
         .collect()
 }
+/// A private trade's margin over cost under schema 8; none for public provision, none before.
+fn margin(
+    trades: TradeSet,
+    function: EconomicFunction,
+    written: Option<u32>,
+) -> Result<Option<u32>, Error> {
+    match (trades, function, written) {
+        (TradeSet::Ten, _, None)
+        | (TradeSet::Twelve, EconomicFunction::PublicProvisioning, None) => Ok(None),
+        (TradeSet::Twelve, EconomicFunction::PublicProvisioning, Some(_))
+        | (TradeSet::Twelve, _, None)
+        | (TradeSet::Ten, _, Some(_)) => Err(Error::Shape),
+        (TradeSet::Twelve, _, Some(bps)) if bps > 100_000 => {
+            Err(Error::Profile("margin_bps".to_owned()))
+        }
+        (TradeSet::Twelve, _, Some(bps)) => Ok(Some(bps)),
+    }
+}
+
 fn validate_recipe(
     key: &str,
     row: &RawRecipe,
@@ -597,13 +1576,71 @@ fn needs(
     result.sort_by(|a, b| a.key.cmp(&b.key));
     Ok(result)
 }
-fn profile(key: &str, raw: RawProfile) -> Result<GameProfile, Error> {
+fn profile_wage(key: &str, raw: &RawProfile, trades: TradeSet) -> Result<GameProfileWage, Error> {
+    let fail = || Error::Profile(key.to_owned());
+    match (trades, raw.wage_micros_per_hour, raw.wage_fraction_bps) {
+        (TradeSet::Ten, Some(wage), None) if wage > 0 && wage.checked_mul(672).is_some() => {
+            Ok(GameProfileWage::PerHour(Currency::from_micro_units(wage)))
+        }
+        (TradeSet::Twelve, None, Some(bps)) if (1..=10_000).contains(&bps) => {
+            Ok(GameProfileWage::FractionOfUnitedStates { bps })
+        }
+        // A wage key of the other schema, or the schema's own key missing, is a
+        // shape fault; a present key with a bad value stays a profile fault.
+        (TradeSet::Ten, None, _)
+        | (TradeSet::Ten, _, Some(_))
+        | (TradeSet::Twelve, _, None)
+        | (TradeSet::Twelve, Some(_), _) => Err(Error::Shape),
+        _ => Err(fail()),
+    }
+}
+/// The priced storable goods: the products a share can be written for.
+fn shop_goods(goods: &BTreeMap<String, GameCommodity>) -> BTreeSet<&str> {
+    goods
+        .iter()
+        .filter(|(_, g)| matches!(g.kind, CommodityKind::Storable { .. }) && g.price.is_some())
+        .map(|(key, _)| key.as_str())
+        .collect()
+}
+
+/// A table of shares of exactly the shop goods and the crossing services, each at most 10,000 basis points.
+fn shares(
+    name: &str,
+    rows: &BTreeMap<String, u16>,
+    goods: &BTreeMap<String, GameCommodity>,
+    crossing: &[String],
+) -> Result<(), Error> {
+    let mut expected = shop_goods(goods);
+    expected.extend(crossing.iter().map(String::as_str));
+    if rows.keys().map(String::as_str).collect::<BTreeSet<_>>() != expected
+        || rows.values().any(|bps| *bps > 10_000)
+    {
+        return Err(Error::Profile(name.to_owned()));
+    }
+    Ok(())
+}
+
+fn profile(
+    key: &str,
+    raw: RawProfile,
+    trades: TradeSet,
+    goods: &BTreeMap<String, GameCommodity>,
+    crossing: &[String],
+) -> Result<GameProfile, Error> {
+    let wage = profile_wage(key, &raw, trades)?;
+    match (trades, &raw.export_bps) {
+        (TradeSet::Ten, None) => {}
+        (TradeSet::Twelve, Some(rows)) => shares("export_bps", rows, goods, crossing)?,
+        _ => return Err(Error::Shape),
+    }
     if !(1..=10_000).contains(&raw.participation_bps)
         || raw.opening_employment_bps > 10_000
         || raw.persons_per_household == 0
-        || raw.wage_micros_per_hour <= 0
         || raw.price_scale_bps == 0
-        || raw.wage_micros_per_hour.checked_mul(672).is_none()
+        // Under schema 8 a foreign workplace's prices follow its own wage (O5): a scale on top would
+        // count the cut twice.
+        || (trades == TradeSet::Twelve && raw.price_scale_bps != 10_000)
+        || raw.function_weights_bps.len() != trades.functions().len()
         || raw
             .function_weights_bps
             .iter()
@@ -618,13 +1655,17 @@ fn profile(key: &str, raw: RawProfile) -> Result<GameProfile, Error> {
         participation_bps: raw.participation_bps,
         opening_employment_bps: raw.opening_employment_bps,
         persons_per_household: raw.persons_per_household,
-        wage_per_hour: Currency::from_micro_units(raw.wage_micros_per_hour),
+        wage,
         price_scale_bps: raw.price_scale_bps,
+        export_bps: raw.export_bps,
         function_weights_bps: raw.function_weights_bps,
     })
 }
 fn counterparts(
     raw: BTreeMap<String, RawProfile>,
+    trades: TradeSet,
+    goods: &BTreeMap<String, GameCommodity>,
+    crossing: &[String],
 ) -> Result<BTreeMap<ForeignCounterpart, GameProfile>, Error> {
     if raw.len() != 12 {
         return Err(Error::Shape);
@@ -633,11 +1674,16 @@ fn counterparts(
         .map(|(key, row)| {
             let counterpart =
                 ForeignCounterpart::from_key(&key).ok_or_else(|| Error::Profile(key.clone()))?;
-            Ok((counterpart, profile(&key, row)?))
+            Ok((counterpart, profile(&key, row, trades, goods, crossing)?))
         })
         .collect()
 }
-fn dependency(raw: RawDependency) -> Result<GameDependencyProfile, Error> {
+fn dependency(
+    raw: RawDependency,
+    trades: TradeSet,
+    goods: &BTreeMap<String, GameCommodity>,
+    crossing: &[String],
+) -> Result<GameDependencyProfile, Error> {
     if raw.missing_population_game_persons == 0 {
         return Err(Error::Profile("missing dependency population".to_owned()));
     }
@@ -650,23 +1696,187 @@ fn dependency(raw: RawDependency) -> Result<GameDependencyProfile, Error> {
                 opening_employment_bps: raw.opening_employment_bps,
                 persons_per_household: raw.persons_per_household,
                 wage_micros_per_hour: raw.wage_micros_per_hour,
+                wage_fraction_bps: raw.wage_fraction_bps,
                 price_scale_bps: raw.price_scale_bps,
+                export_bps: raw.export_bps,
                 function_weights_bps: raw.function_weights_bps,
             },
+            trades,
+            goods,
+            crossing,
         )?,
     })
 }
 
-fn markets(raw: &RawMarkets) -> Result<GameMarketPolicy, Error> {
-    if raw.foreign_procurement_bps > 10_000
-        || raw.journey_timing != "slowest_profile"
+fn wages(raw: &RawPolicy, trades: TradeSet) -> Result<GameWages, Error> {
+    match (trades, raw.default_wage_micros_per_hour) {
+        (TradeSet::Ten, Some(wage))
+            if wage > 0
+                && wage
+                    .checked_mul(i128::from(raw.work_hours_per_person))
+                    .is_some() =>
+        {
+            Ok(GameWages::Single(Currency::from_micro_units(wage)))
+        }
+        (TradeSet::Twelve, None) => Ok(GameWages::Observed),
+        _ => Err(Error::Shape),
+    }
+}
+
+fn households(raw: &RawHouseholds, trades: TradeSet) -> Result<GameHouseholdPolicy, Error> {
+    if !(1..=10_000).contains(&raw.private_owner_households_bps) {
+        return Err(Error::Profile("private owner household fraction".into()));
+    }
+    let next_forty_households_bps = match (trades, raw.next_forty_households_bps) {
+        (TradeSet::Ten, None) => None,
+        (TradeSet::Twelve, Some(bps)) => {
+            // The bottom half must exist.
+            if !(1..=10_000).contains(&bps)
+                || u32::from(raw.private_owner_households_bps) + u32::from(bps) >= 10_000
+            {
+                return Err(Error::Profile("household bands need a bottom half".into()));
+            }
+            Some(bps)
+        }
+        _ => return Err(Error::Shape),
+    };
+    Ok(GameHouseholdPolicy {
+        private_owner_households_bps: raw.private_owner_households_bps,
+        next_forty_households_bps,
+    })
+}
+
+/// The order of paying: each name a priced product once; every storable household need, and only
+/// then the services, with utility before every local service.
+fn paying_order(
+    order: &[String],
+    goods: &BTreeMap<String, GameCommodity>,
+    needs: &[GameNeed],
+) -> Result<(), Error> {
+    let fail = || Error::Profile("paying order".to_owned());
+    let mut seen = BTreeSet::new();
+    let mut first_service = None;
+    let mut utility = None;
+    let mut first_local_service = None;
+    for (index, key) in order.iter().enumerate() {
+        let good = goods.get(key).ok_or_else(fail)?;
+        if good.price.is_none() || !seen.insert(key.as_str()) {
+            return Err(fail());
+        }
+        match good.kind {
+            CommodityKind::Storable { .. } => {}
+            CommodityKind::PeriodService { stage } => {
+                first_service.get_or_insert(index);
+                if stage == ServiceStage::UtilityProvision {
+                    utility = Some(index);
+                } else {
+                    first_local_service.get_or_insert(index);
+                }
+            }
+        }
+    }
+    for need in needs {
+        let good = goods.get(&need.key).ok_or_else(fail)?;
+        if matches!(good.kind, CommodityKind::Storable { .. }) {
+            let at = order
+                .iter()
+                .position(|key| *key == need.key)
+                .ok_or_else(fail)?;
+            if first_service.is_some_and(|service| at > service) {
+                return Err(fail());
+            }
+        }
+    }
+    if let (Some(utility), Some(local)) = (utility, first_local_service) {
+        if utility > local {
+            return Err(fail());
+        }
+    }
+    Ok(())
+}
+
+fn markets(
+    raw: &RawMarkets,
+    trades: TradeSet,
+    goods: &BTreeMap<String, GameCommodity>,
+    needs: &[GameNeed],
+    crossing: &[String],
+) -> Result<GameMarketPolicy, Error> {
+    let paying_order = match (trades, &raw.paying_order) {
+        (TradeSet::Ten, None) => None,
+        (TradeSet::Twelve, Some(order)) => {
+            paying_order(order, goods, needs)?;
+            Some(order.clone())
+        }
+        _ => return Err(Error::Shape),
+    };
+    let procurement = match (trades, raw.foreign_procurement_bps, &raw.import_bps) {
+        (TradeSet::Ten, Some(bps), None) => {
+            if bps > 10_000 {
+                return Err(Error::Profile("market scope".to_owned()));
+            }
+            GameProcurement::Single(bps)
+        }
+        (TradeSet::Twelve, None, Some(rows)) => {
+            shares("import_bps", rows, goods, crossing)?;
+            GameProcurement::ByProduct {
+                import_bps: rows.clone(),
+            }
+        }
+        _ => return Err(Error::Shape),
+    };
+    if raw.journey_timing != "slowest_profile"
         || raw.service_reach != "same_state_or_own_counterpart"
     {
         return Err(Error::Profile("market scope".to_owned()));
     }
     Ok(GameMarketPolicy {
-        foreign_procurement_bps: raw.foreign_procurement_bps,
+        procurement,
+        paying_order,
         journey_timing: GameJourneyTiming::SlowestProfile,
         service_reach: GameServiceReach::SameStateOrOwnCounterpart,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGrain {
+    evidence_class: String,
+    generation: String,
+    protected_counties: Vec<String>,
+    hub_selection: String,
+    access_capacity: String,
+    capacity_refinement: String,
+    basis: Option<RawMapBasis>,
+}
+fn grain(raw: &RawGrain) -> Result<NationalGrainPolicy, Error> {
+    use babylon_kernel::geography::CountyGeoid;
+    if raw.generation != "state_faf_reserve_positions" {
+        return Err(Error::Grain(NationalGrainError::UnsupportedGeneration));
+    }
+    if raw.evidence_class != "Designed"
+        || raw.hub_selection != "largest_observed_population_then_geoid"
+        || raw.access_capacity != "captured_hub_lane"
+        || raw.capacity_refinement != "essential_food_lower_bound_first_fit"
+    {
+        return Err(Error::Profile("national grain".into()));
+    }
+    let protected_counties: BTreeSet<_> = raw
+        .protected_counties
+        .iter()
+        .map(|c| CountyGeoid::try_from(c.as_str()).map_err(|_| Error::Location))
+        .collect::<Result<_, _>>()?;
+    if protected_counties.len() != raw.protected_counties.len()
+        || !["17031", "26163"].into_iter().all(|c| {
+            protected_counties
+                .iter()
+                .any(|p| p.as_bytes() == *c.as_bytes())
+        })
+    {
+        return Err(Error::Profile("protected national counties".into()));
+    }
+    Ok(NationalGrainPolicy {
+        generation: NationalGrainGeneration::StateFafReservePositions,
+        protected_counties,
     })
 }

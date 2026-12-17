@@ -23,7 +23,7 @@ The four executable gates are:
 <!-- vale ste.UnapprovedWords = YES -->
 <!-- vale ste.NounClusters = YES -->
 
-Read [`CONSTITUTION.md`](../../CONSTITUTION.md) v4.2.0 for the law. Read
+Read [`CONSTITUTION.md`](../../CONSTITUTION.md) v4.5.0 for the law. Read
 [`NORTH_STAR.md`](../../NORTH_STAR.md) for the game direction. Read
 [`CONTRIBUTORS.md`](../../CONTRIBUTORS.md) for the full merge rules.
 
@@ -200,6 +200,11 @@ The sole merge command is:
 ```bash
 mise run pr:merge -- N
 ```
+
+Where `gh` cannot run the command, the owner can start the `Merge to dev`
+workflow (`.github/workflows/merge.yml`) from `dev` with the pull request
+number and the reviewed head SHA. It runs the same verifier from trusted `dev`
+and then starts the `dev` runs of CI and CodeQL. It does not merge to `main`.
 
 Do not run `gh pr merge` directly in any form. Preserve the source branch by
 default. Branch deletion requires an explicit owner decision and verification

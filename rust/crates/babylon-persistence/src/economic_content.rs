@@ -1,11 +1,15 @@
 //! Immutable current campaign admission shared by material readers and projections.
-use crate::economic_catalog::EconomicProjectionView;
+
+use crate::economic_catalog::{CapturedEconomicCatalog, EconomicProjectionView};
 use crate::identity::CampaignId;
+use babylon_graph::stable_element::StableElementResolver;
 
 use crate::material_runtime::{
     MaterialComponentIdentity, MaterialRuntimeError, MaterialRuntimeFoundation,
 };
 use crate::material_storage::OpeningRegister;
+use crate::national_economy::tiers::{TierError, TierIndex};
+use babylon_practice_contract::StateForces;
 
 use babylon_graph::stable_state::StableGraphState;
 use babylon_kernel::clock::CampaignDuration;
@@ -46,6 +50,7 @@ pub struct EconomicContentAdmission {
     pub(crate) source_digest: [u8; 32],
     pub(crate) component_identity: MaterialComponentIdentity,
     opening: OnceLock<Result<OpeningRegister, EconomicContentError>>,
+    tiers: OnceLock<Result<TierIndex, TierError>>,
 }
 impl EconomicContentAdmission {
     /// Reuse an already checked current economic foundation.
@@ -71,6 +76,7 @@ impl EconomicContentAdmission {
             source_digest,
             component_identity,
             opening: OnceLock::new(),
+            tiers: OnceLock::new(),
         })
     }
     /// Move the admitted authority into the durable runtime without regeneration.
@@ -92,17 +98,39 @@ impl EconomicContentAdmission {
             .as_ref()
             .map_err(|error| *error)
     }
+    /// The state and federal forces the admission recomputed from the captured content (ADR347
+    /// E.2), for the force lines of the god-mode tier pages.
+    #[must_use]
+    pub fn forces(&self) -> &StateForces {
+        &self.foundation().forces
+    }
+    /// Each site's place and owner for the god-mode tier pages (ADR347 A.2), derived from the
+    /// admitted opening at most once and never stored.
+    /// # Errors
+    /// Refuses an opening the index cannot read, as `TierIndex::from_opening` does.
+    pub fn tier_index(&self) -> Result<&TierIndex, TierError> {
+        self.tiers
+            .get_or_init(|| TierIndex::from_opening(self.view().opening))
+            .as_ref()
+            .map_err(|error| *error)
+    }
     /// Borrow immutable metadata from the admitted economic source.
     /// # Panics
     /// Panics only if the private constructor invariant is violated.
     #[must_use]
     pub fn view(&self) -> EconomicProjectionView<'_> {
+        self.economic_catalog().view()
+    }
+    /// The captured economic catalog this admission was built from.
+    /// # Panics
+    /// Panics only if the private constructor invariant is violated.
+    #[must_use]
+    pub fn economic_catalog(&self) -> &CapturedEconomicCatalog {
         self.foundation
             .graph_foundation()
             .content_bundle()
             .economic_catalog()
             .expect("economic source admitted at construction")
-            .view()
     }
     #[must_use]
     pub fn initial_register(&self) -> &MaterialWorldRegister {
@@ -112,6 +140,9 @@ impl EconomicContentAdmission {
     #[must_use]
     pub fn material_catalog(&self) -> &MaterialCatalog {
         self.foundation.material_catalog()
+    }
+    pub(crate) fn stable_resolver(&self) -> &StableElementResolver {
+        self.foundation.graph.stable_resolver()
     }
     #[must_use]
     pub fn staffing(&self) -> &StaffingComposition {

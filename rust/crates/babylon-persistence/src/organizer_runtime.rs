@@ -1,8 +1,19 @@
 //! Durable organizer admission and actor-safe snapshots on the existing runtime.
 
 mod collection_preview;
+mod county_debt;
+pub(crate) mod county_review;
+#[cfg(test)]
+pub(crate) mod county_review_tests;
+pub(crate) mod encounter;
+#[cfg(test)]
+mod pay_fight_tests;
+pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
 mod material_preview;
+pub(crate) mod state_nodes;
+mod strike_fund;
+mod strike_pay;
 
 pub use collection_preview::OrganizerCollectionPreview;
 
@@ -11,10 +22,16 @@ pub use material_preview::*;
 #[path = "organizer_runtime/snapshot.rs"]
 mod snapshot;
 
-pub use snapshot::OrganizerSnapshot;
+pub(crate) use strike_fund::ClosedFundReceipts;
+
 pub(crate) use snapshot::{
-    aid_snapshot_matches, capture_pending, captured_organizer_snapshot, pending,
-    CapturedOrganizerCommand,
+    aid_snapshot_matches, capture_pending, captured_organizer_snapshot, carry_closed_fund,
+    closed_fund_answers, disclose_closed_fund, opening_body_attribution, pending,
+    CapturedOrganizerCommand, OrganizerBodyAttribution,
+};
+pub use snapshot::{
+    OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource,
+    OrganizerSnapshot,
 };
 
 use crate::runtime_session::RuntimeSessionErrorCode;

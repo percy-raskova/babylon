@@ -1,6 +1,7 @@
 //! One initialization compiler. It creates current engine rows; it does not
 //! adjudicate a period or retain another mutable state owner.
 use super::{CatalogAccounting, CatalogCapacity, EconomicCatalogError, EconomicOpening};
+use babylon_kernel::currency::Currency;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::HouseholdTimeAccounting;
@@ -15,7 +16,7 @@ use babylon_material_circuit::{
     RollingCapacitySupply, SiteLogisticsNode, StockCarryingValue,
 };
 use babylon_tick::material_staffing::{
-    StaffingComposition, StaffingMemberNodeBinding, StaffingNodeBinding,
+    HouseholdNodeBinding, StaffingComposition, StaffingMemberNodeBinding, StaffingNodeBinding,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -29,14 +30,30 @@ pub struct CompiledEconomicOpening {
     pub staffing: StaffingComposition,
 }
 impl EconomicOpening {
+    /// Capture historical-cost capital on the same terms used by the runtime compiler.
+    pub(crate) fn opening_capital(&self) -> Result<BTreeMap<AccountId, Currency>> {
+        let (_, costs) = opening_books(self)?;
+        Ok(costs
+            .capital_accounts()
+            .map(|c| (c.account, c.opening_capital))
+            .collect())
+    }
+
     /// Compile exact input rows into their catalog and opening state.
     /// # Errors
     /// Refuses ambiguous identities, inconsistent principals, overflow or an
-    /// engine invariant. Monetary opening orders require a separate funded import.
+    /// engine invariant. Monetary opening orders require a separate funded import; the one exception is the
+    /// machines a market policy asks the opening to have on order (`equipment_on_order_at_opening`, PER-370),
+    /// which the engine places on the compiled state as its purchase decision would.
     pub fn compile(&self) -> Result<CompiledEconomicOpening> {
         let mut catalog = empty_catalog();
+        catalog.market_clearing.clone_from(&self.market_clearing);
         let mut state = empty_state();
         state.capacity_reservations.equipment = self.equipment_position.clone();
+        catalog.company_portfolios = self.policies.company_portfolios;
+        catalog
+            .company_payouts
+            .clone_from(&self.policies.company_payouts);
         catalog.commodities.clone_from(&self.commodities);
         append_sites(self, &mut catalog, &mut state)?;
         append_households(self, &mut state)?;
@@ -45,6 +62,8 @@ impl EconomicOpening {
         state.accounting = compile_accounting(self, &state, member_labor)?;
         append_catalog_policies(self, &mut catalog, &state)?;
         let catalog = MaterialCatalog::try_new(catalog)?;
+        // The opening's own transfers have no receipt: the advance moves money between two of its accounts.
+        babylon_material_circuit::order_equipment_at_opening(&catalog, &mut state)?;
         let encoding = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)?;
         drop(state);
         let state = babylon_material_circuit::decode_material_circuit_state(&catalog, &encoding)?;
@@ -59,6 +78,7 @@ impl EconomicOpening {
 
 fn empty_catalog() -> MaterialCatalogDefinition {
     MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         site_logistics_nodes: vec![],
         process_outputs: vec![],
@@ -69,6 +89,8 @@ fn empty_catalog() -> MaterialCatalogDefinition {
         route_stages: vec![],
         merchants: vec![],
         handling_coefficients: vec![],
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         aid_mandates: vec![],
         household_time_policy: vec![],
@@ -181,6 +203,7 @@ fn append_sites(
                             good_id: row.good_id,
                             unit_id: row.unit_id,
                             hours_per_unit: row.hours_per_unit,
+                            units: row.units,
                         }),
                 );
         }
@@ -377,8 +400,22 @@ fn append_staffing(
                 .map_err(EconomicCatalogError::Staffing)?,
         );
     }
-    let composition =
-        StaffingComposition::try_new(bindings).map_err(EconomicCatalogError::Staffing)?;
+    // The class reading (ADR342) places receipts on these household nodes; staffing ignores them.
+    let households = opening
+        .households
+        .iter()
+        .map(|row| HouseholdNodeBinding::try_new(row.principal_id, row.subject.clone()))
+        .collect::<StdResult<Vec<_>, _>>()
+        .map_err(EconomicCatalogError::Staffing)?;
+    let mut composition = StaffingComposition::try_new(bindings)
+        .and_then(|composition| composition.with_households(households))
+        .map_err(EconomicCatalogError::Staffing)?;
+    let seeks_in_place = opening.seeks_in_place();
+    if seeks_in_place {
+        composition = composition
+            .with_places(opening.staffing_places()?)
+            .map_err(EconomicCatalogError::Staffing)?;
+    }
     Ok((composition, hours))
 }
 fn compile_accounting(
@@ -434,11 +471,12 @@ fn compile_accounting(
     }
 }
 fn opening_books(opening: &EconomicOpening) -> Result<(MonetaryBook, HistoricalCostBook)> {
-    if opening
-        .institutional_cash
-        .iter()
-        .any(|r| !matches!(r.id, AccountId::Organization(_) | AccountId::Public(_)))
-    {
+    if opening.institutional_cash.iter().any(|r| {
+        !matches!(
+            r.id,
+            AccountId::Organization(_) | AccountId::Public(_) | AccountId::Company(_)
+        )
+    }) {
         return Err(EconomicCatalogError::Opening(
             "institutional cash namespace",
         ));
@@ -469,13 +507,15 @@ fn opening_books(opening: &EconomicOpening) -> Result<(MonetaryBook, HistoricalC
         }));
     }
     let book = MonetaryBook::open(cash).map_err(|e| EconomicCatalogError::Circuit(e.into()))?;
-    let costs = HistoricalCostBook::open(
+    let mut costs = HistoricalCostBook::open(
         &book,
         stocks,
         vec![],
         opening.equity.clone(),
         opening.equipment.clone(),
     )?;
+    // An opening debt (ADR362) is its holders' capital and a charge on the account that owes it.
+    costs.open_public_debt(&opening.institutions.debt_books)?;
     Ok((book, costs))
 }
 fn recurring(opening: &EconomicOpening, state: &MaterialCircuitState) -> Result<RecurringEconomy> {

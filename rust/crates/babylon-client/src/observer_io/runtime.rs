@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::qualification;
+use crate::visit_history::NavigationHistory;
 
 use std::io::{BufRead, Read, Write};
 
@@ -25,6 +26,7 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionP
 
 use crate::observer_controls::ControlAvailability;
 
+use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
@@ -32,13 +34,11 @@ use crate::map::SelectedCounty;
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
-use crate::observer_opening::OpeningPresentation;
 use crate::observer_progress::OperationProgress;
 use crate::observer_ui::ProductionEvidenceOutcome;
 use crate::observer_ui::RoadLayer;
-use crate::organizer::qualification_input::HandlerReceipt;
-use crate::organizer::OrganizerClient;
-use crate::production::PrimaryView;
+use crate::organizer::qualification_input::{HandlerReceipt, PlayInterlock};
+use crate::organizer::{OrganizerClient, StatusDisposition};
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
 };
@@ -56,6 +56,7 @@ use mpsc::TryRecvError;
 use qualification::Candidate;
 use qualification::Configuration;
 use qualification::NativeAudit;
+use qualification::Work;
 use std::path::PathBuf;
 use std::thread::Builder;
 use std::time::Instant;
@@ -119,9 +120,42 @@ pub(crate) struct PendingObservation(
 );
 
 pub(crate) struct ObservationRead {
-    result: Result<PreparedObservation, String>,
-    cursor: Option<ObserverMaterialCursor>,
-    qualification: Option<Candidate>,
+    result: Result<ObservationOutput, String>,
+    cursor: ReadCursor,
+}
+
+// Known-only work has no authority to consume or replace the private cursor.
+enum ReadCursor {
+    KnownPreview,
+    Returned(Option<Box<ObserverMaterialCursor>>),
+}
+
+impl ReadCursor {
+    fn into_material(self) -> Option<ObserverMaterialCursor> {
+        match self {
+            Self::Returned(cursor) => cursor.map(|cursor| *cursor),
+            Self::KnownPreview => None,
+        }
+    }
+
+    fn install(self, cache: &mut ObservationCache) {
+        if let Self::Returned(cursor) = self {
+            cache.cursor = cursor.map(|cursor| *cursor);
+        }
+    }
+}
+
+enum ObservationOutput {
+    Frame {
+        prepared: Box<PreparedObservation>,
+        source: FrameSource,
+    },
+    PeriodProof(Box<Candidate>),
+}
+
+enum FrameSource {
+    Ordinary { presentation_read_elapsed_ns: u64 },
+    Qualified(Box<Candidate>),
 }
 
 pub(crate) struct PreparedObservation {
@@ -150,7 +184,7 @@ impl ObservationCacheKey {
         Self {
             campaign: session.campaign,
             epoch: session.runtime_scope().map(|scope| scope.epoch),
-            perspective: session.perspective,
+            perspective: session.context().perspective,
             foundation: session.foundation_digest.clone(),
             qualification: qualification.map(NativeAudit::key),
         }
@@ -166,6 +200,61 @@ pub(crate) struct ObservationCache {
 }
 
 impl ObservationCache {
+    /// Share the source admission already authenticated for the observer frame.
+    /// Each supplemental reader rechecks its database role, campaign and foundation.
+    pub(crate) fn full_reader(&self) -> Option<ObserverEconomyReader> {
+        self.full_reader.clone()
+    }
+
+    /// Borrow the installed full-observer evidence only for this exact live request.
+    ///
+    /// The view decides, not the kind of campaign: an organizer campaign reaches the full view
+    /// only in god mode, which the navigation table and `observer_controls` enforce.
+    pub(crate) fn full_cursor_for_frame(
+        &self,
+        session: &ObserverSession,
+        frame: &ObserverFrame,
+        request: &ObservationContext,
+        foundation: [u8; 32],
+        tick_hash: [u8; 32],
+    ) -> Result<&ObserverMaterialCursor, ObserverEconomyError> {
+        if session.context().perspective != Perspective::FullObserver
+            || request.perspective != Perspective::FullObserver
+        {
+            return Err(ObserverEconomyError::Authority);
+        }
+        if !session.accepts(request) {
+            return Err(ObserverEconomyError::SourceChanged);
+        }
+        let snapshot = frame
+            .for_session(session)
+            .ok_or(ObserverEconomyError::SourceChanged)?;
+        let scope = session
+            .runtime_scope()
+            .ok_or(ObserverEconomyError::SourceChanged)?;
+        let key = self
+            .key
+            .as_ref()
+            .ok_or(ObserverEconomyError::SourceChanged)?;
+        if key.perspective != Perspective::FullObserver
+            || key.campaign != request.campaign
+            || key.epoch != Some(scope.epoch)
+            || scope.campaign_id.as_deref() != Some(snapshot.campaign_id.as_str())
+            || key.foundation.as_deref() != Some(snapshot.foundation_digest.as_str())
+            || crate::cli::identity_bytes(&snapshot.foundation_digest) != Some(foundation)
+            || snapshot
+                .tick_content_hash
+                .as_deref()
+                .and_then(crate::cli::identity_bytes)
+                != Some(tick_hash)
+        {
+            return Err(ObserverEconomyError::SourceChanged);
+        }
+        self.cursor
+            .as_ref()
+            .ok_or(ObserverEconomyError::ProductionHistoryUnavailable)
+    }
+
     pub(super) fn reconcile(&mut self, key: ObservationCacheKey) {
         if self.key.as_ref() != Some(&key) {
             *self = Self {
@@ -309,10 +398,8 @@ pub(crate) fn send_advance(
     pipe: &RuntimePipe,
     state: &mut ObserverSession,
     qualification: Option<&mut NativeAudit>,
-) {
-    let Some(request_id) = state.begin_advance() else {
-        return;
-    };
+) -> Option<u64> {
+    let request_id = state.begin_advance()?;
     let request = RuntimeSessionRequest::Advance {
         protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
         scope: state
@@ -323,6 +410,7 @@ pub(crate) fn send_advance(
         expected_tail: RuntimeSessionTail {
             resolve_tick: state.durable_tick,
             tick_content_hash: state.content_hash.clone(),
+            world_hash: state.world_hash.clone(),
         },
     };
     let timing = match qualification
@@ -333,7 +421,7 @@ pub(crate) fn send_advance(
         Ok(timing) => timing,
         Err(error) => {
             state.fail(error);
-            return;
+            return None;
         }
     };
     match pipe.requests.try_send(request) {
@@ -341,8 +429,12 @@ pub(crate) fn send_advance(
             if let (Some(audit), Some(timing)) = (qualification, timing) {
                 audit.advance_sent(timing);
             }
+            Some(request_id)
         }
-        Err(error) => state.fail(format!("Cannot request next period: {error}")),
+        Err(error) => {
+            state.fail(format!("Cannot request next period: {error}"));
+            None
+        }
     }
 }
 
@@ -362,7 +454,6 @@ pub(crate) fn next_response(
 pub(crate) struct CampaignReset<'w> {
     preference: Option<Res<'w, ContinuationPreference>>,
     organizer: Option<ResMut<'w, OrganizerClient>>,
-    primary: Option<ResMut<'w, PrimaryView>>,
     atlas: Option<Res<'w, CountyAtlas>>,
     selected: Option<ResMut<'w, SelectedCounty>>,
     frame: Option<ResMut<'w, ObserverFrame>>,
@@ -371,8 +462,9 @@ pub(crate) struct CampaignReset<'w> {
     dossier: Option<ResMut<'w, ActiveCountyDossier>>,
     fetch: Option<ResMut<'w, DossierFetchState>>,
     view: Option<ResMut<'w, DossierPageView>>,
-    ui: Option<ResMut<'w, ObserverUiState>>,
     qualification: Option<ResMut<'w, NativeAudit>>,
+    navigate: MessageWriter<'w, Navigate>,
+    position: Navigation<'w>,
 }
 
 impl CampaignReset<'_> {
@@ -415,7 +507,9 @@ impl CampaignReset<'_> {
         snapshot: OrganizerSnapshot,
     ) -> Result<(), String> {
         let original = self.qualification.is_some().then(|| snapshot.clone());
-        self.organizer()?.status(request_id, snapshot, state)?;
+        if self.organizer()?.status(request_id, snapshot, state)? == StatusDisposition::Superseded {
+            return Ok(());
+        }
         if let (Some(audit), Some(original)) = (&mut self.qualification, original) {
             audit.status(state, original)?;
         }
@@ -439,13 +533,29 @@ impl CampaignReset<'_> {
         Ok(())
     }
 
+    /// Install the runtime's withdrawal of the accepted organizer ruling.
+    fn organizer_withdrawn(
+        &mut self,
+        state: &mut ObserverSession,
+        request_id: u64,
+        commitment: &OrganizerCommitment,
+    ) -> Result<(), String> {
+        self.organizer()?.withdrawn(request_id, commitment, state)
+    }
+
+    /// Asks for the place a campaign opens in. Only a game has a place: a campaign admitted
+    /// from the title takes its place when the game is entered.
+    fn show(&mut self, place: Place) {
+        if self.position.screen() == Screen::InGame {
+            self.navigate.write(Navigate::Show(place));
+        }
+    }
+
     fn clear(&mut self, state: &ObserverSession) {
         if let Some(organizer) = &mut self.organizer {
             organizer.reset();
         }
-        if let Some(primary) = &mut self.primary {
-            **primary = PrimaryView::Map;
-        }
+        self.show(Place::MAP);
         if let Some(frame) = &mut self.frame {
             **frame = ObserverFrame::default();
         }
@@ -464,8 +574,10 @@ impl CampaignReset<'_> {
         if let Some(view) = &mut self.view {
             **view = DossierPageView::Card;
         }
-        if let Some(ui) = &mut self.ui {
-            ui.comparison_open = false;
+        // A campaign switch closes the comparison. The comparison page falls through to the game,
+        // as the opening's `advance` did when the flag cleared with the menu closed.
+        if self.position.comparing() {
+            self.navigate.write(Navigate::ComparisonInvalidated);
         }
     }
 }
@@ -541,6 +653,7 @@ pub(crate) fn response_scope(response: &RuntimeSessionResponse) -> &RuntimeSessi
         | RuntimeSessionResponse::Stopped { scope, .. }
         | RuntimeSessionResponse::OrganizerPreview { scope, .. }
         | RuntimeSessionResponse::OrganizerAccepted { scope, .. }
+        | RuntimeSessionResponse::OrganizerWithdrawn { scope, .. }
         | RuntimeSessionResponse::OrganizerStatus { scope, .. } => scope,
     }
 }
@@ -599,13 +712,7 @@ pub(crate) fn admit_campaign(
             selected.0 = atlas.index_of_fips("26163");
         }
         reset.organizer()?.admitted(*state.campaign.as_uuid());
-        if let Some(primary) = &mut reset.primary {
-            **primary = PrimaryView::Organizer;
-        }
-        if let Some(ui) = &mut reset.ui {
-            ui.archive_open = false;
-            ui.history_open = false;
-        }
+        reset.show(Place::ORGANIZER);
     }
     if let Some(audit) = &mut reset.qualification {
         audit.reopened_ready(state, request_id)?;
@@ -637,7 +744,9 @@ pub(crate) fn refuse_runtime_request(
             .duration
             .is_some_and(|duration| duration.complete(state.durable_tick))
         && tail.is_some_and(|tail| {
-            tail.resolve_tick == state.durable_tick && tail.tick_content_hash == state.content_hash
+            tail.resolve_tick == state.durable_tick
+                && tail.tick_content_hash == state.content_hash
+                && tail.world_hash == state.world_hash
         });
     log::warn!("Runtime campaign request was refused: {code}");
     let organizer_refused = reset.organizer.as_mut().is_some_and(|organizer| {
@@ -763,6 +872,11 @@ pub(crate) fn apply_response(
         } => {
             reset.organizer_accepted(state, request_id, commitment)?;
         }
+        RuntimeSessionResponse::OrganizerWithdrawn {
+            request_id,
+            commitment,
+            ..
+        } => reset.organizer_withdrawn(state, request_id, &commitment)?,
         RuntimeSessionResponse::ArchiveProgress {
             durable_tick,
             verified_tick,
@@ -800,11 +914,11 @@ pub(crate) fn apply_committed_response(
     if !state.acknowledge(request_id, tail.resolve_tick, tail.tick_content_hash) {
         return Err("Unexpected committed acknowledgement; reopen the campaign.".into());
     }
+    state.world_hash = tail.world_hash;
     if let Some(audit) = reset.qualification.as_deref_mut() {
         audit.advance_committed(state, request_id)?;
     }
     if state.organizer_enabled {
-        state.pause_playback();
         state.set_organizer_control_pending(true);
         reset.organizer()?.committed();
     }
@@ -815,7 +929,7 @@ pub(crate) fn apply_committed_response(
 #[derive(SystemParam)]
 pub(crate) struct CommandContext<'w> {
     qualification: Option<ResMut<'w, NativeAudit>>,
-    opening: Option<ResMut<'w, OpeningPresentation>>,
+    position: Navigation<'w>,
     state: ResMut<'w, ObserverSession>,
     ui: ResMut<'w, ObserverUiState>,
     pipe: Option<Res<'w, RuntimePipe>>,
@@ -824,16 +938,23 @@ pub(crate) struct CommandContext<'w> {
     audio: ResMut<'w, ObserverAudioSettings>,
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
+    navigate: MessageWriter<'w, Navigate>,
 }
 
 pub(crate) fn handle_commands(
     mut commands: MessageReader<ObserverCommand>,
     mut context: CommandContext,
+    mut interlock: Option<ResMut<PlayInterlock>>,
     mut qualification: Option<ResMut<HandlerReceipt>>,
+    mut navigation: Option<ResMut<NavigationHistory>>,
+    mut organizer: Option<ResMut<OrganizerClient>>,
 ) {
+    // The reducer applies an intent after this system, so the commands of one frame follow
+    // the place in this value.
+    let mut reach = Reach::from(&context.position);
     for (command, message_id) in commands.read_with_id() {
         let command = *command;
-        if context.ui.splash_visible {
+        if matches!(context.position.screen(), Screen::Warning | Screen::Intro) {
             if command != ObserverCommand::Quit {
                 if let Some(receipt) = qualification.as_deref_mut() {
                     receipt.observer_finished(
@@ -845,7 +966,7 @@ pub(crate) fn handle_commands(
                 }
                 continue;
             }
-        } else if context.ui.comparison_open {
+        } else if context.position.comparing() || context.position.touring() {
             if let Some(receipt) = qualification.as_deref_mut() {
                 receipt.observer_finished(
                     message_id,
@@ -857,7 +978,7 @@ pub(crate) fn handle_commands(
             continue;
         }
         if let ControlAvailability::Disabled(reason) =
-            observer_controls::availability(command, &context.state)
+            observer_controls::availability(command, &context.state, context.position.god_mode())
         {
             if let Some(receipt) = qualification.as_deref_mut() {
                 receipt.observer_finished(
@@ -871,16 +992,69 @@ pub(crate) fn handle_commands(
             context.feedback.reject(reason, now);
             continue;
         }
+        if command == ObserverCommand::TogglePlay
+            && interlock.as_deref_mut().is_some_and(|lock| {
+                !lock.allows_toggle(
+                    message_id.id,
+                    &context.state,
+                    context.qualification.as_deref(),
+                )
+            })
+        {
+            if let Some(receipt) = qualification.as_deref_mut() {
+                receipt.observer_finished(
+                    message_id,
+                    false,
+                    context.state.pending_advance_request(),
+                    &context.state,
+                );
+            }
+            continue;
+        }
         context.feedback.message = None;
         let before = context.state.pending_advance_request();
-        apply_command(command, &mut context);
+        if matches!(
+            command,
+            ObserverCommand::PreviousPeriod | ObserverCommand::NextPeriod | ObserverCommand::Live
+        ) {
+            if let Some(organizer) = organizer.as_deref_mut() {
+                // A change of period closes a review the organizer has open.
+                organizer.navigation_context_changed(&mut reach);
+            }
+        }
+        apply_command(command, &mut context, &mut reach);
+        reach.ask(&mut context.navigate);
+        if matches!(
+            command,
+            ObserverCommand::PreviousPeriod
+                | ObserverCommand::NextPeriod
+                | ObserverCommand::Live
+                | ObserverCommand::Archive
+                | ObserverCommand::History
+                | ObserverCommand::Disclosure(_)
+                | ObserverCommand::Evidence
+                | ObserverCommand::EconomicDetails
+        ) {
+            if let Some(navigation) = navigation.as_deref_mut() {
+                navigation.accepted();
+            }
+        }
+        if command == ObserverCommand::TogglePlay {
+            if let Some(lock) = interlock.as_deref_mut() {
+                lock.toggle_handled(message_id.id, &context.state);
+            }
+        }
         if let Some(receipt) = qualification.as_deref_mut() {
             receipt.observer_finished(message_id, true, before, &context.state);
         }
     }
 }
 
-pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandContext) {
+pub(crate) fn apply_command(
+    command: ObserverCommand,
+    context: &mut CommandContext,
+    reach: &mut Reach,
+) {
     let CommandContext {
         qualification,
         state,
@@ -889,14 +1063,21 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
         refresh,
         feedback,
         time,
+        position,
+        navigate,
         ..
     } = context;
     match command {
+        ObserverCommand::ObserverCampaigns => {
+            // Leaving the game closes its popover with it.
+            navigate.write(Navigate::ObserverCampaigns);
+            state.pause_playback();
+        }
+
         ObserverCommand::Quit => {
             state.pause_playback();
             state.quit_requested = true;
-            ui.menu_open = true;
-            ui.disclosure = None;
+            navigate.write(Navigate::Quit);
         }
         ObserverCommand::TogglePlay => {
             if state.playing {
@@ -911,7 +1092,7 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
         ObserverCommand::Step => {
             state.pause_playback();
             if let Some(pipe) = pipe {
-                send_advance(pipe, state, qualification.as_deref_mut());
+                let _ = send_advance(pipe, state, qualification.as_deref_mut());
             } else {
                 feedback.reject(
                     "No campaign connection. Reopen the campaign from Menu.",
@@ -927,12 +1108,9 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
             }
         }
         ObserverCommand::Perspective => {
-            let perspective = match state.perspective {
-                Perspective::FullObserver => Perspective::PlayerKnowledge,
-                Perspective::PlayerKnowledge => Perspective::FullObserver,
-            };
-            state.set_perspective(perspective);
-            ui.disclosure = None;
+            // The reducer re-keys the session to the other view at its next point.
+            navigate.write(Navigate::SwitchPerspective);
+            close_popover(navigate, position);
             ui.evidence_open = false;
             refresh.bump();
         }
@@ -950,7 +1128,7 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
         {
             queue_menu_campaign(command, context);
         }
-        _ => apply_presentation_command(command, context),
+        _ => apply_presentation_command(command, context, reach),
     }
 }
 
@@ -960,7 +1138,8 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
         pipe,
         feedback,
         time,
-        opening,
+        position,
+        navigate,
         ..
     } = context;
     if pipe.is_none() {
@@ -987,14 +1166,17 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
     };
     if let Err(error) = state.queue_campaign(target) {
         state.fail(error);
-    } else if let Some(opening) = opening {
-        opening.launch_pending = true;
+    } else if position.screen() == Screen::Title {
+        // `Launch` is a state of the title alone. A reopen queued in a game, which only the
+        // control protocol can make, sends no intent.
+        navigate.write(Navigate::BeginLaunch);
     }
 }
 
 pub(crate) fn campaign_preset(command: ObserverCommand) -> Option<RuntimeSessionPreset> {
     Some(match command {
         ObserverCommand::NewNationalCampaign => RuntimeSessionPreset::NationalWorld,
+        ObserverCommand::NewNationalEconomyCampaign => RuntimeSessionPreset::NationalEconomy,
         ObserverCommand::NewCampaign => RuntimeSessionPreset::Standard,
         ObserverCommand::NewOrganizerCampaign => RuntimeSessionPreset::OrganizeInWayne,
         ObserverCommand::NewStatewideMaintenanceBaselineCampaign => {
@@ -1027,48 +1209,107 @@ pub(crate) fn campaign_preset(command: ObserverCommand) -> Option<RuntimeSession
     })
 }
 
-pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut CommandContext) {
+fn show_road_layer(ui: &mut ObserverUiState, layer: RoadLayer) {
+    ui.road_layer = layer;
+    if ui.lens == MapLens::Money {
+        ui.lens = MapLens::Relationships;
+    }
+}
+
+/// Closes the popover where one can be open. Elsewhere no popover exists, so nothing is sent.
+fn close_popover(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
+    if position.world_live() {
+        navigate.write(Navigate::ClosePopover);
+    }
+}
+
+fn toggle_history(
+    state: &mut ObserverSession,
+    reach: &mut Reach,
+    navigate: &mut MessageWriter<Navigate>,
+    position: &Navigation,
+) {
+    if reach.shows_history() {
+        reach.close_history();
+    } else {
+        // History takes the place of the rail that shows, in any workspace.
+        reach.open_history();
+        close_popover(navigate, position);
+        state.pause_playback();
+    }
+}
+
+/// A title with a loaded game continues to it; a game opens or closes its pause menu.
+/// Opening the pause menu closes the popover with no intent.
+fn toggle_menu(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
+    navigate.write(if position.screen() == Screen::Title {
+        Navigate::ContinueGame
+    } else {
+        Navigate::TogglePause
+    });
+}
+
+/// The lens a command with no metric chooses; the level geography for any other command.
+fn plain_lens(command: ObserverCommand) -> MapLens {
+    match command {
+        ObserverCommand::Money => MapLens::Money,
+        ObserverCommand::Readiness => MapLens::Readiness,
+        _ => MapLens::Relationships,
+    }
+}
+
+pub(crate) fn apply_presentation_command(
+    command: ObserverCommand,
+    context: &mut CommandContext,
+    reach: &mut Reach,
+) {
     let CommandContext {
         state,
         ui,
         frame,
         audio,
+        position,
+        navigate,
         ..
     } = context;
     match command {
-        ObserverCommand::Relationships => {
-            ui.lens = MapLens::Relationships;
-            ui.disclosure = None;
+        ObserverCommand::Money | ObserverCommand::Relationships | ObserverCommand::Readiness => {
+            ui.lens = plain_lens(command);
+            close_popover(navigate, position);
         }
         ObserverCommand::NetworkSector(sector) => {
             ui.network_sector = sector;
-            ui.road_layer = RoadLayer::EconomyNetwork;
-            ui.disclosure = None;
+            show_road_layer(ui, RoadLayer::EconomyNetwork);
+            close_popover(navigate, position);
         }
         ObserverCommand::RoadLayer(layer) => {
-            ui.road_layer = layer;
-            ui.disclosure = None;
+            show_road_layer(ui, layer);
+            close_popover(navigate, position);
         }
         ObserverCommand::EconomicDetails => ui.economic_details_open = !ui.economic_details_open,
         ObserverCommand::Workforce(metric) => {
             ui.lens = MapLens::Workforce(metric);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::Lens(metric) => {
             ui.economic_details_open = true;
             ui.lens = MapLens::Qcew(metric);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
             let good = match &ui.lens {
                 MapLens::Material { good, .. } => good.clone(),
-                MapLens::Relationships | MapLens::Qcew(_) | MapLens::Workforce(_) => None,
+                MapLens::Money
+                | MapLens::Relationships
+                | MapLens::Readiness
+                | MapLens::Qcew(_)
+                | MapLens::Workforce(_) => None,
             };
             ui.lens = MapLens::Material { kind, good };
             ui.lens
                 .reconcile(frame.for_session(state), ScopeTransition::Unchanged);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::CycleGood(backwards) => {
             let direction = if backwards {
@@ -1078,13 +1319,21 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             };
             ui.lens.cycle_good(frame.for_session(state), direction);
         }
-        ObserverCommand::Archive => ui.archive_open = !ui.archive_open,
+        ObserverCommand::Archive => {
+            // The dossier is a rail of the map: the command does nothing in another workspace.
+            if reach.shows_dossier() {
+                reach.close_dossier();
+            } else {
+                reach.open_dossier();
+            }
+        }
         ObserverCommand::Menu => {
-            if ui.menu_open && !crate::observer_title::can_continue(state) {
+            // The command gate has dropped every command on the warning, the intro and the
+            // comparison page, so the menu covers the world exactly when the world is not live.
+            if !position.world_live() && !crate::observer_title::can_continue(state) {
                 return;
             }
-            ui.menu_open = !ui.menu_open;
-            ui.disclosure = None;
+            toggle_menu(navigate, position);
             state.pause_playback();
         }
         ObserverCommand::UiScale => ui.larger_interface = !ui.larger_interface,
@@ -1106,24 +1355,110 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             }
         }
         ObserverCommand::MusicTrack => audio.next_track(),
-        ObserverCommand::History => {
-            ui.history_open = !ui.history_open;
-            if ui.history_open {
-                ui.archive_open = false;
-                ui.disclosure = None;
-                state.pause_playback();
-            }
-        }
+        ObserverCommand::History => toggle_history(state, reach, navigate, position),
         ObserverCommand::StopOnDelivery => ui.stop_on_delivery = !ui.stop_on_delivery,
         ObserverCommand::Disclosure(disclosure) => {
-            ui.disclosure = if ui.disclosure == Some(disclosure) {
-                None
-            } else {
-                Some(disclosure)
-            }
+            navigate.write(Navigate::TogglePopover(disclosure));
         }
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
         _ => unreachable!("transport commands are applied before presentation dispatch"),
+    }
+}
+
+fn read_frame(
+    reader: Result<ObserverEconomyReader, ObserverEconomyError>,
+    audit_work: Option<Work>,
+    requested: ObservationContext,
+    cursor: ReadCursor,
+) -> ObservationRead {
+    let known_preview = matches!(cursor, ReadCursor::KnownPreview);
+    let mut cursor = cursor.into_material();
+    let started = Instant::now();
+    let resumed_after = cursor.as_ref().map(ObserverMaterialCursor::completed_tick);
+    let result = (|| {
+        let reader = reader.map_err(|error| error.to_string())?;
+        if let Some(work) = audit_work {
+            let (prepared, candidate) = work.read(reader, &requested, &mut cursor)?;
+            return Ok(ObservationOutput::Frame {
+                prepared: Box::new(prepared),
+                source: FrameSource::Qualified(Box::new(candidate)),
+            });
+        }
+        // A known-only refresh has no material cursor. Preserve the private
+        // authenticated cursor for the next qualification boundary.
+        let snapshot = if known_preview {
+            reader.snapshot(requested.campaign, requested.tick)
+        } else {
+            reader.snapshot_with_cursor(requested.campaign, requested.tick, &mut cursor)
+        };
+        let presentation_read_elapsed_ns = qualification::elapsed(started)?;
+        snapshot
+            .map(PreparedObservation::new)
+            .map(|prepared| ObservationOutput::Frame {
+                prepared: Box::new(prepared),
+                source: FrameSource::Ordinary {
+                    presentation_read_elapsed_ns,
+                },
+            })
+            .map_err(|error| error.to_string())
+    })();
+    bevy::log::info!(target: "babylon_client::timing",
+        stage = "authenticated_observer_read",
+        resumed_after = ?resumed_after,
+        campaign = %requested.campaign.as_uuid(),
+        tick = requested.tick,
+        generation = requested.generation,
+        perspective = ?requested.perspective,
+        elapsed_us = started.elapsed().as_micros(),
+        success = result.is_ok(),
+        "observer read completed");
+    ObservationRead {
+        result,
+        cursor: if known_preview {
+            ReadCursor::KnownPreview
+        } else {
+            ReadCursor::Returned(cursor.map(Box::new))
+        },
+    }
+}
+
+fn start_period_proof(
+    state: &ObserverSession,
+    pending: &mut PendingObservation,
+    cache: &mut ObservationCache,
+    frame: &ObserverFrame,
+    audit: &mut NativeAudit,
+) -> bool {
+    match audit.take_proof_work(state, frame.for_session(state)) {
+        Ok(Some((work, installed))) => {
+            let context = state.context();
+            let requested = context.clone();
+            let reader = cache.reader(
+                ObserverVisibility::FullObserver,
+                ObserverEconomyReader::from_observer_env,
+            );
+            let mut cursor = cache.cursor.clone();
+            let task = AsyncComputeTaskPool::get().spawn(async move {
+                let result = reader
+                    .map_err(|e| e.to_string())
+                    .and_then(|reader| {
+                        work.read_private(reader, &requested, &mut cursor, &installed)
+                    })
+                    .map(|candidate| ObservationOutput::PeriodProof(Box::new(candidate)));
+                ObservationRead {
+                    result,
+                    cursor: ReadCursor::Returned(cursor.map(Box::new)),
+                }
+            });
+            pending.0 = Some((context, task));
+            true
+        }
+        Ok(None) => false,
+        Err(error) => {
+            audit.refuse_period_proof("period_proof_private_read_failed");
+            bevy::log::error!(reason = %error, "private period proof refused");
+            true
+        }
     }
 }
 
@@ -1134,13 +1469,32 @@ pub(crate) fn start_observation(
     mut frame: ResMut<ObserverFrame>,
     mut qualification: Option<ResMut<NativeAudit>>,
 ) {
-    let key = ObservationCacheKey::from_session(&state, qualification.as_deref());
-    cache.reconcile(key);
     if state.quit_requested {
-        pending.0 = None;
-        *cache = ObservationCache::default();
+        if let Some(audit) = qualification.as_deref_mut() {
+            audit.refuse_period_proof("period_proof_quit");
+        }
+        // A blocking qualified read retains its owner until collect drains it.
+        if qualification.is_none() || pending.0.is_none() {
+            pending.0 = None;
+            *cache = ObservationCache::default();
+        }
         return;
     }
+    if qualification
+        .as_ref()
+        .is_some_and(|audit| !audit.proof_context_current(&state))
+    {
+        // A conflicting view cannot acquire/rekey a source or replace the old
+        // authenticated cursor while its admitted blocking task drains.
+        if pending.0.is_none() {
+            if let Some(audit) = qualification.as_deref_mut() {
+                audit.refuse_period_proof("period_proof_context_changed");
+            }
+        }
+        return;
+    }
+    let key = ObservationCacheKey::from_session(&state, qualification.as_deref());
+    cache.reconcile(key);
     if let Some((context, _)) = &pending.0 {
         if !state.accepts(context) {
             *frame = ObserverFrame::default();
@@ -1153,10 +1507,25 @@ pub(crate) fn start_observation(
             pending.0 = None;
         }
     }
-    if state.phase != SessionPhase::Loading || pending.0.is_some() {
+    if pending.0.is_none() && !state.quit_requested {
+        if let Some(audit) = qualification.as_deref_mut() {
+            if start_period_proof(&state, &mut pending, &mut cache, &frame, audit) {
+                return;
+            }
+        }
+    }
+    if state.phase != SessionPhase::Loading
+        || pending.0.is_some()
+        || state.lifecycle_pending()
+        || state.foundation_digest.is_none()
+        || state.runtime_scope().is_none()
+    {
         return;
     }
-    if qualification::awaiting_archive(&state, qualification.is_some()) {
+    let ordinary_close = qualification
+        .as_ref()
+        .is_some_and(|audit| audit.live_known_close(&state));
+    if !ordinary_close && qualification::awaiting_archive(&state, qualification.is_some()) {
         return;
     }
     if qualification
@@ -1167,6 +1536,7 @@ pub(crate) fn start_observation(
     }
     let audit_work = match qualification
         .as_deref_mut()
+        .filter(|_| !ordinary_close)
         .map(|audit| audit.begin(&state))
         .transpose()
     {
@@ -1190,46 +1560,49 @@ pub(crate) fn start_observation(
             ObserverEconomyReader::from_known_env,
         ),
     };
-    let mut cursor = cache.cursor.take();
-    let task = AsyncComputeTaskPool::get().spawn(async move {
-        let started = Instant::now();
-        let resumed_after = cursor.as_ref().map(ObserverMaterialCursor::completed_tick);
-        let mut qualification = None;
-        let result = (|| {
-            let reader = reader.map_err(|error| error.to_string())?;
-            if let Some(work) = audit_work {
-                let (prepared, candidate) = work.read(reader, &requested, &mut cursor)?;
-                qualification = Some(candidate);
-                return Ok(prepared);
-            }
-            // A known-only refresh has no material cursor. Preserve the private
-            // authenticated cursor for the next qualification boundary.
-            let snapshot = if qualified && requested.perspective == Perspective::PlayerKnowledge {
-                reader.snapshot(requested.campaign, requested.tick)
-            } else {
-                reader.snapshot_with_cursor(requested.campaign, requested.tick, &mut cursor)
-            };
-            snapshot
-                .map(PreparedObservation::new)
-                .map_err(|error| error.to_string())
-        })();
-        bevy::log::info!(target: "babylon_client::timing",
-            stage = "authenticated_observer_read",
-            resumed_after = ?resumed_after,
-            campaign = %requested.campaign.as_uuid(),
-            tick = requested.tick,
-            generation = requested.generation,
-            perspective = ?requested.perspective,
-            elapsed_us = started.elapsed().as_micros(),
-            success = result.is_ok(),
-            "observer read completed");
-        ObservationRead {
-            result,
-            cursor,
-            qualification,
-        }
-    });
+    let cursor = if qualified
+        && requested.perspective == Perspective::PlayerKnowledge
+        && audit_work.is_none()
+    {
+        // Leave private history in the cache on known success, failure or stale drain.
+        ReadCursor::KnownPreview
+    } else {
+        ReadCursor::Returned(cache.cursor.take().map(Box::new))
+    };
+    let task = AsyncComputeTaskPool::get()
+        .spawn(async move { read_frame(reader, audit_work, requested, cursor) });
     pending.0 = Some((context, task));
+}
+
+fn join_period_proof(
+    audit: &mut NativeAudit,
+    state: &ObserverSession,
+    frame: &ObserverFrame,
+    cache: &mut ObservationCache,
+) {
+    if state.quit_requested {
+        audit.refuse_period_proof("period_proof_quit");
+        return;
+    }
+    match audit.join_period_proof(state, frame.for_session(state)) {
+        Ok(Some(cursor)) => cache.cursor = Some(cursor),
+        Ok(None) => {}
+        Err(error) => {
+            bevy::log::error!(reason = %error, "private period proof publication refused");
+        }
+    }
+}
+
+fn capture_installed_known(
+    audit: &mut NativeAudit,
+    state: &ObserverSession,
+    frame: &ObserverFrame,
+    presentation_read_elapsed_ns: u64,
+) -> Result<(), String> {
+    let snapshot = frame
+        .for_session(state)
+        .ok_or_else(|| "native installed presentation absent".to_string())?;
+    audit.installed_known(state, snapshot, presentation_read_elapsed_ns)
 }
 
 pub(crate) fn collect_observation(
@@ -1240,6 +1613,10 @@ pub(crate) fn collect_observation(
     ui: Res<ObserverUiState>,
     mut qualification: Option<ResMut<NativeAudit>>,
 ) {
+    let quitting = state.quit_requested && qualification.is_some();
+    if let Some(audit) = qualification.as_deref_mut() {
+        join_period_proof(audit, &state, &frame, &mut cache);
+    }
     let Some((context, task)) = &mut pending.0 else {
         return;
     };
@@ -1248,35 +1625,82 @@ pub(crate) fn collect_observation(
     };
     let context = context.clone();
     pending.0 = None;
+    if quitting {
+        return;
+    }
     if !state.accepts(&context) {
+        if let Some(audit) = qualification
+            .as_deref_mut()
+            .filter(|a| a.proof_reading(&context))
+        {
+            audit.refuse_period_proof("period_proof_context_changed");
+        }
         return;
     }
     match result.result {
-        Ok(snapshot) => {
+        Ok(ObservationOutput::PeriodProof(candidate)) => {
+            if let Some(audit) = qualification.as_deref_mut() {
+                let cursor = result.cursor.into_material();
+                if let Err(error) = audit.proof_read_finished(&state, *candidate, cursor) {
+                    audit.refuse_period_proof("period_proof_private_read_failed");
+                    bevy::log::error!(reason = %error, "private period proof refused");
+                    return;
+                }
+                join_period_proof(audit, &state, &frame, &mut cache);
+            }
+        }
+        Ok(ObservationOutput::Frame { prepared, source }) => {
             let installed = install_observation(
                 &mut state,
                 &context,
-                snapshot,
+                *prepared,
                 &mut frame,
                 ui.stop_on_delivery,
             );
             if installed {
-                if let Some(candidate) = result.qualification {
+                if let FrameSource::Qualified(candidate) = source {
                     let published = qualification
                         .as_deref_mut()
                         .ok_or_else(|| "native audit publication capability absent".to_string())
-                        .and_then(|audit| audit.commit(&state, candidate));
+                        .and_then(|audit| audit.commit(&state, *candidate));
                     if let Err(error) = published {
                         state.fail(error);
                         return;
                     }
+                } else if let FrameSource::Ordinary {
+                    presentation_read_elapsed_ns,
+                } = source
+                {
+                    if let Some(audit) = qualification
+                        .as_deref_mut()
+                        .filter(|a| a.live_known_close(&state))
+                    {
+                        let capture = capture_installed_known(
+                            audit,
+                            &state,
+                            &frame,
+                            presentation_read_elapsed_ns,
+                        );
+                        if let Err(error) = capture {
+                            state.fail(error);
+                            return;
+                        }
+                    }
                 }
-                cache.cursor = result.cursor;
+                result.cursor.install(&mut cache);
             }
         }
         Err(error) => {
+            if let Some(audit) = qualification
+                .as_deref_mut()
+                .filter(|a| a.proof_reading(&context))
+            {
+                audit.refuse_period_proof("period_proof_private_read_failed");
+                bevy::log::error!(reason = %error, "private period proof read refused");
+                return;
+            }
             // Reader failures leave the previously authenticated cursor intact.
-            cache.cursor = result.cursor;
+            result.cursor.install(&mut cache);
             bevy::log::error!(target: "babylon_client::timing",
                 campaign = %context.campaign.as_uuid(),
                 tick = context.tick,
@@ -1349,11 +1773,12 @@ pub(crate) fn install_observation(
 
 pub(crate) fn playback(
     time: Res<Time>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     pipe: Option<Res<RuntimePipe>>,
     mut clock: ResMut<PlaybackClock>,
     mut state: ResMut<ObserverSession>,
     mut qualification: Option<ResMut<NativeAudit>>,
+    mut interlock: Option<ResMut<PlayInterlock>>,
 ) {
     if state.quit_requested {
         return;
@@ -1361,17 +1786,35 @@ pub(crate) fn playback(
     let Some(pipe) = pipe else {
         return;
     };
-    if ui.splash_visible {
+    let covered = matches!(position.screen(), Screen::Warning | Screen::Intro);
+    if covered {
         if state.playing {
             state.pause_playback();
         }
         clock.elapsed = 0.0;
     }
-    if !ui.splash_visible && state.playback_due() {
+    if !covered && state.playback_due() {
         clock.elapsed += time.delta_secs_f64();
         if clock.elapsed >= state.periods_per_second.recip() {
             clock.elapsed = 0.0;
-            send_advance(&pipe, &mut state, qualification.as_deref_mut());
+            if interlock
+                .as_ref()
+                .is_some_and(|lock| !lock.allows_enqueue(&state))
+            {
+                state.pause_playback();
+                return;
+            }
+            if let Some(id) = send_advance(&pipe, &mut state, qualification.as_deref_mut()) {
+                if let Some(lock) = interlock.as_deref_mut() {
+                    if lock.enqueued(&mut state, id) {
+                        if let Some(audit) = qualification.as_deref_mut() {
+                            if let Err(error) = audit.bounded_play_enqueued(&state, id) {
+                                state.fail(error);
+                            }
+                        }
+                    }
+                }
+            }
         }
     } else {
         clock.elapsed = 0.0;
@@ -1409,6 +1852,8 @@ pub(crate) fn send_campaign_switch(
 
 pub(crate) fn finish_shutdown(
     pipe: Option<Res<RuntimePipe>>,
+    qualification: Option<Res<NativeAudit>>,
+    pending: Option<Res<PendingObservation>>,
     mut state: ResMut<ObserverSession>,
     mut shutdown: ResMut<ShutdownProgress>,
     time: Res<Time<Real>>,
@@ -1426,7 +1871,11 @@ pub(crate) fn finish_shutdown(
             "Runtime shutdown timed out; reopen to reconcile committed progress.".into(),
         );
     }
+    let draining = qualification.is_some() && pending.is_some_and(|pending| pending.0.is_some());
     if pipe.is_none() || state.runtime_disconnected() || state.phase == SessionPhase::Closed {
+        if draining {
+            return;
+        }
         shutdown.exit_sent = true;
         exits.write(AppExit::Success);
         return;
@@ -1449,8 +1898,10 @@ pub(crate) fn finish_shutdown(
         Err(mpsc::TrySendError::Full(_)) => {}
         Err(mpsc::TrySendError::Disconnected(_)) => {
             state.disconnect("Runtime disconnected during shutdown; reopen to reconcile.".into());
-            shutdown.exit_sent = true;
-            exits.write(AppExit::Success);
+            if !draining {
+                shutdown.exit_sent = true;
+                exits.write(AppExit::Success);
+            }
         }
     }
 }
@@ -1498,5 +1949,280 @@ impl Plugin for ObserverIoPlugin {
                     .chain()
                     .in_set(ObserverSet::Install),
             );
+    }
+}
+
+#[cfg(test)]
+mod proof_tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn completed_failure() -> Task<ObservationRead> {
+        let task = AsyncComputeTaskPool::get().spawn(async {
+            ObservationRead {
+                result: Err("controlled private proof refusal".into()),
+                cursor: ReadCursor::Returned(None),
+            }
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !task.is_finished() {
+            assert!(Instant::now() < deadline, "controlled proof task stalled");
+            std::thread::yield_now();
+        }
+        task
+    }
+
+    #[test]
+    fn known_preview_read_disposition_survives_actual_error_and_stale_collection() {
+        for stale in [false, true] {
+            qualification::with_source_fixture(|audit, mut session, _status| {
+                session.key_view(Perspective::PlayerKnowledge);
+                let context = session.context();
+                let result = read_frame(
+                    Err(ObserverEconomyError::MissingDsn),
+                    None,
+                    context.clone(),
+                    ReadCursor::KnownPreview,
+                );
+                assert!(matches!(result.cursor, ReadCursor::KnownPreview));
+                assert!(result.result.is_err());
+                if stale {
+                    session.generation += 1;
+                }
+                let key = ObservationCacheKey::from_session(&session, Some(&audit));
+                let mut cache = ObservationCache::default();
+                cache.reconcile(key.clone());
+                let config = "host=127.0.0.1 dbname=babylon user=babylon_observer"
+                    .parse()
+                    .expect("valid configuration only");
+                cache.full_reader = Some(
+                    ObserverEconomyReader::connect(&config, ObserverVisibility::FullObserver)
+                        .expect("pure target validation; no read is invoked"),
+                );
+                let mut app = App::new();
+                app.add_plugins((
+                    MinimalPlugins,
+                    crate::test_support::HeadlessVisibilityPlugin,
+                ))
+                .insert_resource(session)
+                .insert_resource(audit)
+                .insert_resource(cache)
+                .init_resource::<ObserverFrame>()
+                .init_resource::<ObserverUiState>()
+                .add_systems(Update, (start_observation, collect_observation).chain());
+                let task = AsyncComputeTaskPool::get().spawn(async move { result });
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while !task.is_finished() {
+                    assert!(Instant::now() < deadline, "controlled known read stalled");
+                    std::thread::yield_now();
+                }
+                app.insert_resource(PendingObservation(Some((context, task))));
+                app.update();
+                assert!(app.world().resource::<PendingObservation>().0.is_none());
+                let cache = app.world().resource::<ObservationCache>();
+                assert!(cache.key.as_ref() == Some(&key));
+                assert_eq!(
+                    cache
+                        .full_reader
+                        .as_ref()
+                        .expect("retained actual owner")
+                        .visibility(),
+                    ObserverVisibility::FullObserver
+                );
+                assert_eq!(
+                    app.world().resource::<ObserverSession>().phase,
+                    if stale {
+                        SessionPhase::Ready
+                    } else {
+                        SessionPhase::Failed
+                    }
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn quit_drains_private_task_before_clearing_cache_or_exiting() {
+        for archive_first in [false, true] {
+            let (directory, mut audit, mut session, frame) =
+                qualification::installed_close_fixture();
+            if archive_first {
+                session.archive_verified_tick = 1;
+                audit
+                    .advance_archive_progress(&session)
+                    .expect("matching Archive");
+            }
+            audit.request_period_proof(&session, 7).expect("fence");
+            let (work, _) = audit
+                .take_proof_work(&session, frame.for_session(&session))
+                .expect("admitted read")
+                .expect("requested work");
+            drop(work);
+            let context = session.context();
+            let key = ObservationCacheKey::from_session(&session, Some(&audit));
+            let mut cache = ObservationCache::default();
+            cache.reconcile(key.clone());
+            let config = "host=127.0.0.1 dbname=babylon user=babylon_observer"
+                .parse()
+                .expect("valid configuration only");
+            cache.full_reader = Some(
+                ObserverEconomyReader::connect(&config, ObserverVisibility::FullObserver)
+                    .expect("pure target validation"),
+            );
+            let mut app = App::new();
+            app.add_plugins((
+                MinimalPlugins,
+                crate::test_support::HeadlessVisibilityPlugin,
+            ))
+            .insert_resource(session)
+            .insert_resource(audit)
+            .insert_resource(frame)
+            .insert_resource(cache)
+            .init_resource::<ObserverUiState>()
+            .init_resource::<ShutdownProgress>()
+            .add_message::<AppExit>()
+            .add_systems(
+                Update,
+                (start_observation, collect_observation, finish_shutdown).chain(),
+            );
+            let task = AsyncComputeTaskPool::get().spawn(async {
+                bevy::tasks::futures_lite::future::pending::<ObservationRead>().await
+            });
+            app.insert_resource(PendingObservation(Some((context.clone(), task))));
+            app.world_mut()
+                .resource_mut::<ObserverSession>()
+                .quit_requested = true;
+            app.update();
+            assert!(
+                app.world().resource::<PendingObservation>().0.is_some(),
+                "the admitted blocking read must be drained after Quit"
+            );
+            assert!(!app.world().resource::<ShutdownProgress>().exit_sent);
+            assert!(app.world().resource::<ObservationCache>().key == Some(key));
+            assert!(app
+                .world()
+                .resource::<ObservationCache>()
+                .full_reader
+                .is_some());
+            assert_eq!(
+                app.world()
+                    .resource::<NativeAudit>()
+                    .period_proof_outcome(7),
+                Some(Err("period_proof_quit"))
+            );
+            app.world_mut().resource_mut::<PendingObservation>().0 =
+                Some((context, completed_failure()));
+            app.update();
+            assert!(app.world().resource::<PendingObservation>().0.is_none());
+            assert!(app.world().resource::<ShutdownProgress>().exit_sent);
+            assert!(!directory.0.join("material-1.json").exists());
+            assert!(!directory.0.join("advance-1.json").exists());
+            app.update();
+            assert!(app.world().resource::<ObservationCache>().key.is_none());
+        }
+    }
+
+    #[test]
+    fn private_proof_drain_preserves_frame_context_and_prefix_for_both_archive_orders() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        for archive_first in [false, true] {
+            for fault in ["private_refusal", "generation", "perspective"] {
+                let (directory, mut audit, mut session, frame) =
+                    qualification::installed_close_fixture();
+                if archive_first {
+                    session.archive_verified_tick = 1;
+                    audit
+                        .advance_archive_progress(&session)
+                        .expect("accepted Archive first");
+                }
+                audit
+                    .request_period_proof(&session, 7)
+                    .expect("explicit private fence");
+                let (work, _) = audit
+                    .take_proof_work(&session, frame.for_session(&session))
+                    .expect("one admitted private task")
+                    .expect("requested work");
+                drop(work);
+                let context = session.context();
+                let old_frame = frame.0.clone();
+                let key = ObservationCacheKey::from_session(&session, Some(&audit));
+                let mut cache = ObservationCache::default();
+                cache.reconcile(key.clone());
+                let mut app = App::new();
+                app.add_plugins((
+                    MinimalPlugins,
+                    crate::test_support::HeadlessVisibilityPlugin,
+                ))
+                .insert_resource(session)
+                .insert_resource(audit)
+                .insert_resource(frame)
+                .insert_resource(cache)
+                .init_resource::<ObserverUiState>()
+                .init_resource::<DossierRefresh>()
+                .add_systems(Update, (start_observation, collect_observation).chain());
+                let task = AsyncComputeTaskPool::get().spawn(async {
+                    bevy::tasks::futures_lite::future::pending::<ObservationRead>().await
+                });
+                app.insert_resource(PendingObservation(Some((context.clone(), task))));
+                app.update();
+                assert!(app.world().resource::<PendingObservation>().0.is_some());
+                assert!(app
+                    .world()
+                    .resource::<NativeAudit>()
+                    .period_proof_outcome(7)
+                    .is_none());
+                if !archive_first {
+                    app.world_mut()
+                        .run_system_once(
+                            |mut session: ResMut<ObserverSession>,
+                             mut refresh: ResMut<DossierRefresh>,
+                             mut audit: ResMut<NativeAudit>| {
+                                apply_archive_progress(&mut session, &mut refresh, 1, 1)
+                                    .expect("later Archive");
+                                audit
+                                    .advance_archive_progress(&session)
+                                    .expect("same original Archive clock");
+                            },
+                        )
+                        .expect("runtime Archive consumer");
+                    app.update();
+                    assert!(app
+                        .world()
+                        .resource::<NativeAudit>()
+                        .period_proof_outcome(7)
+                        .is_none());
+                }
+                match fault {
+                    "generation" => {
+                        app.world_mut().resource_mut::<ObserverSession>().generation += 1;
+                    }
+                    "perspective" => {
+                        app.world_mut()
+                            .resource_mut::<ObserverSession>()
+                            .key_view(Perspective::FullObserver);
+                    }
+                    "private_refusal" => {}
+                    _ => unreachable!(),
+                }
+                app.world_mut().resource_mut::<PendingObservation>().0 =
+                    Some((context, completed_failure()));
+                app.update();
+                let audit = app.world().resource::<NativeAudit>();
+                assert_eq!(
+                    audit.period_proof_outcome(7),
+                    Some(Err(if fault == "private_refusal" {
+                        "period_proof_private_read_failed"
+                    } else {
+                        "period_proof_context_changed"
+                    }))
+                );
+                assert!(!audit.can_arm_play(app.world().resource::<ObserverSession>()));
+                assert_eq!(app.world().resource::<ObserverFrame>().0, old_frame);
+                assert!(app.world().resource::<ObservationCache>().key == Some(key));
+                assert!(!directory.0.join("material-1.json").exists());
+                assert!(!directory.0.join("advance-1.json").exists());
+            }
+        }
     }
 }

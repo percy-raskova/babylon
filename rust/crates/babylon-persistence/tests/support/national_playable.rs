@@ -2,13 +2,18 @@
 use super::{NativeRunTiming, NativeTimingEvidence, NativeTimingSample};
 use crate::elapsed_ns;
 use babylon_persistence::identity::CampaignId;
+use babylon_persistence::money_journal::MoneyJournalWriter;
 use babylon_persistence::runtime_session::{
-    OrganizerAidKind, OrganizerAidSupportStatus, OrganizerAidTransportPreview, OrganizerChoice,
-    OrganizerCommand, OrganizerCommitment, OrganizerGiftConsent, OrganizerPreview,
-    OrganizerSnapshot, RuntimeAdvanceStage, RuntimeSessionErrorCode, RuntimeSessionPreset,
-    RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionScope, RuntimeSessionTail,
-    RuntimeSessionTarget, RUNTIME_SESSION_MAX_LINE_BYTES, RUNTIME_SESSION_PROTOCOL_VERSION,
+    OrganizerAidKind, OrganizerAidTransportPreview, OrganizerChoice, OrganizerCommand,
+    OrganizerCommitment, OrganizerFoodDelivery, OrganizerGiftConsent, OrganizerInquiry,
+    OrganizerPreview, OrganizerSnapshot, RuntimeAdvanceStage, RuntimeSessionErrorCode,
+    RuntimeSessionPreset, RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionScope,
+    RuntimeSessionTail, RuntimeSessionTarget, RUNTIME_SESSION_MAX_LINE_BYTES,
+    RUNTIME_SESSION_PROTOCOL_VERSION,
 };
+use babylon_practice_contract::OrganizerAllocation;
+use babylon_practice_contract::OrganizerMeetingOrder;
+use babylon_practice_contract::OrganizerPeriodJournalEntries;
 
 use postgres::{Config, NoTls};
 use std::fs::OpenOptions;
@@ -40,7 +45,7 @@ use serde_json::Value;
 use std::fs::File;
 use uuid::Uuid;
 
-fn accounting_reader() -> ObserverEconomyReader {
+pub(super) fn accounting_reader() -> ObserverEconomyReader {
     let config: Config = std::env::var("BABYLON_NATIONAL_STORAGE_OBSERVER_DSN")
         .expect("the fixture variable is bound")
         .parse()
@@ -94,6 +99,7 @@ impl Session {
             tail: RuntimeSessionTail {
                 resolve_tick: 0,
                 tick_content_hash: None,
+                world_hash: None,
             },
             foundation: String::new(),
             next_id: 1,
@@ -163,7 +169,9 @@ impl Session {
         assert!(organizer, "primary national must be playable");
         assert_eq!(
             duration,
-            babylon_kernel::clock::CampaignDuration::Continuous
+            babylon_kernel::clock::CampaignDuration::Finite {
+                final_period: babylon_persistence::economic_catalog::NATIONAL_GAME_FINAL_PERIOD,
+            }
         );
         assert_eq!(foundation_digest.len(), 64);
         session.foundation = foundation_digest;
@@ -281,14 +289,57 @@ impl Session {
         choice: OrganizerChoice,
         nonce: u8,
     ) -> (Option<OrganizerCommitment>, OrganizerPreview) {
+        let outcome = self.accept_nonce(campaign, snapshot, choice, [nonce; 16]);
+        if let Some(accepted) = &outcome.0 {
+            self.reject_nonce_conflict(accepted.command.clone(), accepted);
+        }
+        outcome
+    }
+    fn accept_nonce(
+        &mut self,
+        campaign: CampaignId,
+        snapshot: &OrganizerSnapshot,
+        choice: OrganizerChoice,
+        nonce: [u8; 16],
+    ) -> (Option<OrganizerCommitment>, OrganizerPreview) {
         let command = OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
+            allocation: if choice == OrganizerChoice::Collect {
+                OrganizerAllocation::Collection {
+                    target_cash_micros: snapshot
+                        .collection
+                        .as_ref()
+                        .expect("captured collection")
+                        .initial_cash_micros,
+                }
+            } else if matches!(
+                choice,
+                OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
+            ) {
+                let kind = if choice == OrganizerChoice::LocalAid {
+                    OrganizerAidKind::Local
+                } else {
+                    OrganizerAidKind::Remote
+                };
+                let terms = snapshot
+                    .aid
+                    .iter()
+                    .find(|row| row.kind == kind)
+                    .expect("captured selected Aid terms");
+                OrganizerAllocation::Aid {
+                    food_quantity: terms.initial_food_quantity,
+                    cash_micros: terms.initial_cash_micros,
+                }
+            } else {
+                OrganizerAllocation::None
+            },
             campaign_id: *campaign.canonical_bytes(),
             actor_id: snapshot.view.actor_id,
             authority_id: snapshot.view.authority_id,
             expected_period: snapshot.view.period,
             content_digest: snapshot.view.content_digest,
             resource_digest: snapshot.view.resource_digest,
-            nonce: [nonce; 16],
+            nonce,
             choice,
         };
         let id = self.id();
@@ -337,7 +388,6 @@ impl Session {
             accepted = Some(commitment);
         }
         let accepted = accepted.expect("the fixture audit returns the accepted value");
-        self.reject_nonce_conflict(command, &accepted);
         (Some(accepted), preview)
     }
     fn reject_nonce_conflict(
@@ -445,6 +495,137 @@ impl Session {
     }
 }
 
+const WAYNE_RECORDED_COMMANDS: [(OrganizerChoice, [u8; 16], &str, &str); 4] = [
+    (
+        OrganizerChoice::Hold,
+        [
+            198, 193, 162, 0, 246, 117, 79, 226, 186, 217, 93, 124, 33, 222, 128, 237,
+        ],
+        "6fe24b8ab412cf7ca9f482963b2be42c9620e86cd584581c69690f97f18436f4",
+        "5b9b67825faff6cdcef4bfbfff9cd861b180db96eca9c878a08ff8a6de53b1cc",
+    ),
+    (
+        OrganizerChoice::Reinforce,
+        [
+            152, 199, 93, 76, 170, 29, 65, 222, 133, 10, 26, 10, 144, 60, 112, 237,
+        ],
+        "849567b7921d96d012b7b7d0ac1eb36e1aa38480d361893fefb5d775238ca0e4",
+        "c09d90e436052f87323979765ec5d878db72a98ac5d3fe47e3213079a1e1295b",
+    ),
+    (
+        OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
+        [
+            200, 70, 212, 135, 3, 128, 79, 135, 185, 198, 52, 11, 83, 220, 124, 225,
+        ],
+        "f9cb9ea0dec7c2f5409a075cd55bd47fdffcf897542f20ce9b4d32f0bfcd3f42",
+        "4918c4ee0f87bb0a5f3c51321ce035490bd6db6c123b77d982b8d024763dce3f",
+    ),
+    (
+        OrganizerChoice::Hold,
+        [
+            4, 66, 35, 94, 6, 254, 76, 183, 166, 132, 8, 48, 38, 178, 32, 187,
+        ],
+        "2741c113f4eeef9e4cfe7c29a6da5afd72978e6759921cc557cf92c68b5c1e48",
+        "25bc1f6708fd670009f80add3d2960d3f67f9f17403688637e04da9bb7f8fc00",
+    ),
+];
+
+#[test]
+#[ignore = "requires task-owned PostgreSQL and native-release settings"]
+fn replay_wayne_p4_for_commit_diagnostic() {
+    let mut config: Config = std::env::var("BABYLON_POSTGRES_TEST_DSN")
+        .expect("owned harness DSN")
+        .parse()
+        .expect("owned harness DSN parses");
+    config.dbname("babylon_test");
+    let mut connection = config.connect(NoTls).expect("owned harness connection");
+    let canary = std::env::var("BABYLON_POSTGRES_DISPOSABLE_CANARY").expect("owned canary");
+    let row = connection.query_one("SELECT current_setting('babylon.disposable_runtime',true), current_user, current_setting('work_mem'), current_setting('shared_buffers'), current_setting('effective_cache_size'), current_setting('synchronous_commit')", &[]).expect("fixture settings");
+    let actual: Option<String> = row.get(0);
+    assert_eq!(actual.as_deref(), Some(canary.as_str()));
+    assert_eq!(row.get::<_, String>(1), "test");
+    eprintln!(
+        "fixture settings user={} work_mem={} shared_buffers={} effective_cache_size={} synchronous_commit={}",
+        row.get::<_, String>(1),
+        row.get::<_, String>(2),
+        row.get::<_, String>(3),
+        row.get::<_, String>(4),
+        row.get::<_, String>(5)
+    );
+    drop(connection);
+    let bootstrap = babylon_persistence::bootstrap_current_runtime(&config)
+        .expect("fixture current runtime bootstrap");
+    assert_eq!(
+        national_boundary_evidence::hex(bootstrap.schema.identity.schema_sha256()),
+        "be8bb5a067cfc39601ac52993dbc3769b0d2ea66224e30d547e0dcc78b947494"
+    );
+    let campaign = CampaignId::from_uuid(
+        Uuid::parse_str("99eb03a3-ae54-4578-9297-10531e13979f").expect("campaign UUID"),
+    );
+    let mut session = Session::start(&config, campaign, true);
+    assert_eq!(
+        session.foundation,
+        "b3fd68bd82091f90837a83e6a28bec6baacb557674270ae669c5626c4d5256b4"
+    );
+    for (choice, nonce, commitment_hex, tick_hash) in WAYNE_RECORDED_COMMANDS {
+        let before = session.status();
+        let (commitment, _) = session.accept_nonce(campaign, &before, choice, nonce);
+        let commitment = commitment.expect("recorded commitment accepted");
+        assert_eq!(
+            national_boundary_evidence::hex(&commitment.commitment_id),
+            commitment_hex
+        );
+        let acknowledged = session.advance();
+        assert_eq!(session.tail.tick_content_hash.as_deref(), Some(tick_hash));
+        eprintln!(
+            "replayed matching period {} hash {tick_hash}",
+            session.tail.resolve_tick
+        );
+        session.await_archive(acknowledged, Duration::from_mins(15));
+    }
+    let before = session.status();
+    let (commitment, _) = session.accept_nonce(
+        campaign,
+        &before,
+        OrganizerChoice::Reinforce,
+        [
+            123, 152, 80, 232, 233, 80, 76, 204, 170, 135, 7, 244, 192, 113, 83, 54,
+        ],
+    );
+    assert_eq!(
+        national_boundary_evidence::hex(
+            &commitment
+                .expect("recorded P5 commitment accepted")
+                .commitment_id
+        ),
+        "0b0e72dd842e61d7363d578a1e58f39874ba679feb4cbce0d8dc9623738f687f"
+    );
+    let started = Instant::now();
+    let acknowledged = session.advance();
+    assert!(
+        started.elapsed() <= Duration::from_mins(15),
+        "P5 acknowledged within native budget"
+    );
+    assert_eq!(
+        session.tail.tick_content_hash.as_deref(),
+        Some("a6fc221ad95e95c82224355922b4fcd1d0947997b3f1827e49ffdcb1db6cf907")
+    );
+    eprintln!(
+        "task7g P5 ordinary durable commit elapsed_ms={}",
+        started.elapsed().as_millis()
+    );
+    session.await_archive(acknowledged, Duration::from_mins(15));
+    session.stop();
+    let reopened = Session::start(&config, campaign, false);
+    assert_eq!(reopened.tail.resolve_tick, 5);
+    assert_eq!(
+        reopened.tail.tick_content_hash.as_deref(),
+        Some("a6fc221ad95e95c82224355922b4fcd1d0947997b3f1827e49ffdcb1db6cf907")
+    );
+    eprintln!("task7g P5 restart authenticated");
+    reopened.stop();
+}
+
 fn nonce_probe_choice(choice: OrganizerChoice) -> OrganizerChoice {
     match choice {
         OrganizerChoice::RemoteAid => OrganizerChoice::LocalAid,
@@ -490,6 +671,8 @@ fn standing_pause_nonce_probe_is_a_distinct_valid_control() {
 #[test]
 fn standing_control_submission_retains_exact_command_envelope() {
     let command = OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+        allocation: OrganizerAllocation::None,
         campaign_id: [1; 16],
         actor_id: 101,
         authority_id: [2; 16],
@@ -605,25 +788,36 @@ fn verify_offer(snapshot: &OrganizerSnapshot, kind: OrganizerAidKind) {
             .as_bytes()
         );
     }
+    let expected_actor = match kind {
+        OrganizerAidKind::Local => 2_616_302,
+        OrganizerAidKind::Remote => 1_703_101,
+    };
+    assert_eq!(preview.recipient_actor_id, expected_actor);
     let option = snapshot.view.aid_options.iter().find(|p| p.kind == kind);
     assert_ne!(preview.mandate_id, [0; 32]);
     if let Some(option) = option {
-        assert_eq!(
-            option.partner_actor_id,
-            if kind == OrganizerAidKind::Local {
-                2_616_302
-            } else {
-                1_703_101
-            }
-        );
+        assert_eq!(option.partner_actor_id, preview.recipient_actor_id);
         assert_eq!(option.receiving_consent, OrganizerGiftConsent::Accept);
         assert_eq!(option.coordination_hours, preview.coordination_hours);
     }
     assert_eq!(preview.receiving_consent, OrganizerGiftConsent::Accept);
-    assert_ne!(preview.donor_id, preview.recipient_id);
+    assert_ne!(snapshot.view.actor_id, preview.recipient_actor_id);
     assert_eq!(preview.maximum_quantity, 4);
-    assert_eq!(preview.gift_cash_per_unit, 100_000);
-    match (&preview.transport, kind) {
+    assert_eq!(preview.maximum_cash_micros, 1_450_000_000);
+    assert_eq!(preview.initial_food_quantity, 1);
+    assert_eq!(preview.initial_cash_micros, 0);
+    assert_eq!(preview.cash_receiving_consent, OrganizerGiftConsent::Accept);
+    verify_offer_transport(
+        &preview
+            .food
+            .as_ref()
+            .expect("national food offer")
+            .transport,
+        kind,
+    );
+}
+fn verify_offer_transport(transport: &OrganizerAidTransportPreview, kind: OrganizerAidKind) {
+    match (transport, kind) {
         (OrganizerAidTransportPreview::Local, OrganizerAidKind::Local) => {}
         (OrganizerAidTransportPreview::Routed { stages, .. }, OrganizerAidKind::Remote) => {
             assert_eq!(stages.len(), 1);
@@ -634,16 +828,21 @@ fn verify_offer(snapshot: &OrganizerSnapshot, kind: OrganizerAidKind) {
         _ => panic!("exact local/remote actual transport required"),
     }
 }
-fn positive(snapshot: &OrganizerSnapshot, commitment: Option<&OrganizerCommitment>) -> bool {
+
+fn positive(
+    entries: &OrganizerPeriodJournalEntries,
+    commitment: Option<&OrganizerCommitment>,
+) -> bool {
     let Some(commitment) = commitment else {
         return false;
     };
-    snapshot.aid_resolutions.iter().any(|r| {
-        if r.pending.original_commitment_id!=commitment.commitment_id {return false;}
-        assert_eq!(r.pending.admitted_period,commitment.command.expected_period);
-        assert_eq!(r.support.original_commitment_id,commitment.commitment_id);
-        matches!(r.support.status,OrganizerAidSupportStatus::Granted {granted_quantity,consumed_quantity}
-            if granted_quantity>0 && consumed_quantity>0)
+    entries.aid_receipts.iter().any(|row| {
+        row.authorization.gift.commitment == *commitment
+            && row.support.original_commitment_id == commitment.commitment_id
+            && matches!(row.support.status,
+                babylon_practice_contract::OrganizerAidSupportStatus::Granted {
+                    granted_quantity, consumed_quantity, ..
+                } if granted_quantity > 0 && consumed_quantity > 0)
     })
 }
 
@@ -657,7 +856,7 @@ fn verify_dispatch(after: &OrganizerSnapshot, commitment: Option<&OrganizerCommi
             .iter()
             .all(
                 |r| r.pending.original_commitment_id != commitment.commitment_id
-                    || !matches!(r.support.status, OrganizerAidSupportStatus::Granted { .. })
+                    || !matches!(r.support.status, OrganizerFoodDelivery::Granted { .. })
             ),
         "routed gift cannot be granted at dispatch"
     );
@@ -718,6 +917,7 @@ struct AccountedBoundary {
     production_timing: NativeTimingSample,
 }
 
+#[derive(Default)]
 struct QualificationAccounting {
     aid: national_aid_accounting::Audit,
     trade: national_trade_accounting::Audit,
@@ -1124,16 +1324,12 @@ fn scheduled_admission(
 pub(super) fn qualify(config: &Config, campaign: CampaignId, periods: u64, run_started: Instant) {
     let run = QualificationRun::start(config, campaign, periods, run_started);
     let mut session = Session::start(config, campaign, true);
+    let observer = accounting_reader();
+    let publisher = MoneyJournalWriter::connect(config).expect("owned projection publisher");
+    let mut journal_cursor = None;
     assert_eq!(session.tail.resolve_tick, 0);
     super::snapshot("opening-created", campaign);
-    let mut accounting = QualificationAccounting {
-        aid: national_aid_accounting::Audit::default(),
-        trade: national_trade_accounting::Audit::default(),
-        economic: national_economic_accounting::Audit::default(),
-        production_renewal: None,
-        production_renewal_evidence: None,
-        production_cursor: None,
-    };
+    let mut accounting = QualificationAccounting::default();
     let foundation = session.foundation.clone();
     let mut advances = Vec::new();
     let mut cold_reopens = Vec::new();
@@ -1174,6 +1370,9 @@ pub(super) fn qualify(config: &Config, campaign: CampaignId, periods: u64, run_s
         }
         let world = boundary.world;
         boundaries.push(boundary.proof);
+        publisher
+            .publish_with_cursor(&observer, campaign, tick, &mut journal_cursor)
+            .expect("all source-bound economic facts published before storage measurement");
         super::snapshot(&format!("tick-{tick:02}"), campaign);
         let hashes = identity_rows(config, campaign);
         assert_eq!(
@@ -1192,19 +1391,16 @@ pub(super) fn qualify(config: &Config, campaign: CampaignId, periods: u64, run_s
         );
         continuations.push(serde_json::json!({"period":tick,"tail":session.tail,
             "organizer_snapshot_sha256":snapshot_digest(&after),"latest_marker":hashes.last(),"nominal_world_hash":world}));
-        if let Some((commitment, preview)) = admission.filter(|_| aid_admission) {
-            evidence.push(PeriodEvidence {
-                period: tick,
-                positive_consequence: positive(&after, commitment.as_ref()),
-                commitment,
-                preview,
-                offered_material: before.aid,
-                pending_aid: after.pending_aid.clone(),
-                resolutions: after.aid_resolutions.clone(),
-            });
-        }
-        remote |= positive(&after, evidence.first().and_then(|e| e.commitment.as_ref()));
-        local |= positive(&after, evidence.get(1).and_then(|e| e.commitment.as_ref()));
+        let (remote_now, local_now) = record_aid_evidence(
+            &accounting,
+            tick,
+            admission.filter(|_| aid_admission),
+            before,
+            &after,
+            &mut evidence,
+        );
+        remote |= remote_now;
+        local |= local_now;
     }
     session.stop();
     write_report(
@@ -1222,6 +1418,49 @@ pub(super) fn qualify(config: &Config, campaign: CampaignId, periods: u64, run_s
         archive_catchups,
         production_reads,
     );
+}
+
+fn record_aid_evidence(
+    accounting: &QualificationAccounting,
+    tick: u64,
+    admission: Option<(Option<OrganizerCommitment>, OrganizerPreview)>,
+    before: OrganizerSnapshot,
+    after: &OrganizerSnapshot,
+    evidence: &mut Vec<PeriodEvidence>,
+) -> (bool, bool) {
+    let current_entries = accounting
+        .production_cursor
+        .as_ref()
+        .and_then(ObserverMaterialCursor::current_register)
+        .and_then(|register| register.organizer_journal())
+        .and_then(|journal| journal.latest())
+        .expect("authenticated current organizer receipt journal");
+    assert_eq!(current_entries.period, tick);
+    if let Some((commitment, preview)) = admission {
+        evidence.push(PeriodEvidence {
+            period: tick,
+            positive_consequence: positive(current_entries, commitment.as_ref()),
+            commitment,
+            preview,
+            offered_material: before.aid,
+            pending_aid: after.pending_aid.clone(),
+            resolutions: after
+                .aid_resolutions
+                .iter()
+                .filter(|r| r.practice.period == tick)
+                .cloned()
+                .collect(),
+        });
+    }
+    let remote = positive(
+        current_entries,
+        evidence.first().and_then(|e| e.commitment.as_ref()),
+    );
+    let local = positive(
+        current_entries,
+        evidence.get(1).and_then(|e| e.commitment.as_ref()),
+    );
+    (remote, local)
 }
 
 fn write_progress(

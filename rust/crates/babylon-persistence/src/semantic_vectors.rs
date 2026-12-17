@@ -14,10 +14,10 @@ use crate::semantic_codec::{self, SemanticCodecError, SemanticRefusalCode};
 const MAX_VECTOR_BYTES: usize = 262_144;
 const MAX_VECTOR_ROWS: usize = 128;
 const MAX_VECTOR_LINE_BYTES: usize = 65_536;
-const GOVERNED_VECTOR_ROWS: usize = 54;
+const GOVERNED_VECTOR_ROWS: usize = 58;
 const GOVERNED_VECTOR_SHA256: [u8; 32] = [
-    0x5c, 0x8c, 0x79, 0x84, 0x7e, 0xae, 0xa3, 0x41, 0xd5, 0x7d, 0x89, 0x81, 0x4f, 0x29, 0xf8, 0xc7,
-    0x92, 0xcc, 0xf9, 0x6c, 0xd5, 0x29, 0xab, 0x27, 0x06, 0x53, 0x89, 0x58, 0x31, 0xab, 0x33, 0x3e,
+    0x17, 0x51, 0x12, 0xf0, 0xa6, 0x14, 0xaa, 0x23, 0x6e, 0x54, 0x45, 0xdd, 0x97, 0x9f, 0xe0, 0x85,
+    0x40, 0x87, 0x3f, 0x3d, 0xe3, 0x01, 0x24, 0x95, 0x30, 0x03, 0x71, 0xe8, 0x2f, 0xd7, 0xf8, 0x40,
 ];
 /// One bounded semantic-vector verification failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,6 +374,30 @@ fn execute_valid_row<'a>(
                 ),
             )?
         }
+        "stable_graph_hyperedge_member_f64_v1" => {
+            exact_keys(data, &["local_name", "member", "qname", "value"])?;
+            semantic_result(
+                id,
+                semantic_codec::encode_stable_graph_membership_f64(
+                    string(data, "local_name")?,
+                    string(data, "member")?,
+                    string(data, "qname")?,
+                    vector_f64(field(data, "value")?)?,
+                ),
+            )?
+        }
+        "stable_graph_hyperedge_member_currency_v1" => {
+            exact_keys(data, &["local_name", "member", "qname", "micro_units"])?;
+            semantic_result(
+                id,
+                semantic_codec::encode_stable_graph_membership_currency(
+                    string(data, "local_name")?,
+                    string(data, "member")?,
+                    string(data, "qname")?,
+                    decimal_i128(field(data, "micro_units")?, "micro units")?,
+                ),
+            )?
+        }
         "world_register_v1" => {
             exact_keys(data, &["register_name", "value"])?;
             let value = parse_stable_bsl(field(data, "value")?)?;
@@ -425,6 +449,43 @@ fn execute_valid_row<'a>(
                     integer_u32(field(data, "ordinal")?, "checkpoint ordinal")?,
                     integer_u8(field(data, "completeness_tag")?, "completeness tag")?,
                     &bytes,
+                ),
+            )?
+        }
+        "checkpoint_reference_v1" => {
+            exact_keys(
+                data,
+                &[
+                    "section_tag",
+                    "ordinal",
+                    "completeness_tag",
+                    "decoded_length",
+                    "sha256",
+                ],
+            )?;
+            semantic_result(
+                id,
+                semantic_codec::encode_checkpoint_reference_row(
+                    integer_u8(field(data, "section_tag")?, "section tag")?,
+                    integer_u32(field(data, "ordinal")?, "checkpoint ordinal")?,
+                    integer_u8(field(data, "completeness_tag")?, "completeness tag")?,
+                    integer_u64(field(data, "decoded_length")?, "decoded length")?,
+                    &digest32(string(data, "sha256")?)?,
+                ),
+            )?
+        }
+        "graph_component_digest_v1" => {
+            exact_keys(
+                data,
+                &["component_tag", "row_count", "body_bytes", "sha256"],
+            )?;
+            semantic_result(
+                id,
+                semantic_codec::encode_graph_component_digest_row(
+                    integer_u8(field(data, "component_tag")?, "component tag")?,
+                    integer_u64(field(data, "row_count")?, "component row count")?,
+                    integer_u64(field(data, "body_bytes")?, "component body bytes")?,
+                    &digest32(string(data, "sha256")?)?,
                 ),
             )?
         }

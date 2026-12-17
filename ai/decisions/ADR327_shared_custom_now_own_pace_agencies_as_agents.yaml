@@ -1,0 +1,150 @@
+ADR327_shared_custom_now_own_pace_agencies_as_agents:
+  title: The first months played; shared custom now; every private job busy at its own pace; public agencies as agents; the events design approved
+  date: '2026-11-27'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-27, evening, before the dialogs: "okay ask me the
+        quetsions you need from me and lets consider that my desired end
+        state is a fun, entertaining, emergent, engaging simulation 4x
+        strategy game about revolution".
+    - >-
+        Director, 2026-11-27, in the question dialog, asked whether shared
+        custom for households is built now, before the country's long run
+        and before the pay fight: "Now, before the long run (Recommended)".
+    - >-
+        Director, 2026-11-27, same dialog, asked what a new game shows where
+        a state has more or fewer workers of a local service than its own
+        people need, in the Director's own words: "We'll have to build out
+        schools, public services, state and local and federal government
+        agencies out and get them acting as agents according to their own
+        cellular automata style logic trying to maximize for some function
+        or minimize etc".
+    - >-
+        Director, 2026-11-27, same dialog, asked to approve the amended
+        design "Events on the agenda": "Approve as written (Recommended)".
+    - >-
+        Director, 2026-11-27, second dialog, asked when the agencies are
+        designed and built: "Design next, build after pay fight
+        (Recommended)".
+    - >-
+        Director, 2026-11-27, second dialog, asked what a new game shows for
+        the private part (housing, private care, the shops): "Every job
+        busy, pace differs (Recommended)".
+  context: |
+    WHAT WAS PLAYED. On 27 November the rebuilt country's opening (stage 5,
+    ADR325 N1) was played on the engine for the first time, with throwaway
+    mends and counters, none committed. As compiled, the second period lays
+    off 62 of 164 million people at work. First periods show mechanics only;
+    nothing here is a verdict on the long run.
+
+    WHAT WAS COUNTED. A shop's room ignored the units its hours handle, so
+    3% of the shops' food could be sold. With that mended the engine refused
+    the period at a shop close to its hours. A period took 466 seconds, 444
+    of them in one scan. The designed rooms of roads, ports and airports
+    carried about a quarter of the routed goods. Every workplace opened 5.6%
+    under its own restocking target. The bound on hiring charged a
+    provider's whole shortfall to each of its business buyers, so that one
+    provider planning 0.95% less left about 1,270 workplaces with no planned
+    hours. The builder's accounts hold for the country (service sellers are
+    asked 95% to 101% of what their hours can make) and for no single
+    seller: with one seller a household, 14% of the asks for care and
+    schools, 11% of those for housing and 8% of those for utility land at
+    sellers that cannot serve them, and 283 of 703 shops are asked more
+    hours than they hold. Pooled by state the figures are about 2% (care
+    and schools), 7% (housing) and 10% (public services).
+
+    THE YARDSTICK, ALREADY RULED. "A calm world stays still. Money and
+    people are exact" (ADR319), and "A slump takes one to two years to its
+    low and up to five back" (the design of 21 November for how the economy
+    adjusts). The opening design's chosen approach: "Every job is needed and
+    every trade covers its cost by construction."
+  decision: |
+    S1. SHARED CUSTOM FOR HOUSEHOLDS IS BUILT NOW, before the country's long
+    run and before the pay fight. In the Director's pick: "A household's
+    custom is shared among the sellers it can reach, in proportion to what
+    each can make. A clinic that shuts no longer strands its patients, and
+    no seller opens idle by an accident of the dealing. Cost: its own short
+    design first, then about 6 to 10 build tasks, ahead of the pay fight."
+
+    S2. EVERY PRIVATE JOB IS BUSY, AND THE PACE DIFFERS. In the Director's
+    pick, for housing, private care and the shops: "Every job in the data
+    exists and works. Where a state has many of these workers for its
+    people, each serves fewer and the service costs a little more there;
+    where few, each serves more and it costs less. A quiet start. Real rents
+    by county come later with homes, from the rent data."
+
+    S3. PUBLIC AGENCIES ARE AGENTS. Schools, public services and the
+    agencies of local, state and federal government are built out as
+    agents, each acting by its own rules toward what it tries to raise or
+    hold down (the Director's words are in `authority`). It is designed
+    next, right after the short design of shared custom, and built after
+    the pay fight's first part. What each kind of agency is after is the
+    Director's to rule and is brought as questions.
+
+    S4. UNTIL THE AGENCIES ARE BUILT, a public body keeps the staff the
+    data gives it and pays them from its budget.
+
+    S5. THE DESIGN "EVENTS ON THE AGENDA" IS APPROVED as amended on 27
+    November (`docs/superpowers/specs/2026-11-26-events-on-the-agenda-design.md`).
+    It is the authority later plans argue from. Nothing is built from it
+    now. No storm is drawn inside a period until the Director has signed
+    the changes to Amendment AJ and ADR248, drafted in
+    `docs/superpowers/specs/2026-11-27-storms-period-by-period-amendment-drafts.md`.
+
+    S6. THE END STATE the Director named is the measure of every choice
+    brought to them: "a fun, entertaining, emergent, engaging simulation 4x
+    strategy game about revolution".
+  amends:
+    - >-
+        ADR325, the order of the build: after the country's numbers come the
+        mends of what the first periods showed, shared custom for households
+        and each place's own pace; then the country's long run; then the pay
+        fight's first part, the game's own turn, and stage 6, as ruled.
+    - >-
+        ADR326, S7 ("One seller a household stays for now"; "Shared custom
+        is built before homes"): it is built now (S1). The lead's reading
+        there, "unless the bench shows it is needed sooner", is met.
+    - >-
+        The opening design, rule O5 and call 9 ("A workplace's price follows
+        its own wage"): for housing, private care and the shops a
+        workplace's price follows its own cost, its pace included (S2).
+    - >-
+        The design of 21 November for how the economy adjusts, rule A22:
+        "drawn once from the campaign's seed, so that the same seed replays
+        the same history" becomes a draw from the campaign's seed in each
+        period, with a chance that may answer to that period's world (the
+        rulings of 27 November recorded in the events design, E20 and E22).
+    - >-
+        The memory of 20 November that the layoffs of sites staffed beyond
+        what the designed recipes need were "a separate, still unruled part
+        of the depression": ruled by S2 for the private part and by S3 and
+        S4 for the public part.
+  lead_readings_for_the_director_to_check:
+    - >-
+        The pace is by state for housing and private care, the area ADR326
+        S5 gives those services, and by shop for the shops. A place's price
+        then follows its own cost.
+    - >-
+        Whether public schools and hospitals leave household services for
+        the agencies is a question of the agencies' design. Until then the
+        opening design's call 7 stands: households pay for them.
+    - >-
+        Told to the Director before the dialog, as faults mended without
+        asking: the shop's room; the refusal at a shop close to its hours;
+        the speed of a period; every pool of a route fitted to what the
+        opening's own rows may ask of it, which extends O15's "Airports'
+        room is raised so that the opening's flows fit" from airports to
+        every pool; a workplace opens at its restocking target; the bound
+        on hiring shares a provider's shortfall among its buyers in
+        proportion. The last then differs from its round-nine twin and is
+        proved again on the bench rows before it is built.
+    - >-
+        Still open after these, counted and not yet ruled or designed:
+        machine orders come due an eighth of a workplace's machines at a
+        time and wait a period; a maker plans twice the change in what it
+        shipped; in a short market nothing behind a thing in a household's
+        list is protected; a household account opens with two periods of
+        its needs in cash and a company pays its owners a period late.

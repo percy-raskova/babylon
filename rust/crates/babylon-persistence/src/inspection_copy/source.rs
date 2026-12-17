@@ -1,0 +1,455 @@
+//! Exact PG17 predecessor catalog admission for the read-only inspection source.
+use super::InspectionCopyError;
+use crate::current_schema;
+use crate::postgres_catalog::{self, CatalogCensusEntry, CatalogObjectKind};
+use postgres::Transaction;
+use sha2::{Digest as _, Sha256};
+
+// Marker and four PG17 owner/reader/observer ACL footprints must identify the same pinned layout.
+struct SourceSchema {
+    marker: &'static str,
+    footprints: [&'static str; 4],
+}
+const SOURCES: [SourceSchema; 12] = [
+    // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
+    SourceSchema {
+        marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
+        footprints: [
+            "c38af76bf59866d6675eb56e1f8673ecc33ff883016202030c938307b123071f",
+            "881d134225636629defdb4fb06cdc4b91ab1c5acedd833290c735f816df2c836",
+            "613d4b07f48678df360a228b9cd79d7d9fd8a1e5f6d004e817c86b7ee4593dd8",
+            "16a87359b6ad125a622c45bde75ce039497fff9ae79b7a44fc057a49282e08d4",
+        ],
+    },
+    // dccef45d6, 204 catalog objects.
+    SourceSchema {
+        marker: "a8e623cb0f0a414e1bfebe808ae2f6631798070810f679bf8dca14198c4f9e69",
+        footprints: [
+            "f3796d7d4ecdc3a9afb5a90df21648d52c7364fd8019e9a344221769c5a04e89",
+            "239da0c94f1335d02420cf370c6c471e2f51a94a82a1e687bc8e6df1162d3817",
+            "4b95c3623343aaff76e6de458fa2f93fe71a715645e269a53ff8712a8c3ee997",
+            "e672d7a3026cd7b3c0beacccd4d6774a5c0cbe5446fcfa94025cb4e28a0402f5",
+        ],
+    },
+    // 3db768eeb, 207 catalog objects.
+    SourceSchema {
+        marker: "27a833249a240ffdb2e524a45905f77b19dadb7dd05cf5db2e1c59d83318396b",
+        footprints: [
+            "9ef76248952dd552ea86cdba24b21c27a00d188d74925e517518501c23968bb6",
+            "7bc8db465b231b6363a86585a9f898f2d4d33c15233d6986bb822b51fa416a82",
+            "1e54dab3af3df74ad252d7eb87fe675ea4e7d7e4925d65b3d8885a72ad7693b7",
+            "d15e5c8745c5682d1d8920741dcfc30aceb0779c631fd46547246e9ec6397b1d",
+        ],
+    },
+    // bfa871b08, 248 catalog objects.
+    SourceSchema {
+        marker: "85346ef39af0c28ce6455ab60fb2f2abb2f39b7f23bbbf07ad5ab4afd1013ba3",
+        footprints: [
+            "3e8df25ec079f7200370ca587237dd1f9575d4ec890f647d11d2f4e8e7ace929",
+            "71e2f20dd8e61a0122c5b0b273bb35a076f07e3d531ff2d86664b108bbde3b99",
+            "73b9e867afbc830f8a68b3207c52b0d7742c34303cf888c6b26e4c9a4cfe346f",
+            "bc983e892397c35f9963550f817a6610288977df85eee63830580c9851642c9b",
+        ],
+    },
+    // e16170cf0^ (dev at 56483608e), 248 catalog objects.
+    SourceSchema {
+        marker: "928796a327c81ef7b0bb716a2afddfd8cb761b1a4adf69e8edff3dbf11aa3f7b",
+        footprints: [
+            "a404e8d7e51a8d4f90bc63c06e446541a824ac07f9bfeb3f57dee5bda74b353f",
+            "6bee3b53a7da970c346fc1bbf8561045253e3637cd7b7fd660c37476deb7a250",
+            "a4e4ef6bb96deed6fcc1aab2f61fe2b86216efe9d938d9895d11ec22ca45d9b4",
+            "ba17ca78f45f140f9257f8a3ac1f13e2b80b2cbfce55d896294a984127bc5a4d",
+        ],
+    },
+    // de3690398^, 250 catalog objects: the receipt package bound before every installed cohort's
+    // wear receipts were stored.
+    SourceSchema {
+        marker: "39e625875539577ccce7d0768d20f01c6084aa08d56df890dcd26486369afedb",
+        footprints: [
+            "3f39105e7b8a6c43926deb5677ddd034a23353239d7e11615c0b0a4c9d1e2742",
+            "5e2c844d50a0cbc9b6736cc1c39eb2362f3323ed2c30eb9cfd0da7e99225302d",
+            "b755f50de4c1864c4bdf41f2558295cdeb02f637ddbbf361f8cdc20feb7758ec",
+            "eb616d229236bfc5173dadd4ce7d28470e63ebbe4397bba87e35e9b2acd2e100",
+        ],
+    },
+    // e458015ae^, 250 catalog objects: the layout before the causal event store.
+    SourceSchema {
+        marker: "054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942",
+        footprints: [
+            "dea51ef2d59e521d004fb0336a6fa1dd0e04327a67faccb7ff6c166b6c034289",
+            "b80862c6e67e2f64b86a6463ab24639b3e512467dd11dfe00d3870f159f46c44",
+            "e67f2354159cfed6fe6357303e4d1239427ede9431821f6f8d05a01406b09862",
+            "5d8f34f8988ebe71b6129ffb930a7bc74e0f6e8a81f0612ff25cd15221499d76",
+        ],
+    },
+    // b53ed504^, 254 catalog objects: the layout before membership money and the 128 MiB
+    // checkpoint section.
+    SourceSchema {
+        marker: "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9",
+        footprints: [
+            "52d9c916c52a6ae2454240531f3f39398847f9d569e1ca9072f2d2953d2e0299",
+            "e622ff0b93b89ac657f91cc603572e09d753942f108934a83b194da790be08b0",
+            "7893dc099e92c5f35c7205644ba52db315e2d72468a751dfcf37fd9124397dfd",
+            "e9c24a4dfb4f7cec2d3b5cd39040575ea80abc805c2e102c1cb229c236d5c119",
+        ],
+    },
+    // cc38e7366 (dev before PER-410), 256 catalog objects: the wide graph tables, membership
+    // money and the version 3 envelope; the last layout before graph digests and keyframes.
+    SourceSchema {
+        marker: "16d8d8ba760695a9dccc557a3d0daaffcbe0c178cce4498abbfed8fd68b94647",
+        footprints: [
+            "6836bda5dcc1f60ed591e5d831a46bd237591ab39ff9b72ad62acb59fbc70e4b",
+            "1dfae6f446e189b7db255e7de7f24503ad8ad561fc5929fe1e0b22de8ad12b38",
+            "7c6197eb3384af731ac7ee20c378156c2b53e5d9132a40dd68aef175dead91ae",
+            "a125c185d970a04d25f895a183a256d5bbe4900d5b354ef604fe880208ea9db7",
+        ],
+    },
+    // 4273ddec3 (dev after PER-410), 246 catalog objects: graph component digests and keyframes
+    // and the version 4 envelope; the last layout before observer history checkpoints.
+    SourceSchema {
+        marker: "2f9fd18247c97767fca28a29aa68872476a3fa1dc3685a6ffb58dd4bc78593fc",
+        footprints: [
+            "17282f5a8ff60ace2c6a5147f66f341c7fe75aa41871ac92b87475aabee1f3b5",
+            "3add1008299c4006f52765bb50365ee20d8d674bf44c0ce4756a73b7730eb6aa",
+            "689165de67799fdf7030bcc38ceadbf6aad5b35b974c13a05802d464c7c185ed",
+            "a20c714f0d69c5da92454b07e27172a30c17b8decac0996c4e8c1bd12a20160b",
+        ],
+    },
+    // 3859e23cd (dev before the money purposes check), 248 catalog objects: observer history
+    // checkpoints; the last layout whose money journal refused bills, organization payments and
+    // public debt.
+    SourceSchema {
+        marker: "a0bdc08c70f77ce6c0eda3d1d6d34db41c27aec8a8d77a59df64e1611b49d3f1",
+        footprints: [
+            "d7fdb0d2aa4ba23222f525a1fcb8b303fe204c84707308f4cf9f94b31dfa060c",
+            "ef0527e298da065bed0323efd4438132cb57ae39de995f1339d99df854fbae81",
+            "8307fd39d831546d356f000ec9a3913f4e240cd1b994bcfdcae1b13da98b7e31",
+            "28b13de8982b8f3c17f2ff83941720447ff9d73600c5299c8cada40158a0f513",
+        ],
+    },
+    // 66005bb7c (the money purposes check, PR #1245), 248 catalog objects: the last layout whose
+    // stored site statement had sixty lines and whose stored company balance had no line for
+    // advances on equipment or public debt held.
+    SourceSchema {
+        marker: "0182cab12e79f71d78a9ea5247504fb82d382615e4040c00c1cb453875f1ac46",
+        footprints: [
+            "01ded333950eb16426783e0bc6ca194040f01443f102acbe153b80500dfd8d83",
+            "8548bf492baf921fb25a7825a75c854264d7bfec537e3e26ebd76ce447ba7ba4",
+            "316ffa8f5e9bd3fe8c19b4604ad378d6c25459a9d76801b0a5622dae5e58a4fa",
+            "f500b40a2e3cd7bf3b6e093c7e03bc2253b747aa0cda174e03f02cfd28c1d344",
+        ],
+    },
+];
+/// The marker and the four ACL footprints of the layout this build installs (owner, reader,
+/// observer, reader and observer: the order of the fixtures `current_schema` embeds).
+///
+/// When the stored layout changes, the two tests `the_current_layout_is_the_one_this_file_names`
+/// and `the_current_layout_is_not_its_own_predecessor` fail. Then, in this order: take the values
+/// these constants held, for they name the layout that has just become a predecessor, and add
+/// them to `SOURCES` as a new entry; decide in `carries` below which tables that layout holds and
+/// whether a table the new layout adds is carried by the older ones; and only then set these
+/// constants to the new layout's values. No live test restores a predecessor any longer: only a
+/// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
+#[cfg(test)]
+const CURRENT_MARKER: &str = "6c969d0c23b8a0feb0895526a52232b53f54d926ef2300586160049665cc5231";
+#[cfg(test)]
+const CURRENT_FOOTPRINTS: [&str; 4] = [
+    "05c45b5a8c1a9ccb9022a680a4beb084b5f9dc950f6e785fb4f206891b15570f",
+    "512bd24764e9a6846ef78382535f460c98775296700fa245021c0e3b1880f54d",
+    "1541041e3ce9f1403b3686dd3e714199e9d4af4e8d94e3ab1eed8ce14216597e",
+    "bed8f00dbbd73bd32c15963c31455c3d72bd5aa00da698f4fa23a8c4b9162aef",
+];
+const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
+
+/// The table the layout of memberships carrying a value added; no admitted predecessor has it.
+const MEMBER_VALUES: &str = "babylon_state.graph_hyperedge_member_f64_v1";
+/// Markers of the admitted layouts that lack `MEMBER_VALUES`: the five oldest predecessors.
+const WITHOUT_MEMBER_VALUES: [&str; 5] = [
+    "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
+    "a8e623cb0f0a414e1bfebe808ae2f6631798070810f679bf8dca14198c4f9e69",
+    "27a833249a240ffdb2e524a45905f77b19dadb7dd05cf5db2e1c59d83318396b",
+    "85346ef39af0c28ce6455ab60fb2f2abb2f39b7f23bbbf07ad5ab4afd1013ba3",
+    "928796a327c81ef7b0bb716a2afddfd8cb761b1a4adf69e8edff3dbf11aa3f7b",
+];
+
+/// The tables of the causal event layout (PER-381); no admitted predecessor has them.
+pub(super) const CAUSAL_EVENT_TABLES: [&str; 2] = [
+    "babylon_state.causal_event_v1",
+    "babylon_state.event_decision_v1",
+];
+
+/// The table the layout of memberships carrying money added (PER-405).
+const MEMBER_MONEY: &str = "babylon_state.graph_hyperedge_member_currency_v1";
+/// The layout that table replaced: the causal event layout, which holds every other table.
+const BEFORE_MEMBER_MONEY: &str =
+    "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9";
+/// The layout of membership money, the last before graph digests and keyframes (PER-410). It
+/// holds membership money and the causal event tables.
+const BEFORE_KEYFRAME: &str = "16d8d8ba760695a9dccc557a3d0daaffcbe0c178cce4498abbfed8fd68b94647";
+
+/// The table the layout of stored observer history checkpoints added (observer load).
+const HISTORY_CHECKPOINT: &str = "babylon_state.history_checkpoint_v1";
+/// The layout that table replaced: the graph keyframe layout (PER-410). It holds the causal
+/// event tables, and neither membership money nor the wide graph tables.
+const BEFORE_HISTORY_CHECKPOINT: &str =
+    "2f9fd18247c97767fca28a29aa68872476a3fa1dc3685a6ffb58dd4bc78593fc";
+/// The layout of history checkpoints, the last before the stored money journal admitted bills,
+/// organization payments and public debt (ADR362). It holds every table the current layout holds:
+/// the two differ in the purposes the journal's checks name.
+const BEFORE_MONEY_PURPOSES: &str =
+    "a0bdc08c70f77ce6c0eda3d1d6d34db41c27aec8a8d77a59df64e1611b49d3f1";
+/// The layout of the widened money purposes, the last before the stored statements held the
+/// claims the circuit's net-asset law counts (PER-379, PER-393, ADR362). It holds every table the
+/// current layout holds: the two differ in the lines of the stored site statement and the
+/// columns of the stored company balance, which no inspection copy carries.
+const BEFORE_STATEMENT_CLAIM_LINES: &str =
+    "0182cab12e79f71d78a9ea5247504fb82d382615e4040c00c1cb453875f1ac46";
+
+/// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
+pub(super) fn carries(marker: &str, table: &str) -> bool {
+    let predecessor = SOURCES.iter().any(|source| source.marker == marker);
+    if table == HISTORY_CHECKPOINT {
+        return marker == BEFORE_MONEY_PURPOSES
+            || marker == BEFORE_STATEMENT_CLAIM_LINES
+            || !predecessor;
+    }
+    if table == MEMBER_MONEY {
+        return marker == BEFORE_KEYFRAME || !predecessor;
+    }
+    let lacks_member_values = table == MEMBER_VALUES && WITHOUT_MEMBER_VALUES.contains(&marker);
+    let lacks_causal_events = CAUSAL_EVENT_TABLES.contains(&table)
+        && predecessor
+        && marker != BEFORE_MEMBER_MONEY
+        && marker != BEFORE_KEYFRAME
+        && marker != BEFORE_HISTORY_CHECKPOINT
+        && marker != BEFORE_MONEY_PURPOSES
+        && marker != BEFORE_STATEMENT_CLAIM_LINES;
+    !(lacks_member_values || lacks_causal_events)
+}
+
+fn admit(marker: &str, footprint: &str) -> Result<&'static str, InspectionCopyError> {
+    SOURCES
+        .iter()
+        .find(|s| s.marker == marker && s.footprints.contains(&footprint))
+        .map(|s| s.marker)
+        .ok_or(InspectionCopyError::SourceSchema)
+}
+
+/// The digest of the admitted census entries, each as kind, schema, name and digest with a
+/// little-endian `u64` length before its bytes; the `babylon_intel` role is the one entry skipped.
+fn footprint(entries: &[CatalogCensusEntry]) -> Result<String, InspectionCopyError> {
+    let mut hash = Sha256::new();
+    for entry in entries {
+        let key = entry.key();
+        let kind = match key.kind() {
+            CatalogObjectKind::Database => "database",
+            CatalogObjectKind::Domain => "domain",
+            CatalogObjectKind::Extension => "extension",
+            CatalogObjectKind::Relation => "relation",
+            CatalogObjectKind::Routine => "routine",
+            CatalogObjectKind::Schema => "schema",
+            CatalogObjectKind::SchemaGrant => "schema_grant",
+            CatalogObjectKind::UserType => "user_type",
+            CatalogObjectKind::View => "view",
+            CatalogObjectKind::Role
+                if key.schema() == "pg_roles"
+                    && key.name() == "babylon_intel"
+                    && entry.digest_hex() == INTEL =>
+            {
+                continue
+            }
+            _ => return Err(InspectionCopyError::SourceSchema),
+        };
+        for field in [kind, key.schema(), key.name(), entry.digest_hex()] {
+            let len = u64::try_from(field.len()).map_err(|_| InspectionCopyError::SourceSchema)?;
+            hash.update(len.to_le_bytes());
+            hash.update(field.as_bytes());
+        }
+    }
+    Ok(crate::qualification_audit::trade::hex(&hash.finalize()))
+}
+
+pub(super) fn check(tx: &mut Transaction<'_>) -> Result<&'static str, InspectionCopyError> {
+    current_schema::verify_owner_and_server(tx)
+        .and_then(|()| current_schema::verify_sentinels(tx))
+        .map_err(|_| InspectionCopyError::SourceSchema)?;
+    let entries =
+        postgres_catalog::read_census_rows(tx).map_err(|_| InspectionCopyError::SourceSchema)?;
+    let actual = footprint(&entries)?;
+    let row=tx.query_one("SELECT current_setting('transaction_read_only')='on',singleton,encode(schema_sha256,'hex') FROM babylon_meta.current_schema",&[]).map_err(|_|InspectionCopyError::SourceSchema)?;
+    if !row
+        .try_get::<_, bool>(0)
+        .map_err(|_| InspectionCopyError::SourceSchema)?
+        || !row
+            .try_get::<_, bool>(1)
+            .map_err(|_| InspectionCopyError::SourceSchema)?
+    {
+        return Err(InspectionCopyError::SourceSchema);
+    }
+    admit(
+        row.try_get::<_, &str>(2)
+            .map_err(|_| InspectionCopyError::SourceSchema)?,
+        &actual,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_layout_before_membership_values_is_admitted() {
+        let marker = "928796a327c81ef7b0bb716a2afddfd8cb761b1a4adf69e8edff3dbf11aa3f7b";
+        for footprint in [
+            "a404e8d7e51a8d4f90bc63c06e446541a824ac07f9bfeb3f57dee5bda74b353f",
+            "6bee3b53a7da970c346fc1bbf8561045253e3637cd7b7fd660c37476deb7a250",
+            "a4e4ef6bb96deed6fcc1aab2f61fe2b86216efe9d938d9895d11ec22ca45d9b4",
+            "ba17ca78f45f140f9257f8a3ac1f13e2b80b2cbfce55d896294a984127bc5a4d",
+        ] {
+            assert_eq!(admit(marker, footprint), Ok(marker));
+        }
+    }
+
+    #[test]
+    fn only_the_five_oldest_predecessors_lack_the_membership_value_table() {
+        for source in &SOURCES {
+            assert_eq!(
+                carries(source.marker, MEMBER_VALUES),
+                !WITHOUT_MEMBER_VALUES.contains(&source.marker)
+            );
+            assert!(carries(
+                source.marker,
+                "babylon_state.graph_hyperedge_member_v1"
+            ));
+        }
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 7);
+        for marker in WITHOUT_MEMBER_VALUES {
+            assert!(SOURCES.iter().any(|s| s.marker == marker));
+        }
+        assert!(carries(CURRENT_MARKER, MEMBER_VALUES));
+        assert!(carries("unknown marker", MEMBER_VALUES));
+        assert!(carries("unknown marker", "babylon_state.tick_commit"));
+    }
+
+    #[test]
+    fn only_the_layouts_of_history_checkpoints_carry_their_table() {
+        for source in &SOURCES {
+            assert_eq!(
+                carries(source.marker, HISTORY_CHECKPOINT),
+                source.marker == BEFORE_MONEY_PURPOSES
+                    || source.marker == BEFORE_STATEMENT_CLAIM_LINES,
+                "only the last two admitted predecessors stored history checkpoints"
+            );
+        }
+        assert!(!carries(BEFORE_HISTORY_CHECKPOINT, HISTORY_CHECKPOINT));
+        assert!(carries(CURRENT_MARKER, HISTORY_CHECKPOINT));
+        for marker in [BEFORE_MONEY_PURPOSES, BEFORE_STATEMENT_CLAIM_LINES] {
+            assert!(
+                !carries(marker, MEMBER_MONEY),
+                "the layouts of history checkpoints hold no membership money"
+            );
+        }
+        assert!(carries(
+            "the layout of history checkpoints",
+            HISTORY_CHECKPOINT
+        ));
+        for table in CAUSAL_EVENT_TABLES {
+            assert!(
+                carries(BEFORE_HISTORY_CHECKPOINT, table),
+                "the graph keyframe layout holds {table}"
+            );
+        }
+        assert!(
+            !carries(BEFORE_HISTORY_CHECKPOINT, MEMBER_MONEY),
+            "the graph keyframe layout dropped membership money"
+        );
+    }
+
+    #[test]
+    fn only_the_layout_of_membership_money_carries_its_table() {
+        for source in &SOURCES {
+            assert_eq!(
+                carries(source.marker, MEMBER_MONEY),
+                source.marker == BEFORE_KEYFRAME
+            );
+        }
+        assert!(!carries(BEFORE_MEMBER_MONEY, MEMBER_MONEY));
+        assert!(carries("the layout of membership money", MEMBER_MONEY));
+        assert!(carries(BEFORE_MEMBER_MONEY, MEMBER_VALUES));
+    }
+
+    #[test]
+    fn no_predecessor_but_the_last_five_carries_the_causal_event_tables() {
+        for table in CAUSAL_EVENT_TABLES {
+            for source in &SOURCES {
+                assert_eq!(
+                    carries(source.marker, table),
+                    source.marker == BEFORE_MEMBER_MONEY
+                        || source.marker == BEFORE_KEYFRAME
+                        || source.marker == BEFORE_HISTORY_CHECKPOINT
+                        || source.marker == BEFORE_MONEY_PURPOSES
+                        || source.marker == BEFORE_STATEMENT_CLAIM_LINES,
+                    "{table} came with the causal event layout, the last five predecessors"
+                );
+            }
+            assert!(
+                carries(CURRENT_MARKER, table),
+                "the current layout holds {table}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_current_layout_is_the_one_this_file_names() {
+        assert_eq!(
+            crate::qualification_audit::trade::hex(&current_schema::current_schema_sha256()),
+            CURRENT_MARKER
+        );
+        let actual: Vec<String> = current_schema::current_census_fixtures()
+            .iter()
+            .map(|text| {
+                let census = postgres_catalog::parse_catalog_census(text).expect("fixture parses");
+                footprint(census.entries()).expect("fixture entries are admitted kinds")
+            })
+            .collect();
+        assert_eq!(actual, CURRENT_FOOTPRINTS);
+    }
+
+    #[test]
+    fn the_current_layout_is_not_its_own_predecessor() {
+        for source in &SOURCES {
+            assert_ne!(source.marker, CURRENT_MARKER);
+            for footprint in CURRENT_FOOTPRINTS {
+                assert!(!source.footprints.contains(&footprint));
+            }
+        }
+    }
+
+    #[test]
+    fn inspection_requires_marker_and_role_footprint_from_the_same_layout() {
+        let archive_marker = "27a833249a240ffdb2e524a45905f77b19dadb7dd05cf5db2e1c59d83318396b";
+        let reader_observer = "d15e5c8745c5682d1d8920741dcfc30aceb0779c631fd46547246e9ec6397b1d";
+        assert_eq!(admit(archive_marker, reader_observer), Ok(archive_marker));
+
+        for source in &SOURCES {
+            for candidate in &SOURCES {
+                for footprint in candidate.footprints {
+                    let expected = if candidate.marker == source.marker {
+                        Ok(source.marker)
+                    } else {
+                        Err(InspectionCopyError::SourceSchema)
+                    };
+                    assert_eq!(admit(source.marker, footprint), expected);
+                }
+            }
+            assert_eq!(
+                admit(source.marker, "unknown footprint"),
+                Err(InspectionCopyError::SourceSchema)
+            );
+        }
+        assert_eq!(
+            admit("unknown marker", reader_observer),
+            Err(InspectionCopyError::SourceSchema)
+        );
+    }
+}

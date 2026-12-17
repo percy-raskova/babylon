@@ -27,7 +27,7 @@ pub(super) fn retained_width(tag: u8, mode: u8, original: usize) -> Result<usize
         (1, 11) => Ok(30),
         (1, 28) => Ok(66),
         (1, 29) => Ok(89),
-        (1, 19) => Ok(421),
+        (1, 19) => Ok(437),
         _ => Err(Error::Mode),
     }
 }
@@ -35,7 +35,6 @@ fn reserve_tag(tag: u8) -> Result<u8> {
     match tag {
         1..=3 => Ok(2),
         4..=6 => Ok(3),
-        8..=10 => Ok(4),
         _ => Err(Error::Canonical),
     }
 }
@@ -58,10 +57,10 @@ fn keep(tag: u8, row: &[u8]) -> Result<Vec<u8>> {
             out.extend_from_slice(&row[6..12]);
             out.extend_from_slice(&row[28..34]);
             out.extend_from_slice(&row[34..50]);
-        } else if matches!(tag, 1..=6 | 8..=10) {
+        } else if matches!(tag, 1..=6) {
             out.extend_from_slice(&row[..6]);
             let reserve = reserve_tag(tag)?;
-            let (cash, reserved) = if matches!(tag, 1 | 4 | 8) {
+            let (cash, reserved) = if matches!(tag, 1 | 4) {
                 (&row[6..12], &row[28..34])
             } else {
                 (&row[28..34], &row[6..12])
@@ -87,7 +86,7 @@ fn keep(tag: u8, row: &[u8]) -> Result<Vec<u8>> {
             16,
             &[
                 0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                24, 25, 26,
+                24, 25, 26, 27,
             ],
         ),
         _ => return Err(Error::Mode),
@@ -164,7 +163,7 @@ fn unpack_cash(row: &[u8], out: &mut Vec<u8>) -> Result<()> {
             row[8..14].to_vec(),
             c(row, 14)?,
         )
-    } else if matches!(tag, 1..=6 | 8..=10) {
+    } else if matches!(tag, 1..=6) {
         if row[28..30] != [0; 2] {
             return Err(Error::Padding);
         }
@@ -178,7 +177,7 @@ fn unpack_cash(row: &[u8], out: &mut Vec<u8>) -> Result<()> {
         return Err(Error::Canonical);
     }
     let debit = credit.checked_neg().ok_or(Error::Arithmetic)?;
-    let (from, to) = if tag == 7 || matches!(tag, 1 | 4 | 8) {
+    let (from, to) = if tag == 7 || matches!(tag, 1 | 4) {
         (cash, reserve)
     } else {
         (reserve, cash)
@@ -281,32 +280,33 @@ fn unpack_member_labor(row: &[u8], tick: u64, out: &mut Vec<u8>) -> Result<()> {
 fn unpack_income(row: &[u8], tick: u64, out: &mut Vec<u8>) -> Result<()> {
     out.extend_from_slice(&row[..5]);
     out.extend_from_slice(&tick.to_be_bytes());
-    let mut values = [0_i128; 29];
+    let mut values = [0_i128; 30];
     let mut source = 5;
     for (index, value) in values.iter_mut().enumerate() {
-        if !matches!(index, 4 | 27 | 28) {
+        if !matches!(index, 4 | 28 | 29) {
             *value = c(row, source)?;
             source += 16;
         }
     }
     for index in [
         0, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+        27,
     ] {
         if values[index] < 0 {
             return Err(Error::Canonical);
         }
     }
-    let expenses = sum([8, 12, 13, 14, 15, 16, 17, 18, 19].map(|i| values[i]))?;
+    let expenses = sum([8, 12, 13, 14, 15, 16, 17, 18, 19, 27].map(|i| values[i]))?;
     let operating = values[6].checked_sub(expenses).ok_or(Error::Arithmetic)?;
     let income = sum([7, 20, 22, 24, 25].map(|i| values[i]))?;
     let outlays = sum([21, 23, 26].map(|i| values[i]))?;
     values[4] = values[2].checked_add(values[3]).ok_or(Error::Arithmetic)?;
-    values[27] = operating
+    values[28] = operating
         .checked_add(income)
         .and_then(|n| n.checked_sub(outlays))
         .ok_or(Error::Arithmetic)?;
-    values[28] = values[1]
-        .checked_add(values[27])
+    values[29] = values[1]
+        .checked_add(values[28])
         .and_then(|n| n.checked_sub(values[5]))
         .ok_or(Error::Arithmetic)?;
     for value in values {
@@ -346,25 +346,25 @@ mod tests {
     }
     #[test]
     fn capitalized_costs_remain_inputs_without_becoming_expenses() {
-        let mut row = vec![0; 477];
-        let mut values = [0_i128; 29];
+        let mut row = vec![0; 493];
+        let mut values = [0_i128; 30];
         values[6] = 100;
         values[8] = 10;
         values[9] = 50;
         values[10] = 20;
         values[11] = 30;
-        values[27] = 90;
         values[28] = 90;
+        values[29] = 90;
         row[5..13].copy_from_slice(&1_u64.to_be_bytes());
         for (i, value) in values.into_iter().enumerate() {
             row[13 + i * 16..29 + i * 16].copy_from_slice(&value.to_be_bytes());
         }
-        let (mode, width, packed) = pack_family(19, &row, 1, 477, 1)
+        let (mode, width, packed) = pack_family(19, &row, 1, 493, 1)
             .expect("the fixture call `pack_family` succeeds for the authored inputs");
         assert_eq!(mode, 1);
-        assert_eq!(width, 421);
+        assert_eq!(width, 437);
         assert_eq!(
-            unpack_row(19, mode, &packed, 1, 477)
+            unpack_row(19, mode, &packed, 1, 493)
                 .expect("the fixture call `unpack_row` succeeds for the authored inputs"),
             row
         );
@@ -379,9 +379,9 @@ mod tests {
     }
     #[test]
     fn gifts_preserve_independent_income_and_expense_inputs() {
-        let mut row = vec![0; 477];
+        let mut row = vec![0; 493];
         row[5..13].copy_from_slice(&1_u64.to_be_bytes());
-        let mut amounts = [0_i128; 29];
+        let mut amounts = [0_i128; 30];
         amounts[1] = 50;
         amounts[2] = 10;
         amounts[3] = 20;
@@ -390,16 +390,16 @@ mod tests {
         amounts[8] = 10;
         amounts[25] = 17;
         amounts[26] = 9;
-        amounts[27] = 98;
-        amounts[28] = 148;
+        amounts[28] = 98;
+        amounts[29] = 148;
         for (i, amount) in amounts.into_iter().enumerate() {
             row[13 + i * 16..29 + i * 16].copy_from_slice(&amount.to_be_bytes());
         }
-        let (mode, width, packed) = pack_family(19, &row, 1, 477, 1)
+        let (mode, width, packed) = pack_family(19, &row, 1, 493, 1)
             .expect("the fixture call `pack_family` succeeds for the authored inputs");
-        assert_eq!((mode, width), (1, 421));
+        assert_eq!((mode, width), (1, 437));
         assert_eq!(
-            unpack_row(19, mode, &packed, 1, 477)
+            unpack_row(19, mode, &packed, 1, 493)
                 .expect("the fixture call `unpack_row` succeeds for the authored inputs"),
             row
         );
@@ -411,40 +411,38 @@ mod tests {
             c(&row, 13 + 26 * 16).expect("the fixture call `c` succeeds for the authored inputs"),
             9
         );
-        let (mode, width, packed) = pack_family(19, &row, 1, 477, 2)
+        let (mode, width, packed) = pack_family(19, &row, 1, 493, 2)
             .expect("the fixture call `pack_family` succeeds for the authored inputs");
-        assert_eq!((mode, width), (0, 477));
+        assert_eq!((mode, width), (0, 493));
         assert_eq!(packed, row);
     }
 
     #[test]
-    fn all_aid_cash_purposes_reconstruct_exact_reserve_direction() {
+    fn mutual_aid_cash_roundtrips_and_retired_reserve_purposes_refuse() {
+        let mut row = vec![0; 50];
+        row[..2].copy_from_slice(&[7, 7]);
+        row[6..12].copy_from_slice(&[1, 3, 0, 0, 0, 11]);
+        row[12..28].copy_from_slice(&(-31_i128).to_be_bytes());
+        row[28..34].copy_from_slice(&[1, 2, 0, 0, 0, 23]);
+        row[34..50].copy_from_slice(&31_i128.to_be_bytes());
+        let (mode, width, packed) = pack_family(11, &row, 1, 50, 1).expect("current gift packs");
+        assert_eq!((mode, width), (1, 30));
+        assert_eq!(
+            unpack_row(11, mode, &packed, 1, 50).expect("current gift inverse"),
+            row
+        );
         for purpose in [8, 9, 10] {
-            let mut row = vec![0; 50];
-            row[0] = purpose;
-            row[2..6].copy_from_slice(&11_u32.to_be_bytes());
-            let cash = [1, 2, 0, 0, 0, 23];
-            let reserve = [4, 0, 0, 0, 0, 11];
-            let (debit, credit) = if purpose == 8 {
-                (cash, reserve)
-            } else {
-                (reserve, cash)
-            };
-            row[6..12].copy_from_slice(&debit);
-            row[12..28].copy_from_slice(&(-31_i128).to_be_bytes());
-            row[28..34].copy_from_slice(&credit);
-            row[34..50].copy_from_slice(&31_i128.to_be_bytes());
-            let (mode, width, packed) = pack_family(11, &row, 1, 50, 1)
-                .expect("the fixture call `pack_family` succeeds for the authored inputs");
-            assert_eq!((mode, width), (1, 30));
-            assert_eq!(
-                unpack_row(11, mode, &packed, 1, 50)
-                    .expect("the fixture call `unpack_row` succeeds for the authored inputs"),
-                row
-            );
-            let bad_reserve = if purpose == 8 { 28 } else { 6 };
-            row[bad_reserve] = 2;
-            assert_eq!(keep(11, &row), Err(Error::Canonical));
+            let mut old = row.clone();
+            old[0] = purpose;
+            assert_eq!(keep(11, &old), Err(Error::Canonical));
+            let mut old = packed.clone();
+            old[0] = purpose;
+            assert_eq!(unpack_row(11, mode, &old, 1, 50), Err(Error::Canonical));
+        }
+        for offset in [6, 28] {
+            let mut old = row.clone();
+            old[offset] = 4;
+            assert_eq!(keep(11, &old), Err(Error::Canonical));
         }
     }
 }

@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -30,7 +30,7 @@ OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 # The runtime's database statement timeout is 120 seconds. EOF/Stop gets time
 # to finish a transaction before any exact-child termination is attempted.
 RUNTIME_SHUTDOWN_GRACE_SECONDS = 150
-RUNTIME_SESSION_PROTOCOL_VERSION: int = 11
+RUNTIME_SESSION_PROTOCOL_VERSION: int = 23
 ADVANCE_STAGES = (
     "preparing_commitments",
     "resolving_economy",
@@ -159,6 +159,19 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
     return common
 
 
+# The last lines of a refused economy status that a launch error carries.
+STATUS_STDERR_LINES = 20
+# Where each national preset's households live, as (domestic locations, one in every county). The
+# shipped ten-trade world keeps a location in every county; a new national game opens the rebuilt
+# country, whose households live in the map's 187 pooled places, each at its hub county (opening
+# stage 5, O15; PER-371).
+HOUSEHOLD_LOCATIONS: Final[Mapping[str, tuple[int, bool]]] = {
+    "national-economy": (3144, True),
+    "national-world": (187, False),
+    "national-world-classes": (187, False),
+}
+
+
 class ObserverLaunchError(ValueError):
     """A launcher refusal safe to display without credentials."""
 
@@ -210,6 +223,8 @@ class NewCampaignTarget:
         "statewide-maintenance-both",
         "organize-in-wayne",
         "national-world",
+        "national-world-classes",
+        "national-economy",
     ]
 
 
@@ -223,8 +238,12 @@ class OpenCampaignTarget:
 def _new_target(campaign: UUID, preset: str | None) -> NewCampaignTarget:
     if preset is None or preset == "standard":
         return NewCampaignTarget(campaign, "standard")
+    if preset == "national-economy":
+        return NewCampaignTarget(campaign, "national-economy")
     if preset == "national-world":
         return NewCampaignTarget(campaign, "national-world")
+    if preset == "national-world-classes":
+        return NewCampaignTarget(campaign, "national-world-classes")
     if preset == "delayed":
         return NewCampaignTarget(campaign, "delayed")
     if preset == "shared-freight-ample":
@@ -295,6 +314,8 @@ def _clean_environment(environment: Mapping[str, str]) -> dict[str, str]:
             "BABYLON_READER_DSN",
             "BABYLON_SESSION_STDIO",
             "BABYLON_CAMPAIGN_ID",
+            "BABYLON_REOPEN_CAMPAIGN",
+            "BABYLON_NEW_CAMPAIGN",
             "BABYLON_DOSSIER_DEMO_PASSWORD",
         }
     }
@@ -436,6 +457,8 @@ def prepare(
                 "babylon-persistence",
                 "--bin",
                 "babylon-runtime",
+                "--bin",
+                "babylon-economic-projections",
                 "-p",
                 "babylon-client",
                 "--bin",
@@ -473,6 +496,62 @@ def _stop(child: subprocess.Popen[bytes]) -> None:
                     "observer child did not exit after bounded shutdown; "
                     "reopen the campaign to reconcile committed progress"
                 ) from error
+
+
+def _start_projections(
+    binary: Path,
+    root: Path,
+    writer: Mapping[str, str],
+    reader: Mapping[str, str],
+    target: NewCampaignTarget | OpenCampaignTarget,
+) -> subprocess.Popen[bytes] | None:
+    """Pass the initial campaign nomination to the independent publisher for idle warmup."""
+    environment = {
+        "BABYLON_RUNTIME_DSN": writer["BABYLON_RUNTIME_DSN"],
+        "BABYLON_OBSERVER_DSN": reader["BABYLON_OBSERVER_DSN"],
+    }
+    if isinstance(target, OpenCampaignTarget):
+        environment["BABYLON_REOPEN_CAMPAIGN"] = str(target.campaign)
+    elif target.preset in HOUSEHOLD_LOCATIONS:
+        environment["BABYLON_NEW_CAMPAIGN"] = str(target.campaign)
+    try:
+        return subprocess.Popen(
+            [str(binary), "watch-database", "--session-stdin"],
+            cwd=root,
+            env=environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=None,
+            close_fds=True,
+        )
+    except OSError:
+        print(
+            "Economic projections could not start. A later session can catch up.", file=sys.stderr
+        )
+        return None
+
+
+def _finish_projections(child: subprocess.Popen[bytes]) -> None:
+    """Allow final committed periods to publish, then reap this exact owned child."""
+    try:
+        assert child.stdin is not None
+        try:
+            child.stdin.write(b"Q")
+            child.stdin.flush()
+        except BrokenPipeError:
+            pass
+        finally:
+            try:
+                child.stdin.close()
+            except BrokenPipeError:
+                pass
+        code = child.wait(timeout=15)
+        if code:
+            print(f"Economic projections stopped with code {code}.", file=sys.stderr)
+    except subprocess.TimeoutExpired:
+        print("Economic projections will resume from committed periods on launch.", file=sys.stderr)
+    finally:
+        _stop(child)
 
 
 def _finish_runtime(child: subprocess.Popen[bytes]) -> int:
@@ -515,11 +594,19 @@ def run_lifecycle(
     output = child.stdout
     buffer = b""
 
+    def scope_matches(actual: object, expected: dict[str, object]) -> bool:
+        return (
+            isinstance(actual, dict)
+            and set(actual) == {"epoch", "campaign_id"}
+            and type(actual.get("epoch")) is int
+            and actual == expected
+        )
+
     def receive(
         kind: str,
         request_id: int | None = None,
         *,
-        advance_scope: object = None,
+        advance_scope: dict[str, object] | None = None,
         advance_tick: int | None = None,
     ) -> dict[str, object]:
         nonlocal buffer
@@ -560,7 +647,7 @@ def run_lifecycle(
                     or set(message) != {"type", "request_id", "scope", "resolve_tick", "stage"}
                     or type(message.get("request_id")) is not int
                     or message.get("request_id") != request_id
-                    or message.get("scope") != advance_scope
+                    or not scope_matches(message.get("scope"), advance_scope)
                     or type(message.get("resolve_tick")) is not int
                     or message.get("resolve_tick") != advance_tick
                     or stage_index >= len(ADVANCE_STAGES)
@@ -571,7 +658,11 @@ def run_lifecycle(
                     )
                 stage_index += 1
                 continue
-            if message.get("type") == kind and message.get("request_id") == request_id:
+            if (
+                message.get("type") == kind
+                and (request_id is None or type(message.get("request_id")) is int)
+                and message.get("request_id") == request_id
+            ):
                 if kind == "committed" and stage_index != len(ADVANCE_STAGES):
                     raise ObserverLaunchError("installation check commit omitted advance stages")
                 return message
@@ -601,6 +692,8 @@ def run_lifecycle(
             raise ObserverLaunchError(
                 f"installation check requires runtime session protocol {RUNTIME_SESSION_PROTOCOL_VERSION}"
             )
+        if not scope_matches(hello.get("scope"), {"epoch": 0, "campaign_id": None}):
+            raise ObserverLaunchError("installation check Hello changed campaign scope")
         new = isinstance(target, NewCampaignTarget)
         requested = {"type": "new" if new else "open", "campaign_id": str(target.campaign)}
         if isinstance(target, NewCampaignTarget):
@@ -614,12 +707,8 @@ def run_lifecycle(
             ) // 1000
         tail = ready["tail"]
         scope = ready["scope"]
-        if (
-            not isinstance(scope, dict)
-            or set(scope) != {"epoch", "campaign_id"}
-            or type(scope.get("epoch")) is not int
-            or scope.get("epoch") != 1
-            or scope.get("campaign_id") != str(target.campaign)
+        if not isinstance(scope, dict) or not scope_matches(
+            scope, {"epoch": 1, "campaign_id": str(target.campaign)}
         ):
             raise ObserverLaunchError("installation check Ready changed campaign scope")
         foundation = ready.get("foundation_digest")
@@ -629,7 +718,7 @@ def run_lifecycle(
             if (
                 not isinstance(tail, dict)
                 or type(tail.get("resolve_tick")) is not int
-                or tail != {"resolve_tick": 0, "tick_content_hash": None}
+                or tail != {"resolve_tick": 0, "tick_content_hash": None, "world_hash": None}
             ):
                 raise ObserverLaunchError(
                     "installation check New did not return an empty durable tail"
@@ -641,7 +730,7 @@ def run_lifecycle(
             committed = receive("committed", 2, advance_scope=scope, advance_tick=1)
             if timings_us is not None:
                 timings_us["advance_commit_ack"] = (time.monotonic_ns() - advance_started) // 1000
-            if committed["scope"] != scope:
+            if not scope_matches(committed.get("scope"), scope):
                 raise ObserverLaunchError("installation check commit changed campaign scope")
             tail = committed["tail"]
         if not isinstance(tail, dict):
@@ -649,7 +738,10 @@ def run_lifecycle(
         if (
             type(tail.get("resolve_tick")) is not int
             or tail.get("resolve_tick") != 1
-            or re.fullmatch(r"[0-9a-f]{64}", str(tail.get("tick_content_hash"))) is None
+            or type(tail.get("tick_content_hash")) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", tail["tick_content_hash"]) is None
+            or type(tail.get("world_hash")) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", tail["world_hash"]) is None
         ):
             raise ObserverLaunchError(
                 "installation check did not observe one hashed committed period"
@@ -657,7 +749,7 @@ def run_lifecycle(
         stop_id = 3 if advanced else 2
         send("stop", stop_id, scope)
         stopped = receive("stopped", stop_id)
-        if stopped.get("scope") != scope:
+        if not scope_matches(stopped.get("scope"), scope):
             raise ObserverLaunchError("installation check Stop changed campaign scope")
         child.stdin.close()
         if _finish_runtime(child) != 0:
@@ -677,6 +769,7 @@ def _national_economy_status(
     reader: Mapping[str, str],
     campaign: UUID,
     expected: tuple[str, dict[str, object]],
+    preset: str = "national-world",
 ) -> dict[str, object]:
     """Read the authenticated economic consumer after a real process restart."""
     result = subprocess.run(
@@ -686,13 +779,22 @@ def _national_economy_status(
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=RUNTIME_SHUTDOWN_GRACE_SECONDS,
     )
+    if result.returncode != 0:
+        said = " | ".join(result.stderr.strip().splitlines()[-STATUS_STDERR_LINES:])
+        for key, secret in reader.items():
+            if key.endswith("_DSN") and secret:
+                said = said.replace(secret, "<reader setting>")
+        said = re.sub(r"(password\s*=\s*)\S+", r"\1<redacted>", said)
+        raise ObserverLaunchError(
+            f"national economy status refused (exit {result.returncode}): {said or 'no stderr'}"
+        )
     status = json.loads(result.stdout)
     exact = {
         "record": "economy-status",
-        "schema_version": 1,
+        "schema_version": 2,
         "campaign_id": str(campaign),
         "resolve_tick": 1,
         "foundation_digest": expected[0],
@@ -701,16 +803,24 @@ def _national_economy_status(
         "duration": {"kind": "continuous"},
         "county_count": 3144,
         "exact_national_roster": True,
-        "domestic_household_locations": 3144,
-        "households_cover_national_roster": True,
+        "domestic_household_locations": HOUSEHOLD_LOCATIONS[preset][0],
+        "households_cover_national_roster": HOUSEHOLD_LOCATIONS[preset][1],
         "completed_material_balance": True,
     }
-    if not isinstance(status, dict) or any(
-        type(status.get(key)) is not type(value) or status[key] != value
-        for key, value in exact.items()
-    ):
+    if not isinstance(status, dict):
         raise ObserverLaunchError(
-            "national economic snapshot has incomplete scope or mismatched identity"
+            "national economic snapshot has incomplete scope or mismatched identity: "
+            "the status is not an object"
+        )
+    wrong = [
+        key
+        for key, value in exact.items()
+        if type(status.get(key)) is not type(value) or status[key] != value
+    ]
+    if wrong:
+        shown = "; ".join(f"{key} is {status.get(key)!r}, expected {exact[key]!r}" for key in wrong)
+        raise ObserverLaunchError(
+            f"national economic snapshot has incomplete scope or mismatched identity: {shown}"
         )
     positive = (
         "household_cohorts",
@@ -726,10 +836,16 @@ def _national_economy_status(
             "national economic snapshot has no completed household or market accounts"
         )
     if any(
-        re.fullmatch(r"[0-9a-f]{64}", str(status.get(key))) is None
+        type(status.get(key)) is not str or re.fullmatch(r"[0-9a-f]{64}", status[key]) is None
         for key in ("nominal_world_hash", "envelope_digest")
     ):
         raise ObserverLaunchError("national economic snapshot lacks authenticated hash evidence")
+    if status["nominal_world_hash"] != expected[1]["world_hash"]:
+        raise ObserverLaunchError(
+            "national economic snapshot has incomplete scope or mismatched identity: "
+            f"nominal_world_hash is {status['nominal_world_hash']}, "
+            f"tick 1 recorded {expected[1]['world_hash']}"
+        )
     if type(status.get("read_elapsed_us")) is not int or status["read_elapsed_us"] < 0:
         raise ObserverLaunchError("national economic snapshot has invalid read timing")
     return status
@@ -776,7 +892,8 @@ def check_installation(
         not isinstance(status, dict)
         or status.get("campaign_id") != str(campaign)
         or (
-            status.get("durable_tick") != 1
+            type(status.get("durable_tick")) is not int
+            or status.get("durable_tick") != 1
             or status.get("tick_content_hash") != first[1]["tick_content_hash"]
         )
     ):
@@ -784,8 +901,8 @@ def check_installation(
             "installation check native reader disagrees with the committed period"
         )
     economy_snapshot = (
-        _national_economy_status(client, root, reader, campaign, first)
-        if target.preset == "national-world"
+        _national_economy_status(client, root, reader, campaign, first, target.preset)
+        if target.preset in HOUSEHOLD_LOCATIONS
         else None
     )
     print(
@@ -815,17 +932,25 @@ def run_pair(
     *,
     defines_path: Path,
     initial_target: NewCampaignTarget | OpenCampaignTarget,
+    analytics_binary: Path | None = None,
+    on_publisher_started: Callable[[subprocess.Popen[bytes]], None] | None = None,
     qualification_control: Path | None = None,
     on_started: Callable[[subprocess.Popen[bytes], subprocess.Popen[bytes]], None] | None = None,
+    on_spawned: Callable[[Literal["runtime", "client"], subprocess.Popen[bytes]], None]
+    | None = None,
+    on_stopped: Callable[[], None] | None = None,
 ) -> int:
     """Cross-connect two anonymous pipes; the parent never reads or forwards protocol bytes."""
     if (qualification_control is None) != (on_started is None):
         raise ObserverLaunchError(
             "qualification requires its control socket and owned-process observer"
         )
+    if (on_spawned is not None or on_stopped is not None) and on_started is None:
+        raise ObserverLaunchError("qualification process observations require the owned pair")
     if qualification_control is not None and not qualification_control.is_absolute():
         raise ObserverLaunchError("qualification control socket must be absolute")
     descriptors: list[int] = []
+    publisher: subprocess.Popen[bytes] | None = None
     runtime: subprocess.Popen[bytes] | None = None
     client: subprocess.Popen[bytes] | None = None
     runtime_shutdown_started = False
@@ -843,6 +968,8 @@ def run_pair(
             stderr=None,
             close_fds=True,
         )
+        if on_spawned is not None:
+            on_spawned("runtime", runtime)
         if isinstance(initial_target, NewCampaignTarget):
             client_args = [
                 str(client_binary),
@@ -864,9 +991,23 @@ def run_pair(
             stderr=None,
             close_fds=True,
         )
+        if on_spawned is not None:
+            on_spawned("client", client)
         for descriptor in descriptors:
             os.close(descriptor)
         descriptors.clear()
+        if analytics_binary is not None:
+            publisher = _start_projections(
+                analytics_binary,
+                root,
+                runtime_environment,
+                client_environment,
+                initial_target,
+            )
+        if on_publisher_started is not None:
+            if publisher is None:
+                raise ObserverLaunchError("qualified session cannot start its economic publisher")
+            on_publisher_started(publisher)
         if on_started is not None:
             # Bind these actual owned children only after parent pipe ends are
             # closed. A failed observation follows the same exact-child cleanup.
@@ -890,11 +1031,19 @@ def run_pair(
         for descriptor in descriptors:
             os.close(descriptor)
         try:
-            if client is not None:
-                _stop(client)
+            try:
+                if client is not None:
+                    _stop(client)
+            finally:
+                if runtime is not None and not runtime_shutdown_started:
+                    _finish_runtime(runtime)
         finally:
-            if runtime is not None and not runtime_shutdown_started:
-                _finish_runtime(runtime)
+            if publisher is not None:
+                _finish_projections(publisher)
+            if on_stopped is not None and all(
+                child is None or child.poll() is not None for child in (client, runtime)
+            ):
+                on_stopped()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -937,6 +1086,8 @@ def main(argv: list[str] | None = None) -> int:
             "statewide-maintenance-both",
             "organize-in-wayne",
             "national-world",
+            "national-world-classes",
+            "national-economy",
         ),
         help="choose a new world's material preset; requires New rather than Open",
     )
@@ -993,6 +1144,7 @@ def main(argv: list[str] | None = None) -> int:
             reader_environment,
             defines_path=args.defines.expanduser().resolve(),
             initial_target=initial_target,
+            analytics_binary=runtime.with_name("babylon-economic-projections"),
         )
     except (ObserverLaunchError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Observer launch refused: {error}", file=sys.stderr)

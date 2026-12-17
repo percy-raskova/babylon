@@ -35,19 +35,55 @@ fn capture_retains_sources_once_and_regenerates_the_exact_native_opening() {
         catalog.digest(),
         content_digest::sha256_of(catalog.canonical_bytes())
     );
-    assert_eq!(catalog.compiler_version(), "national-world-v5");
+    assert_eq!(catalog.compiler_version(), "national-world-v12");
     let mut obsolete = catalog.canonical_bytes().to_vec();
-    let compiler = b"national-world-v5";
+    let compiler = b"national-world-v12";
     let offset = obsolete
         .windows(compiler.len())
         .position(|s| s == compiler)
         .expect("the fixture sequence holds the addressed position");
-    obsolete[offset + compiler.len() - 1] = b'1';
+    // An earlier compiler's genuine frame ends before the county review's footer.
+    obsolete.truncate(obsolete.len() - 5);
+    for incompatible in *b"08" {
+        obsolete[offset + compiler.len() - 1] = incompatible;
+        assert_eq!(
+            CapturedEconomicCatalog::decode(&obsolete, content_digest::sha256_of(&obsolete)),
+            Err(babylon_persistence::economic_catalog::EconomicCatalogError::CompilerVersion)
+        );
+    }
+    let witness = catalog
+        .national_generation()
+        .expect("captured current grain witness");
     assert_eq!(
-        CapturedEconomicCatalog::decode(&obsolete, content_digest::sha256_of(&obsolete)),
-        Err(babylon_persistence::economic_catalog::EconomicCatalogError::CompilerVersion)
+        witness.counties.len(),
+        3_144,
+        "complete source county coverage"
     );
-    assert_eq!(catalog.opening().sites.len(), 60_634);
+    let represented: std::collections::BTreeSet<_> = witness
+        .source_incidence
+        .iter()
+        .map(|i| i.destination_site)
+        .collect();
+    let domestic = catalog
+        .opening()
+        .sites
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.location,
+                babylon_kernel::economic_location::EconomicLocation::County(_)
+            )
+        })
+        .count();
+    assert_eq!(
+        domestic,
+        represented.len(),
+        "each generated domestic site has source incidence"
+    );
+    assert!(
+        catalog.opening().sites.len() < 60_634,
+        "actual principal reduction before relation expansion"
+    );
     assert_eq!(
         catalog
             .opening()
@@ -84,6 +120,7 @@ fn capture_retains_sources_once_and_regenerates_the_exact_native_opening() {
     let original = EconomicContentAdmission::from_foundation(original)
         .expect("the foundation admits the derived value");
     let expected_nodes = 3_144
+        + 99
         + expected_opening.sites.len()
         + expected_opening.households.len()
         + expected_opening

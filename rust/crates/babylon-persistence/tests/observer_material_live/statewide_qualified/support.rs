@@ -373,6 +373,7 @@ pub(crate) fn advance_pair(
             sql,
             campaign,
             runtime.session().catalog(),
+            runtime.session().graph_session().stable_resolver(),
             receipts.resolve_tick,
         );
     assert_eq!(
@@ -829,7 +830,7 @@ pub(crate) fn assert_capacity(
                 );
                 assert_eq!(
                     u128::from(order.requested),
-                    actual + u128::from(order.remaining_unshipped)
+                    actual + u128::from(order.withdrawn) + u128::from(order.remaining_unshipped)
                 );
                 if account.kind == ProductionCapacityKind::Transport {
                     let route = rows

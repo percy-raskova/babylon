@@ -84,10 +84,15 @@ GUI Development
    :maxdepth: 1
 
    gui-development
+   check-the-client-on-a-virtual-display
 
 **GUI Development Plan**
    Build visualization and user interface features using NiceGUI.
    Covers the phased approach from basic displays to full interactivity.
+
+**Check the Client on a Virtual Display**
+   Open the Bevy client on a private Xvfb display, hover, click, and take
+   screenshots without a window on your desktop.
 
 Getting Started
 ---------------

@@ -44,9 +44,12 @@ use history::OrderHistory;
 
 fn delivery_receipts(order_id: OrderId) -> MaterialTickReceipts {
     MaterialTickReceipts {
+        agency_paid: vec![],
         collections: vec![],
         aid: vec![],
         household_time: vec![],
+        household_lifecycle: vec![],
+        resident_workforce_attrition: vec![],
         staffing_members: vec![],
         member_labor_use: vec![],
         installation: vec![],
@@ -56,6 +59,8 @@ fn delivery_receipts(order_id: OrderId) -> MaterialTickReceipts {
         public_budgets: vec![],
         taxes: vec![],
         distributions: vec![],
+        company_basis: vec![],
+        company_distributions: vec![],
         contributions: vec![],
 
         service_performance: vec![],
@@ -72,6 +77,16 @@ fn delivery_receipts(order_id: OrderId) -> MaterialTickReceipts {
         wage_accruals: Vec::new(),
         labor_use: Vec::new(),
         maintenance: None,
+        market_clearings: Vec::new(),
+        household_wants: Vec::new(),
+        household_tiers: Vec::new(),
+        public_programs: Vec::new(),
+        adjustments: Vec::new(),
+        withheld: Vec::new(),
+        rates: Vec::new(),
+        fund_payments: Vec::new(),
+        wage_shares: Vec::new(),
+        organization_payments: Vec::new(),
         resolve_tick: 2,
         production: Vec::new(),
         dispatches: Vec::new(),

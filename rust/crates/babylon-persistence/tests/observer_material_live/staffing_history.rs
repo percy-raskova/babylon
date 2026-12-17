@@ -23,14 +23,23 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::storing_checkpoints(true)
+    }
+
+    /// A campaign whose periods store observer history checkpoints, or one saved as campaigns
+    /// were before them, whose every read replays from the founding.
+    fn storing_checkpoints(checkpoints: bool) -> Self {
         let mut target = DisposableTarget::create();
         let campaign = CampaignId::from_uuid(Uuid::from_u128(41_101));
         let foundation = MichiganContentPreset::FourWeekDelayed
             .create_foundation(&crate::test_support::catalog())
             .expect("the authored catalog builds the foundation");
         let foundation_digest = foundation.digest();
-        let runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
+        let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
             .expect("the test database creates the fixture campaign");
+        if !checkpoints {
+            runtime.stop_storing_history_checkpoints();
+        }
         super::install_reader_role(&target.writer)
             .expect("the test database installs the reader role");
         super::provision_observer_role(&target.writer)
@@ -242,7 +251,9 @@ fn production_history_preview_refuses_without_target_or_campaign_disclosure() {
 #[test]
 #[ignore = "requires the task-owned disposable PostgreSQL harness; independent clone ownership"]
 fn production_history_authenticates_corruption_before_the_displayed_suffix() {
-    let mut fixture = Fixture::new();
+    // Without history checkpoints the panel replays from the founding; with them it starts at
+    // the checkpoint before its window (`production_history_resumes_from_the_checkpoint_before_its_window`).
+    let mut fixture = Fixture::storing_checkpoints(false);
     fixture.advance_to(16);
     let target = history_targets(&fixture.read(0)).remove(0);
     let healthy = fixture
@@ -318,6 +329,154 @@ fn production_history_authenticates_corruption_before_the_displayed_suffix() {
             .observer
             .production_history(fixture.campaign, 16, &target)
             .expect("the fixture call `production_history` succeeds for the authored inputs"),
+        healthy
+    );
+}
+
+/// The panel at period 16 shows periods 4 to 16 and resumes from the history checkpoint stored at
+/// period 3: it reads exactly what a replay of the same game from the founding reads. The
+/// checkpoint, its period and the period before it are authenticated and refused when changed; a
+/// stored period before those is no longer part of the read.
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL harness; independent clone ownership"]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one fixture's equivalence, refusals and boundary stay together"
+)]
+fn production_history_resumes_from_the_checkpoint_before_its_window() {
+    let mut fixture = Fixture::new();
+    let replayed = CampaignId::from_uuid(Uuid::from_u128(41_102));
+    let mut replay = DurableMaterialRuntime::create(
+        &fixture.target.writer,
+        replayed,
+        MichiganContentPreset::FourWeekDelayed
+            .create_foundation(&crate::test_support::catalog())
+            .expect("the authored catalog builds the foundation"),
+    )
+    .expect("the test database creates the fixture campaign");
+    replay.stop_storing_history_checkpoints();
+    fixture.advance_to(16);
+    while replay.session().completed_tick() < 16 {
+        super::advance_material_period(&mut replay);
+    }
+    assert_eq!(
+        fixture
+            .runtime
+            .session()
+            .current_world_hash()
+            .expect("the committed session publishes a world hash"),
+        replay
+            .session()
+            .current_world_hash()
+            .expect("the committed session publishes a world hash"),
+        "storing checkpoints leaves the game's world alone"
+    );
+    let mut writer = fixture
+        .target
+        .writer
+        .connect(NoTls)
+        .expect("the test database accepts the connection");
+    let stored = |writer: &mut Client, campaign: CampaignId| -> i64 {
+        writer
+            .query_one(
+                "SELECT count(*) FROM babylon_state.history_checkpoint_v1 WHERE campaign_id=$1::uuid",
+                &[campaign.as_uuid()],
+            )
+            .expect("the checkpoints count")
+            .get(0)
+    };
+    assert_eq!(stored(&mut writer, fixture.campaign), 16);
+    assert_eq!(stored(&mut writer, replayed), 0);
+    let targets = history_targets(&fixture.read(0));
+    let target = targets
+        .first()
+        .expect("the fixture has a production process");
+    for target in &targets {
+        let resumed = fixture
+            .observer
+            .production_history(fixture.campaign, 16, target)
+            .expect("the panel resumes from its checkpoint");
+        assert_eq!(resumed.len(), 13);
+        assert_eq!(
+            resumed,
+            fixture
+                .observer
+                .production_history(replayed, 16, target)
+                .expect("the panel replays a save without checkpoints"),
+            "a resumed panel reads what a replay reads"
+        );
+    }
+    let healthy = fixture
+        .observer
+        .production_history(fixture.campaign, 16, target)
+        .expect("the panel resumes from its checkpoint");
+    for (relation, column, tick) in [
+        ("history_checkpoint_v1", "checkpoint_bytes", 3_i64),
+        ("material_tick_v3", "register_storage_bytes", 3_i64),
+        ("material_tick_v3", "receipt_storage_bytes", 3_i64),
+        ("material_tick_v3", "lookup_delta_bytes", 3_i64),
+        ("material_tick_v3", "identity_bytes", 3_i64),
+        ("tick_commit", "envelope_digest", 3_i64),
+        ("material_tick_v3", "register_storage_bytes", 2_i64),
+        ("material_tick_v3", "lookup_delta_bytes", 2_i64),
+        ("material_tick_v3", "identity_bytes", 2_i64),
+    ] {
+        let original: Vec<u8> = writer
+            .query_one(
+                &format!("SELECT {column} FROM babylon_state.{relation} WHERE campaign_id=$1::uuid AND resolve_tick=$2"),
+                &[fixture.campaign.as_uuid(), &tick],
+            )
+            .expect("the seeded row is present exactly once")
+            .get(0);
+        let update = format!("UPDATE babylon_state.{relation} SET {column}=$3 WHERE campaign_id=$1::uuid AND resolve_tick=$2");
+        assert_eq!(
+            writer
+                .execute(
+                    &update,
+                    &[fixture.campaign.as_uuid(), &tick, &flipped(&original)]
+                )
+                .expect("the test database applies the setup statement"),
+            1
+        );
+        let refusal = fixture
+            .observer
+            .production_history(fixture.campaign, 16, target);
+        assert_eq!(
+            writer
+                .execute(&update, &[fixture.campaign.as_uuid(), &tick, &original])
+                .expect("the test database applies the setup statement"),
+            1
+        );
+        assert_eq!(
+            refusal,
+            Err(ObserverEconomyError::InvalidProjection),
+            "{relation}.{column} at period {tick}"
+        );
+    }
+    // The trust boundary: a period before the checkpoint's previous period is not read.
+    let update = "UPDATE babylon_state.material_tick_v3 SET receipt_storage_bytes=$2 WHERE campaign_id=$1::uuid AND resolve_tick=1";
+    let original: Vec<u8> = writer
+        .query_one(
+            "SELECT receipt_storage_bytes FROM babylon_state.material_tick_v3 WHERE campaign_id=$1::uuid AND resolve_tick=1",
+            &[fixture.campaign.as_uuid()],
+        )
+        .expect("the seeded row is present exactly once")
+        .get(0);
+    writer
+        .execute(update, &[fixture.campaign.as_uuid(), &flipped(&original)])
+        .expect("the test database applies the setup statement");
+    let outside = fixture
+        .observer
+        .production_history(fixture.campaign, 16, target);
+    writer
+        .execute(update, &[fixture.campaign.as_uuid(), &original])
+        .expect("the test database applies the setup statement");
+    assert_eq!(outside.as_ref(), Ok(&healthy));
+    assert_eq!(
+        fixture
+            .observer
+            .production_history(fixture.campaign, 16, target)
+            .expect("the panel resumes from its checkpoint"),
         healthy
     );
 }

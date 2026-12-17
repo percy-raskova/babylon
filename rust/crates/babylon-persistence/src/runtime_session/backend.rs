@@ -1,6 +1,7 @@
 //! Explicit New/Open admission reuses the single durable material runtime.
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_tick::material_replay::IdentifiedMaterialTick;
 use postgres::{Config, NoTls};
 
 use super::OrganizerCommand;
@@ -8,8 +9,11 @@ use super::OrganizerCommitment;
 use super::OrganizerPreview;
 use super::OrganizerSnapshot;
 use super::RuntimeAdvanceStage;
-use super::{RuntimeSessionErrorCode, RuntimeSessionTail, RuntimeSessionTarget, SessionBackend};
-use crate::economic_catalog::CapturedEconomicCatalog;
+use super::{
+    RuntimeSessionErrorCode, RuntimeSessionPreset, RuntimeSessionTail, RuntimeSessionTarget,
+    SessionBackend,
+};
+use crate::economic_catalog::{CapturedEconomicCatalog, EconomicCatalogError};
 use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
 use crate::material_runtime;
@@ -56,6 +60,12 @@ impl SessionBackend for DurableBackend {
     ) -> Result<OrganizerCommitment, RuntimeSessionErrorCode> {
         self.runtime.submit_organizer_command(command)
     }
+    fn organizer_withdraw(
+        &self,
+        commitment_id: &[u8; 32],
+    ) -> Result<OrganizerCommitment, RuntimeSessionErrorCode> {
+        self.runtime.withdraw_organizer_command(commitment_id)
+    }
     fn tail(&self) -> RuntimeSessionTail {
         self.tail.clone()
     }
@@ -81,12 +91,13 @@ impl SessionBackend for DurableBackend {
             tick_content_hash: Some(michigan_economy::digest_hex(
                 receipt.tick_content_hash().as_bytes(),
             )),
+            world_hash: Some(michigan_economy::digest_hex(&receipt.result_world_hash())),
         };
         Ok(self.tail.clone())
     }
 }
 
-fn advance_error(error: &MaterialRuntimeError) -> RuntimeSessionErrorCode {
+pub(crate) fn advance_error(error: &MaterialRuntimeError) -> RuntimeSessionErrorCode {
     // Operator diagnostics only: retain the safe database cause before the
     // protocol maps it to a deliberately bounded refusal code.
     if std::env::var("BABYLON_TIMINGS").as_deref() == Ok("1") {
@@ -129,11 +140,12 @@ fn durable_tail(
     let mut client = bounded
         .connect(NoTls)
         .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
-    let row = client.query_opt("SELECT resolve_tick, tick_content_hash FROM babylon_state.tick_commit WHERE campaign_id = $1 ORDER BY resolve_tick DESC LIMIT 1", &[campaign.as_uuid()]).map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    let row = client.query_opt("SELECT c.resolve_tick, c.tick_content_hash, m.identity_bytes FROM babylon_state.tick_commit c LEFT JOIN babylon_state.material_tick_v3 m ON m.campaign_id=c.campaign_id AND m.resolve_tick=c.resolve_tick WHERE c.campaign_id = $1 ORDER BY c.resolve_tick DESC LIMIT 1", &[campaign.as_uuid()]).map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
     match row {
         None => Ok(RuntimeSessionTail {
             resolve_tick: 0,
             tick_content_hash: None,
+            world_hash: None,
         }),
         Some(row) => {
             let tick: i64 = row
@@ -142,16 +154,70 @@ fn durable_tail(
             let hash: Vec<u8> = row
                 .try_get(1)
                 .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
-            if tick <= 0 || hash.len() != 32 {
-                return Err(RuntimeSessionErrorCode::StorageRefused);
-            }
-            Ok(RuntimeSessionTail {
-                resolve_tick: u64::try_from(tick)
-                    .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?,
-                tick_content_hash: Some(michigan_economy::digest_hex(&hash)),
-            })
+            let identity_bytes: Option<Vec<u8>> = row
+                .try_get(2)
+                .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+            committed_tail(tick, &hash, identity_bytes.as_deref())
         }
     }
+}
+
+fn committed_tail(
+    tick: i64,
+    hash: &[u8],
+    identity_bytes: Option<&[u8]>,
+) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
+    if tick <= 0 || hash.len() != 32 {
+        return Err(RuntimeSessionErrorCode::StorageRefused);
+    }
+    let identity = IdentifiedMaterialTick::decode(
+        identity_bytes.ok_or(RuntimeSessionErrorCode::StorageRefused)?,
+    )
+    .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    if u64::try_from(tick).ok() != Some(identity.resolve_tick())
+        || hash != identity.tick_content_hash().as_bytes()
+    {
+        return Err(RuntimeSessionErrorCode::StorageRefused);
+    }
+    Ok(RuntimeSessionTail {
+        resolve_tick: identity.resolve_tick(),
+        tick_content_hash: Some(michigan_economy::digest_hex(hash)),
+        world_hash: Some(michigan_economy::digest_hex(&identity.result_world_hash())),
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn committed_tail_requires_the_marker_identity_pair() {
+    let mut bytes = b"babylon.material-tick-content.v3\0".to_vec();
+    bytes.extend_from_slice(&3_u32.to_be_bytes());
+    bytes.extend_from_slice(&1_u64.to_be_bytes());
+    for index in 1..=7_u8 {
+        bytes.extend_from_slice(&[index; 32]);
+    }
+    let hash = babylon_kernel::content_digest::sha256_of(&bytes);
+    let tail = committed_tail(1, &hash, Some(&bytes)).expect("canonical identity and marker agree");
+    assert_eq!(
+        tail.world_hash,
+        Some(michigan_economy::digest_hex(&[6; 32]))
+    );
+    assert!(
+        committed_tail(2, &hash, Some(&bytes)).is_err(),
+        "foreign tick refuses"
+    );
+    assert!(
+        committed_tail(1, &[9; 32], Some(&bytes)).is_err(),
+        "foreign marker refuses"
+    );
+    assert!(
+        committed_tail(1, &hash, None).is_err(),
+        "missing identity refuses"
+    );
+    bytes[50] ^= 1;
+    assert!(
+        committed_tail(1, &hash, Some(&bytes)).is_err(),
+        "changed identity refuses"
+    );
 }
 
 pub(super) fn open(
@@ -196,6 +262,9 @@ pub(super) fn open(
         tick_content_hash: runtime
             .tail()
             .map(|identity| michigan_economy::digest_hex(identity.tick_content_hash().as_bytes())),
+        world_hash: runtime
+            .tail()
+            .map(|identity| michigan_economy::digest_hex(&identity.result_world_hash())),
     };
     if tail != admitted_tail {
         return Err(RuntimeSessionErrorCode::StorageRefused);
@@ -211,17 +280,41 @@ pub(super) fn open(
     ))
 }
 
+/// The country a national preset founds, captured; none for the other presets. A new national game
+/// plays the adjusted country on the twelve trades (PER-371); the observer-only national economy
+/// stays the shipped ten-trade world. The class game is the game with the class hypergraph on (ADR342).
+fn national_catalog(
+    preset: RuntimeSessionPreset,
+    campaign: CampaignId,
+) -> Option<Result<CapturedEconomicCatalog, EconomicCatalogError>> {
+    match preset {
+        RuntimeSessionPreset::NationalWorld => {
+            Some(CapturedEconomicCatalog::capture_national_campaign(
+                crate::economic_catalog::national_game_catalog_input(),
+                campaign,
+            ))
+        }
+        RuntimeSessionPreset::NationalWorldClasses => Some(
+            crate::economic_catalog::national_class_game_catalog_input().and_then(|input| {
+                CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+            }),
+        ),
+        RuntimeSessionPreset::NationalEconomy => Some(CapturedEconomicCatalog::capture(
+            crate::economic_catalog::national_catalog_input(),
+            None,
+        )),
+        _ => None,
+    }
+}
+
 fn new_foundation(
-    preset: super::RuntimeSessionPreset,
+    preset: RuntimeSessionPreset,
     defines_path: &Path,
     campaign: CampaignId,
 ) -> Result<MaterialRuntimeFoundation, RuntimeSessionErrorCode> {
-    if preset == super::RuntimeSessionPreset::NationalWorld {
-        let captured = CapturedEconomicCatalog::capture_national_campaign(
-            crate::economic_catalog::national_catalog_input(),
-            campaign,
-        )
-        .map_err(|error| {
+    let national = national_catalog(preset, campaign);
+    if let Some(captured) = national {
+        let captured = captured.map_err(|error| {
             eprintln!("National source admission refused: {error}");
             RuntimeSessionErrorCode::ScenarioMismatch
         })?;
@@ -307,6 +400,110 @@ fn admit_runtime_content(
 mod defines_tests {
     use super::*;
     use uuid::Uuid;
+    #[test]
+    fn national_economy_new_founds_the_full_observer_company_world() {
+        let foundation = new_foundation(
+            RuntimeSessionPreset::NationalEconomy,
+            Path::new("/unused-michigan-defines"),
+            CampaignId::from_uuid(Uuid::from_u128(31)),
+        )
+        .expect("national observer sources admit a new economic foundation");
+        let graph = foundation.graph_foundation();
+        let source = graph
+            .content_bundle()
+            .economic_catalog()
+            .expect("captured national economy");
+        assert_eq!(graph.rng_seed(), ReplaySeed::new(319));
+        assert_eq!(source.compiler_version(), "national-world-v12");
+        assert_eq!(
+            source
+                .national_companies()
+                .expect("national company roster")
+                .companies
+                .len(),
+            99
+        );
+        assert!(source.organizer_config().is_none());
+        assert!(source.city_pd_config().is_none());
+        assert!(foundation.initial_register().organizer_state().is_none());
+        assert!(foundation.initial_register().city_pd().is_none());
+    }
+
+    /// A new national game is the adjusted country: the game's input, with the campaign's organizer.
+    /// The capture is read, not founded: the foundation of this country takes minutes.
+    #[test]
+    fn national_world_new_captures_the_adjusted_country() {
+        use crate::economic_catalog::SourceArtifactKind;
+        let captured = national_catalog(
+            RuntimeSessionPreset::NationalWorld,
+            CampaignId::from_uuid(Uuid::from_u128(31)),
+        )
+        .expect("a national preset")
+        .expect("the game's sources admit");
+        assert_eq!(captured.compiler_version(), "national-world-v13");
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = crate::economic_catalog::national_game_catalog_input();
+        let asked = game
+            .sources
+            .iter()
+            .find(|source| source.kind() == kind)
+            .expect("the game's defines");
+        assert_eq!(captured.source(kind), Some(asked.bytes()));
+        let text = std::str::from_utf8(asked.bytes()).expect("the defines are text");
+        assert!(
+            text.ends_with(
+                "\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n"
+            )
+        );
+        assert!(captured.organizer_config().is_some());
+        assert_eq!(
+            captured.view().duration,
+            babylon_kernel::clock::CampaignDuration::Finite { final_period: 260 },
+            "the game ends after period 260 (ADR341 D3)"
+        );
+        assert!(national_catalog(
+            RuntimeSessionPreset::Standard,
+            CampaignId::from_uuid(Uuid::from_u128(31)),
+        )
+        .is_none());
+    }
+
+    /// A new class game is the game with the class hypergraph of ADR342 switched on: the class game's input,
+    /// stored under the game's own preset, so every reader of a national game opens it. The capture is read,
+    /// not founded.
+    #[test]
+    fn national_world_classes_new_captures_the_game_with_the_class_hypergraph() {
+        use crate::economic_catalog::SourceArtifactKind;
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(31));
+        let captured = national_catalog(RuntimeSessionPreset::NationalWorldClasses, campaign)
+            .expect("a national preset")
+            .expect("the class game's sources admit");
+        let game = national_catalog(RuntimeSessionPreset::NationalWorld, campaign)
+            .expect("a national preset")
+            .expect("the game's sources admit");
+        assert_eq!(captured.compiler_version(), game.compiler_version());
+        assert_eq!(captured.view().preset_id, "national-world");
+        assert_eq!(captured.view().duration, game.view().duration);
+        assert!(captured.organizer_config().is_some());
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let asked = crate::economic_catalog::national_class_game_catalog_input()
+            .expect("the class game's input");
+        let asked = asked
+            .sources
+            .iter()
+            .find(|source| source.kind() == kind)
+            .expect("the class game's defines");
+        assert_eq!(captured.source(kind), Some(asked.bytes()));
+        let text = std::str::from_utf8(asked.bytes()).expect("the defines are text");
+        // The game switches the class hypergraph on itself (the Director's card of 2026-12-12), so the class
+        // game is the game.
+        assert!(
+            text.starts_with("[class_hypergraph]\nenabled = true\n")
+                || text.contains("\n[class_hypergraph]\nenabled = true\n")
+        );
+        assert_eq!(captured.digest(), game.digest());
+    }
+
     #[test]
     fn statewide_new_requires_qualified_sources_before_storage_admission() {
         use super::super::RuntimeSessionPreset;

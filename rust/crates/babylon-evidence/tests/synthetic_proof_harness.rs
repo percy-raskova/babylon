@@ -345,7 +345,7 @@ fn proof_header_pins_forbidden_audit_source_and_semantics_independently() {
     );
     assert_eq!(
         audit_source.to_hex(),
-        "92b602aa99bf0bbd0bb4c1b337b491a1671c6a5fdbb18faac8290905f9099bfa"
+        "54fc809a4f23fbbf954df016b6b68c576b678f4d32db743c16dfecd489ea90f6"
     );
     let envelope = babylon_evidence::canonical_envelope(&proof_profile())
         .expect("the record exposes its canonical envelope");

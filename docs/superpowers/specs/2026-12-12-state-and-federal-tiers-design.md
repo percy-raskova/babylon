@@ -603,6 +603,28 @@ To lower the risk:
    - Alternative: every force weighs the same best-documented member. Consequence: nodes 5 and 6
      add almost nothing the player feels, except the federal length.
 
+## H. The Director's rulings of 2026-12-16
+
+A 52-turn play-through of this branch showed three faults: the State took nodes 2, 3, 5 and 6 in
+four closes, a detention cost the organization nothing because every member but the organizer
+was a slice with no hours, and the forces detained people who had left. The Director ruled:
+
+1. **Escalation answers survival.** The fusion center is adopted only once City PD has begun a
+   detention in an earlier period, and federal charges only once the state force has. The check
+   comes before "threat not grown" and holds as `TierBelowHasNotDetained`. City PD's detention
+   record keeps the period each force first detained (`first_detentions`), because a held row
+   leaves the record when its member is free. The field is absent until a force first detains.
+2. **A held slice costs the organization.** While held it makes no contacts and pays no dues: a
+   member share owes dues on `dues_hours`, its hours less those of its held households. Its bail
+   is each household's hours at the force's going wage, each household priced at the hours a
+   household that joins whole gives. State bail still goes to the county at the state force's
+   price, and a federal detention still allows none.
+3. **Ex-members age out.** Someone the file has not named in the last 13 periods
+   (`PUBLIC_ACT_MEMORY_PERIODS`) drops from every force's ranking and from the known count.
+   Someone no longer on the roster stands as a former member and ranks after every current one.
+
+No number is added.
+
 ## Numbers and their classes
 
 | Number | Value | Class | Basis |

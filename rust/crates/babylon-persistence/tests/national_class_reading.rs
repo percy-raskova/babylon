@@ -25,10 +25,14 @@ use class_print::Reading;
 const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 
 /// The shipped world's first-period world hash with the class reading off. It was computed at 8bd6bcbb
-/// before the class reading, and moved once since: the organizer's campaign carries agitation's terms and
-/// its empty book of readiness (PER-56).
+/// before the class reading, and moved since: the organizer's campaign carries agitation's terms and its
+/// empty book of readiness (PER-56), then the detention terms (PER-385; 420f002c at caa3d227e). Three
+/// merges then moved it by design and none re-pinned it (PER-420): the doctrine tree's
+/// `[organizer.doctrine]` (PER-403, #1215 at 352243786: 6915bfec), the slices with the flat dues deleted
+/// from the defines (ADR348, 33b3968d6 in #1232 at fd034571e: 0c18d7a1), and the state and federal
+/// forces' `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231 at 09215e26b: 097cf075).
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "420f002cfcb6cfaf447e369d3d41509697561ef50ffe580b88291a6a22b1e3ab";
+    "097cf0750199cd64b1310f680c4b1567eb95864393eb9dc7bec2430d94443826";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]

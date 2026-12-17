@@ -8,6 +8,9 @@ use bevy::ui_widgets::ButtonPlugin;
 
 use crate::theme::{InterfaceSystems, InterfaceThemePlugin};
 
+use super::tooltip::{
+    self, TooltipBodyRequested, TooltipPageRequested, TooltipSettings, TooltipState, TooltipSystems,
+};
 use super::{cut_part, dialog, key, menu_list, view_badge};
 
 /// Adds `plugin` unless the app already carries it: Bevy panics on a
@@ -53,7 +56,25 @@ impl Plugin for KitPlugin {
             .add_observer(dialog::stop_acquire_focus_at_dialog)
             .add_observer(menu_list::select_activated_row)
             .add_observer(menu_list::disable_unavailable_row)
-            .add_observer(menu_list::enable_available_row);
+            .add_observer(menu_list::enable_available_row)
+            .add_observer(tooltip::request_page_on_click);
+        app.add_message::<TooltipBodyRequested>()
+            .add_message::<TooltipPageRequested>()
+            .init_resource::<TooltipState>()
+            .init_resource::<TooltipSettings>()
+            .configure_sets(
+                Update,
+                (TooltipSystems::Step, TooltipSystems::Place)
+                    .chain()
+                    .before(InterfaceSystems::Follow),
+            )
+            .add_systems(
+                Update,
+                (
+                    tooltip::step_tooltips.in_set(TooltipSystems::Step),
+                    tooltip::place_tooltips.in_set(TooltipSystems::Place),
+                ),
+            );
         // The keeper writes `InputFocus` and `InputFocusVisible`, which the follow
         // systems read: it runs before them, so a restored focus shows in the same update.
         app.add_systems(

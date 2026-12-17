@@ -302,7 +302,8 @@ fn money_size(income: u64, largest_income: u64, largest_class: u64) -> u64 {
 /// The measured amount under the name of a class that holds households.
 ///
 /// A class of persons shows its persons. A relation of money holds no person, and shows its
-/// income. A class with neither shows the households that stand in it.
+/// income. A class with neither shows the households that stand in it. The reader counts the
+/// household nodes of the graph, each a household group (ADR342), so the words say so.
 fn class_measure(class: &ClassNode) -> String {
     if class.persons > 0 {
         format!("{} persons", human_numbers::grouped(class.persons.into()))
@@ -313,7 +314,7 @@ fn class_measure(class: &ClassNode) -> String {
         )
     } else {
         format!(
-            "{} households",
+            "{} household groups",
             human_numbers::grouped(class.households.into())
         )
     }
@@ -628,7 +629,10 @@ mod tests {
         // A class with households and neither a person nor an income shows its households.
         graph.classes[5].income_micros = 0;
         let scene = ClassScene::of(&graph);
-        assert_eq!(node(&scene, "class:public-revenue").measure, "7 households");
+        assert_eq!(
+            node(&scene, "class:public-revenue").measure,
+            "7 household groups"
+        );
     }
 
     #[test]

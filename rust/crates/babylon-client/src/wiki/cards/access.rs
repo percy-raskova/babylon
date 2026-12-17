@@ -3,19 +3,29 @@
 //! leaf module: cards import the module and call it qualified, so a card file
 //! never imports a free function directly.
 
+use std::collections::BTreeSet;
+use std::fmt::Display;
+
 #[cfg(test)]
 use babylon_kernel::clock::CampaignDuration;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::PublishedSitePeriod;
 use babylon_persistence::observer_reader::{
-    ObserverEconomyError, ObserverEconomyReader, ObserverEconomySnapshot, ObserverVisibility,
+    CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, ObserverEconomySnapshot,
+    ObserverVisibility,
 };
 #[cfg(test)]
 use babylon_persistence::production_observation::ProductionSnapshot;
 use babylon_persistence::production_observation::{self, WorkChangeScope};
+use babylon_persistence::CausalEventError;
+use babylon_practice_contract::{CausalEvent, EventCause, EventDecision, EventId};
 
+use crate::class_graph::read::{ClassGraphReading, ClassGraphRefusal, PageObservation};
+use crate::navigation::GodMode;
+use crate::organizer::event_page::{self, PeriodRecord};
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
-use crate::wiki::card::{CardOutcome, CardRequest};
+use crate::wiki::card::{CardOutcome, CardRequest, ClassReading, OrganizerKnowledge};
 
 /// The honest line when the committed observation is not the one requested.
 const SNAPSHOT_DRIFT: &str = "The economic snapshot did not match the page's committed identity: ";
@@ -177,9 +187,271 @@ pub(crate) fn empty_production() -> ProductionSnapshot {
     }
 }
 
+/// The honest line when the client holds no organizer view of the page's period.
+fn no_view(tick: u64) -> String {
+    format!(
+        "The client holds no organizer view of committed period {tick}, so this page cannot show what the organization knows of it."
+    )
+}
+
+/// The missing read of a card that composes from the organizer view, when the request carries
+/// no facts of the subject (ADR354): the client holds no view of the period, or the view does
+/// not hold the subject, which `not_held` says in the card's own words.
+#[must_use]
+pub(crate) fn known_gap(known: &OrganizerKnowledge, tick: u64, not_held: &str) -> CardOutcome {
+    match known {
+        OrganizerKnowledge::NoView => CardOutcome::Missing(no_view(tick)),
+        OrganizerKnowledge::NotAsked
+        | OrganizerKnowledge::SubjectNotHeld
+        | OrganizerKnowledge::Agency(_)
+        | OrganizerKnowledge::Stoppage(_) => CardOutcome::Missing(not_held.to_owned()),
+    }
+}
+
+/// The refusal of a full-view-only card in the known-only view, in the card's own words, which
+/// name the full view; `None` in the full view. A card asks this before it opens a reader, so
+/// the known-only view reads nothing of the full view (UI-09).
+#[must_use]
+pub(crate) fn full_view_only(request: &CardRequest, known_only: &str) -> Option<CardOutcome> {
+    match request.visibility {
+        ObserverVisibility::KnownPreview => Some(CardOutcome::Refused(known_only.to_owned())),
+        ObserverVisibility::FullObserver => None,
+    }
+}
+
+/// The honest line of a class card in the known-only view.
+const CLASS_NOT_GRANTED: &str = "Nothing grants the organization a reading of a class yet, so this page shows none of it in play. The full view reads the county's class hypergraph.";
+
+/// The missing read of a class card in the known-only view; `None` in the full view. A class
+/// card asks this before it opens a reader.
+#[must_use]
+pub(crate) fn class_not_granted(request: &CardRequest) -> Option<CardOutcome> {
+    match request.visibility {
+        ObserverVisibility::KnownPreview => {
+            Some(CardOutcome::Missing(CLASS_NOT_GRANTED.to_owned()))
+        }
+        ObserverVisibility::FullObserver => None,
+    }
+}
+
+/// The text of a card row: the organizer's words separate with a middle dot, and a card row
+/// separates with a pipe.
+#[must_use]
+pub(crate) fn exact_font(text: &str) -> String {
+    text.replace('\u{b7}', "|")
+}
+
+/// One committed period's events and the decision bodies read for their causes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PeriodEventsRead {
+    /// The period the events closed in.
+    pub(crate) period: u64,
+    /// The events in append order.
+    pub(crate) events: Vec<CausalEvent>,
+    /// The body of each decision a cause names, where a period stored one.
+    pub(crate) decisions: Vec<EventDecision>,
+}
+
+/// The committed events of the page's period through the full observer's reader, bound to the
+/// page's committed observation. The error is the card's outcome: missing at the founding,
+/// refused when the read fails or is of another observation.
+pub(crate) fn period_events_read(request: &CardRequest) -> Result<PeriodEventsRead, CardOutcome> {
+    if request.visibility != ObserverVisibility::FullObserver {
+        return Err(CardOutcome::Refused(
+            "The committed events are a full-view reading.".to_owned(),
+        ));
+    }
+    if request.tick == 0 {
+        return Err(CardOutcome::Missing(
+            "No period has closed yet, so the record holds no event.".to_owned(),
+        ));
+    }
+    let refused = |error: &dyn Display| CardOutcome::Refused(error.to_string());
+    let reader = ObserverEconomyReader::from_observer_env().map_err(|error| refused(&error))?;
+    let committed = reader
+        .committed_period_events(request.campaign, request.tick)
+        .map_err(|error| refused(&error))?;
+    if committed.campaign_id != request.campaign
+        || committed.period != request.tick
+        || request.tick_hash != Some(committed.tick_content_hash)
+    {
+        return Err(CardOutcome::Refused(
+            "The committed events did not match the page's committed identity.".to_owned(),
+        ));
+    }
+    let digests: BTreeSet<[u8; 32]> = committed
+        .events
+        .iter()
+        .flat_map(|event| &event.causes)
+        .filter_map(|cause| match cause {
+            EventCause::Decision(digest) => Some(*digest),
+            EventCause::Event(_) => None,
+        })
+        .collect();
+    let mut decisions = Vec::with_capacity(digests.len());
+    for digest in digests {
+        match reader.committed_event_decision(request.campaign, digest) {
+            Ok(stored) => decisions.push(stored.decision),
+            // The row names a body that no period stored as not read.
+            Err(CausalEventError::DecisionAbsent) => {}
+            Err(error) => return Err(refused(&error)),
+        }
+    }
+    Ok(PeriodEventsRead {
+        period: committed.period,
+        events: committed.events,
+        decisions,
+    })
+}
+
+/// Which events of `events` are `own`, or came after one: an event that names a chosen event
+/// as its cause is chosen too, to any depth. One answer for each event, in order.
+fn with_what_came_after(events: &[CausalEvent], own: impl Fn(&CausalEvent) -> bool) -> Vec<bool> {
+    let ids: Vec<EventId> = events.iter().map(CausalEvent::event_id).collect();
+    let mut chosen: Vec<bool> = events.iter().map(own).collect();
+    loop {
+        let follows: Vec<usize> = events
+            .iter()
+            .enumerate()
+            .filter(|(index, event)| {
+                !chosen[*index]
+                    && event.causes.iter().any(|cause| {
+                        matches!(cause, EventCause::Event(id)
+                            if ids.iter().zip(&chosen).any(|(known, picked)| *picked && known == id))
+                    })
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if follows.is_empty() {
+            return chosen;
+        }
+        for index in follows {
+            chosen[index] = true;
+        }
+    }
+}
+
+/// The rows of the events of `period` that are `own` or came after one, in record order, in
+/// the words of the events page outside god mode (ADR340 E16): who did what after what and
+/// what it cost, and never a decision's body. The first line of an event stands out.
+#[must_use]
+pub(crate) fn event_rows(
+    period: &PeriodEventsRead,
+    own: impl Fn(&CausalEvent) -> bool,
+) -> Vec<Vec<DossierSegment>> {
+    let record = PeriodRecord {
+        period: period.period,
+        events: &period.events,
+        decisions: &period.decisions,
+    };
+    let chosen = with_what_came_after(&period.events, own);
+    let mut rows = Vec::new();
+    for (event, _) in period
+        .events
+        .iter()
+        .zip(chosen)
+        .filter(|(_, chosen)| *chosen)
+    {
+        let Some(detail) = event_page::event_detail(&record, event.ordinal, GodMode::Off) else {
+            continue;
+        };
+        for (index, line) in detail.lines().enumerate() {
+            rows.push(vec![DossierSegment {
+                text: exact_font(line),
+                tone: if index == 0 {
+                    DossierTone::Bone
+                } else {
+                    DossierTone::BoneDim
+                },
+            }]);
+        }
+    }
+    rows
+}
+
+/// The honest line of a class card at the founding.
+const NO_CLASS_PERIOD: &str = "No period has closed yet, so the record holds no class reading.";
+
+/// What the client's reading of the county's class hypergraph holds for the page of `request`
+/// (ADR354); `None` while the client's read of that observation is in flight.
+///
+/// A known-only request and a request of another kind ask nothing, so a graph the full view
+/// read never reaches a known-only page (UI-09). The founding stores no class reading, which
+/// needs no read to say. Otherwise the answer is the client's one reading of the request's
+/// own campaign, period, county, foundation and tick identity: the graph, or why there is
+/// none.
+#[must_use]
+pub(crate) fn class_reading(
+    request: &CardRequest,
+    reading: Option<&ClassGraphReading>,
+) -> Option<ClassReading> {
+    if request.visibility != ObserverVisibility::FullObserver {
+        return Some(ClassReading::NotAsked);
+    }
+    let Some((county, _)) = request.subject.class_parts() else {
+        return Some(ClassReading::NotAsked);
+    };
+    let Ok(county) = CountyGeoid::try_from(county) else {
+        return Some(ClassReading::Refused(
+            "The page's subject names no county.".to_owned(),
+        ));
+    };
+    let Some(tick_hash) = request.tick_hash.filter(|_| request.tick > 0) else {
+        return Some(ClassReading::Missing(NO_CLASS_PERIOD.to_owned()));
+    };
+    let Some(reading) = reading else {
+        return Some(ClassReading::Refused(
+            "The client keeps no reading of the class hypergraph.".to_owned(),
+        ));
+    };
+    let page = PageObservation {
+        campaign: request.campaign,
+        tick: request.tick,
+        county,
+        foundation: request.foundation,
+        tick_hash,
+    };
+    Some(match reading.result_of(&page)? {
+        Ok(graph) => ClassReading::Graph(Box::new(graph.clone())),
+        Err(refusal) => unread_class(*refusal),
+    })
+}
+
+/// Why the client's read returned no graph, as a class card states it: missing where the
+/// record stores no class reading for the observation, refused where the read failed.
+fn unread_class(refusal: ClassGraphRefusal) -> ClassReading {
+    match refusal {
+        ClassGraphRefusal::NoPeriodClosed => ClassReading::Missing(NO_CLASS_PERIOD.to_owned()),
+        ClassGraphRefusal::NotCaptured | ClassGraphRefusal::NotKept => {
+            ClassReading::Missing(refusal.words())
+        }
+        ClassGraphRefusal::SourceChanged => {
+            ClassReading::Refused(ObserverEconomyError::SourceChanged.to_string())
+        }
+        ClassGraphRefusal::Unavailable(error) => ClassReading::Refused(error.to_string()),
+    }
+}
+
+/// The class hypergraph the request carries, or the card's outcome where it carries none. A
+/// class card composes from this and reads nothing itself, so one reading serves every card
+/// of the page.
+pub(crate) fn class_graph(request: &CardRequest) -> Result<&CountyClassGraph, CardOutcome> {
+    match &request.class_reading {
+        ClassReading::Graph(graph) => Ok(graph.as_ref()),
+        ClassReading::Missing(why) => Err(CardOutcome::Missing(why.clone())),
+        ClassReading::Refused(why) => Err(CardOutcome::Refused(why.clone())),
+        ClassReading::NotAsked => Err(CardOutcome::Refused(
+            "The page's request carries no class reading.".to_owned(),
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::class_graph::read::{self, ClassGraphKey};
+    use crate::classes::mapping::fixture;
+    use crate::observer::{ObservationContext, Perspective};
     use crate::test_support::EnvVarGuard;
     use babylon_material_circuit::SiteId;
     use babylon_persistence::identity::CampaignId;
@@ -197,6 +469,8 @@ mod tests {
             visibility: ObserverVisibility::FullObserver,
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 
@@ -302,5 +576,155 @@ mod tests {
             tones,
             [DossierTone::Bone, DossierTone::Gold, DossierTone::BoneDim]
         );
+    }
+
+    // ---- The play check of 2026-12-16, third run: fault 17 ----
+
+    /// The request of the page of the lumpen of Wayne County at the fixture observation.
+    fn class_request(visibility: ObserverVisibility) -> CardRequest {
+        CardRequest {
+            subject: ArchivePageRef::try_new(ArchiveSubjectKind::Class, "26163-lumpen".to_owned())
+                .expect("the authored fixture satisfies the constructor invariants"),
+            visibility,
+            workplace_site: None,
+            ..request()
+        }
+    }
+
+    /// The key of the client's reading of the observation `class_request` names.
+    fn key_of_the_request() -> ClassGraphKey {
+        ClassGraphKey {
+            context: ObservationContext {
+                campaign: request().campaign,
+                perspective: Perspective::FullObserver,
+                tick: 3,
+                generation: 5,
+            },
+            county: read::wayne(),
+            foundation: "ab".repeat(32),
+            tick_hash: Some("cd".repeat(32)),
+        }
+    }
+
+    #[test]
+    fn a_class_page_takes_the_graph_the_client_holds_of_its_own_observation() {
+        let held = ClassGraphReading::of(key_of_the_request(), Ok(fixture::wayne_graph()));
+        assert_eq!(
+            class_reading(
+                &class_request(ObserverVisibility::FullObserver),
+                Some(&held)
+            ),
+            Some(ClassReading::Graph(Box::new(fixture::wayne_graph())))
+        );
+    }
+
+    /// One way a key can name another observation.
+    type Change = fn(&mut ClassGraphKey);
+
+    #[test]
+    fn a_reading_of_another_observation_is_not_the_pages() {
+        let changes: [(&str, Change); 7] = [
+            ("campaign", |key| {
+                key.context.campaign = CampaignId::from_uuid(Uuid::from_u128(9));
+            }),
+            ("period", |key| key.context.tick = 4),
+            ("view", |key| {
+                key.context.perspective = Perspective::PlayerKnowledge;
+            }),
+            ("county", |key| {
+                key.county = CountyGeoid::try_from("26125").expect("five ASCII digits");
+            }),
+            ("foundation", |key| key.foundation = "ef".repeat(32)),
+            ("tick identity", |key| {
+                key.tick_hash = Some("ef".repeat(32));
+            }),
+            ("no tick identity", |key| key.tick_hash = None),
+        ];
+        for (what, change) in changes {
+            let mut key = key_of_the_request();
+            change(&mut key);
+            let held = ClassGraphReading::of(key, Ok(fixture::wayne_graph()));
+            assert_eq!(
+                class_reading(
+                    &class_request(ObserverVisibility::FullObserver),
+                    Some(&held)
+                ),
+                None,
+                "a reading of another {what} answers nothing of this page"
+            );
+        }
+    }
+
+    #[test]
+    fn a_known_only_page_and_a_page_of_another_kind_never_take_the_graph() {
+        // The client holds the full view's graph of the very same campaign and period.
+        let held = ClassGraphReading::of(key_of_the_request(), Ok(fixture::wayne_graph()));
+        assert_eq!(
+            class_reading(
+                &class_request(ObserverVisibility::KnownPreview),
+                Some(&held)
+            ),
+            Some(ClassReading::NotAsked)
+        );
+        assert_eq!(
+            class_reading(&request(), Some(&held)),
+            Some(ClassReading::NotAsked)
+        );
+    }
+
+    #[test]
+    fn the_founding_and_each_refusal_of_the_read_are_named() {
+        let founding = CardRequest {
+            tick: 0,
+            tick_hash: None,
+            ..class_request(ObserverVisibility::FullObserver)
+        };
+        assert_eq!(
+            class_reading(&founding, None),
+            Some(ClassReading::Missing(NO_CLASS_PERIOD.to_owned()))
+        );
+        let request = class_request(ObserverVisibility::FullObserver);
+        assert!(matches!(
+            class_reading(&request, None),
+            Some(ClassReading::Refused(_))
+        ));
+        for (refusal, expected) in [
+            (
+                ClassGraphRefusal::NotCaptured,
+                ClassReading::Missing(ClassGraphRefusal::NotCaptured.words()),
+            ),
+            (
+                ClassGraphRefusal::NotKept,
+                ClassReading::Missing(ClassGraphRefusal::NotKept.words()),
+            ),
+            (
+                ClassGraphRefusal::SourceChanged,
+                ClassReading::Refused(ObserverEconomyError::SourceChanged.to_string()),
+            ),
+            (
+                ClassGraphRefusal::Unavailable(ObserverEconomyError::Database),
+                ClassReading::Refused(ObserverEconomyError::Database.to_string()),
+            ),
+        ] {
+            let held = ClassGraphReading::of(key_of_the_request(), Err(refusal));
+            assert_eq!(class_reading(&request, Some(&held)), Some(expected));
+        }
+    }
+
+    #[test]
+    fn a_class_card_takes_what_the_request_carries_and_reads_nothing() {
+        let mut request = class_request(ObserverVisibility::FullObserver);
+        request.class_reading = ClassReading::Graph(Box::new(fixture::wayne_graph()));
+        assert_eq!(class_graph(&request), Ok(&fixture::wayne_graph()));
+        request.class_reading = ClassReading::Missing("no period stores one".to_owned());
+        assert_eq!(
+            class_graph(&request),
+            Err(CardOutcome::Missing("no period stores one".to_owned()))
+        );
+        request.class_reading = ClassReading::NotAsked;
+        assert!(matches!(
+            class_graph(&request),
+            Err(CardOutcome::Refused(_))
+        ));
     }
 }

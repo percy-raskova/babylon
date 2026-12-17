@@ -1,0 +1,65 @@
+ADR353_nested_tooltips_and_page_templates:
+  status: accepted
+  date: '2026-12-14'
+  title: Nested tooltips read the client's known view; wiki pages place their cards in baseline text
+  evidence_class: Designed
+  authority: Director direction of 2026-12-14 in the project thread (PER-413), and repository rules require this record.
+  context: |
+    The Director asked for Victoria 3 style tooltips: hovering over a game
+    thing opens a box of its live facts, words in the box open the next box,
+    two or three layers deep, and the last layer sends the player to the wiki
+    page. The Director asked that a wiki page be baseline text with the same
+    boxes placed in it by a template, that tooltips read the game state the
+    client already holds so they open at once, and that pages read the database
+    when they open. Victoria 3's own settings were read from the local install:
+    open after 0.3 s, close 0.2 s after leaving, lock by timer or middle mouse,
+    and a darker stack below the top box.
+  decision: |
+    The kit gains a tooltip widget that knows nothing of game subjects. An
+    anchor carries an opaque key. A box opens after 0.3 s of hover, locks when
+    the pointer rests on it or its anchor for 0.5 s or at once on a middle
+    click, and closes 0.2 s (0.3 s when locked) after the pointer leaves it,
+    its anchor and every deeper box. Only a locked box opens a box from an
+    anchor inside it. The stack is at most three boxes; an anchor in the third
+    is marked as a page link. A click on any anchor inside a box asks for its
+    page. The kit writes a message with the new box's body and the client
+    fills it.
+
+    The client composes a tooltip from its in-memory, known-only snapshot of
+    the committed period and never queries the database per hover. A tooltip
+    shows only what that snapshot holds, and says so when it holds nothing.
+
+    A wiki page renders its kind's template, strict MiniJinja, with the
+    title, the view and the period, and on a county page its background and
+    the background's credit. `card("<kind>")` places a
+    registered card's rows. A card the kind does not serve, a card placed
+    twice or an unknown value fails the render. A card the template does not
+    place follows the text in registry order, and a failed template names its
+    failure and shows every card, so a template never hides a card.
+    Baseline text is written by Claude; it states no figure of the campaign,
+    which only the cards supply. A county page also carries the lead of the
+    county's English Wikipedia article as real-world background, under the
+    Director's ruling of 2026-12-14: that text is a separately credited
+    CC BY-SA 4.0 set in `wiki-content/counties-wikipedia/`, apart from the
+    CC0 content, and the page names its article, revision and licence.
+  alternatives: |
+    Querying Postgres on each hover would delay every box by a read and load
+    the database with reads the snapshot already answers. A tooltip system
+    inside each screen would repeat the timing and the stack. Free text pages
+    without card places would let prose state figures the reads do not supply.
+  consequences: |
+    The widget adds no subject kind, table, view or producer. Until the wiki
+    has pages for City PD, a stoppage and the county under play, a page link
+    for those opens the organizer reading that stands for them. New page
+    kinds (agencies, stoppages, classes) each need a producer and their own
+    record before they appear.
+  verification:
+    - The stack's pure step function is tested for the open, lock and close
+      delays, the lock press, the three-layer limit and nested closing.
+    - An app test drives the kit widget through opening, locking, nesting to
+      the third box, the page mark and the page request on click.
+    - Organizer tooltip tests pin the key round trip and what each tip
+      composes, including that City PD and the stoppage appear only once the
+      view holds them.
+    - Template tests render every page kind and check that each card the kind
+      serves appears exactly once.

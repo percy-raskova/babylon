@@ -831,7 +831,7 @@ fn collect_encounters<'a>(
     }
 }
 
-fn disclosed_encounter(
+pub(super) fn disclosed_encounter(
     client: &OrganizerClient,
     view: &OrganizerView,
     encounter: &CityPdEncounter,

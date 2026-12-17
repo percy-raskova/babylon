@@ -568,6 +568,11 @@ struct HubBody {
     id: String,
 }
 
+/// The systems that rebuild the layout and settle it each frame. A system that draws
+/// [`LayoutPositions`] orders itself after this set, or it may draw last frame's positions.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LayoutSystems;
+
 /// Lays the [`LayoutGraph`] resource out with Rapier and writes [`LayoutPositions`].
 ///
 /// The plugin adds Rapier's plugin to the application, so no other plugin can add it. Rapier
@@ -612,7 +617,7 @@ impl Plugin for HypergraphLayoutPlugin {
                     record_step.after(PhysicsSet::Writeback),
                 ),
             )
-            .add_systems(Update, (rebuild, settle).chain())
+            .add_systems(Update, (rebuild, settle).chain().in_set(LayoutSystems))
             .add_systems(FixedUpdate, stay_live);
     }
 }

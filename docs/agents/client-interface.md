@@ -97,6 +97,23 @@ Each drawn thing that stands for a game subject carries it, and one resource hol
 selection. Do not add a subject or selection type for one screen. Binds now for the wiki and the
 dossier. Binds at stage 5 for the other screens.
 
+A subject kind is retained or live (ADR354), and `ArchiveSubjectKind::retained` says which. The
+Archive stores a page for a retained kind: county, place, workplace and organization. It stores
+nothing for a live kind: agency, stoppage and class. A live subject has the same identity type. Its
+id is the agency's actor id, `<organization actor id>-<called period>` for a stoppage, and
+`<county FIPS>-<class tag>` for a class. Do not add a second identity type for a live subject, and
+do not pass one to the Archive: each Archive constructor and the Archive reader refuse it. A live
+subject has a wiki page and no Archive dossier page: the wiki reads no Archive for it, and the page
+states a title, a question and a status of its own. A card of a live kind composes from its
+request, which carries what the organizer's view holds of the subject (`OrganizerKnowledge`), or
+reads the full observer's readers in the full view. A class card reads nothing: the request of a
+class page carries the county's class hypergraph (`ClassReading`) from the client's one reading
+of it (`class_graph/read.rs`), which the Classes workspace draws. The page takes it for its own
+campaign, period, county, foundation and tick identity, in the full view only, and waits for that
+one read where the client does not hold the graph yet. The Director accepted ADR354 on
+2026-12-16, with its one exception to ADR353: normal play may leave out a card that only the full
+view can read when the page's text already says so.
+
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never
 appears on a known-only page. At the reader, the view is `ObserverVisibility`, and a wiki card
@@ -289,7 +306,49 @@ Perspective                     FullObserver · PlayerKnowledge; a root state, b
 ```
 
 The wiki page is not a workspace. It is a panel that shows with `MapRail::Dossier` (ruling R1
-of stage 3).
+of stage 3). A link that opens a wiki page from another workspace asks the reducer for
+`Place::Map(MapRail::Dossier)` and writes `WikiPageRequested`: the organizer's
+`OrganizerAction::OpenWikiPage` and the Classes workspace's `ClassesCommand::OpenPage` do so. The
+county's dossier and a subject page carry the "Archive wiki" control, which answers the keyboard
+and the mouse.
+
+A wiki page paints what a reader needs once. Cards that share one missing reason or one refusal
+state it once, and the first of them says how many other cards it stands for. One line under the
+cards cites the view, the campaign and the period, because every card of a page reads the page's
+one request. A template places a card that only the full view reads with `full_view_card`, beside
+text that states that limit. The known-only page paints nothing in that place while the card
+holds no rows (UI-09), and the card's refusal stays in its data. The question line says that the
+Archive page is being read only while a read is in flight. An Archive with no page of the subject
+is an ordinary answer and is not painted as a fault. A page whose read is under way shows its own
+text at once, up to its first card, with the line that says it is being read under it: a template
+needs only the title, the view and the period.
+
+The cards zone is in the body face, because it holds prose and names. Bevy's exact face holds
+U+0020 to U+007E only. A test in `wiki/page.rs` reads the shipped faces and fails when a page
+text holds a character that its face lacks. The open page lies over the map: `WikiPageCover`
+keeps the wheel and a drag over the page from the map's navigator. A newly opened page starts at
+the top, and a repaint of the page already shown keeps the reader's place.
+
+A tooltip (ADR353, ADR354) reads only what the client holds in memory and never the database. A
+tooltip key is an opaque string: a screen spells its own keys and resolves them. The body and the
+page mark of a link come from `src/tooltip.rs`, which every screen's tooltips share. A click on a
+link closes every box (`TooltipState::close_all`). A screen whose tooltips show full-view values
+closes them when the view no longer shows those values (UI-09), as `classes/tooltip.rs` does.
+
+A box never covers the anchor it opened from while a side of the anchor has room for it. The kit
+opens a box under its anchor, else above it, else to its right, else to its left, `SPACE_4` away,
+so the pointer reaches the box inside the close delay. The size of a box is known only after
+layout, so the kit spawns a box hidden, and shows it in its place once two updates measure the
+same size. Where no side has room, the box is moved into the window over its anchor, and a click
+on the box where a covered link lies asks for that link's page.
+
+The kit does not limit the height of a box. A screen therefore keeps each box short. A tooltip of
+the Classes workspace lists the four strongest ties of its node, says how many more there are,
+and ends with the link to the class's wiki page, whose card lists every tie. A tooltip line puts
+its count before its link, because the pieces of a line wrap as wholes and a piece must not open a
+line with punctuation. The class reading counts the household nodes of the graph, and each is a
+household group (ADR342): the tooltips, the class cards and the class page name that count
+"household groups".
 
 `MoneyMode` values carry their choice: `Flow` holds money or labour, and map or Sankey.
 `Freight` holds map or network. `Company` holds parent, consolidated or investment. These are
@@ -436,7 +495,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   the pointer and the keys as the map's camera does (`src/orbit.rs`). The parts stay spawned
   and hide by state (UI-04). An equal reading is not laid out again. `labels.rs` is a kit
   surface that leaves with the workspace. It puts a kit text at each node. While no graph is
-  read, it shows the reason in a kit missing-state frame, and no number (UI-07).
+  read, it shows the reason in a kit missing-state frame, and no number (UI-07). A label takes
+  the pointer and anchors the tooltip of its node (`tooltip.rs`), which reads the drawn scene
+  and nothing else. A class's tooltip links its wiki page, the class page of ADR354.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

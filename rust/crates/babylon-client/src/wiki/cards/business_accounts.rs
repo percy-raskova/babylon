@@ -197,6 +197,7 @@ fn separator() -> DossierSegment {
 mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
+    use crate::wiki::card::{ClassReading, OrganizerKnowledge};
     use babylon_material_circuit::{CompanyId, SiteId};
     use babylon_persistence::company_statements::{CompanyBalance, CompanyCashFlow, CompanyIncome};
     use babylon_persistence::identity::CampaignId;
@@ -243,6 +244,8 @@ mod tests {
             visibility: ObserverVisibility::FullObserver,
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: Some(CompanyId::from_bytes([6; 32])),
+            known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 
@@ -304,6 +307,8 @@ mod tests {
     fn render_reports_a_missing_company_binding_before_any_read() {
         let request = CardRequest {
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
             ..request()
         };
         match render(&request) {

@@ -27,8 +27,8 @@ use babylon_persistence::observer_reader::ClassRelation;
 
 use super::mapping::{ClassScene, EdgeKind, SceneEdge, SceneNode};
 use super::{ClassesScene, KNOWN_ONLY_REFUSAL};
-use crate::class_graph::read::ClassGraphReading;
-use crate::class_layout::{LayoutGraph, LayoutPositions, LayoutSettings, NodeKind};
+use crate::class_graph::read::{self, ClassGraphReading};
+use crate::class_layout::{LayoutGraph, LayoutPositions, LayoutSettings, LayoutSystems, NodeKind};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Navigation, Perspective, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
@@ -428,6 +428,11 @@ fn model(
     let Some(graph) = reading.graph() else {
         return;
     };
+    // The reading also serves the wiki page of a class, which can be of another county. The
+    // workspace draws Wayne County alone.
+    if graph.county != read::wayne() {
+        return;
+    }
     let scene = ClassScene::of(graph);
     if model.fault.is_none() && model.scene.as_ref() == Some(&scene) {
         return;
@@ -820,14 +825,17 @@ pub(crate) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (model, rebuild, show_graph, place)
+            (model, rebuild, show_graph, place.after(LayoutSystems))
                 .chain()
                 .in_set(ScenePaint)
                 .in_set(ObserverSet::Paint),
         )
         .add_systems(
             Update,
-            sync_camera.in_set(ScenePose).after(ObserverSet::Paint),
+            sync_camera
+                .in_set(ScenePose)
+                .after(ObserverSet::Paint)
+                .after(LayoutSystems),
         );
 }
 

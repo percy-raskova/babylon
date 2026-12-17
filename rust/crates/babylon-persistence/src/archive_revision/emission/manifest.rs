@@ -30,6 +30,7 @@ impl ArchiveEmissionLink {
         target: ArchivePageRef,
         known_label: Option<String>,
     ) -> Result<Self, SemanticArchiveError> {
+        archive::refuse_live(target.kind())?;
         if let Some(label) = &known_label {
             archive::validate_text(label)?;
         }

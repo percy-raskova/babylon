@@ -177,6 +177,7 @@ fn exact_hours(micros: &str) -> String {
 mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
+    use crate::wiki::card::{ClassReading, OrganizerKnowledge};
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::money_journal::{LaborAmount, LaborDirections};
     use babylon_persistence::observer_reader::ObserverVisibility;
@@ -194,6 +195,8 @@ mod tests {
             visibility: ObserverVisibility::FullObserver,
             workplace_site: Some(SiteId::from_bytes([4; 32])),
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 
@@ -319,6 +322,8 @@ mod tests {
         let request = CardRequest {
             workplace_site: None,
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
             ..request()
         };
         match render(&request) {

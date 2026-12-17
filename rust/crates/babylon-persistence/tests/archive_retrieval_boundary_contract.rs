@@ -220,3 +220,33 @@ fn language_neutral_successor_names_exact_scope_and_preserved_identity() {
     }
     assert!(contract.contains("babylon.archive-page-revision.v2"));
 }
+
+#[test]
+fn the_reader_refuses_a_live_subject_before_it_connects() {
+    let campaign = CampaignId::from_uuid(Uuid::from_bytes([1; 16]));
+    let mut config = Config::new();
+    config
+        .host("127.0.0.1")
+        .port(9)
+        .user("unconnected_reader")
+        .dbname("unconnected_archive");
+    let reader = SemanticArchiveReader::new(&config).expect("local target; no connection yet");
+    let scope = ArchiveReadScope::committed(campaign, 1, [2; 32]).expect("scope");
+    for (kind, id) in [
+        (ArchiveSubjectKind::Agency, "77"),
+        (ArchiveSubjectKind::Class, "26163-labour-aristocracy"),
+        (ArchiveSubjectKind::Stoppage, "90-3"),
+    ] {
+        let subject = ArchivePageRef::try_new(kind, id.to_owned()).expect("a live identity");
+        // A connection to the closed port would fail as a database error instead.
+        assert_eq!(
+            reader
+                .dossier_as_of(&scope, &subject, &ArchiveDossierBounds::default())
+                .map(|_| ()),
+            Err(SemanticArchiveReaderError::Archive(
+                SemanticArchiveError::LiveSubjectKind
+            )),
+            "{kind:?}"
+        );
+    }
+}

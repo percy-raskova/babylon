@@ -22,4 +22,10 @@ pub const WIKI_CARDS: &[CardSpec] = &[
     super::cards::organization_report::SPEC,
     super::cards::country_work_change::SPEC,
     super::cards::county_work_change::SPEC,
+    super::cards::agency_record::SPEC,
+    super::cards::agency_acts::SPEC,
+    super::cards::stoppage_call::SPEC,
+    super::cards::stoppage_record::SPEC,
+    super::cards::class_standing::SPEC,
+    super::cards::class_ties::SPEC,
 ];

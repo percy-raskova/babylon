@@ -7,7 +7,11 @@
 //! too, so every database visibility decision stays in one leaf.
 
 pub(crate) mod access;
+#[cfg(test)]
+pub(crate) mod fixtures;
 
+pub mod agency_acts;
+pub mod agency_record;
 pub mod business_accounts;
 pub mod business_balance_sheet;
 pub mod business_cash_flow;
@@ -20,6 +24,10 @@ pub mod business_sites;
 pub mod business_staff;
 pub mod business_stock;
 pub mod business_work_change;
+pub mod class_standing;
+pub mod class_ties;
 pub mod country_work_change;
 pub mod county_work_change;
 pub mod organization_report;
+pub mod stoppage_call;
+pub mod stoppage_record;

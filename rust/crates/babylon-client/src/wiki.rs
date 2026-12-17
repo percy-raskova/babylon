@@ -6,9 +6,11 @@
 //! In play every read runs through the known-only capability; the full view
 //! exists only in observer mode, and the page states which view it shows.
 
+pub mod background;
 pub mod card;
 pub mod cards;
 pub mod nav;
 pub mod page;
 pub mod registry;
+pub mod template;
 pub mod workplace;

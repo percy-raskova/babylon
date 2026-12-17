@@ -2,7 +2,7 @@
 //!
 //! A register with the class layer's ledger ends with the ledger's frame: the hours book, the households'
 //! purses and their windows, which grow with the state. Every committed period stores its register with that
-//! frame by reference (state storage section 79: the frame's length and SHA-256), so the period's register
+//! frame by reference (state storage section 80: the frame's length and SHA-256), so the period's register
 //! still authenticates. Only the tail and the period before it keep the frame itself, as one zstd keyframe;
 //! committing period T deletes the keyframes before T-1. A reopening rebuilds the tail's canonical register
 //! from its keyframe; an older period is read from its stored form, without the ledger.

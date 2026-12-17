@@ -548,7 +548,7 @@ fn stores_its_ledger_by_reference(
     let named = sections.last().expect("the package's sections");
     assert_eq!(
         (named.0, named.2, named.3, named.4),
-        (79, frame.len(), content_digest::sha256_of(frame), 0),
+        (80, frame.len(), content_digest::sha256_of(frame), 0),
         "the package names the ledger and holds none of it"
     );
     let inline = crate::storage_compression::compress_exact(frame, frame.len())

@@ -9,6 +9,7 @@
 use crate::finding::Finding;
 use crate::google_rust_style;
 use crate::repo::Repo;
+use crate::wiring;
 use crate::{citation_drift, namespace_unique, rust_contract_authority, sfs_non_authorability};
 
 /// One registered check: its stable CLI name, its runner, and whether `all`
@@ -47,6 +48,11 @@ pub const CHECKS: &[Check] = &[
     Check {
         name: sfs_non_authorability::CHECK,
         run: sfs_non_authorability::run,
+        in_default_all: true,
+    },
+    Check {
+        name: wiring::CHECK,
+        run: wiring::run,
         in_default_all: true,
     },
 ];

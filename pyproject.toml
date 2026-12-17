@@ -26,37 +26,37 @@ dependencies = [
   "defusedxml>=0.7.1",
   "pydantic>=2.14.4",
   "numpy>=2.5.5",
-  "sqlalchemy>=2.1.9",
-  "pandas>=3.1.1",
+  "sqlalchemy>=2.1.10",
+  "pandas>=3.1.2",
   "jsonschema>=4.25.1,<5.0.0",
   "referencing>=0.37.0,<0.38.0",
   "openpyxl>=3.1.5,<4.0.0",
-  "httpx2>=2.16.2,<3.0.0",
+  "httpx2>=2.18.1,<3.0.0",
   "typer>=0.29.3",
   "rich>=13.9.4",
   "h3>=4.5.1,<5.0.0",
-  "geopandas>=1.2.0",
+  "geopandas>=1.2.1",
   "pyproj>=3.8.0",
   "shapely>=2.2.0",
   "pyyaml>=6.0.4",
   "python-dotenv>=1.2.4",
   "scipy>=1.18.1",
-  "psycopg>=3.3.9,<4.0.0",
+  "psycopg>=3.3.10,<4.0.0",
   "pyarrow==25.0.0",
-  "osmium>=4.3.2,<5",
+  "osmium>=4.4.0,<5",
 ]
 
 [dependency-groups]
 dev = [
   "pytest>=9.2.0,<10.0.0",
-  "pytest-xdist>=3.8.0,<4.0.0",
+  "pytest-xdist>=3.9.0,<4.0.0",
   "pytest-cov>=7.0.0,<8.0.0",
   "mypy>=1.13.0,<3.0.0",
-  "ruff>=0.17.6,<0.18.0",
+  "ruff>=0.17.7,<0.18.0",
   "pre-commit>=4.7.0,<5.0.0",
   "commitizen>=4.20.1,<5.0.0",
   "types-jsonschema>=4.26.0.20261006,<5.0.0",
-  "types-pyyaml>=6.0.12.20261113,<7.0.0",
+  "types-pyyaml>=6.0.12.20261122,<7.0.0",
   "midiutil>=1.2.1,<2.0.0",
   "markdownify>=1.2.4,<2.0.0",
   "yamllint>=1.37.1,<2.0.0",
@@ -65,7 +65,7 @@ dev = [
   "pip-audit>=2.7.3,<3.0.0",
   "pytest-randomly>=5.1.0,<6.0.0",
   "types-docutils>=0.23.0.20261107,<0.24.0",
-  "hypothesis>=6.170.19,<7.0.0",
+  "hypothesis>=6.173.0,<7.0.0",
   "pytest-json-report>=1.5.0,<2.0.0",
   "pytest-html>=4.1.0,<5.0.0",
 ]
@@ -331,7 +331,7 @@ asyncio = "WARNING"
 # hatchling replaced poetry-core 2026-07-22 — the last Poetry artifact in
 # the toolchain (tasks/lock/CI went uv in ADR095's train). Chosen over
 # uv_build for explicit src-layout packages= control.
-requires = ["hatchling>=1.32.4"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.pyright]

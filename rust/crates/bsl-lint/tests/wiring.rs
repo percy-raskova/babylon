@@ -1,0 +1,365 @@
+//! Behavioral contracts for the `wiring` check: a fixture tree whose every
+//! subsystem is registered and truly wired passes, and each way a registry
+//! can drift from the code fails with a message naming the fix.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const CHECK: &str = "wiring";
+const REGISTRY: &str = "rust/wiring.toml";
+static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// A private copy of the passing fixture tree, removed on drop.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(label: &str) -> Self {
+        let serial = SCRATCH_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "bsl-wiring-{label}-{}-{serial}",
+            std::process::id()
+        ));
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wiring/base");
+        copy_tree(&fixture, &root);
+        Self(root)
+    }
+
+    fn write(&self, relative: &str, text: &str) {
+        let path = self.0.join(relative);
+        std::fs::create_dir_all(path.parent().expect("a fixture path has a parent"))
+            .expect("scratch parent must be created");
+        std::fs::write(path, text).expect("scratch file must be written");
+    }
+
+    fn read(&self, relative: &str) -> String {
+        std::fs::read_to_string(self.0.join(relative)).expect("scratch file must be readable")
+    }
+
+    /// Replace `old` (which must be present) in a scratch file.
+    fn edit(&self, relative: &str, old: &str, new: &str) {
+        let text = self.read(relative);
+        assert!(
+            text.contains(old),
+            "the fixture edit must apply: {relative} lacks {old:?}"
+        );
+        self.write(relative, &text.replacen(old, new, 1));
+    }
+
+    fn run(&self) -> (i32, String) {
+        run_bsl_lint(&[CHECK, &self.0.to_string_lossy()])
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).expect("scratch root must be removed");
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("scratch directory must be created");
+    for entry in std::fs::read_dir(from).expect("fixture directory must be readable") {
+        let entry = entry.expect("fixture entry must be readable");
+        let target = to.join(entry.file_name());
+        if entry
+            .file_type()
+            .expect("fixture entry has a type")
+            .is_dir()
+        {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).expect("fixture file must copy");
+        }
+    }
+}
+
+fn run_bsl_lint(arguments: &[&str]) -> (i32, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_bsl-lint"))
+        .args(arguments)
+        .output()
+        .expect("bsl-lint must run");
+    let mut report = String::from_utf8_lossy(&output.stdout).into_owned();
+    report.push_str(&String::from_utf8_lossy(&output.stderr));
+    (output.status.code().unwrap_or(-1), report)
+}
+
+fn assert_fails_with(scratch: &Scratch, needles: &[&str]) {
+    let (code, report) = scratch.run();
+    assert_eq!(code, 1, "the drift must gate; report was:\n{report}");
+    for needle in needles {
+        assert!(
+            report.contains(needle),
+            "the report must say {needle:?}; report was:\n{report}"
+        );
+    }
+}
+
+#[test]
+fn a_fully_registered_and_wired_tree_passes() {
+    let scratch = Scratch::new("clean");
+    let (code, report) = scratch.run();
+    assert_eq!(code, 0, "the base fixture is wired; report was:\n{report}");
+    assert!(
+        report.is_empty(),
+        "a clean tree prints nothing; got:\n{report}"
+    );
+}
+
+#[test]
+fn an_unregistered_rule_file_fails_with_the_row_to_add() {
+    let scratch = Scratch::new("new-rule");
+    scratch.write("content/scenarios/added.bsl", "(rule fixture/added)\n");
+    assert_fails_with(
+        &scratch,
+        &[
+            "E-SENTINEL wiring",
+            "unregistered rule-file: content/scenarios/added.bsl",
+            "id = \"rule/scenarios/added\"",
+            "producer = \"content/scenarios/added.bsl\"",
+        ],
+    );
+}
+
+#[test]
+fn an_unregistered_crate_fails_and_cannot_claim_to_be_live() {
+    let scratch = Scratch::new("new-crate");
+    scratch.edit(
+        "rust/Cargo.toml",
+        "\"crates/orphan\",",
+        "\"crates/orphan\",\n    \"crates/extra\",",
+    );
+    scratch.write(
+        "rust/crates/extra/Cargo.toml",
+        "[package]\nname = \"extra\"\n",
+    );
+    scratch.write("rust/crates/extra/src/lib.rs", "//! Extra.\n");
+    assert_fails_with(&scratch, &["unregistered crate: rust/crates/extra"]);
+
+    let registry = scratch.read(REGISTRY);
+    scratch.write(
+        REGISTRY,
+        &format!(
+            "{registry}\n[[subsystem]]\nid = \"crate/extra\"\nkind = \"crate\"\nstatus = \"live\"\n\
+             producer = \"rust/crates/extra\"\nconsumer = \"rust/crates/extra/src/lib.rs::Extra\"\n\
+             effect = \"Nothing.\"\n"
+        ),
+    );
+    assert_fails_with(
+        &scratch,
+        &[
+            "crate `extra` is `live` but neither babylon-runtime nor babylon-client depends on it",
+            "set status to tooling, test-only or not-built",
+        ],
+    );
+}
+
+#[test]
+fn a_dev_dependency_does_not_link_a_crate_into_the_game() {
+    let scratch = Scratch::new("dev-dep");
+    scratch.edit(
+        REGISTRY,
+        "status = \"test-only\"\nproducer = \"rust/crates/orphan\"",
+        "status = \"live\"\nproducer = \"rust/crates/orphan\"\nconsumer = \"rust/crates/orphan/src/lib.rs::unused_heat\"",
+    );
+    assert_fails_with(
+        &scratch,
+        &[
+            "crate `orphan` is `live` but neither babylon-runtime nor babylon-client depends on it",
+            "no game binary reaches its consumer rust/crates/orphan/src/lib.rs",
+        ],
+    );
+}
+
+#[test]
+fn a_rule_only_test_code_includes_cannot_be_live() {
+    let scratch = Scratch::new("test-include");
+    scratch.edit(
+        REGISTRY,
+        "status = \"test-only\"\nproducer = \"content/scenarios/floating.bsl\"",
+        "status = \"live\"\nproducer = \"content/scenarios/floating.bsl\"\n\
+         consumer = \"rust/crates/core/src/lib.rs::scenarios/floating.bsl\"",
+    );
+    assert_fails_with(
+        &scratch,
+        &[
+            "rule file content/scenarios/floating.bsl is `live` but no non-test code the game binaries reach includes it",
+            "consumer symbol `scenarios/floating.bsl` does not appear in rust/crates/core/src/lib.rs outside #[cfg(test)]",
+        ],
+    );
+}
+
+#[test]
+fn wiring_a_rule_in_without_flipping_its_row_fails() {
+    let scratch = Scratch::new("stale-status");
+    scratch.edit(
+        "rust/crates/babylon-persistence/src/catalog/roster.rs",
+        "pub const ROSTER",
+        "pub const FLOATING: &[u8] = include_bytes!(\"../../../../../content/scenarios/floating.bsl\");\n\
+         pub const ROSTER",
+    );
+    assert_fails_with(
+        &scratch,
+        &[
+            "rule file content/scenarios/floating.bsl is `test-only` but non-test code the game binaries reach includes it",
+            "set status to live",
+        ],
+    );
+}
+
+#[test]
+fn a_moved_path_or_renamed_symbol_fails() {
+    let scratch = Scratch::new("stale-anchor");
+    scratch.edit(
+        REGISTRY,
+        "producer = \"rust/crates/babylon-persistence/src/catalog.rs::period_events\"",
+        "producer = \"rust/crates/babylon-persistence/src/moved.rs::period_events\"",
+    );
+    scratch.edit(
+        REGISTRY,
+        "consumer = \"rust/crates/babylon-client/src/main.rs::main\"",
+        "consumer = \"rust/crates/babylon-client/src/main.rs::start\"",
+    );
+    assert_fails_with(
+        &scratch,
+        &[
+            "subsystem `event/period_events`: producer path rust/crates/babylon-persistence/src/moved.rs no longer exists",
+            "unregistered event: rust/crates/babylon-persistence/src/catalog.rs::period_events",
+            "consumer symbol `start` does not appear in rust/crates/babylon-client/src/main.rs",
+        ],
+    );
+}
+
+#[test]
+fn a_new_public_event_producer_must_be_registered_but_private_helpers_need_not() {
+    let scratch = Scratch::new("new-event");
+    let (code, report) = scratch.run();
+    assert_eq!(
+        code, 0,
+        "private helper_events is not a subsystem; report was:\n{report}"
+    );
+    scratch.edit(
+        "rust/crates/core/src/lib.rs",
+        "pub fn record()",
+        "pub struct StrikeEvents;\n\npub fn strike_events() -> Option<StrikeEvents> {\n    None\n}\n\npub fn record()",
+    );
+    assert_fails_with(
+        &scratch,
+        &["unregistered event: rust/crates/core/src/lib.rs::strike_events"],
+    );
+}
+
+#[test]
+fn a_test_module_never_hides_or_supplies_a_subsystem() {
+    let scratch = Scratch::new("test-module-event");
+    scratch.edit(
+        "rust/crates/core/src/lib.rs",
+        "    fn uses_floating()",
+        "    pub fn test_events() -> Vec<CausalEvent> {\n        Vec::new()\n    }\n\n    fn uses_floating()",
+    );
+    let (code, report) = scratch.run();
+    assert_eq!(
+        code, 0,
+        "an event fn inside #[cfg(test)] is not a subsystem; report was:\n{report}"
+    );
+}
+
+#[test]
+fn a_new_phase_slot_must_be_registered() {
+    let scratch = Scratch::new("new-phase");
+    scratch.edit(
+        "rust/crates/babylon-tick/src/phase_order.rs",
+        "        name: \"doctrine\",",
+        "        name: \"electoral\",",
+    );
+    assert_fails_with(
+        &scratch,
+        &[
+            "unregistered phase: rust/crates/babylon-tick/src/phase_order.rs::electoral",
+            "producer symbol `doctrine` does not appear",
+        ],
+    );
+}
+
+#[test]
+fn a_live_phase_needs_a_live_rule_file_as_its_consumer() {
+    let scratch = Scratch::new("phase-consumer");
+    scratch.edit(
+        REGISTRY,
+        "consumer = \"content/scenarios/live.bsl::metabolism\"",
+        "consumer = \"content/scenarios/floating.bsl::fixture\"",
+    );
+    assert_fails_with(
+        &scratch,
+        &["its consumer content/scenarios/floating.bsl is not a rule-file row with status live, god-mode or off"],
+    );
+}
+
+#[test]
+fn rows_off_the_live_path_need_a_reason_and_tracking() {
+    let scratch = Scratch::new("schema");
+    scratch.edit(
+        REGISTRY,
+        "reason = \"Nothing reads a mod directory.\"\n",
+        "",
+    );
+    scratch.edit(REGISTRY, "tracking = \"PER-4\"\n", "");
+    scratch.edit(REGISTRY, "status = \"not-built\"\nproducer = \"rust/crates/babylon-tick/src/phase_order.rs::doctrine\"", "status = \"floating\"\nproducer = \"rust/crates/babylon-tick/src/phase_order.rs::doctrine\"");
+    assert_fails_with(
+        &scratch,
+        &[
+            "subsystem `feature/mods`: status `not-built` needs a `reason`",
+            "subsystem `feature/mods`: status `not-built` needs `tracking`",
+            "status `floating` is not one of live, god-mode, off, test-only, tooling, not-built",
+        ],
+    );
+}
+
+#[test]
+fn a_missing_registry_fails_and_names_the_file_to_create() {
+    let scratch = Scratch::new("no-registry");
+    std::fs::remove_file(scratch.0.join(REGISTRY)).expect("the fixture registry must be removable");
+    assert_fails_with(&scratch, &["no wiring registry at rust/wiring.toml"]);
+}
+
+#[test]
+fn the_report_groups_rows_by_status_and_never_gates() {
+    let scratch = Scratch::new("report");
+    scratch.write("content/scenarios/added.bsl", "(rule fixture/added)\n");
+    let (code, report) = run_bsl_lint(&["--wiring-report", &scratch.0.to_string_lossy()]);
+    assert_eq!(code, 0, "the report never gates; report was:\n{report}");
+    for needle in [
+        "# Wiring registry",
+        "| live | 6 |",
+        "| test-only | 2 |",
+        "| not-built | 2 |",
+        "## live (6)",
+        "| `rule/floating` | rule-file | Only a cfg(test) module includes it. | PER-2 |",
+        "## Open check findings (1)",
+        "unregistered rule-file: content/scenarios/added.bsl",
+    ] {
+        assert!(
+            report.contains(needle),
+            "the report must hold {needle:?}; got:\n{report}"
+        );
+    }
+}
+
+#[test]
+fn more_than_one_root_is_an_infrastructure_error() {
+    let (code, report) = run_bsl_lint(&[CHECK, "a", "b"]);
+    assert_eq!(code, 2, "report was:\n{report}");
+    assert!(
+        report.contains("wiring accepts zero or one root"),
+        "report was:\n{report}"
+    );
+}
+
+#[test]
+fn the_real_repository_registry_matches_the_code() {
+    let (code, report) = run_bsl_lint(&[CHECK]);
+    assert_eq!(
+        code, 0,
+        "rust/wiring.toml must match dev; report was:\n{report}"
+    );
+}

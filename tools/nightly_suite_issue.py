@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Keep one GitHub issue in step with the nightly full-suite result on dev.
 
-A red run opens the issue, or comments on the one already open. A green run
+A red run opens the issue, or comments on the one already open. Either way
+the issue carries the ``red`` label (created if missing) and is pinned to the
+top of the repository's issue list: a red alert. A green run unpins and
 closes it. A cancelled or skipped run changes nothing. The issue names the
 failed jobs and the failing tests from the Rust nextest report. Stdlib only;
-GitHub calls go through ``gh api`` with the job's GITHUB_TOKEN.
+GitHub calls go through ``gh`` with the job's GITHUB_TOKEN (``gh api`` for
+REST, ``gh issue pin``/``unpin`` for pinning, which REST does not offer).
 """
 
 from __future__ import annotations
@@ -22,6 +25,12 @@ TITLE_PREFIX: Final = "Nightly full suite failing"
 TITLE: Final = f"{TITLE_PREFIX} on dev"
 LABEL: Final = "nightly-red"
 LABEL_COLOR: Final = "b60205"
+RED_LABEL: Final = "red"
+RED_LABEL_COLOR: Final = "d73a4a"
+LABELS: Final = (
+    (LABEL, LABEL_COLOR, "Nightly full suite is red"),
+    (RED_LABEL, RED_LABEL_COLOR, "Red alert: a gate is failing on dev"),
+)
 MAX_LISTED: Final = 50
 FAILED_CONCLUSIONS: Final = frozenset(
     {"failure", "timed_out", "cancelled", "startup_failure", "action_required"}
@@ -112,6 +121,30 @@ def _gh(
     return completed
 
 
+def _gh_issue(repo: str, *args: str) -> None:
+    """Run ``gh issue <args>`` for one issue; a failure warns but never fails the job."""
+    completed = subprocess.run(  # noqa: S603 -- fixed gh executable with repository-owned arguments
+        ["gh", "issue", *args, "--repo", repo],  # noqa: S607
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        sys.stderr.write(
+            f"warning: gh issue {' '.join(args)} failed: "
+            f"{completed.stderr.decode(errors='replace').strip()}\n"
+        )
+
+
+def _ensure_labels(repo: str) -> None:
+    # An existing label answers 422; the issue writes below still apply it.
+    for name, color, description in LABELS:
+        _gh(
+            f"repos/{repo}/labels",
+            payload={"name": name, "color": color, "description": description},
+            check=False,
+        )
+
+
 def _gh_json_lines(*args: str) -> list[dict[str, Any]]:
     output = _gh(*args).stdout.decode()
     return [json.loads(line) for line in output.splitlines() if line.strip()]
@@ -148,6 +181,7 @@ def main() -> int:
         return 0
     if action == "close":
         assert open_issue is not None
+        _gh_issue(repo, "unpin", str(open_issue))
         _gh(
             f"repos/{repo}/issues/{open_issue}/comments",
             payload={"body": render_recovery(run_url, sha)},
@@ -168,17 +202,18 @@ def main() -> int:
     )
     tests, test_count = rust_failures(_rust_report_archive(repo, run_id, sha))
     body = render_failure(run_url, sha, failed_jobs(jobs), tests, test_count)
+    _ensure_labels(repo)
     if action == "comment":
         assert open_issue is not None
         _gh(f"repos/{repo}/issues/{open_issue}/comments", payload={"body": body})
+        _gh(f"repos/{repo}/issues/{open_issue}/labels", payload={"labels": [RED_LABEL]})
+        _gh_issue(repo, "pin", str(open_issue))
         return 0
-    # An existing label answers 422; the issue create below still applies it.
-    _gh(
-        f"repos/{repo}/labels",
-        payload={"name": LABEL, "color": LABEL_COLOR, "description": "Nightly full suite is red"},
-        check=False,
+    created = _gh(
+        f"repos/{repo}/issues",
+        payload={"title": TITLE, "body": body, "labels": [LABEL, RED_LABEL]},
     )
-    _gh(f"repos/{repo}/issues", payload={"title": TITLE, "body": body, "labels": [LABEL]})
+    _gh_issue(repo, "pin", str(json.loads(created.stdout)["number"]))
     return 0
 
 

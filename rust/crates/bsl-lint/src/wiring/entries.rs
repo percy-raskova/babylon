@@ -110,6 +110,15 @@ impl Status {
     pub const fn claims_reach(self) -> bool {
         matches!(self, Self::Live | Self::GodMode | Self::Off)
     }
+
+    /// Whether the row floats: built (or planned) but not in front of the
+    /// player by default. The ratchet holds these rows level or falling.
+    /// God mode is the development view the Director plays, and tooling is
+    /// never game code, so neither floats.
+    #[must_use]
+    pub const fn floats(self) -> bool {
+        matches!(self, Self::Off | Self::TestOnly | Self::NotBuilt)
+    }
 }
 
 impl FromStr for Status {
@@ -173,6 +182,9 @@ pub struct Entry {
     pub effect: String,
     pub reason: Option<String>,
     pub tracking: Option<String>,
+    /// When a floating row gets wired in: a Linear milestone or a date. The
+    /// ratchet requires it on a row that newly floats.
+    pub target: Option<String>,
     /// The 1-based line of the row's `id` key, for findings.
     pub line: usize,
 }
@@ -185,8 +197,8 @@ pub struct SchemaFault {
     pub fix: String,
 }
 
-const KNOWN_KEYS: [&str; 8] = [
-    "id", "kind", "status", "producer", "consumer", "effect", "reason", "tracking",
+const KNOWN_KEYS: [&str; 9] = [
+    "id", "kind", "status", "producer", "consumer", "effect", "reason", "tracking", "target",
 ];
 
 /// Parse the registry text into its rows and its schema faults.
@@ -255,7 +267,7 @@ fn parse_row(row: &Table, id: &str, line: usize, faults: &mut Vec<SchemaFault>) 
         if !KNOWN_KEYS.contains(&key.as_str()) {
             fault(
                 format!("unknown key `{key}`"),
-                "use only id, kind, status, producer, consumer, effect, reason, tracking",
+                "use only id, kind, status, producer, consumer, effect, reason, tracking, target",
             );
         }
     }
@@ -294,6 +306,7 @@ fn parse_row(row: &Table, id: &str, line: usize, faults: &mut Vec<SchemaFault>) 
     }
     let reason = text_field(row, "reason").filter(|text| !text.trim().is_empty());
     let tracking = text_field(row, "tracking").filter(|text| !text.trim().is_empty());
+    let target = text_field(row, "target").filter(|text| !text.trim().is_empty());
     if status != Status::Live && reason.is_none() {
         fault(
             format!("status `{status}` needs a `reason`"),
@@ -329,6 +342,7 @@ fn parse_row(row: &Table, id: &str, line: usize, faults: &mut Vec<SchemaFault>) 
         effect,
         reason,
         tracking,
+        target,
         line,
     })
 }

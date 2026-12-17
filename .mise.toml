@@ -145,7 +145,7 @@ depends = ["check:static", "check:governance-mass", "check:adr-catalog", "test:u
 
 [tasks."check:static"]
 description = "Hosted Fast Gate leaves, reusable locally without source rewrites or reference data"
-depends = ["check:hygiene", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
+depends = ["check:hygiene", "check:decisions-ledger", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
 
 [tasks."check:full-local"]
 description = "Canonical check plus workstation data-path and reference-catalog probes"
@@ -174,6 +174,14 @@ run = "uv run python tools/adr_catalog.py"
 [tasks."check:adr-catalog"]
 description = "Build and validate a temporary ADR catalog"
 run = "uv run --frozen python tools/adr_catalog.py check"
+
+[tasks."decisions:ledger"]
+description = "Regenerate the ADR table in ai/decisions/LEDGER.md from the ADR index"
+run = "uv run --frozen python tools/decisions_ledger.py"
+
+[tasks."check:decisions-ledger"]
+description = "Decisions ledger gate: the ADR table in ai/decisions/LEDGER.md matches the ADR index"
+run = "uv run --frozen python tools/decisions_ledger.py --check"
 
 [tasks."governance:mass"]
 description = "Report ADR, plan-history, and repo-skill context mass as bounded JSON"
@@ -1146,6 +1154,15 @@ run = "cargo build --workspace"
 description = "bsl-lint's six repo-relationship and AST checks: citation-drift, google-rust-style, namespace-unique, rust-contract-authority, sfs-non-authorability, and wiring. google-rust-style enforces docs/agents/rust-style.md; its bool-parameter class and the 136-line macro-import grandfather register are report-only/residual by design. The authority check refuses retired Python gameplay-contract paths. The non-authorability check is a bounded dependency-direction and tracked/staged/untracked production-source exact-token check; it does not claim universal disguised-name recognition. Wired into rust:lint, and therefore rust:check-no-docs, ci:rust and the hosted Rust Lint job (static gate, no reference DB, no engine run)."
 dir = "rust"
 run = "cargo run -p bsl-lint --locked -- all"
+
+[tasks."check:wiring-gate"]
+description = "The commit gate (docs/agents/wiring-gate.md, PER-97): refuses a commit that leaves a subsystem unwired or adds a floating rust/wiring.toml row without a PER issue and target. The pre-commit hook runs it through tools/wiring_gate.py with WIRING_GATE_SCOPE=staged; each leg skips itself when nothing it reads changed. Fails closed when a leg cannot run."
+quiet = true
+run = [
+  "python3 tools/wiring_gate.py wiring",
+  "mise run check:decisions-ledger",
+  # Add further commit-time legs here, one command each.
+]
 
 [tasks."wiring:report"]
 description = "Print the wiring registry (rust/wiring.toml) as Markdown grouped by status: what the game binaries reach, what only god mode shows, and what floats (test-only, tooling, not built), with any open wiring-check findings. Report only; `check:bsl-sentinels` runs the gating check."

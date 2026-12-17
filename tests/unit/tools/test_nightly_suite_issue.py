@@ -91,17 +91,42 @@ def test_failure_body_names_run_jobs_and_bounded_tests() -> None:
 def test_titles_share_the_stable_prefix() -> None:
     assert reporter.TITLE.startswith(reporter.TITLE_PREFIX)
     assert reporter.LABEL == "nightly-red"
+    assert reporter.RED_LABEL == "red"
+    assert [name for name, _, _ in reporter.LABELS] == ["nightly-red", "red"]
 
 
 @pytest.mark.parametrize(
     ("result", "existing", "writes"),
     [
-        ("failure", [], ["POST repos/o/r/labels", "POST repos/o/r/issues"]),
-        ("failure", [{"number": 4, "title": reporter.TITLE}], ["POST repos/o/r/issues/4/comments"]),
+        (
+            "failure",
+            [],
+            [
+                "POST repos/o/r/labels",
+                "POST repos/o/r/labels",
+                "POST repos/o/r/issues",
+                "gh issue pin 9 --repo o/r",
+            ],
+        ),
+        (
+            "failure",
+            [{"number": 4, "title": reporter.TITLE}],
+            [
+                "POST repos/o/r/labels",
+                "POST repos/o/r/labels",
+                "POST repos/o/r/issues/4/comments",
+                "POST repos/o/r/issues/4/labels",
+                "gh issue pin 4 --repo o/r",
+            ],
+        ),
         (
             "success",
             [{"number": 4, "title": reporter.TITLE}],
-            ["POST repos/o/r/issues/4/comments", "PATCH repos/o/r/issues/4"],
+            [
+                "gh issue unpin 4 --repo o/r",
+                "POST repos/o/r/issues/4/comments",
+                "PATCH repos/o/r/issues/4",
+            ],
         ),
         ("success", [], []),
         ("cancelled", [{"number": 4, "title": reporter.TITLE}], []),
@@ -131,7 +156,7 @@ def test_main_writes_only_the_planned_issue_calls(
         if method != "GET":
             recorded.append(f"{method} {endpoint}")
             payloads.append(payload or {})
-            stdout = b""
+            stdout = json.dumps({"number": 9}).encode() if endpoint == "repos/o/r/issues" else b""
         elif endpoint.startswith("repos/o/r/issues?"):
             stdout = "\n".join(json.dumps(issue) for issue in existing).encode()
         elif "/jobs" in endpoint:
@@ -140,10 +165,32 @@ def test_main_writes_only_the_planned_issue_calls(
             stdout = b""
         return reporter.subprocess.CompletedProcess(args, 0, stdout=stdout, stderr=b"")
 
+    def fake_gh_issue(repo: str, *args: str) -> None:
+        recorded.append(" ".join(["gh issue", *args, "--repo", repo]))
+
     monkeypatch.setattr(reporter, "_gh", fake_gh)
+    monkeypatch.setattr(reporter, "_gh_issue", fake_gh_issue)
     assert reporter.main() == 0
     assert recorded == writes
-    if writes and writes[-1] == "POST repos/o/r/issues":
-        assert payloads[-1]["title"] == reporter.TITLE
-        assert payloads[-1]["labels"] == ["nightly-red"]
-        assert "CI / Rust Validation" in str(payloads[-1]["body"])
+    if "POST repos/o/r/issues" in writes:
+        created = payloads[recorded.index("POST repos/o/r/issues")]
+        assert created["title"] == reporter.TITLE
+        assert created["labels"] == ["nightly-red", "red"]
+        assert "CI / Rust Validation" in str(created["body"])
+    if "POST repos/o/r/issues/4/labels" in writes:
+        assert payloads[recorded.index("POST repos/o/r/issues/4/labels")] == {"labels": ["red"]}
+
+
+def test_pin_failure_warns_without_failing_the_job(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], **_: object):
+        calls.append(command)
+        return reporter.subprocess.CompletedProcess(command, 1, stdout=b"", stderr=b"denied")
+
+    monkeypatch.setattr(reporter.subprocess, "run", fake_run)
+    reporter._gh_issue("o/r", "pin", "4")
+    assert calls == [["gh", "issue", "pin", "4", "--repo", "o/r"]]
+    assert "warning: gh issue pin 4 failed: denied" in capsys.readouterr().err

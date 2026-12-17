@@ -514,7 +514,17 @@ ADR364_seats_laws_and_the_county_election:
     full), and the development fixture with ten seats. Step 7 and the
     client's part of step 14 belong to another thread.
 
-    Step 9 is measured, 2026-12-17, and it found that no count can be
+    Step 9, rerun 2026-12-17 after 95c62a8 and ceee9e9: still no count on
+    the game's real tick. The county's pay is fixed (the rate the period
+    paid; a crew's wages shared exactly among its people, R5), and the
+    larger and smaller roads now stop at period 47 with the count's own
+    designed refusal AwayAtCountyCrew: six of the seven crews the county
+    funds have people at work whose households the roster holds under
+    another crew (all of crews 98 and 171, 2,158 of crew 176's 15,007).
+    The rule for their county pay needs a ruling (options in the summary).
+    Periods 1 to 46 of the reruns are byte-identical to the first plays.
+
+    Step 9 was first measured, 2026-12-17, and it found that no count can be
     taken on the game's real tick. The driver is the ignored test
     babylon-persistence tests/national_elections_play.rs (a71b88b). It
     plays the game's country in memory (seed 319, adjusted/tick-third),

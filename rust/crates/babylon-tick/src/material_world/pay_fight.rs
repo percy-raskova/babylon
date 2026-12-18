@@ -15,8 +15,8 @@ use babylon_material_circuit::{
     WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerConfig, OrganizerState, OrganizerStrikeCall,
-    OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    OrganizationContract, OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerState,
+    OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
 };
 use std::collections::BTreeSet;
 
@@ -470,6 +470,98 @@ pub(super) fn group_households(
         .map(|cohort| cohort.households)
 }
 
+/// The dates of the organization's contracts at the close of a period (PF11), read from its book as the period
+/// opened and the order of its period, so that the close's staffing and the weighings after it read the same.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContractDates {
+    /// The workplaces and units whose employers do not cut at this close: a contract covers the period its cut
+    /// would be decided in, or is renewed at this close.
+    pub no_cut: BTreeSet<(SiteId, UnitId)>,
+    /// The contracts renewed as they stand at this close, as the book holds them before renewal.
+    pub renewing: Vec<OrganizationContract>,
+}
+
+/// The dates of the organization's contracts at the close of `period` (PF11; ADR323 F6), from its book as the
+/// period opened and `commitment`, the order that resolves in `period`.
+///
+/// - Until a contract's last period the employer does not cut: a cut is decided at a close and holds from the
+///   next period, so the employer cuts at no close from the one before its first period to its last.
+/// - The organization may call once the contract has ended: a call resolving in the period after its last is
+///   the first it may put there (the call's refusal, `StrikeUnderContract`). At the close of that period the
+///   contract is renewed as it stands for one more term, unless the organization asked for something there:
+///   its order of the period is a call at the workplace, or it declared an organizing demand there since
+///   bargaining opened (ADR363 R1). A renewed contract binds the employer at that close too.
+///
+/// A campaign without a book has no contract.
+#[must_use]
+pub fn contract_dates(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    period: u64,
+    commitment: Option<&OrganizerCommitment>,
+) -> ContractDates {
+    let mut dates = ContractDates::default();
+    let Some(book) = &state.organization else {
+        return dates;
+    };
+    let called = commitment
+        .filter(|commitment| commitment.resolves_period == period)
+        .and_then(|commitment| match commitment.command.choice {
+            OrganizerChoice::CallStrike { workplace, .. } => {
+                babylon_practice_contract::workplace_of(config, workplace)
+            }
+            _ => None,
+        });
+    for contract in &book.contracts {
+        let key = (
+            SiteId::from_bytes(contract.site_id),
+            UnitId::from_bytes(contract.unit_id),
+        );
+        let running =
+            contract.from_period <= period.saturating_add(1) && period <= contract.last_period;
+        let ended_last = contract.last_period.checked_add(1) == Some(period);
+        if running {
+            dates.no_cut.insert(key);
+        } else if ended_last {
+            let workplace = contract.workplace();
+            let demanded = book.organizing_demands.iter().any(|demand| {
+                demand.workplace == workplace && demand.period >= contract.bargaining_opens()
+            });
+            if called != Some(workplace) && !demanded {
+                dates.no_cut.insert(key);
+                dates.renewing.push(*contract);
+            }
+        }
+    }
+    dates
+}
+
+/// Renew each of `renewing` in the organization's book as it stands, for one more term (PF11).
+///
+/// # Errors
+/// `Wire` for a contract the book does not hold; `Arithmetic` on overflow.
+pub(super) fn renew_contracts(
+    state: &mut OrganizerState,
+    renewing: &[OrganizationContract],
+) -> Result<(), MaterialWorldError> {
+    if renewing.is_empty() {
+        return Ok(());
+    }
+    let book = state
+        .organization
+        .as_mut()
+        .ok_or(MaterialWorldError::Wire)?;
+    for contract in renewing {
+        let held = book
+            .contracts
+            .iter_mut()
+            .find(|row| *row == contract)
+            .ok_or(MaterialWorldError::Wire)?;
+        *held = contract.renewed().ok_or(MaterialWorldError::Arithmetic)?;
+    }
+    Ok(())
+}
+
 /// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
 /// still standing would put a new ask on the new rate. The organization's book keeps the contract it won, the rise
 /// on the rate the call was first put on, from the period after this close (ADR348 R5). Returns the call it ended.
@@ -521,14 +613,18 @@ pub(super) fn end_won_call(
             .checked_sub(ask.rate_before)
             .map_err(|_| MaterialWorldError::Arithmetic)?;
         if rise.micro_units() > 0 {
-            book.contracts.push(OrganizationContract {
-                site_id: call.site_id.as_bytes(),
-                unit_id: call.unit_id.as_bytes(),
-                from_period: closed_period
-                    .checked_add(1)
-                    .ok_or(MaterialWorldError::Arithmetic)?,
-                rise_micros_per_hour: rise.micro_units(),
-            });
+            let from_period = closed_period
+                .checked_add(1)
+                .ok_or(MaterialWorldError::Arithmetic)?;
+            book.contracts.push(
+                OrganizationContract::won(
+                    call.site_id.as_bytes(),
+                    call.unit_id.as_bytes(),
+                    from_period,
+                    rise.micro_units(),
+                )
+                .ok_or(MaterialWorldError::Arithmetic)?,
+            );
             book.contracts
                 .sort_by_key(|row| (row.site_id, row.unit_id, row.from_period));
         }

@@ -63,8 +63,8 @@ mod pay_fight;
 #[cfg(test)]
 mod pay_fight_tests;
 pub use pay_fight::{
-    member_households, strike_calls, strike_dues, strike_funds, strike_members, PayFightAsks,
-    PayFightOutcomes, PayFightRegister,
+    contract_dates, member_households, strike_calls, strike_dues, strike_funds, strike_members,
+    ContractDates, PayFightAsks, PayFightOutcomes, PayFightRegister,
 };
 
 mod recurring_receipt;

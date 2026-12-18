@@ -376,12 +376,15 @@ impl MaterialBaseInputs<'_> {
         closed: ClosedMaterialPeriod,
     ) -> Result<(StaffingEffects, MaterialCircuitTransition), MaterialBaseError> {
         if self.catalog.seeks_in_place() {
+            // The workplaces a contract of the organization covers at this close: their employers do not cut (PF11).
+            let contracted = self.opening.contract_dates(self.commitment).no_cut;
             let (effects, placed) = material_staffing::apply_place_staffing(
                 graph,
                 context,
                 self.labor,
                 self.catalog,
                 &closed,
+                &contracted,
             )?;
             let transition = closed.finish_with_place_staffing(self.catalog, &placed)?;
             return Ok((effects, transition));
@@ -1037,10 +1040,13 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 .material
                 .organizer_state()
                 .and_then(|state| state.strike_call);
+            // The contracts' dates of this close, read as the period opened, as the close's staffing read them.
+            let renewing = self.material.contract_dates(commitment).renewing;
             Some(material.weigh_pay_fight(
                 &self.catalog,
                 &asks,
                 stood,
+                &renewing,
                 self.graph.stable_resolver(),
             )?)
         } else {

@@ -898,6 +898,14 @@ consumer = "rust/crates/babylon-client/src/organizer/contact.rs::reading"
 effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck."
 
 [[subsystem]]
+id = "feature/pay-fight-contract-term"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::contract_dates"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::contract_dates"
+effect = "A won contract runs 58 periods (PF11): until its last period a call at its workplace is refused ('Our contract covers that workplace') and the employer does not cut pay there; unasked, it renews as it stands."
+
+[[subsystem]]
 id = "feature/class-orientation"
 kind = "feature"
 status = "god-mode"

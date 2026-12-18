@@ -53,7 +53,6 @@ use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerPartnerFacts;
-use babylon_practice_contract::OrganizerStrikeCall;
 use babylon_practice_contract::PerceivedThreat;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
@@ -61,6 +60,7 @@ use babylon_practice_contract::ResolvedOrganizerPeriod;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{CityPdCase, ObservedStoppage};
 use babylon_practice_contract::{CountyReviewState, SessionOutcome};
+use babylon_practice_contract::{OrganizationContract, OrganizerStrikeCall};
 use babylon_practice_contract::{OrganizerEngagement, OrganizerEngagementRecord};
 use std::collections::BTreeSet;
 
@@ -860,6 +860,25 @@ impl MaterialWorldRegister {
     pub const fn completed_tick(&self) -> u64 {
         self.completed_tick
     }
+
+    /// The dates of the organization's contracts at the close of the period after this one (PF11), from its book
+    /// as that period opens and `commitment`, the order that resolves in it. A world without an organization has
+    /// no contract.
+    #[must_use]
+    pub fn contract_dates(
+        &self,
+        commitment: Option<&OrganizerCommitment>,
+    ) -> pay_fight::ContractDates {
+        match (self.organizer_config(), self.organizer_state()) {
+            (Some(config), Some(state)) => pay_fight::contract_dates(
+                config,
+                state,
+                self.completed_tick.saturating_add(1),
+                commitment,
+            ),
+            _ => pay_fight::ContractDates::default(),
+        }
+    }
     #[must_use]
     pub fn company_portfolios(&self) -> Option<&CompanyPortfolioRegister> {
         self.company_portfolios.as_ref()
@@ -1542,6 +1561,7 @@ impl PreparedMaterialWorld {
         catalog: &MaterialCatalog,
         asks: &PayFightAsks,
         stood: Option<OrganizerStrikeCall>,
+        renewing: &[OrganizationContract],
         resolver: &StableElementResolver,
     ) -> Result<PayFightOutcomes, MaterialWorldError> {
         let (Some(receipts), Some(carried)) = (&self.pay_fight_receipts, &self.register.pay_fight)
@@ -1599,6 +1619,9 @@ impl PreparedMaterialWorld {
                 self.register.completed_tick,
                 &outcomes.gave_way,
             )?;
+            // The contracts' dates fall at the close (ADR323, the order inside a period): one whose last period has
+            // passed with nobody asking is renewed as it stands (PF11).
+            pay_fight::renew_contracts(state, renewing)?;
             // Where the whole members are paid as the next period opens, after the meeting (ADR349 R10).
             let places = pay_fight::whole_member_workplaces(config, state, &self.register.state)?;
             if let Some(book) = state.organization.as_mut() {

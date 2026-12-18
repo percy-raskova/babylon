@@ -585,6 +585,9 @@ pub enum OrganizerRefusal {
     /// The workplace named is not one of the county's workplaces the campaign captured: it lies outside the
     /// county, or it pays no wage (ADR360 R2).
     NotACountyWorkplace,
+    /// A contract the organization won covers the workplace in the period the call would resolve:
+    /// until its last period the organization calls no stoppage there (PF11, ADR323 F6).
+    StrikeUnderContract,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -16,10 +16,12 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     MemberRole, OrganizationBook, OrganizationContract, OrganizationMember, OrganizationRoster,
-    OrganizerCollectionMandate, OrganizerConfig, OrganizerContribution, OrganizerDuesTerms,
-    OrganizerGiftConsent, OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner,
-    OrganizerPartnerPolicy, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode, SlideRecord, ORGANIZER_SCHEMA_VERSION,
+    OrganizerAllocation, OrganizerChoice, OrganizerCollectionMandate, OrganizerCommand,
+    OrganizerCommitment, OrganizerConfig, OrganizerContribution, OrganizerDuesTerms,
+    OrganizerGiftConsent, OrganizerHouseholdBinding, OrganizerMeetingOrder,
+    OrganizerOrganizingDemand, OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy,
+    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    SlideRecord, CONTRACT_TERM_PERIODS, ORGANIZER_SCHEMA_VERSION,
 };
 use std::collections::BTreeSet;
 
@@ -376,7 +378,7 @@ fn weighed(asks: &PayFightAsks) -> (MaterialCatalog, PreparedMaterialWorld, PayF
         .expect("the opening section fits");
     let mut prepared = register.prepare_next(&catalog).expect("the close");
     let outcomes = prepared
-        .weigh_pay_fight(&catalog, asks, None, &resolver())
+        .weigh_pay_fight(&catalog, asks, None, &[], &resolver())
         .expect("the weighings of the close");
     (catalog, prepared, outcomes)
 }
@@ -695,9 +697,11 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
             site_id: site.as_bytes(),
             unit_id: unit.as_bytes(),
             from_period: 6,
+            last_period: 63,
             rise_micros_per_hour: 1,
         }],
-        "the contract holds from the period after the close, the rise on the rate the call was first put on"
+        "the contract holds from the period after the close for a term of 58 periods, the rise on the rate the \
+         call was first put on"
     );
 }
 
@@ -742,9 +746,163 @@ fn a_call_withdrawn_in_the_period_its_employer_gives_way_ends_won() {
             site_id: site.as_bytes(),
             unit_id: unit.as_bytes(),
             from_period: 6,
+            last_period: 63,
             rise_micros_per_hour: 1,
         }],
         "the withdrawn call's win is kept as a contract"
+    );
+}
+
+/// The organization's state with a contract won at the close of `won_at` at its own workplace: the measured play's
+/// shape, a contract won at the close of 46.
+fn contracted_at_close(won_at: u64) -> (OrganizerConfig, OrganizerState, OrganizationContract) {
+    let (config, mut state) = organizer(Some(terms()));
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: won_at - 1,
+        workplace: None,
+    });
+    state.organization = Some(organization_book());
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let won = GaveWay {
+        period: won_at,
+        employer: Employer::Owners(site),
+        site_id: site,
+        unit_id: unit,
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    pay_fight::end_won_call(
+        &config,
+        &mut state,
+        None,
+        &book_with_one_ask(site, unit),
+        won_at,
+        &[won],
+    )
+    .expect("the call is won");
+    let contract = state.organization.as_ref().expect("the book").contracts[0];
+    (config, state, contract)
+}
+
+/// A command whose choice is `choice`, resolving in `period`.
+fn commitment(choice: OrganizerChoice, period: u64) -> OrganizerCommitment {
+    OrganizerCommitment {
+        command: OrganizerCommand {
+            campaign_id: [0; 16],
+            actor_id: 1,
+            authority_id: [0; 16],
+            expected_period: period - 1,
+            content_digest: [0; 32],
+            resource_digest: [0; 32],
+            nonce: [0; 16],
+            choice,
+            allocation: OrganizerAllocation::None,
+            meeting: OrganizerMeetingOrder::default(),
+        },
+        resolves_period: period,
+        commitment_id: [0; 32],
+    }
+}
+
+/// PF11 (ADR323 F6): until its last period the employer does not cut. In the measured play of 2026-12-17 the own
+/// workplace's rate was cut 2.5% at the close of 51 under a contract won at the close of 46; that close is covered.
+#[test]
+fn the_employer_does_not_cut_until_the_contracts_last_period() {
+    let (config, state, contract) = contracted_at_close(46);
+    assert_eq!(
+        (contract.from_period, contract.last_period),
+        (47, 46 + CONTRACT_TERM_PERIODS),
+        "a contract won at the close of 46 holds from 47 for 58 periods"
+    );
+    let own = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let at = |period| pay_fight::contract_dates(&config, &state, period, None);
+    assert!(
+        at(51).no_cut.contains(&own),
+        "the close of 51 is in the contract's term: the employer does not cut"
+    );
+    assert!(at(46).no_cut.contains(&own) && at(104).no_cut.contains(&own));
+    assert!(
+        at(45).no_cut.is_empty(),
+        "before the period before its first, no contract binds"
+    );
+    assert!(at(51).renewing.is_empty() && at(104).renewing.is_empty());
+}
+
+/// PF11: when the last period has passed with nobody asking, the contract is renewed as it stands, and the
+/// employer does not cut at that close; a call at the workplace, the first the organization may put there, or an
+/// organizing demand declared there since bargaining opened, ends it instead.
+#[test]
+fn a_contract_nobody_asks_about_is_renewed_as_it_stands() {
+    let (config, mut state, contract) = contracted_at_close(46);
+    let own = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let after = contract.last_period + 1;
+    let quiet = pay_fight::contract_dates(&config, &state, after, None);
+    assert_eq!(quiet.renewing, vec![contract]);
+    assert!(
+        quiet.no_cut.contains(&own),
+        "a renewed contract binds at its close"
+    );
+    let call = commitment(
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
+        after,
+    );
+    let asked = pay_fight::contract_dates(&config, &state, after, Some(&call));
+    assert!(
+        asked.renewing.is_empty() && asked.no_cut.is_empty(),
+        "the organization called: the contract has ended"
+    );
+    let book = state.organization.as_mut().expect("the book");
+    book.organizing_demands = vec![OrganizerOrganizingDemand {
+        workplace: terms(),
+        period: contract.bargaining_opens(),
+    }];
+    assert_eq!(contract.bargaining_opens(), contract.last_period - 1);
+    let demanded = pay_fight::contract_dates(&config, &state, after, None);
+    assert!(
+        demanded.renewing.is_empty(),
+        "a demand declared since bargaining opened asks for something"
+    );
+    let book = state.organization.as_mut().expect("the book");
+    book.organizing_demands[0].period = contract.bargaining_opens() - 1;
+    assert_eq!(
+        pay_fight::contract_dates(&config, &state, after, None).renewing,
+        vec![contract],
+        "a demand before bargaining opened asks nothing of the end"
+    );
+    pay_fight::renew_contracts(&mut state, &[contract]).expect("the book holds it");
+    let renewed = state.organization.as_ref().expect("the book").contracts[0];
+    assert_eq!(
+        (
+            renewed.from_period,
+            renewed.last_period,
+            renewed.rise_micros_per_hour
+        ),
+        (
+            47,
+            104 + CONTRACT_TERM_PERIODS,
+            contract.rise_micros_per_hour
+        ),
+        "the same rise for one more term"
+    );
+    assert!(
+        pay_fight::contract_dates(&config, &state, after + 1, None)
+            .no_cut
+            .contains(&own),
+        "the renewed contract covers the next close"
     );
 }
 
@@ -784,14 +942,14 @@ fn a_close_weighs_the_call_and_the_world_keeps_the_book_and_the_next_orders() {
         ..PayFightAsks::default()
     };
     let outcomes = prepared
-        .weigh_pay_fight(&catalog, &asks, None, &resolver())
+        .weigh_pay_fight(&catalog, &asks, None, &[], &resolver())
         .expect("the weighings of the close");
     assert!(
         outcomes.gave_way.is_empty(),
         "nobody was out, so nobody gives way"
     );
     assert_eq!(
-        prepared.weigh_pay_fight(&catalog, &asks, None, &resolver()),
+        prepared.weigh_pay_fight(&catalog, &asks, None, &[], &resolver()),
         Err(MaterialWorldError::Wire),
         "a close is weighed once"
     );

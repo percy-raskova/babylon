@@ -77,7 +77,7 @@ fn position_target_identity(key: PositionKey) -> [u8; 32] {
 ///
 /// # Errors
 ///
-/// Returns the pair faults from [`validate_organizer_pair`],
+/// Returns the pair faults from `validate_organizer_pair`,
 /// [`OrganizerError::InvalidCommitment`] when re-admission or the choice
 /// binding refuses the commitment, and [`OrganizerError::Arithmetic`] when a
 /// period or target identity cannot be represented.
@@ -513,7 +513,7 @@ pub fn consume_organizer_contact_products(
 ///
 /// # Errors
 ///
-/// Returns the pair faults from [`validate_organizer_pair`],
+/// Returns the pair faults from `validate_organizer_pair`,
 /// [`OrganizerError::PeriodMismatch`] when any input belongs to another
 /// period or workplace, and [`OrganizerError::Arithmetic`] when a report
 /// bound overflows.
@@ -701,7 +701,7 @@ pub(super) fn response_intent(
 ///
 /// # Errors
 ///
-/// Returns the config faults [`validate_organizer_config`] reports and
+/// Returns the config faults `validate_organizer_config` reports and
 /// [`OrganizerError::InvalidConfig`] when the assembled ledger fails its own
 /// identity validation.
 pub fn organizer_input_authority_ledger(
@@ -766,7 +766,7 @@ pub fn organizer_input_authority_ledger(
 ///
 /// # Errors
 ///
-/// Returns the pair faults from [`validate_organizer_pair`], the config and
+/// Returns the pair faults from `validate_organizer_pair`, the config and
 /// ledger faults of [`organizer_input_authority_ledger`], routine binding
 /// faults, and [`OrganizerError::Arithmetic`] when a period or hour sum
 /// overflows.
@@ -904,7 +904,7 @@ fn inquiry_report(question: OrganizerInquiry, opening: &OrganizerState) -> Optio
 ///
 /// # Errors
 ///
-/// Returns the pair faults from [`validate_organizer_pair`],
+/// Returns the pair faults from `validate_organizer_pair`,
 /// [`OrganizerError::PeriodMismatch`] when the facts belong to another period,
 /// and the fixed-time resource and resolution faults of
 /// [`resolve_organizer_practice_with_time`].

@@ -265,8 +265,8 @@ impl CapturedEconomicCatalog {
         if !mods.is_empty() {
             let pack = mods.compose(catalog.input.sources[index].bytes());
             catalog.input.sources[index] = SourceArtifact::capture(SourceArtifactKind::Rules, pack);
-            super::national::admit_rule_pack(&catalog.input, graph, national.class_theory()).map_err(
-                |error| match error {
+            super::national::admit_rule_pack(&catalog.input, graph, national.class_theory())
+                .map_err(|error| match error {
                     EconomicCatalogError::RulePack(mut refusal) => {
                         refusal.mod_file = refusal
                             .rule_id
@@ -276,8 +276,7 @@ impl CapturedEconomicCatalog {
                         EconomicCatalogError::RulePack(refusal)
                     }
                     other => other,
-                },
-            )?;
+                })?;
         }
         catalog.bytes = codec::encode(&catalog.input, catalog.compiler)?;
         catalog.digest = content_digest::sha256_of(&catalog.bytes);

@@ -1,5 +1,5 @@
 //! The rule pack's admission over the shipped national rules and declarations.
-use super::preset::{self, NationalGraph};
+use super::preset::{self, ClassTheory, NationalGraph};
 use super::rule_pack::{self, RulePackReason, RulePackRefusal};
 
 /// A mechanic a modder adds: each organization records the period it last saw.
@@ -17,7 +17,7 @@ pub(crate) const MOD_RULE: &str = r#"(rule mod-test/organization-period
 "#;
 
 fn shipped() -> Vec<u8> {
-    preset::national_county_review_rules(NationalGraph::Companies)
+    preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::Left)
 }
 
 fn with(added: &str) -> Vec<u8> {

@@ -222,11 +222,11 @@ effect = "The county review session after City PD (hearings, county pay)."
 [[subsystem]]
 id = "rule/national/class-theory"
 kind = "rule-file"
-status = "god-mode"
+status = "live"
 producer = "content/scenarios/national/class-theory.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/class-theory.bsl"
 effect = "Each class body's imperial rent in hours (commanded past given, ADR365), as the class screen's '· N hours of imperial rent'."
-reason = "In the roster only with [class_hypergraph] on, and shown only on the god-mode class screen (G key). No rule or player view reads the rent yet: the consciousness gate that would use it waits on ADR171 OQ9's guard."
+reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game sets. The player's class screen (Classes button or G key) reads the rent from the public reading too. No rule reads it yet: the consciousness gate that would use it waits on ADR171 OQ9's guard."
 tracking = "PER-405"
 
 [[subsystem]]

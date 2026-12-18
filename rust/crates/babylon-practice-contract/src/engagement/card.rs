@@ -119,6 +119,8 @@ pub enum EngagementCardKind {
     Qrf,
     /// A household whose people stand with the movement: the doors that open to hide it.
     Sanctuary,
+    /// A household City PD runs informants from: the eyes that watch the movement for the State.
+    Informant,
 }
 
 impl EngagementCardKind {
@@ -134,9 +136,12 @@ impl EngagementCardKind {
             | Self::Readiness
             | Self::Captured
             | Self::Sanctuary => EngagementSide::Movement,
-            Self::Patrol | Self::Investigator | Self::Dossier | Self::Narrative | Self::Qrf => {
-                EngagementSide::State
-            }
+            Self::Patrol
+            | Self::Investigator
+            | Self::Dossier
+            | Self::Narrative
+            | Self::Qrf
+            | Self::Informant => EngagementSide::State,
         }
     }
 
@@ -152,7 +157,8 @@ impl EngagementCardKind {
             | Self::Investigation
             | Self::Sanctuary
             | Self::Investigator
-            | Self::Dossier => EngagementLane::Eyes,
+            | Self::Dossier
+            | Self::Informant => EngagementLane::Eyes,
         }
     }
 
@@ -173,6 +179,7 @@ impl EngagementCardKind {
             Self::Narrative => "Narrative",
             Self::Qrf => "Reserve",
             Self::Sanctuary => "Sanctuary",
+            Self::Informant => "Informant",
         }
     }
 
@@ -191,6 +198,7 @@ impl EngagementCardKind {
             Self::Narrative => 11,
             Self::Qrf => 12,
             Self::Sanctuary => 13,
+            Self::Informant => 14,
         }
     }
 }

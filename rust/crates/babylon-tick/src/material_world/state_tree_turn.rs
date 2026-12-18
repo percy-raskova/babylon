@@ -256,7 +256,7 @@ pub(super) mod tests {
     use babylon_practice_contract::{
         CityPdCaseSource, CityPdCaseStatus, ForceDetention, ForceJurisdiction, ForcePayroll,
         StateHoldReason, CITY_PD_SCHEMA_VERSION, DETAIN_KNOWN_ORGANIZERS, FEDERAL_CHARGES,
-        FUSION_CENTER, WATCH_THE_WORKPLACE,
+        FUSION_CENTER, INFORMANT, WATCH_THE_WORKPLACE,
     };
 
     use super::*;
@@ -498,10 +498,25 @@ pub(super) mod tests {
         )
         .expect("a turn");
         assert_eq!(fourth.threat.public_acts_last_13, 3);
+        assert!(
+            held(&fourth.record, INFORMANT),
+            "the third documented act adopts node 4, City PD's informant (ADR369)"
+        );
+        let fifth = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &file_after(&acts, 5),
+            &fourth.record,
+            1,
+            &below_detained(),
+            5,
+        )
+        .expect("a turn");
+        assert_eq!(fifth.threat.public_acts_last_13, 4);
         // The next node, the fusion center, is the state force's to pay for (ADR347 C.2), and
         // this campaign carries no state force, so even after City PD has detained it holds.
         assert_eq!(
-            fourth.decision,
+            fifth.decision,
             StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
         );
     }
@@ -798,7 +813,7 @@ pub(super) mod tests {
 
     #[test]
     fn the_state_adopts_the_fusion_center_then_federal_charges_as_its_threat_grows() {
-        let turns = grow(&forces(3856, 1100), 4);
+        let turns = grow(&forces(3856, 1100), 5);
         let adopted: Vec<_> = turns
             .iter()
             .map(|turn| match &turn.decision {
@@ -811,6 +826,7 @@ pub(super) mod tests {
             [
                 DETAIN_KNOWN_ORGANIZERS,
                 WATCH_THE_WORKPLACE,
+                INFORMANT,
                 FUSION_CENTER,
                 FEDERAL_CHARGES
             ]
@@ -822,12 +838,13 @@ pub(super) mod tests {
             [
                 ForceKind::CityPd,
                 ForceKind::CityPd,
+                ForceKind::CityPd,
                 ForceKind::StatePolice,
                 ForceKind::Federal
             ],
             "each adoption reads its payer's paid time"
         );
-        let fusion = &turns[2];
+        let fusion = &turns[3];
         assert_eq!(
             fusion.available,
             EventCost {
@@ -846,7 +863,7 @@ pub(super) mod tests {
             fusion.remaining_of(ForceKind::CityPd),
             "City PD's detention reads City PD's own time"
         );
-        let federal = &turns[3];
+        let federal = &turns[4];
         assert_eq!(
             federal
                 .upkeep_paid
@@ -863,11 +880,11 @@ pub(super) mod tests {
         let after = state_tree_turn(
             &config(3529),
             &forces(3856, 1100),
-            &open_cases(5),
+            &open_cases(6),
             &federal.record,
             0,
             &below_detained(),
-            5,
+            6,
         )
         .expect("a turn");
         assert_eq!(
@@ -879,37 +896,37 @@ pub(super) mod tests {
 
     #[test]
     fn a_node_whose_force_cannot_pay_is_not_adopted() {
-        let none = grow(&StateForces::default(), 3);
+        let none = grow(&StateForces::default(), 4);
         assert_eq!(
-            none[2].decision,
+            none[3].decision,
             StateAdoptionDecision::Hold(StateHoldReason::CannotPay),
             "a campaign without the state force never adopts the fusion center"
         );
-        assert_eq!(none[2].payer, ForceKind::StatePolice);
-        assert_eq!(none[2].available, EventCost::default());
+        assert_eq!(none[3].payer, ForceKind::StatePolice);
+        assert_eq!(none[3].available, EventCost::default());
         // A force with too few positions for the cost and a year's upkeep holds.
-        let short = grow(&forces(0, 1100), 3);
+        let short = grow(&forces(0, 1100), 4);
         assert_eq!(
-            short[2].decision,
+            short[3].decision,
             StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
         );
     }
 
     #[test]
     fn a_lapse_of_the_fusion_center_takes_federal_charges_with_it() {
-        let turns = grow(&forces(3856, 1100), 4);
-        let all_held = turns[3].record.clone();
+        let turns = grow(&forces(3856, 1100), 5);
+        let all_held = turns[4].record.clone();
         let lapsed = state_tree_turn(
             &config(3529),
             &StateForces {
                 state_police: None,
                 ..forces(3856, 1100)
             },
-            &open_cases(4),
+            &open_cases(5),
             &all_held,
             0,
             &below_detained(),
-            5,
+            6,
         )
         .expect("a turn");
         assert_eq!(
@@ -919,7 +936,7 @@ pub(super) mod tests {
                 .to_vec(),
             "node 6 lapses with node 5 though the federal force could pay"
         );
-        assert!(held(&lapsed.record, WATCH_THE_WORKPLACE));
+        assert!(held(&lapsed.record, INFORMANT));
         assert!(!held(&lapsed.record, FEDERAL_CHARGES));
     }
 
@@ -939,7 +956,7 @@ pub(super) mod tests {
     #[test]
     fn a_higher_tier_joins_only_after_the_tier_below_has_detained() {
         let decisions = |detained: &BTreeSet<ForceKind>| -> Vec<StateAdoptionDecision> {
-            grow_after(&forces(3856, 1100), 4, detained)
+            grow_after(&forces(3856, 1100), 5, detained)
                 .into_iter()
                 .map(|turn| turn.decision)
                 .collect()
@@ -955,6 +972,7 @@ pub(super) mod tests {
             [
                 adopt(DETAIN_KNOWN_ORGANIZERS),
                 adopt(WATCH_THE_WORKPLACE),
+                adopt(INFORMANT),
                 waiting.clone(),
                 waiting.clone()
             ]
@@ -966,6 +984,7 @@ pub(super) mod tests {
             [
                 adopt(DETAIN_KNOWN_ORGANIZERS),
                 adopt(WATCH_THE_WORKPLACE),
+                adopt(INFORMANT),
                 adopt(FUSION_CENTER),
                 waiting
             ]
@@ -974,16 +993,16 @@ pub(super) mod tests {
         // PD's.
         let skipped = grow_after(
             &forces(3856, 1100),
-            3,
+            4,
             &BTreeSet::from([ForceKind::StatePolice]),
         );
         assert_eq!(
-            skipped[2].decision,
+            skipped[3].decision,
             StateAdoptionDecision::Hold(StateHoldReason::TierBelowHasNotDetained)
         );
         assert_eq!(
-            skipped[2].record.memory.last_adoption_period,
-            Some(2),
+            skipped[3].record.memory.last_adoption_period,
+            Some(3),
             "a turn that waits remembers nothing new"
         );
     }

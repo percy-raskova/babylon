@@ -3,12 +3,13 @@
 //! The State's tree is six nodes in nearly a straight line (percy, 2026-12-08,
 //! Q3): observe public activity (1), detain known organizers (2), watch the
 //! workplace (3), informant (4), fusion center (5) and federal charges (6).
-//! Nodes 1 to 3 may be adopted (ADR344 R3, approved 2026-12-09), and nodes 5
-//! and 6 since the Director's ruling of 2026-12-12 (ADR347 C); the informant
-//! waits for a ruling, as [`STATE_TREE_AWAITING_RULING`] records.
+//! Nodes 1 to 3 may be adopted (ADR344 R3, approved 2026-12-09), nodes 5
+//! and 6 since the Director's ruling of 2026-12-12 (ADR347 C), and the
+//! informant since her ruling of 2026-12-18 (ADR369): fascist and liberal
+//! households give City PD informants, and some liberal ones won't.
 //!
 //! Each node has a payer, the force whose paid time keeps it
-//! ([`state_tree_payer`]): City PD for nodes 1 to 3, the state force for the
+//! ([`state_tree_payer`]): City PD for nodes 1 to 4, the state force for the
 //! fusion center and the federal force for federal charges.
 //!
 //! The State advances by its budget and its perceived threat together.
@@ -57,6 +58,12 @@ pub const DETAIN_KNOWN_ORGANIZER_TAG: &str = "state-detain-known-organizer";
 /// that City PD's file links to the organization.
 pub const CASES_FROM_STRIKES_TAG: &str = "state-cases-from-strikes";
 
+/// Slug of node 4 in the line, which City PD pays for (ADR369 R1).
+pub const INFORMANT: &str = "informant";
+/// Tag the informant sets: City PD runs informants from the households that go along with it,
+/// and they sit at its table in a fight (ADR369 R2).
+pub const INFORMANT_TAG: &str = "state-informant";
+
 /// Slug of node 5 in the line, which the state force pays for (ADR347 C.1).
 pub const FUSION_CENTER: &str = "fusion-center";
 /// Slug of node 6 in the line, which the federal force pays for (ADR347 C.1).
@@ -66,12 +73,6 @@ pub const FEDERAL_CHARGES: &str = "federal-charges";
 pub const FUSION_CENTER_TAG: &str = "state-fusion-center";
 /// Tag federal charges sets: the federal force may weigh members.
 pub const FEDERAL_CHARGES_TAG: &str = "state-federal-charges";
-
-/// Node 4 of the line, not yet in the catalog.
-///
-/// Running an informant is a new political act. It needs the Director's
-/// ruling before it joins the catalog (ADR344 R3; ADR347 keeps it out).
-pub const STATE_TREE_AWAITING_RULING: [&str; 1] = ["informant"];
 
 // Designed: the root is held at the opening and is never adopted, so its
 // adoption spends nothing.
@@ -110,6 +111,11 @@ const WATCH_THE_WORKPLACE_UPKEEP: EventCost = EventCost {
     money_micros: 192_000_000,
 };
 
+// Designed: node 3's cost, so the tree adds no number (ADR369 R1, Amendment AO): one
+// investigator week to recruit and vet the first informants, at 24 dollars an hour.
+const INFORMANT_COST: EventCost = WATCH_THE_WORKPLACE_COST;
+// Designed: node 3's upkeep, one investigator shift each period to handle them.
+const INFORMANT_UPKEEP: EventCost = WATCH_THE_WORKPLACE_UPKEEP;
 // Designed: node 3's cost, so the tree adds no number (ADR347 C.1, Amendment
 // AO): one officer week to set up the shared desk, at 24 dollars an hour.
 const FUSION_CENTER_COST: EventCost = WATCH_THE_WORKPLACE_COST;
@@ -185,12 +191,23 @@ pub fn state_tree_catalog() -> TreeCatalog {
         upkeep: WATCH_THE_WORKPLACE_UPKEEP,
         grants: vec![NodeGrant::SetsTag(slug_tag(CASES_FROM_STRIKES_TAG))],
     };
+    let informant_id = slug_id(INFORMANT);
+    let informant = TreeNode {
+        id: informant_id.clone(),
+        tree: TreeKind::State,
+        parent: Some(watch_id.clone()),
+        requires: BTreeSet::from([watch_id]),
+        excludes: BTreeSet::new(),
+        cost: INFORMANT_COST,
+        upkeep: INFORMANT_UPKEEP,
+        grants: vec![NodeGrant::SetsTag(slug_tag(INFORMANT_TAG))],
+    };
     let fusion_id = slug_id(FUSION_CENTER);
     let fusion = TreeNode {
         id: fusion_id.clone(),
         tree: TreeKind::State,
-        parent: Some(watch_id.clone()),
-        requires: BTreeSet::from([watch_id]),
+        parent: Some(informant_id.clone()),
+        requires: BTreeSet::from([informant_id]),
         excludes: BTreeSet::new(),
         cost: FUSION_CENTER_COST,
         upkeep: FUSION_CENTER_UPKEEP,
@@ -206,17 +223,17 @@ pub fn state_tree_catalog() -> TreeCatalog {
         upkeep: FEDERAL_CHARGES_UPKEEP,
         grants: vec![NodeGrant::SetsTag(slug_tag(FEDERAL_CHARGES_TAG))],
     };
-    TreeCatalog::new(vec![observe, detain, watch, fusion, federal])
+    TreeCatalog::new(vec![observe, detain, watch, informant, fusion, federal])
         .expect("the authored State tree is a valid catalog")
 }
 
 /// The force that pays for a node of the State's tree (ADR347 C.2): City PD
-/// for nodes 1 to 3, the state force for the fusion center and the federal
+/// for nodes 1 to 4 (the informant by ADR369 R1), the state force for the fusion center and the federal
 /// force for federal charges. None for a node the catalog does not hold.
 #[must_use]
 pub fn state_tree_payer(node: &TreeNodeId) -> Option<ForceKind> {
     match node.as_str() {
-        OBSERVE_PUBLIC_ACTIVITY | DETAIN_KNOWN_ORGANIZERS | WATCH_THE_WORKPLACE => {
+        OBSERVE_PUBLIC_ACTIVITY | DETAIN_KNOWN_ORGANIZERS | WATCH_THE_WORKPLACE | INFORMANT => {
             Some(ForceKind::CityPd)
         }
         FUSION_CENTER => Some(ForceKind::StatePolice),

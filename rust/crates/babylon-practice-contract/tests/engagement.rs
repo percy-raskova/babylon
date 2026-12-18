@@ -3,10 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_practice_contract::{
     EngagementAct, EngagementCard, EngagementCardKind, EngagementError, EngagementFileCase,
-    EngagementLane, EngagementOutcome, EngagementResult, EngagementRound, EngagementSanctuary,
-    EngagementSetup, EngagementSide, EngagementStateSide, EngagementStatus, EngagementStrength,
-    EngagementWord, ForceKind, MemberRole, MemberSlice, OrganizationMember, OrganizationMemberId,
-    OrganizationRoster, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
+    EngagementInformant, EngagementLane, EngagementOutcome, EngagementResult, EngagementRound,
+    EngagementSanctuary, EngagementSetup, EngagementSide, EngagementStateSide, EngagementStatus,
+    EngagementStrength, EngagementWord, ForceKind, MemberRole, MemberSlice, OrganizationMember,
+    OrganizationMemberId, OrganizationRoster, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
     ENGAGEMENT_FATE_WEIGHTS, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
     ENGAGEMENT_RESERVE_PEOPLE_MAX,
 };
@@ -54,6 +54,7 @@ fn county_side() -> EngagementStateSide {
         ],
         reserves: vec![(ForceKind::StatePolice, 40)],
         ultra_left: false,
+        informants: Vec::new(),
     }
 }
 
@@ -501,4 +502,77 @@ fn households_standing_with_the_movement_give_it_sanctuary() {
         &sanctuary,
     );
     assert_eq!(deck, again, "the same households deal the same cards");
+}
+
+#[test]
+fn households_city_pd_runs_informants_from_sit_at_the_states_table() {
+    let pool = |tag: u8, persons: u64, of: u64| EngagementInformant {
+        household: [tag; 32],
+        persons,
+        of,
+    };
+    let side = EngagementStateSide {
+        informants: vec![
+            pool(5, 2, 90),
+            pool(6, 40, 50),
+            pool(7, 0, 70),
+            pool(8, 30, 60),
+        ],
+        ..county_side()
+    };
+    let deck = babylon_practice_contract::state_deck(&side);
+    let without = babylon_practice_contract::state_deck(&county_side());
+    assert_eq!(
+        deck.len(),
+        without.len() + 3,
+        "a pool of no one gives no card"
+    );
+    let mut cards: Vec<_> = deck
+        .iter()
+        .filter(|card| card.kind == EngagementCardKind::Informant)
+        .map(|card| {
+            (
+                card.people,
+                card.strength,
+                card.lane(),
+                card.side(),
+                card.force,
+                card.member,
+            )
+        })
+        .collect();
+    cards.sort_unstable_by_key(|card| card.0);
+    let eyes = |people, strength| {
+        (
+            people,
+            strength,
+            EngagementLane::Eyes,
+            EngagementSide::State,
+            Some(ForceKind::CityPd),
+            None,
+        )
+    };
+    assert_eq!(
+        cards,
+        vec![
+            eyes(2, EngagementStrength::Thin),
+            eyes(30, EngagementStrength::Solid),
+            eyes(40, EngagementStrength::Heavy),
+        ],
+        "the share who would inform sets the word, the persons the number"
+    );
+    assert_eq!(deck, babylon_practice_contract::state_deck(&side));
+    assert!(deck.windows(2).all(|pair| pair[0].id < pair[1].id));
+    let crowded = EngagementStateSide {
+        informants: (0..10).map(|tag| pool(tag, 10, 20)).collect(),
+        ..county_side()
+    };
+    assert_eq!(
+        babylon_practice_contract::state_deck(&crowded)
+            .iter()
+            .filter(|card| card.kind == EngagementCardKind::Informant)
+            .count(),
+        babylon_practice_contract::ENGAGEMENT_INFORMANT_CARDS_MAX,
+        "the deck holds at most the file cards' cap of informants"
+    );
 }

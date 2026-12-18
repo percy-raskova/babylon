@@ -45,7 +45,13 @@ meta:
   # branches).
   # ADR367 = the nationalism guard and the fascist offer (mainline, next free slot
   # above ADR366).
+  # ADR368 = Contact's sanctuary cards (mainline, next free slot above ADR367).
 decisions:
+  ADR368_sanctuary_cards_from_households_standing_with_the_movement:
+    title: Contact's household cards start with Sanctuary, one card for each household pool whose persons stand at the revolutionary corner, read as the last period closed; informant cards wait on the State tree's informant ruling
+    status: accepted
+    date: '2026-12-18'
+    file: ADR368_sanctuary_cards_from_households_standing_with_the_movement.yaml
   ADR367_the_nationalism_guard_and_the_fascist_offer:
     title: The nationalism guard counts national liberation by what a movement does to the oppressor, not by who does it; the fascist offer is a public program that pays the Settler nation and the repression payroll
     status: accepted

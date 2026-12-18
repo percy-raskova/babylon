@@ -24,6 +24,7 @@ use crate::replay_session::{
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
+use babylon_practice_contract::EngagementSanctuary;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
 pub use portfolios::CompanyGraphError;
@@ -125,6 +126,9 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) company_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts; empty unless the graph carries the class layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
+    /// The household pools with persons at the revolutionary corner this period (ADR368); empty
+    /// unless the graph carries the class layer.
+    pub(crate) sanctuary: Vec<EngagementSanctuary>,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -466,7 +470,7 @@ impl MaterialBaseInputs<'_> {
                 .clone_from(&effects.attrition);
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
-            let class_writes = read_classes(
+            let (class_writes, sanctuary) = read_classes(
                 graph,
                 context,
                 composition,
@@ -505,6 +509,7 @@ impl MaterialBaseInputs<'_> {
                 staffing: effects,
                 company_writes,
                 class_writes,
+                sanctuary,
             })
         }
     }
@@ -520,7 +525,7 @@ fn read_classes(
     before: &MaterialCircuitState,
     transition: &MaterialCircuitTransition,
     movement: Option<&Movement>,
-) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+) -> Result<(Vec<AuditReceipt>, Vec<EngagementSanctuary>), MaterialBaseError> {
     // Without the class layer the ledger is not folded, so the period's bytes are unchanged.
     let wage_hours = if class_reading::has_class_layer(graph) {
         class_wage_hours::read_wage_hours(catalog, before, transition)
@@ -560,9 +565,10 @@ fn read_classes(
         },
     )
     .map_err(MaterialBaseError::ClassOrientation)?;
+    let sanctuary = oriented.sanctuary().to_vec();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
-    Ok(receipts)
+    Ok((receipts, sanctuary))
 }
 
 /// Closed errors at the material session boundary.

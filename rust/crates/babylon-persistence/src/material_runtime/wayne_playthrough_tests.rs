@@ -38,15 +38,14 @@ use babylon_material_circuit::{
     MoneyTransferPurpose, OrganizationAccountId, SiteId, UnitId,
 };
 use babylon_practice_contract::{
-    OrganizerAidKind, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
-    OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview,
-    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    OrganizerView, PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
+    OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
+    OrganizerCommand, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
+    OrganizerPreview, OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast,
+    OrganizerStrikeTerms, OrganizerView, PerceivedThreat, PositionKey, TreeKind,
+    ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
-use babylon_tick::material_world::{
-    decode_material_receipts, CityPdRegister, MaterialTickReceipts,
-};
+use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use postgres::Config;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -509,7 +508,7 @@ fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value
 /// with the digest of those receipts, so the record can prove they are the ones the runtime then commits.
 fn prepared_receipts(
     runtime: &DurableMaterialRuntime,
-    actions: &babylon_practice_contract::OrderedPracticeActionBatch,
+    actions: &OrderedPracticeActionBatch,
 ) -> Result<(MaterialTickReceipts, [u8; 32]), String> {
     let next = runtime.session().completed_tick() + 1;
     let mut client = runtime
@@ -521,7 +520,7 @@ fn prepared_receipts(
         .session()
         .prepare_advance_with_organizer(actions, pending.as_ref())
         .map_err(|error| format!("{error:?}"))?;
-    let receipts = decode_material_receipts(candidate.material().receipt_bytes())
+    let receipts = material_world::decode_material_receipts(candidate.material().receipt_bytes())
         .map_err(|error| format!("{error:?}"))?;
     Ok((receipts, candidate.identity().receipt_digest()))
 }

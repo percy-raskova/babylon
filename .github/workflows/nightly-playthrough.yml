@@ -113,7 +113,7 @@ jobs:
       - name: Bootstrap the runtime
         timeout-minutes: 60
         env:
-          BABYLON_RUNTIME_DSN: host=127.0.0.1 port=5433 dbname=babylon_test user=test password=test
+          BABYLON_RUNTIME_DSN: "dbname=babylon_test host=127.0.0.1 port=5433 user=test password=test"
         working-directory: rust
         run: |
           cargo build --release -p babylon-persistence --bin babylon-runtime --locked
@@ -122,7 +122,7 @@ jobs:
       - name: Play the Wayne organizer loop
         timeout-minutes: 300
         env:
-          BABYLON_RUNTIME_DSN: host=127.0.0.1 port=5433 dbname=babylon_test user=test password=test
+          BABYLON_RUNTIME_DSN: "dbname=babylon_test host=127.0.0.1 port=5433 user=test password=test"
           BABYLON_PLAYTHROUGH_SESSION: ${{ matrix.session }}
           BABYLON_PLAYTHROUGH_POLICY: hold
           BABYLON_PLAYTHROUGH_WORLD: "on"

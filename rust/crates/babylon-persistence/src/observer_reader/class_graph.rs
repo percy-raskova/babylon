@@ -116,10 +116,59 @@ pub struct ClassNode {
     /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR365).
     /// `None` for a period kept before the class bodies were seeded.
     pub imperial_rent_micros: Option<u64>,
+    /// What the households whose persons stand in the class weighed this period, as
+    /// `class/orientation` stored it on the class's body (ADR366). `None` for a period kept
+    /// before the orientation weighed on the bodies, and always in the public reading.
+    pub survival: Option<ClassSurvival>,
     /// Whether the place was banded this period; only `Lumpen` carries it.
     pub banded: Option<bool>,
     /// Where the relation's persons survive this period (ledger 1.2).
     pub orientation: ClassOrientation,
+}
+
+/// What the households of a class weighed in one period: the two sides of the comparison each
+/// household makes (ADR366 R2 and R3), summed over the households whose persons stand in the
+/// class, each household whole. Money in millionths of the currency unit, hours whole.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SurvivalWeighing {
+    /// What the order pays them beyond their own labour, which revolution would strip.
+    pub rent_share_micros: u64,
+    /// What the State paid them: public programs and transfers.
+    pub social_wage_micros: u64,
+    /// The raises won strikes brought them, which the order pays, whole.
+    pub won_raise_micros: u64,
+    /// What they bought beyond their needs.
+    pub comforts_micros: u64,
+    /// What the movement's fund paid their members.
+    pub strike_pay_micros: u64,
+    /// O: the hours the organization's members gave, the same for every class.
+    pub organization_hours: u64,
+    /// R: the paid hours the forces spent against the organization, the same for every class.
+    pub repression_hours: u64,
+}
+
+/// The movement as the period opened, as the orientation read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MovementStanding {
+    /// The campaign has no organization.
+    NoOrganization,
+    /// The organization has not come through a fight with the State, so its provision does
+    /// not count yet (ADR366 R5).
+    Unproven,
+    /// Its provision counts.
+    Proven,
+}
+
+/// A class's survival figures for the period, and those of the period before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassSurvival {
+    pub now: SurvivalWeighing,
+    /// `None` where the period before left no figures on the body.
+    pub before: Option<SurvivalWeighing>,
+    /// The part of the won raises the rent share already counts, in millionths: the share that
+    /// commands hours beyond those given, paid out of imperial rent.
+    pub won_raise_in_rent_micros: u64,
+    pub movement: MovementStanding,
 }
 
 /// A relation's persons by where their households survive this period (ledger 1.2, ADR366).
@@ -350,6 +399,17 @@ pub struct StoredClassGraph {
     /// The stored bits of `class-body/imperial-rent`, by the local name of each class body of
     /// the county; empty for a period kept before the class bodies were seeded.
     pub rents: BTreeMap<String, u64>,
+    /// Each class body of the county that the orientation weighed on, by its local name, with
+    /// those fields alone; empty for a period kept before it did.
+    pub bodies: BTreeMap<String, StoredBody>,
+}
+
+/// The orientation's figures on one class body: its `f64` fields as stored bits and its money
+/// in micro-units as its exact lane stores it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StoredBody {
+    pub values: BTreeMap<String, u64>,
+    pub money: BTreeMap<String, i128>,
 }
 
 type Reading<T> = Result<T, ObserverEconomyError>;
@@ -374,6 +434,27 @@ const WORKFORCE_HOURS: &str = "workforce/hours";
 const WAGES: &str = "workforce/wages";
 const DISTRIBUTIONS: &str = "owners/distributions";
 const IMPERIAL_RENT: &str = "class-body/imperial-rent";
+const BODY_MOVEMENT: &str = "class-body/movement";
+/// The orientation's figures of a body: each field of [`SurvivalWeighing`] with its field of
+/// the period before, money first.
+const WEIGHED_MONEY: [(&str, &str); 5] = [
+    ("class-body/rent-share", "class-body/rent-share-before"),
+    ("class-body/social-wage", "class-body/social-wage-before"),
+    ("class-body/won-raise", "class-body/won-raise-before"),
+    ("class-body/comforts", "class-body/comforts-before"),
+    ("class-body/strike-pay", "class-body/strike-pay-before"),
+];
+const WEIGHED_HOURS: [(&str, &str); 2] = [
+    (
+        "class-body/movement-hours",
+        "class-body/movement-hours-before",
+    ),
+    (
+        "class-body/repression-hours",
+        "class-body/repression-hours-before",
+    ),
+];
+const WON_IN_RENT: &str = "class-body/won-raise-in-rent";
 
 /// The bits below the exponent of a binary64.
 const FRACTION_BITS: u64 = 52;
@@ -514,6 +595,7 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
         hours_unknown_micros: 0,
         units_unmeasured_micros: 0,
         imperial_rent_micros: None,
+        survival: None,
         banded: None,
         orientation: ClassOrientation {
             unread: 0,
@@ -550,6 +632,76 @@ fn read_rents(
             .get(&body_name(county, node.relation))
             .ok_or(REFUSED)?;
         node.imperial_rent_micros = Some(exact_integer(*bits)?);
+    }
+    Ok(())
+}
+
+/// A body's money from its exact lane, or a refusal: absent, negative or past `u64`.
+fn body_money(body: &StoredBody, field: &str) -> Reading<u64> {
+    u64::try_from(*body.money.get(field).ok_or(REFUSED)?).map_err(|_| REFUSED)
+}
+
+/// One period's figures of a body, from the fields `pick` takes of each pair.
+fn weighing(
+    body: &StoredBody,
+    pick: fn((&'static str, &'static str)) -> &'static str,
+) -> Reading<SurvivalWeighing> {
+    let [rent, social, won, comforts, strike] = WEIGHED_MONEY.map(pick);
+    let [organization, repression] = WEIGHED_HOURS.map(pick);
+    Ok(SurvivalWeighing {
+        rent_share_micros: body_money(body, rent)?,
+        social_wage_micros: body_money(body, social)?,
+        won_raise_micros: body_money(body, won)?,
+        comforts_micros: body_money(body, comforts)?,
+        strike_pay_micros: body_money(body, strike)?,
+        organization_hours: amount(&body.values, organization)?,
+        repression_hours: amount(&body.values, repression)?,
+    })
+}
+
+/// A class's survival figures from its body. The period before stands where the body holds its
+/// first field, and then must hold every one.
+fn read_survival(body: &StoredBody) -> Reading<ClassSurvival> {
+    let movement = match amount(&body.values, BODY_MOVEMENT)? {
+        0 => MovementStanding::NoOrganization,
+        1 => MovementStanding::Unproven,
+        2 => MovementStanding::Proven,
+        _ => return Err(REFUSED),
+    };
+    let before = if body.money.contains_key(WEIGHED_MONEY[0].1) {
+        Some(weighing(body, |(_, before)| before)?)
+    } else {
+        None
+    };
+    Ok(ClassSurvival {
+        now: weighing(body, |(now, _)| now)?,
+        before,
+        won_raise_in_rent_micros: body_money(body, WON_IN_RENT)?,
+        movement,
+    })
+}
+
+/// What each class's households weighed, from its body, or none at all for a period the
+/// orientation did not weigh on the bodies.
+///
+/// A county whose bodies carry the figures at all carries them on each class: a missing body,
+/// field or code, or an amount that is not a nonnegative integer, refuses the reading.
+fn read_survivals(
+    county: CountyGeoid,
+    bodies: &BTreeMap<String, StoredBody>,
+    nodes: &mut [ClassNode; 6],
+) -> Reading<()> {
+    if bodies.is_empty() {
+        return Ok(());
+    }
+    if bodies.len() != ClassRelation::ALL.len() {
+        return Err(REFUSED);
+    }
+    for node in nodes {
+        let body = bodies
+            .get(&body_name(county, node.relation))
+            .ok_or(REFUSED)?;
+        node.survival = Some(read_survival(body)?);
     }
     Ok(())
 }
@@ -707,6 +859,7 @@ fn sums<'a>(
 ) -> Reading<Sums<'a>> {
     let mut classes = read_classes(county, &stored.classes)?;
     read_rents(county, &stored.rents, &mut classes.nodes)?;
+    read_survivals(county, &stored.bodies, &mut classes.nodes)?;
     let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
     let owners = read_owners(&stored.owners, &classes.homes)?;
     Ok(Sums {
@@ -860,12 +1013,14 @@ pub fn aggregate_public(
     } = sums(county, stored, workplaces)?;
     let withheld = |households: u64| households != 0 && households < PUBLIC_UNITS;
     // Where a class's persons survive is the engine's reading of each household, not a figure
-    // that public statistics count, so no class carries its orientation here.
+    // that public statistics count, so no class carries its orientation here, nor what its
+    // households weighed to land there.
     let (shown_classes, withheld_classes): (Vec<ClassNode>, Vec<ClassNode>) = classes
         .nodes
         .iter()
         .map(|node| ClassNode {
             orientation: ClassOrientation::default(),
+            survival: None,
             ..*node
         })
         .partition(|node| !withheld(node.households));
@@ -1078,6 +1233,41 @@ impl<'g> KeptGraph<'g> {
         Ok(edges.into_values().collect())
     }
 
+    /// The orientation's fields of each of `bodies` that carries its code: every field but the
+    /// imperial rent and the place and relation the opening seeds.
+    fn weighed_bodies(&self, bodies: &BTreeSet<String>) -> BTreeMap<String, StoredBody> {
+        let rows = self.graph.rows();
+        let weighed = |qname: &str| {
+            qname == BODY_MOVEMENT
+                || qname == WON_IN_RENT
+                || WEIGHED_MONEY
+                    .iter()
+                    .chain(&WEIGHED_HOURS)
+                    .any(|(now, before)| qname == *now || qname == *before)
+        };
+        let mut found: BTreeMap<String, StoredBody> = BTreeMap::new();
+        for (local_name, qname, bits) in rows.node_f64() {
+            if bodies.contains(local_name) && weighed(qname) {
+                found
+                    .entry(local_name.clone())
+                    .or_default()
+                    .values
+                    .insert(qname.clone(), *bits);
+            }
+        }
+        for (local_name, qname, micros) in rows.node_currency() {
+            if bodies.contains(local_name) && weighed(qname) {
+                found
+                    .entry(local_name.clone())
+                    .or_default()
+                    .money
+                    .insert(qname.clone(), *micros);
+            }
+        }
+        found.retain(|_, body| body.values.contains_key(BODY_MOVEMENT));
+        found
+    }
+
     /// The rows of one county: its six classes, then the relations its households stand in.
     fn county(&self, county: CountyGeoid) -> Reading<StoredClassGraph> {
         let names: Vec<String> = ClassRelation::ALL
@@ -1109,6 +1299,7 @@ impl<'g> KeptGraph<'g> {
             .filter(|(local_name, qname, _)| qname == IMPERIAL_RENT && bodies.contains(local_name))
             .map(|(local_name, _, bits)| (local_name.clone(), *bits))
             .collect();
+        let bodies = self.weighed_bodies(&bodies);
         let workforces = self.holding("workforce", WORKFORCE, &homes);
         let owners = self.holding("owners", OWNERS, &homes);
         let workforces = self.hyperedges(&workforces, Some(&homes))?;
@@ -1118,6 +1309,7 @@ impl<'g> KeptGraph<'g> {
             workforces,
             owners,
             rents,
+            bodies,
         })
     }
 }

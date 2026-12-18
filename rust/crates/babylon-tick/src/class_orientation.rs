@@ -40,7 +40,7 @@
 //! the corner and the rent share alike on each of a household's memberships through the observed
 //! write log.
 
-use crate::class_reading::HouseholdStake;
+use crate::class_reading::{self, ClassReadingError, HouseholdStake};
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
@@ -77,6 +77,40 @@ const CORNER_WITHOUT: &str = "class/corner-without";
 const WITHOUT: &str = "class/without";
 const PERSONS: &str = "class/persons";
 const RENT_SHARE: &str = "class/rent-share";
+
+/// The sums each class body carries of what its households weighed this period, in micro-units
+/// (the class screen's survival panel), each beside the field that keeps the period before's.
+/// The before-field is written only where the period before wrote its own.
+const BODY_MONEY: [(&str, Option<&str>); 6] = [
+    (
+        "class-body/rent-share",
+        Some("class-body/rent-share-before"),
+    ),
+    (
+        "class-body/social-wage",
+        Some("class-body/social-wage-before"),
+    ),
+    ("class-body/won-raise", Some("class-body/won-raise-before")),
+    ("class-body/won-raise-in-rent", None),
+    ("class-body/comforts", Some("class-body/comforts-before")),
+    (
+        "class-body/strike-pay",
+        Some("class-body/strike-pay-before"),
+    ),
+];
+/// The movement as the period opened, the same on every body: whether there is one and its
+/// provision is proven, and O and R in hours.
+const BODY_MOVEMENT: &str = "class-body/movement";
+const BODY_HOURS: [(&str, &str); 2] = [
+    (
+        "class-body/movement-hours",
+        "class-body/movement-hours-before",
+    ),
+    (
+        "class-body/repression-hours",
+        "class-body/repression-hours-before",
+    ),
+];
 
 /// Where a household survives this period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -358,6 +392,8 @@ pub enum ClassOrientationError {
     FieldDeclaration(&'static str),
     /// A household node did not resolve.
     Node(MaterialStaffingError),
+    /// A class's body did not resolve.
+    Body(ClassReadingError),
     Graph(GraphError),
     /// A `CLASS` hyperedge has a member that is not a household.
     Shape,
@@ -453,6 +489,65 @@ impl Share {
             .ok_or(ClassOrientationError::Arithmetic)?
             / self.whole;
         u64::try_from(covered).map_err(|_| ClassOrientationError::Arithmetic)
+    }
+}
+
+/// What one household weighed this period, in micro-units: the figures its class body sums for
+/// the class screen, as [`orient`] compares them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Weighed {
+    /// What the order pays it beyond its own labour.
+    pub rent_share: u128,
+    /// What the State paid it.
+    pub social_wage: u128,
+    /// The raise a won strike brought it that the order pays, whole.
+    pub won_raise: u128,
+    /// The part of that raise its rent share already counts: the share that commands hours
+    /// beyond those it gave, paid out of imperial rent.
+    pub won_in_rent: u128,
+    /// What it bought beyond its needs.
+    pub comforts: u128,
+    /// What the movement's fund paid its members, and a raise counted with the movement.
+    pub strike_pay: u128,
+}
+
+impl Weighed {
+    fn add(&mut self, other: &Self) -> Result<(), ClassOrientationError> {
+        for (total, value) in [
+            (&mut self.rent_share, other.rent_share),
+            (&mut self.social_wage, other.social_wage),
+            (&mut self.won_raise, other.won_raise),
+            (&mut self.won_in_rent, other.won_in_rent),
+            (&mut self.comforts, other.comforts),
+            (&mut self.strike_pay, other.strike_pay),
+        ] {
+            *total = total
+                .checked_add(value)
+                .ok_or(ClassOrientationError::Arithmetic)?;
+        }
+        Ok(())
+    }
+
+    const fn money(&self) -> [u128; 6] {
+        [
+            self.rent_share,
+            self.social_wage,
+            self.won_raise,
+            self.won_in_rent,
+            self.comforts,
+            self.strike_pay,
+        ]
+    }
+}
+
+/// The code `class-body/movement` stores: 0 with no organization, 1 while its provision is not
+/// proven, 2 once it is.
+#[must_use]
+pub fn movement_code(movement: Option<&Movement>) -> u8 {
+    match movement {
+        None => 0,
+        Some(movement) if !movement.proven => 1,
+        Some(_) => 2,
     }
 }
 
@@ -711,7 +806,8 @@ impl PoolCount {
 }
 
 /// Queue one household's corners, persons without and rent share on each of its memberships, and
-/// count its persons and those of them at each corner the Contact decks read.
+/// count its persons and those of them at each corner the Contact decks read. Returns the classes
+/// the household has persons in, and that count.
 fn membership_writes(
     graph: &impl GraphSubstrate,
     household: NodeId,
@@ -720,7 +816,8 @@ fn membership_writes(
     standing: &Standing,
     rent: Currency,
     pending: &mut Vec<PendingWrite>,
-) -> Result<PoolCount, ClassOrientationError> {
+) -> Result<(Vec<HyperedgeId>, PoolCount), ClassOrientationError> {
+    let mut peopled = Vec::new();
     let mut count = PoolCount::default();
     for hyperedge in hyperedges {
         let persons = whole_persons(
@@ -728,6 +825,9 @@ fn membership_writes(
                 .membership_attribute(*hyperedge, household, PERSONS)
                 .map_err(ClassOrientationError::Graph)?,
         )?;
+        if persons > 0 {
+            peopled.push(*hyperedge);
+        }
         let without_persons = standing.without.of(persons)?;
         count.add(persons, without_persons, (along, without))?;
         #[allow(
@@ -760,19 +860,76 @@ fn membership_writes(
             operand: WriteOperand::Currency(rent),
         });
     }
-    Ok(count)
+    Ok((peopled, count))
 }
 
-/// A household's corner and rent share as the last period left them, from its first membership.
-fn stored(
+/// Queue a class body's sums of what its households weighed and the movement as the period
+/// opened, each after the value the period before left there, where it left one.
+fn body_writes(
+    graph: &impl GraphSubstrate,
+    body: NodeId,
+    weighed: &Weighed,
+    movement: Option<&Movement>,
+    pending: &mut Vec<PendingWrite>,
+) -> Result<(), ClassOrientationError> {
+    let mut write = |field: &str, operand| {
+        pending.push(PendingWrite {
+            target: WriteTarget::Node(body),
+            field: field.to_owned(),
+            op: UpdateOp::Set,
+            operand,
+        });
+    };
+    for ((field, before), amount) in BODY_MONEY.into_iter().zip(weighed.money()) {
+        if let (Some(before), Ok(last)) = (before, graph.node_attribute_currency(body, field)) {
+            write(before, WriteOperand::Currency(last));
+        }
+        let amount = i128::try_from(amount).map_err(|_| ClassOrientationError::Arithmetic)?;
+        write(
+            field,
+            WriteOperand::Currency(Currency::from_micro_units(amount)),
+        );
+    }
+    let hours = movement.map_or([0, 0], |movement| {
+        [movement.organization_hours, movement.repression_hours]
+    });
+    for ((field, before), hours) in BODY_HOURS.into_iter().zip(hours) {
+        if let Ok(last) = graph.node_attribute(body, field) {
+            write(before, WriteOperand::Real(last));
+        }
+        write(field, WriteOperand::Real(exact_real(hours)?));
+    }
+    write(
+        BODY_MOVEMENT,
+        WriteOperand::Real(f64::from(movement_code(movement))),
+    );
+    Ok(())
+}
+
+/// A count of hours as an exact real: below 2^53.
+fn exact_real(value: u64) -> Result<f64, ClassOrientationError> {
+    if value >= 1 << 53 {
+        return Err(ClassOrientationError::Arithmetic);
+    }
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "checked above to be below 2^53, so the real holds it exactly"
+    )]
+    let real = value as f64;
+    Ok(real)
+}
+
+/// The corner and the rent share a household's first class membership holds from the period
+/// before.
+fn stored_before(
     graph: &impl GraphSubstrate,
     first: HyperedgeId,
     household: NodeId,
 ) -> Result<(Corner, u128), ClassOrientationError> {
-    let corner = graph
+    let stored = graph
         .membership_attribute(first, household, CORNER)
         .map_err(ClassOrientationError::Graph)?;
-    let before = whole(corner)
+    let before = whole(stored)
         .and_then(Corner::from_code)
         .ok_or(ClassOrientationError::Corner)?;
     let rent_before = u128::try_from(
@@ -783,6 +940,71 @@ fn stored(
     )
     .map_err(|_| ClassOrientationError::Arithmetic)?;
     Ok((before, rent_before))
+}
+
+/// Refuses a period whose types do not declare every field the orientation reads or writes.
+fn declared(context: StaffingEffectContext<'_>) -> Result<(), ClassOrientationError> {
+    let body_fields = BODY_MONEY
+        .into_iter()
+        .flat_map(|(field, before)| [Some(field), before])
+        .chain(
+            BODY_HOURS
+                .into_iter()
+                .flat_map(|(field, before)| [Some(field), Some(before)]),
+        )
+        .flatten()
+        .chain([BODY_MOVEMENT]);
+    for field in [CORNER, CORNER_WITHOUT, WITHOUT, RENT_SHARE]
+        .into_iter()
+        .chain(body_fields)
+    {
+        if !context.types.fields.contains_key(field) {
+            return Err(ClassOrientationError::FieldDeclaration(field));
+        }
+    }
+    Ok(())
+}
+
+/// What one household weighs, as its class body sums it: `standing` after its won raise was
+/// cut to the part beyond the rent share, `won_raise` the whole raise it won.
+fn weighed(
+    standing: &Standing,
+    won_raise: u128,
+    movement: Option<&Movement>,
+    principal: FinalDemandPrincipalId,
+) -> Result<Weighed, ClassOrientationError> {
+    Ok(Weighed {
+        rent_share: standing.rent_share,
+        social_wage: standing.social_wage,
+        won_raise,
+        won_in_rent: won_raise
+            .checked_sub(standing.won_order)
+            .ok_or(ClassOrientationError::Arithmetic)?,
+        comforts: standing.margin,
+        strike_pay: movement
+            .and_then(|movement| movement.provision.get(&principal).copied())
+            .unwrap_or_default()
+            .checked_add(standing.won_movement)
+            .ok_or(ClassOrientationError::Arithmetic)?,
+    })
+}
+
+/// Writes each class body: the sums over the households whose persons stand in the class, each
+/// household whole, since a household weighs once for all its persons.
+fn write_bodies(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    classes: &BTreeMap<HyperedgeId, Weighed>,
+    movement: Option<&Movement>,
+    pending: &mut Vec<PendingWrite>,
+) -> Result<(), ClassOrientationError> {
+    for hyperedge in graph.hyperedges(CLASS) {
+        let body = class_reading::class_body(graph, context, hyperedge)
+            .map_err(ClassOrientationError::Body)?;
+        let weighed = classes.get(&hyperedge).copied().unwrap_or_default();
+        body_writes(graph, body, &weighed, movement, pending)?;
+    }
+    Ok(())
 }
 
 /// Orient every household of the class hypergraph for one closed period.
@@ -799,17 +1021,14 @@ pub fn apply_class_orientation(
     if graph.hyperedges(CLASS).is_empty() {
         return Ok(ClassOrientationEffects::default());
     }
-    for field in [CORNER, CORNER_WITHOUT, WITHOUT, RENT_SHARE] {
-        if !context.types.fields.contains_key(field) {
-            return Err(ClassOrientationError::FieldDeclaration(field));
-        }
-    }
+    declared(context)?;
     let (principals, memberships) = households(graph, context, composition)?;
     let standings = standings(&receipts)?;
     let mut corners = BTreeMap::new();
     let mut sanctuary = Vec::new();
     let mut informants = Vec::new();
     let mut pending = Vec::new();
+    let mut classes: BTreeMap<HyperedgeId, Weighed> = BTreeMap::new();
     for (household, hyperedges) in &memberships {
         let Some(first) = hyperedges.first() else {
             continue;
@@ -818,18 +1037,20 @@ pub fn apply_class_orientation(
             .get(household)
             .copied()
             .ok_or(ClassOrientationError::UnknownHousehold(*household))?;
-        let (before, rent_before) = stored(graph, *first, *household)?;
+        let (before, rent_before) = stored_before(graph, *first, *household)?;
         let mut standing = standings.get(&principal).copied().unwrap_or(Standing {
             clears: true,
             ..Standing::default()
         });
         let stake = receipts.stakes.get(household).copied().unwrap_or_default();
         standing.rent_share = rent_share(&stake)?;
-        standing.won_order = won_beyond_rent(standing.won_order, &stake)?;
+        let won_raise = standing.won_order;
+        standing.won_order = won_beyond_rent(won_raise, &stake)?;
         standing.social_wage = standing
             .social_wage
             .checked_add(u128::from(stake.transfers))
             .ok_or(ClassOrientationError::Arithmetic)?;
+        let weighed = weighed(&standing, won_raise, receipts.movement, principal)?;
         // A pooled household's persons who went without are the largest share of any one need
         // unmet: the fewest it could be, if the same persons went without everything. They land
         // where going without leaves them; the rest of its persons where going along does.
@@ -857,7 +1078,7 @@ pub fn apply_class_orientation(
         let rent = Currency::from_micro_units(
             i128::try_from(standing.rent_share).map_err(|_| ClassOrientationError::Arithmetic)?,
         );
-        membership_writes(
+        let (peopled, count) = membership_writes(
             graph,
             *household,
             hyperedges,
@@ -865,9 +1086,13 @@ pub fn apply_class_orientation(
             &standing,
             rent,
             &mut pending,
-        )?
-        .deal(principal.as_bytes(), &mut sanctuary, &mut informants)?;
+        )?;
+        for class in peopled {
+            classes.entry(class).or_default().add(&weighed)?;
+        }
+        count.deal(principal.as_bytes(), &mut sanctuary, &mut informants)?;
     }
+    write_bodies(graph, context, &classes, receipts.movement, &mut pending)?;
     let mut log = CollectingWriteLog::new();
     log.records
         .try_reserve_exact(pending.len())

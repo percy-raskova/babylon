@@ -2346,15 +2346,12 @@ fn fit_viewport(
     if scale.0.to_bits() != next_scale.to_bits() {
         scale.0 = next_scale;
     }
-    let layout = ObserverLayout::new(
-        Vec2::new(window.width(), window.height()),
-        scale.0,
-        if view.position.shows_history() {
-            HistoryDrawerState::Open
-        } else {
-            HistoryDrawerState::Closed
-        },
-    );
+    let history = if view.position.shows_history() {
+        HistoryDrawerState::Open
+    } else {
+        HistoryDrawerState::Closed
+    };
+    let layout = ObserverLayout::new(Vec2::new(window.width(), window.height()), scale.0, history);
     // Camera fitting and navigation use the same measured region left by the
     // organizer papers, including comparisons that grow with Larger text.
     let scene_rect = organizer_scene.single().ok().and_then(|(node, transform)| {
@@ -2387,12 +2384,14 @@ fn fit_viewport(
             node.height = height;
         }
     }
+    let world = match scene {
+        Workspace::Classes => layout.classes_scene(history),
+        _ => layout.world,
+    };
     let rect = if scene == Workspace::Organizer {
-        scene_rect.unwrap_or_else(|| {
-            Rect::from_corners(layout.world.min * scale.0, layout.world.max * scale.0)
-        })
+        scene_rect.unwrap_or_else(|| Rect::from_corners(world.min * scale.0, world.max * scale.0))
     } else {
-        Rect::from_corners(layout.world.min * scale.0, layout.world.max * scale.0)
+        Rect::from_corners(world.min * scale.0, world.max * scale.0)
     };
     if viewport.0 != Some(rect) {
         viewport.0 = Some(rect);

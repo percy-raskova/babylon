@@ -24,6 +24,7 @@ use crate::replay_session::{
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
+use babylon_practice_contract::EngagementSanctuary;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
 pub use portfolios::CompanyGraphError;
@@ -126,6 +127,9 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) company_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts; empty unless the graph carries the class layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
+    /// The household pools with persons at the revolutionary corner this period (ADR368); empty
+    /// unless the graph carries the class layer.
+    pub(crate) sanctuary: Vec<EngagementSanctuary>,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -472,7 +476,7 @@ impl MaterialBaseInputs<'_> {
                 .clone_from(&effects.attrition);
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
-            let (class_writes, class_hours) = read_classes(
+            let (class_writes, class_hours, sanctuary) = read_classes(
                 graph,
                 context,
                 composition,
@@ -513,6 +517,7 @@ impl MaterialBaseInputs<'_> {
                 staffing: effects,
                 company_writes,
                 class_writes,
+                sanctuary,
             })
         }
     }
@@ -530,6 +535,14 @@ fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
         .collect()
 }
 
+/// What the class reading of one closed period leaves: its audit receipts, the carried hours ledger
+/// and the household pools standing with the movement (ADR368).
+type ClassReadingClose = (
+    Vec<AuditReceipt>,
+    Option<ClassHoursRegister>,
+    Vec<EngagementSanctuary>,
+);
+
 /// The class reading of one closed period, read from the transition's receipts and, for the
 /// hours back through wages, from the class layer's ledger as the period opened. Returns the
 /// reading's audit receipts and the ledger as the period closed.
@@ -541,12 +554,12 @@ fn read_classes(
     opening: &MaterialWorldRegister,
     transition: &MaterialCircuitTransition,
     movement: Option<&Movement>,
-) -> Result<(Vec<AuditReceipt>, Option<ClassHoursRegister>), MaterialBaseError> {
+) -> Result<ClassReadingClose, MaterialBaseError> {
     let refused = |error| MaterialBaseError::ClassReading(error);
     // The ledger stands in the register exactly where the graph carries the class layer; without
     // either nothing is folded, read or oriented, so the period's bytes are unchanged.
     let ledger = match (class_reading::has_class_layer(graph), opening.class_hours()) {
-        (false, None) => return Ok((Vec::new(), None)),
+        (false, None) => return Ok((Vec::new(), None, Vec::new())),
         (true, Some(ledger)) => ledger,
         _ => return Err(refused(ClassReadingError::Ledger)),
     };
@@ -587,9 +600,10 @@ fn read_classes(
         },
     )
     .map_err(MaterialBaseError::ClassOrientation)?;
+    let sanctuary = oriented.sanctuary().to_vec();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
-    Ok((receipts, Some(next)))
+    Ok((receipts, Some(next), sanctuary))
 }
 
 /// Closed errors at the material session boundary.

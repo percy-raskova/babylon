@@ -24,9 +24,10 @@ use super::{
 use crate::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, EngagementCard,
     EngagementCardKind, EngagementError, EngagementFate, EngagementFileCase, EngagementOutcome,
-    EngagementProgress, EngagementResult, EngagementSetup, EngagementStateSide, EngagementWord,
-    ForceKind, OrganizationMemberId, StateForces, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS,
-    ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_ULTRA_LEFT_WINDOW, ENGAGEMENT_UNUSED,
+    EngagementProgress, EngagementResult, EngagementSanctuary, EngagementSetup,
+    EngagementStateSide, EngagementWord, ForceKind, OrganizationMemberId, StateForces,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_ULTRA_LEFT_WINDOW,
+    ENGAGEMENT_UNUSED,
 };
 
 /// The stream of the campaign seed an engagement's dice are drawn from.
@@ -69,6 +70,33 @@ pub struct EngagementBook {
     /// as proven in the class orientation. None until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proven: Option<u64>,
+    /// The household pools with people standing with the movement as the last period closed
+    /// (ADR368), in household order: the sanctuary the next period's fights deal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sanctuary: Vec<EngagementSanctuary>,
+}
+
+/// Keeps the household pools that stood with the movement as a period closed for the next
+/// period's fights, sorted by household with pools of no one dropped. A state with no engagement
+/// book gets one only where some pool stands with the movement.
+pub fn keep_engagement_sanctuary(state: &mut OrganizerState, sanctuary: &[EngagementSanctuary]) {
+    let mut kept: Vec<EngagementSanctuary> = sanctuary
+        .iter()
+        .filter(|household| household.persons > 0)
+        .copied()
+        .collect();
+    kept.sort_unstable();
+    kept.dedup_by_key(|household| household.household);
+    match state.engagement.as_mut() {
+        Some(book) => book.sanctuary = kept,
+        None if kept.is_empty() => {}
+        None => {
+            state.engagement = Some(EngagementBook {
+                sanctuary: kept,
+                ..EngagementBook::default()
+            });
+        }
+    }
 }
 
 /// Why an engagement the organizer committed could not be fought as sealed.
@@ -202,10 +230,16 @@ pub fn organizer_movement_deck(
             .filter(|row| row.quiet(period))
             .map(|row| row.member),
     );
-    let captured = state
-        .engagement
-        .as_ref()
-        .map_or(&[][..], |engagement| engagement.captured.as_slice());
+    let (captured, sanctuary) =
+        state
+            .engagement
+            .as_ref()
+            .map_or((&[][..], &[][..]), |engagement| {
+                (
+                    engagement.captured.as_slice(),
+                    engagement.sanctuary.as_slice(),
+                )
+            });
     crate::movement_deck(
         &book.roster,
         &unavailable,
@@ -213,6 +247,7 @@ pub fn organizer_movement_deck(
         readiness_at(config, state, site),
         site,
         captured,
+        sanctuary,
     )
 }
 

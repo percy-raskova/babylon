@@ -65,6 +65,40 @@ pub const fn slice_strength(households: u64) -> EngagementStrength {
     }
 }
 
+/// A household pool whose people stand with the movement this period: its revolutionary persons
+/// (ADR366), read at the period's close and dealt as a sanctuary card in the next period's fights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngagementSanctuary {
+    /// The household pool's principal identity.
+    pub household: [u8; 32],
+    /// The pool's persons whose corner is revolutionary.
+    pub persons: u64,
+    /// All the pool's persons.
+    pub of: u64,
+}
+
+/// The strength a sanctuary card gets from the share of its pool that stands with the movement.
+///
+/// Designed (Amendment AO): thin below a third of the pool, solid below two thirds, heavy from two
+/// thirds. The bands facilitate play (how much of a household opens its doors reads as one word);
+/// they do not detract from realism (a pool where most stand with the movement hides it better
+/// than one where a few do, and a pool is tens of thousands of persons, so a headcount band would
+/// read every pool heavy); the principled number would need where in the county the pool's persons
+/// live against the fight's hex, which the national pools do not carry.
+#[must_use]
+pub fn sanctuary_strength(persons: u64, of: u64) -> EngagementStrength {
+    let persons = u128::from(persons) * 3;
+    let of = u128::from(of);
+    if persons < of {
+        EngagementStrength::Thin
+    } else if persons < of * 2 {
+        EngagementStrength::Solid
+    } else {
+        EngagementStrength::Heavy
+    }
+}
+
 /// The movement's deck, in card-identity order.
 ///
 /// - The organizer: Street, solid, one person.
@@ -76,6 +110,9 @@ pub const fn slice_strength(households: u64) -> EngagementStrength {
 /// - Readiness at the engagement's hex: Word, solid, one card per
 ///   [`ENGAGEMENT_READINESS_UNITS`] units, at most [`ENGAGEMENT_READINESS_CARDS_MAX`].
 /// - Each captured card the movement holds from an earlier fight.
+/// - Each household pool with people standing with the movement: Eyes (its doors hide the
+///   movement), strength by [`sanctuary_strength`], its revolutionary persons. A pool with none is
+///   no card.
 #[must_use]
 pub fn movement_deck(
     roster: &OrganizationRoster,
@@ -84,6 +121,7 @@ pub fn movement_deck(
     readiness_units: u32,
     site: u64,
     captured: &[EngagementCard],
+    sanctuary: &[EngagementSanctuary],
 ) -> Vec<EngagementCard> {
     let mut deck = Vec::new();
     for member in roster.members() {
@@ -133,6 +171,14 @@ pub fn movement_deck(
         ));
     }
     deck.extend(captured.iter().copied());
+    for household in sanctuary.iter().filter(|household| household.persons > 0) {
+        deck.push(EngagementCard::derive(
+            EngagementCardKind::Sanctuary,
+            &household.household,
+            sanctuary_strength(household.persons, household.of),
+            household.persons,
+        ));
+    }
     deck.sort_by_key(|card| card.id);
     deck.dedup_by_key(|card| card.id);
     deck

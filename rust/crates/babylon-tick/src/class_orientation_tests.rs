@@ -322,3 +322,20 @@ fn the_movement_survives_by_its_hours_over_the_hours_spent_against_it() {
     assert_eq!(against(0, 0).survival(), (1, 1));
     assert_eq!(against(7, 0).survival(), (1, 1));
 }
+
+#[test]
+fn the_persons_standing_with_the_movement_are_those_whose_corner_is_revolutionary() {
+    let count = |along, without| {
+        class_orientation::standing_with_the_movement(90, 30, (along, without))
+            .expect("thirty of ninety went without")
+    };
+    assert_eq!(count(Corner::Revolutionary, Corner::Revolutionary), 90);
+    assert_eq!(count(Corner::Liberal, Corner::Revolutionary), 30);
+    assert_eq!(count(Corner::Revolutionary, Corner::Stranded), 60);
+    assert_eq!(count(Corner::Liberal, Corner::Stranded), 0);
+    assert!(
+        class_orientation::standing_with_the_movement(10, 11, (Corner::Liberal, Corner::Liberal))
+            .is_err(),
+        "more persons went without than the membership holds"
+    );
+}

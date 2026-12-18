@@ -117,6 +117,8 @@ pub enum EngagementCardKind {
     Narrative,
     /// A force's reserve: finite each period and shared across the region's tables.
     Qrf,
+    /// A household whose people stand with the movement: the doors that open to hide it.
+    Sanctuary,
 }
 
 impl EngagementCardKind {
@@ -130,7 +132,8 @@ impl EngagementCardKind {
             | Self::Workplace
             | Self::Investigation
             | Self::Readiness
-            | Self::Captured => EngagementSide::Movement,
+            | Self::Captured
+            | Self::Sanctuary => EngagementSide::Movement,
             Self::Patrol | Self::Investigator | Self::Dossier | Self::Narrative | Self::Qrf => {
                 EngagementSide::State
             }
@@ -145,9 +148,11 @@ impl EngagementCardKind {
                 EngagementLane::Street
             }
             Self::Supporter | Self::Readiness | Self::Narrative => EngagementLane::Word,
-            Self::Workplace | Self::Investigation | Self::Investigator | Self::Dossier => {
-                EngagementLane::Eyes
-            }
+            Self::Workplace
+            | Self::Investigation
+            | Self::Sanctuary
+            | Self::Investigator
+            | Self::Dossier => EngagementLane::Eyes,
         }
     }
 
@@ -167,6 +172,7 @@ impl EngagementCardKind {
             Self::Dossier => "Dossier",
             Self::Narrative => "Narrative",
             Self::Qrf => "Reserve",
+            Self::Sanctuary => "Sanctuary",
         }
     }
 
@@ -184,6 +190,7 @@ impl EngagementCardKind {
             Self::Dossier => 10,
             Self::Narrative => 11,
             Self::Qrf => 12,
+            Self::Sanctuary => 13,
         }
     }
 }

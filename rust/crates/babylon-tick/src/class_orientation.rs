@@ -61,8 +61,8 @@ use babylon_material_circuit::{
     PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    CityPdOutcome, ForceKind, OrganizationBook, OrganizationMemberId, OrganizerPeriodJournal,
-    OrganizerState, StateForces, StrikeLine,
+    CityPdOutcome, EngagementSanctuary, ForceKind, OrganizationBook, OrganizationMemberId,
+    OrganizerPeriodJournal, OrganizerState, StateForces, StrikeLine,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
@@ -522,6 +522,7 @@ pub fn orient(
 pub struct ClassOrientationEffects {
     audit_receipts: Vec<AuditReceipt>,
     corners: BTreeMap<NodeId, (Corner, Corner)>,
+    sanctuary: Vec<EngagementSanctuary>,
 }
 
 impl ClassOrientationEffects {
@@ -539,6 +540,12 @@ impl ClassOrientationEffects {
     #[must_use]
     pub fn corners(&self) -> &BTreeMap<NodeId, (Corner, Corner)> {
         &self.corners
+    }
+    /// The household pools with persons at the revolutionary corner this period, in household
+    /// node order: the sanctuary the next period's Contact fights deal (ADR368).
+    #[must_use]
+    pub fn sanctuary(&self) -> &[EngagementSanctuary] {
+        &self.sanctuary
     }
 }
 
@@ -583,7 +590,29 @@ fn households(
     Ok((principals, memberships))
 }
 
-/// Queue one household's corners, persons without and rent share on each of its memberships.
+/// A membership's persons at the revolutionary corner: those who went along where going along lands
+/// revolutionary, and those who went without where going without does (ADR368 R1).
+pub(crate) fn standing_with_the_movement(
+    persons: u64,
+    went_without: u64,
+    (along, without): (Corner, Corner),
+) -> Result<u64, ClassOrientationError> {
+    let went_along = persons
+        .checked_sub(went_without)
+        .ok_or(ClassOrientationError::Arithmetic)?;
+    let mut revolutionary = 0_u64;
+    for (corner, count) in [(along, went_along), (without, went_without)] {
+        if corner == Corner::Revolutionary {
+            revolutionary = revolutionary
+                .checked_add(count)
+                .ok_or(ClassOrientationError::Arithmetic)?;
+        }
+    }
+    Ok(revolutionary)
+}
+
+/// Queue one household's corners, persons without and rent share on each of its memberships, and
+/// count its persons and those of them at the revolutionary corner.
 fn membership_writes(
     graph: &impl GraphSubstrate,
     household: NodeId,
@@ -592,18 +621,31 @@ fn membership_writes(
     standing: &Standing,
     rent: Currency,
     pending: &mut Vec<PendingWrite>,
-) -> Result<(), ClassOrientationError> {
+) -> Result<(u64, u64), ClassOrientationError> {
+    let mut all = 0_u64;
+    let mut revolutionary = 0_u64;
     for hyperedge in hyperedges {
         let persons = whole_persons(
             graph
                 .membership_attribute(*hyperedge, household, PERSONS)
                 .map_err(ClassOrientationError::Graph)?,
         )?;
+        let without_persons = standing.without.of(persons)?;
+        revolutionary = revolutionary
+            .checked_add(standing_with_the_movement(
+                persons,
+                without_persons,
+                (along, without),
+            )?)
+            .ok_or(ClassOrientationError::Arithmetic)?;
+        all = all
+            .checked_add(persons)
+            .ok_or(ClassOrientationError::Arithmetic)?;
         #[allow(
             clippy::cast_precision_loss,
             reason = "a count of persons is far below 2^53, so it is exact as a real"
         )]
-        let went_without = standing.without.of(persons)? as f64;
+        let went_without = without_persons as f64;
         for (field, value) in [
             (CORNER, f64::from(along.code())),
             (CORNER_WITHOUT, f64::from(without.code())),
@@ -629,7 +671,29 @@ fn membership_writes(
             operand: WriteOperand::Currency(rent),
         });
     }
-    Ok(())
+    Ok((all, revolutionary))
+}
+
+/// A household's corner and rent share as the last period left them, from its first membership.
+fn stored(
+    graph: &impl GraphSubstrate,
+    first: HyperedgeId,
+    household: NodeId,
+) -> Result<(Corner, u128), ClassOrientationError> {
+    let corner = graph
+        .membership_attribute(first, household, CORNER)
+        .map_err(ClassOrientationError::Graph)?;
+    let before = whole(corner)
+        .and_then(Corner::from_code)
+        .ok_or(ClassOrientationError::Corner)?;
+    let rent_before = u128::try_from(
+        graph
+            .membership_attribute_currency(first, household, RENT_SHARE)
+            .map_err(ClassOrientationError::Graph)?
+            .micro_units(),
+    )
+    .map_err(|_| ClassOrientationError::Arithmetic)?;
+    Ok((before, rent_before))
 }
 
 /// Orient every household of the class hypergraph for one closed period.
@@ -654,6 +718,7 @@ pub fn apply_class_orientation(
     let (principals, memberships) = households(graph, context, composition)?;
     let standings = standings(&receipts)?;
     let mut corners = BTreeMap::new();
+    let mut sanctuary = Vec::new();
     let mut pending = Vec::new();
     for (household, hyperedges) in &memberships {
         let Some(first) = hyperedges.first() else {
@@ -663,19 +728,7 @@ pub fn apply_class_orientation(
             .get(household)
             .copied()
             .ok_or(ClassOrientationError::UnknownHousehold(*household))?;
-        let stored = graph
-            .membership_attribute(*first, *household, CORNER)
-            .map_err(ClassOrientationError::Graph)?;
-        let before = whole(stored)
-            .and_then(Corner::from_code)
-            .ok_or(ClassOrientationError::Corner)?;
-        let rent_before = u128::try_from(
-            graph
-                .membership_attribute_currency(*first, *household, RENT_SHARE)
-                .map_err(ClassOrientationError::Graph)?
-                .micro_units(),
-        )
-        .map_err(|_| ClassOrientationError::Arithmetic)?;
+        let (before, rent_before) = stored(graph, *first, *household)?;
         let mut standing = standings.get(&principal).copied().unwrap_or(Standing {
             clears: true,
             ..Standing::default()
@@ -714,7 +767,7 @@ pub fn apply_class_orientation(
         let rent = Currency::from_micro_units(
             i128::try_from(standing.rent_share).map_err(|_| ClassOrientationError::Arithmetic)?,
         );
-        membership_writes(
+        let (persons, revolutionary) = membership_writes(
             graph,
             *household,
             hyperedges,
@@ -723,6 +776,13 @@ pub fn apply_class_orientation(
             rent,
             &mut pending,
         )?;
+        if revolutionary > 0 {
+            sanctuary.push(EngagementSanctuary {
+                household: principal.as_bytes(),
+                persons: revolutionary,
+                of: persons,
+            });
+        }
     }
     let mut log = CollectingWriteLog::new();
     log.records
@@ -745,6 +805,7 @@ pub fn apply_class_orientation(
     Ok(ClassOrientationEffects {
         audit_receipts,
         corners,
+        sanctuary,
     })
 }
 

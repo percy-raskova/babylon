@@ -3,11 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_practice_contract::{
     EngagementAct, EngagementCard, EngagementCardKind, EngagementError, EngagementFileCase,
-    EngagementOutcome, EngagementResult, EngagementRound, EngagementSetup, EngagementSide,
-    EngagementStateSide, EngagementStatus, EngagementStrength, EngagementWord, ForceKind,
-    MemberRole, MemberSlice, OrganizationMember, OrganizationMemberId, OrganizationRoster,
-    OrganizerInvestigatedWorkplace, OrganizerStrikeTerms, ENGAGEMENT_FATE_WEIGHTS,
-    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_RESERVE_PEOPLE_MAX,
+    EngagementLane, EngagementOutcome, EngagementResult, EngagementRound, EngagementSanctuary,
+    EngagementSetup, EngagementSide, EngagementStateSide, EngagementStatus, EngagementStrength,
+    EngagementWord, ForceKind, MemberRole, MemberSlice, OrganizationMember, OrganizationMemberId,
+    OrganizationRoster, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
+    ENGAGEMENT_FATE_WEIGHTS, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
+    ENGAGEMENT_RESERVE_PEOPLE_MAX,
 };
 
 fn person(kind: EngagementCardKind, strength: EngagementStrength, tag: u8) -> EngagementCard {
@@ -386,6 +387,7 @@ fn movement_deck_reads_the_organizing_layer() {
         9,
         1,
         &captured,
+        &[],
     );
     let count = |kind| deck.iter().filter(|card| card.kind == kind).count();
     assert_eq!(count(EngagementCardKind::Organizer), 1);
@@ -413,4 +415,90 @@ fn movement_deck_reads_the_organizing_layer() {
         .iter()
         .all(|card| card.side() == EngagementSide::Movement));
     assert!(deck.windows(2).all(|pair| pair[0].id < pair[1].id));
+}
+
+#[test]
+fn households_standing_with_the_movement_give_it_sanctuary() {
+    let sanctuary = [
+        EngagementSanctuary {
+            household: [5; 32],
+            persons: 2,
+            of: 90,
+        },
+        EngagementSanctuary {
+            household: [6; 32],
+            persons: 40,
+            of: 50,
+        },
+        EngagementSanctuary {
+            household: [7; 32],
+            persons: 0,
+            of: 70,
+        },
+        EngagementSanctuary {
+            household: [8; 32],
+            persons: 30,
+            of: 60,
+        },
+    ];
+    let deck = babylon_practice_contract::movement_deck(
+        &roster(),
+        &BTreeSet::new(),
+        &[],
+        0,
+        1,
+        &[],
+        &sanctuary,
+    );
+    let mut cards: Vec<_> = deck
+        .iter()
+        .filter(|card| card.kind == EngagementCardKind::Sanctuary)
+        .map(|card| {
+            (
+                card.people,
+                card.strength,
+                card.lane(),
+                card.side(),
+                card.member,
+            )
+        })
+        .collect();
+    cards.sort_unstable_by_key(|card| card.0);
+    assert_eq!(
+        cards,
+        vec![
+            (
+                2,
+                EngagementStrength::Thin,
+                EngagementLane::Eyes,
+                EngagementSide::Movement,
+                None
+            ),
+            (
+                30,
+                EngagementStrength::Solid,
+                EngagementLane::Eyes,
+                EngagementSide::Movement,
+                None
+            ),
+            (
+                40,
+                EngagementStrength::Heavy,
+                EngagementLane::Eyes,
+                EngagementSide::Movement,
+                None
+            ),
+        ],
+        "a household with no one standing with the movement shelters no one"
+    );
+    let again = babylon_practice_contract::movement_deck(
+        &roster(),
+        &BTreeSet::new(),
+        &[],
+        0,
+        1,
+        &[],
+        &sanctuary,
+    );
+    assert_eq!(deck, again, "the same households deal the same cards");
 }

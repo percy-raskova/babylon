@@ -11,7 +11,7 @@ use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     CircuitAccounting, CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, ProcessId,
-    SiteId, UnitId, MAX_INSTALLED_EQUIPMENT_COHORTS,
+    SiteId, UnitId, MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD, MAX_INSTALLED_EQUIPMENT_COHORTS,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -249,12 +249,14 @@ fn rows_line(
 ) -> String {
     let state = live.material().state();
     format!(
-        "TICK-ROWS {period}: installed cohorts {} of {MAX_INSTALLED_EQUIPMENT_COHORTS}, installations in work {}, away rows {away_rows}, adjustments {} of 262144; receipt rows: installation {}, investment {}, dispatches {}, arrivals {}, deliveries {}, realizations {}, local fulfilments {} of 65536, local transfers {}, markets {}, wants {}, staffing members {}, transfers {}; memory {}",
+        "TICK-ROWS {period}: installed cohorts {} of {MAX_INSTALLED_EQUIPMENT_COHORTS}, installations in work {}, away rows {away_rows}, adjustments {} of 262144; receipt rows: installation {}, investment {}, wear {} of {MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD}, company basis movements {}, dispatches {}, arrivals {}, deliveries {}, realizations {}, local fulfilments {} of 65536, local transfers {}, markets {}, wants {}, staffing members {}, transfers {}; register {} bytes; memory {}",
         state.capacity_reservations.equipment.cohorts.len(),
         state.capacity_reservations.equipment.pending.len(),
         receipts.adjustments.len(),
         receipts.installation.len(),
         receipts.investment.len(),
+        receipts.equipment_wear.len(),
+        receipts.company_basis.len(),
         receipts.dispatches.len(),
         receipts.arrivals.len(),
         receipts.deliveries.len(),
@@ -265,6 +267,7 @@ fn rows_line(
         receipts.household_wants.len(),
         receipts.staffing_members.len(),
         receipts.money_transfers.len(),
+        live.material().canonical_bytes().len(),
         memory(),
     )
 }

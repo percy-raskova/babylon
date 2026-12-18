@@ -200,7 +200,7 @@ impl CapturedEconomicCatalog {
             .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
         catalog.input.sources[index] = SourceArtifact::capture(
             SourceArtifactKind::Rules,
-            super::preset::national_organizer_rules(graph),
+            super::preset::national_organizer_rules(graph, national.class_theory()),
         );
         let source_basis =
             content_digest::sha256_of(&codec::encode(&catalog.input, catalog.compiler)?);
@@ -235,7 +235,7 @@ impl CapturedEconomicCatalog {
             catalog.county_review = Some(county);
             catalog.input.sources[index] = SourceArtifact::capture(
                 SourceArtifactKind::Rules,
-                super::preset::national_county_review_rules(graph),
+                super::preset::national_county_review_rules(graph, national.class_theory()),
             );
         }
         catalog.bytes = codec::encode(&catalog.input, catalog.compiler)?;
@@ -415,7 +415,7 @@ fn check_organizer(
         .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
     *rules = SourceArtifact::capture(
         SourceArtifactKind::Rules,
-        super::preset::national_organizer_rules(graph),
+        super::preset::national_organizer_rules(graph, national.class_theory()),
     );
     let source_basis = content_digest::sha256_of(&codec::encode(&source_only, compiler)?);
     let expected_config = crate::national_economy::organizer::assemble(

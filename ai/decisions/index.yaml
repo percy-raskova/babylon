@@ -39,6 +39,8 @@ meta:
   # slot above ADR361, which is taken on a lane branch).
   # ADR363 = the organization grows before a call (mainline, next free slot
   # above ADR362).
+  # ADR365 = class bodies and the fundamental theorem in hours (lane
+  # claude/class-consciousness; ADR364 is taken on the election lane).
   # ADR366 = class orientation (ADR364 elections and ADR365 class bodies are on open
   # branches).
 decisions:
@@ -47,6 +49,11 @@ decisions:
     status: accepted
     date: '2026-12-17'
     file: ADR366_class_orientation_from_what_each_household_survives_on.yaml
+  ADR365_class_bodies_and_the_fundamental_theorem_in_hours:
+    title: Each class of ADR342 gets its own node that the theory rules read, and the fundamental theorem runs live on it in hours
+    status: proposed
+    date: '2026-12-17'
+    file: ADR365_class_bodies_and_the_fundamental_theorem_in_hours.yaml
   ADR363_the_organization_grows_before_a_call:
     title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
     status: accepted

@@ -111,6 +111,10 @@ pub struct ClassNode {
     pub hours_unknown_micros: u64,
     /// Units never measured, in millionths of a unit.
     pub units_unmeasured_micros: u64,
+    /// The hours the class commands through wages past the hours it gives, in millionths of an
+    /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR365).
+    /// `None` for a period kept before the class bodies were seeded.
+    pub imperial_rent_micros: Option<u64>,
     /// Whether the place was banded this period; only `Lumpen` carries it.
     pub banded: Option<bool>,
     /// Where the relation's persons survive this period (ledger 1.2).
@@ -277,6 +281,9 @@ pub struct StoredClassGraph {
     pub classes: Vec<StoredHyperedge>,
     pub workforces: Vec<StoredHyperedge>,
     pub owners: Vec<StoredHyperedge>,
+    /// The stored bits of `class-body/imperial-rent`, by the local name of each class body of
+    /// the county; empty for a period kept before the class bodies were seeded.
+    pub rents: BTreeMap<String, u64>,
 }
 
 type Reading<T> = Result<T, ObserverEconomyError>;
@@ -300,6 +307,7 @@ const RESERVE: &str = "workforce/reserve";
 const WORKFORCE_HOURS: &str = "workforce/hours";
 const WAGES: &str = "workforce/wages";
 const DISTRIBUTIONS: &str = "owners/distributions";
+const IMPERIAL_RENT: &str = "class-body/imperial-rent";
 
 /// The bits below the exponent of a binary64.
 const FRACTION_BITS: u64 = 52;
@@ -439,6 +447,7 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
         hours_commanded_micros: 0,
         hours_unknown_micros: 0,
         units_unmeasured_micros: 0,
+        imperial_rent_micros: None,
         banded: None,
         orientation: ClassOrientation {
             unread: 0,
@@ -448,6 +457,35 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
             stranded: 0,
         },
     }
+}
+
+/// The local name of the body of one class of the county.
+fn body_name(county: CountyGeoid, relation: ClassRelation) -> String {
+    format!("class-body-{}-{}", county.as_str(), relation.tag())
+}
+
+/// The imperial rent of each class from its body, or none at all for a period without bodies.
+///
+/// A county whose bodies stand at all holds one for each class: a missing body, or a rent that
+/// is not a nonnegative integer, refuses the reading.
+fn read_rents(
+    county: CountyGeoid,
+    rents: &BTreeMap<String, u64>,
+    nodes: &mut [ClassNode; 6],
+) -> Reading<()> {
+    if rents.is_empty() {
+        return Ok(());
+    }
+    if rents.len() != ClassRelation::ALL.len() {
+        return Err(REFUSED);
+    }
+    for node in nodes {
+        let bits = rents
+            .get(&body_name(county, node.relation))
+            .ok_or(REFUSED)?;
+        node.imperial_rent_micros = Some(exact_integer(*bits)?);
+    }
+    Ok(())
 }
 
 fn read_classes(county: CountyGeoid, edges: &[StoredHyperedge]) -> Reading<ClassReading<'_>> {
@@ -606,7 +644,8 @@ pub fn aggregate(
     stored: &StoredClassGraph,
     workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
 ) -> Result<CountyClassGraph, ObserverEconomyError> {
-    let classes = read_classes(county, &stored.classes)?;
+    let mut classes = read_classes(county, &stored.classes)?;
+    read_rents(county, &stored.rents, &mut classes.nodes)?;
     let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
     let mut named = read_owners(&stored.owners, &classes.homes)?;
     let others = named.split_off(named.len().min(NAMED_OWNERS));
@@ -859,6 +898,18 @@ impl<'g> KeptGraph<'g> {
             .iter()
             .flat_map(|edge| edge.members.iter().map(|member| member.name.as_str()))
             .collect();
+        let bodies: BTreeSet<String> = ClassRelation::ALL
+            .into_iter()
+            .map(|relation| body_name(county, relation))
+            .collect();
+        let rents = self
+            .graph
+            .rows()
+            .node_f64()
+            .iter()
+            .filter(|(local_name, qname, _)| qname == IMPERIAL_RENT && bodies.contains(local_name))
+            .map(|(local_name, _, bits)| (local_name.clone(), *bits))
+            .collect();
         let workforces = self.holding("workforce", WORKFORCE, &homes);
         let owners = self.holding("owners", OWNERS, &homes);
         let workforces = self.hyperedges(&workforces, Some(&homes))?;
@@ -867,6 +918,7 @@ impl<'g> KeptGraph<'g> {
             classes,
             workforces,
             owners,
+            rents,
         })
     }
 }

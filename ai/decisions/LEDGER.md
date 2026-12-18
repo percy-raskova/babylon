@@ -150,6 +150,7 @@ see how much.
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
 | [ADR366](ADR366_class_orientation_from_what_each_household_survives_on.yaml) | 2026-12-17 | accepted | Each period every household lands liberal, revolutionary, fascist or stranded by whether going along or the movement keeps it, read from the period's own money; a Contact fight the State failed proves the movement's provision, and the orde… |  |
+| [ADR365](ADR365_class_bodies_and_the_fundamental_theorem_in_hours.yaml) | 2026-12-17 | proposed | Each class of ADR342 gets its own node that the theory rules read, and the fundamental theorem runs live on it in hours |  |
 | [ADR363](ADR363_the_organization_grows_before_a_call.yaml) | 2026-12-15 | accepted | The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck |  |
 | [ADR362](ADR362_a_short_county_chooses_creditors_or_city_pd.yaml) | 2026-12-14 | accepted | A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays |  |
 | [ADR361](ADR361_oppositions_read_from_measured_sides.yaml) | 2026-12-14 | proposed | The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule |  |

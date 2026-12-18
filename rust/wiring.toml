@@ -1063,15 +1063,6 @@ reason = "No consumer outside babylon-graph and its tests."
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
-id = "feature/kernel-event-bus"
-kind = "feature"
-status = "test-only"
-producer = "rust/crates/babylon-kernel/src/event_bus.rs"
-effect = "A kernel event bus."
-reason = "Nothing outside its tests uses it; ADR340 causal events replaced it. Delete or wire."
-tracking = "Director: delete or wire (integration inventory 2026-12-17)"
-
-[[subsystem]]
 id = "feature/bsl-metrics"
 kind = "feature"
 status = "test-only"

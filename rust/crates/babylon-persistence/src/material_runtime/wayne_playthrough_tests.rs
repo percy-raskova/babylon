@@ -15,6 +15,11 @@
 //! BABYLON_PLAYTHROUGH_LINE=mass-line BABYLON_PLAYTHROUGH_OUT=/tmp/p.jsonl cargo test --release
 //! -p babylon-persistence --lib wayne_playthrough -- --ignored --nocapture`.
 //! `BABYLON_PLAYTHROUGH_PERIODS` sets the periods (52 by default).
+//! `BABYLON_PLAYTHROUGH_POLICY=hold` plays nobody: the organizer holds every period, the run ADR343's criteria
+//! 1, 2, 3 and 6 read. `BABYLON_PLAYTHROUGH_WORLD=on` also reads each close's receipts economy by economy (the
+//! hours worked, the wages accrued and the owners' payouts across a border, criterion 6): it prepares each period
+//! once more before the runtime does, so a period takes about twice as long, and records whether the receipts it
+//! read are the ones the runtime committed.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,18 +31,21 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, OrganizationAccountId, SiteId, UnitId,
+    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, MoneyLocation,
+    MoneyTransferPurpose, OrganizationAccountId, SiteId, UnitId,
 };
 use babylon_practice_contract::{
-    OrganizerAidKind, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
-    OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview,
-    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    OrganizerView, PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
+    OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
+    OrganizerCommand, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
+    OrganizerPreview, OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast,
+    OrganizerStrikeTerms, OrganizerView, PerceivedThreat, PositionKey, TreeKind,
+    ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
-use babylon_tick::material_world::CityPdRegister;
+use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use postgres::Config;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -374,6 +382,147 @@ fn people_at_work(runtime: &DurableMaterialRuntime, workplace_site: [u8; 32]) ->
         "dependency": dependency.round(),
         "organizer_workplace": at_workplace.round(),
     })
+}
+
+/// The economy a place belongs to, as the record names it: `counties`, a region abroad by its own name, or
+/// `dependencies` (ADR343 criterion 6 reads the counties against the regions abroad).
+fn economy_name(location: EconomicLocation) -> &'static str {
+    match location {
+        EconomicLocation::County(_) => "counties",
+        EconomicLocation::Foreign(counterpart) => counterpart.as_str(),
+        EconomicLocation::Dependency(_) => "dependencies",
+    }
+}
+
+/// The members at work after the close, by the economy they live in.
+fn people_by_economy(runtime: &DurableMaterialRuntime) -> Value {
+    let session = runtime.session();
+    let graph = session.graph_session().graph();
+    let resolver = session.graph_session().stable_resolver();
+    let mut by: BTreeMap<&'static str, f64> = BTreeMap::new();
+    for binding in session.labor().bindings() {
+        for member in binding.members() {
+            let StableElementKey::Node { local_name, .. } = member.subject() else {
+                continue;
+            };
+            let Ok(node) = resolver.node_handle_by_local_name(local_name) else {
+                continue;
+            };
+            let employed =
+                GraphSubstrate::node_attribute(graph, node, EMPLOYED_POPULATION).unwrap_or(0.0);
+            *by.entry(economy_name(member.member().residence()))
+                .or_default() += employed;
+        }
+    }
+    Value::Object(
+        by.into_iter()
+            .map(|(economy, employed)| (economy.to_owned(), json!(employed.round())))
+            .collect(),
+    )
+}
+
+/// Where each account of the opening operates, by economy; an account the opening does not place is the
+/// counties', as the world reading (`tests/support/world_reading.rs`) reads it.
+struct Economies {
+    sites: BTreeMap<SiteId, &'static str>,
+    households: BTreeMap<FinalDemandPrincipalId, &'static str>,
+    others: BTreeMap<AccountId, &'static str>,
+}
+
+impl Economies {
+    fn read(opening: &crate::economic_catalog::EconomicOpening) -> Self {
+        Self {
+            sites: opening
+                .sites
+                .iter()
+                .map(|site| (site.site_id, economy_name(site.location)))
+                .collect(),
+            households: opening
+                .households
+                .iter()
+                .map(|household| (household.principal_id, economy_name(household.location)))
+                .collect(),
+            others: opening
+                .institutions
+                .locations
+                .iter()
+                .map(|row| (row.account, economy_name(row.location)))
+                .collect(),
+        }
+    }
+
+    fn of(&self, account: AccountId) -> &'static str {
+        if let Some(economy) = self.others.get(&account) {
+            return economy;
+        }
+        match account {
+            AccountId::Site(site) => self.sites.get(&site).copied().unwrap_or("counties"),
+            AccountId::Household(principal) => self
+                .households
+                .get(&principal)
+                .copied()
+                .unwrap_or("counties"),
+            _ => "counties",
+        }
+    }
+}
+
+/// One close's receipts economy by economy (ADR343 criterion 6): the hours worked at each economy's workplaces,
+/// the wages its employers accrued, and the owners' payouts that crossed a border, from economy to economy.
+/// Whole numbers, written as strings.
+fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value {
+    let mut hours: BTreeMap<&str, u128> = BTreeMap::new();
+    for row in &receipts.labor_use {
+        *hours
+            .entry(economies.of(AccountId::Site(row.site_id)))
+            .or_default() += u128::from(row.used_hours);
+    }
+    let mut wages: BTreeMap<&str, i128> = BTreeMap::new();
+    for row in &receipts.wage_accruals {
+        *wages.entry(economies.of(row.employer)).or_default() += row.amount.micro_units();
+    }
+    let mut payouts: BTreeMap<(&str, &str), i128> = BTreeMap::new();
+    for row in &receipts.money_transfers {
+        let MoneyTransferPurpose::Cash(CashTransferPurpose::OwnershipDistribution) = row.purpose
+        else {
+            continue;
+        };
+        let (MoneyLocation::Cash(from), MoneyLocation::Cash(to)) =
+            (row.debit.location, row.credit.location)
+        else {
+            continue;
+        };
+        let (from, to) = (economies.of(from), economies.of(to));
+        if from != to {
+            *payouts.entry((from, to)).or_default() += row.credit.delta.micro_units();
+        }
+    }
+    json!({
+        "hours": hours.iter().map(|(economy, hours)| ((*economy).to_owned(), json!(hours.to_string()))).collect::<serde_json::Map<_, _>>(),
+        "wages_micros": wages.iter().map(|(economy, wages)| ((*economy).to_owned(), json!(wages.to_string()))).collect::<serde_json::Map<_, _>>(),
+        "owner_payouts_across": payouts.iter().map(|((from, to), paid)| json!([from, to, paid.to_string()])).collect::<Vec<_>>(),
+    })
+}
+
+/// Prepare the next period as the runtime will (its pending command and the same actions) and read its receipts,
+/// with the digest of those receipts, so the record can prove they are the ones the runtime then commits.
+fn prepared_receipts(
+    runtime: &DurableMaterialRuntime,
+    actions: &OrderedPracticeActionBatch,
+) -> Result<(MaterialTickReceipts, [u8; 32]), String> {
+    let next = runtime.session().completed_tick() + 1;
+    let mut client = runtime
+        .organizer_connection()
+        .map_err(|error| format!("{error:?}"))?;
+    let pending = crate::organizer_runtime::pending(&mut client, runtime.campaign_id(), next)
+        .map_err(|error| format!("{error:?}"))?;
+    let candidate = runtime
+        .session()
+        .prepare_advance_with_organizer(actions, pending.as_ref())
+        .map_err(|error| format!("{error:?}"))?;
+    let receipts = material_world::decode_material_receipts(candidate.material().receipt_bytes())
+        .map_err(|error| format!("{error:?}"))?;
+    Ok((receipts, candidate.identity().receipt_digest()))
 }
 
 fn truncated(text: String, limit: usize) -> String {
@@ -1027,6 +1176,13 @@ impl Player {
             Result<OrganizerPreview, String>,
         )],
     ) -> (OrganizerChoice, OrganizerAllocation, &'static str) {
+        if self.policy == "hold" {
+            return (
+                OrganizerChoice::Hold,
+                OrganizerAllocation::None,
+                "hold: nobody acts",
+            );
+        }
         let view = &snapshot.view;
         let period = view.period;
         let held: BTreeSet<String> = view
@@ -1194,6 +1350,7 @@ fn wayne_playthrough() {
     // Scratch: a run killed mid-way resumes from its database at the last committed period, appending.
     let resume = env("BABYLON_PLAYTHROUGH_RESUME").is_some();
     let policy = env("BABYLON_PLAYTHROUGH_POLICY").unwrap_or_else(|| "organize-at".to_owned());
+    let read_world = env("BABYLON_PLAYTHROUGH_WORLD").is_some_and(|value| value == "on");
     let mut out = OpenOptions::new()
         .create(true)
         .append(resume)
@@ -1212,6 +1369,7 @@ fn wayne_playthrough() {
     )
     .expect("the national game captures");
     let sites = wayne_sites(captured.opening());
+    let economies = Economies::read(captured.opening());
     let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from(name.as_str()).expect("the session name"),
@@ -1249,6 +1407,8 @@ fn wayne_playthrough() {
         "organization_cash": organization_cash(&runtime),
         "money": total_money(&runtime),
         "people": people_at_work(&runtime, workplace_site),
+        "people_by_economy": people_by_economy(&runtime),
+        "policy": policy,
         "city_pd": city_pd_record(&runtime),
         "wayne_sites": sites.iter().map(|site| json!([short(&site.site_id.as_bytes()), site.label, site.function])).collect::<Vec<_>>(),
     });
@@ -1323,7 +1483,11 @@ fn wayne_playthrough() {
         } else {
             player.choose(line, &snapshot, &previews)
         };
-        let meeting = Player::meeting(&snapshot, cash_open);
+        let meeting = if policy == "hold" {
+            OrganizerMeetingOrder::default()
+        } else {
+            Player::meeting(&snapshot, cash_open)
+        };
         // Each period's nonces are its own (the command's nonce carries the period), so a resumed run starts high.
         nonce = nonce.max(if resume { 1_000 } else { 1 });
         let cmd = command(&runtime, choice, allocation, meeting.clone(), nonce);
@@ -1361,8 +1525,19 @@ fn wayne_playthrough() {
         };
         let advance = Instant::now();
         let actions = runtime.next_action_batch().expect("the period's actions");
+        let world = read_world.then(|| prepared_receipts(&runtime, &actions));
+        let advance = if read_world { Instant::now() } else { advance };
         let committed = runtime.advance_and_commit(&mut CollectingSink::default(), &actions);
         let advance_s = advance.elapsed().as_secs_f64();
+        let world = world.map(|prepared| match (prepared, &committed) {
+            (Ok((receipts, digest)), Ok(tick)) => {
+                let mut record = world_record(&economies, &receipts);
+                record["receipts_match"] = json!(digest == tick.receipt_digest());
+                record
+            }
+            (Ok(_), Err(_)) => json!({"receipts_match": false, "error": "the period was refused"}),
+            (Err(error), _) => json!({"receipts_match": false, "error": error}),
+        });
         let committed = committed
             .map(|tick| tick.resolve_tick())
             .map_err(|error| format!("{error:?}"));
@@ -1386,6 +1561,8 @@ fn wayne_playthrough() {
             "organization_cash_open": cash_open,
             "organization_cash_close": organization_cash(&runtime),
             "people_close": people_at_work(&runtime, workplace_site),
+            "people_by_economy_close": people_by_economy(&runtime),
+            "world_close": world,
             "money_close": total_money(&runtime),
             "recruit_close": recruit_record(&runtime),
             "county_close": county_record(&runtime, &snapshot),

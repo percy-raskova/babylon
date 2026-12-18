@@ -927,6 +927,17 @@ tracking = "PER-418"
 target = "2027-01-08"
 
 [[subsystem]]
+id = "feature/class-survival-panel"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+consumer = "rust/crates/babylon-client/src/classes/survival.rs::show"
+effect = "Hovering a class on the class screen opens a panel of what its households weigh: going along (rent share, social wage, won raise past the rent share) against the movement (strike pay after repression, O and R, comforts kept), its persons in each corner, and what moved since the period before."
+reason = "The weighing shows only in the full view (god mode); the known-only view the organizer plays in says it is withheld, as no public statistic counts it."
+tracking = "PER-421"
+target = "2 — Interface stage 3"
+
+[[subsystem]]
 id = "feature/class-orientation"
 kind = "feature"
 status = "god-mode"

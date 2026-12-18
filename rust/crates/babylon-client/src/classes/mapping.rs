@@ -832,6 +832,7 @@ pub(crate) mod fixture {
             hours_unknown_micros: 0,
             units_unmeasured_micros: 0,
             imperial_rent_micros: None,
+            survival: None,
             banded: None,
             orientation: ClassOrientation::default(),
         }

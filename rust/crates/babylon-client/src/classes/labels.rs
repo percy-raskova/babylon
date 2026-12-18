@@ -34,6 +34,7 @@ use bevy::window::PrimaryWindow;
 use super::drawn::{self, PartsDrawn};
 use super::mapping::{ClassScene, SceneNode};
 use super::scene::{self, ClassSceneModel, ClassesCamera};
+use super::survival;
 use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::SurfaceId;
@@ -80,6 +81,11 @@ pub(crate) struct NodeLabel {
     /// The size weight of the node. A larger node keeps its label before a smaller one.
     size: u64,
 }
+
+/// The label the pointer pins: the id of its node and the rectangle it stands in, in the pixels
+/// of the overlay. `None` while no label is pinned. The survival panel hangs from it.
+#[derive(Resource, Debug, Default, PartialEq)]
+pub(crate) struct PinnedLabel(pub(crate) Option<(String, Rect)>);
 
 /// The note of the scene: what its arrows show, what its reading withholds, and the classes no
 /// household stands in this period.
@@ -407,11 +413,11 @@ impl View<'_, '_> {
 /// pointer always shows, against the far side of the scene ([`tooltip_corner`]).
 fn place(
     view: View,
-    scale: Option<Res<UiScale>>,
-    drawn: Res<PartsDrawn>,
+    (scale, drawn): (Option<Res<UiScale>>, Res<PartsDrawn>),
     mut overlays: Query<&mut Node, With<ClassesOverlay>>,
     sizes: LabelSizes,
     mut boxes: LabelBoxes,
+    mut pinned_label: ResMut<PinnedLabel>,
 ) {
     let Ok(mut overlay) = overlays.single_mut() else {
         return;
@@ -425,6 +431,7 @@ fn place(
         );
     }
     let mut corners = BTreeMap::new();
+    let mut pinned_now = None;
     if *drawn == PartsDrawn::Drawn {
         let (entities, mut labels): (Vec<_>, Vec<_>) = view.labels(&sizes).into_iter().unzip();
         let pointer = view.pointer();
@@ -435,6 +442,7 @@ fn place(
             let corner = tooltip_corner(pointer, size, bounds.size());
             labels[index].rect = Rect::from_corners(corner, corner + size);
         }
+        pinned_now = pinned.map(|index| (labels[index].id.to_owned(), labels[index].rect));
         let kept = uncluttered(&labels, pinned);
         corners.extend(
             entities
@@ -444,6 +452,7 @@ fn place(
                 .filter_map(|((entity, label), kept)| kept.then_some((entity, label.rect.min))),
         );
     }
+    pinned_label.set_if_neq(PinnedLabel(pinned_now));
     for (entity, mut node, mut shown) in &mut boxes {
         match corners.get(&entity) {
             Some(corner) => {
@@ -459,11 +468,14 @@ fn place(
 
 /// Registers the overlay and the systems that fill and place it.
 pub(crate) fn install(app: &mut App) {
-    app.add_systems(OnEnter(Workspace::Classes), open)
+    app.init_resource::<PinnedLabel>()
+        .add_systems(OnEnter(Workspace::Classes), open)
         .add_systems(Update, fill.in_set(ObserverSet::Paint).after(scene::ScenePaint))
         // The camera takes its pose after the paint, and the labels follow the camera.
         // The labels also wait for the renderer's first frames of the parts.
-        .add_systems(Update, place.after(scene::ScenePose).after(drawn::watch));
+        .add_systems(Update, place.after(scene::ScenePose).after(drawn::watch))
+        // The survival panel hangs from the label the pointer pins.
+        .add_systems(Update, survival::show.after(place));
 }
 
 #[cfg(test)]

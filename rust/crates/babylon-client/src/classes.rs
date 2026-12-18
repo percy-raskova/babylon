@@ -13,6 +13,7 @@ mod living;
 pub(crate) mod mapping;
 mod plugin;
 pub(crate) mod scene;
+mod survival;
 mod visuals;
 
 #[cfg(test)]

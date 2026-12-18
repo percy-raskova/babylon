@@ -1,10 +1,11 @@
 //! The county's class graph is aggregated from stored rows alone, exactly or not at all.
 
 use super::{
-    ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph,
-    ObserverEconomyError, OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph,
-    PublicClassLink, PublicLinkTarget, StoredClassGraph, StoredHyperedge, StoredMember,
-    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
+    ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
+    CountyClassGraph, MovementStanding, ObserverEconomyError, OtherOwners, OwnerNode,
+    OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget, StoredBody,
+    StoredClassGraph, StoredHyperedge, StoredMember, SurvivalWeighing, WorkforceGroup,
+    WorkforceGroupKey, WorkplacePlacement,
 };
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::geography::CountyGeoid;
@@ -233,6 +234,7 @@ fn stored() -> StoredClassGraph {
         ],
         owners: owner_edges,
         rents: BTreeMap::new(),
+        bodies: BTreeMap::new(),
     }
 }
 
@@ -269,6 +271,7 @@ fn a_class_node_sums_its_households_exactly() {
             hours_unknown_micros: 0,
             units_unmeasured_micros: 0,
             imperial_rent_micros: None,
+            survival: None,
             banded: None,
             // Memberships written before the orientation carry no corner: not yet read.
             orientation: ClassOrientation {
@@ -888,4 +891,149 @@ fn more_persons_without_than_the_membership_has_refuses_the_reading() {
         .values
         .insert("class/without".to_owned(), (persons + 1.0).to_bits());
     assert!(super::aggregate(wayne(), &stored, &workplaces()).is_err());
+}
+
+/// One class body as the orientation stores it: what its households weighed this period, from
+/// `base` up, the movement's code and hours, and the period before's figures where `before`.
+fn weighed_body(base: i128, movement: f64, before: bool) -> StoredBody {
+    let mut money: BTreeMap<String, i128> = [
+        ("class-body/rent-share", base),
+        ("class-body/social-wage", base + 1),
+        ("class-body/won-raise", base + 2),
+        ("class-body/won-raise-in-rent", base + 3),
+        ("class-body/comforts", base + 4),
+        ("class-body/strike-pay", base + 5),
+    ]
+    .into_iter()
+    .map(|(field, amount)| (field.to_owned(), amount))
+    .collect();
+    let mut values = values(&[
+        ("class-body/movement", movement),
+        ("class-body/movement-hours", 30.0),
+        ("class-body/repression-hours", 40.0),
+    ]);
+    if before {
+        for (field, amount) in [
+            ("class-body/rent-share-before", base - 10),
+            ("class-body/social-wage-before", base - 9),
+            ("class-body/won-raise-before", base - 8),
+            ("class-body/comforts-before", base - 6),
+            ("class-body/strike-pay-before", base - 5),
+        ] {
+            money.insert(field.to_owned(), amount);
+        }
+        values.insert(
+            "class-body/movement-hours-before".to_owned(),
+            20.0_f64.to_bits(),
+        );
+        values.insert(
+            "class-body/repression-hours-before".to_owned(),
+            50.0_f64.to_bits(),
+        );
+    }
+    StoredBody { values, money }
+}
+
+/// Every class body of Wayne, the labour aristocracy's with no period before.
+fn weighed_bodies() -> BTreeMap<String, StoredBody> {
+    ClassRelation::ALL
+        .into_iter()
+        .map(|relation| {
+            let first = relation != ClassRelation::LabourAristocracy;
+            (
+                format!("class-body-26163-{}", relation.tag()),
+                weighed_body(100, 2.0, first),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_class_node_reads_what_its_households_weighed_from_its_body() {
+    let mut rows = stored();
+    rows.bodies = weighed_bodies();
+    let graph = super::aggregate(wayne(), &rows, &workplaces()).expect("the stored rows are whole");
+    let weighing = |base: u64, organization: u64, repression: u64| SurvivalWeighing {
+        rent_share_micros: base,
+        social_wage_micros: base + 1,
+        won_raise_micros: base + 2,
+        comforts_micros: base + 4,
+        strike_pay_micros: base + 5,
+        organization_hours: organization,
+        repression_hours: repression,
+    };
+    assert_eq!(
+        graph.classes[0].survival,
+        Some(ClassSurvival {
+            now: weighing(100, 30, 40),
+            won_raise_in_rent_micros: 103,
+            movement: MovementStanding::Proven,
+            before: Some(SurvivalWeighing {
+                comforts_micros: 94,
+                strike_pay_micros: 95,
+                ..weighing(90, 20, 50)
+            }),
+        })
+    );
+    assert_eq!(
+        graph.classes[1].survival.map(|survival| survival.before),
+        Some(None),
+        "a body the period before left nothing on has no period before"
+    );
+}
+
+#[test]
+fn a_period_before_the_orientation_weighed_reads_no_survival() {
+    assert!(read().classes.iter().all(|node| node.survival.is_none()));
+}
+
+/// The stored bodies of a county, by node name.
+type Bodies = BTreeMap<String, StoredBody>;
+
+#[test]
+fn a_missing_negative_or_unknown_weighing_refuses_the_reading() {
+    let refused = |change: &dyn Fn(&mut BTreeMap<String, StoredBody>)| {
+        let mut rows = stored();
+        rows.bodies = weighed_bodies();
+        change(&mut rows.bodies);
+        super::aggregate(wayne(), &rows, &workplaces())
+    };
+    let body = |bodies: &mut BTreeMap<String, StoredBody>| -> StoredBody {
+        bodies
+            .remove("class-body-26163-proletariat")
+            .expect("the fixture holds it")
+    };
+    let cases: [&dyn Fn(&mut Bodies); 4] = [
+        &|bodies| {
+            body(bodies);
+        },
+        &|bodies| {
+            let mut stored = body(bodies);
+            stored.money.remove("class-body/comforts");
+            bodies.insert("class-body-26163-proletariat".into(), stored);
+        },
+        &|bodies| {
+            let mut stored = body(bodies);
+            stored.money.insert("class-body/strike-pay".into(), -1);
+            bodies.insert("class-body-26163-proletariat".into(), stored);
+        },
+        &|bodies| {
+            bodies.insert(
+                "class-body-26163-proletariat".into(),
+                weighed_body(100, 3.0, true),
+            );
+        },
+    ];
+    for case in cases {
+        assert_eq!(refused(case), Err(ObserverEconomyError::InvalidProjection));
+    }
+}
+
+#[test]
+fn the_public_reading_withholds_what_the_households_weighed() {
+    let mut rows = stored();
+    rows.bodies = weighed_bodies();
+    let public =
+        super::aggregate_public(wayne(), &rows, &workplaces()).expect("the stored rows are whole");
+    assert!(public.classes.iter().all(|class| class.survival.is_none()));
 }

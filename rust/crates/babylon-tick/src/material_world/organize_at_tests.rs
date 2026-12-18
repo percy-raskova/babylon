@@ -6,6 +6,8 @@
 //! lost; the meeting reads the groups of the workplace the period's contact was made at, and each
 //! slice's figures at its own workplace.
 
+use std::collections::BTreeSet;
+
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     CircuitAccounting, LaborCapacityRow, MaterialCatalog, MaterialCircuitState,
@@ -145,8 +147,14 @@ fn weighed_orders(
     transition: &MaterialCircuitTransition,
     receipts: &PayFightReceipts,
 ) -> PeriodOrders {
-    let shares = pay_fight::member_shares(config, state, &transition.state, &receipts.workers)
-        .expect("the member shares");
+    let shares = pay_fight::member_shares(
+        config,
+        state,
+        &transition.state,
+        &receipts.workers,
+        &BTreeSet::new(),
+    )
+    .expect("the member shares");
     let asks = PayFightAsks {
         shares,
         ..PayFightAsks::of(config, state)
@@ -234,7 +242,13 @@ fn a_slice_joined_at_a_county_workplace_makes_it_a_call_site_whose_fund_pays_it_
     });
     let (catalog, transition, receipts) = first_close();
     assert_eq!(
-        pay_fight::member_shares(&config, &state, &transition.state, &receipts.workers),
+        pay_fight::member_shares(
+            &config,
+            &state,
+            &transition.state,
+            &receipts.workers,
+            &BTreeSet::new()
+        ),
         Ok(vec![MemberShare {
             organization: organization(),
             household: agency_control::donor(),
@@ -243,8 +257,32 @@ fn a_slice_joined_at_a_county_workplace_makes_it_a_call_site_whose_fund_pays_it_
             households: 1,
             group_households: 4,
             hours: 160,
+            dues_hours: 160,
         }]),
         "the slice is a share of one of the donors' four households, one worker's hours"
+    );
+    // While a force holds the slice in the next period it pays no dues there; its hours stay on the share
+    // (the Director's ruling of 2026-12-16).
+    let slice = state
+        .organization
+        .as_ref()
+        .and_then(|book| book.roster.members().find(|member| member.slice.is_some()))
+        .expect("the slice is on the roster")
+        .id
+        .to_bytes();
+    let held = pay_fight::member_shares(
+        &config,
+        &state,
+        &transition.state,
+        &receipts.workers,
+        &BTreeSet::from([slice]),
+    )
+    .expect("the member shares");
+    assert_eq!(
+        held.iter()
+            .map(|share| (share.hours, share.dues_hours))
+            .collect::<Vec<_>>(),
+        vec![(160, 0)]
     );
     assert_eq!(
         PayFightAsks::of(&config, &state).calls,
@@ -379,6 +417,147 @@ fn a_working_slice_at_a_county_workplace_pays_dues_there_and_the_meeting_reads_t
     let mut twice = orders.share_dues.clone();
     twice.push(twice[0]);
     assert!(PayFightReceipts::of(&closed, &twice).is_err());
+}
+
+/// The organizer, a slice of one of the donors' households at the employer (invited in period 1),
+/// and a slice of three more (invited in period 2), with the slice of one's member identity and
+/// the slice of three's.
+fn with_two_donor_slices(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+) -> ([u8; 32], [u8; 32]) {
+    let actor = config.controlled_actor_id;
+    let mut three = donors_slice(3);
+    three.invited_period = 2;
+    let three = OrganizationMember::slice_of(actor, agency_control::donor().as_bytes(), three, 3);
+    let book = state.organization.as_mut().expect("the book");
+    let one = book
+        .roster
+        .members()
+        .find(|member| member.slice.is_some())
+        .expect("the slice of one")
+        .id;
+    let mut members: Vec<_> = book.roster.members().cloned().collect();
+    members.push(three.clone());
+    book.roster = OrganizationRoster::new(
+        actor,
+        8,
+        members
+            .into_iter()
+            .map(|member| (member.id, member))
+            .collect(),
+    )
+    .expect("the roster");
+    (one.to_bytes(), three.id.to_bytes())
+}
+
+/// The net wages and the dues the period of the hand-built world's first wages takes on `share`'s
+/// dues order, checking that the organization's account takes the dues and no money is made or
+/// lost.
+fn dues_taken(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    catalog: &MaterialCatalog,
+    (transition, receipts): (&MaterialCircuitTransition, &PayFightReceipts),
+    share: MemberShare,
+) -> (i128, i128) {
+    let asks = PayFightAsks {
+        shares: vec![share],
+        ..PayFightAsks::of(config, state)
+    };
+    let (next, _) = pay_fight::weigh(
+        &PayFightRegister::opening(),
+        1,
+        &transition.state,
+        receipts,
+        &asks,
+    )
+    .expect("the weighings");
+    let orders = PeriodOrders {
+        share_dues: next
+            .orders()
+            .map(|orders| orders.share_dues.clone())
+            .unwrap_or_default(),
+        ..PeriodOrders::none(1)
+    };
+    let (_, opening) = agency_control::opening_with_cash(20_000_000_000, 0);
+    let closed = close_with(catalog, &opening, &orders);
+    assert_eq!(total(&closed.state), total(&opening), "money is conserved");
+    let taken: Vec<_> = closed
+        .orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::WageShare(share) => Some(*share),
+            _ => None,
+        })
+        .collect();
+    let [dues] = taken.as_slice() else {
+        panic!("one share of wages: {taken:?}");
+    };
+    assert_eq!(
+        agency_control::cash(&closed.state, agency_control::organization()),
+        agency_control::cash(&opening, agency_control::organization()) + dues.amount.micro_units(),
+        "the organization's account takes the dues and nothing else"
+    );
+    (dues.net_wages.micro_units(), dues.amount.micro_units())
+}
+
+/// The Director's ruling of 2026-12-16: a held household pays no dues, even where the group employs
+/// fewer at the workplace than the share's households. Two slices of the donors, one household and
+/// three, make a share of all four, and the employer employs two of them: the share's hours are
+/// two workers' 320. Holding the slice of one takes one worker's 160 hours off the dues, and the
+/// close takes exactly two percent of those hours' pay less, to the micro-unit, with no money made
+/// or lost.
+#[test]
+fn a_held_slice_lowers_dues_when_the_workplace_employs_fewer_than_the_shares_households() {
+    let (config, mut state) = organized(DonorsSlice::Member);
+    let (one, three) = with_two_donor_slices(&config, &mut state);
+    let (catalog, transition, mut receipts) = first_close();
+    receipts.workers[0].workers = 2;
+    let share_of = |held: &[[u8; 32]]| {
+        let held: BTreeSet<_> = held.iter().copied().collect();
+        let shares =
+            pay_fight::member_shares(&config, &state, &transition.state, &receipts.workers, &held)
+                .expect("the member shares");
+        let [share] = shares.as_slice() else {
+            panic!("one share: {shares:?}");
+        };
+        *share
+    };
+    let free = share_of(&[]);
+    assert_eq!(
+        (free.households, free.hours, free.dues_hours),
+        (4, 320, 320)
+    );
+    let held_one = share_of(&[one]);
+    assert_eq!(
+        (held_one.hours, held_one.dues_hours),
+        (320, 320 - 160),
+        "one held household lowers dues by one worker's hours"
+    );
+    // Holding three of the four, more than the two employed, leaves no hours that owe: the held
+    // households are among those at work.
+    assert_eq!(share_of(&[three]).dues_hours, 0);
+    let (free_pay, free_dues) =
+        dues_taken(&config, &state, &catalog, (&transition, &receipts), free);
+    let (held_pay, held_dues) = dues_taken(
+        &config,
+        &state,
+        &catalog,
+        (&transition, &receipts),
+        held_one,
+    );
+    // The pay of one worker's 160 hours, after the tax on wages, is the pay the hold took off.
+    let pay_off = free_pay - held_pay;
+    assert_eq!(pay_off * 2, free_pay, "160 of 320 hours");
+    let rate = i128::from(MEMBER_DUES_BPS);
+    assert_eq!(free_dues, free_pay * rate / 10_000);
+    assert_eq!(held_dues, held_pay * rate / 10_000);
+    assert_eq!(
+        free_dues - held_dues,
+        pay_off * rate / 10_000,
+        "the hold lowers dues by exactly the held hours' pay at the dues rate"
+    );
 }
 
 /// ADR360 R3, ADR363 R2: the meeting reads the groups paid a wage at the workplace the period's

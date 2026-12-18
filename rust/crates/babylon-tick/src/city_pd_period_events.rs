@@ -481,6 +481,7 @@ fn adoption_events(
         &after.state.cases,
         record,
         after.known_members(),
+        &after.detained_before(period),
         period,
     )
     .map_err(|_| EventError::InputMismatch)?;

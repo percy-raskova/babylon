@@ -17,7 +17,8 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, PerceivedThreat, StateForces,
+    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, ForceKind, PerceivedThreat,
+    StateForces,
     StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
@@ -133,6 +134,7 @@ impl CityPdRegister {
                 &self.state.cases,
                 record,
                 self.known_members(),
+                &self.detained_before(tick),
                 tick,
             )?;
             // The detentions are decided after the tree's turn, from what the turn left of each
@@ -179,12 +181,23 @@ impl CityPdRegister {
     }
 
     /// How many members City PD's file names: none until a meeting lead or a captured public
-    /// record names one.
+    /// record names one. The file never drops anyone, so the count never falls (the Director's
+    /// ruling of 2026-12-17).
     #[must_use]
     pub fn known_members(&self) -> u64 {
         self.detention
             .as_ref()
             .map_or(0, CityPdDetentionRecord::known_members)
+    }
+
+    /// The forces that began a detention in a period before `period`, which the State's tree
+    /// reads when it decides at the close of `period`: none without the detention act.
+    #[must_use]
+    pub fn detained_before(&self, period: u64) -> BTreeSet<ForceKind> {
+        self.detention
+            .as_ref()
+            .map(|record| record.detained_before(period))
+            .unwrap_or_default()
     }
 
     /// The register with the detention act under `terms` (ADR344 R1): nothing filed, decided

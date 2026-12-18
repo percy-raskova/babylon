@@ -49,6 +49,7 @@ fn pending() -> PendingDetention {
             organization_id: 90,
             documented_ties: 5,
             recent_records: 0,
+            former_member: false,
         }],
         available: EventCost {
             hours: 120,

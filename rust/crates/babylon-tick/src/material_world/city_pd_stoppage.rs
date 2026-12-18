@@ -109,6 +109,7 @@ mod tests {
             organization_id: ORGANIZATION,
             workplace_id: WORKPLACE,
             organizer_member: OrganizationMemberId::derive(ORGANIZATION, [1; 32]).to_bytes(),
+            members: None,
         }
     }
 

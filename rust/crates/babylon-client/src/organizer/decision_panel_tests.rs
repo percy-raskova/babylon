@@ -40,6 +40,7 @@ fn ranked(byte: u8, documented_ties: u64, recent_records: u64) -> RankedParticip
         organization_id: 90,
         documented_ties,
         recent_records,
+        former_member: false,
     }
 }
 

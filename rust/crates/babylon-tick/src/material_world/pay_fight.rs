@@ -415,6 +415,11 @@ pub(super) fn whole_member_workplaces(
 /// one worker a household, as many as the group still employs there, at the group's hours a person. In order of
 /// household, workplace and unit. None where the organization has no account of its own.
 ///
+/// A slice whose member identity `held` names is held by a force in the next period and pays no dues while held
+/// (the Director's ruling of 2026-12-16): the share owes dues on its hours less one worker's hours for each held
+/// household. A held household is one of the share's workers, so it lowers dues even where the group employs fewer
+/// than the share's households there.
+///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub(super) fn member_shares(
@@ -422,6 +427,7 @@ pub(super) fn member_shares(
     state: &OrganizerState,
     material: &MaterialCircuitState,
     workers: &[GroupWorkers],
+    held: &BTreeSet<[u8; 32]>,
 ) -> Result<Vec<MemberShare>, MaterialWorldError> {
     let (Some(book), Some(collection)) = (&state.organization, &config.collection) else {
         return Ok(Vec::new());
@@ -436,8 +442,20 @@ pub(super) fn member_shares(
             .find(|row| (row.household, row.site_id, row.unit_id) == (household, site_id, unit_id));
         let (employed, hours_per_worker) =
             group.map_or((0, 0), |row| (row.workers, row.hours_per_worker));
-        let hours = households
-            .min(employed)
+        let working = households.min(employed);
+        let hours = working
+            .checked_mul(hours_per_worker)
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        let mut held_households = 0_u64;
+        for (member, slice) in book.roster.slices_of(household.as_bytes(), site, unit) {
+            if held.contains(&member.id.to_bytes()) {
+                held_households = held_households
+                    .checked_add(slice.households)
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+            }
+        }
+        let dues_hours = working
+            .saturating_sub(held_households)
             .checked_mul(hours_per_worker)
             .ok_or(MaterialWorldError::Arithmetic)?;
         out.push(MemberShare {
@@ -448,6 +466,7 @@ pub(super) fn member_shares(
             households,
             group_households: group_households(material, household).unwrap_or(employed),
             hours,
+            dues_hours,
         });
     }
     Ok(out)

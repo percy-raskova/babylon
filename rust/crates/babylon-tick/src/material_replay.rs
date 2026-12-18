@@ -5,7 +5,8 @@
 
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
-use crate::class_reading::{self, ClassReadingEffects, ClassReadingError, ClassReceipts};
+use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
+use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours::{self, HouseholdWageHours};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
@@ -67,6 +68,8 @@ pub enum MaterialBaseError {
     Staffing(MaterialStaffingError),
     /// The class reading of ADR342 refused the period's receipts or its hypergraph.
     ClassReading(ClassReadingError),
+    /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
+    ClassOrientation(ClassOrientationError),
     Company(CompanyGraphError),
     CompanyFieldOwner {
         rule_id: String,
@@ -473,6 +476,17 @@ impl MaterialBaseInputs<'_> {
                 self.catalog,
                 self.opening.state(),
                 &transition,
+                self.opening
+                    .organizer_state()
+                    .and_then(|state| {
+                        Movement::read(
+                            state,
+                            self.opening.organizer_journal(),
+                            self.opening.city_pd(),
+                            self.forces,
+                        )
+                    })
+                    .as_ref(),
             )?;
             let world = self.opening.prepare_transition(
                 self.catalog,
@@ -508,6 +522,7 @@ fn read_classes(
     catalog: &MaterialCatalog,
     before: &MaterialCircuitState,
     transition: &MaterialCircuitTransition,
+    movement: Option<&Movement>,
 ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
     // Without the class layer the ledger is not folded, so the period's bytes are unchanged.
     let wage_hours = if class_reading::has_class_layer(graph) {
@@ -516,7 +531,7 @@ fn read_classes(
     } else {
         HouseholdWageHours::new()
     };
-    class_reading::apply_class_reading(
+    let read = class_reading::apply_class_reading(
         graph,
         context,
         composition,
@@ -531,8 +546,26 @@ fn read_classes(
             wage_hours: &wage_hours,
         },
     )
-    .map(ClassReadingEffects::into_audit_receipts)
-    .map_err(MaterialBaseError::ClassReading)
+    .map_err(MaterialBaseError::ClassReading)?;
+    // Where each household survives, read from the same period after its classes (ledger 1.2).
+    let oriented = class_orientation::apply_class_orientation(
+        graph,
+        context,
+        composition,
+        OrientationReceipts {
+            stakes: read.stakes(),
+            consumption: &transition.household_consumption,
+            services: &transition.household_services,
+            demand: &transition.household_demand,
+            tiers: &transition.household_tiers,
+            programs: &transition.public_programs,
+            movement,
+        },
+    )
+    .map_err(MaterialBaseError::ClassOrientation)?;
+    let mut receipts = read.into_audit_receipts();
+    receipts.extend(oriented.into_audit_receipts());
+    Ok(receipts)
 }
 
 /// Closed errors at the material session boundary.

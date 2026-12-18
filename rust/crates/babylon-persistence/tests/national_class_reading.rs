@@ -512,14 +512,71 @@ fn assert_lumpen(live: &MaterialReplaySession<HypergraphStore>, receipts: &Mater
     );
 }
 
+/// Each class's own node carries its class's sums of this period, and the fundamental theorem's imperial
+/// rent on them: the hours back through wages beyond the hours given, zero when no more came back.
+/// Returns the country's imperial rent in micro-hours and how many classes carry any.
+fn assert_bodies(live: &MaterialReplaySession<HypergraphStore>) -> (u128, usize) {
+    let graph = live.graph_session().graph();
+    let mut classes = BTreeMap::new();
+    for hyperedge in graph.hyperedges("CLASS") {
+        let key = |field| {
+            integer(
+                graph
+                    .hyperedge_attribute(hyperedge, field)
+                    .expect("a class names its place and relation"),
+            )
+        };
+        assert!(classes
+            .insert((key("class/county-fips"), key("class/relation")), hyperedge)
+            .is_none());
+    }
+    let bodies = graph.nodes("CLASS_BODY");
+    assert_eq!(bodies.len(), classes.len(), "one body for each class");
+    let (mut rent, mut bribed) = (0_u128, 0_usize);
+    for body in bodies {
+        let read = |field| integer(graph.node_attribute(body, field).expect("a body amount"));
+        let hyperedge = classes[&(read("class-body/county-fips"), read("class-body/relation"))];
+        let sum = |field| {
+            graph
+                .members_of(hyperedge)
+                .expect("the class exists")
+                .into_iter()
+                .map(|member| class_print::membership_amount(graph, hyperedge, member, field))
+                .sum::<u128>()
+        };
+        assert_eq!(read("class-body/persons"), sum("class/persons"));
+        assert_eq!(
+            read("class-body/hours-commanded"),
+            sum("class/hours-commanded")
+        );
+        // The hours given are the hours on the clock and on paid visits; the memberships write the
+        // visits' hours among the hours of unknown kind.
+        let given = read("class-body/hours-given");
+        let at_work = sum("class/hours") * 1_000_000;
+        assert!(given >= at_work && given <= at_work + sum("class/hours-unknown"));
+        let commanded = read("class-body/hours-commanded");
+        let expected = commanded.saturating_sub(given);
+        assert_eq!(
+            read("class-body/imperial-rent"),
+            expected,
+            "the fundamental theorem on the class"
+        );
+        rent += expected;
+        bribed += usize::from(expected > 0);
+    }
+    (rent, bribed)
+}
+
 #[test]
 fn each_period_reads_its_relations_into_the_class_hypergraph_and_replays() {
     let capture = capture(Setting::On);
     let mut live = session(&capture);
     let (first, first_hash) = advance(&mut live);
     assert_conserved(&live, &first);
+    assert_bodies(&live);
     let (second, second_hash) = advance(&mut live);
     assert_conserved(&live, &second);
+    assert_bodies(&live);
     drop(live);
     let mut replay = session(&capture);
     assert_eq!(advance(&mut replay).1, first_hash, "period one replays");
@@ -584,6 +641,10 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
             "period {period}: the game's graph has its class layer"
         );
         assert_conserved(&live, &receipts);
+        let (rent, bribed) = assert_bodies(&live);
+        println!(
+            "class game: period {period} imperial rent {rent} micro-hours on {bribed} classes"
+        );
     }
 }
 
@@ -650,4 +711,85 @@ fn print_the_class_hypergraph_of_each_period() {
         print_lines(&class_print::lumpen_lines(*period, reading, 10));
     }
     println!("CLASS END: {closed} of {periods} periods closed");
+}
+
+/// Persons and households by corner, in the country and by relation, from the class hypergraph's
+/// orientation (ledger 1.2).
+fn orientation_lines(period: u64, graph: &HypergraphStore) -> Vec<String> {
+    const CORNERS: [&str; 5] = ["unread", "liberal", "revolutionary", "fascist", "stranded"];
+    const RELATIONS: [&str; 6] = ["P", "LA", "reserve", "lumpen", "ownership", "revenue"];
+    let mut persons = [[0_u128; 5]; 6];
+    let mut households: BTreeMap<NodeId, usize> = BTreeMap::new();
+    for hyperedge in graph.hyperedges("CLASS") {
+        let relation = usize::try_from(integer(
+            graph
+                .hyperedge_attribute(hyperedge, "class/relation")
+                .expect("a relation"),
+        ))
+        .expect("a relation index");
+        for member in graph.members_of(hyperedge).expect("members") {
+            let read = |field| {
+                integer(
+                    graph
+                        .membership_attribute(hyperedge, member, field)
+                        .expect("an orientation field"),
+                )
+            };
+            let corner = usize::try_from(read("class/corner")).expect("a corner index");
+            let corner_without =
+                usize::try_from(read("class/corner-without")).expect("a corner index");
+            let without = read("class/without");
+            let everyone = read("class/persons");
+            persons[relation][corner] += everyone - without;
+            persons[relation][corner_without] += without;
+            households.insert(member, corner);
+        }
+    }
+    let mut counted = [0_usize; 5];
+    for corner in households.values() {
+        counted[*corner] += 1;
+    }
+    let mut lines = vec![format!(
+        "ORIENT {period} households by where their persons who went along land {}",
+        CORNERS
+            .iter()
+            .zip(counted)
+            .map(|(name, count)| format!("{name}={count}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    )];
+    for (relation, row) in RELATIONS.iter().zip(persons) {
+        lines.push(format!(
+            "ORIENT {period} {relation} persons {}",
+            CORNERS
+                .iter()
+                .zip(row)
+                .map(|(name, count)| format!("{name}={count}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
+    }
+    lines
+}
+
+/// The class orientation of the game's country, period by period.
+#[test]
+#[ignore = "prints CLASS_PERIODS periods of the game's class orientation (13 unless set)"]
+fn print_the_class_orientation_of_each_period() {
+    let periods = periods_asked();
+    let mut live = capture_class_game()
+        .create_foundation(
+            ReplaySessionId::try_from("class/game-orientation").expect("stable campaign"),
+            ReplaySeed::new(319),
+        )
+        .expect("the class game's foundation")
+        .into_session()
+        .expect("a typed replay session");
+    for period in 1..=periods {
+        if let Err(reason) = try_advance(&mut live) {
+            println!("ORIENT STOP: period {period} did not close: {reason}");
+            break;
+        }
+        print_lines(&orientation_lines(period, live.graph_session().graph()));
+    }
 }

@@ -1,9 +1,9 @@
 //! The county's class graph is aggregated from stored rows alone, exactly or not at all.
 
 use super::{
-    ClassLink, ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, ObserverEconomyError,
-    OtherOwners, OwnerNode, StoredClassGraph, StoredHyperedge, StoredMember, WorkforceGroup,
-    WorkforceGroupKey, WorkplacePlacement,
+    ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph,
+    ObserverEconomyError, OtherOwners, OwnerNode, StoredClassGraph, StoredHyperedge, StoredMember,
+    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
 };
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::geography::CountyGeoid;
@@ -231,6 +231,7 @@ fn stored() -> StoredClassGraph {
             workforce("idle", vec![worker("h1", [0.0; 4])]),
         ],
         owners: owner_edges,
+        rents: BTreeMap::new(),
     }
 }
 
@@ -266,7 +267,13 @@ fn a_class_node_sums_its_households_exactly() {
             hours_commanded_micros: 3_000_000,
             hours_unknown_micros: 0,
             units_unmeasured_micros: 0,
+            imperial_rent_micros: None,
             banded: None,
+            // Memberships written before the orientation carry no corner: not yet read.
+            orientation: ClassOrientation {
+                unread: 14,
+                ..ClassOrientation::default()
+            },
         }
     );
     assert_eq!(graph.classes[2].households, 0);
@@ -624,4 +631,108 @@ fn a_named_owner_takes_the_label_of_its_company_in_the_roster() {
         graph.owners[1..].iter().all(|owner| owner.label.is_none()),
         "a company the roster does not hold keeps its graph name alone"
     );
+}
+
+/// The stored imperial rent of each class body of Wayne, in millionths of an hour.
+fn rents(amounts: [f64; 6]) -> BTreeMap<String, u64> {
+    ClassRelation::ALL
+        .into_iter()
+        .zip(amounts)
+        .map(|(relation, rent)| {
+            (
+                format!("class-body-26163-{}", relation.tag()),
+                rent.to_bits(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_class_node_reads_the_imperial_rent_of_its_body() {
+    let mut rows = stored();
+    rows.rents = rents([0.0, 7.0 * MILLION + 1.0, 0.0, 0.0, 0.0, 0.0]);
+    let graph = super::aggregate(wayne(), &rows, &workplaces()).expect("the stored rows are whole");
+    assert_eq!(
+        graph.classes.map(|node| node.imperial_rent_micros),
+        [Some(0), Some(7_000_001), Some(0), Some(0), Some(0), Some(0)]
+    );
+}
+
+#[test]
+fn a_period_before_the_class_bodies_reads_no_rent() {
+    assert!(read()
+        .classes
+        .iter()
+        .all(|node| node.imperial_rent_micros.is_none()));
+}
+
+#[test]
+fn a_missing_or_inexact_body_rent_refuses_the_reading() {
+    let mut rows = stored();
+    rows.rents = rents([0.0; 6]);
+    rows.rents.remove("class-body-26163-lumpen");
+    assert_eq!(
+        super::aggregate(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
+    rows.rents = rents([0.5, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(
+        super::aggregate(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
+}
+
+#[test]
+fn a_class_node_counts_its_persons_by_where_their_households_survive() {
+    let mut stored = stored();
+    for edge in &mut stored.classes {
+        for member in &mut edge.members {
+            // h2's persons all went without, and no provision reaches them.
+            let (corner, without) = match member.name.as_str() {
+                "h1" => (1.0_f64, 0.0),
+                "h2" => (1.0, f64::from_bits(member.values["class/persons"])),
+                _ => (3.0, 0.0),
+            };
+            for (field, value) in [
+                ("class/corner", corner),
+                ("class/corner-without", 4.0),
+                ("class/without", without),
+            ] {
+                member.values.insert(field.to_owned(), value.to_bits());
+            }
+        }
+    }
+    let graph =
+        super::aggregate(wayne(), &stored, &workplaces()).expect("the stored rows are whole");
+    let proletariat = graph.classes[0].orientation;
+    assert_eq!(proletariat.unread, 0);
+    assert_eq!(
+        proletariat.liberal + proletariat.stranded,
+        graph.classes[0].persons
+    );
+    assert_eq!(proletariat.stranded, 4, "h2's four persons went without");
+    assert_eq!(proletariat.order_holds(), proletariat.liberal);
+    assert_eq!(graph.classes[1].orientation.fascist, 2);
+    assert_eq!(graph.classes[1].orientation.order_holds(), 2);
+}
+
+#[test]
+fn a_corner_that_is_no_corner_refuses_the_reading() {
+    let mut stored = stored();
+    let member = &mut stored.classes[0].members[0];
+    member
+        .values
+        .insert("class/corner".to_owned(), 5.0_f64.to_bits());
+    assert!(super::aggregate(wayne(), &stored, &workplaces()).is_err());
+}
+
+#[test]
+fn more_persons_without_than_the_membership_has_refuses_the_reading() {
+    let mut stored = stored();
+    let member = &mut stored.classes[0].members[0];
+    let persons = f64::from_bits(member.values["class/persons"]);
+    member
+        .values
+        .insert("class/without".to_owned(), (persons + 1.0).to_bits());
+    assert!(super::aggregate(wayne(), &stored, &workplaces()).is_err());
 }

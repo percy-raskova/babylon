@@ -1,5 +1,5 @@
 //! National admission uses supplied checked source bytes only.
-use super::preset::NationalGraph;
+use super::preset::{ClassTheory, NationalGraph};
 use super::{
     EconomicCatalogError, EconomicCatalogInput, EconomicOpening, EconomicSourceView,
     SourceArtifactKind as Kind,
@@ -50,6 +50,17 @@ pub(super) struct NationalSources {
     ages: Option<NationalAgeReference>,
     world: WorldReference,
     transport: NationalTransportReference,
+}
+
+impl NationalSources {
+    /// Whether the roster holds the theory rules on the class bodies (ADR365).
+    pub(super) const fn class_theory(&self) -> ClassTheory {
+        if self.class_hypergraph {
+            ClassTheory::Included
+        } else {
+            ClassTheory::Left
+        }
+    }
 }
 impl NationalSources {
     pub(super) fn admit(
@@ -218,20 +229,24 @@ fn validate_graph_sources(
         return Err(EconomicCatalogError::Source(Kind::NationalGamePolicy));
     }
     validate_declarations(input)?;
-    admit_rule_pack(input, graph)
+    admit_rule_pack(input, graph, ClassTheory::of_policy(Some(policy)))
 }
 
 /// The captured rule pack holds every shipped rule the campaign's sections require, unchanged, and
 /// any rule a modder added passes the BSL checker and the governance tables.
-pub(super) fn admit_rule_pack(input: &EconomicCatalogInput, graph: NationalGraph) -> Result<()> {
+pub(super) fn admit_rule_pack(
+    input: &EconomicCatalogInput,
+    graph: NationalGraph,
+    class_theory: ClassTheory,
+) -> Result<()> {
     let shipped = if input.county_review.is_some() {
-        super::preset::national_county_review_rules(graph)
+        super::preset::national_county_review_rules(graph, class_theory)
     } else if input.city_pd.is_some() {
-        super::preset::national_city_pd_rules(graph)
+        super::preset::national_city_pd_rules(graph, class_theory)
     } else if input.organizer.is_some() {
-        super::preset::national_organizer_rules(graph)
+        super::preset::national_organizer_rules(graph, class_theory)
     } else {
-        super::preset::national_material_rules(graph)
+        super::preset::national_material_rules(graph, class_theory)
     };
     let declarations = std::str::from_utf8(super::capture::source(input, Kind::GraphDeclarations)?)
         .map_err(|_| EconomicCatalogError::Source(Kind::GraphDeclarations))?;

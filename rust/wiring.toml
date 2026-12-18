@@ -220,6 +220,16 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "The county review session after City PD (hearings, county pay)."
 
 [[subsystem]]
+id = "rule/national/class-theory"
+kind = "rule-file"
+status = "god-mode"
+producer = "content/scenarios/national/class-theory.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/class-theory.bsl"
+effect = "Each class body's imperial rent in hours (commanded past given, ADR365), as the class screen's '· N hours of imperial rent'."
+reason = "In the roster only with [class_hypergraph] on, and shown only on the god-mode class screen (G key). No rule or player view reads the rent yet: the consciousness gate that would use it waits on ADR171 OQ9's guard."
+tracking = "PER-405"
+
+[[subsystem]]
 id = "rule/michigan/material-cycle"
 kind = "rule-file"
 status = "live"
@@ -295,7 +305,7 @@ kind = "rule-file"
 status = "test-only"
 producer = "rust/crates/babylon-tick/content/rules/fundamental-theorem.bsl"
 effect = "The fundamental theorem (economics namespace)."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare. Its theorem runs live, re-framed in hours on the class bodies, as rule/national/class-theory (ADR365)."
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
@@ -886,6 +896,17 @@ status = "live"
 producer = "rust/crates/babylon-tick/src/material_world/engagement.rs::offer"
 consumer = "rust/crates/babylon-client/src/organizer/contact.rs::reading"
 effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck."
+
+[[subsystem]]
+id = "feature/class-orientation"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::orientation_line"
+effect = "Each period every household lands liberal, revolutionary, fascist or stranded; the class screen counts each class's persons by corner, and a Contact fight the State failed proves the movement's provision (ADR366)."
+reason = "The counts show only on the class screen, which opens on the G key in god mode. Elections and the legislative route read ClassOrientation once they are built."
+tracking = "PER-421"
+target = "2 — Interface stage 3"
 
 [[subsystem]]
 id = "feature/causal-event-page"

@@ -38,6 +38,7 @@ use babylon_bsl::structural_verbs::{
 };
 use babylon_bsl::types::{BslType, FieldKind};
 use babylon_bsl::write_log::{CollectingWriteLog, WriteRecord};
+use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
@@ -90,6 +91,8 @@ pub enum ClassReadingError {
     Shape(HyperedgeId),
     /// A `CLASS` hyperedge carries no readable relation.
     Relation(HyperedgeId),
+    /// A `CLASS` hyperedge's own `CLASS_BODY` node, named by its place and relation, did not resolve.
+    Body(MaterialStaffingError),
     /// A household stands twice in one class relation.
     DuplicateMember(HyperedgeId),
     /// A received amount has no membership to carry it, so the reading would not conserve it.
@@ -128,11 +131,29 @@ impl From<EvalError> for ClassReadingError {
     }
 }
 
+/// What one household's income this period owes to the order rather than to its own labour, as the
+/// class orientation reads it: its wages and the hours they brought back against the hours it gave,
+/// and what it took as an owner and from public budgets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HouseholdStake {
+    /// Wages from workplaces, in micro-units.
+    pub wages: u64,
+    /// The micro-hours its wages brought back (ADR322 H1).
+    pub commanded: u128,
+    /// The micro-hours it gave: on the clock and on agencies' paid visits (ADR322 H4).
+    pub given: u128,
+    /// Ownership distributions, in micro-units.
+    pub distributions: u64,
+    /// Public budget transfers, in micro-units.
+    pub transfers: u64,
+}
+
 /// The recorded writes and their audit receipts; both empty when the graph has no class layer.
 #[derive(Debug, Default)]
 pub struct ClassReadingEffects {
     writes: Vec<WriteRecord>,
     audit_receipts: Vec<AuditReceipt>,
+    stakes: BTreeMap<NodeId, HouseholdStake>,
 }
 
 impl ClassReadingEffects {
@@ -148,6 +169,12 @@ impl ClassReadingEffects {
     #[must_use]
     pub fn into_audit_receipts(self) -> Vec<AuditReceipt> {
         self.audit_receipts
+    }
+    /// Each household's stake in the order this period, by household node; a household with no
+    /// wage, distribution or transfer has none.
+    #[must_use]
+    pub fn stakes(&self) -> &BTreeMap<NodeId, HouseholdStake> {
+        &self.stakes
     }
 }
 
@@ -167,6 +194,7 @@ pub fn apply_class_reading(
     }
     validate_fields(context)?;
     let amounts = Amounts::read(graph, context, composition, receipts)?;
+    let stakes = stakes(&amounts)?;
     let places = read_places(graph, context, &amounts)?;
     let mut lumpen = BTreeMap::new();
     let mut banded = Vec::with_capacity(places.len());
@@ -203,7 +231,26 @@ pub fn apply_class_reading(
     Ok(ClassReadingEffects {
         writes: log.records,
         audit_receipts,
+        stakes,
     })
+}
+
+/// Each household's stake in the order, from the period's amounts.
+fn stakes(amounts: &Amounts) -> Result<BTreeMap<NodeId, HouseholdStake>, ClassReadingError> {
+    let mut stakes: BTreeMap<NodeId, HouseholdStake> = BTreeMap::new();
+    for (household, seller) in wage_sellers(amounts)? {
+        let stake = stakes.entry(household).or_default();
+        stake.wages = seller.cell.wages;
+        stake.commanded = seller.hours.commanded;
+        stake.given = seller.given()?;
+    }
+    for (household, paid) in &amounts.distributions {
+        stakes.entry(*household).or_default().distributions = *paid;
+    }
+    for (household, paid) in &amounts.transfers {
+        stakes.entry(*household).or_default().transfers = *paid;
+    }
+    Ok(stakes)
 }
 
 /// Whether the graph carries the class hypergraph, so a period's reading reads anything.
@@ -227,6 +274,22 @@ const INCOME: &str = "class/income";
 /// A place's `LUMPEN` hyperedge field: 1 when its households were banded this period, else 0.
 const BANDED: &str = "class/banded";
 const COMMANDED: &str = "class/hours-commanded";
+/// Each `CLASS` hyperedge's own node, the subject the theory rules read (the lead's approval of
+/// 2026-12-17): a rule cannot take a hyperedge as its subject.
+const BODY: &str = "CLASS_BODY";
+const COUNTY_FIPS: &str = "class/county-fips";
+/// A class body's persons, the sum of its members' `class/persons`.
+const BODY_PERSONS: &str = "class-body/persons";
+/// A class body's hours given, in micro-hours: its members' hours on the clock and on agencies' paid
+/// visits, the hours the bribe test of ADR322 H1 and H4 sets against the hours back through wages.
+const BODY_GIVEN: &str = "class-body/hours-given";
+/// A class body's hours back through wages, in micro-hours: its members' `class/hours-commanded`.
+const BODY_COMMANDED: &str = "class-body/hours-commanded";
+const BODY_FIELDS: [(&str, BslType); 3] = [
+    (BODY_PERSONS, BslType::Int),
+    (BODY_GIVEN, BslType::Real),
+    (BODY_COMMANDED, BslType::Real),
+];
 const UNKNOWN: &str = "class/hours-unknown";
 const UNMEASURED: &str = "class/units-unmeasured";
 
@@ -260,6 +323,14 @@ fn validate_fields(context: StaffingEffectContext<'_>) -> Result<(), ClassReadin
     if !context.types.fields.contains_key(RELATION) {
         return Err(ClassReadingError::FieldDeclaration(RELATION));
     }
+    for (field, ty) in BODY_FIELDS {
+        if !context.types.fields.get(field).is_some_and(|declaration| {
+            declaration.ty == ty && declaration.kind == FieldKind::Extensive
+        }) || context.types.membership_fields.contains_key(field)
+        {
+            return Err(ClassReadingError::FieldDeclaration(field));
+        }
+    }
     if !context
         .types
         .fields
@@ -284,6 +355,18 @@ enum Relation {
 }
 
 impl Relation {
+    /// The local-name tag of the relation, as the opening names a place's class and its body.
+    const fn tag(self) -> &'static str {
+        match self {
+            Self::Proletariat => "proletariat",
+            Self::LabourAristocracy => "labour-aristocracy",
+            Self::LabourReserve => "labour-reserve",
+            Self::Lumpen => "lumpen",
+            Self::Ownership => "ownership",
+            Self::PublicRevenue => "public-revenue",
+        }
+    }
+
     fn from_member(member: &str) -> Option<Self> {
         match member {
             "PROLETARIAT" => Some(Self::Proletariat),
@@ -839,6 +922,7 @@ fn plan(
     let mut in_place = BTreeSet::new();
     for hyperedge in graph.hyperedges(CLASS) {
         let relation = relation(graph, context, hyperedge)?;
+        let mut totals = BodyTotals::default();
         for household in graph
             .members_of(hyperedge)
             .map_err(ClassReadingError::Graph)?
@@ -861,7 +945,13 @@ fn plan(
             {
                 writes.push(write(hyperedge, household, field, value)?);
             }
+            let given = match sellers.get(&household) {
+                Some(seller) if seller.reads == relation => seller.given()?,
+                _ => 0,
+            };
+            totals.add(values[0], given, u128::from(values[3]))?;
         }
+        writes.extend(body_writes(graph, context, hyperedge, relation, &totals)?);
     }
     for (relation, amounts, family) in [
         (Relation::LabourReserve, &amounts.reserve, "LABOUR_RESERVE"),
@@ -890,6 +980,68 @@ fn plan(
         return Err(ClassReadingError::Unplaced("WAGE_SELLING"));
     }
     Ok(writes)
+}
+
+/// One class's sums over its members, written to its body.
+#[derive(Clone, Copy, Debug, Default)]
+struct BodyTotals {
+    persons: u64,
+    given: u128,
+    commanded: u128,
+}
+
+impl BodyTotals {
+    fn add(&mut self, persons: u64, given: u128, commanded: u128) -> Result<(), ClassReadingError> {
+        add(&mut self.persons, persons)?;
+        self.given = self
+            .given
+            .checked_add(given)
+            .ok_or(ClassReadingError::Arithmetic)?;
+        self.commanded = self
+            .commanded
+            .checked_add(commanded)
+            .ok_or(ClassReadingError::Arithmetic)?;
+        Ok(())
+    }
+}
+
+/// The writes of one class's sums to its body: the `CLASS_BODY` node the opening names
+/// `class-body-<place>-<relation>`, read fresh each period like its memberships.
+fn body_writes(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    hyperedge: HyperedgeId,
+    relation: Relation,
+    totals: &BodyTotals,
+) -> Result<[PendingWrite; 3], ClassReadingError> {
+    let fips = graph
+        .hyperedge_attribute(hyperedge, COUNTY_FIPS)
+        .map_err(ClassReadingError::Graph)?;
+    if !(fips.is_finite() && fips >= 0.0 && fips.fract() == 0.0 && fips < 100_000.0) {
+        return Err(ClassReadingError::Shape(hyperedge));
+    }
+    let key = StableElementKey::Node {
+        scenario: context.resolver.scenario_scope().to_owned(),
+        local_name: format!("class-body-{fips:05.0}-{}", relation.tag()),
+    };
+    let body = material_staffing::resolve_node(graph, context, &key, BODY)
+        .map_err(ClassReadingError::Body)?;
+    let micro_hours = |value: u128| {
+        u64::try_from(value)
+            .map_err(|_| ClassReadingError::Arithmetic)
+            .and_then(exact_amount)
+    };
+    Ok([
+        (BODY_PERSONS, exact_amount(totals.persons)?),
+        (BODY_GIVEN, micro_hours(totals.given)?),
+        (BODY_COMMANDED, micro_hours(totals.commanded)?),
+    ]
+    .map(|(field, value)| PendingWrite {
+        target: WriteTarget::Node(body),
+        field: field.to_owned(),
+        op: UpdateOp::Set,
+        operand: WriteOperand::Real(value),
+    }))
 }
 
 /// One household's amounts in one class relation of its place: persons, hours, income, and the
@@ -961,6 +1113,16 @@ impl Seller {
     fn is_zero(&self) -> bool {
         self.cell.is_zero() && self.hours == WageHours::default()
     }
+
+    /// The micro-hours the household gave: on the clock and on agencies' paid visits. The wage of
+    /// a paid visit is among the wages that brought hours back, so its hours are among the hours
+    /// given: without them the bribe would be overread.
+    fn given(&self) -> Result<u128, ClassReadingError> {
+        u128::from(self.cell.hours)
+            .checked_mul(MICROS_PER_HOUR)
+            .and_then(|at_work| at_work.checked_add(self.hours.visited))
+            .ok_or(ClassReadingError::Arithmetic)
+    }
 }
 
 /// Every household that sells labour power or got hours back through wages, and the relation it
@@ -980,13 +1142,7 @@ fn wage_sellers(amounts: &Amounts) -> Result<BTreeMap<NodeId, Seller>, ClassRead
         sellers.entry(*household).or_default().hours = *hours;
     }
     for seller in sellers.values_mut() {
-        // The wage of an agency's paid visit is among the wages that brought hours back, so the
-        // hours of the visit are among the hours given: without them the bribe would be overread.
-        let given = u128::from(seller.cell.hours)
-            .checked_mul(MICROS_PER_HOUR)
-            .and_then(|at_work| at_work.checked_add(seller.hours.visited))
-            .ok_or(ClassReadingError::Arithmetic)?;
-        if seller.hours.commanded > given {
+        if seller.hours.commanded > seller.given()? {
             seller.reads = Relation::LabourAristocracy;
         }
     }

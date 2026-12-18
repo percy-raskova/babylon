@@ -1,0 +1,82 @@
+ADR365_class_bodies_and_the_fundamental_theorem_in_hours:
+  status: proposed
+  date: '2026-12-17'
+  title: Each class of ADR342 gets its own node that the theory rules read, and the fundamental theorem runs live on it in hours
+  evidence_class: Derived
+  authority:
+    - >-
+      The project lead, 2026-12-17, approving the class-consciousness plan as
+      the coordinator relayed it: "Each CLASS hyperedge gets its own node that
+      the rules can take as a subject, and the theory rules run on those",
+      with inputs from the hours reading of ADR322 H1 and H4 and nothing
+      invented.
+    - >-
+      ADR322 H1 and H4 (accepted): the bribe is hours that come through wages
+      beyond the hours given, read against hours on the clock, worked or idle.
+    - >-
+      ADR342 (proposed, the class game since the Director's card of
+      2026-12-12): one CLASS hyperedge per place and relation, read fresh
+      each period.
+    - >-
+      ADR171 OQ9 (accepted): the guard against an oppressed nation's
+      bourgeois nationalism ships before any consciousness wiring. This
+      record wires no consciousness and no national channel.
+  context: |
+    The theory rules in rust/crates/babylon-tick/content/rules never run in a
+    campaign. They take SOCIAL_CLASS nodes as subjects, but in the national
+    world a SOCIAL_CLASS node is a staffing cell (ADR342 renames it
+    WORKFORCE_SHARE later). The classes are CLASS hyperedges, and a rule
+    cannot take a hyperedge as its subject.
+  decision: |
+    D1. THE CLASS BODY. Each CLASS hyperedge has one CLASS_BODY node, named
+    class-body-<place>-<relation> and seeded at the opening exactly when the
+    class hypergraph is on. It carries class-body/relation and
+    class-body/county-fips, the same as its hyperedge, and every amount below
+    written whole as zero. The SOCIAL_CLASS staffing cells keep their name:
+    the body needs no rename.
+
+    D2. ITS SUMS. The class reading (class/reading, ADR342) writes each
+    body's sums of the period, fresh, in the same audited write log:
+    class-body/persons, the sum of its members' persons;
+    class-body/hours-given, in micro-hours, its members' hours on the clock
+    and on agencies' paid visits, the amount ADR322 H1 and H4 set against
+    the hours back; and class-body/hours-commanded, in micro-hours, the hours
+    its members' wages brought back. A class without its body refuses the
+    period.
+
+    D3. THE FUNDAMENTAL THEOREM IN HOURS. economics/class-fundamental-theorem
+    (content/scenarios/national/class-theory.bsl, in the national roster
+    exactly when the class hypergraph is on) re-frames
+    content/rules/fundamental-theorem.bsl on the body: value received is the
+    hours back through wages, value produced the hours given, and
+    class-body/imperial-rent is what was received beyond what was given,
+    zero when no more came back. It has no constant and no rate between
+    hours and money. Since each member of a LABOUR_ARISTOCRACY got back more
+    than it gave, only that relation carries rent.
+  consequences: |
+    The class game's graph and every hash of it move: 1,122 nodes and their
+    fields at the opening, the body writes each period, and one rule. The
+    world with the setting off keeps its bytes. The class game's stored
+    graph section grows from 112,410,455 to 112,913,111 bytes, inside its
+    134,217,728-byte bound. The god-mode class screen shows each class's
+    imperial rent in hours, to the nearest hour, beside its persons; a
+    period stored before the bodies reads no rent.
+
+    On the first three periods of the class game the country's imperial rent
+    reads 431,703,270, 281,880,950 and 266,313,813 hours, on 15, 86 and 88
+    classes.
+
+    What this record does not do, and why, is left to the records that do it:
+    consciousness that persists between periods, the gate between survival
+    with a revolution and survival by acquiescence, and imperial rent as a
+    cap on the labour aristocracy's revolutionary side. The first two are
+    consciousness wiring, held behind ADR171 OQ9. The cap needs an
+    exogenous periphery rent whose shape is not a re-framing of
+    imperial-rent.bsl.
+  open_questions:
+    - 'The rest of the theory rules (consciousness, worldview, solidarity, struggle-spark, class-dynamics) need inputs the economy does not produce (solidarity, repression, routing constants). Each needs its own reading in hours or a ruling.'
+  related:
+    - ADR171_national_question_rulings
+    - ADR322_whose_hours
+    - ADR342_class_as_a_hypergraph
+  file: ADR365_class_bodies_and_the_fundamental_theorem_in_hours.yaml

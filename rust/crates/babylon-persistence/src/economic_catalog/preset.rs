@@ -179,8 +179,8 @@ fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogIn
 }
 
 /// Exact authored composition for the playable capture, sharing the economic core.
-pub(super) fn national_organizer_rules(graph: NationalGraph) -> Vec<u8> {
-    let mut rules = national_material_rules(graph);
+pub(super) fn national_organizer_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
+    let mut rules = national_material_rules(graph, classes);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/organizer-cycle.bsl"
@@ -188,8 +188,8 @@ pub(super) fn national_organizer_rules(graph: NationalGraph) -> Vec<u8> {
     rules
 }
 
-pub(super) fn national_city_pd_rules(graph: NationalGraph) -> Vec<u8> {
-    let mut rules = national_organizer_rules(graph);
+pub(super) fn national_city_pd_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
+    let mut rules = national_organizer_rules(graph, classes);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/state-opponent-cycle.bsl"
@@ -198,8 +198,8 @@ pub(super) fn national_city_pd_rules(graph: NationalGraph) -> Vec<u8> {
 }
 
 /// The City PD's rules and the county review's session, which runs after them.
-pub(super) fn national_county_review_rules(graph: NationalGraph) -> Vec<u8> {
-    let mut rules = national_city_pd_rules(graph);
+pub(super) fn national_county_review_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
+    let mut rules = national_city_pd_rules(graph, classes);
     rules.push(b'\n');
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/county-review-cycle.bsl"
@@ -238,7 +238,32 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
 }
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
-pub(super) fn national_material_rules(graph: NationalGraph) -> Vec<u8> {
+/// Whether the national roster holds the theory rules on the class bodies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ClassTheory {
+    Left,
+    Included,
+}
+
+impl ClassTheory {
+    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand.
+    pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
+        if policy.is_some_and(|policy| policy.class_hypergraph) {
+            Self::Included
+        } else {
+            Self::Left
+        }
+    }
+}
+
+/// The theory rules on the class bodies, in the roster exactly when the class hypergraph is on.
+pub(super) const CLASS_THEORY: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
+
+/// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
+/// rules on the class bodies when `classes` includes them (the class hypergraph of ADR342, declared only on the company
+/// graph).
+pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
     let mut rules =
         include_bytes!("../../../../../content/scenarios/national/material-cycle.bsl").to_vec();
     if graph == NationalGraph::Companies {
@@ -246,6 +271,10 @@ pub(super) fn national_material_rules(graph: NationalGraph) -> Vec<u8> {
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
+        if classes == ClassTheory::Included {
+            rules.push(b'\n');
+            rules.extend_from_slice(CLASS_THEORY);
+        }
     }
     rules
 }
@@ -271,7 +300,7 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
     if matches(Kind::GraphDeclarations, NATIONAL_STRUCTURE)
         && matches(
             Kind::Rules,
-            &national_material_rules(NationalGraph::OperatingSites),
+            &national_material_rules(NationalGraph::OperatingSites, ClassTheory::Left),
         )
     {
         for source in &mut input.sources {
@@ -285,7 +314,10 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
                 Kind::Rules => {
                     *source = SourceArtifact::capture(
                         Kind::Rules,
-                        national_material_rules(NationalGraph::Companies),
+                        national_material_rules(
+                            NationalGraph::Companies,
+                            ClassTheory::of_policy(policy.as_ref()),
+                        ),
                     );
                 }
                 _ => {}

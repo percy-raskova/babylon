@@ -906,6 +906,27 @@ consumer = "rust/crates/babylon-tick/src/material_replay.rs::contract_dates"
 effect = "A won contract runs 58 periods (PF11): until its last period a call at its workplace is refused ('Our contract covers that workplace') and the employer does not cut pay there; unasked, it renews as it stands."
 
 [[subsystem]]
+id = "feature/strike-line-orientation"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::credit_of"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::read_classes"
+effect = "A strike call is stamped with the line it was put under and the contract it wins keeps it. Each period a trade-union win's raise, paid on every hour at the won workplace, counts on the order's side of each winner's orientation and out of its comforts, so the class screen's corner counts tilt toward going along; members' struck hours under an anti-imperialist call count in O (the Director's ruling of 2026-12-17 on trade-union strikes)."
+reason = "The corner counts it moves show only in the class screen's full view (god mode). The anti-imperialist raise's side awaits the Director's Q6 and counts with the order meanwhile."
+tracking = "PER-418"
+target = "2027-01-08"
+
+[[subsystem]]
+id = "feature/won-raise-from-imperial-rent"
+kind = "feature"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::won_raises"
+effect = "The class screen draws a trade-union win's raise as paid out of imperial rent, coming in from the periphery, with the persons on a won raise beside each class's orientation."
+reason = "Part 1 of the ruling, screen work. The orientation measures each household's won raise each period but keeps none in the graph: a class/won-raise lane on every class membership puts the campaign foundation 1.1 MB over its 128 MiB bound (the ceremony of 2026-12-11), so the screen work picks where to carry it."
+tracking = "PER-418"
+target = "2027-01-08"
+
+[[subsystem]]
 id = "feature/class-orientation"
 kind = "feature"
 status = "god-mode"

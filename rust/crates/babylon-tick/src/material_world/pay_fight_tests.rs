@@ -12,7 +12,7 @@ use babylon_material_circuit::{
     FundPaymentOrder, GaveWay, LaborCapacityRow, MaterialCatalog, MaterialCircuitState, MemberDues,
     MemberLaborCapacityRow, OrderReceipt, OrganizationAccountId, PayFightBook, PeriodOrders,
     RateOrder, SiteId, StaffingMemberId, StrikeCall, StrikeFund, UnitId, WageShareOrder,
-    WithheldOrder, MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
+    WithheldOrder, WithheldReceipt, MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
 };
 use babylon_practice_contract::{
     MemberRole, OrganizationBook, OrganizationContract, OrganizationMember, OrganizationRoster,
@@ -21,7 +21,7 @@ use babylon_practice_contract::{
     OrganizerGiftConsent, OrganizerHouseholdBinding, OrganizerMeetingOrder,
     OrganizerOrganizingDemand, OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy,
     OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
-    SlideRecord, StrikeLine, CONTRACT_TERM_PERIODS, ORGANIZER_SCHEMA_VERSION,
+    SlideRecord, StateForces, StrikeLine, CONTRACT_TERM_PERIODS, ORGANIZER_SCHEMA_VERSION,
 };
 use std::collections::BTreeSet;
 
@@ -31,6 +31,7 @@ use super::{
     MaterialWorldError, MaterialWorldRegister, PayFightOutcomes, PayFightRegister,
     PreparedMaterialWorld,
 };
+use crate::class_orientation::Movement;
 
 const REGISTER_V7: &[u8] = b"babylon.material-world-register.v7\0";
 const REGISTER_PAY_FIGHT: &[u8] = b"babylon.material-world-register.pf\0";
@@ -816,6 +817,40 @@ fn a_won_contract_keeps_the_line_its_call_was_put_under() {
             );
         }
     }
+}
+
+/// Q8 (b) of the Director's ruling of 2026-12-17 on trade-union strikes: members' struck hours in a period under an
+/// anti-imperialist call count in O as hours given to the organization; under a trade-union call, or a call under
+/// no line, they do not, and hours a household off the roster withheld never do.
+#[test]
+fn members_struck_hours_under_an_anti_imperialist_call_count_as_hours_given_to_the_organization() {
+    let member = FinalDemandPrincipalId::from_bytes([9; 32]);
+    let outsider = FinalDemandPrincipalId::from_bytes([10; 32]);
+    let withheld = |payee: FinalDemandPrincipalId, hours| WithheldReceipt {
+        period: 5,
+        member_id: StaffingMemberId::from_bytes(payee.as_bytes()),
+        site_id: agency_control::site(agency_control::EMPLOYER),
+        payee,
+        rolls_hours: 40,
+        withheld_hours: hours,
+    };
+    let rows = [withheld(member, 30), withheld(outsider, 40)];
+    let organization = |line| {
+        let (_, mut state) = organizer(Some(terms()));
+        state.organization = Some(organization_book());
+        state.strike_call = Some(OrganizerStrikeCall {
+            asked_steps: 1,
+            called_period: 4,
+            workplace: None,
+            line,
+        });
+        Movement::read(&state, None, None, &StateForces::default(), &rows)
+            .expect("an organization")
+            .organization_hours
+    };
+    assert_eq!(organization(Some(StrikeLine::AntiImperialist)), 30);
+    assert_eq!(organization(Some(StrikeLine::TradeUnion)), 0);
+    assert_eq!(organization(None), 0);
 }
 
 /// The organization's state with a contract won at the close of `won_at` at its own workplace: the measured play's

@@ -47,8 +47,8 @@ use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
     FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MaterialCircuitTransition, OrganizationAccountId, PeriodCloseInputs, PeriodOrderError,
-    PeriodOrders, UnitId,
+    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PeriodCloseInputs,
+    PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -487,6 +487,7 @@ impl MaterialBaseInputs<'_> {
                             self.opening.organizer_journal(),
                             self.opening.city_pd(),
                             self.forces,
+                            &withheld_of(&transition),
                         )
                     })
                     .as_ref(),
@@ -514,6 +515,18 @@ impl MaterialBaseInputs<'_> {
             })
         }
     }
+}
+
+/// The hours withheld by order in one closed period (ADR323), in member order.
+fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
+    transition
+        .orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::Withheld(withheld) => Some(*withheld),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The class reading of one closed period, read from the transition's receipts and, for the
@@ -562,6 +575,7 @@ fn read_classes(
             demand: &transition.household_demand,
             tiers: &transition.household_tiers,
             programs: &transition.public_programs,
+            labor_use: &transition.member_labor_use,
             movement,
         },
     )

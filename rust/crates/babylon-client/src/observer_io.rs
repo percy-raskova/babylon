@@ -778,6 +778,15 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_classes_button_leaves_the_shell_running_and_advances_nothing() {
+        let (mut app, requests) = command_app();
+        support::put_at(&mut app, NavigationSnapshot::in_game());
+        dispatch(&mut app, &[ObserverCommand::Classes]);
+        assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
     fn relationship_lens_and_economic_disclosure_do_not_advance_the_campaign() {
         let (mut app, requests) = command_app();
         dispatch(&mut app, &[ObserverCommand::EconomicDetails]);

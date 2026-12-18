@@ -1,0 +1,367 @@
+name: Nightly — Playthrough (ADR343)
+
+# Plays the game end to end every night and checks ADR343's six economy
+# criteria. Three legs play the Wayne County organizer loop headless for 52
+# periods on the real tick, one per session name, with nobody acting
+# (`BABYLON_PLAYTHROUGH_POLICY=hold`) and each close's receipts read economy by
+# economy (`BABYLON_PLAYTHROUGH_WORLD=on`). Two more legs run the paired
+# stoppage of criterion 4 in memory. `tools/adr343_check.py` reads every
+# record, writes the table to the job summary, and a red night opens (or
+# comments on) one `nightly-red` issue that the next green night closes.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"  # daily 03:17 UTC
+  workflow_dispatch:
+    inputs:
+      periods:
+        description: Periods each playthrough plays (ADR343 reads 52)
+        type: string
+        default: "52"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-playthrough
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+  # Workflow inputs arrive absent on a schedule; the run step parses this.
+  PLAYTHROUGH_PERIODS: ${{ inputs.periods || '52' }}
+
+jobs:
+  playthrough:
+    name: Play ${{ matrix.session }} (nobody acting)
+    runs-on: ubuntu-latest
+    # Measured by hand at about an hour for 52 periods; reading the receipts
+    # prepares each period twice. The step's own limit is the binding one.
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        session:
+          - adjusted/national-tick
+          - adjusted/tick-read
+          - adjusted/tick-third
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+
+      - name: Install pinned Rust toolchain
+        run: |
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
+
+      - name: Restore release cargo cache
+        id: cargo-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+          key: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+               'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'contracts/**', \
+               'content/**', 'assets/**', 'src/babylon/data/reference/economy/**') }}"
+          restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+                        'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
+
+      - uses: ./.github/actions/build-postgres
+        id: postgres-image
+
+      - name: Start the runtime PostgreSQL
+        env:
+          IMAGE_ID: ${{ steps.postgres-image.outputs.image-id }}
+        run: |
+          set -euo pipefail
+          conf="$PWD/docker/postgres/postgresql.ci.conf"
+          initdb="$PWD/docker/postgres/initdb"
+          docker run --detach --name babylon-playthrough-pg \
+            --publish 127.0.0.1:5433:5432 \
+            --mount type=volume,target=/var/lib/postgresql/data \
+            --mount "type=bind,source=$conf,target=/etc/postgresql/postgresql.conf,readonly" \
+            --mount "type=bind,source=$initdb,target=/docker-entrypoint-initdb.d,readonly" \
+            --shm-size=1g \
+            --env POSTGRES_USER=test --env POSTGRES_PASSWORD=test --env POSTGRES_DB=babylon_test \
+            "$IMAGE_ID" postgres -c config_file=/etc/postgresql/postgresql.conf
+          # The entrypoint's init server listens on its socket only; the TCP
+          # probe answers once the final server is up with its extensions.
+          for _ in $(seq 1 120); do
+            vector="$(PGPASSWORD=test PGCONNECT_TIMEOUT=1 psql -X -w -qAt -h 127.0.0.1 -p 5433 \
+              -U test -d template1 \
+              -c "SELECT extversion FROM pg_catalog.pg_extension WHERE extname = 'vector'" \
+              2>/dev/null || true)"
+            if [ "$vector" = "0.8.5" ]; then
+              echo "PostgreSQL ready"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs --tail 100 babylon-playthrough-pg >&2
+          echo "PostgreSQL was not ready within 120 seconds" >&2
+          exit 1
+
+      - name: Bootstrap the runtime
+        timeout-minutes: 60
+        env:
+          BABYLON_RUNTIME_DSN: "dbname=babylon_test host=127.0.0.1 port=5433 user=test password=test"
+        working-directory: rust
+        run: |
+          cargo build --release -p babylon-persistence --bin babylon-runtime --locked
+          target/release/babylon-runtime bootstrap
+
+      - name: Play the Wayne organizer loop
+        timeout-minutes: 300
+        env:
+          BABYLON_RUNTIME_DSN: "dbname=babylon_test host=127.0.0.1 port=5433 user=test password=test"
+          BABYLON_PLAYTHROUGH_SESSION: ${{ matrix.session }}
+          BABYLON_PLAYTHROUGH_POLICY: hold
+          BABYLON_PLAYTHROUGH_WORLD: "on"
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          case "$PLAYTHROUGH_PERIODS" in
+            "" | 0* | *[!0-9]*) echo "periods must be a positive whole number" >&2; exit 2 ;;
+          esac
+          export BABYLON_PLAYTHROUGH_PERIODS="$PLAYTHROUGH_PERIODS"
+          export BABYLON_PLAYTHROUGH_OUT="$RUNNER_TEMP/playthrough/record.jsonl"
+          mkdir -p "$RUNNER_TEMP/playthrough"
+          printf '%s\n' "$BABYLON_PLAYTHROUGH_SESSION" > "$RUNNER_TEMP/playthrough/session.txt"
+          cargo test --release -p babylon-persistence --lib --locked wayne_playthrough -- \
+            --ignored --nocapture --exact material_runtime::wayne_playthrough_tests::wayne_playthrough
+
+      - name: Name the record's artifact
+        if: always()
+        id: artifact
+        env:
+          SESSION: ${{ matrix.session }}
+        run: printf 'name=playthrough-%s\n' "${SESSION//\//-}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the record
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ runner.temp }}/playthrough/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Save release cargo cache
+        if: >-
+          success() && matrix.session == 'adjusted/national-tick' &&
+          github.ref == 'refs/heads/dev' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+
+  stoppage:
+    name: Stoppage ${{ matrix.strike }} (criterion 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        strike: ["on", "off"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+
+      - name: Install pinned Rust toolchain
+        run: |
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
+
+      - name: Restore release cargo cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/.rustc_info.json
+            rust/target/release/.cargo-lock
+            rust/target/release/.fingerprint
+            rust/target/release/build
+            rust/target/release/deps
+          key: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+               'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-${{ hashFiles('rust/crates/**', \
+               '!rust/crates/**/target/**', 'rust/*.toml', 'rust/.cargo/**', 'contracts/**', \
+               'content/**', 'assets/**', 'src/babylon/data/reference/economy/**') }}"
+          restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
+                        'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
+
+      # The workplace is chosen at period 6; it stops for periods 6 to 8. Both
+      # runs play 32 periods under one session name, so they are the same run
+      # until the stoppage begins and the fade can be read well after it ends.
+      - name: Run the stoppage on the tick
+        timeout-minutes: 140
+        env:
+          BABYLON_STRIKE: ${{ matrix.strike }}
+          BABYLON_TICK_PERIODS: "32"
+          BABYLON_STRIKE_FROM: "6"
+          BABYLON_STRIKE_PERIODS: "3"
+          BABYLON_TICK_SESSION: adjusted/national-tick
+        working-directory: rust
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/stoppage"
+          cargo test --release -p babylon-persistence --test national_household_units --locked \
+            a_strike_moves_its_suppliers_and_buyers_on_the_tick -- --ignored --nocapture --exact \
+            | tee "$RUNNER_TEMP/stoppage/strike-$BABYLON_STRIKE.log"
+
+      - name: Upload the stoppage print
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: stoppage-${{ matrix.strike }}
+          path: ${{ runner.temp }}/stoppage/
+          if-no-files-found: warn
+          retention-days: 30
+
+  report:
+    name: ADR343 criteria
+    needs: [playthrough, stoppage]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+
+      - name: Download the records
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/records
+
+      - name: Check the criteria
+        id: check
+        env:
+          RECORDS: ${{ runner.temp }}/records
+          PLAYTHROUGH_RESULT: ${{ needs.playthrough.result }}
+          STOPPAGE_RESULT: ${{ needs.stoppage.result }}
+        run: |
+          set -uo pipefail
+          case "$PLAYTHROUGH_PERIODS" in
+            "" | 0* | *[!0-9]*) echo "periods must be a positive whole number" >&2; exit 2 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/report"
+          args=(--periods "$PLAYTHROUGH_PERIODS" --abroad content/scenarios/national-rebuilt/abroad.toml)
+          for record in "$RECORDS"/playthrough-*/record.jsonl; do
+            [ -s "$record" ] && args+=(--run "$record")
+          done
+          on="$RECORDS/stoppage-on/strike-on.log"
+          off="$RECORDS/stoppage-off/strike-off.log"
+          if [ -s "$on" ] && [ -s "$off" ]; then
+            args+=(--strike-on "$on" --strike-off "$off")
+          fi
+          status=0
+          python3 -I tools/adr343_check.py "${args[@]}" \
+            --json-out "$RUNNER_TEMP/report/adr343.json" \
+            --markdown-out "$RUNNER_TEMP/report/adr343.md" || status=$?
+          {
+            cat "$RUNNER_TEMP/report/adr343.md" 2>/dev/null ||
+              echo "The checker wrote no table (exit $status)."
+            echo
+            echo "Playthrough legs: $PLAYTHROUGH_RESULT; stoppage legs: $STOPPAGE_RESULT."
+          } > "$RUNNER_TEMP/report/summary.md"
+          cat "$RUNNER_TEMP/report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          red=false
+          if [ "$status" -ne 0 ] || [ "$PLAYTHROUGH_RESULT" != success ] ||
+            [ "$STOPPAGE_RESULT" != success ]; then
+            red=true
+          fi
+          printf 'red=%s\n' "$red" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: adr343-report
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: warn
+          retention-days: 90
+
+      # Only a full night on dev speaks for the game: a scheduled run, or a
+      # dispatch on dev at ADR343's 52 periods.
+      - name: Open, update or close the red-night issue
+        if: >-
+          always() && steps.check.outputs.red != '' &&
+          (github.event_name == 'schedule' ||
+          (github.ref == 'refs/heads/dev' && env.PLAYTHROUGH_PERIODS == '52'))
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RED: ${{ steps.check.outputs.red }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          prefix="Nightly playthrough failing"
+          pick="[.[] | select(.pull_request == null) | select(.title | startswith(\"$prefix\"))"
+          pick="$pick | .number] | min // empty"
+          open="$(gh api -X GET "repos/$REPO/issues" -f state=open -f labels=nightly-red \
+            -f per_page=100 --jq "$pick")"
+          body="$RUNNER_TEMP/report/issue.md"
+          {
+            echo "Run: $RUN_URL"
+            echo
+            cat "$RUNNER_TEMP/report/summary.md"
+          } > "$body"
+          if [ "$RED" = true ]; then
+            # A red night is a red alert, as for the nightly full suite: the
+            # issue carries the red label and is pinned to the top of the list.
+            # An existing label answers 422, so a failed create is fine.
+            gh api "repos/$REPO/labels" -f name=nightly-red -f color=b60205 \
+              -f "description=Nightly full suite is red" --silent || true
+            gh api "repos/$REPO/labels" -f name=red -f color=d73a4a \
+              -f "description=Red alert: a gate is failing on dev" --silent || true
+            if [ -n "$open" ]; then
+              gh api "repos/$REPO/issues/$open/comments" -F "body=@$body" --silent
+              gh api "repos/$REPO/issues/$open/labels" -f "labels[]=red" --silent
+              echo "Commented on #$open"
+            else
+              open="$(gh api "repos/$REPO/issues" -f "title=$prefix (ADR343 economy criteria)" \
+                -F "body=@$body" -f "labels[]=nightly-red" -f "labels[]=red" --jq '.number')"
+              echo "Opened #$open"
+            fi
+            gh issue pin "$open" --repo "$REPO" || echo "warning: could not pin #$open" >&2
+          elif [ -n "$open" ]; then
+            gh issue unpin "$open" --repo "$REPO" || echo "warning: could not unpin #$open" >&2
+            {
+              echo "Green again: $RUN_URL"
+              echo
+              cat "$RUNNER_TEMP/report/summary.md"
+            } > "$body"
+            gh api "repos/$REPO/issues/$open/comments" -F "body=@$body" --silent
+            gh api -X PATCH "repos/$REPO/issues/$open" -f state=closed \
+              -f state_reason=completed --silent
+            echo "Closed #$open"
+          fi
+
+      - name: Fail a red night
+        if: always() && steps.check.outputs.red == 'true'
+        run: |
+          echo "ADR343's criteria are not all green; see the job summary." >&2
+          exit 1

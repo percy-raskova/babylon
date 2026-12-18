@@ -1,0 +1,49 @@
+running 1 test
+TICK p1 counties at work 158600000
+STRIKE-READ chosen ade115d9: 15 suppliers, 500 buyers, 2 goods sold to workplaces, 1140000 employed | makers 2fdd:355
+STRIKE-READ p6 ade115d9 struck=true withheld_hours=9000 | struck: made=0 sold_to_workplaces=0 bought=30 employed=0 | suppliers: sold_to_struck=0 made=900 sold_all=800 employed=95 | buyers: bought_from_struck=0 bought_its_goods=110 made=400 employed=60
+STRIKE-READ-WHY p6 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p6 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p7 ade115d9 struck=true withheld_hours=9000 | struck: made=0 sold_to_workplaces=0 bought=30 employed=0 | suppliers: sold_to_struck=0 made=900 sold_all=800 employed=95 | buyers: bought_from_struck=0 bought_its_goods=110 made=400 employed=60
+STRIKE-READ-WHY p7 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p7 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p8 ade115d9 struck=true withheld_hours=9000 | struck: made=0 sold_to_workplaces=0 bought=30 employed=0 | suppliers: sold_to_struck=0 made=900 sold_all=800 employed=95 | buyers: bought_from_struck=0 bought_its_goods=110 made=400 employed=60
+STRIKE-READ-WHY p8 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p8 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p9 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=950 sold_all=800 employed=98 | buyers: bought_from_struck=100 bought_its_goods=110 made=600 employed=66
+STRIKE-READ-WHY p9 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p9 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p10 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=950 sold_all=800 employed=98 | buyers: bought_from_struck=100 bought_its_goods=110 made=600 employed=66
+STRIKE-READ-WHY p10 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p10 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p11 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p11 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p11 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p12 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p12 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p12 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p13 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p13 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p13 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p14 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p14 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p14 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p15 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p15 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p15 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p16 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p16 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p16 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p17 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p17 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p17 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p18 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p18 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p18 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p19 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p19 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p19 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+STRIKE-READ p20 ade115d9 struck=false withheld_hours=0 | struck: made=50 sold_to_workplaces=100 bought=30 employed=120 | suppliers: sold_to_struck=30 made=1000 sold_all=800 employed=100 | buyers: bought_from_struck=100 bought_its_goods=110 made=700 employed=70
+STRIKE-READ-WHY p20 ade115d9 | plan: sold=1 unshipped=0 stock=0 buffer=0 planned=1 | x
+STRIKE-READ-CASH p20 ade115d9 cash_dollars=10 | suppliers cash_dollars=5 without_cash=0 | buyers cash_dollars=5 without_cash=0
+test a_strike_moves_its_suppliers_and_buyers_on_the_tick ... ok

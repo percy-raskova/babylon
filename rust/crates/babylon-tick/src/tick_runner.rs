@@ -2425,8 +2425,10 @@ where
     let mut choice_by_sample_subject = HashMap::new();
     let mut material = None;
     // The household pools standing with the movement as this tick's material period closed, kept
-    // for the next period's Contact fights (ADR368).
+    // for the next period's Contact fights (ADR368), and those who would inform for City PD
+    // (ADR369).
     let mut sanctuary = Vec::new();
+    let mut informants = Vec::new();
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
     let opening_venue_sources = material_base.as_ref().map(|inputs| inputs.venue_sources);
     // Read before the material cycle takes the inputs: City PD rolls after it.
@@ -2494,6 +2496,7 @@ where
             audit_receipts.extend(close.company_writes);
             audit_receipts.extend(close.class_writes);
             sanctuary = close.sanctuary;
+            informants = close.informants;
             material = Some(close.world);
             per_rule_considered.push((id.clone(), 1));
             per_rule_fired.push((id.clone(), 1));
@@ -2674,6 +2677,7 @@ where
                     )
                     .map_err(|message| transaction_error(identity, message))?;
                     babylon_practice_contract::keep_engagement_sanctuary(&mut next, &sanctuary);
+                    babylon_practice_contract::keep_engagement_informants(&mut next, &informants);
                     let catalog = organizer_catalog.ok_or_else(|| {
                         transaction_error(
                             identity,

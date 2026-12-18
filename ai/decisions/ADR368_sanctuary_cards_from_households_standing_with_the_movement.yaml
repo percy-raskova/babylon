@@ -66,7 +66,9 @@ ADR368_sanctuary_cards_from_households_standing_with_the_movement:
     R5. NOT YET. Tolerance and Intelligence cards are not built. Informant
     cards are not built: an informant is node 4 of the State's tree, which
     ADR344 R3 lists as a new political act needing its own Director
-    ruling, and the state tree keeps it awaiting that ruling.
+    ruling, and the state tree keeps it awaiting that ruling. (Amended
+    2026-12-18 by ADR369: the Director approved the informant; informant
+    cards are built there.)
   consequences: |
     Positive: the movement's deck grows with the households that stand
     with it, so provision proven in a fight (ADR366) shows at the next

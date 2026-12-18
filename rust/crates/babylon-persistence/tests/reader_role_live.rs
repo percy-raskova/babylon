@@ -1828,6 +1828,9 @@ fn assert_material_stdio_advance(
             | RuntimeSessionResponse::OrganizerStatus { .. } => {
                 panic!("observer-only requests returned an unsolicited organizer response");
             }
+            RuntimeSessionResponse::Continued { .. } => {
+                panic!("no request asked to keep playing past the verdict period");
+            }
             RuntimeSessionResponse::Hello { .. }
             | RuntimeSessionResponse::Switching { .. }
             | RuntimeSessionResponse::Error { .. }

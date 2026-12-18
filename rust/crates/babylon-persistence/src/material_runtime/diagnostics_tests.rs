@@ -47,6 +47,7 @@ fn runtime() -> DurableMaterialRuntime {
         closed_fund: None,
         body_attribution: None,
         history: None,
+        decision: None,
     }
 }
 

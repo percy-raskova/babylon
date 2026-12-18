@@ -1612,6 +1612,7 @@ mod tests {
                 asked_steps: 1,
                 called_period: 1,
                 workplace: None,
+                line: None,
             }),
             pay: None,
             fund: None,

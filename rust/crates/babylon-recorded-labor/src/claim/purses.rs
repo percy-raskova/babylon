@@ -151,6 +151,28 @@ impl Purses {
         }
     }
 
+    /// Purses carried from an earlier period: each household's purse by kind, and the money set aside for each
+    /// of its open orders by kind, as `cash` and `reserves` gave them.
+    #[must_use]
+    pub const fn from_parts(
+        cash: BTreeMap<FinalDemandPrincipalId, Mix>,
+        reserves: BTreeMap<OutboundOrderId, (FinalDemandPrincipalId, Mix)>,
+    ) -> Self {
+        Self { cash, reserves }
+    }
+
+    /// Every household's purse by kind, a purse emptied to zero included.
+    #[must_use]
+    pub const fn cash(&self) -> &BTreeMap<FinalDemandPrincipalId, Mix> {
+        &self.cash
+    }
+
+    /// The money set aside for each open order: the household that set it aside, and its kinds.
+    #[must_use]
+    pub const fn reserves(&self) -> &BTreeMap<OutboundOrderId, (FinalDemandPrincipalId, Mix)> {
+        &self.reserves
+    }
+
     /// What a household's purse holds by kind.
     #[must_use]
     pub fn cash_of(&self, principal: FinalDemandPrincipalId) -> Mix {

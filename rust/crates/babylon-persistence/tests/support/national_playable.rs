@@ -87,6 +87,7 @@ impl Session {
             runtime_session::run_runtime_session(
                 &config,
                 &defines,
+                None,
                 BufReader::new(source),
                 &mut output,
             )

@@ -14,5 +14,6 @@ pub(crate) mod scene;
 
 #[cfg(test)]
 pub(crate) use plugin::support;
+pub(crate) use plugin::ClassesScene;
+pub(crate) use plugin::OPEN_LABEL;
 pub use plugin::{ClassesCommand, ClassesPlugin};
-pub(crate) use plugin::{ClassesScene, KNOWN_ONLY_REFUSAL};

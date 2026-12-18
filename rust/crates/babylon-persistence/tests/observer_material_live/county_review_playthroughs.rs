@@ -177,6 +177,7 @@ impl Driver {
             runtime_session::run_runtime_session(
                 &config,
                 Path::new("/dev/null"),
+                None,
                 BufReader::new(source),
                 &mut output,
             )

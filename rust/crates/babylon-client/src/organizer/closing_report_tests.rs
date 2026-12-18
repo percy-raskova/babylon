@@ -180,6 +180,7 @@ fn the_report_gives_what_the_last_reading_holds() {
                 asked_steps: 2,
                 called_period: 2,
                 workplace: None,
+                line: None,
             }),
             pay: Some(OrganizerStrikePay {
                 rate_micros_per_hour: 25_000_000,

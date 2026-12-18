@@ -100,7 +100,8 @@ fn actual_two_periods_reload_independently_without_retaining_historic_lookup() {
                 &opening,
                 &shortened,
                 &loaded.lookup,
-                loaded.chain
+                loaded.chain,
+                None
             )
             .expect_err("the malformed admitted bytes are refused"),
             StorageError::ParentMismatch
@@ -118,6 +119,7 @@ fn actual_two_periods_reload_independently_without_retaining_historic_lookup() {
                 &encoded.receipt_storage_bytes,
                 &loaded.lookup,
                 loaded.chain,
+                None,
             )
             .expect("the committed canonical bytes decode"),
             (current.canonical_bytes().to_vec(), receipts.to_vec())
@@ -435,6 +437,7 @@ fn original_canonical_state_does_not_admit_a_changed_storage_chain() {
             &encoded.receipt_storage_bytes,
             &encoded.lookup,
             wrong,
+            None,
         )
         .expect_err("the malformed bytes are refused"),
         Error::State(StorageError::DigestMismatch)
@@ -451,6 +454,7 @@ fn original_canonical_state_does_not_admit_a_changed_storage_chain() {
             &encoded.receipt_storage_bytes,
             &encoded.lookup,
             encoded.lookup_chain,
+            None,
         )
         .expect("the committed canonical bytes decode")
         .0,
@@ -558,8 +562,11 @@ fn admitted_current_receipt_is_not_typed_decoded_again_for_endpoint_framing() {
             resolver: Some(session.graph_session().stable_resolver()),
         },
         1,
-        &encoded.register_storage_bytes,
-        &encoded.receipt_storage_bytes,
+        crate::material_storage::PeriodPackages {
+            state: &encoded.register_storage_bytes,
+            receipts: &encoded.receipt_storage_bytes,
+            class_hours: None,
+        },
         &loaded.lookup,
         loaded.chain,
     )
@@ -571,8 +578,11 @@ fn admitted_current_receipt_is_not_typed_decoded_again_for_endpoint_framing() {
             resolver: None,
         },
         1,
-        &encoded.register_storage_bytes,
-        &encoded.receipt_storage_bytes,
+        crate::material_storage::PeriodPackages {
+            state: &encoded.register_storage_bytes,
+            receipts: &encoded.receipt_storage_bytes,
+            class_hours: None,
+        },
         &loaded.lookup,
         loaded.chain,
         MaterialStorageWitnesses {
@@ -597,8 +607,11 @@ fn admitted_current_receipt_is_not_typed_decoded_again_for_endpoint_framing() {
             resolver: Some(session.graph_session().stable_resolver()),
         },
         1,
-        &encoded.register_storage_bytes,
-        &encoded.receipt_storage_bytes,
+        crate::material_storage::PeriodPackages {
+            state: &encoded.register_storage_bytes,
+            receipts: &encoded.receipt_storage_bytes,
+            class_hours: None,
+        },
         &loaded.lookup,
         loaded.chain,
     )
@@ -629,8 +642,11 @@ fn assert_receipt_witness_refusals(
                 resolver: None,
             },
             tick,
-            &encoded.register_storage_bytes,
-            package,
+            crate::material_storage::PeriodPackages {
+                state: &encoded.register_storage_bytes,
+                receipts: package,
+                class_hours: None,
+            },
             &loaded.lookup,
             chain,
             witness,

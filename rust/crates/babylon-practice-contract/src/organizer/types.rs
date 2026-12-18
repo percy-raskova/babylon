@@ -3,6 +3,7 @@
 use super::OrganizerKnownAidPartner;
 use super::OrganizerPartnerFacts;
 use super::OrganizerReportBasis;
+use super::StrikeLine;
 use super::{
     OrganizerAidBinding, OrganizerAidOption, OrganizerAidResolutionReceipt, OrganizerAidSupport,
     OrganizerCollectionFact, OrganizerCollectionMandate, OrganizerCollectionResolution,
@@ -194,8 +195,9 @@ pub struct OrganizerDuesTerms {
 pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 8;
 
 /// The organization's own record of a call standing at a workplace (PF10): what is asked, in steps of pay, the
-/// period the call was put, and the workplace, none for the organization's own (ADR349). The call itself
-/// carries no figure (ADR234).
+/// period the call was put, the workplace, none for the organization's own (ADR349), and the line it was put
+/// under, none where the organization held no line that opens the strike (the Director's ruling of 2026-12-17
+/// on trade-union strikes: the line held when the call was put). The call itself carries no figure (ADR234).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeCall {
@@ -203,6 +205,9 @@ pub struct OrganizerStrikeCall {
     pub called_period: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workplace: Option<OrganizerStrikeTerms>,
+    /// Left off the wire when none, so a call saved before the line keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<StrikeLine>,
 }
 
 /// What the organization's own households are paid at its workplace as a period opens (PF3, PF10): the rate of an
@@ -585,6 +590,9 @@ pub enum OrganizerRefusal {
     /// The workplace named is not one of the county's workplaces the campaign captured: it lies outside the
     /// county, or it pays no wage (ADR360 R2).
     NotACountyWorkplace,
+    /// A contract the organization won covers the workplace in the period the call would resolve:
+    /// until its last period the organization calls no stoppage there (PF11, ADR323 F6).
+    StrikeUnderContract,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

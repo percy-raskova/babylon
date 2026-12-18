@@ -508,6 +508,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "babylon-decision"
+version = "0.1.0"
+dependencies = [
+ "babylon-bsl",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+]
+
+[[package]]
 name = "babylon-evidence"
 version = "0.1.0"
 dependencies = [
@@ -577,6 +588,7 @@ name = "babylon-persistence"
 version = "0.1.0"
 dependencies = [
  "babylon-bsl",
+ "babylon-decision",
  "babylon-graph",
  "babylon-kernel",
  "babylon-material-circuit",

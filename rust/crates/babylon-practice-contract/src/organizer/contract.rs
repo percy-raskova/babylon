@@ -1414,6 +1414,7 @@ fn choice_refusal(
         .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
         .or_else(|| super::doctrine::refusal(config, state, command.choice))
         .or_else(|| strike_refusal(config, state, command.choice))
+        .or_else(|| contract_refusal(config, state, command.choice, resolves_period))
         .or_else(|| super::strike_workplace::county_refusal(config, state, command.choice))
         .or_else(|| super::agitation::refusal(config, command.choice))
         .or_else(|| super::engagement::refusal(config, state, command.choice))
@@ -1449,6 +1450,24 @@ fn strike_refusal(
         }
         _ => None,
     }
+}
+
+/// The refusal of a call at a workplace a contract the organization won covers in the period the
+/// call resolves (PF11, ADR323 F6): until the contract's last period the organization calls no
+/// stoppage there, and so pays no strike pay there. It may call once the contract has ended.
+fn contract_refusal(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+    resolves_period: u64,
+) -> Option<OrganizerRefusal> {
+    let OrganizerChoice::CallStrike { workplace, .. } = choice else {
+        return None;
+    };
+    let terms = super::strike_workplace::workplace_of(config, workplace)?;
+    let book = state.organization.as_ref()?;
+    super::organization::contract_covering(book, terms, resolves_period)
+        .map(|_| OrganizerRefusal::StrikeUnderContract)
 }
 
 /// Whether the configured hearing meets in the period this command resolves.

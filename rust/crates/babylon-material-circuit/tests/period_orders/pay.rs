@@ -8,7 +8,7 @@ use babylon_material_circuit::{
     self as engine, CircuitAccounting, LaborCompensation, MaterialCatalog, MaterialCircuitState,
     PayStepCause, PayStepReceipt, PeriodOrders, SiteId, UnitId,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 /// The national-figure scene with the six rules of ADR314 on: every workplace is staffed in its place.
@@ -173,4 +173,60 @@ fn with_the_switch_on_employers_step_pay_by_a15() {
         steps.iter().any(|step| step.cause == PayStepCause::Raise),
         "a workplace short of hands raises: {steps:?}"
     );
+}
+
+/// PF11 (ADR323 F6): a workplace a contract covers does not cut. The power-cut run with the switch on, closed again
+/// with a contract over the first workplace that cut: at the period it cut before, its rate holds, and it never cuts
+/// while the contract covers it.
+#[test]
+fn a_workplace_a_contract_covers_does_not_cut() {
+    let world = World {
+        pushed: Some(Pushed {
+            push: OpeningPush::PowerCut,
+            places: Places::Both,
+        }),
+        ..adjusting_world()
+    };
+    let switched = || {
+        let mut period = support::opening(&world);
+        let mut definition = period.catalog.clone().into_definition();
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a market policy")
+            .employers_move_pay = true;
+        period.catalog = MaterialCatalog::try_new(definition).expect("the catalog with the switch");
+        period
+    };
+    let (_, steps) = run(switched(), 24);
+    let first_cut = steps
+        .iter()
+        .find(|step| step.cause == PayStepCause::Cut)
+        .copied()
+        .expect("a workplace cuts with no contract");
+    let key = (first_cut.site_id, first_cut.unit_id);
+    let contracted = BTreeSet::from([key]);
+    let mut period = switched();
+    while period.state.period <= first_cut.period {
+        let orders = PeriodOrders::none(period.state.period);
+        let closed = support::close_under_contracts(&period, &orders, &contracted)
+            .expect("the period closes");
+        assert!(
+            !closed
+                .placed
+                .pay_steps()
+                .iter()
+                .any(|step| (step.site_id, step.unit_id) == key && step.cause == PayStepCause::Cut),
+            "the contract covers the workplace at the close of {}: no cut",
+            period.state.period
+        );
+        if period.state.period == first_cut.period {
+            assert_eq!(
+                rates(&closed.transition.state).get(&key),
+                Some(&first_cut.old_rate),
+                "the rate it cut from without a contract holds under one"
+            );
+        }
+        period = support::next(&period, &closed);
+    }
 }

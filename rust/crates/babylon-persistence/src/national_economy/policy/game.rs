@@ -582,10 +582,11 @@ pub enum GameMachines {
         service_batches_per_unit: u64,
         opening_remaining_service_bps: [u16; 4],
     },
-    /// Schema 8: workers per machine by trade, one life for all.
+    /// Schema 8: workers per machine by trade, and each trade's machine life in periods: its IRS class life
+    /// (ADR371).
     Workers {
         workers_per_machine: BTreeMap<EconomicFunction, u64>,
-        life_periods: u64,
+        life_periods: BTreeMap<EconomicFunction, u64>,
     },
 }
 

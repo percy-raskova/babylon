@@ -97,7 +97,7 @@ def hand_written(*, rate: int = 1500, fund: int = 800, wage_rate: int | None = N
         recipes=recipes,
         machine_price_micros=800_000_000,
         workers_per_machine=dict.fromkeys(RECIPES, 4),
-        machine_life_periods=100,
+        machine_lives=dict.fromkeys(RECIPES, 100),
         wage_tax_bps=rate if wage_rate is None else wage_rate,
         operating_income_tax_bps=rate,
         fund_share_bps=fund,
@@ -408,7 +408,11 @@ def test_render_writes_the_keys_of_the_rulings() -> None:
     assert financial["wage_tax_bps"] == financial["operating_income_tax_bps"] == 1500
     assert financial["private_distribution_bps"] == 10_000
     assert document["household_time"]["unmet_hours_per_unit"] == {"food": 1}
-    assert document["equipment"]["machine_life_periods"] == 100
+    assert "machine_life_periods" not in document["equipment"]
+    lives = document["equipment"]["class_lives"]
+    assert document["equipment"]["life_periods_per_year"] == 13
+    assert lives.keys() == document["equipment"]["workers_per_machine"].keys()
+    assert lives["food"] == {"asset_class": "20.4", "class_life_years": 12}
     assert len(document["equipment"]["workers_per_machine"]) == 11
     assert [n["good"] for n in document["household_needs"]] == [g for g, _ in mk.NEED_ROWS]
     assert [n["units_per_basis"] for n in document["household_needs"]] == [28] * 5 + [1]

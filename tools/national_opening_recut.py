@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import math
+import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -152,6 +153,23 @@ _WORKERS_PER_MACHINE: Final[Mapping[str, int]] = MappingProxyType(
     }
 )
 
+# The template whose `[equipment.class_lives]` table gives each trade's machine life (ADR371).
+LIVES_TEMPLATE: Final = ROOT / "tools/national_opening_v13_defines.toml.in"
+
+
+def machine_lives(template: Path = LIVES_TEMPLATE) -> Mapping[str, int]:
+    """Each trade's machine life in periods (ADR371): its IRS class life (Rev. Proc. 87-56) in years, from the
+    template's `[equipment.class_lives]` table, times its `life_periods_per_year`. The scenario carries the table
+    as written, so the game reads the same lives."""
+    equipment = tomllib.loads(template.read_text(encoding="utf-8"))["equipment"]
+    per_year = equipment["life_periods_per_year"]
+    return MappingProxyType(
+        {
+            trade: row["class_life_years"] * per_year
+            for trade, row in sorted(equipment["class_lives"].items())
+        }
+    )
+
 
 def _default_service_stage() -> Mapping[str, int]:
     return MappingProxyType(
@@ -213,7 +231,7 @@ class Settings:
     periods_per_year: int = 13
     work_hours_per_person: int = 160
     workers_per_machine: Mapping[str, int] = field(default_factory=lambda: _WORKERS_PER_MACHINE)
-    machine_life_periods: int = 100
+    machine_lives: Mapping[str, int] = field(default_factory=machine_lives)
     days_per_period: int = 28
     public_fee_micros: int = 1_000_000
     laid_off_wage_share_bps: int = 5_000
@@ -408,7 +426,6 @@ def check_settings(settings: Settings, economy: Economy = TWELVE) -> None:
         settings.accounts_margin_floor,
         settings.periods_per_year,
         settings.work_hours_per_person,
-        settings.machine_life_periods,
         settings.days_per_period,
         settings.margin_halvings,
     )
@@ -419,6 +436,11 @@ def check_settings(settings: Settings, economy: Economy = TWELVE) -> None:
         raise _refuse_setting("figures")
     if any(count <= 0 for count in settings.workers_per_machine.values()):
         raise _refuse_setting("workers_per_machine")
+    if set(settings.machine_lives) != set(settings.workers_per_machine) or any(
+        isinstance(life, bool) or not isinstance(life, int) or life <= 0
+        for life in settings.machine_lives.values()
+    ):
+        raise _refuse_setting("machine_lives")
 
 
 def check_ruled(settings: Settings) -> None:

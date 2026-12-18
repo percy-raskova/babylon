@@ -66,6 +66,43 @@ installation_hours_per_unit = 32
 installation_inputs = { materials = 4 }
 installation_workforce_hours_bps = 625
 expansion_earnings_fraction_bps = 2500
+# A machine's life (ADR371). Every installed machine ages one period each period, run or idle, and its value
+# moves straight-line over its life; it retires at the end of it. A trade's life is the class life of an IRS
+# asset class in Rev. Proc. 87-56 (the "Class Life" column, not the MACRS recovery period), in whole years, at
+# 13 four-week periods a year (ADR257). Where a trade spans several classes, the comment names the class taken
+# and why. The opening builder sizes the machine and its wear from these lives.
+life_periods_per_year = 13
+
+[equipment.class_lives]
+# 57.0 Distributive Trades and Services covers professional services; information and finance have no
+# class of their own. 00.12 Information Systems (6 years) is the computers alone.
+business_services = { asset_class = "57.0", class_life_years = 9 }
+# 35.0 Manufacture of Electrical and Non-Electrical Machinery and Other Mechanical Products.
+capital_goods = { asset_class = "35.0", class_life_years = 10 }
+# 15.0 Construction. Real estate (NAICS 531) has no class of its own.
+construction_housing = { asset_class = "15.0", class_life_years = 6 }
+# 37.11 Manufacture of Motor Vehicles, the trade's largest part (NAICS 3361-3363). 39.0 Athletic, Jewelry
+# and Other Goods and 24.4 Wood Products and Furniture are also 12 and 10 years.
+consumer_goods = { asset_class = "37.11", class_life_years = 12 }
+# 49.12 Electric Utility Steam Production Plant. Transmission and distribution (49.14) is 30 years, gas
+# distribution (49.21) 35, combustion turbines (49.15) 20 and petroleum refining (13.3) 16.
+energy_utilities = { asset_class = "49.12", class_life_years = 28 }
+# 10.0 Mining. Logging (24.1) is 6 years; oil and gas production (13.2) is 14.
+extraction = { asset_class = "10.0", class_life_years = 10 }
+# 20.4 Manufacture of Other Food and Kindred Products. Agriculture (01.1) is 10 years.
+food = { asset_class = "20.4", class_life_years = 12 }
+# 57.0 Distributive Trades and Services covers personal services. Education and health care have no class
+# of their own.
+household_services = { asset_class = "57.0", class_life_years = 9 }
+# 57.0 Distributive Trades and Services covers restaurants and hotels, most of the trade. Recreation
+# (79.0) is 10 years.
+leisure_hospitality = { asset_class = "57.0", class_life_years = 9 }
+# 34.0 Manufacture of Fabricated Metal Products, the trade's largest part. Chemicals (28.0) is 9.5 years,
+# primary steel (33.4) 15, finished plastics (30.2) 11, pulp and paper (26.1) 13.
+manufacturing = { asset_class = "34.0", class_life_years = 12 }
+# Government has no class of its own: 00.11 Office Furniture, Fixtures, and Equipment, the nearest general
+# class.
+public_provisioning = { asset_class = "00.11", class_life_years = 10 }
 
 # Prices change through existing inspectable responsive market policies.
 # Public grants pay provider costs; the small posted public fee is separate.

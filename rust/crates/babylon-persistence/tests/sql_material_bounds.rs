@@ -73,10 +73,15 @@ fn collection_adds_only_one_bounded_receipt_row_and_its_storage_frame() {
     // widening and family, then two more independent-leg aid rows per material row.
     let before_wear = 872_614_379 + 9 + 317 + 59 + 16 * 131_072 + 9 + 192 + 59 + 2 * 65_536 * 387;
     assert_eq!(before_wear, 925_437_040);
-    // A wear receipt for every installed cohort: the wear family's bound goes from 65,536 rows to the
-    // cohorts' 524,288, 458,752 more rows of 176 bytes.
+    // A wear receipt for every cohort that ran: the wear family's bound goes from 65,536 rows to the period's
+    // wear bound, 524,288, 458,752 more rows of 176 bytes. It stays there when the installed cohorts' bound is
+    // raised to 1,048,576 (see `stored_receipt_bound_stays_under_the_postgresql_bytea_limit`).
     assert_eq!(RECEIPT_ROW_BYTES[30], 176);
     assert_eq!(receipt_row_limit(30), 524_288);
+    assert_eq!(
+        receipt_row_limit(30),
+        babylon_material_circuit::MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD
+    );
     assert_eq!((524_288 - 65_536) * 176, 80_740_352);
     let site_storage = before_wear + 80_740_352;
     assert_eq!(site_storage, 1_006_177_392);
@@ -139,4 +144,13 @@ fn stored_receipt_bound_stays_under_the_postgresql_bytea_limit() {
         POSTGRESQL_BYTEA_LIMIT - babylon_persistence::MAX_STORED_MATERIAL_RECEIPT_BYTES,
         45_413_195
     );
+    // The wear family cannot follow the installed cohorts to 1,048,576: their 524,288 more rows of 176 bytes,
+    // 92,274,688, are more than that room, and the package would need 1,120,603,316 bytes.
+    let more = (babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS
+        - babylon_material_circuit::MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD)
+        * babylon_tick::material_world::RECEIPT_ROW_BYTES[30];
+    assert_eq!((1_048_576 - 524_288) * 176, 92_274_688);
+    assert_eq!(more, 92_274_688);
+    assert_eq!(1_028_328_628 + 92_274_688, 1_120_603_316);
+    assert!(more > POSTGRESQL_BYTEA_LIMIT - babylon_persistence::MAX_STORED_MATERIAL_RECEIPT_BYTES);
 }

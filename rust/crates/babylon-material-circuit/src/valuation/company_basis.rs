@@ -79,11 +79,12 @@ impl CompanyBasisMovement {
 }
 // Three of the sixteen general-bound parts are freight lots (a lot's dispatch, its loss and its
 // arrival each move a basis); those three take the freight lots' own bound. One is the wear of the
-// installed equipment cohorts (a worn cohort moves one basis); it takes the cohorts' own bound.
+// installed equipment cohorts (a worn cohort moves one basis and writes one wear receipt); it takes the
+// bound on a period's wear receipts.
 pub const MAX_COMPANY_BASIS_MOVEMENTS: usize = crate::MAX_INPUT_COEFFICIENTS
     + 3 * crate::MAX_SERVICE_RECEIPTS_PER_PERIOD
     + 12 * crate::MAX_MATERIAL_CIRCUIT_ROWS
-    + crate::MAX_INSTALLED_EQUIPMENT_COHORTS
+    + crate::MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD
     + 3 * crate::MAX_FREIGHT_LOTS;
 
 impl ActiveCosts {
@@ -141,5 +142,21 @@ impl ActiveCosts {
             available: 1,
             quantity: 1,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The wear part of the bound is a period's wear receipts, not the installed cohorts: raising the cohorts to
+    /// 1,048,576 leaves it at 131,072 + 3 x 393,216 + 12 x 65,536 + 524,288 + 3 x 262,144.
+    #[test]
+    fn company_basis_movements_take_the_period_wear_bound() {
+        assert_eq!(crate::MAX_INSTALLED_EQUIPMENT_COHORTS, 1_048_576);
+        assert_eq!(crate::MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD, 524_288);
+        assert_eq!(
+            131_072 + 3 * 393_216 + 12 * 65_536 + 524_288 + 3 * 262_144,
+            3_407_872
+        );
+        assert_eq!(super::MAX_COMPANY_BASIS_MOVEMENTS, 3_407_872);
     }
 }

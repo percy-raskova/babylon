@@ -276,7 +276,7 @@ fn every_family_keeps_its_explicit_row_and_whole_envelope_bounds() {
             16 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
             19 | 25 => babylon_material_circuit::MAX_MONETARY_ACCOUNTS,
             26 => babylon_material_circuit::MAX_OWNERSHIP_CLAIMS,
-            31 => babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS,
+            31 => babylon_material_circuit::MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD,
             35 => babylon_material_circuit::MAX_AID_RECEIPTS_PER_PERIOD,
             _ => MAX_MATERIAL_CIRCUIT_ROWS,
         };
@@ -364,15 +364,20 @@ fn goods_cost_wire_refuses_prior_receipt_version_and_every_truncated_cost_prefix
 }
 
 /// A period stores one wear receipt for each installed cohort it wore, so the wear family (tag 31) takes the
-/// cohorts' bound: a count past the general bound passes the row check and one past the cohorts' bound does
-/// not.
+/// engine's bound on a period's wear receipts: a count past the general bound passes the row check and one past
+/// the wear bound does not, though the installed cohorts' bound is larger. 1,048,576 cohorts against 524,288 wear
+/// receipts: the stored family keeps the figure the cohorts' bound had, 524,288 rows of 176 bytes.
 #[test]
-fn wear_receipts_take_the_installed_cohorts_bound() {
-    use babylon_material_circuit::{MAX_INSTALLED_EQUIPMENT_COHORTS, MAX_MATERIAL_CIRCUIT_ROWS};
-    assert_eq!(MAX_INSTALLED_EQUIPMENT_COHORTS, 524_288);
+fn wear_receipts_take_the_period_wear_bound() {
+    use babylon_material_circuit::{
+        MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD, MAX_INSTALLED_EQUIPMENT_COHORTS,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+    };
+    assert_eq!(MAX_INSTALLED_EQUIPMENT_COHORTS, 1_048_576);
+    assert_eq!(MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD, 524_288);
     assert_eq!(
         material_world::receipt_row_limit(30),
-        MAX_INSTALLED_EQUIPMENT_COHORTS
+        MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD
     );
     let with_count = |count: usize| {
         let mut bytes = envelope(0, &[]);
@@ -382,13 +387,19 @@ fn wear_receipts_take_the_installed_cohorts_bound() {
     };
     for count in [
         MAX_MATERIAL_CIRCUIT_ROWS + 1,
-        MAX_INSTALLED_EQUIPMENT_COHORTS,
+        MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD,
     ] {
         let refused = with_count(count).expect_err("the rows themselves are absent");
         assert_ne!(refused, MaterialWorldError::ByteLimit, "{count} rows");
     }
-    assert_eq!(
-        with_count(MAX_INSTALLED_EQUIPMENT_COHORTS + 1),
-        Err(MaterialWorldError::ByteLimit)
-    );
+    for count in [
+        MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD + 1,
+        MAX_INSTALLED_EQUIPMENT_COHORTS,
+    ] {
+        assert_eq!(
+            with_count(count),
+            Err(MaterialWorldError::ByteLimit),
+            "{count} rows"
+        );
+    }
 }

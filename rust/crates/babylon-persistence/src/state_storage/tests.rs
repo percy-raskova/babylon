@@ -2618,7 +2618,9 @@ fn a_state_past_65536_installed_cohorts_is_stored_and_restored_up_to_the_circuit
         .expect("the opening register admits its sections");
     let base = authority.canonical_bytes();
     let bound = babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS;
-    // The national game held 65,680 cohorts entering period 16; a 260-period game holds about 420,000.
+    // The national game held 65,680 cohorts entering period 16 and 132,483 after period 65; a 260-period game
+    // holds about 846,000 under the circuit's 1,048,576.
+    assert_eq!(bound, 1_048_576);
     for count in [65_537, 65_680, bound] {
         let current = with_rows(base, 60, count);
         let walked = schema::sections(&current).expect("the state is walked");

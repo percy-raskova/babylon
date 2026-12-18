@@ -11,11 +11,20 @@ use babylon_kernel::economic_location::EconomicLocation;
 
 /// Designed serialization and validation ceiling, not material abundance.
 pub const MAX_MATERIAL_CIRCUIT_ROWS: usize = 65_536;
-/// Designed ceiling for the installed equipment cohorts of a 260-period game. The national opening installs
-/// 55,529 cohorts and a going country adds about 1,330 to 1,400 a period (87,912 after 33 closes), so 260
-/// periods need about 390,000 to 420,000 rows; the next power of two leaves room for about 335 periods at
-/// that rate. Installations in work keep `MAX_MATERIAL_CIRCUIT_ROWS`.
-pub const MAX_INSTALLED_EQUIPMENT_COHORTS: usize = 524_288;
+/// Designed ceiling for the installed equipment cohorts of a 260-period game. A soak of the national economy on
+/// the real tick held 55,092 cohorts after period 1, 83,899 after 33, 118,898 after 57 and 132,483 after 65, and
+/// the count grows faster each period: about 1,700 a period at 65, that rate rising about 20 a period each
+/// period. An idle cohort never wears, so it is never retired, and investment grows with the economy: the count
+/// does not level off. At that pace the former 524,288 is reached near period 195, before the verdict at period
+/// 260; this bound, the next power of two, holds the about 846,000 cohorts of period 260 and is reached near
+/// period 295. Installations in work keep `MAX_MATERIAL_CIRCUIT_ROWS`.
+pub const MAX_INSTALLED_EQUIPMENT_COHORTS: usize = 1_048_576;
+/// Designed ceiling on a period's equipment wear receipts: one for each installed cohort that ran that period.
+/// It stays at 524,288, the cohorts' bound before it was raised, because the stored receipt record's bound
+/// stays where it is: 524,288 more wear rows of 176 bytes would take the largest stored receipt package from
+/// 1,028,328,628 bytes to 1,120,603,316, past PostgreSQL's 1,073,741,823-byte `bytea` limit. A period whose
+/// cohorts would write more is refused.
+pub const MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD: usize = 524_288;
 /// Derived ceiling of the cost book's equipment rows: one for each installed cohort and each installation in
 /// work.
 pub const MAX_EQUIPMENT_CARRYING_ROWS: usize =

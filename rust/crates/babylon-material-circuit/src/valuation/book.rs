@@ -425,6 +425,9 @@ mod tests {
             );
             EquipmentAssetId::Installed(EquipmentCohortId::from_bytes(identity))
         };
+        // One row a cohort and one an installation in work: 1,048,576 + 65,536.
+        assert_eq!(crate::MAX_EQUIPMENT_CARRYING_ROWS, 1_048_576 + 65_536);
+        assert_eq!(crate::MAX_EQUIPMENT_CARRYING_ROWS, 1_114_112);
         let mut book = empty_book();
         book.equipment = (0..crate::MAX_EQUIPMENT_CARRYING_ROWS)
             .map(|i| (asset(i), (site, crate::valuation::zero())))

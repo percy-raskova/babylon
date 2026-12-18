@@ -54,6 +54,10 @@ impl CostClose {
             if used == 0 {
                 continue;
             }
+            // One wear receipt a cohort that ran: the period's receipts keep their own bound, below the cohorts'.
+            if self.wear_receipts.len() >= crate::MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD {
+                return Err(MaterialCircuitError::RowLimit);
+            }
             let key = EquipmentAssetId::Installed(cohort.id);
             let &(owner, opening) = active
                 .book

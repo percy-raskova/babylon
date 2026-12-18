@@ -335,8 +335,18 @@ fn register_byte_budget_is_one_gb_and_receipts_keep_their_independent_cap() {
     );
     let site = MaterialReceiptFormat::Site;
     let company = MaterialReceiptFormat::Company;
-    // A wear receipt for every installed cohort: 524,288 - 65,536 = 458,752 more rows of 176 bytes.
+    // A wear receipt for every cohort that ran, up to the period's wear bound: 524,288 - 65,536 = 458,752 more
+    // rows of 176 bytes. The bound stays when the installed cohorts' is raised to 1,048,576: 524,288 more rows of
+    // 176 bytes (92,274,688) would carry the stored package past PostgreSQL's `bytea` limit.
     assert_eq!(material_world::receipt_row_limit(30), 524_288);
+    assert_eq!(
+        material_world::receipt_row_limit(30),
+        babylon_material_circuit::MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD
+    );
+    assert_eq!(
+        babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS,
+        1_048_576
+    );
     assert_eq!(material_world::RECEIPT_ROW_BYTES[30], 176);
     assert_eq!(458_752 * 176, 80_740_352);
     assert_eq!(site.maximum_bytes(), 925_434_745 + 80_740_352);

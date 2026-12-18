@@ -1,6 +1,6 @@
 //! The menu list.
 
-use bevy::ecs::change_detection::DetectChangesMut;
+use bevy::ecs::change_detection::{DetectChanges, DetectChangesMut, Ref};
 use bevy::input::keyboard::{KeyCode, KeyboardInput};
 use bevy::input::{ButtonInput, ButtonState};
 use bevy::input_focus::tab_navigation::TabIndex;
@@ -476,8 +476,10 @@ fn nearest_available(ordered: &[(Entity, bool, bool)], at: usize) -> Option<Enti
 /// A row's worn look is the memory of what was true last update: the row that
 /// wore the selected look is the row that was selected. A selected row that
 /// became unavailable, or a list that had no available row and gained one, is an
-/// ordinary change and resolves to a new selection. Anything else that is not an
-/// available row of the list is a caller's bug.
+/// ordinary change and resolves to a new selection. So does a row selected and made
+/// unavailable in the same update, before it could wear the selected look: a click
+/// that asks for a new campaign makes its own row unavailable at once. Anything else
+/// that is not an available row of the list is a caller's bug.
 ///
 /// # Panics
 ///
@@ -490,6 +492,7 @@ fn resolve_selection(
     selection: MenuListSelection,
     children: &Children,
     rows: &Query<RowItem, With<MenuRow>>,
+    unavailable: &Query<Ref<RowUnavailable>, With<MenuRow>>,
 ) -> Option<Entity> {
     let list = &name.0;
     let ordered: Vec<(Entity, bool, bool)> = children
@@ -518,8 +521,9 @@ fn resolve_selection(
     if !ordered[at].1 {
         return Some(row);
     }
+    let just_closed = unavailable.get(row).is_ok_and(|closed| closed.is_changed());
     assert!(
-        previous == Some(at),
+        previous == Some(at) || just_closed,
         "menu list \"{list}\" ({root:?}): row \"{}\" ({row:?}) is unavailable and cannot be selected",
         rows.get(row).map_or("", |(_, _, _, parts, _)| parts.name.as_str())
     );
@@ -616,11 +620,12 @@ pub(super) fn follow_menu_lists(
     theme: Res<Theme>,
     mut lists: Query<(Entity, &ListName, &mut MenuListSelection, &Children), With<MenuList>>,
     rows: Query<RowItem, With<MenuRow>>,
+    unavailable: Query<Ref<RowUnavailable>, With<MenuRow>>,
     mut texts: Query<(&mut ThemedText, &mut TextFont)>,
 ) {
     for (root, name, mut selection, children) in &mut lists {
         check_availability_is_one_switch(root, name, children, &rows);
-        let selected = resolve_selection(root, name, *selection, children, &rows);
+        let selected = resolve_selection(root, name, *selection, children, &rows, &unavailable);
         selection.set_if_neq(MenuListSelection(selected));
         for row in children.iter().copied() {
             let Ok((hovered, disabled, worn, parts, _)) = rows.get(row) else {
@@ -1254,6 +1259,21 @@ mod tests {
         app.update();
         assert!(outline_of(&app, slots.rows[2]).is_none());
         assert_eq!(fill_of(&app, slots.rows[2]), Some(ColorToken::Gold));
+    }
+
+    #[test]
+    fn a_row_closed_in_the_update_that_selected_it_hands_the_selection_on() {
+        let (mut app, slots) = list_app(&sample_spec());
+        app.world_mut()
+            .entity_mut(slots.root)
+            .insert(MenuListSelection(Some(slots.rows[2])));
+        app.world_mut()
+            .entity_mut(slots.rows[2])
+            .insert(RowUnavailable("Starting".to_owned()));
+        app.update();
+        let now = selection(&app, &slots).expect("the list keeps a selection");
+        assert_ne!(now, slots.rows[2]);
+        assert!(app.world().get::<RowUnavailable>(now).is_none());
     }
 
     /// Makes the row at `index` unavailable through `RowUnavailable` alone.

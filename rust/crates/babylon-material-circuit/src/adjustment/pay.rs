@@ -10,9 +10,9 @@
 //!   work that pays less for a period than the benefit does (A15: "Nobody takes work for less than their
 //!   benefit"): the benefit is the floor.
 //! - A workplace whose people withheld hours this period moves no pay: that fight is PF7's.
-//!
-//! TODO(PF11): a contract that covers a workplace forbids a cut until its last period. Contracts do not exist
-//! on the national close yet; the contract's clause comes with them.
+//! - A workplace a contract covers does not cut until the contract's last period (PF11, ADR323 F6). It may still
+//!   raise: a contract holds pay up, not down. The organization's book keeps its contracts; the tick tells the
+//!   close which workplaces they cover at this close (`staff_in_places_under_contracts`).
 //!
 //! The comparisons are of the workplace's own amounts: persons against persons, a period's pay against a
 //! period's benefit, and the sign of its own net income. No constant sets where an answer turns. The step is
@@ -24,7 +24,7 @@ use crate::{
     StaffingMemberState, StaffingPlace, StaffingPoolId, StaffingPoolState, UnitId,
 };
 use babylon_kernel::currency::Currency;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Designed (A15; ADR323, call 38): a step of pay at the national figures is 250 basis points of the rate.
 /// The design reads it of the opening wage, which the state does not keep; the step here is of the rate as it
@@ -73,6 +73,8 @@ pub(crate) struct Employer {
     pub(crate) hours_per_person: u64,
     /// Whether its people withheld hours in the closed period.
     pub(crate) struck: bool,
+    /// Whether a contract covers it at this close, so that it does not cut (PF11).
+    pub(crate) contracted: bool,
 }
 
 /// People of a place who look for work, all drawing the same benefit a person for a period (nothing where no
@@ -123,7 +125,7 @@ pub(crate) fn decide(
     let lost = employer
         .net_income
         .is_some_and(|income| income.micro_units() < 0);
-    if !lost || employer.employed == 0 {
+    if !lost || employer.employed == 0 || employer.contracted {
         return Ok(None);
     }
     let cut = employer
@@ -293,7 +295,8 @@ impl<'a> Reading<'a> {
 }
 
 /// What the employers of a close staffed in place decide of their pay (PF4), in site and unit order. Each
-/// workplace that pays a wage weighs its own accounts against the people of its own place.
+/// workplace that pays a wage weighs its own accounts against the people of its own place; one in `contracted`
+/// does not cut (PF11).
 ///
 /// # Errors
 /// `Arithmetic` on overflow; `PublicProgramInvariant` for a staffing whose records cover more people than look
@@ -303,6 +306,7 @@ pub(crate) fn employers_decide(
     period: u64,
     income: &[IncomeReceipt],
     withheld: &BTreeMap<SiteId, u64>,
+    contracted: &BTreeSet<(SiteId, UnitId)>,
     staffed: &PlaceStaffing,
     places: &[StaffingPlace],
 ) -> Result<Vec<PayStepReceipt>, MaterialCircuitError> {
@@ -328,6 +332,7 @@ pub(crate) fn employers_decide(
                 short: short_of(reading.staffed, *pool_id),
                 hours_per_person: pool.binding().policy().hours_per_person(),
                 struck: withheld.get(&site_id).is_some_and(|hours| *hours > 0),
+                contracted: contracted.contains(&(site_id, unit_id)),
             };
             if let Some((cause, new_rate)) = decide(&employer, &seekers)? {
                 steps.push(PayStepReceipt {
@@ -401,6 +406,7 @@ mod tests {
             short,
             hours_per_person: HOURS,
             struck: false,
+            contracted: false,
         }
     }
 
@@ -498,6 +504,29 @@ mod tests {
             decide(&employer(-1, 0, 0), &[looking(9, 0)]),
             Ok(None),
             "a cut is of the pay of people already at work"
+        );
+    }
+
+    /// PF11: until its contract's last period the employer does not cut, however it loses; it may still raise.
+    #[test]
+    fn a_contracted_workplace_does_not_cut_but_may_raise() {
+        let losing = Employer {
+            contracted: true,
+            ..employer(-1, 3, 0)
+        };
+        assert_eq!(
+            decide(&losing, &[looking(9, 0)]),
+            Ok(None),
+            "a contract covers it: no cut until the last period"
+        );
+        let short = Employer {
+            contracted: true,
+            ..employer(-1, 3, 2)
+        };
+        assert_eq!(
+            decide(&short, &[]),
+            Ok(Some((PayStepCause::Raise, money(RATE + STEP)))),
+            "a contract holds pay up, not down"
         );
     }
 

@@ -6,13 +6,17 @@
 //! value, a default or a zero. No status type exists: the task in flight and the result say
 //! where the read stands.
 //!
-//! The class values are a full-view reading (UI-09). The client asks for them only while the
-//! Classes workspace shows and the session is keyed to the full view, and it drops them when
-//! either ends.
+//! The view decides which reading is asked for (UI-09). The full view reads the whole county
+//! graph, with each named owner. The known-only view reads the county's public statistics
+//! (the call of 2026-12-17: county aggregates are census and tax-return figures): the class
+//! totals, the workforce groups by function and every owner as one node, with no company
+//! named and no figure of one household, one workplace or one company. A full reading that
+//! answers a known-only key is refused and never held. The client asks only while the Classes
+//! workspace shows, and it drops the reading when the workspace or the view changes.
 
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::{
-    CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
+    CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, PublicClassGraph,
 };
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
@@ -43,6 +47,25 @@ pub(crate) struct ClassGraphKey {
     pub(crate) foundation: String,
     /// The tick identity of the installed frame; absent only at the founding.
     pub(crate) tick_hash: Option<String>,
+}
+
+/// One county's class hypergraph as one view reads it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ClassGraph {
+    /// The full view's reading: every sum and each named owner. Boxed, as it is the larger.
+    Full(Box<CountyClassGraph>),
+    /// The known-only view's reading: the county's public statistics.
+    Public(PublicClassGraph),
+}
+
+impl ClassGraph {
+    /// The view that may hold this reading.
+    pub(crate) const fn perspective(&self) -> Perspective {
+        match self {
+            Self::Full(_) => Perspective::FullObserver,
+            Self::Public(_) => Perspective::PlayerKnowledge,
+        }
+    }
 }
 
 /// Why a read returned no graph.
@@ -93,12 +116,12 @@ impl ClassGraphRefusal {
 #[derive(Resource, Default, Debug)]
 pub(crate) struct ClassGraphReading {
     key: Option<ClassGraphKey>,
-    result: Option<Result<CountyClassGraph, ClassGraphRefusal>>,
+    result: Option<Result<ClassGraph, ClassGraphRefusal>>,
 }
 
 impl ClassGraphReading {
-    /// The observation asked for; `None` outside the workspace, outside the full view and
-    /// while no frame of the viewed period is installed.
+    /// The observation asked for; `None` outside the workspace, while the view is changing
+    /// and while no frame of the viewed period is installed.
     #[cfg(test)]
     pub(crate) fn key(&self) -> Option<&ClassGraphKey> {
         self.key.as_ref()
@@ -106,12 +129,12 @@ impl ClassGraphReading {
 
     /// The result for the observation asked for; `None` while its read is in flight.
     #[cfg(test)]
-    pub(crate) fn result(&self) -> Option<&Result<CountyClassGraph, ClassGraphRefusal>> {
+    pub(crate) fn result(&self) -> Option<&Result<ClassGraph, ClassGraphRefusal>> {
         self.result.as_ref()
     }
 
     /// The graph of the observation asked for, when its read returned one.
-    pub(crate) fn graph(&self) -> Option<&CountyClassGraph> {
+    pub(crate) fn graph(&self) -> Option<&ClassGraph> {
         self.result.as_ref()?.as_ref().ok()
     }
 
@@ -142,14 +165,25 @@ impl ClassGraphReading {
     }
 
     /// Takes the answer of the read of `key`, and drops the answer of any other observation.
+    ///
+    /// A reading of another view than the key's is refused (`Authority`) and not held, so
+    /// no full-view value reaches a known-only page.
     fn take(&mut self, key: &ClassGraphKey, answer: Answer) {
-        if self.key.as_ref() == Some(key) {
-            self.result = Some(answer.map_err(ClassGraphRefusal::from));
+        if self.key.as_ref() != Some(key) {
+            return;
         }
+        let answer = answer.and_then(|graph| {
+            if graph.perspective() == key.context.perspective {
+                Ok(graph)
+            } else {
+                Err(ObserverEconomyError::Authority)
+            }
+        });
+        self.result = Some(answer.map_err(ClassGraphRefusal::from));
     }
 }
 
-pub(crate) type Answer = Result<CountyClassGraph, ObserverEconomyError>;
+pub(crate) type Answer = Result<ClassGraph, ObserverEconomyError>;
 
 /// The read itself, as a value, so that a test answers without a database.
 pub(crate) type Source = fn(Option<ObserverEconomyReader>, &ClassGraphKey) -> Answer;
@@ -186,10 +220,13 @@ impl Default for Worker {
     }
 }
 
-/// One county's graph through the full observer's reader, bound to the frame's identity.
+/// One county's graph through the observer's reader, bound to the frame's identity, in the
+/// reading of the key's view.
 ///
 /// `reader` is the session's admitted reader when the cache holds one. The reader checks its
-/// role, the campaign, the foundation and the tick identity again.
+/// role, the campaign, the foundation and the tick identity again. The known-only view takes
+/// the public sums alone: the reader projects them before it returns, so the client never
+/// holds a company's name or a figure of its own there.
 fn read(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     let hash = key
         .tick_hash
@@ -199,16 +236,19 @@ fn read(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
         Some(reader) => reader,
         None => ObserverEconomyReader::from_observer_env()?,
     };
-    reader.county_class_graph_for_frame(
-        key.context.campaign,
-        key.context.tick,
-        key.county,
-        &key.foundation,
-        hash,
-    )
+    let (campaign, tick) = (key.context.campaign, key.context.tick);
+    match key.context.perspective {
+        Perspective::FullObserver => reader
+            .county_class_graph_for_frame(campaign, tick, key.county, &key.foundation, hash)
+            .map(|graph| ClassGraph::Full(Box::new(graph))),
+        Perspective::PlayerKnowledge => reader
+            .county_public_class_graph_for_frame(campaign, tick, key.county, &key.foundation, hash)
+            .map(ClassGraph::Public),
+    }
 }
 
-/// The observation the workspace shows; `None` where no class value may show.
+/// The observation the workspace shows; `None` outside it, and while the view shown and the
+/// view of the session's reads differ.
 fn wanted(
     session: &ObserverSession,
     frame: &ObserverFrame,
@@ -216,8 +256,7 @@ fn wanted(
 ) -> Option<ClassGraphKey> {
     let context = session.context();
     if position.workspace() != Some(Workspace::Classes)
-        || position.perspective() != Perspective::FullObserver
-        || context.perspective != Perspective::FullObserver
+        || position.perspective() != context.perspective
     {
         return None;
     }
@@ -286,6 +325,7 @@ pub(crate) mod support {
     use uuid::Uuid;
 
     use super::{ClassGraphReading, Source, Worker};
+    use crate::navigation::Perspective;
     use crate::observer::ObserverSession;
     use crate::observer_ui::ObserverFrame;
 
@@ -300,7 +340,9 @@ pub(crate) mod support {
         app.world_mut().resource_mut::<Worker>().source = source;
     }
 
-    /// Installs the session and the full-view frame of `period`, as a committed view does.
+    /// Installs the session and the frame of `period` in the session's view, as a committed
+    /// view does: the full observer's frame in the full view, the known preview's in the
+    /// known-only view.
     pub(crate) fn observe(app: &mut App, period: u64) {
         let world = app.world_mut();
         let campaign = CampaignId::from_uuid(Uuid::from_u128(7));
@@ -309,6 +351,10 @@ pub(crate) mod support {
             .unwrap_or_else(|| ObserverSession::new(campaign));
         session.ready(period, hash(period));
         session.foundation_digest = Some(FOUNDATION.into());
+        let visibility = match session.context().perspective {
+            Perspective::FullObserver => ObserverVisibility::FullObserver,
+            Perspective::PlayerKnowledge => ObserverVisibility::KnownPreview,
+        };
         world.insert_resource(ObserverFrame(
             Some(ObserverEconomySnapshot {
                 campaign_id: campaign.as_uuid().to_string(),
@@ -317,7 +363,7 @@ pub(crate) mod support {
                 nominal_world_hash: None,
                 tick_content_hash: hash(period),
                 envelope_digest: None,
-                visibility: ObserverVisibility::FullObserver,
+                visibility,
                 counties: Vec::new(),
                 production: None,
             }),
@@ -346,14 +392,15 @@ pub(crate) mod support {
 #[cfg(test)]
 mod tests {
     use babylon_persistence::observer_reader::{
-        ClassNode, ClassRelation, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
+        ClassNode, ClassOrientation, ClassRelation, CountyClassGraph, ObserverEconomyError,
+        ObserverEconomyReader, PublicClassGraph,
     };
     use bevy::prelude::*;
 
     use super::support::{self as reading, FOUNDATION};
     use super::{
-        read, wayne, Answer, ClassGraphKey, ClassGraphReading, ClassGraphRefusal, Source, Worker,
-        NOT_READ,
+        read, wayne, Answer, ClassGraph, ClassGraphKey, ClassGraphReading, ClassGraphRefusal,
+        Source, Worker, NOT_READ,
     };
     use crate::classes;
     use crate::navigation::{support, ClassesRail, NavigationSnapshot as At, Perspective, Place};
@@ -373,7 +420,9 @@ mod tests {
                 hours_commanded_micros: 0,
                 hours_unknown_micros: 0,
                 units_unmeasured_micros: 0,
+                imperial_rent_micros: None,
                 banded: None,
+                orientation: ClassOrientation::default(),
             }),
             workforces: Vec::new(),
             owners: Vec::new(),
@@ -382,12 +431,41 @@ mod tests {
         }
     }
 
+    /// The public reading a test can tell from another by the period it was asked for.
+    fn public(period: u64) -> PublicClassGraph {
+        let full = graph(period);
+        PublicClassGraph {
+            county: full.county,
+            households: full.households,
+            classes: full.classes.to_vec(),
+            withheld_classes: Vec::new(),
+            workforces: Vec::new(),
+            withheld_groups: 0,
+            owners: None,
+            withheld_owners: 0,
+            links: Vec::new(),
+        }
+    }
+
+    /// The reading of the key's view, as the reader answers it.
     #[expect(
         clippy::unnecessary_wraps,
         reason = "the function stands in for the read, which can refuse"
     )]
     fn answers(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
-        Ok(graph(key.context.tick))
+        Ok(match key.context.perspective {
+            Perspective::FullObserver => ClassGraph::Full(Box::new(graph(key.context.tick))),
+            Perspective::PlayerKnowledge => ClassGraph::Public(public(key.context.tick)),
+        })
+    }
+
+    /// A read that answers the full reading whatever view asks.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the function stands in for the read, which can refuse"
+    )]
+    fn answers_full(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+        Ok(ClassGraph::Full(Box::new(graph(key.context.tick))))
     }
 
     fn not_captured(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
@@ -430,7 +508,10 @@ mod tests {
             })
         );
         assert_eq!(wayne().as_str(), "26163");
-        assert_eq!(reading(&app).graph(), Some(&graph(1)));
+        assert_eq!(
+            reading(&app).graph(),
+            Some(&ClassGraph::Full(Box::new(graph(1))))
+        );
         assert_eq!(reading(&app).words(), None);
         assert!(!in_flight(&app));
     }
@@ -441,7 +522,10 @@ mod tests {
         reading::settle(&mut app);
         support::show(&mut app, Place::Classes(ClassesRail::History));
         app.update();
-        assert_eq!(reading(&app).graph(), Some(&graph(1)));
+        assert_eq!(
+            reading(&app).graph(),
+            Some(&ClassGraph::Full(Box::new(graph(1))))
+        );
     }
 
     #[test]
@@ -459,21 +543,41 @@ mod tests {
         }
     }
 
-    #[test]
-    fn no_read_starts_in_the_known_only_view() {
-        // The frame of the full view stays installed: the view alone must stop the read.
-        let mut app = app_at(At::in_game_at(Place::MAP), answers);
+    /// The workspace in the known-only view at period 1, with the known preview's frame.
+    fn known_app(source: Source) -> App {
+        let mut app = app_at(At::in_game_at(Place::MAP), source);
         support::view(&mut app, Perspective::PlayerKnowledge);
+        reading::observe(&mut app, 1);
         support::show(&mut app, Place::CLASSES);
-        for _ in 0..3 {
-            app.update();
-        }
-        assert_eq!(reading(&app).key(), None);
-        assert!(!in_flight(&app));
+        app
     }
 
     #[test]
-    fn the_reading_leaves_with_the_workspace_and_with_the_full_view() {
+    fn the_known_only_view_reads_the_public_statistics_at_the_installed_frame() {
+        let mut app = known_app(answers);
+        reading::settle(&mut app);
+        let context = app.world().resource::<ObserverSession>().context();
+        assert_eq!(context.perspective, Perspective::PlayerKnowledge);
+        assert_eq!(reading(&app).key().map(|key| &key.context), Some(&context));
+        assert_eq!(reading(&app).graph(), Some(&ClassGraph::Public(public(1))));
+        assert_eq!(reading(&app).words(), None);
+    }
+
+    #[test]
+    fn a_full_reading_answered_to_the_known_only_view_is_refused_and_never_held() {
+        let mut app = known_app(answers_full);
+        reading::settle(&mut app);
+        assert_eq!(reading(&app).graph(), None);
+        assert_eq!(
+            reading(&app).result(),
+            Some(&Err(ClassGraphRefusal::Unavailable(
+                ObserverEconomyError::Authority
+            )))
+        );
+    }
+
+    #[test]
+    fn the_reading_leaves_with_the_workspace_and_turns_with_the_view() {
         let mut left = app_at(At::in_game_at(Place::CLASSES), answers);
         reading::settle(&mut left);
         support::show(&mut left, Place::MAP);
@@ -484,9 +588,17 @@ mod tests {
         let mut known = app_at(At::in_game_at(Place::CLASSES), answers);
         reading::settle(&mut known);
         support::view(&mut known, Perspective::PlayerKnowledge);
+        reading::observe(&mut known, 1);
         known.update();
-        assert_eq!(reading(&known).key(), None);
-        assert_eq!(reading(&known).result(), None);
+        assert!(
+            !matches!(reading(&known).graph(), Some(ClassGraph::Full(_))),
+            "the full reading leaves with the full view"
+        );
+        reading::settle(&mut known);
+        assert_eq!(
+            reading(&known).graph(),
+            Some(&ClassGraph::Public(public(1)))
+        );
     }
 
     #[test]
@@ -510,7 +622,10 @@ mod tests {
 
         reading::settle(&mut app);
         assert_eq!(reading(&app).key(), Some(&second));
-        assert_eq!(reading(&app).graph(), Some(&graph(2)));
+        assert_eq!(
+            reading(&app).graph(),
+            Some(&ClassGraph::Full(Box::new(graph(2))))
+        );
     }
 
     #[test]

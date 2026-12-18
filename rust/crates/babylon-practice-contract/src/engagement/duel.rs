@@ -237,6 +237,21 @@ pub struct EngagementResult {
     pub readiness_played: u32,
 }
 
+impl EngagementResult {
+    /// Whether the organization came through the State's action: the State failed at Contact
+    /// (the movement held or drew it) and the county did not read the action the State's way.
+    /// This is what makes the movement's provision proven for the class orientation (the Life
+    /// Raft's "tested by the State and survived"); the Word lane decides only whether a survival
+    /// the street already showed is read as one, so words alone prove nothing (W5).
+    #[must_use]
+    pub fn came_through(&self) -> bool {
+        matches!(
+            self.outcome,
+            EngagementOutcome::Clean | EngagementOutcome::Costly
+        ) && self.word != EngagementWord::Lost
+    }
+}
+
 /// Where a duel stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

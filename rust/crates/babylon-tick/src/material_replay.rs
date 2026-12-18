@@ -5,15 +5,16 @@
 
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
-use crate::class_reading::{self, ClassReadingEffects, ClassReadingError, ClassReceipts};
-use crate::class_wage_hours::{self, HouseholdWageHours};
+use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
+use crate::class_reading::{self, ClassReadingError, ClassReceipts};
+use crate::class_wage_hours;
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
 use crate::material_state::MaterialStateRows;
 use crate::material_world::{
-    CountyReviewRegister, EngagementOffer, MaterialWorldError, MaterialWorldRegister, PayFightAsks,
-    PayFightRegister, PreparedMaterialWorld,
+    ClassHoursRegister, CountyReviewRegister, EngagementOffer, MaterialWorldError,
+    MaterialWorldRegister, PayFightAsks, PayFightRegister, PreparedMaterialWorld,
 };
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
@@ -45,12 +46,13 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MaterialCircuitTransition, OrganizationAccountId, PeriodCloseInputs, PeriodOrderError,
-    PeriodOrders, UnitId,
+    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
+    OrderReceipt, OrganizationAccountId, PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId,
+    WithheldReceipt,
 };
 use babylon_practice_contract::{
-    OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents, PeriodEventsError,
+    CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
+    PeriodEventsError,
 };
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
@@ -66,6 +68,8 @@ pub enum MaterialBaseError {
     Staffing(MaterialStaffingError),
     /// The class reading of ADR342 refused the period's receipts or its hypergraph.
     ClassReading(ClassReadingError),
+    /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
+    ClassOrientation(ClassOrientationError),
     Company(CompanyGraphError),
     CompanyFieldOwner {
         rule_id: String,
@@ -134,6 +138,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) forces: &'a StateForces,
     /// The orders of the period (ADR323), when it has any; the register stores what they did.
     pub(crate) orders: Option<&'a PeriodOrders>,
+    /// City PD's recorded model odds for this period (Amendment AN), when the host asked.
+    pub(crate) city_pd_odds: Option<&'a CityPdRecordedOdds>,
 }
 impl MaterialBaseInputs<'_> {
     fn agency_inputs(
@@ -370,12 +376,15 @@ impl MaterialBaseInputs<'_> {
         closed: ClosedMaterialPeriod,
     ) -> Result<(StaffingEffects, MaterialCircuitTransition), MaterialBaseError> {
         if self.catalog.seeks_in_place() {
+            // The workplaces a contract of the organization covers at this close: their employers do not cut (PF11).
+            let contracted = self.opening.contract_dates(self.commitment).no_cut;
             let (effects, placed) = material_staffing::apply_place_staffing(
                 graph,
                 context,
                 self.labor,
                 self.catalog,
                 &closed,
+                &contracted,
             )?;
             let transition = closed.finish_with_place_staffing(self.catalog, &placed)?;
             return Ok((effects, transition));
@@ -463,13 +472,25 @@ impl MaterialBaseInputs<'_> {
                 .clone_from(&effects.attrition);
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
-            let class_writes = read_classes(
+            let (class_writes, class_hours) = read_classes(
                 graph,
                 context,
                 composition,
                 self.catalog,
-                self.opening.state(),
+                self.opening,
                 &transition,
+                self.opening
+                    .organizer_state()
+                    .and_then(|state| {
+                        Movement::read(
+                            state,
+                            self.opening.organizer_journal(),
+                            self.opening.city_pd(),
+                            self.forces,
+                            &withheld_of(&transition),
+                        )
+                    })
+                    .as_ref(),
             )?;
             let world = self.opening.prepare_transition(
                 self.catalog,
@@ -478,6 +499,7 @@ impl MaterialBaseInputs<'_> {
                 self.venue_sources,
                 self.forces,
                 self.orders,
+                class_hours,
             )?;
             let company_writes = world
                 .register()
@@ -496,24 +518,42 @@ impl MaterialBaseInputs<'_> {
     }
 }
 
+/// The hours withheld by order in one closed period (ADR323), in member order.
+fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
+    transition
+        .orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::Withheld(withheld) => Some(*withheld),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The class reading of one closed period, read from the transition's receipts and, for the
-/// hours back through wages, from the period's opening state.
+/// hours back through wages, from the class layer's ledger as the period opened. Returns the
+/// reading's audit receipts and the ledger as the period closed.
 fn read_classes(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     composition: &StaffingComposition,
     catalog: &MaterialCatalog,
-    before: &MaterialCircuitState,
+    opening: &MaterialWorldRegister,
     transition: &MaterialCircuitTransition,
-) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
-    // Without the class layer the ledger is not folded, so the period's bytes are unchanged.
-    let wage_hours = if class_reading::has_class_layer(graph) {
-        class_wage_hours::read_wage_hours(catalog, before, transition)
-            .map_err(|error| MaterialBaseError::ClassReading(ClassReadingError::WageHours(error)))?
-    } else {
-        HouseholdWageHours::new()
+    movement: Option<&Movement>,
+) -> Result<(Vec<AuditReceipt>, Option<ClassHoursRegister>), MaterialBaseError> {
+    let refused = |error| MaterialBaseError::ClassReading(error);
+    // The ledger stands in the register exactly where the graph carries the class layer; without
+    // either nothing is folded, read or oriented, so the period's bytes are unchanged.
+    let ledger = match (class_reading::has_class_layer(graph), opening.class_hours()) {
+        (false, None) => return Ok((Vec::new(), None)),
+        (true, Some(ledger)) => ledger,
+        _ => return Err(refused(ClassReadingError::Ledger)),
     };
-    class_reading::apply_class_reading(
+    let (reading, next) =
+        class_wage_hours::read_carried(catalog, ledger, opening.state(), transition)
+            .map_err(|error| refused(ClassReadingError::WageHours(error)))?;
+    let read = class_reading::apply_class_reading(
         graph,
         context,
         composition,
@@ -525,11 +565,31 @@ fn read_classes(
             public_budgets: &transition.public_budgets,
             adjustments: &transition.adjustments,
             household_lifecycle: &transition.household_lifecycle,
-            wage_hours: &wage_hours,
+            wage_hours: &reading.households,
+            windows: &reading.windows,
         },
     )
-    .map(ClassReadingEffects::into_audit_receipts)
-    .map_err(MaterialBaseError::ClassReading)
+    .map_err(refused)?;
+    // Where each household survives, read from the same period after its classes (ledger 1.2).
+    let oriented = class_orientation::apply_class_orientation(
+        graph,
+        context,
+        composition,
+        OrientationReceipts {
+            stakes: read.stakes(),
+            consumption: &transition.household_consumption,
+            services: &transition.household_services,
+            demand: &transition.household_demand,
+            tiers: &transition.household_tiers,
+            programs: &transition.public_programs,
+            labor_use: &transition.member_labor_use,
+            movement,
+        },
+    )
+    .map_err(MaterialBaseError::ClassOrientation)?;
+    let mut receipts = read.into_audit_receipts();
+    receipts.extend(oriented.into_audit_receipts());
+    Ok((receipts, Some(next)))
 }
 
 /// Closed errors at the material session boundary.
@@ -931,6 +991,21 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         commitment: Option<&OrganizerCommitment>,
         orders: Option<&PeriodOrders>,
     ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
+        self.prepare_advance_with_recorded_odds(actions, commitment, orders, None)
+    }
+
+    /// Prepare the period with City PD's recorded model odds (Amendment AN; PER-398): the odds
+    /// the host recorded after the last close, rolled on the period's keyed draw. `None` is
+    /// `prepare_advance_with_orders`, and City PD keeps its rotation.
+    /// # Errors
+    /// As `prepare_advance_with_orders`; `Material(Wire)` for odds of another actor or period.
+    pub fn prepare_advance_with_recorded_odds(
+        &self,
+        actions: &OrderedPracticeActionBatch,
+        commitment: Option<&OrganizerCommitment>,
+        orders: Option<&PeriodOrders>,
+        city_pd_odds: Option<&CityPdRecordedOdds>,
+    ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
         if self.duration.complete(self.completed_tick()) {
             return Err(MaterialReplayError::Horizon);
         }
@@ -953,6 +1028,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 venue_sources: &self.venue_sources,
                 forces: &self.forces,
                 orders,
+                city_pd_odds,
             },
         )?;
         if self.material.city_pd().map(|pd| &pd.config)
@@ -980,7 +1056,20 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 (Some(config), Some(state)) => PayFightAsks::of(config, state),
                 _ => PayFightAsks::default(),
             };
-            Some(material.weigh_pay_fight(&self.catalog, &asks, self.graph.stable_resolver())?)
+            // The call as the period opened: one withdrawn in it still stood through its stoppage.
+            let stood = self
+                .material
+                .organizer_state()
+                .and_then(|state| state.strike_call);
+            // The contracts' dates of this close, read as the period opened, as the close's staffing read them.
+            let renewing = self.material.contract_dates(commitment).renewing;
+            Some(material.weigh_pay_fight(
+                &self.catalog,
+                &asks,
+                stood,
+                &renewing,
+                self.graph.stable_resolver(),
+            )?)
         } else {
             None
         };

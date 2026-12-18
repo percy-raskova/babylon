@@ -44,7 +44,15 @@ fn decide(
     available: EventCost,
 ) -> StateAdoptionDecision {
     let (catalog, holding) = opening();
-    practice_contract::decide_state_adoption(&catalog, &holding, memory, now, available, HORIZON)
+    practice_contract::decide_state_adoption(
+        &catalog,
+        &holding,
+        memory,
+        now,
+        &BTreeSet::new(),
+        available,
+        HORIZON,
+    )
 }
 
 fn case(subject_id: u64, status: CityPdCaseStatus) -> CityPdCase {
@@ -217,6 +225,7 @@ fn the_fusion_center_then_federal_charges_follow_the_three_nodes() {
         &all,
         &StateTreeMemory::default(),
         &threat(5, 5, 5),
+        &BTreeSet::from([ForceKind::CityPd, ForceKind::StatePolice]),
         plenty(),
         HORIZON,
     );
@@ -224,6 +233,91 @@ fn the_fusion_center_then_federal_charges_follow_the_three_nodes() {
         decision,
         StateAdoptionDecision::Hold(StateHoldReason::NothingLeft),
         "all five held leaves nothing to adopt"
+    );
+}
+
+/// The State's decision on `holding` with every count grown and money enough, when the forces
+/// of `detained` have detained in an earlier period.
+fn decide_after(holding: &TreeHolding, detained: &[ForceKind]) -> StateAdoptionDecision {
+    let (catalog, _) = opening();
+    practice_contract::decide_state_adoption(
+        &catalog,
+        holding,
+        &StateTreeMemory::default(),
+        &threat(5, 5, 5),
+        &detained.iter().copied().collect(),
+        plenty(),
+        HORIZON,
+    )
+}
+
+#[test]
+fn a_higher_tier_joins_only_after_the_tier_below_has_detained() {
+    let waiting = StateAdoptionDecision::Hold(StateHoldReason::TierBelowHasNotDetained);
+    // City PD's own nodes wait for no detention.
+    let (_, root) = opening();
+    assert_eq!(
+        decide_after(&root, &[]),
+        StateAdoptionDecision::Adopt(id(DETAIN_KNOWN_ORGANIZERS))
+    );
+    let three = holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE]);
+    assert_eq!(
+        decide_after(&three, &[]),
+        waiting,
+        "the fusion center waits for City PD to detain, however the threat grew"
+    );
+    assert_eq!(
+        decide_after(&three, &[ForceKind::StatePolice, ForceKind::Federal]),
+        waiting,
+        "only City PD's detention opens the state force's node"
+    );
+    assert_eq!(
+        decide_after(&three, &[ForceKind::CityPd]),
+        StateAdoptionDecision::Adopt(id(FUSION_CENTER))
+    );
+    let five = holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE, FUSION_CENTER]);
+    assert_eq!(
+        decide_after(&five, &[ForceKind::CityPd]),
+        waiting,
+        "federal charges wait for the state force to detain"
+    );
+    assert_eq!(
+        decide_after(&five, &[ForceKind::CityPd, ForceKind::StatePolice]),
+        StateAdoptionDecision::Adopt(id(FEDERAL_CHARGES))
+    );
+    // The gate comes before the threat: with the tier below silent the State says so, whatever
+    // the threat did.
+    let (catalog, _) = opening();
+    assert_eq!(
+        practice_contract::decide_state_adoption(
+            &catalog,
+            &three,
+            &StateTreeMemory::after_adoption(threat(5, 5, 5), 2),
+            &threat(5, 5, 5),
+            &BTreeSet::new(),
+            plenty(),
+            HORIZON,
+        ),
+        waiting
+    );
+    for (slug, opened) in [
+        (OBSERVE_PUBLIC_ACTIVITY, true),
+        (DETAIN_KNOWN_ORGANIZERS, true),
+        (WATCH_THE_WORKPLACE, true),
+        (FUSION_CENTER, false),
+        (FEDERAL_CHARGES, false),
+    ] {
+        assert_eq!(
+            practice_contract::tier_below_has_detained(&id(slug), &BTreeSet::new()),
+            opened,
+            "{slug} with no detention"
+        );
+    }
+    assert_eq!(ForceKind::CityPd.tier_below(), None);
+    assert_eq!(ForceKind::StatePolice.tier_below(), Some(ForceKind::CityPd));
+    assert_eq!(
+        ForceKind::Federal.tier_below(),
+        Some(ForceKind::StatePolice)
     );
 }
 

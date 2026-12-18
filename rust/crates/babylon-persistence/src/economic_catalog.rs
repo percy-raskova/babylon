@@ -13,9 +13,15 @@ mod foundation;
 mod graph;
 mod michigan;
 mod model;
+mod mods;
+#[cfg(test)]
+mod mods_tests;
 mod national;
 mod places;
 mod preset;
+mod rule_pack;
+#[cfg(test)]
+pub(crate) mod rule_pack_tests;
 
 pub use preset::{
     national_catalog_input, national_catalog_input_for, national_class_game_catalog_input,
@@ -34,6 +40,10 @@ pub use model::{
     LaborRequirement, MerchantSeed, OpeningCommodityStock, ProcessInstallation, RecipeTemplate,
     RecipeTemplateId, ResidentStaffingMemberSeed, ResidentStaffingPoolSeed,
 };
+pub use mods::{
+    ModFolderError, ModRuleFile, ModRules, MAX_MOD_FILES, MAX_MOD_FILE_BYTES, MOD_FILE_EXTENSION,
+};
+pub use rule_pack::{RulePackReason, RulePackRefusal};
 pub use sources::{SourceArtifact, SourceArtifactKind};
 
 pub use view::{EconomicProjectionView, EconomicSourceView};

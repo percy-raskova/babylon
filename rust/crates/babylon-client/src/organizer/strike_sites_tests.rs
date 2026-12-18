@@ -436,6 +436,7 @@ fn a_call_at_a_workplace_where_no_member_works_is_refused() {
             asked_steps: 4,
             called_period: 2,
             workplace: Some(ELSEWHERE),
+            line: None,
         }))),
         vec![ELSEWHERE],
         vec![losing(), winning()],

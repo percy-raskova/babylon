@@ -1,0 +1,324 @@
+//! The class orientation's own rules: where a household lands from what it shows.
+
+use super::{Corner, Movement, Share, Standing};
+use crate::class_orientation;
+use crate::class_reading::HouseholdStake;
+use babylon_material_circuit::FinalDemandPrincipalId;
+use std::collections::{BTreeMap, BTreeSet};
+
+fn principal(byte: u8) -> FinalDemandPrincipalId {
+    FinalDemandPrincipalId::from_bytes([byte; 32])
+}
+
+/// A proven movement with one member household whose members gave `organization` hours against
+/// four paid hours of repression, paying `provision` to that household.
+fn movement(organization: u64, provision: u128) -> Movement {
+    Movement {
+        members: BTreeSet::from([principal(1)]),
+        proven: true,
+        organization_hours: organization,
+        repression_hours: 4,
+        provision: BTreeMap::from([(principal(1), provision)]),
+        concessions: vec![],
+    }
+}
+
+fn goes_along(rent_share: u128) -> Standing {
+    Standing {
+        clears: true,
+        shortfall: Some(0),
+        rent_share,
+        ..Standing::default()
+    }
+}
+
+fn went_without(shortfall: u128) -> Standing {
+    Standing {
+        clears: false,
+        shortfall: Some(shortfall),
+        ..Standing::default()
+    }
+}
+
+#[test]
+fn a_household_that_clears_with_no_movement_goes_along_as_a_liberal() {
+    let corner = class_orientation::orient(&goes_along(0), principal(1), None, Corner::Unread, 0)
+        .expect("the arithmetic stays in range");
+    assert_eq!(corner, Corner::Liberal);
+}
+
+#[test]
+fn a_household_that_went_without_and_has_no_proven_way_out_is_stranded() {
+    for movement in [
+        None,
+        Some(Movement {
+            proven: false,
+            ..movement(4, 1_000)
+        }),
+    ] {
+        let corner = class_orientation::orient(
+            &went_without(10),
+            principal(1),
+            movement.as_ref(),
+            Corner::Liberal,
+            0,
+        )
+        .expect("the arithmetic stays in range");
+        assert_eq!(corner, Corner::Stranded);
+    }
+}
+
+#[test]
+fn a_household_without_an_edge_to_the_movement_cannot_reach_revolution() {
+    let corner = class_orientation::orient(
+        &went_without(10),
+        principal(2),
+        Some(&movement(4, 1_000)),
+        Corner::Unread,
+        0,
+    )
+    .expect("the arithmetic stays in range");
+    assert_eq!(corner, Corner::Stranded);
+}
+
+#[test]
+fn proven_provision_that_covers_the_shortfall_after_repression_makes_a_revolutionary() {
+    // Three of four members stand: a provision of 40 is worth 30, which covers a shortfall of 30
+    // and not one of 31.
+    let reached = class_orientation::orient(
+        &went_without(30),
+        principal(1),
+        Some(&movement(3, 40)),
+        Corner::Unread,
+        0,
+    );
+    assert_eq!(
+        reached.expect("the arithmetic stays in range"),
+        Corner::Revolutionary
+    );
+    let short = class_orientation::orient(
+        &went_without(31),
+        principal(1),
+        Some(&movement(3, 40)),
+        Corner::Unread,
+        0,
+    );
+    assert_eq!(
+        short.expect("the arithmetic stays in range"),
+        Corner::Stranded
+    );
+}
+
+#[test]
+fn a_service_shortfall_or_an_unpriced_good_cannot_be_covered_by_money_yet() {
+    let service = Standing {
+        short_of_service: true,
+        ..went_without(0)
+    };
+    let unpriced = Standing {
+        shortfall: None,
+        ..went_without(0)
+    };
+    for standing in [service, unpriced] {
+        let corner = class_orientation::orient(
+            &standing,
+            principal(1),
+            Some(&movement(4, 1_000)),
+            Corner::Unread,
+            0,
+        )
+        .expect("the arithmetic stays in range");
+        assert_eq!(corner, Corner::Stranded);
+    }
+}
+
+#[test]
+fn when_both_clear_the_tie_goes_to_the_order() {
+    // Going along keeps a margin of 10 and a rent share of 20; the movement pays exactly 20.
+    let standing = Standing {
+        margin: 10,
+        ..goes_along(20)
+    };
+    let tie = class_orientation::orient(
+        &standing,
+        principal(1),
+        Some(&movement(4, 20)),
+        Corner::Unread,
+        20,
+    )
+    .expect("the arithmetic stays in range");
+    assert_eq!(tie, Corner::Liberal);
+    let more = class_orientation::orient(
+        &standing,
+        principal(1),
+        Some(&movement(4, 21)),
+        Corner::Unread,
+        20,
+    )
+    .expect("the arithmetic stays in range");
+    assert_eq!(more, Corner::Revolutionary);
+}
+
+#[test]
+fn a_falling_rent_share_turns_a_household_that_goes_along_fascist_and_it_stays_while_it_has_one() {
+    let fell = class_orientation::orient(&goes_along(90), principal(1), None, Corner::Liberal, 100)
+        .expect("the arithmetic stays in range");
+    assert_eq!(fell, Corner::Fascist);
+    let stays = class_orientation::orient(&goes_along(95), principal(1), None, Corner::Fascist, 90)
+        .expect("the arithmetic stays in range");
+    assert_eq!(stays, Corner::Fascist);
+    let gone = class_orientation::orient(&goes_along(0), principal(1), None, Corner::Fascist, 95)
+        .expect("the arithmetic stays in range");
+    assert_eq!(
+        gone,
+        Corner::Fascist,
+        "a rent share that fell to nothing still fell"
+    );
+    let after = class_orientation::orient(&goes_along(0), principal(1), None, Corner::Fascist, 0)
+        .expect("the arithmetic stays in range");
+    assert_eq!(after, Corner::Liberal);
+}
+
+#[test]
+fn a_fascist_household_crosses_only_once_its_rent_share_no_longer_covers_it() {
+    // It spends 10 beyond its needs on a rent share of 50: it goes along only with its rent.
+    let held = Standing {
+        margin: 10,
+        ..goes_along(50)
+    };
+    let movement = movement(4, 1_000);
+    let corner =
+        class_orientation::orient(&held, principal(1), Some(&movement), Corner::Fascist, 50)
+            .expect("the arithmetic stays in range");
+    assert_eq!(corner, Corner::Fascist);
+    // Once it goes without, the gate opens.
+    let fell = class_orientation::orient(
+        &went_without(10),
+        principal(1),
+        Some(&movement),
+        Corner::Fascist,
+        50,
+    )
+    .expect("the arithmetic stays in range");
+    assert_eq!(fell, Corner::Revolutionary);
+    // So it does once it would keep its needs without its rent.
+    let free = Standing {
+        margin: 1_000,
+        ..goes_along(50)
+    };
+    let crossed =
+        class_orientation::orient(&free, principal(1), Some(&movement), Corner::Fascist, 50)
+            .expect("the arithmetic stays in range");
+    assert_eq!(crossed, Corner::Revolutionary);
+}
+
+#[test]
+fn a_fascist_household_that_no_longer_needs_its_rent_returns_to_the_order_once_the_rent_holds() {
+    let free = Standing {
+        margin: 100,
+        ..goes_along(50)
+    };
+    assert_eq!(
+        class_orientation::orient(&free, principal(1), None, Corner::Fascist, 50)
+            .expect("the arithmetic stays in range"),
+        Corner::Liberal
+    );
+}
+
+#[test]
+fn the_social_wage_counts_on_the_side_of_going_along() {
+    let standing = Standing {
+        social_wage: 30,
+        ..goes_along(0)
+    };
+    let corner = class_orientation::orient(
+        &standing,
+        principal(1),
+        Some(&movement(4, 30)),
+        Corner::Unread,
+        0,
+    )
+    .expect("the arithmetic stays in range");
+    assert_eq!(corner, Corner::Liberal);
+}
+
+#[test]
+fn the_rent_share_is_the_wages_that_command_hours_beyond_those_given_plus_distributions() {
+    let stake = HouseholdStake {
+        wages: 1_000,
+        commanded: 4_000,
+        given: 3_000,
+        distributions: 7,
+        transfers: 0,
+    };
+    assert_eq!(
+        class_orientation::rent_share(&stake).expect("the arithmetic stays in range"),
+        257
+    );
+    let exploited = HouseholdStake {
+        commanded: 3_000,
+        given: 4_000,
+        ..stake
+    };
+    assert_eq!(
+        class_orientation::rent_share(&exploited).expect("the arithmetic stays in range"),
+        7
+    );
+}
+
+#[test]
+fn every_corner_keeps_its_stored_code() {
+    for corner in [
+        Corner::Unread,
+        Corner::Liberal,
+        Corner::Revolutionary,
+        Corner::Fascist,
+        Corner::Stranded,
+    ] {
+        assert_eq!(Corner::from_code(corner.code()), Some(corner));
+    }
+    assert_eq!(Corner::from_code(5), None);
+}
+
+#[test]
+fn a_share_of_persons_rounds_down_and_the_larger_share_wins_exactly() {
+    let third = Share { part: 1, whole: 3 };
+    let half = Share { part: 2, whole: 4 };
+    assert_eq!(
+        third.max(half).expect("the arithmetic stays in range"),
+        half
+    );
+    assert_eq!(
+        half.max(third).expect("the arithmetic stays in range"),
+        half
+    );
+    assert_eq!(third.of(10).expect("the arithmetic stays in range"), 3);
+    assert_eq!(
+        Share::default()
+            .of(10)
+            .expect("the arithmetic stays in range"),
+        0
+    );
+    assert_eq!(
+        class_orientation::unmet_share(5, 0),
+        Share { part: 5, whole: 5 }
+    );
+    assert_eq!(
+        class_orientation::unmet_share(0, 0),
+        Share { part: 0, whole: 1 }
+    );
+}
+
+#[test]
+fn the_movement_survives_by_its_hours_over_the_hours_spent_against_it() {
+    let against = |organization, repression| Movement {
+        organization_hours: organization,
+        repression_hours: repression,
+        ..Movement::default()
+    };
+    assert_eq!(against(3, 4).survival(), (3, 4));
+    assert_eq!(against(9, 4).survival(), (4, 4));
+    assert_eq!(against(0, 4).survival(), (0, 4));
+    assert_eq!(against(0, 0).survival(), (1, 1));
+    assert_eq!(against(7, 0).survival(), (1, 1));
+}

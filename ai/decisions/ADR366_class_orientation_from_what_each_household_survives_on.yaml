@@ -1,0 +1,194 @@
+ADR366_class_orientation_from_what_each_household_survives_on:
+  status: accepted
+  date: '2026-12-17'
+  title: Each period every household lands liberal, revolutionary, fascist or stranded by whether going along or the movement keeps it, read from the period's own money; a Contact fight the State failed proves the movement's provision, and the order's hold is a count of persons
+  evidence_class: Derived
+  authority:
+    - >-
+      Director, 2026-12-17, approving the design doc "Class orientation in
+      Babylon" and answering "Build it here now" when asked whether to build
+      the orientation in the Contact thread.
+    - >-
+      Director, 2026-12-17, the class-orientation ruling and the rows of
+      LEDGER section 1.2: a class orients by whether it "rates its
+      probability of survival with a revolutionary movement as being higher
+      than the probability of survival of acquiescence to fascism";
+      acquiescence is one offer, liberal while imperial rent is secure and
+      fascist once it is threatened; a delivered social wage lowers the bar
+      going along must clear; the f to r gate.
+    - >-
+      Director, 2026-12-17 ("I am going to bed, so do whatever you want. You
+      have my full permission"), for the rulings this record makes where the
+      design doc left a choice (R6), each listed for her to check.
+    - >-
+      The coordinator's brief, 2026-12-17: design it so elections and the
+      legislative route can use it too; credit for a won law goes to the
+      State.
+    - ADR342 (class as a hypergraph), ADR322 H1 and H4 (hours commanded and given), ADR300 (Amendment AM), ADR329 (Amendment AN), ADR135 (P25 U9, the social wage), Contact (LEDGER 1, 2026-12-17)
+  context: |
+    The class hypergraph (ADR342) reads each period which relations each
+    household stands in, but nothing read where a household survives:
+    with the order or with the movement. Contact's Word lane was built to
+    feed that reading and waited on it (LEDGER, 2026-12-17). The older
+    Python survival calculus used a sigmoid of a gap between two
+    probabilities; Amendment AM forbids the imposed form and Amendment AN
+    forbids dice for classes and households, and the elections design
+    rejects a legitimacy score.
+  decision: |
+    R1. GOING ALONG CLEARS when the household went without no need and no
+    service this period: no household consumption receipt and no household
+    service receipt of it has an unmet quantity. This is the live
+    subsistence count.
+
+    R1.1 A HOUSEHOLD IS A POOL. The national world's households are pooled
+    principals of many persons, so one unmet unit cannot strand a whole
+    pool. Its persons who went without are the largest share of any one
+    need or service that went unmet (unmet over required), of its persons
+    in each relation, rounded down. They land where going without leaves
+    them (class/corner-without, class/without); the rest land where going
+    along does (class/corner). Without this split the first national
+    periods read 1,268 to 1,855 of 1,900 pools stranded whole.
+
+    R2. WHAT REVOLUTION WOULD STRIP. The rent share: the part of its wages
+    that commands hours beyond the hours it gave, wages x (commanded -
+    given) / commanded when commanded exceeds given (ADR322 H1 and H4),
+    plus its ownership distributions. The social wage: what the State paid
+    it, public program payments and public budget transfers. Both are the
+    period's own money.
+
+    R3. REVOLUTION CLEARS only for a household with an edge to the movement
+    (a member on the organization's roster), only once the movement's
+    provision is proven (R5), and only where the provision its members
+    were paid from the organization's fund in the opening period, times
+    the share of the movement that survives repression, covers what it
+    would lose and what it went without. The share is the Director's
+    "Keep O/R" (LEDGER 1.2, 2026-12-17): q = min(1, O / R), where O is the
+    hours the organization's members gave in the last resolved period
+    (assigned work delivered plus contacts at their own workplaces) and R
+    is the paid hours City PD and the forces above it spent against it in
+    that period (completed visits at their attendance hours, and each
+    detention begun then at its force's detention hours). Both are hours,
+    so no rate enters; R = 0 gives 1. Captures in a Contact fight are not
+    detentions and do not count in R. Kept exact with S = min(O, R) and
+    T = R (S = T = 1 where R = 0):
+    - if going along clears: margin x T + provision x S >= (rent share +
+      social wage) x T, where the margin is what it bought beyond its
+      needs (comforts and luxuries);
+    - if not: provision x S >= (rent share + social wage + shortfall) x T,
+      where the shortfall is the goods it went without, each at the least
+      unit price it faced for that good this period.
+    A service it went without, or a good with no price it faced, cannot be
+    covered by money yet (R6.6), so revolution does not clear for it.
+
+    R4. THE CORNERS, of each part of each household (R1.1), written on each
+    of its CLASS memberships with its rent share as class/rent-share:
+    - revolutionary: revolution clears and going along does not, or both
+      clear and provision x S exceeds (rent share + social wage) x T; a tie
+      goes to the order. A household that was fascist crosses only once
+      its rent share no longer covers it (the f to r gate of LEDGER 1.2:
+      losing its stake, next to the movement, with an edge).
+    - stranded: going along does not clear and revolution does not either.
+      The Warsaw case: it has no proven way out.
+    - fascist: it goes along and its rent share fell this period, or it was
+      fascist and its rent share still covers it: it spends less beyond its
+      needs (comforts and luxuries) than its rent share, so without its
+      rent it would cut into its needs.
+    - liberal: otherwise.
+    The nationalism guard (ADR171 OQ9) is not built and not defined
+    here; R8 rules how this record ships before it.
+    A class's shares are its persons by corner; the spread of households
+    across corners is the response shape, and no curve is imposed. There
+    is no threshold constant and no draw.
+
+    R5. CONTACT PROVES THE PROVISION. An engagement the organization comes
+    through, a Clean or Costly outcome whose Word the county did not read
+    the State's way, sets the engagement book's proven period once; from
+    then on the movement's provision counts. Being detained alone proves
+    nothing: surviving the State is coming through its action, not being
+    held by it. This is the hook of Contact's Word lane.
+
+    R6. RULINGS THIS RECORD MAKES WHERE THE DESIGN LEFT A CHOICE, for the
+    Director to check:
+    R6.1 q is O / R, capped at 1, per the Director's "Keep O/R"; the
+    design doc's measured share (members left standing) is not used.
+    R6.2 Legitimacy, the order's hold, is a count: the persons at liberal
+    and fascist. Never a score; elections and the legislative route read
+    the count (ClassOrientation::order_holds). A reform the State delivers
+    pays the social wage, which counts on the side of going along, so the
+    credit for a won law goes to the State.
+    R6.3 Only Contact proves provision (R5).
+    R6.4 The social wage counts on the side of going along (R2).
+    R6.5 Ownership distributions count in the rent share (R2).
+    R6.6 A service shortfall cannot be covered by the movement's money,
+    because the organization runs no services yet; such a household is
+    stranded until it does.
+    R6.7 The persons who went without are the fewest they could be: the
+    largest single unmet share, as if the same persons went without
+    everything (R1.1). Summing the shares would count the most.
+    R6.8 "Its rent share still covers it" (the design doc's words for
+    staying fascist and for the f to r gate) reads as: it spends less
+    beyond its needs than its rent share. Reading it as any rent share at
+    all made the fascist corner absorbing in the national run: households
+    there grew 142, 675, 694, 746 over periods 2 to 5 as wage noise
+    flagged each a fall once and none ever left.
+
+    R7. WHERE IT RUNS. The native composition class/orientation (Mechanic,
+    Derived) runs after the class reading in each closed period, only
+    where the graph carries the class layer, and writes through the
+    observed write log. The opening's organizer state and journal give
+    the movement. The observer reader counts each class's persons by
+    corner (ClassOrientation), the class screen shows them under each
+    class, and a world saved before the orientation reads as not yet read.
+    R8. THE NATIONALISM GUARD (Director, 2026-12-17). ADR171 OQ9 says the
+    oppressed-nation-bourgeois-nationalism guard ships before any
+    consciousness wiring, and ADR317 records it as not built; neither
+    defines it. Asked whether to define it or ship this record without it,
+    the Director chose to ship without it: "I do agree with your
+    suggestion for number 3". So class orientation ships while no
+    household carries a nation, and the guard becomes required before any
+    household carries one. The wiring gate enforces it: `bsl-lint wiring`
+    refuses a content declaration of a household field (household/... or
+    :member NodeType/HOUSEHOLD) whose name holds the word nation, or a
+    word that begins with it, until the registry row
+    feature/nationalism-guard is live or god-mode. The guard's definition
+    is the Director's, from the theory of nation (MIM's line, Lenin and
+    Stalin), and is not made here.
+  consequences: |
+    Until the movement comes through a Contact fight, no household can be
+    revolutionary, and every household that went without is stranded.
+    A fascist household turns only by losing what going along gives it.
+    Elections and the legislative route have a count to read.
+  implementation_status: |
+    Built on claude/class-orientation, 2026-12-17.
+    babylon-practice-contract: EngagementResult::came_through; the
+    engagement book's proven period, set in apply_engagement.
+    babylon-tick: class_orientation (Corner, Movement, Standing, orient,
+    rent_share, apply_class_orientation); class_reading exports each
+    household's stake; material_replay runs the orientation after the
+    reading. babylon-bsl: the governed attribution of class/orientation.
+    babylon-persistence: class/corner and class/rent-share declared and
+    seeded; the observer reader's ClassOrientation.
+    babylon-client: the class screen's second line under each class.
+  contract_disposition: |
+    ADR342 gains two membership fields and a second native composition
+    that reads its layer; its derivation is unchanged. Nothing is
+    superseded.
+  verification: |
+    practice-contract tests/engagement.rs: only a Clean or Costly fight
+    whose Word was not lost comes through (seen failing first).
+    tick class_orientation tests (11): stranded without a proven way out,
+    no edge no revolution, provision discounted by O / R,
+    service and unpriced shortfalls uncovered, ties to the order, the
+    fascist corner and its gate, the social wage on the order's side, the
+    rent share, the stored codes.
+    persistence observer class_graph tests: persons by corner, a corner
+    that is no corner refuses the reading.
+    client mapping test: the second line under a class.
+    The national print national_class_reading
+    print_the_class_orientation_of_each_period, 8 periods of the class
+    game with no Contact fight, so nobody can be revolutionary:
+    proletarian persons stranded 29.5M, 18.6M, 21.0M, 20.5M, 51.2M,
+    20.9M, 20.7M, 14.1M of about 158M; households whose persons going
+    along land fascist 0, 142, 572, 224, 635, 488, 414, 338 of 1,900, so
+    the corner fills and empties; labour aristocracy persons fascist 0,
+    1.77M, 1.66M, 0.67M, 1.35M, 0.37M, 1.07M, 1.19M of about 4.5M.

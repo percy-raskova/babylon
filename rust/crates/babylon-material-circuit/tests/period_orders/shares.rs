@@ -25,6 +25,7 @@ fn share(households: u64, hours: u64) -> MemberShare {
         households,
         group_households: 4,
         hours,
+        dues_hours: hours,
     }
 }
 
@@ -381,6 +382,55 @@ fn a_member_share_pays_dues_on_the_pay_of_its_own_hours_and_none_while_out() {
     }
 }
 
+/// A share whose households a force holds owes dues only on the hours of those it does not hold (the Director's
+/// ruling of 2026-12-16): with six of its ten hours held it owes on four, and held whole it owes nothing. Every
+/// dollar is still a transfer of the circuit.
+#[test]
+fn a_held_part_of_a_member_share_pays_no_dues() {
+    let opening = weighings::with_fund(1_000);
+    let money = weighings::total_money(&opening.state);
+    let asked = |dues_hours| Asked {
+        steps: None,
+        funded: false,
+        with_dues: true,
+        share: MemberShare {
+            dues_hours,
+            ..share(1, 10)
+        },
+    };
+    let part = run(opening, 2, asked(4));
+    assert_eq!(
+        orders_of(&part[0]).share_dues,
+        vec![ShareDuesOrder {
+            payer: SHOP_A.workers().principal(),
+            organization: support::ORGANIZATION,
+            member_id: SHOP_A.member_id(),
+            hours: 4,
+            share_bps: 200,
+        }]
+    );
+    // Four of the shop's hours are $40, $32 after the tax on wages; two percent of that is 64 cents.
+    let taken = wage_shares_of(&part[1].closed);
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].amount, Currency::from_micro_units(640_000));
+    let held = run(weighings::with_fund(1_000), 2, asked(0));
+    assert!(
+        held[0]
+            .weighed
+            .orders
+            .as_ref()
+            .is_none_or(|orders| orders.share_dues.is_empty()),
+        "a share held whole is ordered no dues"
+    );
+    assert_eq!(
+        wage_shares_of(&held[1].closed),
+        Vec::<WageShareReceipt>::new()
+    );
+    for step in part.iter().chain(&held) {
+        assert_eq!(weighings::total_money(&step.closed.transition.state), money);
+    }
+}
+
 #[test]
 fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused() {
     let period = weighings::with_fund(1_000);
@@ -451,6 +501,15 @@ fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused
         weigh_after(&book, &closed, &calls, &asked(share(1, 41))).map(|_| ()),
         Err(PayFightError::Shares),
         "a share with more hours than its group has there"
+    );
+    let owing = MemberShare {
+        dues_hours: 11,
+        ..share(1, 10)
+    };
+    assert_eq!(
+        weigh_after(&book, &closed, &[], &asked(owing)).map(|_| ()),
+        Err(PayFightError::Shares),
+        "a share that owes dues on more hours than it has"
     );
     let unknown = MemberShare {
         organization: OrganizationAccountId::from_bytes([0xee; 32]),

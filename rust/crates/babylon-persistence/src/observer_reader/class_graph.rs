@@ -16,6 +16,7 @@
 
 use super::{ObserverEconomyError, ObserverEconomyReader};
 use crate::economic_catalog::EconomicProjectionView;
+use crate::economic_content::EconomicContentHandle;
 use crate::graph_keyframe::{GraphSectionReference, StoredKeyframe};
 use crate::identity::CampaignId;
 use crate::michigan_economy;
@@ -111,8 +112,53 @@ pub struct ClassNode {
     pub hours_unknown_micros: u64,
     /// Units never measured, in millionths of a unit.
     pub units_unmeasured_micros: u64,
+    /// The hours the class commands through wages past the hours it gives, in millionths of an
+    /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR365).
+    /// `None` for a period kept before the class bodies were seeded.
+    pub imperial_rent_micros: Option<u64>,
     /// Whether the place was banded this period; only `Lumpen` carries it.
     pub banded: Option<bool>,
+    /// Where the relation's persons survive this period (ledger 1.2).
+    pub orientation: ClassOrientation,
+}
+
+/// A relation's persons by where their households survive this period (ledger 1.2, ADR366).
+///
+/// A world saved before the orientation was read carries no corner, and its persons read as not
+/// yet read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClassOrientation {
+    /// Persons in households the orientation has not read.
+    pub unread: u64,
+    /// Persons in households that go along while their rent is not threatened.
+    pub liberal: u64,
+    /// Persons in households that survive with the movement.
+    pub revolutionary: u64,
+    /// Persons in households that go along while their rent is threatened.
+    pub fascist: u64,
+    /// Persons in households that went without and have no proven way out.
+    pub stranded: u64,
+}
+
+impl ClassOrientation {
+    /// The order's hold on the relation: its persons who go along, liberal or fascist. A count,
+    /// never a score; elections and the legislative route read it as the State's support.
+    #[must_use]
+    pub const fn order_holds(&self) -> u64 {
+        self.liberal.saturating_add(self.fascist)
+    }
+
+    fn add(&mut self, corner: u64, persons: u64) -> Reading<()> {
+        let total = match corner {
+            0 => &mut self.unread,
+            1 => &mut self.liberal,
+            2 => &mut self.revolutionary,
+            3 => &mut self.fascist,
+            4 => &mut self.stranded,
+            _ => return Err(REFUSED),
+        };
+        add(total, persons)
+    }
 }
 
 /// Where a workplace stands against the county whose households work there.
@@ -206,6 +252,71 @@ pub struct CountyClassGraph {
     pub links: Vec<ClassLink>,
 }
 
+/// The least count of units over which a sum is a public statistic.
+///
+/// Designed, from the call of 2026-12-17 that county aggregates are public statistics: a sum
+/// over one household is that household's own figure, and a sum over one workplace or one
+/// company is that company's own figure. Fewer than two units is no aggregate, so the public
+/// reading withholds it.
+pub const PUBLIC_UNITS: u64 = 2;
+
+/// Every company with a claimant in the county, as one node that names none of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnersAggregate {
+    pub companies: u64,
+    /// The county's households with a claim on any company, each counted once.
+    pub households: u64,
+    /// Distributions in millionths of the currency unit.
+    pub distributions_micros: u64,
+}
+
+/// The far end of a link from a class node in the public reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PublicLinkTarget {
+    Workforce(WorkforceGroupKey),
+    /// The one node of every owner.
+    Owners,
+}
+
+/// The households a class node shares with a workforce group or the owners, in the public
+/// reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PublicClassLink {
+    pub class: ClassRelation,
+    pub target: PublicLinkTarget,
+    /// Never zero: a pair that shares no household has no link.
+    pub households: u64,
+}
+
+/// One county's class hypergraph for one committed period, as county statistics show it.
+///
+/// It holds sums alone: the class totals, the workforce groups by function, and every owner
+/// as one node. No company is named, and a sum over fewer than [`PUBLIC_UNITS`] households,
+/// workplaces or companies is withheld and counted, never shown as zero.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublicClassGraph {
+    pub county: CountyGeoid,
+    /// The county's households in its `CLASS` hyperedges, whatever their amounts.
+    pub households: u64,
+    /// The relations whose totals show, in declaration order: those no household stands in
+    /// and those two households or more stand in. Their orientation is withheld (empty): where
+    /// persons survive is no public statistic.
+    pub classes: Vec<ClassNode>,
+    /// The relations one household alone stands in, in declaration order.
+    pub withheld_classes: Vec<ClassRelation>,
+    /// The groups of two workplaces or more and two households or more, in key order.
+    pub workforces: Vec<WorkforceGroup>,
+    /// The groups withheld as the figures of one workplace or one household.
+    pub withheld_groups: u64,
+    /// Every company with a claimant in the county; `None` when there is none or when the
+    /// sum is withheld.
+    pub owners: Option<OwnersAggregate>,
+    /// The companies withheld because their sum is one company's or one household's figure.
+    pub withheld_owners: u64,
+    /// In class order, then in target order, between nodes the reading shows.
+    pub links: Vec<PublicClassLink>,
+}
+
 /// One stored membership: the member's local name, its `f64` fields as stored bits, and its
 /// money fields in micro-units as its exact lane stores them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,6 +347,9 @@ pub struct StoredClassGraph {
     pub classes: Vec<StoredHyperedge>,
     pub workforces: Vec<StoredHyperedge>,
     pub owners: Vec<StoredHyperedge>,
+    /// The stored bits of `class-body/imperial-rent`, by the local name of each class body of
+    /// the county; empty for a period kept before the class bodies were seeded.
+    pub rents: BTreeMap<String, u64>,
 }
 
 type Reading<T> = Result<T, ObserverEconomyError>;
@@ -246,6 +360,9 @@ const RELATION: &str = "class/relation";
 const COUNTY_FIPS: &str = "class/county-fips";
 const BANDED: &str = "class/banded";
 const PERSONS: &str = "class/persons";
+const CORNER: &str = "class/corner";
+const CORNER_WITHOUT: &str = "class/corner-without";
+const WITHOUT: &str = "class/without";
 const CLASS_HOURS: &str = "class/hours";
 const INCOME: &str = "class/income";
 const COMMANDED: &str = "class/hours-commanded";
@@ -256,6 +373,7 @@ const RESERVE: &str = "workforce/reserve";
 const WORKFORCE_HOURS: &str = "workforce/hours";
 const WAGES: &str = "workforce/wages";
 const DISTRIBUTIONS: &str = "owners/distributions";
+const IMPERIAL_RENT: &str = "class-body/imperial-rent";
 
 /// The bits below the exponent of a binary64.
 const FRACTION_BITS: u64 = 52;
@@ -368,6 +486,18 @@ fn read_class<'a>(
         if any {
             standing.insert(home);
         }
+        // A world saved before the orientation carries none of its fields: not yet read.
+        let stored = |field| {
+            member
+                .values
+                .get(field)
+                .map_or(Ok(0), |bits| exact_integer(*bits))
+        };
+        let persons = amount(&member.values, PERSONS)?;
+        let without = stored(WITHOUT)?;
+        let along = persons.checked_sub(without).ok_or(REFUSED)?;
+        node.orientation.add(stored(CORNER)?, along)?;
+        node.orientation.add(stored(CORNER_WITHOUT)?, without)?;
     }
     node.households = count(standing.len())?;
     Ok((node, standing))
@@ -383,8 +513,45 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
         hours_commanded_micros: 0,
         hours_unknown_micros: 0,
         units_unmeasured_micros: 0,
+        imperial_rent_micros: None,
         banded: None,
+        orientation: ClassOrientation {
+            unread: 0,
+            liberal: 0,
+            revolutionary: 0,
+            fascist: 0,
+            stranded: 0,
+        },
     }
+}
+
+/// The local name of the body of one class of the county.
+fn body_name(county: CountyGeoid, relation: ClassRelation) -> String {
+    format!("class-body-{}-{}", county.as_str(), relation.tag())
+}
+
+/// The imperial rent of each class from its body, or none at all for a period without bodies.
+///
+/// A county whose bodies stand at all holds one for each class: a missing body, or a rent that
+/// is not a nonnegative integer, refuses the reading.
+fn read_rents(
+    county: CountyGeoid,
+    rents: &BTreeMap<String, u64>,
+    nodes: &mut [ClassNode; 6],
+) -> Reading<()> {
+    if rents.is_empty() {
+        return Ok(());
+    }
+    if rents.len() != ClassRelation::ALL.len() {
+        return Err(REFUSED);
+    }
+    for node in nodes {
+        let bits = rents
+            .get(&body_name(county, node.relation))
+            .ok_or(REFUSED)?;
+        node.imperial_rent_micros = Some(exact_integer(*bits)?);
+    }
+    Ok(())
 }
 
 fn read_classes(county: CountyGeoid, edges: &[StoredHyperedge]) -> Reading<ClassReading<'_>> {
@@ -525,6 +692,73 @@ fn read_owners<'a>(
     Ok(owners)
 }
 
+/// The sums of one county's stored rows, with the households each sum stands on.
+struct Sums<'a> {
+    classes: ClassReading<'a>,
+    groups: BTreeMap<WorkforceGroupKey, GroupSum<'a>>,
+    /// Every company with a claimant in the county, the largest distributions first.
+    owners: Vec<OwnerSum<'a>>,
+}
+
+fn sums<'a>(
+    county: CountyGeoid,
+    stored: &'a StoredClassGraph,
+    workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
+) -> Reading<Sums<'a>> {
+    let mut classes = read_classes(county, &stored.classes)?;
+    read_rents(county, &stored.rents, &mut classes.nodes)?;
+    let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
+    let owners = read_owners(&stored.owners, &classes.homes)?;
+    Ok(Sums {
+        classes,
+        groups,
+        owners,
+    })
+}
+
+/// The households each class shares with each target, in class order and then in the order
+/// of `targets`; a pair that shares none is left out.
+fn link_counts<T: Clone + Ord>(
+    standing: &[BTreeSet<&str>; 6],
+    mut targets: Vec<(T, &BTreeSet<&str>)>,
+) -> Reading<Vec<(ClassRelation, T, u64)>> {
+    targets.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut links = Vec::new();
+    for (class, standing) in ClassRelation::ALL.into_iter().zip(standing) {
+        for (target, homes) in &targets {
+            let households = count(standing.intersection(homes).count())?;
+            if households != 0 {
+                links.push((class, target.clone(), households));
+            }
+        }
+    }
+    Ok(links)
+}
+
+fn workforce_group(key: WorkforceGroupKey, sum: &GroupSum<'_>) -> Reading<WorkforceGroup> {
+    Ok(WorkforceGroup {
+        key,
+        workplaces: sum.workplaces,
+        households: count(sum.homes.len())?,
+        employed: sum.employed,
+        reserve: sum.reserve,
+        hours: sum.hours,
+        wages_micros: sum.wages,
+    })
+}
+
+/// The companies of `owners` as one sum: their count, the households with a claim on any of
+/// them, and their distributions.
+fn owner_total<'a>(owners: &[OwnerSum<'a>]) -> Reading<(u64, BTreeSet<&'a str>, u64)> {
+    let mut homes = BTreeSet::new();
+    let mut distributions = 0;
+    for owner in owners {
+        add(&mut distributions, owner.distributions)?;
+        homes.extend(owner.homes.iter().copied());
+    }
+    Ok((count(owners.len())?, homes, distributions))
+}
+
 /// Aggregate one county's stored class hypergraph.
 ///
 /// `workplaces` gives the function and placement of each workplace the opening admits, by the
@@ -543,16 +777,13 @@ pub fn aggregate(
     stored: &StoredClassGraph,
     workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
 ) -> Result<CountyClassGraph, ObserverEconomyError> {
-    let classes = read_classes(county, &stored.classes)?;
-    let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
-    let mut named = read_owners(&stored.owners, &classes.homes)?;
+    let Sums {
+        classes,
+        groups,
+        owners: mut named,
+    } = sums(county, stored, workplaces)?;
     let others = named.split_off(named.len().min(NAMED_OWNERS));
-    let mut other_homes = BTreeSet::new();
-    let mut other_distributions = 0;
-    for owner in &others {
-        add(&mut other_distributions, owner.distributions)?;
-        other_homes.extend(owner.homes.iter().copied());
-    }
+    let (other_companies, other_homes, other_distributions) = owner_total(&others)?;
     let mut targets: Vec<(ClassLinkTarget, &BTreeSet<&str>)> = groups
         .iter()
         .map(|(key, sum)| (ClassLinkTarget::Workforce(*key), &sum.homes))
@@ -566,37 +797,21 @@ pub fn aggregate(
     if !others.is_empty() {
         targets.push((ClassLinkTarget::OtherOwners, &other_homes));
     }
-    targets.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut links = Vec::new();
-    for (class, standing) in ClassRelation::ALL.into_iter().zip(&classes.standing) {
-        for (target, homes) in &targets {
-            let households = count(standing.intersection(homes).count())?;
-            if households != 0 {
-                links.push(ClassLink {
-                    class,
-                    target: target.clone(),
-                    households,
-                });
-            }
-        }
-    }
+    let links = link_counts(&classes.standing, targets)?
+        .into_iter()
+        .map(|(class, target, households)| ClassLink {
+            class,
+            target,
+            households,
+        })
+        .collect();
     Ok(CountyClassGraph {
         county,
         households: count(classes.homes.len())?,
         classes: classes.nodes,
         workforces: groups
             .iter()
-            .map(|(key, sum)| {
-                Ok(WorkforceGroup {
-                    key: *key,
-                    workplaces: sum.workplaces,
-                    households: count(sum.homes.len())?,
-                    employed: sum.employed,
-                    reserve: sum.reserve,
-                    hours: sum.hours,
-                    wages_micros: sum.wages,
-                })
-            })
+            .map(|(key, sum)| workforce_group(*key, sum))
             .collect::<Reading<_>>()?,
         owners: named
             .iter()
@@ -613,10 +828,96 @@ pub fn aggregate(
             None
         } else {
             Some(OtherOwners {
-                companies: count(others.len())?,
+                companies: other_companies,
                 households: count(other_homes.len())?,
                 distributions_micros: other_distributions,
             })
+        },
+        links,
+    })
+}
+
+/// Aggregate one county's stored class hypergraph as county statistics show it.
+///
+/// The sums are those of [`aggregate`]. A class keeps its totals when no household or two
+/// households or more stand in it. A workforce group shows when it holds two workplaces or
+/// more and two households or more. Every company with a claimant in the county stands in
+/// one node when there are two companies or more and two claimant households or more. Every
+/// other sum is the figure of one household, one workplace or one company: it is withheld and
+/// counted, and its links go with it.
+///
+/// # Errors
+/// The refusals of [`aggregate`].
+pub fn aggregate_public(
+    county: CountyGeoid,
+    stored: &StoredClassGraph,
+    workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
+) -> Result<PublicClassGraph, ObserverEconomyError> {
+    let Sums {
+        classes,
+        groups,
+        owners,
+    } = sums(county, stored, workplaces)?;
+    let withheld = |households: u64| households != 0 && households < PUBLIC_UNITS;
+    // Where a class's persons survive is the engine's reading of each household, not a figure
+    // that public statistics count, so no class carries its orientation here.
+    let (shown_classes, withheld_classes): (Vec<ClassNode>, Vec<ClassNode>) = classes
+        .nodes
+        .iter()
+        .map(|node| ClassNode {
+            orientation: ClassOrientation::default(),
+            ..*node
+        })
+        .partition(|node| !withheld(node.households));
+    // A withheld class stands on no household here, so no link joins it.
+    let mut standing = classes.standing.clone();
+    for (node, homes) in classes.nodes.iter().zip(&mut standing) {
+        if withheld(node.households) {
+            homes.clear();
+        }
+    }
+    let mut targets: Vec<(PublicLinkTarget, &BTreeSet<&str>)> = Vec::new();
+    let mut workforces = Vec::new();
+    let mut withheld_groups = 0;
+    for (key, sum) in &groups {
+        let group = workforce_group(*key, sum)?;
+        if group.workplaces < PUBLIC_UNITS || group.households < PUBLIC_UNITS {
+            add(&mut withheld_groups, 1)?;
+        } else {
+            targets.push((PublicLinkTarget::Workforce(*key), &sum.homes));
+            workforces.push(group);
+        }
+    }
+    let (companies, owner_homes, distributions) = owner_total(&owners)?;
+    let claimants = count(owner_homes.len())?;
+    let shown_owners = companies >= PUBLIC_UNITS && claimants >= PUBLIC_UNITS;
+    if shown_owners {
+        targets.push((PublicLinkTarget::Owners, &owner_homes));
+    }
+    let links = link_counts(&standing, targets)?
+        .into_iter()
+        .map(|(class, target, households)| PublicClassLink {
+            class,
+            target,
+            households,
+        })
+        .collect();
+    Ok(PublicClassGraph {
+        county,
+        households: count(classes.homes.len())?,
+        classes: shown_classes,
+        withheld_classes: withheld_classes.iter().map(|node| node.relation).collect(),
+        workforces,
+        withheld_groups,
+        owners: shown_owners.then_some(OwnersAggregate {
+            companies,
+            households: claimants,
+            distributions_micros: distributions,
+        }),
+        withheld_owners: if shown_owners || companies == 0 {
+            0
+        } else {
+            companies
         },
         links,
     })
@@ -796,6 +1097,18 @@ impl<'g> KeptGraph<'g> {
             .iter()
             .flat_map(|edge| edge.members.iter().map(|member| member.name.as_str()))
             .collect();
+        let bodies: BTreeSet<String> = ClassRelation::ALL
+            .into_iter()
+            .map(|relation| body_name(county, relation))
+            .collect();
+        let rents = self
+            .graph
+            .rows()
+            .node_f64()
+            .iter()
+            .filter(|(local_name, qname, _)| qname == IMPERIAL_RENT && bodies.contains(local_name))
+            .map(|(local_name, _, bits)| (local_name.clone(), *bits))
+            .collect();
         let workforces = self.holding("workforce", WORKFORCE, &homes);
         let owners = self.holding("owners", OWNERS, &homes);
         let workforces = self.hyperedges(&workforces, Some(&homes))?;
@@ -804,6 +1117,7 @@ impl<'g> KeptGraph<'g> {
             classes,
             workforces,
             owners,
+            rents,
         })
     }
 }
@@ -957,6 +1271,50 @@ impl ObserverEconomyReader {
         foundation: &str,
         tick_hash: &str,
     ) -> Result<CountyClassGraph, ObserverEconomyError> {
+        let frame = (campaign, tick, foundation, tick_hash);
+        self.county_reading_for_frame(frame, county, full_reading)
+    }
+
+    /// Read one county's class hypergraph at an exact committed period of an observed frame,
+    /// as county statistics show it ([`aggregate_public`]): no company named, and no figure
+    /// of one household, one workplace or one company.
+    ///
+    /// The read takes the same authenticated period as [`Self::county_class_graph_for_frame`]
+    /// and returns only the public sums, so a caller of this read never holds a company's
+    /// name or its own figures.
+    ///
+    /// # Errors
+    /// The refusals of [`Self::county_class_graph_for_frame`].
+    pub fn county_public_class_graph_for_frame(
+        &self,
+        campaign: CampaignId,
+        tick: u64,
+        county: CountyGeoid,
+        foundation: &str,
+        tick_hash: &str,
+    ) -> Result<PublicClassGraph, ObserverEconomyError> {
+        let frame = (campaign, tick, foundation, tick_hash);
+        self.county_reading_for_frame(frame, county, |county, stored, expected| {
+            aggregate_public(
+                county,
+                stored,
+                &admitted_workplaces(&expected.view(), county),
+            )
+        })
+    }
+
+    /// Authenticates the period of the frame `(campaign, tick, foundation, tick_hash)` and
+    /// projects the county's stored rows of its kept graph with `project`.
+    fn county_reading_for_frame<T>(
+        &self,
+        (campaign, tick, foundation, tick_hash): (CampaignId, u64, &str, &str),
+        county: CountyGeoid,
+        project: impl FnOnce(
+            CountyGeoid,
+            &StoredClassGraph,
+            &EconomicContentHandle,
+        ) -> Result<T, ObserverEconomyError>,
+    ) -> Result<T, ObserverEconomyError> {
         self.with_statement_source(campaign, tick, |transaction, expected| {
             let period = i64::try_from(tick).map_err(|_| ObserverEconomyError::TickAbsent)?;
             if period == 0 {
@@ -984,22 +1342,32 @@ impl ObserverEconomyReader {
             let graph = kept_graph(transaction, campaign, period, scope)?;
             let stored = county_rows(&graph, county)?;
             drop(graph);
-            let view = expected.view();
-            let mut graph = aggregate(county, &stored, &admitted_workplaces(&view, county))?;
-            // A foundation without a roster of companies names none: the owners keep the
-            // local names of their graph nodes.
-            let roster = expected
-                .foundation()
-                .graph_foundation()
-                .content_bundle()
-                .economic_catalog()
-                .and_then(|catalog| catalog.national_companies())
-                .into_iter()
-                .flat_map(|roster| roster.companies.iter().map(|company| company.key));
-            label_owners(&mut graph, &company_labels(scope, roster));
-            Ok((graph, Some(hash)))
+            Ok((project(county, &stored, expected)?, Some(hash)))
         })
     }
+}
+
+/// The full reading of one county: [`aggregate`], with each named owner's company label.
+fn full_reading(
+    county: CountyGeoid,
+    stored: &StoredClassGraph,
+    expected: &EconomicContentHandle,
+) -> Result<CountyClassGraph, ObserverEconomyError> {
+    let scope = expected.foundation_graph().scenario_scope();
+    let view = expected.view();
+    let mut graph = aggregate(county, stored, &admitted_workplaces(&view, county))?;
+    // A foundation without a roster of companies names none: the owners keep the local names
+    // of their graph nodes.
+    let roster = expected
+        .foundation()
+        .graph_foundation()
+        .content_bundle()
+        .economic_catalog()
+        .and_then(|catalog| catalog.national_companies())
+        .into_iter()
+        .flat_map(|roster| roster.companies.iter().map(|company| company.key));
+    label_owners(&mut graph, &company_labels(scope, roster));
+    Ok(graph)
 }
 
 #[cfg(test)]

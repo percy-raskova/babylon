@@ -16,6 +16,23 @@ impl Mix {
         Self { amounts }
     }
 
+    /// A mix of the four kinds' amounts, in the order of `Claim::ALL`.
+    ///
+    /// # Errors
+    /// `Arithmetic` for an amount below 0.
+    pub fn from_amounts(amounts: [i128; 4]) -> Result<Self, ClaimError> {
+        if amounts.iter().any(|amount| *amount < 0) {
+            return Err(ClaimError::Arithmetic);
+        }
+        Ok(Self { amounts })
+    }
+
+    /// The four kinds' amounts, in the order of `Claim::ALL`.
+    #[must_use]
+    pub const fn amounts(&self) -> [i128; 4] {
+        self.amounts
+    }
+
     /// What it holds of one kind.
     #[must_use]
     pub const fn amount(&self, claim: Claim) -> i128 {

@@ -11,16 +11,18 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 
 use super::{
-    ClassSceneModel, ClassesCamera, ClassesOrbit, EdgeHub, EdgeRod, Framing, GraphRoot, NodeBall,
-    EMPTY_EXTENT, FIELD_OF_VIEW, FIT_MARGIN,
+    ArrowHead, ClassSceneModel, ClassesCamera, ClassesOrbit, EdgeHub, EdgeRod, FlowArrow, Framing,
+    GraphRoot, NodeBall, ProductionMark, DISTRIBUTION_RADIUS, EMPTY_EXTENT, FIELD_OF_VIEW,
+    FIT_MARGIN, FLOW_RADIUS, PRODUCTION_RADIUS,
 };
 use crate::class_graph::read::support as reading;
-use crate::class_graph::read::{Answer, ClassGraphKey, ClassGraphRefusal, Source};
+use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey, ClassGraphRefusal, Source};
 use crate::class_layout::{LayoutPhase, LayoutPositions, LayoutProgress, LayoutSettings, NodeKind};
-use crate::classes::labels::{ClassesOverlay, EmptyClassesNote, NodeLabel};
+use crate::classes::labels::{ClassesOverlay, NodeLabel, SceneNote};
 use crate::classes::mapping::fixture;
+use crate::classes::mapping::FlowKind;
 use crate::classes::scene;
-use crate::classes::{support, ClassesScene, KNOWN_ONLY_REFUSAL};
+use crate::classes::{support, ClassesScene};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{
     support as navigation, ClassesRail, NavigationSnapshot as At, Perspective, Place,
@@ -32,8 +34,11 @@ use crate::observer_theme as theme;
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
 )]
-fn wayne(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-    Ok(fixture::wayne_graph())
+fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+    Ok(match key.context.perspective {
+        Perspective::FullObserver => ClassGraph::Full(Box::new(fixture::wayne_graph())),
+        Perspective::PlayerKnowledge => ClassGraph::Public(fixture::wayne_public()),
+    })
 }
 
 /// A graph whose first class grows with the period, so each period draws another scene.
@@ -44,7 +49,7 @@ fn wayne(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
 fn growing(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     let mut graph = fixture::wayne_graph();
     graph.classes[0].persons += key.context.tick;
-    Ok(graph)
+    Ok(ClassGraph::Full(Box::new(graph)))
 }
 
 fn not_captured(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
@@ -104,6 +109,16 @@ fn texts(app: &mut App) -> Vec<String> {
         .collect()
 }
 
+fn note_text(app: &mut App) -> String {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Text, With<SceneNote>>()
+        .single(world)
+        .expect("one note of the scene")
+        .0
+        .clone()
+}
+
 fn camera_active(app: &mut App) -> bool {
     let world = app.world_mut();
     world
@@ -155,25 +170,25 @@ fn every_drawn_part_is_on_the_scene_layer_under_the_scene_root_and_declares_the_
         &RenderLayers,
         &DeclaredSurface,
         &ChildOf,
-        Has<NodeBall>,
-        Has<EdgeHub>,
-        Has<EdgeRod>,
+        (Has<NodeBall>, Has<EdgeHub>, Has<EdgeRod>),
+        (Has<FlowArrow>, Has<ProductionMark>),
     )>();
     let mut cores = 0;
     let mut meshes = 0;
-    for (_, layers, declared, parent, ball, hub, rod) in drawn.iter(world) {
+    for (_, layers, declared, parent, (ball, hub, rod), (arrow, mark)) in drawn.iter(world) {
         meshes += 1;
         assert_eq!(*layers, RenderLayers::layer(CLASSES_LAYER));
         assert_eq!(declared.id, SurfaceId::ClassHypergraph);
-        if ball || hub || rod {
+        if ball || hub || rod || arrow || mark {
             assert_eq!(parent.parent(), graph);
         } else {
             cores += 1;
         }
     }
-    // A class is a hull with a core inside it.
+    // A class is a hull with a core inside it. Seven flows draw a shaft and a head each, and
+    // they meet at one mark of production.
     assert_eq!(cores, 5);
-    assert_eq!(meshes, 11 + 4 + 12 + 5);
+    assert_eq!(meshes, 11 + 4 + 12 + 5 + 7 * 2 + 1);
 
     let mut lights = world.query::<(&DirectionalLight, &RenderLayers, &ChildOf)>();
     assert_eq!(lights.iter(world).count(), 2);
@@ -431,15 +446,14 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
     let mut app = app_reading(wayne);
     assert_eq!(count::<ClassesOverlay>(&mut app), 1);
     assert_eq!(count::<NodeLabel>(&mut app), 11);
-    assert_eq!(count::<EmptyClassesNote>(&mut app), 1);
+    assert_eq!(count::<SceneNote>(&mut app), 1);
     let shown = texts(&mut app);
     for expected in [
-        "Proletariat\n1,200,000 persons",
-        "Labour aristocracy\n300,000 persons",
-        "Labour reserve\n150,000 persons",
-        "Lumpen\n20,000 persons",
-        "Ownership\n75,000 persons",
-        "No one reads Public revenue in Wayne this period",
+        "Proletariat\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through wages",
+        "Labour aristocracy\n300,000 persons\n400,000 h worked · 600,000 h commanded through wages",
+        "Labour reserve\n150,000 persons\n0 h worked · 0 h commanded through wages",
+        "Lumpen\n20,000 persons\n0 h worked · 0 h commanded through wages",
+        "Ownership\n75,000 persons\n0 h worked · 0 h commanded through wages",
         "Manufacturing · in county\n90,000 employed",
         "Household services · outside county\n40,000 employed",
         "412 other owners\n$1,000,000 distributed",
@@ -447,8 +461,17 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
         assert!(shown.iter().any(|text| text == expected), "{expected:?}");
     }
     assert!(
-        shown.iter().all(|text| !text.ends_with("\n0 persons")),
+        shown.iter().all(|text| !text.contains("\n0 persons")),
         "a class with no household has no label: {shown:?}"
+    );
+    let note = note_text(&mut app);
+    assert!(
+        note.ends_with("No one reads Public revenue in Wayne this period"),
+        "{note}"
+    );
+    assert!(
+        note.starts_with("Arrows meet at the county's production"),
+        "{note}"
     );
     let world = app.world_mut();
     let mut labels = world.query_filtered::<&DeclaredSurface, With<NodeLabel>>();
@@ -497,25 +520,231 @@ fn the_founding_period_shows_its_words_over_the_hidden_graph_of_another_period()
     draw(&mut app);
     assert!(!texts(&mut app).contains(&words));
     assert_eq!(count::<NodeLabel>(&mut app), 11);
-    assert_eq!(count::<EmptyClassesNote>(&mut app), 1);
+    assert_eq!(count::<SceneNote>(&mut app), 1);
     assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Inherited);
 }
 
-#[test]
-fn the_known_only_view_shows_its_refusal_and_no_class_value() {
-    let mut app = app_reading(wayne);
+/// The workspace in the known-only view at period 1, with the public reading drawn.
+fn known_reading(source: Source) -> App {
+    let mut app = support::app();
+    reading::read_with(&mut app, source);
+    reading::observe(&mut app, 1);
+    app.update();
+    navigation::put_at(&mut app, At::in_game_at(Place::MAP));
     navigation::view(&mut app, Perspective::PlayerKnowledge);
-    for _ in 0..3 {
-        app.update();
-    }
+    reading::observe(&mut app, 1);
+    navigation::show(&mut app, Place::CLASSES);
+    draw(&mut app);
+    app
+}
+
+#[test]
+fn the_known_only_view_draws_the_public_statistics_and_names_no_company() {
+    let mut app = known_reading(wayne);
+    assert_eq!(navigation::perspective(&app), Perspective::PlayerKnowledge);
+    assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Inherited);
+    // Four classes, one workforce group, and every owner as one node.
+    assert_eq!(count::<NodeLabel>(&mut app), 6);
+    assert_eq!(count::<NodeBall>(&mut app), 6);
     let shown = texts(&mut app);
     assert!(
-        shown.iter().any(|text| text == KNOWN_ONLY_REFUSAL),
+        shown
+            .iter()
+            .any(|text| text == "All owners · 414 companies\n$11,000,000 distributed"),
         "{shown:?}"
     );
-    assert!(!shown.iter().any(|text| text.contains("persons")));
-    assert_eq!(count::<NodeLabel>(&mut app), 0);
+    assert!(shown.iter().any(|text| text
+        == "Proletariat\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through wages"));
+    for name in ["forge-motor", "idle-holdings", "other owners"] {
+        assert!(
+            !shown.iter().any(|text| text.contains(name)),
+            "no company and no named-owner node in the known-only view: {shown:?}"
+        );
+    }
+    let world = app.world_mut();
+    let owners: Vec<_> = world
+        .query::<&NodeBall>()
+        .iter(world)
+        .filter(|ball| ball.kind == NodeKind::Owner)
+        .map(|ball| ball.id.clone())
+        .collect();
+    assert_eq!(owners, Vec::<String>::new(), "no named owner is drawn");
+    let note = note_text(&mut app);
+    assert!(
+        note.contains(
+            "Withheld as the figures of one household or one company: Lumpen; 2 workforce groups"
+        ),
+        "{note}"
+    );
+}
+
+#[test]
+fn the_known_only_view_draws_the_same_flows_of_hours_as_the_full_view() {
+    let mut known = known_reading(wayne);
+    let mut full = app_reading(wayne);
+    let hours = |app: &mut App| -> Vec<(String, u32)> {
+        let world = app.world_mut();
+        let mut rows: Vec<_> = world
+            .query_filtered::<&FlowArrow, Without<ArrowHead>>()
+            .iter(world)
+            .filter(|arrow| arrow.kind != FlowKind::Distributed)
+            .map(|arrow| (arrow.id.clone(), arrow.radius.to_bits()))
+            .collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(hours(&mut known), hours(&mut full));
+    assert_eq!(hours(&mut known).len(), 4);
+}
+
+#[test]
+fn a_full_reading_answered_to_the_known_only_view_draws_nothing() {
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "the function stands in for the read, which can refuse"
+    )]
+    fn full_always(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+        Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())))
+    }
+    let mut app = known_reading(full_always);
     assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
+    assert_eq!(count::<NodeLabel>(&mut app), 0);
+    let shown = texts(&mut app);
+    assert!(
+        !shown
+            .iter()
+            .any(|text| text.contains("forge-motor") || text.contains("persons")),
+        "{shown:?}"
+    );
+}
+
+#[test]
+fn each_working_class_has_an_arrow_in_and_an_arrow_out_with_widths_in_the_hours_proportion() {
+    let mut app = app_reading(wayne);
+    let world = app.world_mut();
+    let radius = |world: &mut World, id: &str| {
+        world
+            .query_filtered::<&FlowArrow, Without<ArrowHead>>()
+            .iter(world)
+            .find(|arrow| arrow.id == id)
+            .unwrap_or_else(|| panic!("no arrow {id}"))
+            .radius
+    };
+    let (worked, commanded) = fixture::PROLETARIAN_HOURS;
+    let (aristocrats_worked, aristocrats_commanded) = fixture::ARISTOCRATIC_HOURS;
+    // The heaviest flow of hours, the proletariat's hours worked, takes the greatest radius.
+    let heaviest = radius(world, "worked:proletariat");
+    assert_eq!(heaviest.to_bits(), FLOW_RADIUS.to_bits());
+    let share = |micro_hours: u64| {
+        #[expect(clippy::cast_precision_loss, reason = "test amounts are small")]
+        let share = micro_hours as f64 / (worked as f64 * 1_000_000.0);
+        #[expect(clippy::cast_possible_truncation, reason = "a share of a radius")]
+        let radius = (f64::from(FLOW_RADIUS) * share) as f32;
+        radius
+    };
+    for (id, micro_hours) in [
+        ("commanded:proletariat", commanded),
+        ("worked:labour-aristocracy", aristocrats_worked * 1_000_000),
+        ("commanded:labour-aristocracy", aristocrats_commanded),
+    ] {
+        let drawn = radius(world, id);
+        assert!((drawn - share(micro_hours)).abs() < 1e-6, "{id}: {drawn}");
+    }
+    // The gap is the picture: the proletariat takes back less than it gives, the labour
+    // aristocracy more.
+    assert!(radius(world, "commanded:proletariat") < radius(world, "worked:proletariat"));
+    assert!(
+        radius(world, "commanded:labour-aristocracy") > radius(world, "worked:labour-aristocracy")
+    );
+    // Distributions are money: one thin radius on no scale of hours.
+    assert_eq!(
+        radius(world, "distributed:owner:forge-motor").to_bits(),
+        DISTRIBUTION_RADIUS.to_bits()
+    );
+    // Each flow is a shaft and a head; no class without hours has an arrow.
+    let ids: BTreeSet<String> = world
+        .query::<&FlowArrow>()
+        .iter(world)
+        .map(|arrow| arrow.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 7);
+    assert!(ids.iter().all(|id| !id.ends_with("labour-reserve")));
+    assert_eq!(world.query::<&ArrowHead>().iter(world).count(), 7);
+}
+
+#[test]
+fn an_arrow_is_unlit_with_a_head_and_a_hyperedge_is_lit_without_one() {
+    let mut app = app_reading(wayne);
+    let world = app.world_mut();
+    let unlit = |world: &mut World, handle: &MeshMaterial3d<StandardMaterial>| {
+        world
+            .resource::<Assets<StandardMaterial>>()
+            .get(&handle.0)
+            .expect("the part's material")
+            .unlit
+    };
+    let arrows: Vec<_> = world
+        .query_filtered::<&MeshMaterial3d<StandardMaterial>, With<FlowArrow>>()
+        .iter(world)
+        .cloned()
+        .collect();
+    let rods: Vec<_> = world
+        .query_filtered::<&MeshMaterial3d<StandardMaterial>, Or<(With<EdgeRod>, With<EdgeHub>)>>()
+        .iter(world)
+        .cloned()
+        .collect();
+    assert!(!arrows.is_empty() && !rods.is_empty());
+    assert!(arrows.iter().all(|handle| unlit(world, handle)));
+    assert!(rods.iter().all(|handle| !unlit(world, handle)));
+    let heads = world
+        .query_filtered::<&Mesh3d, With<ArrowHead>>()
+        .iter(world)
+        .map(|mesh| mesh.0.id())
+        .collect::<BTreeSet<_>>();
+    let rod_meshes = world
+        .query_filtered::<&Mesh3d, With<EdgeRod>>()
+        .iter(world)
+        .map(|mesh| mesh.0.id())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(heads.len(), 1, "every head is the one cone");
+    assert!(heads.is_disjoint(&rod_meshes));
+}
+
+#[test]
+fn the_arrows_meet_at_the_centre_of_the_workforce_groups() {
+    let mut app = app_reading(wayne);
+    for _ in 0..5 {
+        app.update();
+    }
+    let positions = app.world().resource::<LayoutPositions>().clone();
+    let groups: Vec<Vec3> = [
+        "manufacturing:in-county",
+        "household_services:outside-county",
+        "unknown:unknown",
+    ]
+    .iter()
+    .map(|tag| positions.nodes[&format!("workforce:{tag}")])
+    .collect();
+    let centre = groups.iter().sum::<Vec3>() / 3.0;
+    let world = app.world_mut();
+    let (mark, shown) = world
+        .query_filtered::<(&Transform, &Visibility), With<ProductionMark>>()
+        .single(world)
+        .expect("one mark of production");
+    assert!((mark.translation - centre).length() < 1e-4);
+    assert_eq!(mark.scale, Vec3::splat(PRODUCTION_RADIUS));
+    assert_eq!(*shown, Visibility::Inherited);
+    // The head of an arrow of hours worked points at production; of hours commanded, at
+    // its class.
+    let mut heads = world.query_filtered::<(&FlowArrow, &Transform), With<ArrowHead>>();
+    for (arrow, head) in heads.iter(world) {
+        let pointing = head.rotation * Vec3::Y;
+        let towards = match arrow.kind {
+            FlowKind::Worked => centre - head.translation,
+            FlowKind::Commanded | FlowKind::Distributed => head.translation - centre,
+        };
+        assert!(pointing.dot(towards) > 0.0, "{}", arrow.id);
+    }
 }
 
 #[test]
@@ -530,7 +759,7 @@ fn the_overlay_leaves_with_the_workspace() {
     draw(&mut app);
     assert_eq!(count::<ClassesOverlay>(&mut app), 1);
     assert_eq!(count::<NodeLabel>(&mut app), 11);
-    assert_eq!(count::<EmptyClassesNote>(&mut app), 1);
+    assert_eq!(count::<SceneNote>(&mut app), 1);
 }
 
 #[test]

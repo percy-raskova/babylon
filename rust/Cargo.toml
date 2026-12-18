@@ -13,6 +13,7 @@ members = [
     "crates/babylon-client",
     "crates/babylon-interface",
     "crates/babylon-rtd",
+    "crates/babylon-decision",
     "crates/bsl-lint",
     "crates/bsl-test",
     "crates/babylon-ls",

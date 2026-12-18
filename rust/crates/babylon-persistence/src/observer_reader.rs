@@ -13,8 +13,9 @@ pub use site_procurement::{
 mod counties;
 
 pub use class_graph::{
-    ClassLink, ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, OtherOwners, OwnerNode,
-    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS,
+    ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph,
+    OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget,
+    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
 };
 
 pub use company_decision::CompanyDecisionReport;

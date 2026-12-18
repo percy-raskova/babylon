@@ -865,6 +865,23 @@ impl ClosedMaterialPeriod {
         members: &[PoolMembers],
         places: &[StaffingPlace],
     ) -> Result<PlaceStaffing, PlaceStaffingError> {
+        self.staff_in_places_under_contracts(catalog, opening, members, places, &BTreeSet::new())
+    }
+
+    /// `staff_in_places` where a contract covers each workplace and unit of `contracted` at this close: where the
+    /// catalog has employers move pay (PF4), none of those cuts its rate (PF11, ADR323 F6). The organization's book
+    /// keeps the contracts; the close knows only the workplaces they cover.
+    ///
+    /// # Errors
+    /// As `staff_in_places`.
+    pub fn staff_in_places_under_contracts(
+        &self,
+        catalog: &MaterialCatalog,
+        opening: &StaffingState,
+        members: &[PoolMembers],
+        places: &[StaffingPlace],
+        contracted: &BTreeSet<(SiteId, UnitId)>,
+    ) -> Result<PlaceStaffing, PlaceStaffingError> {
         refuse_unless_seeking(catalog, true)?;
         let bindings: Vec<StaffingPoolBinding> = opening
             .pools()
@@ -916,6 +933,7 @@ impl ClosedMaterialPeriod {
                 self.closing_period(),
                 &self.transition.income,
                 &withheld,
+                contracted,
                 &staffed,
                 places,
             )?;

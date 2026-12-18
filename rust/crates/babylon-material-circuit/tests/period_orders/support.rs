@@ -7,8 +7,10 @@ use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentRule, CashAccount, CircuitAccounting, HistoricalCostBook,
     InstitutionLocation, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
     MaterialCircuitTransition, MonetaryBook, OrderedCloseError, OrganizationAccountId,
-    PeriodOrders, PlaceStaffing, PlaceStaffingError, PoolMembers, StaffingState, WorkplaceStanding,
+    PeriodOrders, PlaceStaffing, PlaceStaffingError, PoolMembers, SiteId, StaffingState, UnitId,
+    WorkplaceStanding,
 };
+use std::collections::BTreeSet;
 
 /// The account of the one organization the tests open: slot 0 of Task 2's `organization_account`.
 pub(crate) const ORGANIZATION: OrganizationAccountId = OrganizationAccountId::from_bytes([40; 32]);
@@ -141,16 +143,26 @@ pub(crate) fn with_organization(
 /// The new entry (standing `Some` when the catalog asks for the stop rule), then `staff_in_places` and
 /// `finish_with_place_staffing`.
 pub(crate) fn close(period: &Period, orders: &PeriodOrders) -> Result<Closed, Refused> {
+    close_under_contracts(period, orders, &BTreeSet::new())
+}
+
+/// `close`, where a contract covers each workplace and unit of `contracted` (PF11).
+pub(crate) fn close_under_contracts(
+    period: &Period,
+    orders: &PeriodOrders,
+    contracted: &BTreeSet<(SiteId, UnitId)>,
+) -> Result<Closed, Refused> {
     let standing = stop_on(&period.catalog).then_some(&period.standing);
     let closed =
         engine::close_material_period_with_orders(&period.catalog, &period.state, standing, orders)
             .map_err(Refused::Close)?;
     let placed = closed
-        .staff_in_places(
+        .staff_in_places_under_contracts(
             &period.catalog,
             &period.staffing,
             &period.members,
             &doubled::places(),
+            contracted,
         )
         .map_err(Refused::Place)?;
     let transition = closed

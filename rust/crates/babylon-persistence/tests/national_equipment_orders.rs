@@ -154,7 +154,7 @@ fn close(period: u64, opening: &MaterialCircuitState, receipts: &MaterialTickRec
     let worn_out: u64 = receipts
         .equipment_wear
         .iter()
-        .filter(|row| row.remaining_service_batches == 0 && row.used_batches > 0)
+        .filter(|row| row.remaining_service_batches == 0 && row.aged_batches > 0)
         .map(|row| cohorts.get(&row.cohort_id).copied().unwrap_or(0))
         .sum();
     let (mut funded, mut sent, mut sent_value) = (0_u64, 0_u64, 0_i128);

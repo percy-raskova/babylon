@@ -90,10 +90,10 @@ pub(in crate::material_world) fn encode_wear(
         b.extend_from_slice(&r.process_id.as_bytes());
         b.extend_from_slice(&r.site_id.as_bytes());
         b.extend_from_slice(&r.opening_service_batches.to_be_bytes());
-        b.extend_from_slice(&r.used_batches.to_be_bytes());
+        b.extend_from_slice(&r.aged_batches.to_be_bytes());
         b.extend_from_slice(&r.remaining_service_batches.to_be_bytes());
         b.extend_from_slice(&r.opening_carrying.micro_units().to_be_bytes());
-        b.extend_from_slice(&r.carried_to_output.micro_units().to_be_bytes());
+        b.extend_from_slice(&r.transferred.micro_units().to_be_bytes());
         b.extend_from_slice(&r.closing_carrying.micro_units().to_be_bytes());
     }
     Ok(())
@@ -109,10 +109,10 @@ pub(in crate::material_world) fn decode_wear(
         process_id: ProcessId::from_bytes(c.take()?),
         site_id: SiteId::from_bytes(c.take()?),
         opening_service_batches: c.u64()?,
-        used_batches: c.u64()?,
+        aged_batches: c.u64()?,
         remaining_service_batches: c.u64()?,
         opening_carrying: Currency::from_micro_units(i128::from_be_bytes(c.take()?)),
-        carried_to_output: Currency::from_micro_units(i128::from_be_bytes(c.take()?)),
+        transferred: Currency::from_micro_units(i128::from_be_bytes(c.take()?)),
         closing_carrying: Currency::from_micro_units(i128::from_be_bytes(c.take()?)),
     };
     r.validate().map_err(|_| MaterialWorldError::Wire)?;

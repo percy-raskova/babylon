@@ -80,6 +80,10 @@ pub(crate) struct NodeLabel {
     kind: NodeKind,
     /// The size weight of the node. A larger node keeps its label before a smaller one.
     size: u64,
+    /// The words the label shows at a glance: the node's name.
+    pub(crate) glance: String,
+    /// The words the label shows while the pointer pins it: [`label_text`].
+    pub(crate) full: String,
 }
 
 /// The label the pointer pins: the id of its node and the rectangle it stands in, in the pixels
@@ -120,7 +124,24 @@ fn open(mut commands: Commands) {
     ));
 }
 
-/// The lines of a node's label: its name, its measured amount, and a class's hours.
+impl NodeLabel {
+    /// The words the label shows: its figures while the pointer pins it, its name otherwise.
+    pub(crate) fn words(&self, pinned: Option<&str>) -> &str {
+        if pinned == Some(self.node.as_str()) {
+            &self.full
+        } else {
+            &self.glance
+        }
+    }
+}
+
+/// The words of a node's label at a glance: its name alone, so the labels of a crowded scene
+/// stand clear of one another. The figures show while the pointer pins the label.
+pub(crate) fn glance_text(node: &SceneNode) -> String {
+    node.name.clone()
+}
+
+/// The lines of a node's pinned label: its name, its measured amount, and a class's hours.
 pub(crate) fn label_text(node: &SceneNode) -> String {
     match &node.hours {
         Some(hours) => format!("{}\n{}\n{hours}", node.name, node.measure),
@@ -147,8 +168,10 @@ fn spawn_label(
             node: node.id.clone(),
             kind: node.kind,
             size: node.size,
+            glance: text::displayed(style, &glance_text(node)),
+            full: text::displayed(style, &label_text(node)),
         },
-        text::text(&theme, fonts, style, token, &label_text(node)),
+        text::text(&theme, fonts, style, token, &glance_text(node)),
         TextLayout::justify(Justify::Center),
         pinned(Val::Auto, Val::Auto),
         Visibility::Hidden,
@@ -343,8 +366,14 @@ type LabelSizes<'w, 's> =
 type LabelBoxes<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static mut Node, &'static mut Visibility),
-    (With<NodeLabel>, Without<ClassesOverlay>),
+    (
+        Entity,
+        &'static NodeLabel,
+        &'static mut Text,
+        &'static mut Node,
+        &'static mut Visibility,
+    ),
+    Without<ClassesOverlay>,
 >;
 
 /// What the camera of the scene sees, and where the pointer is.
@@ -409,8 +438,9 @@ impl View<'_, '_> {
 /// Keeps the overlay on the scene's rectangle and each label on its node.
 ///
 /// A label shows once the renderer has drawn the parts of the scene, and only where it
-/// covers no label placed before it ([`uncluttered`]). The label of the node under the
-/// pointer always shows, against the far side of the scene ([`tooltip_corner`]).
+/// covers no label placed before it ([`uncluttered`]). A label shows its node's name; the label
+/// of the node under the pointer always shows, with its figures ([`label_text`]), against the
+/// far side of the scene ([`tooltip_corner`]).
 fn place(
     view: View,
     (scale, drawn): (Option<Res<UiScale>>, Res<PartsDrawn>),
@@ -452,8 +482,13 @@ fn place(
                 .filter_map(|((entity, label), kept)| kept.then_some((entity, label.rect.min))),
         );
     }
+    let pinned_id = pinned_now.as_ref().map(|(id, _)| id.clone());
     pinned_label.set_if_neq(PinnedLabel(pinned_now));
-    for (entity, mut node, mut shown) in &mut boxes {
+    for (entity, label, mut words, mut node, mut shown) in &mut boxes {
+        let wanted = label.words(pinned_id.as_deref());
+        if words.0 != wanted {
+            wanted.clone_into(&mut words.0);
+        }
         match corners.get(&entity) {
             Some(corner) => {
                 set_box(&mut node, *corner / scale, None);
@@ -483,8 +518,8 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        label_corner, label_text, nearest, tooltip_corner, uncluttered, LabelBox, HOVER_REACH,
-        LABEL_DROP, TOOLTIP_MARGIN,
+        glance_text, label_corner, label_text, nearest, tooltip_corner, uncluttered, LabelBox,
+        NodeLabel, HOVER_REACH, LABEL_DROP, TOOLTIP_MARGIN,
     };
     use crate::class_layout::NodeKind;
     use crate::classes::mapping::{fixture, ClassScene};
@@ -649,6 +684,31 @@ mod tests {
                 "{x}"
             );
         }
+    }
+
+    #[test]
+    fn only_the_pinned_label_shows_its_figures() {
+        let label = NodeLabel {
+            node: "class:proletariat".to_owned(),
+            kind: NodeKind::Class,
+            size: 1,
+            glance: "Proletariat".to_owned(),
+            full: "Proletariat\n1 persons".to_owned(),
+        };
+        assert_eq!(label.words(None), "Proletariat");
+        assert_eq!(label.words(Some("class:lumpen")), "Proletariat");
+        assert_eq!(
+            label.words(Some("class:proletariat")),
+            "Proletariat\n1 persons"
+        );
+    }
+
+    #[test]
+    fn a_label_at_a_glance_is_the_name_alone() {
+        let scene = ClassScene::of(&fixture::wayne_graph());
+        let glances: Vec<_> = scene.nodes.iter().map(glance_text).collect();
+        assert_eq!(glances[0], "Proletariat");
+        assert!(glances.iter().all(|words| !words.contains('\n')));
     }
 
     #[test]

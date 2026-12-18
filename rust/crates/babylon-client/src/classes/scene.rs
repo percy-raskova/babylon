@@ -37,6 +37,7 @@ use bevy::window::PrimaryWindow;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ClassNode, ClassRelation};
 
+use super::labels::SceneNote;
 use super::mapping::{
     ClassScene, EdgeKind, FlowEnd, FlowKind, FlowMedium, SceneEdge, SceneFlow, SceneNode,
 };
@@ -1118,12 +1119,29 @@ fn physical_viewport(rect: Rect, window: &Window) -> Viewport {
     }
 }
 
+/// The gap kept between the drawn scene and the note under it, in logical pixels.
+const NOTE_GAP: f32 = 8.0;
+
+/// The part of the scene's rectangle the camera draws in: all of it, or the part above the
+/// note of the scene, so the note never lies over a node. The rectangle keeps its top left
+/// corner, where the overlay's labels are measured from. A note that would leave the camera
+/// less than half the scene is not made room for.
+pub(crate) fn above_note(rect: Rect, note_top: Option<f32>) -> Rect {
+    match note_top {
+        Some(top) if top - NOTE_GAP < rect.max.y && top - NOTE_GAP >= rect.center().y => {
+            Rect::from_corners(rect.min, Vec2::new(rect.max.x, top - NOTE_GAP))
+        }
+        _ => rect,
+    }
+}
+
 /// Keeps the camera on its pose and its viewport, and active only in the workspace.
 fn sync_camera(
     position: Navigation,
     viewport: Res<ObserverViewport>,
     windows: Query<&Window, With<PrimaryWindow>>,
     positions: Res<LayoutPositions>,
+    notes: Query<(&ComputedNode, &UiGlobalTransform), With<SceneNote>>,
     mut orbit: ResMut<ClassesOrbit>,
     mut cameras: Query<(&mut Camera, &mut Transform), With<ClassesCamera>>,
 ) {
@@ -1134,8 +1152,14 @@ fn sync_camera(
     if camera.is_active != active {
         camera.is_active = active;
     }
+    let note_top = windows.single().ok().and_then(|window| {
+        let (node, place) = notes.single().ok()?;
+        (node.size().y > 0.0)
+            .then(|| (place.affine().translation.y - node.size().y / 2.0) / window.scale_factor())
+    });
     let rect = viewport
         .0
+        .map(|rect| above_note(rect, note_top))
         .filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0);
     if let (Some(rect), Ok(window)) = (rect, windows.single()) {
         let next = physical_viewport(rect, window);

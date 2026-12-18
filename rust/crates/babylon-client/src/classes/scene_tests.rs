@@ -112,6 +112,16 @@ fn texts(app: &mut App) -> Vec<String> {
         .collect()
 }
 
+/// Every word a label can show: what it shows at a glance and what it shows pinned.
+fn label_words(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    world
+        .query::<&NodeLabel>()
+        .iter(world)
+        .flat_map(|label| [label.glance.clone(), label.full.clone()])
+        .collect()
+}
+
 fn note_text(app: &mut App) -> String {
     let world = app.world_mut();
     world
@@ -579,6 +589,20 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
     assert_eq!(count::<NodeLabel>(&mut app), 11);
     assert_eq!(count::<SceneNote>(&mut app), 1);
     let shown = texts(&mut app);
+    let world = app.world_mut();
+    let pinned: Vec<String> = world
+        .query::<&NodeLabel>()
+        .iter(world)
+        .map(|label| label.full.clone())
+        .collect();
+    for expected in [
+        "Proletariat",
+        "Labour aristocracy",
+        "Manufacturing · in county",
+        "412 other owners",
+    ] {
+        assert!(shown.iter().any(|text| text == expected), "{expected:?}");
+    }
     for expected in [
         "Proletariat\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through wages",
         "Labour aristocracy\n300,000 persons\n400,000 h worked · 600,000 h commanded through wages",
@@ -589,11 +613,11 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
         "Household services · outside county\n40,000 employed",
         "412 other owners\n$1,000,000 distributed",
     ] {
-        assert!(shown.iter().any(|text| text == expected), "{expected:?}");
+        assert!(pinned.iter().any(|text| text == expected), "{expected:?}");
     }
     assert!(
-        shown.iter().all(|text| !text.contains("\n0 persons")),
-        "a class with no household has no label: {shown:?}"
+        pinned.iter().all(|text| !text.contains("\n0 persons")),
+        "a class with no household has no label: {pinned:?}"
     );
     let note = note_text(&mut app);
     assert!(
@@ -677,7 +701,7 @@ fn the_known_only_view_draws_the_public_statistics_and_names_no_company() {
     // Four classes, one workforce group, and every owner as one node.
     assert_eq!(count::<NodeLabel>(&mut app), 6);
     assert_eq!(count::<NodeBall>(&mut app), 6);
-    let shown = texts(&mut app);
+    let shown = label_words(&mut app);
     assert!(
         shown
             .iter()
@@ -1035,4 +1059,18 @@ fn a_held_camera_keeps_its_pose_inside_the_new_bounds_and_a_fitted_one_follows()
     assert!(orbit.rig.distance <= orbit.fitted_distance * super::FARTHEST);
     assert_eq!(orbit.rig.target, Vec3::new(0.5, 0.0, 0.5));
     assert_eq!(orbit.home().rig.target, Vec3::ZERO);
+}
+
+#[test]
+fn the_camera_draws_above_the_note_and_keeps_its_corner() {
+    let rect = Rect::new(16.0, 108.0, 1350.0, 704.0);
+    let lifted = scene::above_note(rect, Some(620.0));
+    assert_eq!(lifted.min, rect.min);
+    assert_eq!(lifted.max.x, rect.max.x);
+    assert!(lifted.max.y < 620.0);
+    // No note, a note below the scene, or a note so tall it would take half the scene: the
+    // camera keeps the whole rectangle.
+    assert_eq!(scene::above_note(rect, None), rect);
+    assert_eq!(scene::above_note(rect, Some(900.0)), rect);
+    assert_eq!(scene::above_note(rect, Some(300.0)), rect);
 }

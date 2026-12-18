@@ -644,8 +644,15 @@ fn the_public_reading_keeps_the_class_totals_of_two_households_or_more() {
     let full = read();
     assert_eq!(graph.county, wayne());
     assert_eq!(graph.households, 3);
-    // The proletariat stands on two households, and its totals are the full reading's.
-    assert_eq!(graph.classes[0], full.classes[0]);
+    // The proletariat stands on two households, and its totals are the full reading's, but for
+    // where its persons survive, which no public statistic counts.
+    assert_eq!(
+        graph.classes[0],
+        ClassNode {
+            orientation: ClassOrientation::default(),
+            ..full.classes[0]
+        }
+    );
     // A class no household stands in is an empty total, as in the full reading.
     let relations: Vec<_> = graph.classes.iter().map(|class| class.relation).collect();
     assert_eq!(
@@ -747,6 +754,34 @@ fn the_public_reading_refuses_what_the_full_reading_refuses() {
         super::aggregate_public(wayne(), &rows, &workplaces()),
         Err(ObserverEconomyError::InvalidProjection)
     );
+}
+
+#[test]
+fn the_public_reading_withholds_where_persons_survive() {
+    let mut stored = stored();
+    for edge in &mut stored.classes {
+        for member in &mut edge.members {
+            for (field, value) in [
+                ("class/corner", 1.0_f64),
+                ("class/corner-without", 4.0),
+                ("class/without", 0.0),
+            ] {
+                member.values.insert(field.to_owned(), value.to_bits());
+            }
+        }
+    }
+    let full =
+        super::aggregate(wayne(), &stored, &workplaces()).expect("the stored rows are whole");
+    assert!(
+        full.classes[0].orientation.liberal > 0,
+        "the full reading counts the corners"
+    );
+    let public = super::aggregate_public(wayne(), &stored, &workplaces())
+        .expect("the stored rows are whole");
+    assert!(public
+        .classes
+        .iter()
+        .all(|class| class.orientation == ClassOrientation::default()));
 }
 
 #[test]

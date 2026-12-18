@@ -886,7 +886,7 @@ status = "god-mode"
 producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
 consumer = "rust/crates/babylon-client/src/classes/mapping.rs::orientation_line"
 effect = "Each period every household lands liberal, revolutionary, fascist or stranded; the class screen counts each class's persons by corner, and a Contact fight the State failed proves the movement's provision (ADR366)."
-reason = "The counts show only on the class screen, which opens on the G key in god mode. Elections and the legislative route read ClassOrientation once they are built."
+reason = "The counts show only in the class screen's full view (god mode); the known-only view the organizer plays in withholds them, as no public statistic counts them. Elections and the legislative route read ClassOrientation once they are built."
 tracking = "PER-421"
 target = "2 — Interface stage 3"
 

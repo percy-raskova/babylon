@@ -295,7 +295,8 @@ pub struct PublicClassGraph {
     /// The county's households in its `CLASS` hyperedges, whatever their amounts.
     pub households: u64,
     /// The relations whose totals show, in declaration order: those no household stands in
-    /// and those two households or more stand in.
+    /// and those two households or more stand in. Their orientation is withheld (empty): where
+    /// persons survive is no public statistic.
     pub classes: Vec<ClassNode>,
     /// The relations one household alone stands in, in declaration order.
     pub withheld_classes: Vec<ClassRelation>,
@@ -819,9 +820,15 @@ pub fn aggregate_public(
         owners,
     } = sums(county, stored, workplaces)?;
     let withheld = |households: u64| households != 0 && households < PUBLIC_UNITS;
+    // Where a class's persons survive is the engine's reading of each household, not a figure
+    // that public statistics count, so no class carries its orientation here.
     let (shown_classes, withheld_classes): (Vec<ClassNode>, Vec<ClassNode>) = classes
         .nodes
         .iter()
+        .map(|node| ClassNode {
+            orientation: ClassOrientation::default(),
+            ..*node
+        })
         .partition(|node| !withheld(node.households));
     // A withheld class stands on no household here, so no link joins it.
     let mut standing = classes.standing.clone();

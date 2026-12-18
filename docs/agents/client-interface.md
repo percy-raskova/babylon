@@ -423,7 +423,7 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   masthead and in the top bar of the map, the production view and the classes workspace, and
   its words are the hint for the key. No campaign opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
   full view shows every company. The known-only view shows the county's public statistics:
-  the totals of each class, the workforce groups, and every owner as one node with no company
+  the totals of each class (not where its persons survive, ADR366, which no public statistic counts), the workforce groups, and every owner as one node with no company
   named. Its word in the control protocol's `primary_view` is `"Classes"`.
   The read is `src/class_graph/read.rs`. The resource `ClassGraphReading` holds the key of
   one committed observation of the county, and the graph or the named refusal. The view

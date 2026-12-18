@@ -350,6 +350,11 @@ def test_dev_selection_keeps_light_contracts_and_current_heavy_seams() -> None:
         "postgres_catalog_contract",
         "archive_page_vectors",
         "spatial_reference_installer_contract",
+        "shipped_world_bytes",
+        "national_class_reading",
+        "national_household_units",
+        "national_twelve_trades",
+        "national_opening_census",
     } <= set(names)
     assert {"heavy_matrix", "external_test", "babylon_rtd"}.isdisjoint(names)
 

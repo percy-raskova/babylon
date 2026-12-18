@@ -744,7 +744,7 @@ impl OrganizerClient {
                 .duration
                 .horizon(snapshot.continued)
                 .contains(snapshot.view.period)
-            || snapshot.continued != session.continued
+            || snapshot.continued != session.continued()
             || self.campaign != Some(*session.campaign.as_uuid())
         {
             return Err(

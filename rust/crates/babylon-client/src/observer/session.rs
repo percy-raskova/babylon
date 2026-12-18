@@ -32,6 +32,34 @@ pub enum SessionPhase {
     Closed,
 }
 
+/// Whether a finite campaign stops at its verdict period or plays on past it (ADR370).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Continuation {
+    /// Play stops at the verdict period until the player chooses otherwise.
+    #[default]
+    AtVerdict,
+    /// The player chose to keep playing past the verdict period.
+    KeptPlaying,
+}
+
+impl Continuation {
+    /// The choice as the runtime recorded it.
+    #[must_use]
+    pub const fn recorded(continued: bool) -> Self {
+        if continued {
+            Self::KeptPlaying
+        } else {
+            Self::AtVerdict
+        }
+    }
+
+    /// Whether the player chose to keep playing.
+    #[must_use]
+    pub const fn continued(self) -> bool {
+        matches!(self, Self::KeptPlaying)
+    }
+}
+
 /// Scheduling state only. Authoritative time changes solely on acknowledgement.
 #[derive(Resource, Debug)]
 pub struct ObserverSession {
@@ -43,8 +71,8 @@ pub struct ObserverSession {
     pub viewed_tick: u64,
     pub archive_verified_tick: u64,
     pub duration: Option<CampaignDuration>,
-    /// The player chose to keep playing past a finite campaign's verdict period.
-    pub continued: bool,
+    /// Whether the player chose to keep playing past a finite campaign's verdict period.
+    pub continuation: Continuation,
     pub content_hash: Option<String>,
     pub world_hash: Option<String>,
     pub foundation_digest: Option<String>,
@@ -70,7 +98,7 @@ impl ObserverSession {
             viewed_tick: 0,
             archive_verified_tick: 0,
             duration: None,
-            continued: false,
+            continuation: Continuation::AtVerdict,
             content_hash: None,
             world_hash: None,
             foundation_digest: None,
@@ -182,10 +210,16 @@ impl ObserverSession {
 
     /// The span play may run in: the authored duration, or no end once the player chose to keep
     /// playing past the verdict period.
+    /// Whether the player chose to keep playing past the verdict period.
+    #[must_use]
+    pub const fn continued(&self) -> bool {
+        self.continuation.continued()
+    }
+
     #[must_use]
     pub fn horizon(&self) -> Option<CampaignDuration> {
         self.duration
-            .map(|duration| duration.horizon(self.continued))
+            .map(|duration| duration.horizon(self.continued()))
     }
 
     /// The verdict period of a finite organizer campaign the player has not yet chosen to keep
@@ -193,7 +227,7 @@ impl ObserverSession {
     #[must_use]
     pub fn keep_playing_offered(&self) -> bool {
         self.organizer_enabled
-            && !self.continued
+            && !self.continued()
             && self.phase == SessionPhase::Complete
             && self.viewed_tick == self.durable_tick
             && self.duration.and_then(CampaignDuration::final_period) == Some(self.durable_tick)
@@ -226,7 +260,7 @@ impl ObserverSession {
             return false;
         }
         self.pending_request = None;
-        self.continued = true;
+        self.continuation = Continuation::KeptPlaying;
         if self.phase == SessionPhase::Complete {
             self.phase = SessionPhase::Ready;
         }
@@ -486,7 +520,7 @@ mod tests {
         assert!(!state.kept_playing(request + 1, 4));
         assert!(!state.kept_playing(request, 3));
         assert!(state.kept_playing(request, 4));
-        assert!(state.continued);
+        assert!(state.continued());
         assert!(!state.keep_playing_offered());
         assert_eq!(state.phase, SessionPhase::Ready);
         assert_eq!(state.horizon(), Some(CampaignDuration::Continuous));

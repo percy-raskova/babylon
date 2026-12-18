@@ -22,7 +22,9 @@ use bevy::prelude::*;
 
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 
-use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
+use crate::observer::{
+    Continuation, ObservationContext, ObserverSession, Perspective, SessionPhase,
+};
 
 use crate::observer_controls::ControlAvailability;
 
@@ -734,7 +736,7 @@ pub(crate) fn admit_campaign(
     }
     state.admitted(request_id, foundation_digest, tail)?;
     state.duration = Some(duration);
-    state.continued = continued;
+    state.continuation = Continuation::recorded(continued);
     state.organizer_enabled = organizer;
     state.set_organizer_control_pending(organizer);
     if organizer {
@@ -850,9 +852,7 @@ pub(crate) fn apply_response(
             request_id,
             previous_scope,
             scope,
-        } => {
-            reset.switching(state, refresh, request_id, &previous_scope, scope)?;
-        }
+        } => reset.switching(state, refresh, request_id, &previous_scope, scope)?,
         RuntimeSessionResponse::Ready {
             request_id,
             foundation_digest,
@@ -862,36 +862,19 @@ pub(crate) fn apply_response(
             organizer,
             ..
         } => {
-            admit_campaign(
-                state,
-                refresh,
-                reset,
-                CampaignAdmission {
-                    request_id,
-                    foundation_digest,
-                    tail,
-                    organizer,
-                    duration,
-                    continued,
-                },
-            )?;
+            let admission = CampaignAdmission {
+                request_id,
+                foundation_digest,
+                tail,
+                organizer,
+                duration,
+                continued,
+            };
+            admit_campaign(state, refresh, reset, admission)?;
         }
         RuntimeSessionResponse::Continued {
             request_id, tail, ..
-        } => {
-            if tail.tick_content_hash != state.content_hash
-                || tail.world_hash != state.world_hash
-                || !state.kept_playing(request_id, tail.resolve_tick)
-            {
-                return Err(
-                    "Keep playing did not match the verdict period; reopen the campaign.".into(),
-                );
-            }
-            if state.organizer_enabled {
-                reset.organizer()?.require_status(state);
-            }
-            refresh.bump();
-        }
+        } => apply_continued_response(state, refresh, reset, request_id, &tail)?,
         RuntimeSessionResponse::AdvanceProgress { .. } => {
             return Err("Advance progress must use its readonly presentation admission".into());
         }
@@ -950,6 +933,28 @@ pub(crate) fn apply_response(
             }
         }
     }
+    Ok(())
+}
+
+/// The runtime recorded the choice to keep playing at the verdict period (ADR370): play runs on,
+/// and an organizer campaign refetches its status for the next period.
+fn apply_continued_response(
+    state: &mut ObserverSession,
+    refresh: &mut DossierRefresh,
+    reset: &mut CampaignReset,
+    request_id: u64,
+    tail: &RuntimeSessionTail,
+) -> Result<(), String> {
+    if tail.tick_content_hash != state.content_hash
+        || tail.world_hash != state.world_hash
+        || !state.kept_playing(request_id, tail.resolve_tick)
+    {
+        return Err("Keep playing did not match the verdict period; reopen the campaign.".into());
+    }
+    if state.organizer_enabled {
+        reset.organizer()?.require_status(state);
+    }
+    refresh.bump();
     Ok(())
 }
 
@@ -1802,7 +1807,7 @@ pub(crate) fn install_observation(
     if let Some(production) = &snapshot.production {
         if !production
             .duration
-            .horizon(state.continued)
+            .horizon(state.continued())
             .contains(snapshot.resolve_tick)
             || state
                 .duration

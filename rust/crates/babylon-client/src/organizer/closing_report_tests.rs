@@ -10,7 +10,7 @@ use super::{ActionButton, OrganizerAction, TextPart};
 use crate::class_graph::read::{self as class_read, ClassGraph, ClassGraphReading};
 use crate::classes::mapping::{self, fixture};
 use crate::navigation::support;
-use crate::observer::{ObserverSession, SessionPhase};
+use crate::observer::{Continuation, ObserverSession, SessionPhase};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_persistence::observer_reader::ClassOrientation;
 use babylon_persistence::runtime_session::{
@@ -170,7 +170,7 @@ fn after_keep_playing_the_report_stays_on_the_board_and_keeps_the_verdict() {
     app.update();
     {
         let mut session = app.world_mut().resource_mut::<ObserverSession>();
-        session.continued = true;
+        session.continuation = Continuation::KeptPlaying;
         session.phase = SessionPhase::Ready;
     }
     app.update();

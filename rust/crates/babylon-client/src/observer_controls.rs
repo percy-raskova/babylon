@@ -104,7 +104,7 @@ fn keep_playing_availability(state: &ObserverSession) -> ControlAvailability {
     }
     if state.keep_playing_offered() {
         ControlAvailability::Enabled
-    } else if state.continued {
+    } else if state.continued() {
         ControlAvailability::Disabled("Play already runs on past the verdict")
     } else if state.viewed_tick != state.durable_tick {
         HISTORICAL
@@ -344,7 +344,7 @@ pub(crate) fn turn_presentation(state: &ObserverSession) -> TurnPresentation {
         .duration
         .and_then(CampaignDuration::final_period)
         .map_or_else(String::new, |last| {
-            if state.continued {
+            if state.continued() {
                 format!(" · VERDICT AT {last}")
             } else {
                 format!(" OF {last}")

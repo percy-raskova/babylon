@@ -42,7 +42,7 @@ fn verdict_period(session: &ObserverSession) -> Option<u64> {
 /// past it.
 fn verdict_reached(session: &ObserverSession) -> bool {
     session.phase == SessionPhase::Complete
-        || (session.continued
+        || (session.continued()
             && verdict_period(session).is_some_and(|last| session.durable_tick >= last))
 }
 
@@ -54,7 +54,7 @@ pub(super) fn has_entry(session: &ObserverSession) -> bool {
 
 /// Whether the report opens by itself: at the verdict, before the player chose to play on.
 fn opens_by_itself(session: &ObserverSession) -> bool {
-    has_entry(session) && !session.continued && session.phase == SessionPhase::Complete
+    has_entry(session) && !session.continued() && session.phase == SessionPhase::Complete
 }
 
 /// Whether the board's control for the report, or for keeping playing past the verdict, is
@@ -77,7 +77,7 @@ pub(super) fn control_visible(
 /// went on, the verdict period and the period play reached.
 pub(super) fn masthead(session: &ObserverSession) -> String {
     match verdict_period(session) {
-        Some(last) if session.continued => format!(
+        Some(last) if session.continued() => format!(
             "The verdict at period {last} · play went on to period {}",
             session.durable_tick
         ),
@@ -484,7 +484,7 @@ fn append_world(text: &mut String, session: &ObserverSession) {
         }
     }
     let last = verdict_period(session).unwrap_or(session.durable_tick);
-    if session.continued {
+    if session.continued() {
         let _ = write!(
             text,
             "\nPlay went on after the verdict, to period {}. The verdict at period {last} stays the verdict.",

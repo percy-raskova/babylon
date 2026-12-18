@@ -2422,6 +2422,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
             || matches!(
                 button.0,
                 OrganizerAction::FocusAmount(_)
+                    | OrganizerAction::KeepPlaying
                     | OrganizerAction::DraftFromReport
                     | OrganizerAction::PreparePartnerOffer
                     | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))

@@ -28,7 +28,13 @@ def scope(paths: list[str], *, full: bool) -> dict[str, bool]:
             ("docker/", "contracts/", "content/", "src/babylon/data/")
         ) or path.startswith("docker-compose"):
             selected = dict.fromkeys(selected, True)
-        elif path in {"tools/devtools/causal_report.py", "tests/unit/tools/test_causal_report.py"}:
+        elif path in {
+            "tools/devtools/causal_report.py",
+            "tests/unit/tools/test_causal_report.py",
+            # It chooses which Rust tests a PR runs, so a change to it must run them.
+            "tools/rust_test_report.py",
+            "tests/unit/tools/test_rust_test_report.py",
+        }:
             selected["rust"] = True
             selected["python"] = True
         elif path.endswith(".py") or path in {"pyproject.toml", "uv.lock", ".python-version"}:

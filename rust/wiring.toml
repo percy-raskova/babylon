@@ -1098,10 +1098,10 @@ target = "2 — Interface stage 3"
 [[subsystem]]
 id = "feature/labour-aristocracy-fix"
 kind = "feature"
-status = "not-built"
-effect = "The labour aristocracy reading valued at recipe hours."
-reason = "Unmerged draft PR #1230."
-tracking = "PER-412"
+status = "live"
+producer = "rust/crates/babylon-tick/src/class_reading.rs::reads_aristocracy"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::class_hours"
+effect = "Each workforce cell reads the labour aristocracy by its household's trailing 13 periods of hours back through wages, from a recorded-labor ledger opened once at recipe hours and carried (PER-412); the class screen's Labour aristocracy node, in the known-only view too, counts those persons and the hours they commanded through wages."
 
 [[subsystem]]
 id = "feature/elections"

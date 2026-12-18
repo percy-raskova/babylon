@@ -48,6 +48,9 @@ const MISSING_KIND: &str = "Class hypergraph · Wayne County";
 const LABEL_DROP: f32 = 10.0;
 /// How near the pointer must be to the centre of a node to pin its label, in window pixels.
 const HOVER_REACH: f32 = 48.0;
+/// The gap between the pinned label and the edge of the scene it stands against, in window
+/// pixels.
+const TOOLTIP_MARGIN: f32 = 16.0;
 
 /// The root of the overlay.
 #[derive(Component)]
@@ -302,6 +305,21 @@ pub(crate) fn uncluttered(labels: &[LabelBox], pinned: Option<usize>) -> Vec<boo
     kept
 }
 
+/// The top-left corner of the pinned label of `size`, while the pointer is at `pointer`, in a
+/// scene of `bounds` (all in the pixels of the overlay).
+///
+/// The pinned label stands against the far side of the scene from the pointer, level with it
+/// and held inside the scene, so it never covers the node it names or what lies around it.
+pub(crate) fn tooltip_corner(pointer: Vec2, size: Vec2, bounds: Vec2) -> Vec2 {
+    let left = if pointer.x < bounds.x * 0.5 {
+        bounds.x - size.x - TOOLTIP_MARGIN
+    } else {
+        TOOLTIP_MARGIN
+    };
+    let room = (bounds - size).max(Vec2::ZERO);
+    Vec2::new(left, pointer.y - size.y * 0.5).clamp(Vec2::ZERO, room)
+}
+
 /// The label of the node whose centre is nearest to the pointer, within [`HOVER_REACH`].
 /// The id decides between two nodes at one distance.
 pub(crate) fn nearest(labels: &[LabelBox], pointer: Vec2) -> Option<usize> {
@@ -386,7 +404,7 @@ impl View<'_, '_> {
 ///
 /// A label shows once the renderer has drawn the parts of the scene, and only where it
 /// covers no label placed before it ([`uncluttered`]). The label of the node under the
-/// pointer always shows.
+/// pointer always shows, against the far side of the scene ([`tooltip_corner`]).
 fn place(
     view: View,
     scale: Option<Res<UiScale>>,
@@ -408,8 +426,15 @@ fn place(
     }
     let mut corners = BTreeMap::new();
     if *drawn == PartsDrawn::Drawn {
-        let (entities, labels): (Vec<_>, Vec<_>) = view.labels(&sizes).into_iter().unzip();
-        let pinned = view.pointer().and_then(|pointer| nearest(&labels, pointer));
+        let (entities, mut labels): (Vec<_>, Vec<_>) = view.labels(&sizes).into_iter().unzip();
+        let pointer = view.pointer();
+        let pinned = pointer.and_then(|pointer| nearest(&labels, pointer));
+        // The pinned label moves aside, off the node it names.
+        if let (Some(index), Some(pointer), Some(bounds)) = (pinned, pointer, view.bounds()) {
+            let size = labels[index].rect.size();
+            let corner = tooltip_corner(pointer, size, bounds.size());
+            labels[index].rect = Rect::from_corners(corner, corner + size);
+        }
         let kept = uncluttered(&labels, pinned);
         corners.extend(
             entities
@@ -446,7 +471,8 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        label_corner, label_text, nearest, uncluttered, LabelBox, HOVER_REACH, LABEL_DROP,
+        label_corner, label_text, nearest, tooltip_corner, uncluttered, LabelBox, HOVER_REACH,
+        LABEL_DROP, TOOLTIP_MARGIN,
     };
     use crate::class_layout::NodeKind;
     use crate::classes::mapping::{fixture, ClassScene};
@@ -584,6 +610,33 @@ mod tests {
             None
         );
         assert_eq!(nearest(&[], Vec2::ZERO), None);
+    }
+
+    #[test]
+    fn the_pinned_label_stands_against_the_far_side_from_the_pointer() {
+        let bounds = Vec2::new(1000.0, 600.0);
+        let size = Vec2::new(240.0, 80.0);
+        // The pointer on the left: the label stands against the right edge, level with it.
+        let right = tooltip_corner(Vec2::new(200.0, 300.0), size, bounds);
+        assert_eq!(right, Vec2::new(1000.0 - 240.0 - TOOLTIP_MARGIN, 260.0));
+        // On the right: against the left edge.
+        let left = tooltip_corner(Vec2::new(800.0, 300.0), size, bounds);
+        assert_eq!(left, Vec2::new(TOOLTIP_MARGIN, 260.0));
+        // Near the top or the bottom it stays inside the scene.
+        assert_eq!(tooltip_corner(Vec2::new(200.0, 5.0), size, bounds).y, 0.0);
+        assert_eq!(
+            tooltip_corner(Vec2::new(200.0, 598.0), size, bounds).y,
+            600.0 - 80.0
+        );
+        // The label never covers the pointer, whichever side it stands.
+        for x in [10.0, 300.0, 499.0, 501.0, 700.0, 990.0] {
+            let pointer = Vec2::new(x, 300.0);
+            let corner = tooltip_corner(pointer, size, bounds);
+            assert!(
+                !Rect::from_corners(corner, corner + size).contains(pointer),
+                "{x}"
+            );
+        }
     }
 
     #[test]

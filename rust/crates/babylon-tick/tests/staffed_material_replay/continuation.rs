@@ -1,9 +1,6 @@
 //! A finite campaign runs on past its final period only on the player's choice (ADR370).
 
-use super::support::{
-    advance, opening, prepare, session, staffed_labor, try_session_with_duration, MATERIAL_CYCLE,
-    WITNESS,
-};
+use super::support::{self, MATERIAL_CYCLE, WITNESS};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_practice_contract::OrderedPracticeActionBatch;
@@ -14,10 +11,10 @@ const FINAL_PERIOD: u64 = 7;
 
 #[test]
 fn a_continuous_campaign_has_no_final_period_to_keep_playing_past() {
-    let mut continuous = try_session_with_duration(
+    let mut continuous = support::try_session_with_duration(
         MATERIAL_CYCLE,
-        staffed_labor(),
-        opening(),
+        support::staffed_labor(),
+        support::opening(),
         CampaignDuration::Continuous,
     )
     .expect("the fixture opens a continuous session");
@@ -30,7 +27,7 @@ fn a_continuous_campaign_has_no_final_period_to_keep_playing_past() {
 
 #[test]
 fn continuing_is_idempotent_and_keeps_the_verdict_period() {
-    let mut finite = session(WITNESS);
+    let mut finite = support::session(WITNESS);
     assert_eq!(finite.horizon(), finite.duration());
     finite
         .continue_past_final_period()
@@ -51,10 +48,10 @@ fn continuing_is_idempotent_and_keeps_the_verdict_period() {
 
 #[test]
 fn the_final_period_stops_play_until_the_player_continues_and_later_periods_restore() {
-    let mut played = session(WITNESS);
+    let mut played = support::session(WITNESS);
     let mut sink = CollectingSink::default();
     for _ in 0..FINAL_PERIOD {
-        advance(&mut played, &mut sink);
+        support::advance(&mut played, &mut sink);
     }
     assert_eq!(played.completed_tick(), FINAL_PERIOD);
     let actions = OrderedPracticeActionBatch::empty(
@@ -69,7 +66,7 @@ fn the_final_period_stops_play_until_the_player_continues_and_later_periods_rest
     played
         .continue_past_final_period()
         .expect("the finished campaign continues");
-    let later = prepare(&played);
+    let later = support::prepare(&played);
     assert_eq!(
         later.material().register().completed_tick(),
         FINAL_PERIOD + 1
@@ -83,7 +80,7 @@ fn the_final_period_stops_play_until_the_player_continues_and_later_periods_rest
         )
         .expect("the committed canonical bytes decode")
     };
-    let mut resumed = session(WITNESS);
+    let mut resumed = support::session(WITNESS);
     assert!(matches!(
         resumed.restore_full_checkpoint(
             graph.result_stable_graph(),

@@ -19,6 +19,7 @@ use babylon_graph::state_hash::CanonicalState;
 
 use babylon_graph::substrate::GraphSubstrate;
 
+use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 
 use babylon_kernel::tick_content_hash::RefDigest;
@@ -354,7 +355,7 @@ pub(crate) fn try_session_with_material(
         rules,
         labor,
         material,
-        babylon_kernel::clock::CampaignDuration::Finite { final_period: 7 },
+        CampaignDuration::Finite { final_period: 7 },
     )
 }
 
@@ -362,7 +363,7 @@ pub(crate) fn try_session_with_duration(
     rules: &str,
     labor: StaffingComposition,
     material: Materials,
-    duration: babylon_kernel::clock::CampaignDuration,
+    duration: CampaignDuration,
 ) -> Result<Session, MaterialReplayError> {
     let Materials { catalog, state } = material;
     let catalog = MaterialCatalog::try_new(catalog)

@@ -1426,6 +1426,9 @@ pub(crate) fn apply_presentation_command(
             navigate.write(Navigate::TogglePopover(disclosure));
         }
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
+        // The Classes plugin reads the same message and opens its workspace; the shell's
+        // own state does not change.
+        ObserverCommand::Classes => {}
         _ => unreachable!("transport commands are applied before presentation dispatch"),
     }
 }

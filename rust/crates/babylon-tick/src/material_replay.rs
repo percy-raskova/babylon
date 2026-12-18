@@ -797,6 +797,9 @@ pub struct MaterialReplaySession<G> {
     catalog: MaterialCatalog,
     foundation_digest: [u8; 32],
     duration: CampaignDuration,
+    /// The player chose to keep playing past the finite campaign's final period, which stays
+    /// its verdict period. Never part of the foundation, so the foundation digest is unchanged.
+    continued: bool,
     labor: StaffingComposition,
     venue_sources: Vec<AdmittedPublicVenueSource>,
     /// The state and federal forces, recomputed from the captured content at admission and
@@ -881,6 +884,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             catalog,
             foundation_digest,
             duration,
+            continued: false,
             labor,
             venue_sources,
             forces: Box::default(),
@@ -950,9 +954,32 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     pub const fn foundation_digest(&self) -> [u8; 32] {
         self.foundation_digest
     }
+    /// The captured duration: for a finite campaign its final period is the verdict period.
     #[must_use]
     pub const fn duration(&self) -> CampaignDuration {
         self.duration
+    }
+    /// The horizon the session advances and restores within: the captured duration, or no
+    /// designed stop once the player chose to keep playing past the final period.
+    #[must_use]
+    pub const fn horizon(&self) -> CampaignDuration {
+        self.duration.horizon(self.continued)
+    }
+    /// Whether the player chose to keep playing past the final period.
+    #[must_use]
+    pub const fn continued(&self) -> bool {
+        self.continued
+    }
+    /// Run on past the finite campaign's final period. The tick computation never reads the
+    /// duration, so later periods replay exactly; the caller records the choice durably first.
+    /// # Errors
+    /// Refuses a continuous campaign, which has no final period to keep playing past.
+    pub fn continue_past_final_period(&mut self) -> Result<(), MaterialReplayError> {
+        if self.duration.final_period().is_none() {
+            return Err(MaterialReplayError::Horizon);
+        }
+        self.continued = true;
+        Ok(())
     }
 
     /// Hash the currently held graph and material world under the successor domain.
@@ -1026,10 +1053,10 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         orders: Option<&PeriodOrders>,
         city_pd_odds: Option<&CityPdRecordedOdds>,
     ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
-        if self.duration.complete(self.completed_tick()) {
+        if self.horizon().complete(self.completed_tick()) {
             return Err(MaterialReplayError::Horizon);
         }
-        if !self.duration.can_advance(self.completed_tick()) {
+        if !self.horizon().can_advance(self.completed_tick()) {
             return Err(MaterialReplayError::ClockExhausted);
         }
         validate_venue_sources(self.material.public_venue(), &self.venue_sources)?;
@@ -1218,7 +1245,7 @@ impl MaterialReplaySession<HypergraphStore> {
             material
         };
         validate_venue_sources(material.public_venue(), &venue_sources)?;
-        if tick == 0 || !self.duration.contains(tick) {
+        if tick == 0 || !self.horizon().contains(tick) {
             return Err(MaterialReplayError::Horizon);
         }
         let tick = i64::try_from(tick).map_err(|_| MaterialReplayError::Identity)?;

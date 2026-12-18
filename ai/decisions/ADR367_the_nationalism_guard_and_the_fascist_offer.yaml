@@ -19,6 +19,10 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
       Director, 2026-12-18 10:28Z, on how to count Dearborn's Arab community
       (an oppressed minority of its own, the Settler nation as the census
       race count has it, or class position only): "Oppressed minority".
+    - >-
+      Director, 2026-12-18 12:00Z, on how to count migrant workers (with
+      their oppressed nation and class from real wages; one migrant group;
+      or class only): "Option 1".
     - ADR171 (OQ0, OQ1, OQ8, OQ9), ADR208 R1 and R10, ADR315 H1 and H2, ADR317 R19, ADR366 R8, LEDGER section 1.2 (acquiescence is one offer)
   context: |
     ADR171 OQ9 says the oppressed-nation-bourgeois-nationalism guard ships
@@ -99,6 +103,13 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
       "White Nationalism and the Prison Movement" (Wiawimawo, March 2017),
       same page: white nationalism "is the majority ideology among the
       oppressor nation under imperialism."
+    - MIM(Prisons), "Defining and Measuring the Lumpen Class in the United
+      States: A Preliminary Analysis", Under Lock & Key 51 (July 2016),
+      https://prisoncensorship.info/ulk/51: "To the extent that there is a
+      proletariat in this country, they are migrant workers." The next
+      sentence: "And therefore the reserve army of labor is found south of
+      the Rio Grande and elsewhere in the Third World." (Checked twice,
+      2026-12-18.)
   decision: |
     R1. THE GUARD: NATIONAL LIBERATION COUNTS BY WHAT A MOVEMENT DOES TO
     THE OPPRESSOR, NOT BY WHO DOES IT. A nation never moves a household
@@ -182,6 +193,33 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
       from the race count that folds it into white. The build picks that
       source, and overlap with the other hyperedges follows ADR171 OQ1:
       measured where it can be, disclosed, never netted out silently.
+
+    R6. MIGRANT WORKERS COUNT WITH THEIR OPPRESSED NATION, AND THEIR CLASS
+    IS READ FROM WHAT THEY ARE PAID (ruled 2026-12-18). MIM(Prisons) finds
+    the proletariat inside U.S. borders, to the extent there is one, among
+    migrant workers (Sources). The census race count would put many of
+    them in the Settler nation, where the fascist offer would pay them.
+    - R6.1 Mexican and Chicano migrant workers count with the Chicano
+      nation (Aztlan, ADR171 OQ1). Migrant workers from the rest of the
+      Third World count in a Third World migrant group, a hyperedge of its
+      own beside the named nations, as R5 gives Dearborn's Arab community.
+      None is counted in the Settler nation, whatever the race count says.
+    - R6.2 Class is never assumed from nation or from being a migrant. It
+      is read as ADR366 R2 reads every household: from the hours its wages
+      command against the hours it gave. A household whose wages command
+      no more hours than it gave has no rent share, so an undocumented
+      farm or warehouse worker paid at or below that line stands outside
+      the labor aristocracy; a migrant paid above it carries a rent share
+      like any other household.
+    - R6.3 The guard (R1) and R3 apply to them as to a named nation. The
+      fascist offer (R2) never pays the Third World migrant group as a
+      nation; a household in it can go fascist only through a repression
+      wage.
+    - R6.4 Their counts come from a source that names place of birth or
+      Mexican origin, never from the race count. The build picks that
+      source. Overlap with R5's group and the named nations (an Arab
+      migrant worker in Dearborn, say) follows ADR171 OQ1: measured where
+      it can be, disclosed, never netted out silently.
   consequences: |
     Positive: national mobilization can no longer render as unconditionally
     progressive, which was the failure OQ9 named; the fascist base comes
@@ -191,16 +229,13 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
     place's make-up) where a rule touches nation, and it must stay public
     in the record and the inspector.
   open_questions:
-    - >-
-      Migrant workers, whom MIM(Prisons) names as most of the proletariat
-      inside U.S. borders, are not a nation in this partition. Not ruled.
     - Puerto Rico stays as ADR171 OQ4 and ADR317 left it.
   implementation_status: |
     Not built. No household carries a nation yet, and the wiring gate
     (ADR366 R8) keeps refusing a household nation field until the registry
     row feature/nationalism-guard is live or god-mode. That row may go
     live only when R1.1 to R1.3 and R2 are built and the verification
-    below passes, R5 included. The build that puts nations into the
+    below passes, R5 and R6 included. The build that puts nations into the
     households builds this guard first.
   verification: |
     - No test world gives a household group a national liberation share
@@ -218,6 +253,11 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
     - No Arab-ancestry household group in Dearborn is counted in the
       Settler hyperedge or paid by the fascist program as a nation; its
       hours against City PD read toward national liberation.
+    - No migrant household group is counted in the Settler hyperedge;
+      Mexican and Chicano migrants sit in the Chicano nation; and with
+      every payment equal, changing a group from citizen to migrant moves
+      no corner. A migrant group whose wages command fewer hours than it
+      gave reads no rent share.
   related:
     - ADR171_national_question_rulings
     - ADR208_docket_sitting_2026_08_17

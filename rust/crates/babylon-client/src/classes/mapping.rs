@@ -20,7 +20,13 @@
 //! production, and the hours it commanded back through wages (`hours_commanded_micros`, value
 //! received) out of it. The gap between the two is the transfer the picture shows; no flow is
 //! apportioned from one class to another. Each owner's distributions flow out of production to
-//! its node, in money, since the reading carries no hours for them.
+//! its node, in money, since the reading carries no hours for them, and so does each class's
+//! income. Hours and money are two streams with no rate between them (ADR317 R1): a flow names
+//! its medium ([`FlowMedium`]), and its width is set against flows of that medium alone.
+//!
+//! A class's imperial rent (ADR365: the hours it commands through wages past the hours it
+//! gives) flows in from [`FlowEnd::Periphery`], the edge of the picture, where the labour that
+//! pays it is worked.
 //!
 //! The known-only view maps the public reading ([`ClassScene::of_public`]): the same class
 //! nodes, the workforce groups by function, and every owner as one node that names no
@@ -109,9 +115,55 @@ pub(crate) enum FlowKind {
     /// The hours a class commanded back through wages, out of the county's production
     /// (ADR322 H1 and H4: value received).
     Commanded,
-    /// An owner's distributions, out of the county's production. The reading carries them in
-    /// money alone, so they take no width on the scale of hours.
+    /// An owner's distributions, out of the county's production, in money (ADR317 R1: money
+    /// is its own stream, with no rate to hours).
     Distributed,
+    /// A class's income, out of the county's production, in money: the money twin of the hours
+    /// it commanded back.
+    Income,
+    /// The hours a class commands past the hours it gives (ADR365: its imperial rent), in from
+    /// the periphery beyond the county.
+    Rent,
+}
+
+/// What a flow carries, as the eye tells it by its colour: hours, money or commodities.
+///
+/// Each medium has its own colour and its own scale of width. Hours and money have no rate
+/// between them (ADR317 R1), so a width is only ever set against flows of its own medium.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum FlowMedium {
+    Hours,
+    Money,
+    /// Commodities in their own units. The class reading carries no flow of commodities yet,
+    /// so no flow of the scene is of this medium; its colour is kept apart for when one is.
+    Commodities,
+}
+
+/// The figure a flow carries, in the unit of its medium.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FlowAmount {
+    /// Millionths of an hour.
+    Hours(u128),
+    /// Millionths of the currency unit.
+    Money(u64),
+}
+
+impl FlowAmount {
+    /// The medium of the figure.
+    pub(crate) const fn medium(self) -> FlowMedium {
+        match self {
+            Self::Hours(_) => FlowMedium::Hours,
+            Self::Money(_) => FlowMedium::Money,
+        }
+    }
+
+    /// The figure in the unit of its medium.
+    pub(crate) fn figure(self) -> u128 {
+        match self {
+            Self::Hours(micro_hours) => micro_hours,
+            Self::Money(micros) => u128::from(micros),
+        }
+    }
 }
 
 /// One end of a flow.
@@ -121,6 +173,9 @@ pub(crate) enum FlowEnd {
     Node(String),
     /// The county's production: where its workforce groups stand.
     Production,
+    /// The periphery beyond the county, whose labour the imperial rent commands: the edge of
+    /// the picture.
+    Periphery,
 }
 
 /// One flow of the scene: an arrow between a node and the county's production.
@@ -134,10 +189,17 @@ pub(crate) struct SceneFlow {
     pub(crate) kind: FlowKind,
     pub(crate) from: FlowEnd,
     pub(crate) to: FlowEnd,
-    /// The class whose hours flow; `None` for distributions.
+    /// The class whose hours or income flow; `None` for distributions.
     pub(crate) class: Option<ClassRelation>,
-    /// The hours that flow, in millionths of an hour; `None` for distributions.
-    pub(crate) micro_hours: Option<u128>,
+    /// The figure that flows, in the unit of its medium.
+    pub(crate) amount: FlowAmount,
+}
+
+impl SceneFlow {
+    /// What the flow carries.
+    pub(crate) const fn medium(&self) -> FlowMedium {
+        self.amount.medium()
+    }
 }
 
 /// The nodes and the hyperedges of one county's class hypergraph.
@@ -145,8 +207,8 @@ pub(crate) struct SceneFlow {
 pub(crate) struct ClassScene {
     pub(crate) nodes: Vec<SceneNode>,
     pub(crate) edges: Vec<SceneEdge>,
-    /// The flows of hours and of distributions, each class's two in class order, then the
-    /// distributions in the order of the owners.
+    /// The flows of hours and of money, each class's in class order (worked, commanded,
+    /// income, rent), then the distributions in the order of the owners.
     pub(crate) flows: Vec<SceneFlow>,
     /// The classes no household stands in this period, in class order. They have no node.
     pub(crate) empty: Vec<ClassRelation>,
@@ -316,8 +378,9 @@ impl ClassScene {
         scene
     }
 
-    /// Adds a node and the two flows of hours for each class a household stands in, and names
-    /// each other class as empty.
+    /// Adds a node and its flows for each class a household stands in, and names each other
+    /// class as empty: the hours it worked, the hours it commanded back, its income in money
+    /// and its imperial rent from the periphery, each where it is above zero.
     fn add_classes(&mut self, classes: &[ClassNode], scale: Scale) {
         for class in classes {
             // A link counts households that stand in its class, so no link of the reading
@@ -338,22 +401,35 @@ impl ClassScene {
             });
             let worked = u128::from(class.hours) * MICROS_PER_HOUR;
             let commanded = u128::from(class.hours_commanded_micros);
-            for (kind, micro_hours, from, to) in [
+            let rent = class.imperial_rent_micros.map_or(0, u128::from);
+            for (kind, amount, from, to) in [
                 (
                     FlowKind::Worked,
-                    worked,
+                    FlowAmount::Hours(worked),
                     FlowEnd::Node(id.clone()),
                     FlowEnd::Production,
                 ),
                 (
                     FlowKind::Commanded,
-                    commanded,
+                    FlowAmount::Hours(commanded),
                     FlowEnd::Production,
                     FlowEnd::Node(id.clone()),
                 ),
+                (
+                    FlowKind::Income,
+                    FlowAmount::Money(class.income_micros),
+                    FlowEnd::Production,
+                    FlowEnd::Node(id.clone()),
+                ),
+                (
+                    FlowKind::Rent,
+                    FlowAmount::Hours(rent),
+                    FlowEnd::Periphery,
+                    FlowEnd::Node(id.clone()),
+                ),
             ] {
-                // No hours flow, so no arrow: the label still reads the zero.
-                if micro_hours == 0 {
+                // Nothing flows, so no arrow: the label still reads the zero.
+                if amount.figure() == 0 {
                     continue;
                 }
                 self.flows.push(SceneFlow {
@@ -362,7 +438,7 @@ impl ClassScene {
                     from,
                     to,
                     class: Some(class.relation),
-                    micro_hours: Some(micro_hours),
+                    amount,
                 });
             }
         }
@@ -396,7 +472,7 @@ impl ClassScene {
             from: FlowEnd::Production,
             to: FlowEnd::Node(owner.into()),
             class: None,
-            micro_hours: None,
+            amount: FlowAmount::Money(distributions),
         });
     }
 
@@ -464,19 +540,23 @@ impl ClassScene {
         if self.flows.is_empty() {
             return None;
         }
+        let has = |kind: FlowKind| self.flows.iter().any(|flow| flow.kind == kind);
         let mut note = String::from(
             "Arrows meet at the county's production, among its workforce groups: in, the hours \
-             a class worked; out, the hours it commanded back through wages. Width is hours, on \
-             one scale.",
+             a class worked; out, the hours it commanded back through wages. Red carries hours, \
+             gold carries money, and each width is set on its own medium's scale: no rate joins \
+             an hour to a dollar.",
         );
-        if self
-            .flows
-            .iter()
-            .any(|flow| flow.kind == FlowKind::Distributed)
-        {
+        if has(FlowKind::Income) || has(FlowKind::Distributed) {
             note.push_str(
-                "\nGold arrows carry the owners' distributions, in dollars: their width measures \
-                 nothing.",
+                "\nGold arrows carry each class's income and the owners' distributions, in \
+                 dollars.",
+            );
+        }
+        if has(FlowKind::Rent) {
+            note.push_str(
+                "\nTendrils from the edge carry imperial rent: the hours a class commands past the \
+                 hours it gives, drawn in from the periphery.",
             );
         }
         Some(note)
@@ -551,6 +631,8 @@ const fn flow_tag(kind: FlowKind) -> &'static str {
         FlowKind::Worked => "worked",
         FlowKind::Commanded => "commanded",
         FlowKind::Distributed => "distributed",
+        FlowKind::Income => "income",
+        FlowKind::Rent => "rent",
     }
 }
 
@@ -892,8 +974,8 @@ mod tests {
 
     use super::fixture::{self, ARISTOCRATIC_HOURS, CARE, MAKING, PROLETARIAN_HOURS, UNPLACED};
     use super::{
-        class_name, workforce_id, ClassScene, EdgeKind, FlowEnd, FlowKind, SceneEdge, SceneFlow,
-        SceneNode, SceneSpoke,
+        class_name, workforce_id, ClassScene, EdgeKind, FlowAmount, FlowEnd, FlowKind, FlowMedium,
+        SceneEdge, SceneFlow, SceneNode, SceneSpoke,
     };
     use crate::class_layout::NodeKind;
 
@@ -1287,8 +1369,8 @@ mod tests {
         );
         assert_eq!(worked.class, Some(ClassRelation::Proletariat));
         assert_eq!(
-            worked.micro_hours,
-            Some(u128::from(PROLETARIAN_HOURS.0) * 1_000_000),
+            worked.amount,
+            FlowAmount::Hours(u128::from(PROLETARIAN_HOURS.0) * 1_000_000),
             "hours on the clock, in the millionths the hours commanded are read in"
         );
         let commanded = flow(&scene, "commanded:proletariat");
@@ -1297,20 +1379,27 @@ mod tests {
             (&commanded.from, &commanded.to),
             (&production(), &at("class:proletariat"))
         );
-        assert_eq!(commanded.micro_hours, Some(u128::from(PROLETARIAN_HOURS.1)));
+        assert_eq!(
+            commanded.amount,
+            FlowAmount::Hours(u128::from(PROLETARIAN_HOURS.1))
+        );
         let aristocracy = flow(&scene, "commanded:labour-aristocracy");
         assert_eq!(
-            aristocracy.micro_hours,
-            Some(u128::from(ARISTOCRATIC_HOURS.1))
+            aristocracy.amount,
+            FlowAmount::Hours(u128::from(ARISTOCRATIC_HOURS.1))
         );
     }
 
     #[test]
     fn a_flow_joins_one_class_to_production_and_never_one_class_to_another() {
-        let scene = ClassScene::of(&fixture::wayne_graph());
+        let mut graph = fixture::wayne_graph();
+        graph.classes[1].imperial_rent_micros = Some(7_400_000);
+        let scene = ClassScene::of(&graph);
         for flow in &scene.flows {
             assert!(
-                flow.from == FlowEnd::Production || flow.to == FlowEnd::Production,
+                [&flow.from, &flow.to]
+                    .iter()
+                    .any(|end| matches!(end, FlowEnd::Production | FlowEnd::Periphery)),
                 "{flow:?}"
             );
         }
@@ -1353,6 +1442,66 @@ mod tests {
     }
 
     #[test]
+    fn imperial_rent_flows_in_from_the_periphery_to_each_class_that_receives_it() {
+        let mut graph = fixture::wayne_graph();
+        graph.classes[0].imperial_rent_micros = Some(0);
+        graph.classes[1].imperial_rent_micros = Some(7_400_000);
+        let scene = ClassScene::of(&graph);
+        let rent = flow(&scene, "rent:labour-aristocracy");
+        assert_eq!(rent.kind, FlowKind::Rent);
+        assert_eq!(
+            (&rent.from, &rent.to),
+            (&FlowEnd::Periphery, &at("class:labour-aristocracy"))
+        );
+        assert_eq!(rent.amount, FlowAmount::Hours(7_400_000));
+        assert_eq!(rent.medium(), FlowMedium::Hours);
+        let rents: Vec<_> = scene
+            .flows
+            .iter()
+            .filter(|flow| flow.kind == FlowKind::Rent)
+            .map(|flow| flow.id.as_str())
+            .collect();
+        assert_eq!(
+            rents,
+            ["rent:labour-aristocracy"],
+            "a class with no rent, or a period kept before the class bodies, draws none"
+        );
+        assert!(scene
+            .flows_note()
+            .is_some_and(|note| note.contains("Tendrils from the edge carry imperial rent")));
+    }
+
+    #[test]
+    fn a_class_income_flows_out_of_production_in_money() {
+        let mut graph = fixture::wayne_graph();
+        graph.classes[0].income_micros = 5_000_000;
+        let scene = ClassScene::of(&graph);
+        let income = flow(&scene, "income:proletariat");
+        assert_eq!(income.kind, FlowKind::Income);
+        assert_eq!(
+            (&income.from, &income.to),
+            (&production(), &at("class:proletariat"))
+        );
+        assert_eq!(income.amount, FlowAmount::Money(5_000_000));
+        assert_eq!(income.medium(), FlowMedium::Money);
+        assert!(
+            scene
+                .flows
+                .iter()
+                .all(|flow| flow.id != "income:labour-aristocracy"),
+            "a class with no income has no arrow of money"
+        );
+    }
+
+    #[test]
+    fn hours_and_money_are_two_media_and_the_figure_is_in_the_unit_of_each() {
+        assert_eq!(FlowAmount::Hours(3).medium(), FlowMedium::Hours);
+        assert_eq!(FlowAmount::Money(3).medium(), FlowMedium::Money);
+        assert_eq!(FlowAmount::Hours(u128::MAX).figure(), u128::MAX);
+        assert_eq!(FlowAmount::Money(u64::MAX).figure(), u128::from(u64::MAX));
+    }
+
+    #[test]
     fn distributions_flow_out_of_production_to_each_owner_that_was_paid() {
         let mut graph = fixture::wayne_graph();
         graph.owners[1].distributions_micros = 0;
@@ -1368,7 +1517,7 @@ mod tests {
         );
         for flow in paid {
             assert_eq!(flow.from, production());
-            assert_eq!(flow.micro_hours, None, "distributions are money, not hours");
+            assert_eq!(flow.medium(), FlowMedium::Money, "distributions are money");
             assert_eq!(flow.class, None);
         }
     }

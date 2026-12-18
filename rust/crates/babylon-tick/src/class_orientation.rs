@@ -130,22 +130,14 @@ pub enum Credit {
 }
 
 /// Where a raise won on `line` counts (the Director's ruling of 2026-12-17 on trade-union strikes).
-/// A trade-union win counts with the order. None where it counts on neither side.
-///
-/// The anti-imperialist arm awaits the Director's Q6 ("An anti-imperialist strike that wins a raise
-/// anyway": (a) with the order like any raise, (b) with the movement, (c) neither side). It holds
-/// the provisional (a) until then; this arm is the one place to change it, to
-/// `Some(Credit::Movement)` for (b) or `None` for (c).
+/// Every raise counts with the order, whichever line called the strike: imperial rent pays it either
+/// way. The anti-imperialist line earns organization hours instead (`struck_hours_count`), not a
+/// different raise. The Director, 2026-12-18, on a raise won by an anti-imperialist strike: "Yes,
+/// acquiescence".
 #[must_use]
-#[allow(
-    clippy::match_same_arms,
-    reason = "the anti-imperialist arm is the Director's open Q6, kept apart so it changes alone"
-)]
 pub const fn credit_of(line: StrikeLine) -> Option<Credit> {
     match line {
-        StrikeLine::TradeUnion => Some(Credit::Order),
-        // Q6, provisional (a): awaits the Director.
-        StrikeLine::AntiImperialist => Some(Credit::Order),
+        StrikeLine::TradeUnion | StrikeLine::AntiImperialist => Some(Credit::Order),
     }
 }
 

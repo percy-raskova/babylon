@@ -2,7 +2,8 @@
 
 use super::{
     ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph,
-    ObserverEconomyError, OtherOwners, OwnerNode, StoredClassGraph, StoredHyperedge, StoredMember,
+    ObserverEconomyError, OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph,
+    PublicClassLink, PublicLinkTarget, StoredClassGraph, StoredHyperedge, StoredMember,
     WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
 };
 use babylon_kernel::economic_identity::EconomicFunction;
@@ -658,6 +659,48 @@ fn a_class_node_reads_the_imperial_rent_of_its_body() {
     );
 }
 
+/// The county's figures as public statistics show them: no company named, no figure of one
+/// company or one household.
+fn public() -> PublicClassGraph {
+    super::aggregate_public(wayne(), &stored(), &workplaces()).expect("the stored rows are whole")
+}
+
+#[test]
+fn the_public_reading_keeps_the_class_totals_of_two_households_or_more() {
+    let graph = public();
+    let full = read();
+    assert_eq!(graph.county, wayne());
+    assert_eq!(graph.households, 3);
+    // The proletariat stands on two households, and its totals are the full reading's, but for
+    // where its persons survive, which no public statistic counts.
+    assert_eq!(
+        graph.classes[0],
+        ClassNode {
+            orientation: ClassOrientation::default(),
+            ..full.classes[0]
+        }
+    );
+    // A class no household stands in is an empty total, as in the full reading.
+    let relations: Vec<_> = graph.classes.iter().map(|class| class.relation).collect();
+    assert_eq!(
+        relations,
+        [
+            ClassRelation::Proletariat,
+            ClassRelation::LabourReserve,
+            ClassRelation::PublicRevenue
+        ]
+    );
+    // One household's figures are that household's own: they are withheld, never zero.
+    assert_eq!(
+        graph.withheld_classes,
+        [
+            ClassRelation::LabourAristocracy,
+            ClassRelation::Lumpen,
+            ClassRelation::Ownership
+        ]
+    );
+}
+
 #[test]
 fn a_period_before_the_class_bodies_reads_no_rent() {
     assert!(read()
@@ -680,6 +723,116 @@ fn a_missing_or_inexact_body_rent_refuses_the_reading() {
         super::aggregate(wayne(), &rows, &workplaces()),
         Err(ObserverEconomyError::InvalidProjection)
     );
+}
+
+#[test]
+fn the_public_reading_shows_a_workforce_group_only_over_two_workplaces_and_two_households() {
+    let graph = public();
+    let manufacturing = group(
+        Some(EconomicFunction::Manufacturing),
+        WorkplacePlacement::InCounty,
+    );
+    let full = read();
+    let whole = full
+        .workforces
+        .iter()
+        .find(|group| group.key == manufacturing)
+        .expect("the full reading's group");
+    assert_eq!(graph.workforces, vec![*whole]);
+    // The unknown site and the office each stand for one workplace: one company's figures.
+    assert_eq!(graph.withheld_groups, 2);
+}
+
+#[test]
+fn the_public_reading_shows_every_owner_as_one_node_and_names_none() {
+    let graph = public();
+    assert_eq!(
+        graph.owners,
+        Some(OwnersAggregate {
+            companies: 10,
+            households: 2,
+            distributions_micros: 55_000_000,
+        })
+    );
+    assert_eq!(graph.withheld_owners, 0);
+
+    // One company alone is that company's figures, and is withheld.
+    let mut rows = stored();
+    rows.owners = vec![owners("only", &[("h1", MILLION), ("h3", MILLION)])];
+    let alone = super::aggregate_public(wayne(), &rows, &workplaces()).expect("whole rows");
+    assert_eq!(alone.owners, None);
+    assert_eq!(alone.withheld_owners, 1);
+    assert!(alone
+        .links
+        .iter()
+        .all(|link| link.target != PublicLinkTarget::Owners));
+
+    // No company with a claimant here: nothing to withhold.
+    rows.owners.clear();
+    let none = super::aggregate_public(wayne(), &rows, &workplaces()).expect("whole rows");
+    assert_eq!((none.owners, none.withheld_owners), (None, 0));
+}
+
+#[test]
+fn the_public_reading_links_only_what_it_shows() {
+    let graph = public();
+    let manufacturing = group(
+        Some(EconomicFunction::Manufacturing),
+        WorkplacePlacement::InCounty,
+    );
+    assert_eq!(
+        graph.links,
+        vec![
+            PublicClassLink {
+                class: ClassRelation::Proletariat,
+                target: PublicLinkTarget::Workforce(manufacturing),
+                households: 2,
+            },
+            PublicClassLink {
+                class: ClassRelation::Proletariat,
+                target: PublicLinkTarget::Owners,
+                households: 1,
+            },
+        ]
+    );
+}
+
+#[test]
+fn the_public_reading_refuses_what_the_full_reading_refuses() {
+    let mut rows = stored();
+    rows.workforces[0].members.push(anchor("annex"));
+    assert_eq!(
+        super::aggregate_public(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
+}
+
+#[test]
+fn the_public_reading_withholds_where_persons_survive() {
+    let mut stored = stored();
+    for edge in &mut stored.classes {
+        for member in &mut edge.members {
+            for (field, value) in [
+                ("class/corner", 1.0_f64),
+                ("class/corner-without", 4.0),
+                ("class/without", 0.0),
+            ] {
+                member.values.insert(field.to_owned(), value.to_bits());
+            }
+        }
+    }
+    let full =
+        super::aggregate(wayne(), &stored, &workplaces()).expect("the stored rows are whole");
+    assert!(
+        full.classes[0].orientation.liberal > 0,
+        "the full reading counts the corners"
+    );
+    let public = super::aggregate_public(wayne(), &stored, &workplaces())
+        .expect("the stored rows are whole");
+    assert!(public
+        .classes
+        .iter()
+        .all(|class| class.orientation == ClassOrientation::default()));
 }
 
 #[test]

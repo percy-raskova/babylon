@@ -904,7 +904,7 @@ status = "god-mode"
 producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
 consumer = "rust/crates/babylon-client/src/classes/mapping.rs::orientation_line"
 effect = "Each period every household lands liberal, revolutionary, fascist or stranded; the class screen counts each class's persons by corner, and a Contact fight the State failed proves the movement's provision (ADR366)."
-reason = "The counts show only on the class screen, which opens on the G key in god mode. Elections and the legislative route read ClassOrientation once they are built."
+reason = "The counts show only in the class screen's full view (god mode); the known-only view the organizer plays in withholds them, as no public statistic counts them. Elections and the legislative route read ClassOrientation once they are built."
 tracking = "PER-421"
 target = "2 — Interface stage 3"
 
@@ -919,12 +919,18 @@ effect = "The event page lists each period's acts and outcomes with their causes
 [[subsystem]]
 id = "feature/class-hypergraph-screen"
 kind = "feature"
-status = "god-mode"
+status = "live"
 producer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
 consumer = "rust/crates/babylon-client/src/app.rs::ClassesPlugin"
-effect = "The 3D class hypergraph of Wayne."
-reason = "Opens only on the undocumented G key and refuses in the known-only view; Wayne is hard-coded. Needs a button, a hint and a known-only reading."
-tracking = "PER-405"
+effect = "The 3D class hypergraph of Wayne, opened by the 'Classes [G]' button of the organizer's masthead and the map's top bar or the G key; the known-only view reads the county's public statistics."
+
+[[subsystem]]
+id = "feature/hypergraph-flow-arrows"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/scene.rs::place_flows"
+consumer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
+effect = "Arrows of hours worked and hours commanded between each class and production, and owners' distributions, on the class hypergraph, in the known-only view as in the full one."
 
 [[subsystem]]
 id = "feature/credit-bills"
@@ -1059,14 +1065,6 @@ effect = "The 3x3 grid as the player-facing grammar on the organizer board."
 reason = "GridCell exists only on events; the client has no grid layout."
 tracking = "PER-372"
 target = "2 — Interface stage 3"
-
-[[subsystem]]
-id = "feature/hypergraph-flow-arrows"
-kind = "feature"
-status = "not-built"
-effect = "Flow arrows on the class hypergraph (value and rent flows)."
-reason = "No arrow or flow code in classes/, class_layout or class_graph."
-tracking = "PER-207"
 
 [[subsystem]]
 id = "feature/labour-aristocracy-fix"

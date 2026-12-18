@@ -4,12 +4,13 @@
 //! The overlay is a kit surface. It is spawned on entering the workspace and leaves with it
 //! (UI-04). It covers the part of the window the scene is drawn to. While a graph shows, it
 //! holds one kit text for each node, placed where the camera sees the node: the name of the
-//! class, the workforce group or the owner, over its measured amount. While no graph shows,
-//! it holds one kit missing-state frame with the words of [`scene::words`], and no number
-//! (UI-07).
+//! class, the workforce group or the owner, over its measured amount, and under a class the
+//! hours it worked and the hours it commanded through wages. While no graph shows, it holds
+//! one kit missing-state frame with the words of [`scene::words`], and no number (UI-07).
 //!
-//! A class with no household has no node and no label. One more kit text, in the lower left
-//! corner of the overlay, names those classes in one line ([`EmptyClassesNote`]).
+//! One more kit text, in the lower left corner of the overlay, holds the scene's note
+//! ([`SceneNote`]): what the arrows show, what the known-only view's public reading withholds,
+//! and the classes no household stands in, which have no node and no label.
 //!
 //! The labels wait until the renderer has drawn the parts of the scene for the first time
 //! ([`PartsDrawn`]). Then a label shows only where it covers no label placed before it:
@@ -37,7 +38,7 @@ use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
-use crate::navigation::{Navigation, Workspace};
+use crate::navigation::Workspace;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverViewport;
 
@@ -77,9 +78,10 @@ pub(crate) struct NodeLabel {
     size: u64,
 }
 
-/// The line that names the classes no household stands in this period.
+/// The note of the scene: what its arrows show, what its reading withholds, and the classes no
+/// household stands in this period.
 #[derive(Component)]
-pub(crate) struct EmptyClassesNote;
+pub(crate) struct SceneNote;
 
 /// The box of a kit text that the overlay places in its own rectangle, this far from its
 /// left and its lower edge. A label takes `Val::Auto` for both, and follows its node.
@@ -109,9 +111,12 @@ fn open(mut commands: Commands) {
     ));
 }
 
-/// The two lines of a node's label.
+/// The lines of a node's label: its name, its measured amount, and a class's hours.
 pub(crate) fn label_text(node: &SceneNode) -> String {
-    format!("{}\n{}", node.name, node.measure)
+    match &node.hours {
+        Some(hours) => format!("{}\n{}\n{hours}", node.name, node.measure),
+        None => format!("{}\n{}", node.name, node.measure),
+    }
 }
 
 fn spawn_label(
@@ -143,7 +148,7 @@ fn spawn_label(
     ));
 }
 
-/// Spawns the line of the empty classes in the lower left corner of the overlay.
+/// Spawns the note of the scene in the lower left corner of the overlay.
 fn spawn_note(
     commands: &mut Commands,
     root: Entity,
@@ -153,7 +158,7 @@ fn spawn_note(
 ) {
     commands.spawn((
         OverlayPart,
-        EmptyClassesNote,
+        SceneNote,
         text::text(
             &theme,
             fonts,
@@ -170,7 +175,6 @@ fn spawn_note(
 /// What the overlay shows, and the kit's look to show it in.
 #[derive(SystemParam)]
 struct Content<'w> {
-    position: Navigation<'w>,
     reading: Res<'w, ClassGraphReading>,
     model: Res<'w, ClassSceneModel>,
     theme: Res<'w, Theme>,
@@ -179,7 +183,7 @@ struct Content<'w> {
 
 impl Content<'_> {
     fn wanted(&self) -> Shown {
-        scene::words(self.position.perspective(), &self.reading, &self.model)
+        scene::words(&self.reading, &self.model)
             .map_or_else(|| Shown::Labels(self.model.revision()), Shown::Words)
     }
 }
@@ -216,7 +220,7 @@ fn fill(
             for node in scene.into_iter().flat_map(|scene| &scene.nodes) {
                 spawn_label(&mut commands, root, node, theme, fonts);
             }
-            if let Some(note) = scene.and_then(ClassScene::empty_note) {
+            if let Some(note) = scene.and_then(ClassScene::note) {
                 spawn_note(&mut commands, root, &note, theme, fonts);
             }
         }
@@ -586,7 +590,11 @@ mod tests {
     fn a_label_is_the_name_over_the_measured_amount() {
         let scene = ClassScene::of(&fixture::wayne_graph());
         let texts: Vec<_> = scene.nodes.iter().map(label_text).collect();
-        assert_eq!(texts[0], "Proletariat\n1,200,000 persons");
+        assert_eq!(
+            texts[0],
+            "Proletariat\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through \
+             wages"
+        );
         assert!(texts.contains(&"Manufacturing · in county\n90,000 employed".to_owned()));
         assert!(texts.contains(&"forge-motor\n$8,000,000 distributed".to_owned()));
         assert!(

@@ -1,7 +1,9 @@
 //! The closing report of a campaign that has run its final period (ADR341 D3, PER-403).
 //!
-//! The report is a reading of its own. It opens once when the campaign completes, and the board
-//! reopens it. It reads only what the workspace already holds: the session and the last
+//! The report is a reading of its own. It opens once when the campaign reaches its verdict, and
+//! the board reopens it. Beside it the board offers Keep playing (ADR370): play runs on past the
+//! verdict period, the verdict stays the verdict, and the report stays on the board without
+//! opening by itself again. It reads only what the workspace already holds: the session and the last
 //! committed organizer snapshot. A value the client does not hold is stated as not known, with
 //! the reason, and is never shown as zero (UI-07).
 use super::ui::{self, DetailControls, OrganizerAction};
@@ -28,40 +30,73 @@ pub(super) const TITLE: &str = "Closing report";
 /// The decision question the reading answers (UI-10).
 pub(super) const QUESTION: &str = "What did our work change, and what did it run into?";
 
-/// Whether the campaign has a closing report: an organizer campaign after its final period.
-pub(super) fn has_entry(session: &ObserverSession) -> bool {
-    session.organizer_enabled && session.phase == SessionPhase::Complete
+/// The label of the board's control that records the choice to play on past the verdict.
+pub(super) const KEEP_PLAYING: &str = "Keep playing";
+
+/// The period of the campaign's verdict: its final period, when it has one.
+fn verdict_period(session: &ObserverSession) -> Option<u64> {
+    session.duration.and_then(CampaignDuration::final_period)
 }
 
-/// Whether the board's control for the report is shown now, or `None` for any other control.
+/// Whether the campaign has reached its verdict: complete at its final period, or played on
+/// past it.
+fn verdict_reached(session: &ObserverSession) -> bool {
+    session.phase == SessionPhase::Complete
+        || (session.continued
+            && verdict_period(session).is_some_and(|last| session.durable_tick >= last))
+}
+
+/// Whether the campaign has a closing report: an organizer campaign that reached its verdict.
+/// The report stays on the board after play runs on past the verdict.
+pub(super) fn has_entry(session: &ObserverSession) -> bool {
+    session.organizer_enabled && verdict_reached(session)
+}
+
+/// Whether the report opens by itself: at the verdict, before the player chose to play on.
+fn opens_by_itself(session: &ObserverSession) -> bool {
+    has_entry(session) && !session.continued && session.phase == SessionPhase::Complete
+}
+
+/// Whether the board's control for the report, or for keeping playing past the verdict, is
+/// shown now, or `None` for any other control.
 pub(super) fn control_visible(
     action: OrganizerAction,
     session: &ObserverSession,
     open: OrganizerInspector,
 ) -> Option<bool> {
-    (action == OrganizerAction::Inspect(OrganizerInspector::ClosingReport))
-        .then(|| !open.is_reading() && has_entry(session))
+    match action {
+        OrganizerAction::Inspect(OrganizerInspector::ClosingReport) => {
+            Some(!open.is_reading() && has_entry(session))
+        }
+        OrganizerAction::KeepPlaying => Some(!open.is_reading() && session.keep_playing_offered()),
+        _ => None,
+    }
 }
 
-/// The masthead: that the campaign is complete, and the period it ended after.
+/// The masthead: that the campaign is complete, and the period it ended after; or, once play
+/// went on, the verdict period and the period play reached.
 pub(super) fn masthead(session: &ObserverSession) -> String {
-    session
-        .duration
-        .and_then(CampaignDuration::final_period)
-        .map_or_else(
-            || "Campaign complete".to_owned(),
-            |last| format!("Campaign complete · ended after period {last}"),
-        )
+    match verdict_period(session) {
+        Some(last) if session.continued => format!(
+            "The verdict at period {last} · play went on to period {}",
+            session.durable_tick
+        ),
+        Some(last) => format!("Campaign complete · ended after period {last}"),
+        None => "Campaign complete".to_owned(),
+    }
 }
 
 /// The organization's reading of the final period, when the client holds it for this campaign.
+/// Once play went on past the verdict, the client holds a later period's reading, not this one.
 fn final_view<'a>(
     client: &'a OrganizerClient,
     session: &ObserverSession,
 ) -> Option<&'a OrganizerView> {
-    client.view.as_ref().filter(|view| {
-        client.campaign == Some(*session.campaign.as_uuid()) && view.period == session.durable_tick
-    })
+    let last = verdict_period(session).unwrap_or(session.durable_tick);
+    client
+        .view
+        .as_ref()
+        .filter(|view| client.campaign == Some(*session.campaign.as_uuid()) && view.period == last)
 }
 
 /// The report's title: the organization's name.
@@ -89,7 +124,7 @@ pub(super) fn reading(
     session: &ObserverSession,
     classes: Option<&ClassGraphReading>,
 ) -> String {
-    if session.phase != SessionPhase::Complete {
+    if !verdict_reached(session) {
         return "The campaign has not ended. The closing report opens after its final period."
             .into();
     }
@@ -135,19 +170,22 @@ fn append_verdict(
     session: &ObserverSession,
     classes: Option<&ClassGraphReading>,
 ) {
-    let last = session
-        .duration
-        .and_then(CampaignDuration::final_period)
-        .unwrap_or(session.durable_tick);
+    let last = verdict_period(session).unwrap_or(session.durable_tick);
     let _ = write!(
         text,
         "THE VERDICT · THE LONG CONTAINMENT\nAfter {last} periods Wayne County settled into none of the four ends, and the order held.\nNo other end can be reached in this build. The false summit in Washington, the red-settler state, the warlord archipelago and liberation wait on elections, the seizure of power, the fall of imperial rent and decolonization, which the game does not run yet.\n"
     );
-    match classes.and_then(|reading| reading.graph_at(session.durable_tick)) {
-        Some(ClassGraph::Full(graph)) => append_corners(text, session.durable_tick, graph),
+    match classes.and_then(|reading| reading.graph_at(last)) {
+        Some(ClassGraph::Full(graph)) => append_corners(text, last, graph),
         Some(ClassGraph::Public(_)) => text.push_str(
             "Where the county's persons survive · not known in the known-only view. Where a household survives is no public statistic; the full view counts it.\n",
         ),
+        None if session.durable_tick > last => {
+            let _ = writeln!(
+                text,
+                "Where the county's persons survive at period {last} · not known here. Play went on past the verdict, and the record keeps the class reading of the last two periods only."
+            );
+        }
         None => {
             let words = classes
                 .and_then(ClassGraphReading::words)
@@ -435,15 +473,33 @@ fn append_world(text: &mut String, session: &ObserverSession) {
     );
     match session.world_hash.as_deref() {
         Some(hash) => {
-            let _ = writeln!(text, "World hash · {hash}");
+            let _ = writeln!(
+                text,
+                "World hash at period {} · {hash}",
+                session.durable_tick
+            );
         }
         None => {
             text.push_str("World hash · not known. This observation carries no world hash.\n");
         }
     }
-    text.push_str(
-        "\nNo later period runs. Read our practice receipts and reports, or start another campaign from Menu.",
-    );
+    let last = verdict_period(session).unwrap_or(session.durable_tick);
+    if session.continued {
+        let _ = write!(
+            text,
+            "\nPlay went on after the verdict, to period {}. The verdict at period {last} stays the verdict.",
+            session.durable_tick
+        );
+    } else if session.keep_playing_offered() {
+        let _ = write!(
+            text,
+            "\nThe verdict stands whatever comes after it. Close this report and choose {KEEP_PLAYING} to play on past period {last}, or read our practice receipts and reports, or start another campaign from Menu."
+        );
+    } else {
+        text.push_str(
+            "\nNo later period runs. Read our practice receipts and reports, or start another campaign from Menu.",
+        );
+    }
 }
 
 /// One line of the report's head, in the order the page shows them.
@@ -504,6 +560,9 @@ pub(super) fn open_when_complete(
 ) {
     if !has_entry(&session) {
         *opened_for = None;
+        return;
+    }
+    if !opens_by_itself(&session) {
         return;
     }
     let campaign = *session.campaign.as_uuid();

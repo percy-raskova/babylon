@@ -77,6 +77,8 @@ pub(crate) enum OrganizerAction {
     Confirm,
     Withdraw,
     Advance,
+    /// Record the choice to keep playing past the verdict period (ADR370).
+    KeepPlaying,
     Refresh,
     Inspect(OrganizerInspector),
     OpenReferences,
@@ -1317,6 +1319,10 @@ pub(super) fn enabled(
             crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
                 == ControlAvailability::Enabled
         }
+        OrganizerAction::KeepPlaying => {
+            crate::observer_controls::campaign_availability(ObserverCommand::KeepPlaying, session)
+                == ControlAvailability::Enabled
+        }
         OrganizerAction::Confirm => {
             client.available(session)
                 && client.choice_available(client.choice())
@@ -1742,6 +1748,9 @@ fn perform_action(
         OrganizerAction::Withdraw => super::withdraw::request(client, session),
         OrganizerAction::Advance => {
             observer_commands.write(ObserverCommand::Step);
+        }
+        OrganizerAction::KeepPlaying => {
+            observer_commands.write(ObserverCommand::KeepPlaying);
         }
         OrganizerAction::Refresh => {
             client.status_due = true;
@@ -2455,6 +2464,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 OrganizerAction::Review => scope.client.preview.is_none(),
                 OrganizerAction::Confirm => scope.client.preview.is_some(),
                 OrganizerAction::Advance => scope.client.commitment.is_some(),
+                OrganizerAction::KeepPlaying => true,
                 _ => false,
             };
         let accent = super::action_style::accent(button.0);

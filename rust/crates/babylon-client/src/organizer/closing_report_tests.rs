@@ -124,6 +124,100 @@ fn the_closing_report_opens_itself_once_and_the_board_reopens_it() {
     );
 }
 
+fn keep_playing_display(app: &mut App) -> Display {
+    let world = app.world_mut();
+    world
+        .query::<(&ActionButton, &Node)>()
+        .iter(world)
+        .find_map(|(button, node)| {
+            (button.0 == OrganizerAction::KeepPlaying).then_some(node.display)
+        })
+        .expect("the board has the keep playing button")
+}
+
+/// ADR370: the verdict offers Keep playing beside the closing report, and the report says the
+/// verdict stands whatever comes after it.
+#[test]
+fn the_verdict_offers_keep_playing_beside_the_report() {
+    let mut app = complete();
+    assert!(app
+        .world()
+        .resource::<ObserverSession>()
+        .keep_playing_offered());
+    let report = report(&app);
+    assert!(
+        report.ends_with("The verdict stands whatever comes after it. Close this report and choose Keep playing to play on past period 3, or read our practice receipts and reports, or start another campaign from Menu."),
+        "{report}"
+    );
+    assert!(!report.contains("No later period runs"), "{report}");
+    assert_eq!(
+        keep_playing_display(&mut app),
+        Display::None,
+        "the open reading hides the board's controls"
+    );
+    act(&mut app, OrganizerAction::CloseInspector);
+    app.update();
+    assert_eq!(keep_playing_display(&mut app), Display::Flex);
+    assert_eq!(report_button_display(&mut app), Display::Flex);
+}
+
+/// ADR370: once play went on past the verdict, the report stays on the board and does not open
+/// by itself again; it keeps the verdict at the verdict period and says that play went on.
+#[test]
+fn after_keep_playing_the_report_stays_on_the_board_and_keeps_the_verdict() {
+    let mut app = complete();
+    act(&mut app, OrganizerAction::CloseInspector);
+    app.update();
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.continued = true;
+        session.phase = SessionPhase::Ready;
+    }
+    app.update();
+    app.update();
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Closed,
+        "the report does not reopen by itself once play went on"
+    );
+    assert_eq!(report_button_display(&mut app), Display::Flex);
+    assert_eq!(keep_playing_display(&mut app), Display::None);
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.durable_tick = 5;
+        session.viewed_tick = 5;
+    }
+    assert!(closing_report::has_entry(
+        app.world().resource::<ObserverSession>()
+    ));
+    let report = report(&app);
+    assert!(
+        report.starts_with(
+            "THE VERDICT · THE LONG CONTAINMENT\nAfter 3 periods Wayne County settled into none of the four ends, and the order held.\n"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains("Where the county's persons survive at period 3 · not known here. Play went on past the verdict, and the record keeps the class reading of the last two periods only."),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "World hash at period 5 · {}",
+            crate::dossier::hex_bytes([5; 32])
+        )),
+        "{report}"
+    );
+    assert!(
+        report.ends_with("Play went on after the verdict, to period 5. The verdict at period 3 stays the verdict."),
+        "{report}"
+    );
+    assert_eq!(
+        closing_report::masthead(app.world().resource::<ObserverSession>()),
+        "The verdict at period 3 · play went on to period 5"
+    );
+}
+
 #[test]
 fn a_campaign_that_still_runs_has_no_closing_report() {
     let mut app = running();
@@ -236,7 +330,7 @@ fn the_report_gives_what_the_last_reading_holds() {
         "THE STATE",
         "City PD · 1 public check-in at Fixture workplace through period 3",
         "THE WORLD",
-        &format!("World hash · {}", crate::dossier::hex_bytes([5; 32])),
+        &format!("World hash at period 3 · {}", crate::dossier::hex_bytes([5; 32])),
     ] {
         assert!(
             report.lines().any(|found| found == line),

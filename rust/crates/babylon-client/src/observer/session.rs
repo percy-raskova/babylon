@@ -43,6 +43,8 @@ pub struct ObserverSession {
     pub viewed_tick: u64,
     pub archive_verified_tick: u64,
     pub duration: Option<CampaignDuration>,
+    /// The player chose to keep playing past a finite campaign's verdict period.
+    pub continued: bool,
     pub content_hash: Option<String>,
     pub world_hash: Option<String>,
     pub foundation_digest: Option<String>,
@@ -68,6 +70,7 @@ impl ObserverSession {
             viewed_tick: 0,
             archive_verified_tick: 0,
             duration: None,
+            continued: false,
             content_hash: None,
             world_hash: None,
             foundation_digest: None,
@@ -117,7 +120,7 @@ impl ObserverSession {
                 SessionPhase::Ready | SessionPhase::Loading | SessionPhase::Advancing
             )
             || self
-                .duration
+                .horizon()
                 .is_some_and(|limit| !limit.can_advance(self.durable_tick))
         {
             return false;
@@ -142,7 +145,7 @@ impl ObserverSession {
             && self.viewed_tick == self.durable_tick
             && self.durable_tick.checked_add(1).is_some()
             && self
-                .duration
+                .horizon()
                 .is_none_or(|limit| limit.can_advance(self.durable_tick))
     }
 
@@ -164,7 +167,7 @@ impl ObserverSession {
         }
         self.phase = if self.viewed_tick == self.durable_tick
             && self
-                .duration
+                .horizon()
                 .is_some_and(|duration| duration.complete(self.durable_tick))
         {
             SessionPhase::Complete
@@ -173,6 +176,59 @@ impl ObserverSession {
         };
         if self.phase == SessionPhase::Complete {
             self.pause_playback();
+        }
+        true
+    }
+
+    /// The span play may run in: the authored duration, or no end once the player chose to keep
+    /// playing past the verdict period.
+    #[must_use]
+    pub fn horizon(&self) -> Option<CampaignDuration> {
+        self.duration
+            .map(|duration| duration.horizon(self.continued))
+    }
+
+    /// The verdict period of a finite organizer campaign the player has not yet chosen to keep
+    /// playing. The choice lives beside the closing report, which only an organizer campaign has.
+    #[must_use]
+    pub fn keep_playing_offered(&self) -> bool {
+        self.organizer_enabled
+            && !self.continued
+            && self.phase == SessionPhase::Complete
+            && self.viewed_tick == self.durable_tick
+            && self.duration.and_then(CampaignDuration::final_period) == Some(self.durable_tick)
+    }
+
+    /// The runtime still owes its answer to the choice to keep playing.
+    #[must_use]
+    pub(crate) const fn keep_playing_pending(&self) -> bool {
+        self.pending_request.is_some() && matches!(self.phase, SessionPhase::Complete)
+    }
+
+    /// Asks the runtime to record the choice to keep playing past the verdict period.
+    pub fn begin_keep_playing(&mut self) -> Option<u64> {
+        if !self.keep_playing_offered()
+            || self.quit_requested
+            || self.pending_request.is_some()
+            || self.organizer_control_pending()
+            || self.lifecycle_pending()
+        {
+            return None;
+        }
+        let request = self.next_control_request()?;
+        self.pending_request = Some(request);
+        Some(request)
+    }
+
+    /// The runtime recorded the choice: play runs on from the verdict period.
+    pub fn kept_playing(&mut self, request: u64, tick: u64) -> bool {
+        if self.pending_request != Some(request) || tick != self.durable_tick {
+            return false;
+        }
+        self.pending_request = None;
+        self.continued = true;
+        if self.phase == SessionPhase::Complete {
+            self.phase = SessionPhase::Ready;
         }
         true
     }
@@ -193,7 +249,7 @@ impl ObserverSession {
             || self.viewed_tick != self.durable_tick
             || self.durable_tick.checked_add(1).is_none()
             || self
-                .duration
+                .horizon()
                 .is_some_and(|limit| !limit.can_advance(self.durable_tick))
         {
             return None;
@@ -410,6 +466,34 @@ mod tests {
         assert!(closing.installed(&closing.context()));
         assert!(!closing.playback_due());
         assert!(!closing.start_playback());
+    }
+
+    #[test]
+    fn keep_playing_is_offered_only_at_the_verdict_and_reopens_play() {
+        let mut state = ready(3);
+        state.organizer_enabled = true;
+        state.duration = Some(CampaignDuration::Finite { final_period: 4 });
+        assert!(!state.keep_playing_offered());
+        assert!(state.begin_keep_playing().is_none());
+        commit(&mut state);
+        assert_eq!(state.phase, SessionPhase::Complete);
+        assert!(state.keep_playing_offered());
+        let request = state
+            .begin_keep_playing()
+            .expect("the verdict period offers keep playing");
+        assert!(state.begin_keep_playing().is_none());
+        assert!(state.begin_advance().is_none());
+        assert!(!state.kept_playing(request + 1, 4));
+        assert!(!state.kept_playing(request, 3));
+        assert!(state.kept_playing(request, 4));
+        assert!(state.continued);
+        assert!(!state.keep_playing_offered());
+        assert_eq!(state.phase, SessionPhase::Ready);
+        assert_eq!(state.horizon(), Some(CampaignDuration::Continuous));
+        assert!(state.start_playback());
+        commit(&mut state);
+        assert_eq!(state.durable_tick, 5);
+        assert_eq!(state.phase, SessionPhase::Ready);
     }
 
     #[test]

@@ -200,6 +200,8 @@ impl ObserverFeedback {
 pub enum ObserverCommand {
     TogglePlay,
     Step,
+    /// Record the choice to play on past a finite campaign's verdict period (ADR370).
+    KeepPlaying,
     Speed,
     Perspective,
     PreviousPeriod,

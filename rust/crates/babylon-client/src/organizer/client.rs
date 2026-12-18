@@ -125,7 +125,10 @@ fn pending_matches(snapshot: &OrganizerSnapshot, session: &ObserverSession) -> b
             || pending.command.resource_digest != snapshot.view.resource_digest
             || pending.command.expected_period != snapshot.view.period
             || snapshot.view.period.checked_add(1) != Some(pending.resolves_period)
-            || !snapshot.duration.contains(pending.resolves_period)
+            || !snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .contains(pending.resolves_period)
     })
 }
 
@@ -737,7 +740,11 @@ impl OrganizerClient {
             || context.world_hash != session.world_hash
             || context.foundation_digest != session.foundation_digest
             || snapshot.view.period != context.durable_tick
-            || !snapshot.duration.contains(snapshot.view.period)
+            || !snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .contains(snapshot.view.period)
+            || snapshot.continued != session.continued
             || self.campaign != Some(*session.campaign.as_uuid())
         {
             return Err(
@@ -802,7 +809,12 @@ impl OrganizerClient {
         }
         self.clear_review();
         session.duration = Some(snapshot.duration);
-        if session.phase == SessionPhase::Ready && snapshot.duration.complete(session.viewed_tick) {
+        if session.phase == SessionPhase::Ready
+            && snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .complete(session.viewed_tick)
+        {
             session.complete();
         }
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);

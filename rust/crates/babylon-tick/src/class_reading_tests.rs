@@ -1256,11 +1256,15 @@ fn a_visits_hours_stand_on_no_clock_and_are_written_as_unknown_with_the_largest_
     assert_eq!(fixture.wage_hours(PROLETARIAT, "home-a"), [0.0; 3]);
     assert_eq!(fixture.wage_hours(PROLETARIAT, "home-b"), unvisited);
     assert_eq!(fixture.class(PROLETARIAT, "home-b"), unvisited_class);
+    // The visit's hours are given where they are written: home-a's cell reads the labour
+    // aristocracy by its window, so its 800 hours on the clock and 2 on the visit are that body's,
+    // and the proletariat's are home-b's 320.
     assert_eq!(
-        fixture.body(PROLETARIAT)[1],
-        exact(1_122_000_000),
-        "the class body counts the visit's hours among the hours given, as the bribe test does"
+        fixture.body(ARISTOCRACY)[1],
+        exact(802_000_000),
+        "the class body counts the visit's hours among the hours given"
     );
+    assert_eq!(fixture.body(PROLETARIAT)[1], exact(320_000_000));
 
     visited
         .wage_hours
@@ -1368,6 +1372,11 @@ fn each_workplace_of_a_household_is_classed_on_its_own() {
         fixture.home_a(ARISTOCRACY),
         [1.0, 100.0, 4_000_000_000.0, exact(120_000_000), 2.0, 3.0],
         "the mill's cell brings back more than it gives"
+    );
+    assert_eq!(
+        fixture.body(ARISTOCRACY),
+        [1.0, exact(100_000_000), exact(120_000_000)],
+        "a class body sums only the cells that read its class"
     );
     let plant = fixture.node("plant");
     let [plant_workforce] = fixture.hyperedge("WORKFORCE", plant)[..] else {

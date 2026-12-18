@@ -1,6 +1,6 @@
 //! The class orientation's own rules: where a household lands from what it shows.
 
-use super::{Corner, Movement, Share, Standing};
+use super::{Corner, Movement, PoolCount, Share, Standing};
 use crate::class_orientation;
 use crate::class_reading::HouseholdStake;
 use babylon_material_circuit::FinalDemandPrincipalId;
@@ -321,4 +321,51 @@ fn the_movement_survives_by_its_hours_over_the_hours_spent_against_it() {
     assert_eq!(against(0, 4).survival(), (0, 4));
     assert_eq!(against(0, 0).survival(), (1, 1));
     assert_eq!(against(7, 0).survival(), (1, 1));
+}
+
+#[test]
+fn the_persons_standing_with_the_movement_are_those_whose_corner_is_revolutionary() {
+    let count = |along, without| {
+        class_orientation::standing_with_the_movement(90, 30, (along, without))
+            .expect("thirty of ninety went without")
+    };
+    assert_eq!(count(Corner::Revolutionary, Corner::Revolutionary), 90);
+    assert_eq!(count(Corner::Liberal, Corner::Revolutionary), 30);
+    assert_eq!(count(Corner::Revolutionary, Corner::Stranded), 60);
+    assert_eq!(count(Corner::Liberal, Corner::Stranded), 0);
+    assert!(
+        class_orientation::standing_with_the_movement(10, 11, (Corner::Liberal, Corner::Liberal))
+            .is_err(),
+        "more persons went without than the membership holds"
+    );
+}
+
+#[test]
+fn the_persons_who_would_inform_are_the_fascist_corner_and_half_the_liberal_one() {
+    assert_eq!(class_orientation::informing(40, 0).expect("counts"), 40);
+    assert_eq!(
+        class_orientation::informing(0, 31).expect("counts"),
+        15,
+        "half of the liberal persons, rounded down: some won't"
+    );
+    assert_eq!(class_orientation::informing(10, 20).expect("counts"), 20);
+    assert!(class_orientation::informing(u64::MAX, 2).is_err());
+    let mut pool = PoolCount::default();
+    pool.add(90, 30, (Corner::Liberal, Corner::Revolutionary))
+        .expect("thirty of ninety went without");
+    pool.add(50, 10, (Corner::Fascist, Corner::Stranded))
+        .expect("ten of fifty went without");
+    assert_eq!(
+        pool,
+        PoolCount {
+            all: 140,
+            revolutionary: 30,
+            fascist: 40,
+            liberal: 60,
+        }
+    );
+    assert_eq!(
+        class_orientation::informing(pool.fascist, pool.liberal).expect("counts"),
+        70
+    );
 }

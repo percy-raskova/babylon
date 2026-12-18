@@ -23,9 +23,10 @@ use super::{
 };
 use crate::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, EngagementCard,
-    EngagementCardKind, EngagementError, EngagementFate, EngagementFileCase, EngagementOutcome,
-    EngagementProgress, EngagementResult, EngagementSetup, EngagementStateSide, EngagementWord,
-    ForceKind, OrganizationMemberId, StateForces, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS,
+    EngagementCardKind, EngagementError, EngagementFate, EngagementFileCase, EngagementInformant,
+    EngagementOutcome, EngagementProgress, EngagementResult, EngagementSanctuary, EngagementSetup,
+    EngagementStateSide, EngagementWord, ForceKind, OrganizationMemberId, StateForces,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_INFORMANT_CARDS_MAX, ENGAGEMENT_PASS,
     ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_ULTRA_LEFT_WINDOW, ENGAGEMENT_UNUSED,
 };
 
@@ -69,6 +70,69 @@ pub struct EngagementBook {
     /// as proven in the class orientation. None until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proven: Option<u64>,
+    /// The household pools with people standing with the movement as the last period closed
+    /// (ADR368), in household order: the sanctuary the next period's fights deal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sanctuary: Vec<EngagementSanctuary>,
+    /// The household pools with persons who would inform for City PD as the last period closed
+    /// (ADR369): the [`ENGAGEMENT_INFORMANT_CARDS_MAX`] with the most, in household order. The
+    /// State's deck deals them only while the State holds the informant.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub informants: Vec<EngagementInformant>,
+}
+
+/// Keeps the household pools that stood with the movement as a period closed for the next
+/// period's fights, sorted by household with pools of no one dropped. A state with no engagement
+/// book gets one only where some pool stands with the movement.
+pub fn keep_engagement_sanctuary(state: &mut OrganizerState, sanctuary: &[EngagementSanctuary]) {
+    let mut kept: Vec<EngagementSanctuary> = sanctuary
+        .iter()
+        .filter(|household| household.persons > 0)
+        .copied()
+        .collect();
+    kept.sort_unstable();
+    kept.dedup_by_key(|household| household.household);
+    match state.engagement.as_mut() {
+        Some(book) => book.sanctuary = kept,
+        None if kept.is_empty() => {}
+        None => {
+            state.engagement = Some(EngagementBook {
+                sanctuary: kept,
+                ..EngagementBook::default()
+            });
+        }
+    }
+}
+
+/// Keeps the household pools City PD could run informants from as a period closed for the next
+/// period's fights: the [`ENGAGEMENT_INFORMANT_CARDS_MAX`] pools with the most persons who would
+/// inform (ties by household), in household order, with pools of no one dropped. A state with no
+/// engagement book gets one only where some pool would inform.
+pub fn keep_engagement_informants(state: &mut OrganizerState, informants: &[EngagementInformant]) {
+    let mut kept: Vec<EngagementInformant> = informants
+        .iter()
+        .filter(|household| household.persons > 0)
+        .copied()
+        .collect();
+    kept.sort_unstable_by(|left, right| {
+        right
+            .persons
+            .cmp(&left.persons)
+            .then(left.household.cmp(&right.household))
+    });
+    kept.dedup_by_key(|household| household.household);
+    kept.truncate(ENGAGEMENT_INFORMANT_CARDS_MAX);
+    kept.sort_unstable();
+    match state.engagement.as_mut() {
+        Some(book) => book.informants = kept,
+        None if kept.is_empty() => {}
+        None => {
+            state.engagement = Some(EngagementBook {
+                informants: kept,
+                ..EngagementBook::default()
+            });
+        }
+    }
 }
 
 /// Why an engagement the organizer committed could not be fought as sealed.
@@ -202,10 +266,16 @@ pub fn organizer_movement_deck(
             .filter(|row| row.quiet(period))
             .map(|row| row.member),
     );
-    let captured = state
-        .engagement
-        .as_ref()
-        .map_or(&[][..], |engagement| engagement.captured.as_slice());
+    let (captured, sanctuary) =
+        state
+            .engagement
+            .as_ref()
+            .map_or((&[][..], &[][..]), |engagement| {
+                (
+                    engagement.captured.as_slice(),
+                    engagement.sanctuary.as_slice(),
+                )
+            });
     crate::movement_deck(
         &book.roster,
         &unavailable,
@@ -213,6 +283,7 @@ pub fn organizer_movement_deck(
         readiness_at(config, state, site),
         site,
         captured,
+        sanctuary,
     )
 }
 
@@ -245,13 +316,15 @@ pub fn engagement_reserves(
 
 /// The State's side of the organization's county in `period`, as the State's deck reads it:
 /// City PD's file and visits where the campaign plays City PD (no file and one investigator
-/// otherwise), the forces whose reserve has recovered, and the ultra-left check.
+/// otherwise), the forces whose reserve has recovered, the ultra-left check, and the informants
+/// the book kept when `informant`, the State holding the informant node (ADR369).
 #[must_use]
 pub fn engagement_state_side(
     city_pd: Option<(&CityPdConfig, &[CityPdCase])>,
     state: &OrganizerState,
     forces: &StateForces,
     period: u64,
+    informant: bool,
 ) -> EngagementStateSide {
     let (county, investigators, cases) =
         city_pd.map_or(([0; 5], 1, Vec::new()), |(config, cases)| {
@@ -276,6 +349,15 @@ pub fn engagement_state_side(
         cases,
         reserves: engagement_reserves(state, forces, period),
         ultra_left: engagement_ultra_left(state, period),
+        informants: if informant {
+            state
+                .engagement
+                .as_ref()
+                .map(|book| book.informants.clone())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
     }
 }
 

@@ -65,6 +65,94 @@ pub const fn slice_strength(households: u64) -> EngagementStrength {
     }
 }
 
+/// A household pool whose people stand with the movement this period: its revolutionary persons
+/// (ADR366), read at the period's close and dealt as a sanctuary card in the next period's fights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngagementSanctuary {
+    /// The household pool's principal identity.
+    pub household: [u8; 32],
+    /// The pool's persons whose corner is revolutionary.
+    pub persons: u64,
+    /// All the pool's persons.
+    pub of: u64,
+}
+
+/// A household pool City PD runs informants from, as the State's deck reads it (ADR369).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngagementInformant {
+    /// The household pool's principal identity.
+    pub household: [u8; 32],
+    /// The pool's persons who would inform: every person at the fascist corner and half of those
+    /// at the liberal corner ([`ENGAGEMENT_LIBERAL_INFORMANT_SHARE`]).
+    pub persons: u64,
+    /// All the pool's persons.
+    pub of: u64,
+}
+
+/// The most informant cards the State's deck holds: the pools with the most persons who would
+/// inform.
+///
+/// Designed (Amendment AO): the file cards' cap, so the State's deck adds no number. It
+/// facilitates play (the State draws its hand at random from its deck, and a card a pool would
+/// crowd the patrols and the file out of the hand); it does not detract from realism (a city
+/// detective unit handles a few informants at a time, not one in every pool); a principled number
+/// would need City PD's informant caseload, which no source this game holds supplies.
+pub const ENGAGEMENT_INFORMANT_CARDS_MAX: usize = ENGAGEMENT_FILE_CARDS_MAX;
+
+/// The share of a pool's persons at the liberal corner who would inform, as a numerator over a
+/// denominator: half.
+///
+/// Designed (Amendment AO), on the Director's ruling of 2026-12-18 that liberals inform but "some
+/// won't" (ADR369 R3): every person at the fascist corner counts and half of those at the liberal
+/// corner. Half facilitates play (a liberal pool gives the State fewer eyes than a fascist one of
+/// its size, and the player can read why); it does not detract from realism (liberals cooperate
+/// with the police, and not all of them); a principled share would need observed rates at which
+/// people of each political orientation inform on organizers, which no source this game holds
+/// supplies.
+pub const ENGAGEMENT_LIBERAL_INFORMANT_SHARE: (u64, u64) = (1, 2);
+
+/// The strength a household card gets from the share of its pool it counts.
+///
+/// Designed (Amendment AO): thin below a third of the pool, solid below two thirds, heavy from two
+/// thirds. The bands facilitate play (how much of a household acts reads as one word); they do not
+/// detract from realism (a pool where most act weighs more than one where a few do, and a pool is
+/// tens of thousands of persons, so a headcount band would read every pool heavy); the principled
+/// number would need where in the county the pool's persons live against the fight's hex, which the
+/// national pools do not carry.
+fn share_strength(persons: u64, of: u64) -> EngagementStrength {
+    let persons = u128::from(persons) * 3;
+    let of = u128::from(of);
+    if persons < of {
+        EngagementStrength::Thin
+    } else if persons < of * 2 {
+        EngagementStrength::Solid
+    } else {
+        EngagementStrength::Heavy
+    }
+}
+
+/// The strength an informant card gets from the share of its pool who would inform: the
+/// sanctuary's bands ([`sanctuary_strength`]), so the State's household card adds no number.
+#[must_use]
+pub fn informant_strength(persons: u64, of: u64) -> EngagementStrength {
+    share_strength(persons, of)
+}
+
+/// The strength a sanctuary card gets from the share of its pool that stands with the movement.
+///
+/// Designed (Amendment AO): thin below a third of the pool, solid below two thirds, heavy from two
+/// thirds. The bands facilitate play (how much of a household opens its doors reads as one word);
+/// they do not detract from realism (a pool where most stand with the movement hides it better
+/// than one where a few do, and a pool is tens of thousands of persons, so a headcount band would
+/// read every pool heavy); the principled number would need where in the county the pool's persons
+/// live against the fight's hex, which the national pools do not carry.
+#[must_use]
+pub fn sanctuary_strength(persons: u64, of: u64) -> EngagementStrength {
+    share_strength(persons, of)
+}
+
 /// The movement's deck, in card-identity order.
 ///
 /// - The organizer: Street, solid, one person.
@@ -76,6 +164,9 @@ pub const fn slice_strength(households: u64) -> EngagementStrength {
 /// - Readiness at the engagement's hex: Word, solid, one card per
 ///   [`ENGAGEMENT_READINESS_UNITS`] units, at most [`ENGAGEMENT_READINESS_CARDS_MAX`].
 /// - Each captured card the movement holds from an earlier fight.
+/// - Each household pool with people standing with the movement: Eyes (its doors hide the
+///   movement), strength by [`sanctuary_strength`], its revolutionary persons. A pool with none is
+///   no card.
 #[must_use]
 pub fn movement_deck(
     roster: &OrganizationRoster,
@@ -84,6 +175,7 @@ pub fn movement_deck(
     readiness_units: u32,
     site: u64,
     captured: &[EngagementCard],
+    sanctuary: &[EngagementSanctuary],
 ) -> Vec<EngagementCard> {
     let mut deck = Vec::new();
     for member in roster.members() {
@@ -133,6 +225,14 @@ pub fn movement_deck(
         ));
     }
     deck.extend(captured.iter().copied());
+    for household in sanctuary.iter().filter(|household| household.persons > 0) {
+        deck.push(EngagementCard::derive(
+            EngagementCardKind::Sanctuary,
+            &household.household,
+            sanctuary_strength(household.persons, household.of),
+            household.persons,
+        ));
+    }
     deck.sort_by_key(|card| card.id);
     deck.dedup_by_key(|card| card.id);
     deck
@@ -165,6 +265,10 @@ pub struct EngagementStateSide {
     pub reserves: Vec<(ForceKind, u64)>,
     /// Whether the ultra-left check opens the county's Word against the movement.
     pub ultra_left: bool,
+    /// The pools City PD runs informants from, when the State holds the informant (ADR369): at
+    /// most [`ENGAGEMENT_INFORMANT_CARDS_MAX`], in household order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub informants: Vec<EngagementInformant>,
 }
 
 /// The State's deck, in card-identity order.
@@ -177,6 +281,9 @@ pub struct EngagementStateSide {
 /// - One heavy narrative when the ultra-left check opens the Word against the movement.
 /// - One reserve card for each force above City PD with reserve left: Street, heavy, its positions
 ///   up to [`ENGAGEMENT_RESERVE_PEOPLE_MAX`].
+/// - One informant card for each pool City PD runs informants from, at most
+///   [`ENGAGEMENT_INFORMANT_CARDS_MAX`]: Eyes, strength by the share who would inform
+///   ([`informant_strength`]), its persons who would.
 #[must_use]
 pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
     let mut deck = Vec::new();
@@ -271,8 +378,30 @@ pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
         card.force = Some(*force);
         deck.push(card);
     }
+    deck.extend(informant_cards(&side.informants));
     deck.sort_by_key(|card| card.id);
     deck
+}
+
+/// City PD's informant cards: one for each pool with persons who would inform, at most
+/// [`ENGAGEMENT_INFORMANT_CARDS_MAX`].
+fn informant_cards(
+    informants: &[EngagementInformant],
+) -> impl Iterator<Item = EngagementCard> + '_ {
+    informants
+        .iter()
+        .filter(|household| household.persons > 0)
+        .take(ENGAGEMENT_INFORMANT_CARDS_MAX)
+        .map(|household| {
+            let mut card = EngagementCard::derive(
+                EngagementCardKind::Informant,
+                &household.household,
+                informant_strength(household.persons, household.of),
+                household.persons,
+            );
+            card.force = Some(ForceKind::CityPd);
+            card
+        })
 }
 
 /// Whether the ultra-left check opens the county's Word against the movement: of the last

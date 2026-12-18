@@ -42,3 +42,6 @@ mod organize_at;
 
 #[path = "organizer/growth.rs"]
 mod growth;
+
+#[path = "organizer/engagement.rs"]
+mod engagement;

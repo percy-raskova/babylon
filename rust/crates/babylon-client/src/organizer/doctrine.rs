@@ -26,8 +26,7 @@ use babylon_practice_contract::{
     PracticeTargetTag, TreeCatalog, TreeNode, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS,
     CRITICISM_AND_SELF_CRITICISM, DOCTRINE_BASE_PRACTICES, FROM_THE_MASSES_TO_THE_MASSES,
     GENDER_STRAND, LABOUR_ARISTOCRACY_THESIS, OPPRESSED_NATIONS, SERVE_THE_PEOPLE,
-    SOCIAL_INVESTIGATION, STATE_TREE_AWAITING_RULING, THIRTY_FOR_FORTY, WAGE_DEMANDS,
-    WORKPLACE_COMMITTEES,
+    SOCIAL_INVESTIGATION, THIRTY_FOR_FORTY, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -500,21 +499,12 @@ fn append_doctrine(text: &mut String, view: &OrganizerView) {
     let _ = write!(text, "\n\n{DOCTRINE_RULES}");
 }
 
-/// The slugs of the State's tree in line order: the catalog's nodes by their depth, then the
-/// nodes that wait for a ruling.
+/// The slugs of the State's tree in line order: the catalog's nodes by their depth.
 fn state_line() -> Vec<TreeNodeId> {
     let catalog = practice_contract::state_tree_catalog();
-    let mut held_line: Vec<&TreeNode> = catalog.nodes().collect();
-    held_line.sort_by_key(|node| (catalog.depth(&node.id), &node.id));
-    held_line
-        .into_iter()
-        .map(|node| node.id.clone())
-        .chain(
-            STATE_TREE_AWAITING_RULING
-                .iter()
-                .filter_map(|slug| TreeNodeId::new(slug).ok()),
-        )
-        .collect()
+    let mut line: Vec<&TreeNode> = catalog.nodes().collect();
+    line.sort_by_key(|node| (catalog.depth(&node.id), &node.id));
+    line.into_iter().map(|node| node.id.clone()).collect()
 }
 
 fn append_state(text: &mut String, view: &OrganizerView) {

@@ -1561,12 +1561,12 @@ mod tests {
         assert_eq!(next.watch, None);
     }
 
-    /// The tree after the State adopted nodes 2, 3, 5 and 6, one each period, and the turn of
-    /// period 5 that holds them all, with the state and federal forces carried.
+    /// The tree after the State adopted nodes 2 to 6, one each period, and the turn of period 6
+    /// that holds them all, with the state and federal forces carried.
     fn three_force_turn(forces: &StateForces) -> StateTreeTurn {
         let pd = tree_fixture::config(3529);
         let mut record = tree_fixture::opening();
-        for period in 1..=4 {
+        for period in 1..=5 {
             record = state_tree_turn::state_tree_turn(
                 &pd,
                 forces,
@@ -1582,11 +1582,11 @@ mod tests {
         let turn = state_tree_turn::state_tree_turn(
             &pd,
             forces,
-            &tree_fixture::open_cases(4),
+            &tree_fixture::open_cases(5),
             &record,
             0,
             &tree_fixture::below_detained(),
-            5,
+            6,
         )
         .expect("a turn");
         for kind in DETENTION_WEIGHING_ORDER {

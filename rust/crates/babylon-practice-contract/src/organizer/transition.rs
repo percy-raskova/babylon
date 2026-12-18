@@ -4,6 +4,7 @@ use super::aid::OrganizerAidSupportStatus;
 use super::aid::OrganizerPendingAidPractice;
 use super::doctrine::DeclarationSupply;
 use super::time_resources::OrganizerPeriodTimeResources;
+use super::DoctrineBook;
 use super::OrganizerAllocation;
 use super::OrganizerChoice;
 use super::OrganizerCommand;
@@ -1054,10 +1055,7 @@ pub fn resolve_organizer_practice_with_time(
                 } => {
                     super::agitation::spend_for_call(config, &mut next, asked_steps)?;
                     // The line held when the call is put, after this period's upkeep.
-                    let line = next
-                        .doctrine
-                        .as_ref()
-                        .and_then(super::DoctrineBook::strike_line);
+                    let line = next.doctrine.as_ref().and_then(DoctrineBook::strike_line);
                     next.strike_call = Some(OrganizerStrikeCall {
                         asked_steps,
                         called_period: facts.period,

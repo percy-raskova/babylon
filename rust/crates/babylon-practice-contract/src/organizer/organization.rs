@@ -14,6 +14,7 @@ use babylon_kernel::clock::TICKS_PER_YEAR;
 use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
+use super::StrikeLine;
 use super::{
     OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace, OrganizerPeriodJournal,
     OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
@@ -206,7 +207,7 @@ pub struct OrganizationContract {
     /// strikes), none where it was put under none. Left off the wire when none, so a contract
     /// saved before the line keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub line: Option<super::StrikeLine>,
+    pub line: Option<StrikeLine>,
 }
 
 impl OrganizationContract {
@@ -234,7 +235,7 @@ impl OrganizationContract {
 
     /// The contract, won by a call put under `line`.
     #[must_use]
-    pub const fn with_line(self, line: Option<super::StrikeLine>) -> Self {
+    pub const fn with_line(self, line: Option<StrikeLine>) -> Self {
         Self { line, ..self }
     }
 

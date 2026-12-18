@@ -3,6 +3,7 @@
 use super::OrganizerKnownAidPartner;
 use super::OrganizerPartnerFacts;
 use super::OrganizerReportBasis;
+use super::StrikeLine;
 use super::{
     OrganizerAidBinding, OrganizerAidOption, OrganizerAidResolutionReceipt, OrganizerAidSupport,
     OrganizerCollectionFact, OrganizerCollectionMandate, OrganizerCollectionResolution,
@@ -206,7 +207,7 @@ pub struct OrganizerStrikeCall {
     pub workplace: Option<OrganizerStrikeTerms>,
     /// Left off the wire when none, so a call saved before the line keeps its bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub line: Option<super::StrikeLine>,
+    pub line: Option<StrikeLine>,
 }
 
 /// What the organization's own households are paid at its workplace as a period opens (PF3, PF10): the rate of an

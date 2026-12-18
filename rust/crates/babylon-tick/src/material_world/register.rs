@@ -24,6 +24,7 @@ use super::organizer_collection;
 use super::organizer_support;
 use super::organizer_time;
 use super::pay_fight;
+use super::pay_fight::ContractDates;
 use super::pay_fight::PayFightAsks;
 use super::pay_fight::PayFightOutcomes;
 use super::pay_fight::PayFightReceipts;
@@ -865,10 +866,7 @@ impl MaterialWorldRegister {
     /// as that period opens and `commitment`, the order that resolves in it. A world without an organization has
     /// no contract.
     #[must_use]
-    pub fn contract_dates(
-        &self,
-        commitment: Option<&OrganizerCommitment>,
-    ) -> pay_fight::ContractDates {
+    pub fn contract_dates(&self, commitment: Option<&OrganizerCommitment>) -> ContractDates {
         match (self.organizer_config(), self.organizer_state()) {
             (Some(config), Some(state)) => pay_fight::contract_dates(
                 config,

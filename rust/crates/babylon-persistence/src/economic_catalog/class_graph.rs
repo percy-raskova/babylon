@@ -191,8 +191,11 @@ fn classes(scope: &str, opening: &EconomicOpening) -> Result<Vec<HyperedgeSeed>>
                             ("class/hours-commanded", 0),
                             ("class/hours-unknown", 0),
                             ("class/units-unmeasured", 0),
+                            ("class/corner", 0),
+                            ("class/corner-without", 0),
+                            ("class/without", 0),
                         ],
-                        &["class/income"],
+                        &["class/income", "class/rent-share"],
                     )
                 })
                 .collect::<Result<_>>()?;

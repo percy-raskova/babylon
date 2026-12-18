@@ -578,3 +578,70 @@ fn an_unreadable_base_file_is_an_infrastructure_error() {
         "report was:\n{report}"
     );
 }
+
+/// The registry row the nationalism guard needs before a household carries a nation (ADR171 OQ9,
+/// ADR366 R8): a live or god-mode feature row, anchored like any other.
+const GUARD_ROW: &str = r#"
+[[subsystem]]
+id = "feature/nationalism-guard"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-client/src/main.rs::main"
+consumer = "rust/crates/babylon-client/src/main.rs::main"
+effect = "The guard."
+reason = "God mode only."
+tracking = "PER-5"
+"#;
+
+#[test]
+fn a_household_cannot_carry_a_nation_before_the_nationalism_guard_ships() {
+    for declaration in [
+        "(deffield household/nation enum Nation)",
+        "(deffield class/oppressed-nation int intensive :member NodeType/HOUSEHOLD)",
+        "(deffield class/nationality enum Nation :member NodeType/HOUSEHOLD)",
+    ] {
+        let scratch = Scratch::new("nation");
+        scratch.write(
+            "content/scenarios/nation.bscn",
+            &format!("(scenario\n  {declaration})\n"),
+        );
+        assert_fails_with(
+            &scratch,
+            &[
+                "E-SENTINEL wiring",
+                "content/scenarios/nation.bscn",
+                "nationalism guard",
+                "feature/nationalism-guard",
+            ],
+        );
+    }
+}
+
+#[test]
+fn a_nation_off_the_households_or_a_word_that_only_holds_nation_needs_no_guard() {
+    let scratch = Scratch::new("no-nation");
+    scratch.write(
+        "content/scenarios/places.bscn",
+        "(scenario\n  (deffield territory/nation enum Nation)\n  \
+         (deffield household/destination int extensive)\n  \
+         (deffield class/international int intensive :member NodeType/HOUSEHOLD))\n",
+    );
+    let (code, report) = scratch.run();
+    assert_eq!(
+        code, 0,
+        "no household carries a nation; report was:\n{report}"
+    );
+}
+
+#[test]
+fn a_household_may_carry_a_nation_once_the_guard_is_wired() {
+    let scratch = Scratch::new("guarded");
+    scratch.write(
+        "content/scenarios/nation.bscn",
+        "(scenario\n  (deffield household/nation enum Nation))\n",
+    );
+    let registry = scratch.read(REGISTRY);
+    scratch.write(REGISTRY, &format!("{registry}{GUARD_ROW}"));
+    let (code, report) = scratch.run();
+    assert_eq!(code, 0, "the guard is wired; report was:\n{report}");
+}

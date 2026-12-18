@@ -712,3 +712,84 @@ fn print_the_class_hypergraph_of_each_period() {
     }
     println!("CLASS END: {closed} of {periods} periods closed");
 }
+
+/// Persons and households by corner, in the country and by relation, from the class hypergraph's
+/// orientation (ledger 1.2).
+fn orientation_lines(period: u64, graph: &HypergraphStore) -> Vec<String> {
+    const CORNERS: [&str; 5] = ["unread", "liberal", "revolutionary", "fascist", "stranded"];
+    const RELATIONS: [&str; 6] = ["P", "LA", "reserve", "lumpen", "ownership", "revenue"];
+    let mut persons = [[0_u128; 5]; 6];
+    let mut households: BTreeMap<NodeId, usize> = BTreeMap::new();
+    for hyperedge in graph.hyperedges("CLASS") {
+        let relation = usize::try_from(integer(
+            graph
+                .hyperedge_attribute(hyperedge, "class/relation")
+                .expect("a relation"),
+        ))
+        .expect("a relation index");
+        for member in graph.members_of(hyperedge).expect("members") {
+            let read = |field| {
+                integer(
+                    graph
+                        .membership_attribute(hyperedge, member, field)
+                        .expect("an orientation field"),
+                )
+            };
+            let corner = usize::try_from(read("class/corner")).expect("a corner index");
+            let corner_without =
+                usize::try_from(read("class/corner-without")).expect("a corner index");
+            let without = read("class/without");
+            let everyone = read("class/persons");
+            persons[relation][corner] += everyone - without;
+            persons[relation][corner_without] += without;
+            households.insert(member, corner);
+        }
+    }
+    let mut counted = [0_usize; 5];
+    for corner in households.values() {
+        counted[*corner] += 1;
+    }
+    let mut lines = vec![format!(
+        "ORIENT {period} households by where their persons who went along land {}",
+        CORNERS
+            .iter()
+            .zip(counted)
+            .map(|(name, count)| format!("{name}={count}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    )];
+    for (relation, row) in RELATIONS.iter().zip(persons) {
+        lines.push(format!(
+            "ORIENT {period} {relation} persons {}",
+            CORNERS
+                .iter()
+                .zip(row)
+                .map(|(name, count)| format!("{name}={count}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
+    }
+    lines
+}
+
+/// The class orientation of the game's country, period by period.
+#[test]
+#[ignore = "prints CLASS_PERIODS periods of the game's class orientation (13 unless set)"]
+fn print_the_class_orientation_of_each_period() {
+    let periods = periods_asked();
+    let mut live = capture_class_game()
+        .create_foundation(
+            ReplaySessionId::try_from("class/game-orientation").expect("stable campaign"),
+            ReplaySeed::new(319),
+        )
+        .expect("the class game's foundation")
+        .into_session()
+        .expect("a typed replay session");
+    for period in 1..=periods {
+        if let Err(reason) = try_advance(&mut live) {
+            println!("ORIENT STOP: period {period} did not close: {reason}");
+            break;
+        }
+        print_lines(&orientation_lines(period, live.graph_session().graph()));
+    }
+}

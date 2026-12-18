@@ -58,6 +58,13 @@ DEV_INTEGRATION_TARGETS: Final = {
         "national_aid_accounting",
         "statewide_material",
         "spatial_reference_installer_contract",
+        # The shipped world's pins (PER-420): a change to the shipped content or
+        # defines must re-pin these in the same PR, so every PR runs them.
+        "shipped_world_bytes",
+        "national_class_reading",
+        "national_household_units",
+        "national_twelve_trades",
+        "national_opening_census",
     ),
     "babylon-client": ("decision_surface_contract", "dynamic_linking_fence"),
 }

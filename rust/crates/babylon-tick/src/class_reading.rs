@@ -967,11 +967,9 @@ fn plan(
             {
                 writes.push(write(hyperedge, household, field, value)?);
             }
-            let given = match (sellers.get(&household), relation) {
-                (Some(seller), Relation::Proletariat) => seller.given[0],
-                (Some(seller), Relation::LabourAristocracy) => seller.given[1],
-                _ => 0,
-            };
+            let given = sellers
+                .get(&household)
+                .map_or(0, |seller| seller.given_in(relation));
             totals.add(values[0], given, u128::from(values[3]))?;
         }
         writes.extend(body_writes(graph, context, hyperedge, relation, &totals)?);
@@ -1125,6 +1123,15 @@ impl Seller {
         self.given[0]
             .checked_add(self.given[1])
             .ok_or(ClassReadingError::Arithmetic)
+    }
+
+    /// The micro-hours the household gave in `relation`; none outside the wage-selling relations.
+    fn given_in(&self, relation: Relation) -> u128 {
+        match relation {
+            Relation::Proletariat => self.given[0],
+            Relation::LabourAristocracy => self.given[1],
+            _ => 0,
+        }
     }
 
     /// The sum of one amount over both relations: slot 2 is the household's wages, slot 3 the

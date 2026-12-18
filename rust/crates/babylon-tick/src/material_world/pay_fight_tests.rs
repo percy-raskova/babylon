@@ -21,7 +21,7 @@ use babylon_practice_contract::{
     OrganizerGiftConsent, OrganizerHouseholdBinding, OrganizerMeetingOrder,
     OrganizerOrganizingDemand, OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy,
     OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
-    SlideRecord, CONTRACT_TERM_PERIODS, ORGANIZER_SCHEMA_VERSION,
+    SlideRecord, StrikeLine, CONTRACT_TERM_PERIODS, ORGANIZER_SCHEMA_VERSION,
 };
 use std::collections::BTreeSet;
 
@@ -136,6 +136,7 @@ fn the_organizations_standing_call_is_the_weighings_call_at_its_own_workplace() 
         asked_steps: 2,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     assert_eq!(
         pay_fight::strike_calls(&config, &state),
@@ -191,6 +192,7 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
         asked_steps: 2,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     assert_eq!(
         pay_fight::strike_funds(&config, &state),
@@ -208,6 +210,7 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
         asked_steps: 2,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     assert!(
         pay_fight::strike_funds(&unbound, &state).is_empty(),
@@ -229,6 +232,7 @@ fn a_call_elsewhere_is_the_weighings_call_there_and_its_fund_is_the_organization
         asked_steps: 3,
         called_period: 4,
         workplace: Some(elsewhere),
+        line: None,
     });
     assert_eq!(
         pay_fight::strike_calls(&config, &state),
@@ -365,6 +369,7 @@ fn whole_member_call() -> (OrganizerConfig, OrganizerState) {
         asked_steps: 8,
         called_period: 0,
         workplace: Some(terms()),
+        line: None,
     });
     (config, state)
 }
@@ -573,6 +578,7 @@ fn the_organizations_member_households_pay_dues_where_the_campaign_takes_them() 
         asked_steps: 2,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     let asks = PayFightAsks::of(&config, &state);
     assert_eq!(
@@ -595,6 +601,7 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
         asked_steps: 1,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     state.strike_call = call;
     let win = |site_id, unit_id| GaveWay {
@@ -671,6 +678,7 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
         asked_steps: 1,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     state.organization = Some(organization_book());
     let (site, unit) = (
@@ -699,6 +707,7 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
             from_period: 6,
             last_period: 63,
             rise_micros_per_hour: 1,
+            line: None,
         }],
         "the contract holds from the period after the close for a term of 58 periods, the rise on the rate the \
          call was first put on"
@@ -716,6 +725,7 @@ fn a_call_withdrawn_in_the_period_its_employer_gives_way_ends_won() {
         asked_steps: 1,
         called_period: 4,
         workplace: None,
+        line: None,
     };
     // The organization withdrew the call during the period: its record holds no call at the close.
     state.strike_call = None;
@@ -748,9 +758,64 @@ fn a_call_withdrawn_in_the_period_its_employer_gives_way_ends_won() {
             from_period: 6,
             last_period: 63,
             rise_micros_per_hour: 1,
+            line: None,
         }],
         "the withdrawn call's win is kept as a contract"
     );
+}
+
+/// The Director's ruling of 2026-12-17 on trade-union strikes: the contract a call wins keeps the line the call
+/// was put under, whether the call still stands at the close or only stood through the period, and renewal keeps
+/// it. A call put under no line leaves a contract with none.
+#[test]
+fn a_won_contract_keeps_the_line_its_call_was_put_under() {
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let won = GaveWay {
+        period: 5,
+        employer: Employer::Owners(site),
+        site_id: site,
+        unit_id: unit,
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    for line in [
+        Some(StrikeLine::TradeUnion),
+        Some(StrikeLine::AntiImperialist),
+        None,
+    ] {
+        let call = OrganizerStrikeCall {
+            asked_steps: 1,
+            called_period: 4,
+            workplace: None,
+            line,
+        };
+        for standing in [true, false] {
+            let (config, mut state) = organizer(Some(terms()));
+            state.strike_call = standing.then_some(call);
+            state.organization = Some(organization_book());
+            let stood = (!standing).then_some(call);
+            pay_fight::end_won_call(
+                &config,
+                &mut state,
+                stood,
+                &book_with_one_ask(site, unit),
+                5,
+                &[won],
+            )
+            .expect("the call is won");
+            let contract = state.organization.expect("the book").contracts[0];
+            assert_eq!(contract.line, line, "standing {standing}");
+            assert_eq!(
+                contract.renewed().expect("a term more").line,
+                line,
+                "renewal keeps the line"
+            );
+        }
+    }
 }
 
 /// The organization's state with a contract won at the close of `won_at` at its own workplace: the measured play's
@@ -761,6 +826,7 @@ fn contracted_at_close(won_at: u64) -> (OrganizerConfig, OrganizerState, Organiz
         asked_steps: 1,
         called_period: won_at - 1,
         workplace: None,
+        line: None,
     });
     state.organization = Some(organization_book());
     let (site, unit) = (

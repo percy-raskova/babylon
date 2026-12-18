@@ -230,6 +230,7 @@ fn a_slice_joined_at_a_county_workplace_makes_it_a_call_site_whose_fund_pays_it_
         asked_steps: 8,
         called_period: 0,
         workplace: Some(pay_fight_tests::terms()),
+        line: None,
     });
     let (catalog, transition, receipts) = first_close();
     assert_eq!(
@@ -519,6 +520,7 @@ fn an_invited_slice_at_a_county_workplace_weighs_a_call_only_where_it_stands() {
             asked_steps: 8,
             called_period: 1,
             workplace,
+            line: None,
         };
         let facts = organization_workplace::facts(&Reading {
             state: &transition.state,

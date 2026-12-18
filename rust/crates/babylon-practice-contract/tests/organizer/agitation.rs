@@ -197,6 +197,7 @@ fn campaigns_without_agitation() -> Vec<(OrganizerConfig, OrganizerState)> {
                     asked_steps: 2,
                     called_period: 0,
                     workplace: None,
+                    line: None,
                 });
             }
             (config, state)

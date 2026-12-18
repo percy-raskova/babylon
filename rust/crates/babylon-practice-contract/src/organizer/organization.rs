@@ -202,6 +202,11 @@ pub struct OrganizationContract {
     /// The rise of an hour, in micros; positive.
     #[serde(with = "nonnegative_decimal_i128")]
     pub rise_micros_per_hour: i128,
+    /// The line the winning call was put under (the Director's ruling of 2026-12-17 on trade-union
+    /// strikes), none where it was put under none. Left off the wire when none, so a contract
+    /// saved before the line keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<super::StrikeLine>,
 }
 
 impl OrganizationContract {
@@ -223,7 +228,14 @@ impl OrganizationContract {
             from_period,
             last_period,
             rise_micros_per_hour,
+            line: None,
         })
+    }
+
+    /// The contract, won by a call put under `line`.
+    #[must_use]
+    pub const fn with_line(self, line: Option<super::StrikeLine>) -> Self {
+        Self { line, ..self }
     }
 
     /// The workplace the contract covers.

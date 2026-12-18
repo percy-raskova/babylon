@@ -564,7 +564,8 @@ pub(super) fn renew_contracts(
 
 /// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
 /// still standing would put a new ask on the new rate. The organization's book keeps the contract it won, the rise
-/// on the rate the call was first put on, from the period after this close (ADR348 R5). Returns the call it ended.
+/// on the rate the call was first put on, from the period after this close (ADR348 R5), and the line the call was
+/// put under (the Director's ruling of 2026-12-17 on trade-union strikes). Returns the call it ended.
 ///
 /// The call is the one standing in `state`, or `stood`, the one that stood as the period opened. A call withdrawn
 /// in the period still stood through it: the employer's answer at the close reads that period's stoppage, and the
@@ -584,13 +585,13 @@ pub(super) fn end_won_call(
     let won = [state.strike_call, stood]
         .into_iter()
         .flatten()
-        .filter_map(|call| weighed_call(config, call))
-        .find(|call| {
+        .filter_map(|call| weighed_call(config, call).map(|weighed| (weighed, call.line)))
+        .find(|(call, _)| {
             gave_way
                 .iter()
                 .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
         });
-    let Some(call) = won else {
+    let Some((call, line)) = won else {
         return Ok(None);
     };
     let key = (call.site_id, call.unit_id);
@@ -623,7 +624,8 @@ pub(super) fn end_won_call(
                     from_period,
                     rise.micro_units(),
                 )
-                .ok_or(MaterialWorldError::Arithmetic)?,
+                .ok_or(MaterialWorldError::Arithmetic)?
+                .with_line(line),
             );
             book.contracts
                 .sort_by_key(|row| (row.site_id, row.unit_id, row.from_period));

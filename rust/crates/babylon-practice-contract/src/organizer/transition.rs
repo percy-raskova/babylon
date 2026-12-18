@@ -1053,10 +1053,16 @@ pub fn resolve_organizer_practice_with_time(
                     workplace,
                 } => {
                     super::agitation::spend_for_call(config, &mut next, asked_steps)?;
+                    // The line held when the call is put, after this period's upkeep.
+                    let line = next
+                        .doctrine
+                        .as_ref()
+                        .and_then(super::DoctrineBook::strike_line);
                     next.strike_call = Some(OrganizerStrikeCall {
                         asked_steps,
                         called_period: facts.period,
                         workplace,
+                        line,
                     });
                 }
                 OrganizerChoice::Agitate { site } => {

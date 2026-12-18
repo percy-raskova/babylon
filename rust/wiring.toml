@@ -895,7 +895,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-tick/src/material_world/engagement.rs::offer"
 consumer = "rust/crates/babylon-client/src/organizer/contact.rs::reading"
-effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck."
+effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck. Each side's household cards come from the fight's county alone: at most four Sanctuary cards for the movement and four informant cards for City PD, the pools with the most persons (ADR368, ADR369 as amended 2026-12-18)."
 
 [[subsystem]]
 id = "feature/pay-fight-contract-term"

@@ -76,6 +76,9 @@ pub struct EngagementSanctuary {
     pub persons: u64,
     /// All the pool's persons.
     pub of: u64,
+    /// The five-digit FIPS code of the county the pool lives in: a fight is dealt only the pools
+    /// of its own county (ADR368 as amended 2026-12-18).
+    pub county: [u8; 5],
 }
 
 /// A household pool City PD runs informants from, as the State's deck reads it (ADR369).
@@ -89,7 +92,99 @@ pub struct EngagementInformant {
     pub persons: u64,
     /// All the pool's persons.
     pub of: u64,
+    /// The five-digit FIPS code of the county the pool lives in: a fight is dealt only the pools
+    /// of its own county (ADR369 as amended 2026-12-18).
+    pub county: [u8; 5],
 }
+
+/// A household pool a Contact deck deals from: sanctuary for the movement (ADR368), informants
+/// for City PD (ADR369).
+pub trait EngagementHouseholdPool: Copy + Ord {
+    /// The household pool's principal identity.
+    fn household(&self) -> [u8; 32];
+    /// The pool's persons the card counts.
+    fn persons(&self) -> u64;
+    /// The five-digit FIPS code of the county the pool lives in.
+    fn county(&self) -> [u8; 5];
+}
+
+impl EngagementHouseholdPool for EngagementSanctuary {
+    fn household(&self) -> [u8; 32] {
+        self.household
+    }
+    fn persons(&self) -> u64 {
+        self.persons
+    }
+    fn county(&self) -> [u8; 5] {
+        self.county
+    }
+}
+
+impl EngagementHouseholdPool for EngagementInformant {
+    fn household(&self) -> [u8; 32] {
+        self.household
+    }
+    fn persons(&self) -> u64 {
+        self.persons
+    }
+    fn county(&self) -> [u8; 5] {
+        self.county
+    }
+}
+
+/// The pools of `pools` a deck deals: those with anyone counted, one row a household, the `max`
+/// with the most persons (ties by household), in household order.
+fn largest_pools<P: EngagementHouseholdPool>(
+    pools: impl IntoIterator<Item = P>,
+    max: usize,
+) -> Vec<P> {
+    let mut kept: Vec<P> = pools
+        .into_iter()
+        .filter(|pool| pool.persons() > 0)
+        .collect();
+    kept.sort_unstable();
+    kept.dedup_by_key(|pool| pool.household());
+    kept.sort_unstable_by(|left, right| {
+        right
+            .persons()
+            .cmp(&left.persons())
+            .then(left.household().cmp(&right.household()))
+    });
+    kept.truncate(max);
+    kept.sort_unstable();
+    kept
+}
+
+/// The household pools a fight in `county` is dealt (ADR368 and ADR369 as amended 2026-12-18):
+/// those of `pools` living in `county` with anyone counted, one row a household, the `max` with
+/// the most persons (ties by household), in household order. A fight in no known county is dealt
+/// no household card.
+#[must_use]
+pub fn engagement_household_pools<P: EngagementHouseholdPool>(
+    pools: &[P],
+    county: Option<[u8; 5]>,
+    max: usize,
+) -> Vec<P> {
+    let Some(county) = county else {
+        return Vec::new();
+    };
+    largest_pools(
+        pools.iter().copied().filter(|pool| pool.county() == county),
+        max,
+    )
+}
+
+/// The most sanctuary cards the movement's deck holds: the pools of the fight's county with the
+/// most persons standing with the movement.
+///
+/// Designed (Amendment AO), on the Director's ruling of 2026-12-18 to cap Sanctuary like the
+/// State's informants: the file cards' cap, so the movement's household card adds no number. It
+/// facilitates play (a large movement standing in hundreds of pools would otherwise bury the
+/// roster's cards under Sanctuary); it does not detract from realism (a fight is hidden by the few
+/// households nearest it that open their doors, not by every household that stands with the
+/// movement); a principled number would need where in the county each pool's persons live
+/// against the fight's hex, which the pools do not carry.
+pub const ENGAGEMENT_SANCTUARY_CARDS_MAX: usize = ENGAGEMENT_FILE_CARDS_MAX;
 
 /// The most informant cards the State's deck holds: the pools with the most persons who would
 /// inform.
@@ -164,9 +259,9 @@ pub fn sanctuary_strength(persons: u64, of: u64) -> EngagementStrength {
 /// - Readiness at the engagement's hex: Word, solid, one card per
 ///   [`ENGAGEMENT_READINESS_UNITS`] units, at most [`ENGAGEMENT_READINESS_CARDS_MAX`].
 /// - Each captured card the movement holds from an earlier fight.
-/// - Each household pool with people standing with the movement: Eyes (its doors hide the
-///   movement), strength by [`sanctuary_strength`], its revolutionary persons. A pool with none is
-///   no card.
+/// - Each household pool with people standing with the movement, at most
+///   [`ENGAGEMENT_SANCTUARY_CARDS_MAX`], those with the most: Eyes (its doors hide the movement),
+///   strength by [`sanctuary_strength`], its revolutionary persons. A pool with none is no card.
 #[must_use]
 pub fn movement_deck(
     roster: &OrganizationRoster,
@@ -225,7 +320,7 @@ pub fn movement_deck(
         ));
     }
     deck.extend(captured.iter().copied());
-    for household in sanctuary.iter().filter(|household| household.persons > 0) {
+    for household in largest_pools(sanctuary.iter().copied(), ENGAGEMENT_SANCTUARY_CARDS_MAX) {
         deck.push(EngagementCard::derive(
             EngagementCardKind::Sanctuary,
             &household.household,
@@ -384,14 +479,10 @@ pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
 }
 
 /// City PD's informant cards: one for each pool with persons who would inform, at most
-/// [`ENGAGEMENT_INFORMANT_CARDS_MAX`].
-fn informant_cards(
-    informants: &[EngagementInformant],
-) -> impl Iterator<Item = EngagementCard> + '_ {
-    informants
-        .iter()
-        .filter(|household| household.persons > 0)
-        .take(ENGAGEMENT_INFORMANT_CARDS_MAX)
+/// [`ENGAGEMENT_INFORMANT_CARDS_MAX`], those with the most.
+fn informant_cards(informants: &[EngagementInformant]) -> impl Iterator<Item = EngagementCard> {
+    largest_pools(informants.iter().copied(), ENGAGEMENT_INFORMANT_CARDS_MAX)
+        .into_iter()
         .map(|household| {
             let mut card = EngagementCard::derive(
                 EngagementCardKind::Informant,

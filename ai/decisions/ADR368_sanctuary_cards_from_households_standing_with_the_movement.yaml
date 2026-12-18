@@ -112,3 +112,44 @@ ADR368_sanctuary_cards_from_households_standing_with_the_movement:
   related:
     - ADR344_city_pd_detains_known_organizers
     - ADR366_class_orientation_from_what_each_household_survives_on
+  amendments:
+    - date: '2026-12-18'
+      issue: PER-421
+      change: |
+        The Director ruled the household decks scoped to the fight's county and
+        Sanctuary capped like the informants, for the 2027-01-08 build: "Take
+        all three", then "Put them in Jan 8".
+
+        R6. THE FIGHT'S COUNTY. Each pool's sanctuary row carries the
+        five-digit FIPS code of the county it lives in, the location the
+        state carries for its final-demand principal. A pool that lives in no
+        county deals no card. A fight is dealt only the pools of its own
+        county. A Contact site is one of the agitation terms' two cells or an
+        immediate neighbour of one, and the runtime holds no hex-to-county
+        index, so a fight's county is the organization's home county, the
+        county of the organizer's own household (the rule the doctrine
+        purchase already reads). The close keeps only that county's pools.
+
+        R7. FOUR CARDS AT MOST. After the county scope, the book keeps, and
+        the movement's deck deals, the four pools with the most persons
+        standing with the movement, ties by household, in household order:
+        the same choice and cap as the informants (ADR369 R3, R5). Amendment
+        AO: it facilitates play, since a large movement would otherwise bury
+        the roster's cards under hundreds of Sanctuary cards; it does not
+        detract from realism, since a fight is hidden by the few households
+        near it that open their doors; a principled number would need where
+        in the county each pool's persons live against the fight's hex.
+
+        This settles the open question of the count at the fight's hex only
+        as far as the county: a pool's count is still its whole persons in
+        that county, not the street's. Built in babylon-practice-contract
+        (EngagementSanctuary.county, engagement_household_pools,
+        ENGAGEMENT_SANCTUARY_CARDS_MAX) and babylon-tick
+        (class_orientation residents, material_world engagement_county).
+        Verified by practice-contract tests/organizer/engagement.rs
+        a_fight_is_dealt_only_the_household_pools_of_its_county and
+        the_sanctuary_kept_is_at_most_four_pools_those_with_the_most,
+        tests/engagement.rs
+        the_movement_deck_deals_at_most_four_sanctuary_cards_from_the_pools_with_the_most,
+        and babylon-tick class_orientation_tests
+        a_pools_cards_carry_the_county_it_lives_in_and_a_pool_in_no_county_deals_none.

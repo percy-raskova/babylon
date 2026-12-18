@@ -57,6 +57,13 @@ mod organizer_support;
 
 mod organizer_time;
 
+mod class_hours;
+#[cfg(test)]
+mod class_hours_tests;
+pub use class_hours::{
+    age_windows, ClassHoursError, ClassHoursRegister, WageSlice, WageWindow, WageWindows,
+    WINDOW_PERIODS,
+};
 #[cfg(test)]
 mod organize_at_tests;
 mod pay_fight;
@@ -101,8 +108,9 @@ pub use register::{
     decode_city_pd_attempt_evidence, decode_material_organizer_evidence, decode_material_receipts,
     encode_material_receipts, nominal_material_world_hash,
     nominal_material_world_hash_from_register_digest, receipt_row_limit,
-    validate_retained_collection, DecodedMaterialOrganizerEvidence, MaterialReceiptHandle,
-    MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister, PreparedMaterialWorld,
-    SharedCanonicalBytes, MAX_MATERIAL_TICK_RECEIPT_BYTES, MAX_MATERIAL_WORLD_REGISTER_BYTES,
-    RECEIPT_FAMILY_COUNT, RECEIPT_ROW_BYTES,
+    validate_retained_collection, ClassHoursReference, DecodedMaterialOrganizerEvidence,
+    MaterialReceiptHandle, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister,
+    PreparedMaterialWorld, SharedCanonicalBytes, CLASS_HOURS_REFERENCE_DOMAIN,
+    MAX_MATERIAL_TICK_RECEIPT_BYTES, MAX_MATERIAL_WORLD_REGISTER_BYTES, RECEIPT_FAMILY_COUNT,
+    RECEIPT_ROW_BYTES,
 };

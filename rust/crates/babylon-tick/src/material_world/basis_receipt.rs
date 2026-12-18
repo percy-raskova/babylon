@@ -13,14 +13,14 @@ const ASSET_BYTES: usize = 97;
 const SALE_BYTES: usize = 82;
 pub(super) const WIDTH: usize = 2 * ASSET_BYTES + SALE_BYTES + 32;
 
-fn order_parts(order: OutboundOrderId) -> (u8, OrderId) {
+pub(super) fn order_parts(order: OutboundOrderId) -> (u8, OrderId) {
     match order {
         OutboundOrderId::Delivery(id) => (1, id),
         OutboundOrderId::LocalFinalDemand(id) => (2, id),
         OutboundOrderId::Service(id) => (3, id),
     }
 }
-fn order(tag: u8, id: [u8; 32]) -> Result<OutboundOrderId> {
+pub(super) fn order(tag: u8, id: [u8; 32]) -> Result<OutboundOrderId> {
     let id = OrderId::from_bytes(id);
     match tag {
         1 => Ok(OutboundOrderId::Delivery(id)),

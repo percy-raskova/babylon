@@ -1338,6 +1338,7 @@ fn corrupt_stored_register(
         &receipt_package,
         &lookup.lookup,
         lookup.chain,
+        None,
     )
     .expect("the committed canonical bytes decode");
     let register =
@@ -1367,6 +1368,7 @@ fn corrupt_stored_register(
         &receipt_package,
         &lookup.lookup,
         lookup.chain,
+        None,
     )
     .expect("the committed canonical bytes decode");
     assert_eq!(reconstructed, corrupt.canonical_bytes());

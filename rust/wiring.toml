@@ -933,9 +933,17 @@ status = "god-mode"
 producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
 consumer = "rust/crates/babylon-client/src/classes/mapping.rs::orientation_line"
 effect = "Each period every household lands liberal, revolutionary, fascist or stranded; the class screen counts each class's persons by corner, and a Contact fight the State failed proves the movement's provision (ADR366)."
-reason = "The counts show only in the class screen's full view (god mode); the known-only view the organizer plays in withholds them, as no public statistic counts them. Elections and the legislative route read ClassOrientation once they are built."
+reason = "The counts show only in the full view (god mode), on the class screen and in the closing report's verdict; the known-only view the organizer plays in withholds them, as no public statistic counts them. Elections and the legislative route read ClassOrientation once they are built."
 tracking = "PER-421"
 target = "2 — Interface stage 3"
+
+[[subsystem]]
+id = "feature/campaign-verdict"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/organizer/closing_report.rs::append_verdict"
+consumer = "rust/crates/babylon-client/src/organizer/presentation.rs::inspector_text"
+effect = "When the campaign runs its final period (260), the closing report opens on THE VERDICT: the end Wayne settled into, today always THE LONG CONTAINMENT (ADR176), with what the four other ends wait on; in the full view it counts the county's persons by orientation corner at the final period (the Director, 2026-12-18)."
 
 [[subsystem]]
 id = "feature/causal-event-page"

@@ -3,6 +3,7 @@
 use super::amount_editor::{self, AmountField};
 use super::navigation::OrganizerFocus;
 use super::{board, workspace, workspace_copy as copy};
+use crate::class_graph::read::ClassGraphReading;
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationHistory;
@@ -2161,7 +2162,12 @@ struct Paint<'w, 's> {
     detail_controls: DetailPanels<'w, 's>,
 }
 
-fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
+fn paint(
+    scope: Scope,
+    focus: Res<InputFocus>,
+    classes: Option<Res<ClassGraphReading>>,
+    mut paint: Paint,
+) {
     let primary = scope.view.workspace() == Some(Workspace::Organizer)
         && scope.session.organizer_enabled
         && scope.position.world_live();
@@ -2170,8 +2176,9 @@ fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
         || scope.session.is_changed()
         || scope.view.is_changed()
         || focus.is_changed()
+        || classes.as_ref().is_some_and(Res::is_changed)
     {
-        paint_text(&scope, &focus, &mut paint);
+        paint_text(&scope, &focus, classes.as_deref(), &mut paint);
     }
     paint_buttons(&scope, &mut paint.buttons);
 }
@@ -2263,7 +2270,12 @@ fn approach_text(
     }
 }
 
-fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
+fn paint_text(
+    scope: &Scope,
+    focus: &InputFocus,
+    classes: Option<&ClassGraphReading>,
+    paint: &mut Paint,
+) {
     let historical = scope.session.viewed_tick != scope.session.durable_tick;
     let complete = scope.session.phase == SessionPhase::Complete;
     let (inspector_title, inspector_body) = presentation::inspector_text(
@@ -2271,6 +2283,7 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
         scope.position.inspector(),
         &scope.session,
         (scope.position.perspective(), scope.position.god_mode()),
+        classes,
     );
     let note_focused = focus
         .get()

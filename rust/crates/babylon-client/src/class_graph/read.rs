@@ -12,7 +12,8 @@
 //! totals, the workforce groups by function and every owner as one node, with no company
 //! named and no figure of one household, one workplace or one company. A full reading that
 //! answers a known-only key is refused and never held. The client asks only while the Classes
-//! workspace shows, and it drops the reading when the workspace or the view changes.
+//! workspace or the closing report of a completed campaign shows (its verdict counts where the
+//! county's persons survive), and it drops the reading when the page or the view changes.
 
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::{
@@ -21,8 +22,9 @@ use babylon_persistence::observer_reader::{
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
-use crate::navigation::{Navigation, Perspective, Workspace, WorldLive};
-use crate::observer::{ObservationContext, ObserverSession};
+use crate::navigation::{Navigation, OrganizerInspector, Perspective, Workspace, WorldLive};
+use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
+
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
 
@@ -138,6 +140,14 @@ impl ClassGraphReading {
         self.result.as_ref()?.as_ref().ok()
     }
 
+    /// The graph read for `period`, when the read of that period returned one.
+    pub(crate) fn graph_at(&self, period: u64) -> Option<&ClassGraph> {
+        self.key
+            .as_ref()
+            .filter(|key| key.context.tick == period)
+            .and(self.graph())
+    }
+
     /// The words the workspace shows in place of the graph; `None` while a graph shows.
     pub(crate) fn words(&self) -> Option<String> {
         let Some(key) = &self.key else {
@@ -247,17 +257,24 @@ fn read(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     }
 }
 
-/// The observation the workspace shows; `None` outside it, and while the view shown and the
-/// view of the session's reads differ.
+/// Whether a page that reads the class hypergraph shows: the Classes workspace, or the closing
+/// report of a completed campaign, whose verdict counts where the county's persons survive.
+fn asks_for_classes(session: &ObserverSession, position: &Navigation) -> bool {
+    position.workspace() == Some(Workspace::Classes)
+        || (position.workspace() == Some(Workspace::Organizer)
+            && position.inspector() == OrganizerInspector::ClosingReport
+            && session.phase == SessionPhase::Complete)
+}
+
+/// The observation the page that reads the graph shows; `None` while none shows, and while
+/// the view shown and the view of the session's reads differ.
 fn wanted(
     session: &ObserverSession,
     frame: &ObserverFrame,
     position: &Navigation,
 ) -> Option<ClassGraphKey> {
     let context = session.context();
-    if position.workspace() != Some(Workspace::Classes)
-        || position.perspective() != context.perspective
-    {
+    if !asks_for_classes(session, position) || position.perspective() != context.perspective {
         return None;
     }
     let installed = frame.for_session(session)?;
@@ -335,6 +352,22 @@ pub(crate) mod support {
         (period > 0).then(|| format!("hash-{period}"))
     }
 
+    /// A reading that holds `graph` for the session's observation, as a settled read leaves it.
+    pub(crate) fn holding(
+        session: &ObserverSession,
+        graph: super::ClassGraph,
+    ) -> ClassGraphReading {
+        ClassGraphReading {
+            key: Some(super::ClassGraphKey {
+                context: session.context(),
+                county: super::wayne(),
+                foundation: FOUNDATION.into(),
+                tick_hash: hash(session.viewed_tick),
+            }),
+            result: Some(Ok(graph)),
+        }
+    }
+
     /// Makes `source` the read of the workspace.
     pub(crate) fn read_with(app: &mut App, source: Source) {
         app.world_mut().resource_mut::<Worker>().source = source;
@@ -403,7 +436,9 @@ mod tests {
         Source, Worker, NOT_READ,
     };
     use crate::classes;
-    use crate::navigation::{support, ClassesRail, NavigationSnapshot as At, Perspective, Place};
+    use crate::navigation::{
+        support, ClassesRail, NavigationSnapshot as At, OrganizerInspector, Perspective, Place,
+    };
     use crate::observer::ObserverSession;
 
     /// A graph a test can tell from another by the period it was asked for.
@@ -514,6 +549,38 @@ mod tests {
         );
         assert_eq!(reading(&app).words(), None);
         assert!(!in_flight(&app));
+    }
+
+    #[test]
+    fn the_closing_report_of_a_completed_campaign_reads_its_final_period() {
+        let mut app = app_at(
+            At::in_game_at(Place::Organizer(OrganizerInspector::ClosingReport)),
+            answers,
+        );
+        app.update();
+        assert_eq!(
+            reading(&app).key(),
+            None,
+            "a running campaign has no report"
+        );
+        app.world_mut().resource_mut::<ObserverSession>().complete();
+        reading::settle(&mut app);
+        assert_eq!(
+            reading(&app).graph_at(1),
+            Some(&ClassGraph::Full(Box::new(graph(1))))
+        );
+        assert_eq!(
+            reading(&app).graph_at(2),
+            None,
+            "the read is of period 1 alone"
+        );
+        support::show(&mut app, Place::Organizer(OrganizerInspector::Closed));
+        app.update();
+        assert_eq!(
+            reading(&app).key(),
+            None,
+            "the reading leaves with the report"
+        );
     }
 
     #[test]

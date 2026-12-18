@@ -649,7 +649,7 @@ mod force_line {
     use babylon_kernel::geography::CountyGeoid;
     use babylon_practice_contract::{
         ForceJurisdiction, ForceKind, ForcePayroll, PerceivedThreat, StateForces, StateTreeMemory,
-        StateTreeRecord, TreeNodeId, DETAIN_KNOWN_ORGANIZERS, FUSION_CENTER,
+        StateTreeRecord, TreeNodeId, DETAIN_KNOWN_ORGANIZERS, FUSION_CENTER, INFORMANT,
         OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
     };
 
@@ -683,11 +683,11 @@ mod force_line {
         }
     }
 
-    /// The State holding nodes 1 to 3, having adopted node 3 at a threat of 2 cases and 1 member.
+    /// The State holding nodes 1 to 4, having adopted node 4 at a threat of 2 cases and 1 member.
     fn tree() -> StateTreeRecord {
         let catalog = babylon_practice_contract::state_tree_catalog();
         let mut holding = babylon_practice_contract::state_tree_opening_holding(&catalog);
-        for slug in [DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE] {
+        for slug in [DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE, INFORMANT] {
             holding = babylon_practice_contract::adopt(
                 &catalog,
                 &holding,
@@ -736,12 +736,13 @@ mod force_line {
             wayne.holds,
             [
                 DETAIN_KNOWN_ORGANIZERS,
+                INFORMANT,
                 OBSERVE_PUBLIC_ACTIVITY,
                 WATCH_THE_WORKPLACE
             ]
             .map(id)
             .to_vec(),
-            "City PD pays for nodes 1 to 3, in id order"
+            "City PD pays for nodes 1 to 4, in id order"
         );
         assert_eq!(
             wayne.next,

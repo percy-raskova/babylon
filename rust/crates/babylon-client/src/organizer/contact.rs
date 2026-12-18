@@ -641,6 +641,7 @@ pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
             cases: Vec::new(),
             reserves: Vec::new(),
             ultra_left: false,
+            informants: Vec::new(),
         },
         key: [7; 32],
     }

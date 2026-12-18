@@ -57,11 +57,23 @@ pub(crate) fn offer(
     site: u64,
 ) -> Result<EngagementOffer, MaterialWorldError> {
     let deck = babylon_practice_contract::organizer_movement_deck(config, opening, site, held);
+    // City PD runs informants only once the State's tree holds the node (ADR369 R1).
+    let informant = city_pd
+        .and_then(|pd| pd.state_tree.as_ref())
+        .is_some_and(|record| {
+            babylon_practice_contract::tags(
+                &babylon_practice_contract::state_tree_catalog(),
+                &record.holding,
+            )
+            .iter()
+            .any(|tag| tag.as_str() == babylon_practice_contract::INFORMANT_TAG)
+        });
     let state = babylon_practice_contract::engagement_state_side(
         city_pd.map(|pd| (&pd.config, pd.state.cases.as_slice())),
         opening,
         forces,
         period,
+        informant,
     );
     let key = babylon_practice_contract::engagement_key(
         rng.session,

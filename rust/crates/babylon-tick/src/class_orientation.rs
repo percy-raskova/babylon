@@ -61,8 +61,8 @@ use babylon_material_circuit::{
     PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    CityPdOutcome, ForceKind, OrganizationBook, OrganizationMemberId, OrganizerPeriodJournal,
-    OrganizerState, StateForces, StrikeLine,
+    CityPdOutcome, EngagementInformant, EngagementSanctuary, ForceKind, OrganizationBook,
+    OrganizationMemberId, OrganizerPeriodJournal, OrganizerState, StateForces, StrikeLine,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
@@ -617,6 +617,8 @@ pub fn orient(
 pub struct ClassOrientationEffects {
     audit_receipts: Vec<AuditReceipt>,
     corners: BTreeMap<NodeId, (Corner, Corner)>,
+    sanctuary: Vec<EngagementSanctuary>,
+    informants: Vec<EngagementInformant>,
 }
 
 impl ClassOrientationEffects {
@@ -634,6 +636,19 @@ impl ClassOrientationEffects {
     #[must_use]
     pub fn corners(&self) -> &BTreeMap<NodeId, (Corner, Corner)> {
         &self.corners
+    }
+    /// The household pools with persons at the revolutionary corner this period, in household
+    /// node order: the sanctuary the next period's Contact fights deal (ADR368).
+    #[must_use]
+    pub fn sanctuary(&self) -> &[EngagementSanctuary] {
+        &self.sanctuary
+    }
+    /// The household pools with persons who would inform for City PD this period, in household
+    /// node order: every person at the fascist corner and half of those at the liberal corner
+    /// (ADR369 R3). The State deals them only while it holds the informant.
+    #[must_use]
+    pub fn informants(&self) -> &[EngagementInformant] {
+        &self.informants
     }
 }
 
@@ -678,8 +693,121 @@ fn households(
     Ok((principals, memberships))
 }
 
-/// Queue one household's corners, persons without and rent share on each of its memberships.
-/// Returns the classes the household has persons in.
+/// A membership's persons at `at`: those who went along where going along lands there, and those
+/// who went without where going without does.
+pub(crate) fn persons_at(
+    at: Corner,
+    persons: u64,
+    went_without: u64,
+    (along, without): (Corner, Corner),
+) -> Result<u64, ClassOrientationError> {
+    let went_along = persons
+        .checked_sub(went_without)
+        .ok_or(ClassOrientationError::Arithmetic)?;
+    let mut count = 0_u64;
+    for (corner, part) in [(along, went_along), (without, went_without)] {
+        if corner == at {
+            count = count
+                .checked_add(part)
+                .ok_or(ClassOrientationError::Arithmetic)?;
+        }
+    }
+    Ok(count)
+}
+
+/// A membership's persons at the revolutionary corner (ADR368 R1).
+pub(crate) fn standing_with_the_movement(
+    persons: u64,
+    went_without: u64,
+    corners: (Corner, Corner),
+) -> Result<u64, ClassOrientationError> {
+    persons_at(Corner::Revolutionary, persons, went_without, corners)
+}
+
+/// A pool's persons who would inform for City PD (ADR369 R3): all of its persons at the fascist
+/// corner and [`ENGAGEMENT_LIBERAL_INFORMANT_SHARE`] of those at the liberal corner, rounded down.
+///
+/// [`ENGAGEMENT_LIBERAL_INFORMANT_SHARE`]: babylon_practice_contract::ENGAGEMENT_LIBERAL_INFORMANT_SHARE
+pub(crate) fn informing(fascist: u64, liberal: u64) -> Result<u64, ClassOrientationError> {
+    let (numerator, denominator) = babylon_practice_contract::ENGAGEMENT_LIBERAL_INFORMANT_SHARE;
+    let liberal = liberal
+        .checked_mul(numerator)
+        .and_then(|share| share.checked_div(denominator))
+        .ok_or(ClassOrientationError::Arithmetic)?;
+    fascist
+        .checked_add(liberal)
+        .ok_or(ClassOrientationError::Arithmetic)
+}
+
+/// One household pool's persons, counted across its memberships: all of them, and those at the
+/// revolutionary, fascist and liberal corners.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PoolCount {
+    pub(crate) all: u64,
+    pub(crate) revolutionary: u64,
+    pub(crate) fascist: u64,
+    pub(crate) liberal: u64,
+}
+
+impl PoolCount {
+    /// Add one membership's `persons`, of whom `went_without` went without, landing at `corners`.
+    pub(crate) fn add(
+        &mut self,
+        persons: u64,
+        went_without: u64,
+        corners: (Corner, Corner),
+    ) -> Result<(), ClassOrientationError> {
+        let add = |total: u64, part: u64| {
+            total
+                .checked_add(part)
+                .ok_or(ClassOrientationError::Arithmetic)
+        };
+        self.all = add(self.all, persons)?;
+        self.revolutionary = add(
+            self.revolutionary,
+            standing_with_the_movement(persons, went_without, corners)?,
+        )?;
+        self.fascist = add(
+            self.fascist,
+            persons_at(Corner::Fascist, persons, went_without, corners)?,
+        )?;
+        self.liberal = add(
+            self.liberal,
+            persons_at(Corner::Liberal, persons, went_without, corners)?,
+        )?;
+        Ok(())
+    }
+
+    /// The pool's Contact cards: its sanctuary where some of it stands with the movement
+    /// (ADR368), and its informants where some of it would inform (ADR369).
+    fn deal(
+        self,
+        household: [u8; 32],
+        sanctuary: &mut Vec<EngagementSanctuary>,
+        informants: &mut Vec<EngagementInformant>,
+    ) -> Result<(), ClassOrientationError> {
+        if self.revolutionary > 0 {
+            sanctuary.push(EngagementSanctuary {
+                household,
+                persons: self.revolutionary,
+                of: self.all,
+            });
+        }
+        let informers = informing(self.fascist, self.liberal)?;
+        if informers > 0 {
+            informants.push(EngagementInformant {
+                household,
+                persons: informers,
+                of: self.all,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// Queue one household's corners, persons without and rent share on each of its memberships, and
+/// count its persons and those of them at each corner the Contact decks read. Returns the classes
+/// the household has persons in, and that count.
 fn membership_writes(
     graph: &impl GraphSubstrate,
     household: NodeId,
@@ -688,8 +816,9 @@ fn membership_writes(
     standing: &Standing,
     rent: Currency,
     pending: &mut Vec<PendingWrite>,
-) -> Result<Vec<HyperedgeId>, ClassOrientationError> {
+) -> Result<(Vec<HyperedgeId>, PoolCount), ClassOrientationError> {
     let mut peopled = Vec::new();
+    let mut count = PoolCount::default();
     for hyperedge in hyperedges {
         let persons = whole_persons(
             graph
@@ -699,11 +828,13 @@ fn membership_writes(
         if persons > 0 {
             peopled.push(*hyperedge);
         }
+        let without_persons = standing.without.of(persons)?;
+        count.add(persons, without_persons, (along, without))?;
         #[allow(
             clippy::cast_precision_loss,
             reason = "a count of persons is far below 2^53, so it is exact as a real"
         )]
-        let went_without = standing.without.of(persons)? as f64;
+        let went_without = without_persons as f64;
         for (field, value) in [
             (CORNER, f64::from(along.code())),
             (CORNER_WITHOUT, f64::from(without.code())),
@@ -729,7 +860,7 @@ fn membership_writes(
             operand: WriteOperand::Currency(rent),
         });
     }
-    Ok(peopled)
+    Ok((peopled, count))
 }
 
 /// Queue a class body's sums of what its households weighed and the movement as the period
@@ -894,6 +1025,8 @@ pub fn apply_class_orientation(
     let (principals, memberships) = households(graph, context, composition)?;
     let standings = standings(&receipts)?;
     let mut corners = BTreeMap::new();
+    let mut sanctuary = Vec::new();
+    let mut informants = Vec::new();
     let mut pending = Vec::new();
     let mut classes: BTreeMap<HyperedgeId, Weighed> = BTreeMap::new();
     for (household, hyperedges) in &memberships {
@@ -945,7 +1078,7 @@ pub fn apply_class_orientation(
         let rent = Currency::from_micro_units(
             i128::try_from(standing.rent_share).map_err(|_| ClassOrientationError::Arithmetic)?,
         );
-        for class in membership_writes(
+        let (peopled, count) = membership_writes(
             graph,
             *household,
             hyperedges,
@@ -953,9 +1086,11 @@ pub fn apply_class_orientation(
             &standing,
             rent,
             &mut pending,
-        )? {
+        )?;
+        for class in peopled {
             classes.entry(class).or_default().add(&weighed)?;
         }
+        count.deal(principal.as_bytes(), &mut sanctuary, &mut informants)?;
     }
     write_bodies(graph, context, &classes, receipts.movement, &mut pending)?;
     let mut log = CollectingWriteLog::new();
@@ -979,6 +1114,8 @@ pub fn apply_class_orientation(
     Ok(ClassOrientationEffects {
         audit_receipts,
         corners,
+        sanctuary,
+        informants,
     })
 }
 

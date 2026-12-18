@@ -1,0 +1,201 @@
+ADR367_the_nationalism_guard_and_the_fascist_offer:
+  status: accepted
+  date: '2026-12-17'
+  title: The nationalism guard counts national liberation by what a movement does to the oppressor, not by who does it; the fascist offer is a public program that pays the Settler nation and the repression payroll
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-17 22:21Z, asking for the guard to be grounded in
+      theory: "why don't you read over the MIM theory, the fundamental
+      political line of the Maoist internationalist movement, as well as
+      reading Lenin and Stalin, and I think that would give you some good
+      guidance as to how to handle nation in the game."
+    - >-
+      Director, 2026-12-17 22:27Z, on the proposal "Work out how nation works
+      in Babylon" (the "insofar as" guard, and a fascist offer that pays the
+      Settler nation and the repression payroll, with one narrow change to
+      ADR315): "Take both picks".
+    - ADR171 (OQ0, OQ1, OQ8, OQ9), ADR208 R1 and R10, ADR315 H1 and H2, ADR317 R19, ADR366 R8, LEDGER section 1.2 (acquiescence is one offer)
+  context: |
+    ADR171 OQ9 says the oppressed-nation-bourgeois-nationalism guard ships
+    before any consciousness wiring. ADR317 records it as not built, and
+    ADR366 R8 ships class orientation before it while no household carries
+    a nation; the wiring gate refuses a household nation field until the
+    registry row feature/nationalism-guard is live or god-mode. No record
+    defined the guard.
+
+    Its purpose is in the proposal that created it
+    (reports/national-oppression-proposal.md, claim 1 and OQ9): a model
+    with only a national-oppression channel can render national
+    mobilization only as progressive, "bourgeois nationalism with the
+    guard removed". It is Lenin's second duty.
+
+    Two readings were raised when PR #1274 was held: (a) oppressed-nation
+    households never land fascist; (b) an oppressed nation's bourgeoisie
+    never counts as revolutionary. Reading (a) is not OQ9: it is question
+    Q6 of reports/fascist-base-dossier-2026-08-17.md (cross-line
+    capturability), unruled until this record. Reading (b) is half of the
+    guard and, alone, breaks Lenin's first duty.
+
+    What was already settled and is not reopened: the nations are Settler,
+    Black, Chicano and Indigenous, real and non-contiguous, attached to
+    people (ADR171 OQ0, OQ1, OQ8); a nation is a hyperedge whose members
+    are household groups with counts from the census (ADR315 H1); national
+    liberation is a top corner of the wells and both top corners are the
+    revolutionary side (ADR317 R19); acquiescence is one offer, liberal
+    while imperial rent is secure and fascist once it is threatened
+    (LEDGER 1.2); the DECOLONIAL faction row is never capturable (ADR208
+    R1); settler-nation veterans alone raise fascist seeding (ADR208 R10).
+  sources: |
+    Quotations checked twice against the pages named, through a page fetch
+    (this environment could not download them raw).
+    - Lenin, The Right of Nations to Self-Determination (1914), ch. 4,
+      https://www.marxists.org/archive/lenin/works/1914/self-det/ch04.htm:
+      "Insofar as the bourgeoisie of the oppressed nation fights the
+      oppressor, we are always, in every case, and more strongly than
+      anyone else, in favour, for we are the staunchest and the most
+      consistent enemies of oppression. But insofar as the bourgeoisie of
+      the oppressed nation stands for its own bourgeois nationalism, we
+      stand against."
+    - Lenin, Preliminary Draft Theses on the National and Colonial
+      Questions (1920), thesis 11,
+      https://www.marxists.org/archive/lenin/works/1920/jun/05.htm: "the
+      need for a determined struggle against attempts to give a communist
+      colouring to bourgeois-democratic liberation trends in the backward
+      countries"; "The Communist International must enter into a temporary
+      alliance with bourgeois democracy in the colonial and backward
+      countries, but should not merge with it, and should under all
+      circumstances uphold the independence of the proletarian movement
+      even if it is in its most embryonic form".
+    - Stalin, The Foundations of Leninism (1924), ch. VI,
+      https://www.marxists.org/reference/archive/stalin/works/1924/foundations-leninism/ch06.htm:
+      "The revolutionary character of a national movement under the
+      conditions of imperialist oppression does not necessarily presuppose
+      the existence of proletarian elements in the movement, the existence
+      of a revolutionary or a republican programme of the movement, the
+      existence of a democratic basis of the movement." And the Emir of
+      Afghanistan's struggle "is objectively a revolutionary struggle,
+      despite the monarchist views of the Emir and his associates, for it
+      weakens, disintegrates and undermines imperialism".
+    - Stalin, Marxism and the National Question (1913), ch. 1,
+      https://www.marxists.org/reference/archive/stalin/works/1913/03a.htm:
+      the nation is a historically constituted community, "not racial, nor
+      is it tribal". (ADR171 OQ0 already carries his territorial criterion
+      as record, not as the operative partition.)
+    - MIM(Prisons), "The United $tates Is A Fascist Country" (Liran, July
+      2025), https://prisoncensorship.info/news/principal-contradiction:
+      "The Democrats represent, in general, the tendency towards
+      integration, which corresponds to bourgeois democracy." And: "The
+      victory of the Republican over the Democratic party is a victory of
+      the line of extirpation over integration, caused by the economic
+      crisis of imperialism."
+    - MIM(Prisons), "Multinational Democracy Wins at the Polls" (November
+      2026), https://www.prisoncensorship.info/news/white-nationalism:
+      "The labor aristocracy is the mass base for fascism." And
+      "White Nationalism and the Prison Movement" (Wiawimawo, March 2017),
+      same page: white nationalism "is the majority ideology among the
+      oppressor nation under imperialism."
+  decision: |
+    R1. THE GUARD: NATIONAL LIBERATION COUNTS BY WHAT A MOVEMENT DOES TO
+    THE OPPRESSOR, NOT BY WHO DOES IT. A nation never moves a household
+    toward the national liberation corner by itself. Three clauses, all
+    required before feature/nationalism-guard may go live.
+
+    R1.1 AGAINST THE OPPRESSOR (Lenin's first duty; Stalin's Emir). Hours
+    that an oppressed nation's members, or an organization acting for an
+    oppressed nation, spend against the oppressor's institutions (the State
+    and its forces, the order's law rows, the owners of the land, homes
+    and workplaces they live and work on) count toward the national
+    liberation part of the revolutionary height (ADR317 R19), whatever the
+    class of the people doing it and whatever their programme.
+
+    R1.2 FOR ITS OWN BOURGEOISIE (Lenin's second duty; MIM(Prisons) on
+    integration). What an oppressed nation's owners or petty bourgeoisie
+    win for themselves counts on the going-along side: integration into the
+    Amerikan petty bourgeoisie (seats, contracts, set-asides, a place on a
+    payroll of the order), keeping the nation closed to others, or a gain
+    over another nation. In ADR366 terms such a gain is part of what
+    revolution would strip (its R2), so a household whose going along
+    clears through integration lands liberal, whatever its nation. Nothing
+    lands at the national liberation corner because it is national.
+
+    R1.3 INDEPENDENCE (Lenin 1920, thesis 11). An organization led by an
+    oppressed nation's bourgeoisie is a faction (the DECOLONIAL row of
+    ADR208 R1), never drawn as part of the player's movement and never
+    counted on its roster. The player's organization may ally with it as a
+    united front and may recruit its members one at a time; its acts count
+    by R1.1 and R1.2 like anyone's.
+
+    R2. THE FASCIST OFFER PAYS THE SETTLER NATION AND THE REPRESSION
+    PAYROLL (answers fascist-base dossier Q6). The fascist half of the one
+    acquiescence offer (LEDGER 1.2) is a public program: a named policy
+    row with a public record that pays the members of the Settler
+    hyperedge, by their counts, and anyone paid out of the repression
+    budget. A threatened household's fascist landing reads what that
+    program would pay it. A threatened Settler household can land fascist.
+    A threatened Black, Chicano or Indigenous household finds nothing in
+    the program unless it draws a repression wage, so it lands stranded or
+    revolutionary; to it the program's offer is extirpation, not
+    integration (MIM(Prisons), 2025). "Never fascist" is therefore an
+    outcome of what the program pays, not an identity block: a Black
+    household paid by City PD can still go fascist (Sakai's "politics is
+    thicker than blood" survives), and a Settler household whose rent is
+    secure stays liberal.
+
+    R3. NATION ENTERS ORIENTATION THROUGH WHO HAS WHAT. Apart from R2's
+    program, oppressor and oppressed status reach a household's corner only
+    through its own measured position (the rent share, the social wage,
+    unmet needs, repression faced), as ADR171 declares the incidence and
+    measures the asymmetry. This keeps MIM's reading that most employed
+    oppressed-nation workers inside U.S. borders are not exploited while
+    their nations stay oppressed: the corner follows the money and the
+    repression, not a tag.
+
+    R4. ADR315 H2 IS AMENDED, NARROWLY. Added: a public program may name a
+    nation. What it pays or does reaches the members of that nation's
+    hyperedge by their counts, as a named policy row with a public record.
+    Outside such a program no rule reads a household's nation, and every
+    rule the player's own acts meet stays the same for every household.
+  consequences: |
+    Positive: national mobilization can no longer render as unconditionally
+    progressive, which was the failure OQ9 named; the fascist base comes
+    out of the program's payments rather than a hard-coded exclusion; the
+    record answers fascist-base dossier Q6.
+    Negative: a nation-named program row is a second place (beside a
+    place's make-up) where a rule touches nation, and it must stay public
+    in the record and the inspector.
+  open_questions:
+    - >-
+      Dearborn's Arab community is not one of ADR171's named nations: the
+      census these partitions are read from counts it as white. Not ruled;
+      raise when nations go into the households.
+    - >-
+      Migrant workers, whom MIM(Prisons) names as most of the proletariat
+      inside U.S. borders, are not a nation in this partition. Not ruled.
+    - Puerto Rico stays as ADR171 OQ4 and ADR317 left it.
+  implementation_status: |
+    Not built. No household carries a nation yet, and the wiring gate
+    (ADR366 R8) keeps refusing a household nation field until the registry
+    row feature/nationalism-guard is live or god-mode. That row may go
+    live only when R1.1 to R1.3 and R2 are built and the verification
+    below passes. The build that puts nations into the households builds
+    this guard first.
+  verification: |
+    - No test world gives a household group a national liberation share
+      from its nation alone: with every act and payment equal, changing a
+      group's nation counts changes no corner except through R2's program.
+    - A test world where an oppressed-nation bourgeois organization wins an
+      integration demand reads that win on the going-along side.
+    - A test world where an oppressed nation's members spend hours against
+      City PD reads them toward national liberation, whatever their class.
+    - A threatened Settler household with the program paying it can land
+      fascist; a threatened oppressed-nation household with no repression
+      wage cannot; one with a repression wage can.
+    - The fascist program row is public: the record and the inspector show
+      what it pays and to whom.
+  related:
+    - ADR171_national_question_rulings
+    - ADR208_docket_sitting_2026_08_17
+    - ADR315_homes_rent_and_nation
+    - ADR317_field_and_particles
+    - ADR366_class_orientation_from_what_each_household_survives_on

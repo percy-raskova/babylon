@@ -7,7 +7,7 @@
 //! node. These systems only spawn the parts when the scene changes and place them in each
 //! frame, after the layout and the arrows are placed.
 //!
-//! Each part is a [`GraphPart`] under the graph root, so it leaves with the scene's other parts
+//! Each part is a [`scene::GraphPart`] under the graph root, so it leaves with the scene's other parts
 //! and hides while words stand in place of the graph.
 
 use std::collections::BTreeMap;

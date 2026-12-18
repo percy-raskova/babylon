@@ -15,6 +15,10 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
       in Babylon" (the "insofar as" guard, and a fascist offer that pays the
       Settler nation and the repression payroll, with one narrow change to
       ADR315): "Take both picks".
+    - >-
+      Director, 2026-12-18 10:28Z, on how to count Dearborn's Arab community
+      (an oppressed minority of its own, the Settler nation as the census
+      race count has it, or class position only): "Oppressed minority".
     - ADR171 (OQ0, OQ1, OQ8, OQ9), ADR208 R1 and R10, ADR315 H1 and H2, ADR317 R19, ADR366 R8, LEDGER section 1.2 (acquiescence is one offer)
   context: |
     ADR171 OQ9 says the oppressed-nation-bourgeois-nationalism guard ships
@@ -156,6 +160,28 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
     hyperedge by their counts, as a named policy row with a public record.
     Outside such a program no rule reads a household's nation, and every
     rule the player's own acts meet stays the same for every household.
+
+    R5. DEARBORN'S ARAB COMMUNITY IS AN OPPRESSED MINORITY (ruled
+    2026-12-18). It gets a hyperedge of its own beside ADR171's named
+    nations, and it is never counted in the Settler nation, although the
+    census race count puts it under white. It is not a nation with a claim
+    to territory here (it shares no territory in North America, so Stalin's
+    test is not met); its national questions are in the Arab countries its
+    households came from. Inside the county it is oppressed, and the record
+    counts it on that side:
+    - R5.1 Under the guard (R1), its members' hours against the
+      oppressor's institutions count toward national liberation, as R1.1
+      counts them for a named nation, and R1.2 and R1.3 apply to its own
+      bourgeoisie and organizations the same way.
+    - R5.2 The fascist offer (R2) never pays it as a nation. A household
+      in it can still go fascist only through a repression wage, as an
+      oppressed-nation household can.
+    - R5.3 R3 holds: apart from R5.1 and R5.2 its position reaches a
+      household's corner only through what that household has.
+    - R5.4 Its counts come from a source that names Arab ancestry, never
+      from the race count that folds it into white. The build picks that
+      source, and overlap with the other hyperedges follows ADR171 OQ1:
+      measured where it can be, disclosed, never netted out silently.
   consequences: |
     Positive: national mobilization can no longer render as unconditionally
     progressive, which was the failure OQ9 named; the fascist base comes
@@ -166,10 +192,6 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
     in the record and the inspector.
   open_questions:
     - >-
-      Dearborn's Arab community is not one of ADR171's named nations: the
-      census these partitions are read from counts it as white. Not ruled;
-      raise when nations go into the households.
-    - >-
       Migrant workers, whom MIM(Prisons) names as most of the proletariat
       inside U.S. borders, are not a nation in this partition. Not ruled.
     - Puerto Rico stays as ADR171 OQ4 and ADR317 left it.
@@ -178,8 +200,8 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
     (ADR366 R8) keeps refusing a household nation field until the registry
     row feature/nationalism-guard is live or god-mode. That row may go
     live only when R1.1 to R1.3 and R2 are built and the verification
-    below passes. The build that puts nations into the households builds
-    this guard first.
+    below passes, R5 included. The build that puts nations into the
+    households builds this guard first.
   verification: |
     - No test world gives a household group a national liberation share
       from its nation alone: with every act and payment equal, changing a
@@ -193,6 +215,9 @@ ADR367_the_nationalism_guard_and_the_fascist_offer:
       wage cannot; one with a repression wage can.
     - The fascist program row is public: the record and the inspector show
       what it pays and to whom.
+    - No Arab-ancestry household group in Dearborn is counted in the
+      Settler hyperedge or paid by the fascist program as a nation; its
+      hours against City PD read toward national liberation.
   related:
     - ADR171_national_question_rulings
     - ADR208_docket_sitting_2026_08_17

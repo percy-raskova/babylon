@@ -16,7 +16,7 @@ use babylon_bsl::typecheck::TypeEnv;
 use babylon_bsl::types::EnumRegistry;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
-use babylon_graph::substrate::NodeId;
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
@@ -334,13 +334,34 @@ fn the_anti_imperialist_raise_awaits_the_directors_q6_and_counts_with_the_order_
 // --- The orientation on a small class hypergraph -------------------------------------------------
 
 fn declarations() -> &'static str {
-    "(defvocabulary NodeType (BUSINESS HOUSEHOLD))
+    "(defvocabulary NodeType (BUSINESS HOUSEHOLD CLASS_BODY))
      (defvocabulary HyperedgeType (CLASS))
+     (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
+     (deffield class/relation enum ClassRelation)
+     (deffield class/county-fips int extensive)
      (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
      (deffield class/corner int intensive :member NodeType/HOUSEHOLD)
      (deffield class/corner-without int intensive :member NodeType/HOUSEHOLD)
      (deffield class/without int extensive :member NodeType/HOUSEHOLD)
-     (deffield class/rent-share currency extensive :member NodeType/HOUSEHOLD)"
+     (deffield class/rent-share currency extensive :member NodeType/HOUSEHOLD)
+     (deffield class-body/relation enum ClassRelation)
+     (deffield class-body/county-fips int extensive)
+     (deffield class-body/rent-share currency extensive)
+     (deffield class-body/social-wage currency extensive)
+     (deffield class-body/won-raise currency extensive)
+     (deffield class-body/won-raise-in-rent currency extensive)
+     (deffield class-body/comforts currency extensive)
+     (deffield class-body/strike-pay currency extensive)
+     (deffield class-body/movement int intensive)
+     (deffield class-body/movement-hours real extensive)
+     (deffield class-body/repression-hours real extensive)
+     (deffield class-body/rent-share-before currency extensive)
+     (deffield class-body/social-wage-before currency extensive)
+     (deffield class-body/won-raise-before currency extensive)
+     (deffield class-body/comforts-before currency extensive)
+     (deffield class-body/strike-pay-before currency extensive)
+     (deffield class-body/movement-hours-before real extensive)
+     (deffield class-body/repression-hours-before real extensive)"
 }
 
 struct Fixture {
@@ -351,13 +372,31 @@ struct Fixture {
 }
 
 impl Fixture {
+    /// Both homes stand in the proletariat with ten persons each; in the labour aristocracy only
+    /// the home elsewhere stands, with five, and the home at the won workplace with none. Each
+    /// class has its body, which the opening seeds with its place and relation alone.
     fn new() -> Self {
-        let mut members = String::new();
-        for home in HOMES {
+        let mut classes = String::new();
+        for (relation, tag, persons) in [
+            ("PROLETARIAT", "proletariat", [10, 10]),
+            ("LABOUR_ARISTOCRACY", "labour-aristocracy", [0, 5]),
+        ] {
+            let mut members = String::new();
+            for (home, persons) in HOMES.iter().zip(persons) {
+                write!(
+                    members,
+                    " (member NodeType/HOUSEHOLD {home} (class/persons {persons}) (class/corner 0) \
+                     (class/corner-without 0) (class/without 0) (class/rent-share 0$))"
+                )
+                .expect("writing to a string cannot fail");
+            }
             write!(
-                members,
-                " (member NodeType/HOUSEHOLD {home} (class/persons 10) (class/corner 0) \
-                 (class/corner-without 0) (class/without 0) (class/rent-share 0$))"
+                classes,
+                "\n(hyperedge class-{tag} HyperedgeType/CLASS (members{members}))\
+                 \n(hyperedge-attr class-{tag} class/relation ClassRelation/{relation})\
+                 \n(hyperedge-attr class-{tag} class/county-fips 26163)\
+                 \n(node class-body-26163-{tag} NodeType/CLASS_BODY \
+                 (class-body/relation ClassRelation/{relation}) (class-body/county-fips 26163))"
             )
             .expect("writing to a string cannot fail");
         }
@@ -365,7 +404,7 @@ impl Fixture {
             "(scenario {SCOPE} {declarations}
                (node plant NodeType/BUSINESS)
                (node home-won NodeType/HOUSEHOLD) (node home-elsewhere NodeType/HOUSEHOLD)
-               (hyperedge class-proletariat HyperedgeType/CLASS (members{members})))",
+               {classes})",
             declarations = declarations(),
         );
         let mut graph = HypergraphStore::new();
@@ -402,6 +441,27 @@ impl Fixture {
             receipts,
         )
         .expect("the orientation applies")
+    }
+
+    fn node(&self, name: &str) -> NodeId {
+        self.resolver
+            .node_handle_by_local_name(name)
+            .expect("the fixture names its nodes")
+    }
+
+    /// A money amount on a class body, in micro-units; `None` where it was never written.
+    fn body_money(&self, tag: &str, field: &str) -> Option<i128> {
+        self.graph
+            .node_attribute_currency(self.node(&format!("class-body-26163-{tag}")), field)
+            .ok()
+            .map(Currency::micro_units)
+    }
+
+    /// A count on a class body; `None` where it was never written.
+    fn body_count(&self, tag: &str, field: &str) -> Option<f64> {
+        self.graph
+            .node_attribute(self.node(&format!("class-body-26163-{tag}")), field)
+            .ok()
     }
 
     fn corner(&self, effects: &ClassOrientationEffects, home: &str) -> Corner {
@@ -504,4 +564,149 @@ fn a_trade_union_win_moves_its_workplaces_households_toward_going_along() {
         corners(&book(vec![contract(None)])),
         (Corner::Revolutionary, Corner::Revolutionary)
     );
+}
+
+/// The class body carries what the households whose persons stand in the class weigh, summed, so
+/// the class screen can show the two sides each household compares: what going along keeps (its
+/// rent share, its social wage and the won raise beyond it) and what the movement offers (its
+/// comforts and its strike pay, after repression). The second period also carries the first's.
+/// Asserts each money field of the body of `class`.
+fn expect_money(fixture: &Fixture, class: &str, fields: &[(&str, i128)]) {
+    for (field, amount) in fields {
+        assert_eq!(fixture.body_money(class, field), Some(*amount), "{field}");
+    }
+}
+
+/// Asserts each count field of the body of `class`.
+fn expect_counts(fixture: &Fixture, class: &str, fields: &[(&str, f64)]) {
+    for (field, value) in fields {
+        assert_eq!(fixture.body_count(class, field), Some(*value), "{field}");
+    }
+}
+
+#[test]
+fn a_class_body_carries_what_its_households_weigh_and_what_they_weighed_the_period_before() {
+    let mut fixture = Fixture::new();
+    // The home at the won workplace: its wages bring back four hours for every three it gives, so
+    // a quarter of them is rent (100 of 400), and the State sent it 5.
+    let stakes = BTreeMap::from([(
+        fixture.node("home-won"),
+        HouseholdStake {
+            wages: 400,
+            commanded: 4_000,
+            given: 3_000,
+            distributions: 0,
+            transfers: 5,
+        },
+    )]);
+    let labor = [
+        paid_at("home-won", won_site(), 6, 40),
+        paid_at("home-elsewhere", other_site(), 6, 40),
+    ];
+    let tiers = [
+        comforts("home-won", 6, 100),
+        comforts("home-elsewhere", 6, 100),
+    ];
+    let first = Movement {
+        organization_hours: 3,
+        repression_hours: 4,
+        ..movement(70, vec![concession(2, Credit::Order)])
+    };
+    fixture.orient(receipts(&stakes, &labor, &tiers, Some(&first)));
+    // The proletariat holds both homes. The raise is 2 an hour on 40 hours, 80, of which a quarter
+    // (20) is already in the rent share; it came out of the home's comforts (100 - 80 = 20).
+    expect_money(
+        &fixture,
+        "proletariat",
+        &[
+            ("class-body/rent-share", 100),
+            ("class-body/social-wage", 5),
+            ("class-body/won-raise", 80),
+            ("class-body/won-raise-in-rent", 20),
+            ("class-body/comforts", 120),
+            ("class-body/strike-pay", 140),
+        ],
+    );
+    // The labour aristocracy holds the home elsewhere alone: the home at the won workplace has no
+    // person in it.
+    expect_money(
+        &fixture,
+        "labour-aristocracy",
+        &[
+            ("class-body/rent-share", 0),
+            ("class-body/won-raise", 0),
+            ("class-body/comforts", 100),
+            ("class-body/strike-pay", 70),
+        ],
+    );
+    // The movement as the period opened, the same on every body: proven, O and R in hours.
+    expect_counts(
+        &fixture,
+        "proletariat",
+        &[
+            ("class-body/movement", 2.0),
+            ("class-body/movement-hours", 3.0),
+            ("class-body/repression-hours", 4.0),
+        ],
+    );
+    // No period was read before this one, so nothing stands before it.
+    assert_eq!(
+        fixture.body_money("proletariat", "class-body/rent-share-before"),
+        None
+    );
+    assert_eq!(
+        fixture.body_count("proletariat", "class-body/movement-hours-before"),
+        None
+    );
+
+    // The next period: no raise, less strike pay and more repression.
+    let second = Movement {
+        organization_hours: 3,
+        repression_hours: 6,
+        ..movement(50, vec![])
+    };
+    fixture.orient(receipts(&stakes, &labor, &tiers, Some(&second)));
+    expect_money(
+        &fixture,
+        "proletariat",
+        &[
+            ("class-body/won-raise", 0),
+            ("class-body/strike-pay", 100),
+            ("class-body/comforts", 200),
+            ("class-body/won-raise-before", 80),
+            ("class-body/strike-pay-before", 140),
+            ("class-body/comforts-before", 120),
+            ("class-body/rent-share-before", 100),
+            ("class-body/social-wage-before", 5),
+        ],
+    );
+    expect_counts(
+        &fixture,
+        "proletariat",
+        &[
+            ("class-body/repression-hours", 6.0),
+            ("class-body/repression-hours-before", 4.0),
+            ("class-body/movement-hours-before", 3.0),
+        ],
+    );
+}
+
+#[test]
+fn a_campaign_with_no_organization_weighs_no_movement_and_no_strike_pay() {
+    let mut fixture = Fixture::new();
+    let stakes = BTreeMap::new();
+    let labor = [paid_at("home-won", won_site(), 6, 40)];
+    let tiers = [comforts("home-won", 6, 100)];
+    // A period with a movement first (70 to each of the two homes), so the period without one
+    // must clear what it wrote.
+    fixture.orient(receipts(
+        &stakes,
+        &labor,
+        &tiers,
+        Some(&movement(70, vec![])),
+    ));
+    expect_money(&fixture, "proletariat", &[("class-body/strike-pay", 140)]);
+    fixture.orient(receipts(&stakes, &labor, &tiers, None));
+    expect_counts(&fixture, "proletariat", &[("class-body/movement", 0.0)]);
+    expect_money(&fixture, "proletariat", &[("class-body/strike-pay", 0)]);
 }

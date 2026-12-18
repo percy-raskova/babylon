@@ -919,12 +919,24 @@ target = "2027-01-08"
 [[subsystem]]
 id = "feature/won-raise-from-imperial-rent"
 kind = "feature"
-status = "not-built"
+status = "god-mode"
 producer = "rust/crates/babylon-tick/src/class_orientation.rs::won_raises"
-effect = "The class screen draws a trade-union win's raise as paid out of imperial rent, coming in from the periphery, with the persons on a won raise beside each class's orientation."
-reason = "Part 1 of the ruling, screen work. The orientation measures each household's won raise each period but keeps none in the graph: a class/won-raise lane on every class membership puts the campaign foundation 1.1 MB over its 128 MiB bound (the ceremony of 2026-12-11), so the screen work picks where to carry it."
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::won_raise_parts"
+effect = "The class screen draws a trade-union win's raise into the winning class twice: the part past the clock as a gold tendril from past the map edge, paid out of imperial rent, and the rest as a gold arrow out of production, paid out of the owners' profit."
+reason = "The orientation writes each class body's won raise (class-body/won-raise and class-body/won-raise-in-rent) from period 1, unseeded so the campaign foundation keeps its size; the reader carries it only in the full view (god mode), as the known-only view withholds what households weigh."
 tracking = "PER-418"
 target = "2027-01-08"
+
+[[subsystem]]
+id = "feature/class-survival-panel"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+consumer = "rust/crates/babylon-client/src/classes/survival.rs::show"
+effect = "Hovering a class on the class screen opens a panel of what its households weigh: going along (rent share, social wage, won raise past the rent share) against the movement (strike pay after repression, O and R, comforts kept), its persons in each corner, and what moved since the period before."
+reason = "The weighing shows only in the full view (god mode); the known-only view the organizer plays in says it is withheld, as no public statistic counts it."
+tracking = "PER-421"
+target = "2 — Interface stage 3"
 
 [[subsystem]]
 id = "feature/class-orientation"
@@ -959,7 +971,39 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-client/src/classes/scene.rs::place_flows"
 consumer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
-effect = "Arrows of hours worked and hours commanded between each class and production, and owners' distributions, on the class hypergraph, in the known-only view as in the full one."
+effect = "Arrows of hours worked and hours commanded between each class and production, each class's income and the owners' distributions, on the class hypergraph, in the known-only view as in the full one. Each arrow takes the colour of its medium (hours arterial red, money gold) and its width is its figure's share of the heaviest flow of the same medium."
+
+[[subsystem]]
+id = "feature/hypergraph-flow-particles"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::particle_count"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::spawn"
+effect = "Beads in the colour of each flow's medium run along it from tail to head, as many as the flow's share of the heaviest flow of its medium (12 for the heaviest), so a heavy flow is a dense one."
+
+[[subsystem]]
+id = "feature/imperial-rent-tendrils"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::periphery_root"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::trace"
+effect = "Each class with imperial rent above zero (ADR365, the class bodies' `imperial_rent_micros`) has a red tendril reaching in from beyond the edge of the class graph: as wide where it meets the class as the rent on the scale of hours, writhing as far as its share of the heaviest flow of hours. The note under the graph says what the tendrils carry."
+
+[[subsystem]]
+id = "feature/class-webs"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::class_webs"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::spawn"
+effect = "A faint web in each class's colour joins the class to every workforce group and owner it shares households with, and rims those nodes; each strand is as strong as its share of the class's most shared node."
+
+[[subsystem]]
+id = "feature/class-breath"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::ClassPulse"
+consumer = "rust/crates/babylon-client/src/classes/scene.rs::pulse"
+effect = "When the period before was read in the session, each class hull breathes by how far its persons (or income, for a class of money) moved: it swells as far as it grew and sags as far as it shrank, held to 35 per cent, and a swing of a tenth or more in any of its figures shudders at the start of each breath. A class whose figures held, or with no period before read, is still."
 
 [[subsystem]]
 id = "feature/credit-bills"

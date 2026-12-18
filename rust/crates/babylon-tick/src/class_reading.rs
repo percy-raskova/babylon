@@ -1040,18 +1040,7 @@ fn body_writes(
     relation: Relation,
     totals: &BodyTotals,
 ) -> Result<[PendingWrite; 3], ClassReadingError> {
-    let fips = graph
-        .hyperedge_attribute(hyperedge, COUNTY_FIPS)
-        .map_err(ClassReadingError::Graph)?;
-    if !(fips.is_finite() && fips >= 0.0 && fips.fract() == 0.0 && fips < 100_000.0) {
-        return Err(ClassReadingError::Shape(hyperedge));
-    }
-    let key = StableElementKey::Node {
-        scenario: context.resolver.scenario_scope().to_owned(),
-        local_name: format!("class-body-{fips:05.0}-{}", relation.tag()),
-    };
-    let body = material_staffing::resolve_node(graph, context, &key, BODY)
-        .map_err(ClassReadingError::Body)?;
+    let body = body_of(graph, context, hyperedge, relation)?;
     let micro_hours = |value: u128| {
         u64::try_from(value)
             .map_err(|_| ClassReadingError::Arithmetic)
@@ -1068,6 +1057,40 @@ fn body_writes(
         op: UpdateOp::Set,
         operand: WriteOperand::Real(value),
     }))
+}
+
+/// The `CLASS_BODY` node of a `CLASS` hyperedge of `relation`: the node the opening names
+/// `class-body-<place>-<relation>`.
+fn body_of(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    hyperedge: HyperedgeId,
+    relation: Relation,
+) -> Result<NodeId, ClassReadingError> {
+    let fips = graph
+        .hyperedge_attribute(hyperedge, COUNTY_FIPS)
+        .map_err(ClassReadingError::Graph)?;
+    if !(fips.is_finite() && fips >= 0.0 && fips.fract() == 0.0 && fips < 100_000.0) {
+        return Err(ClassReadingError::Shape(hyperedge));
+    }
+    let key = StableElementKey::Node {
+        scenario: context.resolver.scenario_scope().to_owned(),
+        local_name: format!("class-body-{fips:05.0}-{}", relation.tag()),
+    };
+    material_staffing::resolve_node(graph, context, &key, BODY).map_err(ClassReadingError::Body)
+}
+
+/// The `CLASS_BODY` node of a `CLASS` hyperedge, by its place and its relation.
+///
+/// # Errors
+/// Refuses a hyperedge with no readable relation or place, and a body that does not resolve.
+pub(crate) fn class_body(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    hyperedge: HyperedgeId,
+) -> Result<NodeId, ClassReadingError> {
+    let relation = relation(graph, context, hyperedge)?;
+    body_of(graph, context, hyperedge, relation)
 }
 
 /// One household's amounts in one class relation of its place: persons, hours, income, and the

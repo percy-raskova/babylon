@@ -114,10 +114,15 @@ fn declaring_the_class_vocabulary_moves_the_catalog_identity() {
 fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let company = std::str::from_utf8(preset::COMPANY_STRUCTURE).expect("text");
     let class = std::str::from_utf8(preset::CLASS_STRUCTURE).expect("text");
-    let widened = company.replace(
-        "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
-        "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))",
-    );
+    let widened = company
+        .replace(
+            "PARTICIPANT_BODY COMPANY))",
+            "PARTICIPANT_BODY COMPANY CLASS_BODY))",
+        )
+        .replace(
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))",
+        );
     let head = widened
         .strip_suffix("))\n")
         .expect("the company declarations close one scenario");
@@ -324,6 +329,63 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
     assert!(relations
         .values()
         .all(|set| set.len() == CLASS_RELATIONS.len()));
+}
+
+#[test]
+fn every_class_has_its_own_body() {
+    let catalog = with_class();
+    let (graph, loaded) = load(&catalog);
+    let names = names(&loaded);
+    let classes = graph.hyperedges("CLASS");
+    let bodies = graph.nodes("CLASS_BODY");
+    assert_eq!(bodies.len(), classes.len(), "one body for each class");
+    let by_name: BTreeMap<&str, NodeId> = bodies
+        .iter()
+        .map(|body| (names[body].as_str(), *body))
+        .collect();
+    for edge in classes {
+        let fips = graph
+            .hyperedge_attribute(edge, "class/county-fips")
+            .expect("a class names its place");
+        let relation = graph
+            .hyperedge_attribute(edge, "class/relation")
+            .expect("a class names its relation");
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "an enum ordinal is a small whole number"
+        )]
+        let (_, tag) = CLASS_RELATIONS[relation as usize];
+        let name = format!("class-body-{fips:05.0}-{tag}");
+        let body = by_name[name.as_str()];
+        assert_eq!(
+            graph
+                .node_attribute(body, "class-body/county-fips")
+                .expect("its place"),
+            fips
+        );
+        assert_eq!(
+            graph
+                .node_attribute(body, "class-body/relation")
+                .expect("its relation"),
+            relation
+        );
+        for field in [
+            "class-body/persons",
+            "class-body/hours-given",
+            "class-body/hours-commanded",
+            "class-body/imperial-rent",
+        ] {
+            assert!(
+                graph
+                    .node_attribute(body, field)
+                    .expect("written whole")
+                    .abs()
+                    < f64::EPSILON,
+                "{name}: the opening writes every body amount as zero"
+            );
+        }
+    }
 }
 
 #[test]

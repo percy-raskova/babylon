@@ -75,7 +75,7 @@ fn site() -> SiteId {
 }
 
 fn declarations() -> String {
-    "(defvocabulary NodeType (BUSINESS HOUSEHOLD COMPANY SOCIAL_CLASS))
+    "(defvocabulary NodeType (BUSINESS HOUSEHOLD COMPANY SOCIAL_CLASS CLASS_BODY))
      (defvocabulary HyperedgeType (WORKFORCE OWNERS CLASS))
      (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
      (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
@@ -91,7 +91,12 @@ fn declarations() -> String {
      (deffield class/banded int extensive)
      (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
      (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
-     (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)"
+     (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)
+     (deffield class-body/relation enum ClassRelation)
+     (deffield class-body/county-fips int extensive)
+     (deffield class-body/persons int extensive)
+     (deffield class-body/hours-given real extensive)
+     (deffield class-body/hours-commanded real extensive)"
         .to_owned()
 }
 
@@ -134,6 +139,14 @@ fn class_layer() -> String {
         if relation == "LUMPEN" {
             text.push_str("\n(hyperedge-attr class-lumpen class/banded 0)");
         }
+        // The class's own node, named by its place and relation, every amount zero at the opening.
+        write!(
+            text,
+            "\n(node class-body-26163-{tag} NodeType/CLASS_BODY \
+             (class-body/relation ClassRelation/{relation}) (class-body/county-fips 26163) \
+             (class-body/persons 0) (class-body/hours-given 0) (class-body/hours-commanded 0))"
+        )
+        .expect("writing to a string cannot fail");
     }
     text
 }
@@ -254,6 +267,22 @@ impl Fixture {
         let edge = self.hyperedge("CLASS", self.node(home))[relation];
         ["class/persons", "class/hours", "class/income"]
             .map(|field| self.membership(edge, home, field))
+    }
+
+    /// One class body's three amounts: persons, hours given and hours back through wages.
+    fn body(&self, relation: usize) -> [f64; 3] {
+        let tag = RELATIONS[relation].to_lowercase().replace('_', "-");
+        let node = self.node(&format!("class-body-26163-{tag}"));
+        [
+            "class-body/persons",
+            "class-body/hours-given",
+            "class-body/hours-commanded",
+        ]
+        .map(|field| {
+            self.graph
+                .node_attribute(node, field)
+                .expect("a class body carries its amounts")
+        })
     }
 
     /// Every class amount of every home, by relation and home.
@@ -1138,6 +1167,11 @@ fn hours_given_on_an_agencys_paid_visit_count_as_given_and_are_written_as_unknow
     );
     assert_eq!(fixture.wage_hours(PROLETARIAT, "home-b"), unvisited);
     assert_eq!(fixture.class(PROLETARIAT, "home-b"), unvisited_class);
+    assert_eq!(
+        fixture.body(PROLETARIAT)[1],
+        exact(1_122_000_000),
+        "the class body counts the visit's hours among the hours given, as the bribe test does"
+    );
 
     visited
         .wage_hours
@@ -1151,4 +1185,65 @@ fn hours_given_on_an_agencys_paid_visit_count_as_given_and_are_written_as_unknow
         ),
         "visited hours that leave the exact range refuse"
     );
+}
+
+#[test]
+fn each_class_body_carries_the_sums_of_its_class() {
+    // home-a gave 800 hours and got as many back; home-b gave 320 and got one micro-hour more.
+    let mut fixture = Fixture::new(Layer::Class);
+    let period =
+        Period::first().with_wage_hours(&[("home-a", 800 * HOUR), ("home-b", 320 * HOUR + 1)]);
+    fixture.read(&period).expect("a well-formed period is read");
+    assert_eq!(
+        fixture.body(PROLETARIAT),
+        [5.0, exact(800_000_000), exact(800_000_000)],
+        "the proletariat's body sums its members' persons and hours, in micro-hours"
+    );
+    assert_eq!(
+        fixture.body(ARISTOCRACY),
+        [2.0, exact(320_000_000), exact(320_000_001)],
+        "the labour aristocracy's body gets back more hours than it gave"
+    );
+    for (relation, name) in RELATIONS.iter().enumerate() {
+        let persons: f64 = HOMES
+            .iter()
+            .map(|home| fixture.class(relation, home)[0])
+            .sum();
+        assert_eq!(
+            fixture.body(relation)[0],
+            persons,
+            "{name}: the body's persons are its members' persons"
+        );
+    }
+    for (relation, name) in RELATIONS.iter().enumerate().skip(2) {
+        assert_eq!(
+            fixture.body(relation)[1..],
+            [0.0, 0.0],
+            "{name}: only the wage-selling classes give and get hours through wages"
+        );
+    }
+    // Read fresh: the next period's bodies carry only that period's sums.
+    fixture
+        .read(&Period::second())
+        .expect("the second period is read");
+    assert_eq!(fixture.body(ARISTOCRACY), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        fixture.body(PROLETARIAT),
+        [7.0, exact(1_120_000_000), 0.0],
+        "both homes sell labour power for no hours back"
+    );
+}
+
+#[test]
+fn a_class_without_its_body_refuses() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let body = fixture.node("class-body-26163-lumpen");
+    fixture
+        .graph
+        .remove_node(body)
+        .expect("the fixture's body is removed");
+    assert!(matches!(
+        fixture.read(&Period::first()),
+        Err(ClassReadingError::Body(_))
+    ));
 }

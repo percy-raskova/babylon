@@ -124,6 +124,12 @@ pub(crate) enum FlowKind {
     /// The hours a class commands past the hours it gives (ADR365: its imperial rent), in from
     /// the periphery beyond the county.
     Rent,
+    /// The part of a class's won raise past the clock (ADR366): money the rent share already
+    /// holds, so paid out of imperial rent, in from the periphery beyond the county.
+    WonFromRent,
+    /// The rest of a class's won raise, inside the clock: money out of the owners' profit, out
+    /// of the county's production.
+    WonFromProfit,
 }
 
 /// What a flow carries, as the eye tells it by its colour: hours, money or commodities.
@@ -402,6 +408,7 @@ impl ClassScene {
             let worked = u128::from(class.hours) * MICROS_PER_HOUR;
             let commanded = u128::from(class.hours_commanded_micros);
             let rent = class.imperial_rent_micros.map_or(0, u128::from);
+            let (won_from_rent, won_from_profit) = won_raise_parts(class);
             for (kind, amount, from, to) in [
                 (
                     FlowKind::Worked,
@@ -425,6 +432,18 @@ impl ClassScene {
                     FlowKind::Rent,
                     FlowAmount::Hours(rent),
                     FlowEnd::Periphery,
+                    FlowEnd::Node(id.clone()),
+                ),
+                (
+                    FlowKind::WonFromRent,
+                    FlowAmount::Money(won_from_rent),
+                    FlowEnd::Periphery,
+                    FlowEnd::Node(id.clone()),
+                ),
+                (
+                    FlowKind::WonFromProfit,
+                    FlowAmount::Money(won_from_profit),
+                    FlowEnd::Production,
                     FlowEnd::Node(id.clone()),
                 ),
             ] {
@@ -559,6 +578,13 @@ impl ClassScene {
                  hours it gives, drawn in from the periphery.",
             );
         }
+        if has(FlowKind::WonFromRent) || has(FlowKind::WonFromProfit) {
+            note.push_str(
+                "\nA won raise reaches its class twice: the part past the clock as a gold tendril \
+                 from the edge, paid out of imperial rent; the rest as a gold arc out of \
+                 production, paid out of the owners' profit.",
+            );
+        }
         Some(note)
     }
 
@@ -633,7 +659,21 @@ const fn flow_tag(kind: FlowKind) -> &'static str {
         FlowKind::Distributed => "distributed",
         FlowKind::Income => "income",
         FlowKind::Rent => "rent",
+        FlowKind::WonFromRent => "won-from-rent",
+        FlowKind::WonFromProfit => "won-from-profit",
     }
+}
+
+/// A class's won raise in two parts, in micro-dollars: the part past the clock, which the rent
+/// share already holds and imperial rent pays, and the rest, out of the owners' profit. Both
+/// are 0 for a class the reading did not weigh (the public view, or a period kept before the
+/// orientation weighed it).
+fn won_raise_parts(class: &ClassNode) -> (u64, u64) {
+    class.survival.as_ref().map_or((0, 0), |survival| {
+        let won = survival.now.won_raise_micros;
+        let in_rent = survival.won_raise_in_rent_micros.min(won);
+        (in_rent, won - in_rent)
+    })
 }
 
 /// The hours a class worked and commanded through wages, as its label shows them.
@@ -971,7 +1011,9 @@ pub(crate) mod fixture {
 
 #[cfg(test)]
 mod tests {
-    use babylon_persistence::observer_reader::{ClassOrientation, ClassRelation};
+    use babylon_persistence::observer_reader::{
+        ClassOrientation, ClassRelation, ClassSurvival, MovementStanding, SurvivalWeighing,
+    };
 
     use super::fixture::{self, ARISTOCRATIC_HOURS, CARE, MAKING, PROLETARIAN_HOURS, UNPLACED};
     use super::{
@@ -1470,6 +1512,70 @@ mod tests {
         assert!(scene
             .flows_note()
             .is_some_and(|note| note.contains("Tendrils from the edge carry imperial rent")));
+    }
+
+    /// A weighing whose won raise is `won`, `in_rent` of it past the clock.
+    fn won(won: u64, in_rent: u64) -> ClassSurvival {
+        ClassSurvival {
+            now: SurvivalWeighing {
+                rent_share_micros: 0,
+                social_wage_micros: 0,
+                won_raise_micros: won,
+                comforts_micros: 0,
+                strike_pay_micros: 0,
+                organization_hours: 0,
+                repression_hours: 0,
+            },
+            before: None,
+            won_raise_in_rent_micros: in_rent,
+            movement: MovementStanding::NoOrganization,
+        }
+    }
+
+    #[test]
+    fn a_won_raise_reaches_its_class_from_the_periphery_past_the_clock_and_from_profit_below_it() {
+        let mut graph = fixture::wayne_graph();
+        graph.classes[0].survival = Some(won(9_000_000, 2_000_000));
+        let scene = ClassScene::of(&graph);
+        let rent = flow(&scene, "won-from-rent:proletariat");
+        assert_eq!(rent.kind, FlowKind::WonFromRent);
+        assert_eq!(
+            (&rent.from, &rent.to),
+            (&FlowEnd::Periphery, &at("class:proletariat"))
+        );
+        // The part beyond the clock is paid out of imperial rent: a gold tendril.
+        assert_eq!(rent.amount, FlowAmount::Money(2_000_000));
+        let profit = flow(&scene, "won-from-profit:proletariat");
+        assert_eq!(profit.kind, FlowKind::WonFromProfit);
+        assert_eq!(
+            (&profit.from, &profit.to),
+            (&production(), &at("class:proletariat"))
+        );
+        assert_eq!(profit.amount, FlowAmount::Money(7_000_000));
+        assert!(scene.flows_note().is_some_and(|note| note.contains(
+            "A won raise reaches its class twice: the part past the clock as a gold tendril"
+        )));
+    }
+
+    #[test]
+    fn a_class_with_no_won_raise_or_no_weighing_draws_no_won_raise() {
+        let mut graph = fixture::wayne_graph();
+        graph.classes[0].survival = Some(won(0, 0));
+        // A raise wholly inside the clock comes from profit alone.
+        graph.classes[1].survival = Some(won(4_000_000, 0));
+        let scene = ClassScene::of(&graph);
+        let won: Vec<&str> = scene
+            .flows
+            .iter()
+            .filter(|flow| matches!(flow.kind, FlowKind::WonFromRent | FlowKind::WonFromProfit))
+            .map(|flow| flow.id.as_str())
+            .collect();
+        assert_eq!(won, ["won-from-profit:labour-aristocracy"]);
+        // The fixture's other classes carry no weighing (a public or an early period).
+        assert!(fixture::wayne_graph()
+            .classes
+            .iter()
+            .all(|class| class.survival.is_none()));
     }
 
     #[test]

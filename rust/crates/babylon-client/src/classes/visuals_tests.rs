@@ -5,9 +5,9 @@ use bevy::prelude::*;
 
 use super::{
     ClassPulse, FlowScale, BREATH_SECONDS, HOURS_RADIUS, MONEY_RADIUS, MOST_PARTICLES, MOST_SWELL,
-    PERIPHERY_REACH, TENDRIL_SEGMENTS, WEB_RADIUS, WRITHE_SHARE,
+    PERIPHERY_REACH, TENDRIL_SEGMENTS, WEB_RADIUS, WON_ROOT_TURN, WRITHE_SHARE,
 };
-use crate::classes::mapping::{fixture, ClassScene, FlowAmount, FlowMedium};
+use crate::classes::mapping::{fixture, ClassScene, FlowAmount, FlowKind, FlowMedium};
 use crate::classes::visuals;
 use crate::observer_theme as theme;
 
@@ -105,6 +105,26 @@ fn a_tendril_is_rooted_beyond_the_edge_out_from_its_class_in_the_plane_of_the_ri
     // A class on the axis still has a root, square to the axis.
     let centred = visuals::periphery_root(Vec3::ZERO, 10.0, axis);
     assert!(centred.dot(axis).abs() < 1e-5 && centred.length() > 10.0);
+}
+
+#[test]
+fn a_won_raise_from_rent_is_rooted_beside_the_rent_and_every_other_tendril_at_it() {
+    let (class, axis) = (Vec3::new(3.0, 2.0, 4.0), Vec3::Y);
+    let rent = visuals::periphery_root(class, 10.0, axis);
+    assert_eq!(
+        visuals::tendril_root(FlowKind::Rent, class, 10.0, axis),
+        rent
+    );
+    let won = visuals::tendril_root(FlowKind::WonFromRent, class, 10.0, axis);
+    // As far out, in the same plane, turned about the axis so the two tendrils part.
+    assert!((won.length() - rent.length()).abs() < 1e-4);
+    assert!(won.y.abs() < 1e-5, "in the plane of the ring: {won}");
+    let turned = won
+        .normalize()
+        .dot(rent.normalize())
+        .clamp(-1.0, 1.0)
+        .acos();
+    assert!((turned - WON_ROOT_TURN).abs() < 1e-4, "turned {turned}");
 }
 
 #[test]

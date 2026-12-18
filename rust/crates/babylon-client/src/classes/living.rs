@@ -1,5 +1,6 @@
 //! The living parts of the class hypergraph: the particles that run along the flows, the
-//! tendrils of imperial rent that reach in from the periphery, and the web of each class.
+//! tendrils of imperial rent that reach in from the periphery (red; gold for the part of a won
+//! raise past the clock, which that rent pays), and the web of each class.
 //!
 //! Every magnitude here comes from [`super::visuals`], which maps it from a figure of the
 //! reading: a particle count from a flow's share of its medium, a tendril's width and writhe
@@ -41,7 +42,7 @@ pub(crate) struct FlowParticle {
     pub(crate) radius: f32,
 }
 
-/// One segment of a tendril of imperial rent.
+/// One segment of a tendril from the periphery: of imperial rent, or of a won raise it pays.
 #[derive(Component, Debug, PartialEq)]
 pub(crate) struct TendrilSegment {
     /// The id of the rent's flow.
@@ -73,19 +74,20 @@ pub(crate) struct LivingAssets {
     /// The particles of each medium, in the order hours, money, commodities: brighter than
     /// their flows, so they read as what moves.
     particles: [Handle<StandardMaterial>; 3],
-    tendril: Handle<StandardMaterial>,
+    /// The tendrils of each medium, in the same order: red for the hours of imperial rent,
+    /// gold for the money of a won raise past the clock.
+    tendrils: [Handle<StandardMaterial>; 3],
     /// The web of each class, in declaration order.
     webs: [Handle<StandardMaterial>; 6],
 }
 
 impl LivingAssets {
     fn particle(&self, medium: FlowMedium) -> Handle<StandardMaterial> {
-        let index = match medium {
-            FlowMedium::Hours => 0,
-            FlowMedium::Money => 1,
-            FlowMedium::Commodities => 2,
-        };
-        self.particles[index].clone()
+        self.particles[medium_index(medium)].clone()
+    }
+
+    fn tendril(&self, medium: FlowMedium) -> Handle<StandardMaterial> {
+        self.tendrils[medium_index(medium)].clone()
     }
 
     fn web(&self, relation: ClassRelation) -> Handle<StandardMaterial> {
@@ -96,6 +98,22 @@ impl LivingAssets {
         self.webs[index].clone()
     }
 }
+
+/// The place of a medium in the materials kept per medium.
+const fn medium_index(medium: FlowMedium) -> usize {
+    match medium {
+        FlowMedium::Hours => 0,
+        FlowMedium::Money => 1,
+        FlowMedium::Commodities => 2,
+    }
+}
+
+/// The three media, in the order of the materials kept per medium.
+const MEDIA: [FlowMedium; 3] = [
+    FlowMedium::Hours,
+    FlowMedium::Money,
+    FlowMedium::Commodities,
+];
 
 /// A particle: unlit and lighter than its flow, so it reads as a bead of the flow in motion.
 fn bead(colour: Color) -> StandardMaterial {
@@ -121,16 +139,10 @@ fn setup(
     commands.insert_resource(LivingAssets {
         ball: meshes.add(Sphere::new(1.0).mesh().ico(2).expect("a small subdivision")),
         rod: meshes.add(Cylinder::new(1.0, 1.0)),
-        particles: [
-            FlowMedium::Hours,
-            FlowMedium::Money,
-            FlowMedium::Commodities,
-        ]
-        .map(|medium| materials.add(bead(visuals::medium_colour(medium)))),
-        tendril: materials.add(scene::flow(
-            visuals::medium_colour(FlowMedium::Hours),
-            TENDRIL_ALPHA,
-        )),
+        particles: MEDIA.map(|medium| materials.add(bead(visuals::medium_colour(medium)))),
+        tendrils: MEDIA.map(|medium| {
+            materials.add(scene::flow(visuals::medium_colour(medium), TENDRIL_ALPHA))
+        }),
         webs: ClassRelation::ALL
             .map(|relation| materials.add(strand(scene::class_colour(relation)))),
     });
@@ -162,7 +174,7 @@ pub(crate) fn spawn(
                         radius: scale.radius(flow.amount),
                     },
                     Mesh3d(assets.rod.clone()),
-                    MeshMaterial3d(assets.tendril.clone()),
+                    MeshMaterial3d(assets.tendril(flow.medium())),
                 ));
             }
         }
@@ -251,7 +263,7 @@ fn trace_tendrils(
             continue;
         };
         let radius = positions.radii.get(&node).copied().unwrap_or(0.0);
-        let root = visuals::periphery_root(centre, extent, axis);
+        let root = visuals::tendril_root(flow.kind, centre, extent, axis);
         let tip = centre + (root - centre).normalize_or_zero() * radius;
         let points = visuals::tendril_points(root, tip, axis, scale.share(flow.amount), seconds);
         paths.insert(flow.id.clone(), points);

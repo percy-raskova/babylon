@@ -907,9 +907,12 @@ fn the_arrows_meet_at_the_centre_of_the_workforce_groups() {
         let pointing = head.rotation * Vec3::Y;
         let towards = match arrow.kind {
             FlowKind::Worked => centre - head.translation,
-            FlowKind::Commanded | FlowKind::Distributed | FlowKind::Income | FlowKind::Rent => {
-                head.translation - centre
-            }
+            FlowKind::Commanded
+            | FlowKind::Distributed
+            | FlowKind::Income
+            | FlowKind::Rent
+            | FlowKind::WonFromRent
+            | FlowKind::WonFromProfit => head.translation - centre,
         };
         assert!(pointing.dot(towards) > 0.0, "{}", arrow.id);
     }

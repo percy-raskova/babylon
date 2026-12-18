@@ -54,6 +54,11 @@ use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
 use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
 
+/// The lane of the arrow of a won raise out of the owners' profit, in the lanes of
+/// [`LANE_GAP`]: past the hours commanded back (lane -1), apart from the income (lane 0).
+///
+/// Designed, for display only.
+const WON_LANE: f32 = -2.0;
 /// The vertical field of view of the camera, in radians.
 const FIELD_OF_VIEW: f32 = std::f32::consts::FRAC_PI_4;
 /// The room the fitted camera leaves around the layout, as a share of its extent.
@@ -900,7 +905,10 @@ pub(crate) fn flow_ends(
     let lane = match arrow.kind {
         FlowKind::Worked => 1.0,
         FlowKind::Commanded => -1.0,
-        FlowKind::Distributed | FlowKind::Income | FlowKind::Rent => 0.0,
+        FlowKind::Distributed | FlowKind::Income | FlowKind::Rent | FlowKind::WonFromRent => 0.0,
+        // Out of production beside the class's income, which already holds it: a lane of its
+        // own, past the hours commanded back, so the two arrows of money do not lie on one line.
+        FlowKind::WonFromProfit => WON_LANE,
     };
     let offset = side * lane * (arrow.radius + LANE_GAP);
     let at_node = centre + direction * radius + offset;

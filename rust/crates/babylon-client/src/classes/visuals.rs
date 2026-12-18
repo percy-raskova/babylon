@@ -15,6 +15,9 @@
 //!   ([`periphery_root`]). It is as wide where it meets its class as the rent is on the scale
 //!   of hours, and it writhes as far as the rent's share of the heaviest flow of hours
 //!   ([`tendril_points`]). A class with no rent has no tendril.
+//! - The part of a class's won raise past the clock (ADR366), which its rent share already
+//!   holds, is a gold tendril of money rooted beside its rent's ([`tendril_root`]), on the scale
+//!   of money; the rest of the raise is an arrow of money out of production.
 //! - A class is webbed to the groups and the owners it shares households with ([`class_webs`]):
 //!   a translucent web in its colour, each spoke as strong as the share of the class's linked
 //!   households on it.
@@ -31,7 +34,7 @@ use std::f32::consts::{PI, TAU};
 use babylon_persistence::observer_reader::{ClassNode, ClassRelation};
 use bevy::prelude::*;
 
-use super::mapping::{self, ClassScene, FlowAmount, FlowMedium, SceneFlow};
+use super::mapping::{self, ClassScene, FlowAmount, FlowKind, FlowMedium, SceneFlow};
 use crate::observer_theme as theme;
 
 /// The radius of the shaft of the heaviest flow of hours in the scene.
@@ -55,6 +58,11 @@ pub(crate) const PARTICLE_LAP_SECONDS: f32 = 3.0;
 /// How far beyond the extent of the layout a tendril of imperial rent is rooted, as a multiple
 /// of the extent. The camera fits the layout alone, so the root lies past the edge of the view.
 pub(crate) const PERIPHERY_REACH: f32 = 1.8;
+/// How far the root of a won raise's tendril is turned about the axis from the root of its
+/// class's rent, in radians, so the gold tendril and the red one part.
+///
+/// Designed, for display only.
+pub(crate) const WON_ROOT_TURN: f32 = 0.35;
 /// The segments of one tendril.
 pub(crate) const TENDRIL_SEGMENTS: usize = 14;
 /// How far the heaviest tendril writhes to either side, as a share of its length.
@@ -188,6 +196,19 @@ pub(crate) fn periphery_root(class: Vec3, extent: f32, axis: Vec3) -> Vec3 {
         .try_normalize()
         .unwrap_or_else(|| axis.any_orthonormal_vector());
     out * extent.max(f32::EPSILON) * PERIPHERY_REACH
+}
+
+/// Where a tendril of `kind` into a class at `class` is rooted: a rent's at
+/// [`periphery_root`]; a won raise's past the clock as far out, turned [`WON_ROOT_TURN`] about
+/// `axis`, so it reaches in beside the rent that pays it and not along it.
+pub(crate) fn tendril_root(kind: FlowKind, class: Vec3, extent: f32, axis: Vec3) -> Vec3 {
+    let root = periphery_root(class, extent, axis);
+    match kind {
+        FlowKind::WonFromRent => {
+            Quat::from_axis_angle(axis.try_normalize().unwrap_or(Vec3::Y), WON_ROOT_TURN) * root
+        }
+        _ => root,
+    }
 }
 
 /// The points of a tendril from its `root` to its `tip`, [`TENDRIL_SEGMENTS`] segments,

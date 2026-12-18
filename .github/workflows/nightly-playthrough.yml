@@ -330,14 +330,25 @@ jobs:
             cat "$RUNNER_TEMP/report/summary.md"
           } > "$body"
           if [ "$RED" = true ]; then
+            # A red night is a red alert, as for the nightly full suite: the
+            # issue carries the red label and is pinned to the top of the list.
+            # An existing label answers 422, so a failed create is fine.
+            gh api "repos/$REPO/labels" -f name=nightly-red -f color=b60205 \
+              -f "description=Nightly full suite is red" --silent || true
+            gh api "repos/$REPO/labels" -f name=red -f color=d73a4a \
+              -f "description=Red alert: a gate is failing on dev" --silent || true
             if [ -n "$open" ]; then
               gh api "repos/$REPO/issues/$open/comments" -F "body=@$body" --silent
+              gh api "repos/$REPO/issues/$open/labels" -f "labels[]=red" --silent
               echo "Commented on #$open"
             else
-              gh api "repos/$REPO/issues" -f "title=$prefix (ADR343 economy criteria)" \
-                -F "body=@$body" -f "labels[]=nightly-red" --jq '"Opened #\(.number)"'
+              open="$(gh api "repos/$REPO/issues" -f "title=$prefix (ADR343 economy criteria)" \
+                -F "body=@$body" -f "labels[]=nightly-red" -f "labels[]=red" --jq '.number')"
+              echo "Opened #$open"
             fi
+            gh issue pin "$open" --repo "$REPO" || echo "warning: could not pin #$open" >&2
           elif [ -n "$open" ]; then
+            gh issue unpin "$open" --repo "$REPO" || echo "warning: could not unpin #$open" >&2
             {
               echo "Green again: $RUN_URL"
               echo

@@ -14,9 +14,9 @@ use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerEngagementOffer, OrganizerView,
 };
 use babylon_practice_contract::{
-    EngagementAct, EngagementCard, EngagementLane, EngagementProgress, EngagementSide,
-    EngagementStatus, EngagementWord, OrganizerEngagement, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS,
-    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    EngagementAct, EngagementCard, EngagementLane, EngagementOutcome, EngagementProgress,
+    EngagementResult, EngagementSide, EngagementStatus, EngagementWord, OrganizerEngagement,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -309,6 +309,24 @@ fn append_last_draw(text: &mut String, progress: &EngagementProgress) {
     let _ = writeln!(text, "The State's last draw: {}", shares.join(" · "));
 }
 
+/// What the fight means for the class orientation: whether the organization came through the
+/// State's action, which proves the provision it brings its members' households (ADR366 R5). The
+/// Word lane decides only whether a survival the street already showed is read as one.
+fn proof_line(result: &EngagementResult) -> &'static str {
+    if result.came_through() {
+        "The State failed here and the county saw it: this proves what we provide, so our members' households can count on it."
+    } else if matches!(
+        result.outcome,
+        EngagementOutcome::Clean | EngagementOutcome::Costly
+    ) {
+        "We held the street, but the county reads it the State's way: it proves nothing about what we provide."
+    } else if result.outcome == EngagementOutcome::Blown {
+        "The State held the street: this proves nothing about what we provide."
+    } else {
+        "We refused battle: this proves nothing about what we provide."
+    }
+}
+
 fn append_fight(
     text: &mut String,
     table: &ContactTable,
@@ -363,6 +381,7 @@ fn append_fight(
                 EngagementWord::Lost => "the county reads it the State's way",
             };
             let _ = write!(text, "\nOutcome: {} · {word}", result.outcome.label());
+            let _ = write!(text, "\n{}", proof_line(result));
             if !result.lost.is_empty() {
                 let lost: Vec<String> = result
                     .lost
@@ -719,5 +738,33 @@ mod tests {
         append_deck(&mut text, &table, &offer);
         assert!(text.contains("Supporters · Word · heavy · 6 people · LOADED"));
         assert!(text.contains("loaded 1 of 6"));
+    }
+
+    fn finished(outcome: EngagementOutcome, word: EngagementWord) -> EngagementResult {
+        EngagementResult {
+            outcome,
+            approach_won: true,
+            decisive: false,
+            escaped: true,
+            word,
+            lost: Vec::new(),
+            captured: Vec::new(),
+            reserves_spent: Vec::new(),
+            readiness_played: 0,
+        }
+    }
+
+    #[test]
+    fn the_outcome_says_whether_the_fight_proves_the_movement_provision() {
+        let proven = |outcome, word| proof_line(&finished(outcome, word));
+        for word in [EngagementWord::Won, EngagementWord::Even] {
+            for outcome in [EngagementOutcome::Clean, EngagementOutcome::Costly] {
+                assert!(proven(outcome, word).contains("proves what we provide"));
+            }
+        }
+        assert!(proven(EngagementOutcome::Clean, EngagementWord::Lost)
+            .contains("the county reads it the State's way"));
+        assert!(proven(EngagementOutcome::Blown, EngagementWord::Won).contains("proves nothing"));
+        assert!(proven(EngagementOutcome::Aborted, EngagementWord::Even).contains("proves nothing"));
     }
 }

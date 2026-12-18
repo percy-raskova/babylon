@@ -17,13 +17,19 @@ pub const MAX_MATERIAL_CIRCUIT_ROWS: usize = 65_536;
 /// period. An idle cohort never wears, so it is never retired, and investment grows with the economy: the count
 /// does not level off. At that pace the former 524,288 is reached near period 195, before the verdict at period
 /// 260; this bound, the next power of two, holds the about 846,000 cohorts of period 260 and is reached near
-/// period 295. Installations in work keep `MAX_MATERIAL_CIRCUIT_ROWS`.
+/// period 295. Installations in work keep `MAX_MATERIAL_CIRCUIT_ROWS`. A period's wear receipts keep a smaller
+/// bound of their own, which may refuse the tick first: see `MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD`.
 pub const MAX_INSTALLED_EQUIPMENT_COHORTS: usize = 1_048_576;
 /// Designed ceiling on a period's equipment wear receipts: one for each installed cohort that ran that period.
 /// It stays at 524,288, the cohorts' bound before it was raised, because the stored receipt record's bound
 /// stays where it is: 524,288 more wear rows of 176 bytes would take the largest stored receipt package from
 /// 1,028,328,628 bytes to 1,120,603,316, past PostgreSQL's 1,073,741,823-byte `bytea` limit. A period whose
 /// cohorts would write more is refused.
+///
+/// The same national run wrote 47,277 wear receipts for 55,092 cohorts in period 1, 60,158 for 83,899 in period
+/// 33 and 65,386 for 89,011 in period 37: about three cohorts in four wear, and about five in eight of the
+/// cohorts added since period 21. If those shares hold, this bound refuses the tick when the cohorts number about
+/// 710,000 to 820,000, near periods 235 to 255, before the verdict at 260.
 pub const MAX_EQUIPMENT_WEAR_RECEIPTS_PER_PERIOD: usize = 524_288;
 /// Derived ceiling of the cost book's equipment rows: one for each installed cohort and each installation in
 /// work.

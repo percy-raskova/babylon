@@ -5,6 +5,7 @@ use super::storage_witness::WitnessStart;
 use crate::history_checkpoint;
 use crate::history_checkpoint::HistoryCheckpoint;
 use crate::material_storage::MaterialProvenance;
+use crate::material_storage::PeriodPackages;
 
 use crate::production_projection::diagnostics::{self, Stage};
 
@@ -610,10 +611,12 @@ impl MaterialHistory {
                 resolver: Some(expected.stable_resolver()),
             },
             index,
-            &register_storage_bytes,
-            receipts
-                .as_deref()
-                .ok_or(ObserverEconomyError::InvalidProjection)?,
+            PeriodPackages::stored_form(
+                &register_storage_bytes,
+                receipts
+                    .as_deref()
+                    .ok_or(ObserverEconomyError::InvalidProjection)?,
+            ),
             &lookup.lookup,
             lookup.chain,
         )
@@ -728,10 +731,12 @@ impl MaterialHistory {
                 resolver: Some(expected.stable_resolver()),
             },
             index,
-            &register_storage_bytes,
-            receipts
-                .as_deref()
-                .ok_or(ObserverEconomyError::InvalidProjection)?,
+            PeriodPackages::stored_form(
+                &register_storage_bytes,
+                receipts
+                    .as_deref()
+                    .ok_or(ObserverEconomyError::InvalidProjection)?,
+            ),
             &lookup.lookup,
             lookup.chain,
         )

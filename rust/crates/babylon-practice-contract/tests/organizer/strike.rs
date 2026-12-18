@@ -36,6 +36,7 @@ fn standing(period: u64) -> (OrganizerConfig, OrganizerState) {
         asked_steps: 2,
         called_period: period,
         workplace: None,
+        line: None,
     });
     (config, state)
 }
@@ -134,6 +135,7 @@ fn a_call_costs_the_contact_hours_and_writes_what_is_asked_as_the_organizations_
             asked_steps: 2,
             called_period: 4,
             workplace: None,
+            line: None,
         })
     );
     babylon_practice_contract::validate_organizer_receipt(receipt).expect("the receipt holds");
@@ -332,6 +334,7 @@ fn a_standing_call_needs_the_terms_and_a_step_in_range() {
         asked_steps: ORGANIZER_MAX_ASKED_STEPS + 1,
         called_period: 5,
         workplace: None,
+        line: None,
     });
     assert_eq!(
         babylon_practice_contract::validate_organizer_state(&wide),
@@ -342,6 +345,7 @@ fn a_standing_call_needs_the_terms_and_a_step_in_range() {
         asked_steps: 1,
         called_period: 6,
         workplace: None,
+        line: None,
     });
     assert_eq!(
         babylon_practice_contract::validate_organizer_state(&later),
@@ -383,6 +387,7 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
                 asked_steps: 2,
                 called_period: 1,
                 workplace: None,
+                line: None,
             }),
             pay: None,
             fund: None,
@@ -503,6 +508,7 @@ fn a_call_spends_the_readiness_it_needed() {
             asked_steps: 2,
             called_period: 4,
             workplace: None,
+            line: None,
         })
     );
     assert_eq!(
@@ -565,6 +571,7 @@ fn the_other_refusals_of_a_call_come_before_readiness_and_a_withdrawal_needs_non
         asked_steps: 2,
         called_period: 5,
         workplace: None,
+        line: None,
     });
     assert_eq!(
         refusal(&config, &state, call(1)),

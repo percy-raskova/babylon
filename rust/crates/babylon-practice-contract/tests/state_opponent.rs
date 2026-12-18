@@ -103,6 +103,7 @@ fn decision() -> CityPdDecisionReceipt {
         period: 1,
         decision_basis_digest: [4; 32],
         decision: CityPdDecision::Selected(intent()),
+        roll: None,
     };
     d.decision_id = practice_contract::city_pd_decision_id(&d).expect("valid City PD test fixture");
     d

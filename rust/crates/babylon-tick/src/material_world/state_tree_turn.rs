@@ -14,7 +14,7 @@
 //! public work raises the count; an act leaves it 13 periods after it
 //! happened, so quiet periods let it fall.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_material_circuit::{CircuitAccounting, DebtBook, MaterialCircuitState};
 use babylon_practice_contract::{
@@ -114,7 +114,11 @@ pub fn force_share(config: &CityPdConfig, material: &MaterialCircuitState) -> Op
 }
 
 /// The State's tree turn at the end of `period`. `known_members` is the
-/// number of members City PD's file names.
+/// number of members City PD's file names, and `detained` the forces that
+/// began a detention in a period before `period`
+/// ([`babylon_practice_contract::CityPdDetentionRecord::detained_before`]): a
+/// node a higher tier pays for is adopted only once the tier below it has
+/// detained (the Director's ruling of 2026-12-16).
 ///
 /// Each held node's upkeep is charged to its payer's paid time, City PD's from
 /// `config` and the state and federal forces' from `forces`, and a node whose
@@ -134,9 +138,19 @@ pub fn state_tree_turn(
     cases: &[CityPdCase],
     record: &StateTreeRecord,
     known_members: u64,
+    detained: &BTreeSet<ForceKind>,
     period: u64,
 ) -> Result<StateTreeTurn, CityPdRegisterError> {
-    state_tree_turn_paid(config, None, forces, cases, record, known_members, period)
+    state_tree_turn_paid(
+        config,
+        None,
+        forces,
+        cases,
+        record,
+        known_members,
+        detained,
+        period,
+    )
 }
 
 /// [`state_tree_turn`] on City PD's paid time: `paid` is the payroll paid and asked at the last opening
@@ -146,6 +160,10 @@ pub fn state_tree_turn(
 /// # Errors
 ///
 /// As [`state_tree_turn`], and [`CityPdRegisterError::Payroll`] for a share outside nothing to the whole.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each reading of City PD's close is supplied by the register that owns it"
+)]
 pub fn state_tree_turn_paid(
     config: &CityPdConfig,
     paid: Option<(i128, i128)>,
@@ -153,6 +171,7 @@ pub fn state_tree_turn_paid(
     cases: &[CityPdCase],
     record: &StateTreeRecord,
     known_members: u64,
+    detained: &BTreeSet<ForceKind>,
     period: u64,
 ) -> Result<StateTreeTurn, CityPdRegisterError> {
     let catalog = babylon_practice_contract::state_tree_catalog();
@@ -182,6 +201,7 @@ pub fn state_tree_turn_paid(
         &settlement.holding,
         &record.memory,
         &threat,
+        detained,
         available,
         STATE_TREE_UPKEEP_HORIZON_PERIODS,
     );
@@ -311,6 +331,7 @@ pub(super) mod tests {
             &open_cases(1),
             &opening(),
             0,
+            &BTreeSet::new(),
             3,
         )
         .expect("a turn");
@@ -325,6 +346,7 @@ pub(super) mod tests {
             &open_cases(1),
             &first.record,
             0,
+            &BTreeSet::new(),
             4,
         )
         .expect("a turn");
@@ -344,6 +366,7 @@ pub(super) mod tests {
             &open_cases(2),
             &same.record,
             0,
+            &BTreeSet::new(),
             5,
         )
         .expect("a turn");
@@ -362,6 +385,7 @@ pub(super) mod tests {
             &open_cases(1),
             &opening(),
             0,
+            &BTreeSet::new(),
             3,
         )
         .expect("a turn");
@@ -435,6 +459,7 @@ pub(super) mod tests {
             &file_after(&acts, 2),
             &opening,
             1,
+            &BTreeSet::new(),
             2,
         )
         .expect("a turn");
@@ -449,6 +474,7 @@ pub(super) mod tests {
             &file_after(&acts, 3),
             &second.record,
             1,
+            &BTreeSet::new(),
             3,
         )
         .expect("a turn");
@@ -467,12 +493,13 @@ pub(super) mod tests {
             &file_after(&acts, 4),
             &third.record,
             1,
+            &below_detained(),
             4,
         )
         .expect("a turn");
         assert_eq!(fourth.threat.public_acts_last_13, 3);
         // The next node, the fusion center, is the state force's to pay for (ADR347 C.2), and
-        // this campaign carries no state force.
+        // this campaign carries no state force, so even after City PD has detained it holds.
         assert_eq!(
             fourth.decision,
             StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
@@ -511,6 +538,7 @@ pub(super) mod tests {
                 &file_after(&quiet, period),
                 &record,
                 1,
+                &BTreeSet::new(),
                 period,
             )
             .expect("a turn")
@@ -530,6 +558,7 @@ pub(super) mod tests {
             &file_after(&quiet, 19),
             &record,
             1,
+            &BTreeSet::new(),
             19,
         )
         .expect("a turn");
@@ -548,6 +577,7 @@ pub(super) mod tests {
                 &file_after(&resumed, period),
                 &record,
                 1,
+                &BTreeSet::new(),
                 period,
             )
             .expect("a turn");
@@ -589,8 +619,16 @@ pub(super) mod tests {
         cases.push(strike);
         cases.push(documented(10, 4, 5));
         let force = config(3529);
-        let counted = state_tree_turn(&force, &StateForces::default(), &cases, &opening(), 0, 5)
-            .expect("a turn");
+        let counted = state_tree_turn(
+            &force,
+            &StateForces::default(),
+            &cases,
+            &opening(),
+            0,
+            &BTreeSet::new(),
+            5,
+        )
+        .expect("a turn");
         assert_eq!(
             (
                 counted.threat.open_cases,
@@ -612,6 +650,7 @@ pub(super) mod tests {
             &open_cases(1),
             &opening(),
             0,
+            &BTreeSet::new(),
             3,
         )
         .expect("a turn");
@@ -623,6 +662,7 @@ pub(super) mod tests {
                 &open_cases(1),
                 &opening(),
                 0,
+                &BTreeSet::new(),
                 3
             )
             .expect("a turn")
@@ -634,6 +674,7 @@ pub(super) mod tests {
             &open_cases(1),
             &opening(),
             0,
+            &BTreeSet::new(),
             3,
         )
         .expect("a turn");
@@ -671,6 +712,7 @@ pub(super) mod tests {
             &cases,
             &opening,
             0,
+            &BTreeSet::new(),
             1,
         )
         .expect("a turn");
@@ -716,9 +758,24 @@ pub(super) mod tests {
         }
     }
 
+    /// City PD and the state force have each detained in an earlier period, so each tier above
+    /// may join.
+    pub(in crate::material_world) fn below_detained() -> BTreeSet<ForceKind> {
+        BTreeSet::from([ForceKind::CityPd, ForceKind::StatePolice])
+    }
+
     /// Play turns from the opening, one more open case each period, and return
-    /// the turns.
+    /// the turns, City PD and the state force having each detained before.
     fn grow(forces: &StateForces, periods: u8) -> Vec<StateTreeTurn> {
+        grow_after(forces, periods, &below_detained())
+    }
+
+    /// [`grow`] with the forces of `detained` having detained before.
+    fn grow_after(
+        forces: &StateForces,
+        periods: u8,
+        detained: &BTreeSet<ForceKind>,
+    ) -> Vec<StateTreeTurn> {
         let pd = config(3529);
         let mut record = opening();
         let mut turns = Vec::new();
@@ -729,6 +786,7 @@ pub(super) mod tests {
                 &open_cases(period),
                 &record,
                 0,
+                detained,
                 u64::from(period),
             )
             .expect("a turn");
@@ -808,6 +866,7 @@ pub(super) mod tests {
             &open_cases(5),
             &federal.record,
             0,
+            &below_detained(),
             5,
         )
         .expect("a turn");
@@ -849,6 +908,7 @@ pub(super) mod tests {
             &open_cases(4),
             &all_held,
             0,
+            &below_detained(),
             5,
         )
         .expect("a turn");
@@ -874,5 +934,57 @@ pub(super) mod tests {
             assert_eq!(with.available, without.available);
             assert_eq!(with.remaining, without.remaining);
         }
+    }
+
+    #[test]
+    fn a_higher_tier_joins_only_after_the_tier_below_has_detained() {
+        let decisions = |detained: &BTreeSet<ForceKind>| -> Vec<StateAdoptionDecision> {
+            grow_after(&forces(3856, 1100), 4, detained)
+                .into_iter()
+                .map(|turn| turn.decision)
+                .collect()
+        };
+        let adopt = |slug: &str| {
+            StateAdoptionDecision::Adopt(TreeNodeId::new(slug).expect("an authored slug"))
+        };
+        let waiting = StateAdoptionDecision::Hold(StateHoldReason::TierBelowHasNotDetained);
+        // No force has detained: City PD's nodes come as the threat grows, and the state force
+        // waits for City PD's first detention however the threat grows.
+        assert_eq!(
+            decisions(&BTreeSet::new()),
+            [
+                adopt(DETAIN_KNOWN_ORGANIZERS),
+                adopt(WATCH_THE_WORKPLACE),
+                waiting.clone(),
+                waiting.clone()
+            ]
+        );
+        // City PD has detained and the organization outlasted it: the state force joins, and
+        // the federal force waits for the state force's own detention.
+        assert_eq!(
+            decisions(&BTreeSet::from([ForceKind::CityPd])),
+            [
+                adopt(DETAIN_KNOWN_ORGANIZERS),
+                adopt(WATCH_THE_WORKPLACE),
+                adopt(FUSION_CENTER),
+                waiting
+            ]
+        );
+        // A detention by the state force alone opens nothing: the fusion center waits for City
+        // PD's.
+        let skipped = grow_after(
+            &forces(3856, 1100),
+            3,
+            &BTreeSet::from([ForceKind::StatePolice]),
+        );
+        assert_eq!(
+            skipped[2].decision,
+            StateAdoptionDecision::Hold(StateHoldReason::TierBelowHasNotDetained)
+        );
+        assert_eq!(
+            skipped[2].record.memory.last_adoption_period,
+            Some(2),
+            "a turn that waits remembers nothing new"
+        );
     }
 }

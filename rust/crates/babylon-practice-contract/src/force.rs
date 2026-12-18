@@ -131,6 +131,18 @@ impl ForceKind {
         }
     }
 
+    /// The force one tier below: City PD under the state force and the state force under
+    /// the federal force; none under City PD. A tier joins the State's tree only once the
+    /// tier below it has detained (the Director's ruling of 2026-12-16).
+    #[must_use]
+    pub const fn tier_below(self) -> Option<Self> {
+        match self {
+            Self::CityPd => None,
+            Self::StatePolice => Some(Self::CityPd),
+            Self::Federal => Some(Self::StatePolice),
+        }
+    }
+
     /// The State tree node whose tag opens the force's detention act (ADR347 C.1).
     #[must_use]
     pub const fn detention_node(self) -> &'static str {

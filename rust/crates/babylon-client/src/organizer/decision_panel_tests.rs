@@ -40,6 +40,7 @@ fn ranked(byte: u8, documented_ties: u64, recent_records: u64) -> RankedParticip
         organization_id: 90,
         documented_ties,
         recent_records,
+        former_member: false,
     }
 }
 
@@ -67,6 +68,7 @@ fn pending(chosen: u8) -> PendingDetention {
                 price_hours: 24,
                 price_micros: 576_000_000,
             }),
+            roll: None,
         },
         ranking: vec![ranked(0xa1, 5, 0), ranked(0xb2, 3, 1), ranked(0xc3, 3, 0)],
         available: EventCost {

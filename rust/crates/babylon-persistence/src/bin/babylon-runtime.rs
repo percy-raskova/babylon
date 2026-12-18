@@ -167,6 +167,8 @@ enum Command {
     Probe,
     Session {
         defines: PathBuf,
+        /// The mods folder a new national game reads its added rules from.
+        mods: Option<PathBuf>,
     },
     ProvisionReaders,
     Archive,
@@ -180,7 +182,7 @@ enum Command {
 fn main() -> ExitCode {
     let Ok(command) = parse_command(std::env::args_os().skip(1)) else {
         eprintln!(
-            "babylon-runtime: expected describe, bootstrap, preflight, run --ticks N [--report-jsonl PATH] [--choice-receipts-jsonl PATH] [--restart-every N], probe, archive, archive-worker --once, michigan-smoke [--report-jsonl PATH] [--choice-receipts-jsonl PATH], provision-readers, or session --stdio --defines PATH"
+            "babylon-runtime: expected describe, bootstrap, preflight, run --ticks N [--report-jsonl PATH] [--choice-receipts-jsonl PATH] [--restart-every N], probe, archive, archive-worker --once, michigan-smoke [--report-jsonl PATH] [--choice-receipts-jsonl PATH], provision-readers, or session --stdio --defines PATH [--mods DIR]"
         );
         return ExitCode::from(2);
     };
@@ -289,9 +291,13 @@ fn execute(command: Command, config: &Config) -> Result<(), String> {
                 choice_receipt_writer.as_mut(),
             )?;
         }
-        Command::Session { defines } => {
-            babylon_persistence::runtime_session::run_runtime_session_stdio(config, &defines)
-                .map_err(|error| error.to_string())?;
+        Command::Session { defines, mods } => {
+            babylon_persistence::runtime_session::run_runtime_session_stdio(
+                config,
+                &defines,
+                mods.as_deref(),
+            )
+            .map_err(|error| error.to_string())?;
         }
         Command::ProvisionReaders => {
             SemanticArchiveStore::new(config)
@@ -1279,6 +1285,32 @@ fn hex_bytes(bytes: &[u8]) -> String {
     encoded
 }
 
+/// `session --stdio --defines PATH [--mods DIR]`, after its command word.
+fn parse_session(mut args: impl Iterator<Item = OsString>) -> Result<Command, ()> {
+    if args.next() != Some(OsString::from("--stdio")) {
+        return Err(());
+    }
+    if args.next() != Some(OsString::from("--defines")) {
+        return Err(());
+    }
+    let defines = PathBuf::from(args.next().ok_or(())?);
+    if defines.as_os_str().is_empty() {
+        return Err(());
+    }
+    let mods = match args.next() {
+        None => None,
+        Some(flag) if flag == OsStr::new("--mods") => {
+            let mods = PathBuf::from(args.next().ok_or(())?);
+            if mods.as_os_str().is_empty() || args.next().is_some() {
+                return Err(());
+            }
+            Some(mods)
+        }
+        Some(_) => return Err(()),
+    };
+    Ok(Command::Session { defines, mods })
+}
+
 fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, ()> {
     let Some(command) = args.next() else {
         return Err(());
@@ -1291,19 +1323,7 @@ fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, ()
         value if value == OsStr::new("preflight") && args.next().is_none() => {
             Ok(Command::Preflight)
         }
-        value if value == OsStr::new("session") => {
-            if args.next() != Some(OsString::from("--stdio")) {
-                return Err(());
-            }
-            if args.next() != Some(OsString::from("--defines")) {
-                return Err(());
-            }
-            let defines = PathBuf::from(args.next().ok_or(())?);
-            if defines.as_os_str().is_empty() || args.next().is_some() {
-                return Err(());
-            }
-            Ok(Command::Session { defines })
-        }
+        value if value == OsStr::new("session") => parse_session(args),
         value if value == OsStr::new("provision-readers") && args.next().is_none() => {
             Ok(Command::ProvisionReaders)
         }
@@ -2321,5 +2341,60 @@ mod tests {
             super::parse_command(vec!["unknown".into()].into_iter()),
             Err(())
         );
+    }
+
+    #[test]
+    fn session_takes_its_defines_and_an_optional_mods_folder() {
+        let args = |words: &[&str]| {
+            words
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>()
+                .into_iter()
+        };
+        assert_eq!(
+            super::parse_command(args(&["session", "--stdio", "--defines", "/d.toml"])),
+            Ok(Command::Session {
+                defines: PathBuf::from("/d.toml"),
+                mods: None,
+            })
+        );
+        assert_eq!(
+            super::parse_command(args(&[
+                "session",
+                "--stdio",
+                "--defines",
+                "/d.toml",
+                "--mods",
+                "/mods"
+            ])),
+            Ok(Command::Session {
+                defines: PathBuf::from("/d.toml"),
+                mods: Some(PathBuf::from("/mods")),
+            })
+        );
+        for refused in [
+            &["session", "--stdio", "--defines", "/d.toml", "--mods"][..],
+            &["session", "--stdio", "--defines", "/d.toml", "--mods", ""],
+            &[
+                "session",
+                "--stdio",
+                "--defines",
+                "/d.toml",
+                "--mods",
+                "/m",
+                "/x",
+            ],
+            &[
+                "session",
+                "--stdio",
+                "--defines",
+                "/d.toml",
+                "--other",
+                "/m",
+            ],
+        ] {
+            assert_eq!(super::parse_command(args(refused)), Err(()), "{refused:?}");
+        }
     }
 }

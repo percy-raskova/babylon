@@ -2,6 +2,7 @@
 use super::preset::NationalGraph;
 use crate::national_economy::grain::NationalGenerationWitness;
 
+use super::mods::ModRules;
 use super::national::NationalSources;
 use super::{
     codec, CatalogGeography, EconomicCatalogError, EconomicCatalogInput, EconomicOpening,
@@ -184,6 +185,29 @@ impl CapturedEconomicCatalog {
         campaign: CampaignId,
         opponent: NationalOpponent,
     ) -> Result<Self> {
+        Self::capture_national(input, campaign, opponent, &ModRules::none())
+    }
+
+    /// Capture a playable national campaign whose rule pack adds a modder's rules after the
+    /// shipped ones. The captured catalog holds the composed bytes, so reopening and replay run
+    /// these rules whatever the mods folder holds later.
+    /// # Errors
+    /// As [`Self::capture_national_campaign`], and [`EconomicCatalogError::RulePack`] when an added
+    /// rule invokes a native operation or the BSL checker or governance tables refuse it.
+    pub fn capture_national_campaign_with_mods(
+        input: EconomicCatalogInput,
+        campaign: CampaignId,
+        mods: &ModRules,
+    ) -> Result<Self> {
+        Self::capture_national(input, campaign, NationalOpponent::CityPd, mods)
+    }
+
+    fn capture_national(
+        input: EconomicCatalogInput,
+        campaign: CampaignId,
+        opponent: NationalOpponent,
+        mods: &ModRules,
+    ) -> Result<Self> {
         if input.organizer.is_some() || input.city_pd.is_some() || input.county_review.is_some() {
             return Err(EconomicCatalogError::Identity);
         }
@@ -237,6 +261,22 @@ impl CapturedEconomicCatalog {
                 SourceArtifactKind::Rules,
                 super::preset::national_county_review_rules(graph, national.class_theory()),
             );
+        }
+        if !mods.is_empty() {
+            let pack = mods.compose(catalog.input.sources[index].bytes());
+            catalog.input.sources[index] = SourceArtifact::capture(SourceArtifactKind::Rules, pack);
+            super::national::admit_rule_pack(&catalog.input, graph, national.class_theory())
+                .map_err(|error| match error {
+                    EconomicCatalogError::RulePack(mut refusal) => {
+                        refusal.mod_file = refusal
+                            .rule_id
+                            .as_deref()
+                            .and_then(|rule_id| mods.file_of(rule_id))
+                            .map(str::to_owned);
+                        EconomicCatalogError::RulePack(refusal)
+                    }
+                    other => other,
+                })?;
         }
         catalog.bytes = codec::encode(&catalog.input, catalog.compiler)?;
         catalog.digest = content_digest::sha256_of(&catalog.bytes);

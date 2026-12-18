@@ -21,8 +21,14 @@
 //! constant that sets where the answer turns. The State adopts when its threat
 //! has grown since its last adoption, by its own counts, and when its own
 //! available hours and money pay the node's cost and upkeep. A node only opens
-//! acts or sets tags, never a numeric bonus. Everything here is a pure value:
-//! no graph mutation and no I/O.
+//! acts or sets tags, never a numeric bonus.
+//!
+//! A higher tier joins only after the tier below it has detained (the
+//! Director's ruling of 2026-12-16): the state force's fusion center only once
+//! City PD has detained someone and the organization has outlasted it, and the
+//! federal force's charges only once the state force has. Escalation answers
+//! the organization's survival, not one more documented act. Everything here
+//! is a pure value: no graph mutation and no I/O.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -359,6 +365,10 @@ impl StateTreeMemory {
 pub enum StateHoldReason {
     /// Every node in the catalog is held or not yet open.
     NothingLeft,
+    /// The next node's payer is a tier above City PD, and the tier below it has not yet
+    /// detained anyone in a period before this one: the organization has not yet outlasted a
+    /// detention by that tier.
+    TierBelowHasNotDetained,
     /// The threat has not grown since the last adoption.
     ThreatNotGrown,
     /// The State cannot pay the next node's cost plus its upkeep over the
@@ -400,25 +410,43 @@ fn after_upkeep(available: EventCost, upkeep: EventCost, periods: u64) -> Option
     (remaining.money_micros >= 0).then_some(remaining)
 }
 
+/// Whether the tier below the payer of `node` has detained, as a higher tier
+/// requires before it joins (the Director's ruling of 2026-12-16): always for
+/// a node City PD pays for, and for a node a higher force pays for only when
+/// `detained`, the forces that began a detention in a period before the one
+/// the State decides in, holds the force one tier below that payer.
+#[must_use]
+pub fn tier_below_has_detained(node: &TreeNodeId, detained: &BTreeSet<ForceKind>) -> bool {
+    state_tree_payer(node)
+        .and_then(ForceKind::tier_below)
+        .is_none_or(|below| detained.contains(&below))
+}
+
 /// Decide whether the State adopts its next node this period.
 ///
-/// The State adopts the next node in line only when `threat_now` has grown
-/// since [`StateTreeMemory::threat_at_last_adoption`] and `available` pays
-/// the node's cost plus its upkeep for `upkeep_horizon_periods` periods, the
-/// State's own budget period. The checks run in this order: nothing left,
-/// threat not grown, cannot pay.
+/// The State adopts the next node in line only when the tier below the node's
+/// payer has detained ([`tier_below_has_detained`] of `detained`), when
+/// `threat_now` has grown since [`StateTreeMemory::threat_at_last_adoption`]
+/// and when `available` pays the node's cost plus its upkeep for
+/// `upkeep_horizon_periods` periods, the State's own budget period. The checks
+/// run in this order: nothing left, tier below has not detained, threat not
+/// grown, cannot pay.
 #[must_use]
 pub fn decide_state_adoption(
     catalog: &TreeCatalog,
     holding: &TreeHolding,
     memory: &StateTreeMemory,
     threat_now: &PerceivedThreat,
+    detained: &BTreeSet<ForceKind>,
     available: EventCost,
     upkeep_horizon_periods: u64,
 ) -> StateAdoptionDecision {
     let Some(next) = state_tree_next_in_line(catalog, holding) else {
         return StateAdoptionDecision::Hold(StateHoldReason::NothingLeft);
     };
+    if !tier_below_has_detained(&next.id, detained) {
+        return StateAdoptionDecision::Hold(StateHoldReason::TierBelowHasNotDetained);
+    }
     if !threat_now.has_grown_since(&memory.threat_at_last_adoption) {
         return StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown);
     }

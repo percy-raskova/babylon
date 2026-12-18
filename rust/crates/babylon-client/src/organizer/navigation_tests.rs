@@ -10,6 +10,7 @@ use bevy::input::ButtonState;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
+use bevy::ui_widgets::Button;
 use ui::OrganizerAction;
 
 use crate::observer::ObserverSession;
@@ -76,6 +77,36 @@ fn visible(world: &World, entity: Entity) -> bool {
         cursor = world.get::<ChildOf>(current).map(ChildOf::parent);
     }
     inside_modal
+}
+
+#[test]
+fn the_masthead_offers_the_class_graph_by_a_visible_button_that_names_its_key() {
+    let mut app = app();
+    assert_eq!(
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer)
+    );
+    let world = app.world_mut();
+    let buttons: Vec<Entity> = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _)| text.0 == crate::classes::OPEN_LABEL)
+        .map(|(_, parent)| parent.parent())
+        .collect();
+    assert_eq!(
+        buttons.len(),
+        1,
+        "one entry to the class graph in the masthead"
+    );
+    let world = app.world();
+    assert!(
+        world.get::<Button>(buttons[0]).is_some(),
+        "the entry is a button"
+    );
+    assert!(
+        visible(world, buttons[0]),
+        "the entry shows in the workspace"
+    );
 }
 
 #[test]

@@ -487,6 +487,7 @@ fn a_refused_successor_leaves_the_published_register_unchanged() {
                 &[],
                 &babylon_practice_contract::StateForces::default(),
                 None,
+                None,
             )
             .err(),
         Some(MaterialWorldError::PeriodMismatch)

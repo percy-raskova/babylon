@@ -5,17 +5,17 @@ use bevy::prelude::*;
 use super::{drawn, labels, scene};
 use crate::class_graph;
 use crate::class_layout::HypergraphLayoutPlugin;
-use crate::navigation::{Navigate, Navigation, NavigationSet, Perspective, Reach, Workspace};
+use crate::navigation::{Navigate, Navigation, NavigationSet, Reach, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::ObserverFeedback;
+use crate::observer_ui::ObserverCommand;
 
 /// The key that opens the workspace from the live world.
 const ENTRY_KEY: KeyCode = KeyCode::KeyG;
 
-/// What the known-only view says in place of the class values (rule UI-09).
-pub(crate) const KNOWN_ONLY_REFUSAL: &str =
-    "KNOWN ONLY · The class hypergraph is a full-view reading. Switch the view to read its values.";
+/// The words of the shell's button that opens the workspace ([`ObserverCommand::Classes`]).
+/// They name [`ENTRY_KEY`], so the button is also the hint for the key.
+pub(crate) const OPEN_LABEL: &str = "Classes [G]";
 
 /// What the player asks of the Classes workspace.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,8 +37,8 @@ pub struct ClassesPlugin;
 
 impl Plugin for ClassesPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ObserverFeedback>()
-            .add_message::<ClassesCommand>()
+        app.add_message::<ClassesCommand>()
+            .add_message::<ObserverCommand>()
             .add_plugins(HypergraphLayoutPlugin)
             .add_systems(Update, inputs.in_set(ObserverSet::Input))
             .add_systems(
@@ -72,15 +72,19 @@ fn inputs(
 
 fn navigate(
     mut commands: MessageReader<ClassesCommand>,
+    mut shell: MessageReader<ObserverCommand>,
     position: Navigation,
-    time: Res<Time>,
-    mut feedback: ResMut<ObserverFeedback>,
     mut intents: MessageWriter<Navigate>,
 ) {
     // The reducer applies an intent after this system, so the commands of one frame follow
-    // the place in this value, and the last one is asked for once.
+    // the place in this value, and the last one is asked for once. The shell's button sends
+    // `ObserverCommand::Classes` through the shell's own handlers; it asks what `Open` asks.
     let mut reach = Reach::from(&position);
-    for command in commands.read() {
+    let pressed = shell
+        .read()
+        .filter(|command| **command == ObserverCommand::Classes)
+        .map(|_| ClassesCommand::Open);
+    for command in commands.read().copied().chain(pressed) {
         if !position.world_takes_input() {
             continue;
         }
@@ -88,9 +92,6 @@ fn navigate(
             ClassesCommand::Open => {
                 reach.enter(Workspace::Classes);
                 intents.write(Navigate::ClosePopover);
-                if position.perspective() == Perspective::PlayerKnowledge {
-                    feedback.reject(KNOWN_ONLY_REFUSAL, time.elapsed_secs_f64());
-                }
             }
         }
     }
@@ -153,14 +154,14 @@ mod tests {
     use bevy::camera::visibility::RenderLayers;
     use bevy::prelude::*;
 
-    use super::{support, ClassesCommand, ClassesScene, ENTRY_KEY, KNOWN_ONLY_REFUSAL};
+    use super::{support, ClassesCommand, ClassesScene, ENTRY_KEY, OPEN_LABEL};
     use crate::decision_surface::{DeclaredSurface, SurfaceId};
     use crate::navigation::{
         support as navigation, ClassesRail, NavigationSnapshot as At, Perspective, Place,
         PopoverKind,
     };
     use crate::observer_map3d::CLASSES_LAYER;
-    use crate::observer_ui::ObserverFeedback;
+    use crate::observer_ui::{ObserverCommand, ObserverFeedback};
 
     fn app_at(position: At) -> App {
         let mut app = support::app();
@@ -230,19 +231,39 @@ mod tests {
     }
 
     #[test]
-    fn the_known_only_view_reaches_the_workspace_and_names_what_it_does_not_show() {
+    fn the_shell_button_names_the_entry_key() {
+        assert_eq!(ENTRY_KEY, KeyCode::KeyG);
+        assert_eq!(OPEN_LABEL, "Classes [G]");
+    }
+
+    #[test]
+    fn the_shell_button_enters_the_workspace_only_while_the_world_takes_input() {
+        let press = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Messages<ObserverCommand>>()
+                .write(ObserverCommand::Classes);
+            app.update();
+            navigation::position(app)
+        };
+        let mut app = app_at(At::in_game_with_popover(PopoverKind::LensPicker));
+        assert_eq!(press(&mut app), At::in_game_at(Place::CLASSES));
+        assert_eq!(navigation::refusals(&app), 0);
+
+        for position in [At::pause_menu(), At::interface_tour(), At::title_home()] {
+            let mut app = app_at(position);
+            assert_eq!(press(&mut app), position);
+        }
+    }
+
+    #[test]
+    fn the_known_only_view_enters_the_workspace_and_refuses_nothing() {
         let mut app = app_at(At::in_game());
+        app.init_resource::<ObserverFeedback>();
         navigation::view(&mut app, Perspective::PlayerKnowledge);
         assert_eq!(open(&mut app), At::in_game_at(Place::CLASSES));
-        assert_eq!(
-            app.world().resource::<ObserverFeedback>().message,
-            Some(KNOWN_ONLY_REFUSAL)
-        );
-
-        let mut full = app_at(At::in_game());
-        assert_eq!(navigation::perspective(&full), Perspective::FullObserver);
-        open(&mut full);
-        assert_eq!(full.world().resource::<ObserverFeedback>().message, None);
+        assert_eq!(navigation::perspective(&app), Perspective::PlayerKnowledge);
+        assert_eq!(app.world().resource::<ObserverFeedback>().message, None);
+        assert_eq!(navigation::refusals(&app), 0);
     }
 
     #[test]

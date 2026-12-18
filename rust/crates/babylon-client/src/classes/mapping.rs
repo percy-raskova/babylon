@@ -15,15 +15,27 @@
 //! [`ClassScene::empty`] names it, and the overlay says so in one line
 //! ([`ClassScene::empty_note`]).
 //!
+//! The scene also holds the flows of ADR322's bridge, from amounts the reading carries and
+//! nothing else: each class's hours worked (`hours`, value produced) into the county's
+//! production, and the hours it commanded back through wages (`hours_commanded_micros`, value
+//! received) out of it. The gap between the two is the transfer the picture shows; no flow is
+//! apportioned from one class to another. Each owner's distributions flow out of production to
+//! its node, in money, since the reading carries no hours for them.
+//!
+//! The known-only view maps the public reading ([`ClassScene::of_public`]): the same class
+//! nodes, the workforce groups by function, and every owner as one node that names no
+//! company. One line names what that reading withholds ([`ClassScene::withheld_note`]).
+//!
 //! The seam for the industry layer is here. A production relation of the supply chain is one
 //! more [`EdgeKind`], with nodes and hyperedges added to the same [`ClassScene`]. A strike
 //! path is then a set of hyperedge ids that the scene lights. Neither exists yet.
 
 use babylon_persistence::observer_reader::{
-    ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph,
-    WorkforceGroupKey, WorkplacePlacement,
+    ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph, OwnersAggregate,
+    PublicClassGraph, PublicLinkTarget, WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
 };
 
+use crate::class_graph::read::ClassGraph;
 use crate::class_layout::{LayoutEdge, LayoutGraph, LayoutGraphError, LayoutNode, NodeKind};
 use crate::human_numbers;
 
@@ -33,6 +45,9 @@ use crate::human_numbers;
 /// of the owners are set against each other, and the largest owner stands at one sixteenth
 /// of the area of the largest class.
 const OWNER_SIZE_DIVISOR: u128 = 16;
+
+/// Millionths of an hour in one hour: the unit of the reading's hours commanded.
+const MICROS_PER_HOUR: u128 = 1_000_000;
 
 /// What a hyperedge of the scene stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -58,6 +73,9 @@ pub(crate) struct SceneNode {
     pub(crate) name: String,
     /// The measured amount the label shows under the name, with its unit.
     pub(crate) measure: String,
+    /// The hours a class worked and the hours it commanded through wages, which the label
+    /// shows under the measure; `None` for every other kind.
+    pub(crate) hours: Option<String>,
 }
 
 /// One member of a hyperedge.
@@ -83,72 +101,114 @@ pub(crate) struct SceneEdge {
     pub(crate) weight: u64,
 }
 
+/// What a flow of the scene carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum FlowKind {
+    /// The hours a class worked, into the county's production (ADR322: value produced).
+    Worked,
+    /// The hours a class commanded back through wages, out of the county's production
+    /// (ADR322 H1 and H4: value received).
+    Commanded,
+    /// An owner's distributions, out of the county's production. The reading carries them in
+    /// money alone, so they take no width on the scale of hours.
+    Distributed,
+}
+
+/// One end of a flow.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum FlowEnd {
+    /// A node of the scene, by its id.
+    Node(String),
+    /// The county's production: where its workforce groups stand.
+    Production,
+}
+
+/// One flow of the scene: an arrow between a node and the county's production.
+///
+/// A flow apportions nothing between classes: each class's hours go into production and come
+/// back out of it, and the gap between the two is what the picture shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SceneFlow {
+    /// The stable id of the flow.
+    pub(crate) id: String,
+    pub(crate) kind: FlowKind,
+    pub(crate) from: FlowEnd,
+    pub(crate) to: FlowEnd,
+    /// The class whose hours flow; `None` for distributions.
+    pub(crate) class: Option<ClassRelation>,
+    /// The hours that flow, in millionths of an hour; `None` for distributions.
+    pub(crate) micro_hours: Option<u128>,
+}
+
 /// The nodes and the hyperedges of one county's class hypergraph.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ClassScene {
     pub(crate) nodes: Vec<SceneNode>,
     pub(crate) edges: Vec<SceneEdge>,
+    /// The flows of hours and of distributions, each class's two in class order, then the
+    /// distributions in the order of the owners.
+    pub(crate) flows: Vec<SceneFlow>,
     /// The classes no household stands in this period, in class order. They have no node.
     pub(crate) empty: Vec<ClassRelation>,
+    /// What the public reading withholds as the figures of one household, one workplace or
+    /// one company; `None` in the full view.
+    pub(crate) withheld: Option<Withheld>,
+}
+
+/// What the public reading withholds, as its counts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Withheld {
+    pub(crate) classes: Vec<ClassRelation>,
+    pub(crate) groups: u64,
+    pub(crate) owners: u64,
+}
+
+/// The largest persons, income and distributions of a reading, which size its nodes.
+#[derive(Clone, Copy)]
+struct Scale {
+    class: u64,
+    income: u64,
+    distribution: u64,
+}
+
+impl Scale {
+    fn of<'a>(classes: impl Iterator<Item = &'a ClassNode> + Clone, distributions: &[u64]) -> Self {
+        let held = classes.filter(|class| class.households > 0);
+        Self {
+            class: held.clone().map(|class| class.persons).max().unwrap_or(0),
+            income: held.map(|class| class.income_micros).max().unwrap_or(0),
+            distribution: distributions.iter().copied().max().unwrap_or(0),
+        }
+    }
+
+    fn owner(self, distributions: u64) -> u64 {
+        owner_size(distributions, self.distribution, self.class)
+    }
 }
 
 impl ClassScene {
-    /// The scene of this reading.
+    /// The scene of a reading of either view.
+    pub(crate) fn of_reading(graph: &ClassGraph) -> Self {
+        match graph {
+            ClassGraph::Full(graph) => Self::of(graph),
+            ClassGraph::Public(graph) => Self::of_public(graph),
+        }
+    }
+
+    /// The scene of the full view's reading.
     pub(crate) fn of(graph: &CountyClassGraph) -> Self {
-        let largest_class = graph
-            .classes
-            .iter()
-            .filter(|class| class.households > 0)
-            .map(|class| class.persons)
-            .max()
-            .unwrap_or(0);
-        let largest_distribution = graph
+        let distributions: Vec<u64> = graph
             .owners
             .iter()
             .map(|owner| owner.distributions_micros)
             .chain(graph.other_owners.map(|rest| rest.distributions_micros))
-            .max()
-            .unwrap_or(0);
-        let largest_income = graph
-            .classes
-            .iter()
-            .filter(|class| class.households > 0)
-            .map(|class| class.income_micros)
-            .max()
-            .unwrap_or(0);
-        let owner_size =
-            |distributions| owner_size(distributions, largest_distribution, largest_class);
-
+            .collect();
+        let scale = Scale::of(graph.classes.iter(), &distributions);
         let mut scene = Self::default();
-        for class in &graph.classes {
-            // A link counts households that stand in its class, so no link of the reading
-            // joins a class that is left out here.
-            if class.households == 0 {
-                scene.empty.push(class.relation);
-                continue;
-            }
-            scene.nodes.push(SceneNode {
-                id: class_id(class.relation),
-                kind: NodeKind::Class,
-                class: Some(class.relation),
-                size: class_size(class, largest_income, largest_class),
-                name: class_name(class.relation).into(),
-                measure: class_measure(class),
-            });
-        }
+        scene.add_classes(&graph.classes, scale);
         for group in &graph.workforces {
-            let anchor = workforce_id(group.key);
-            scene.nodes.push(SceneNode {
-                id: anchor.clone(),
-                kind: NodeKind::WorkforceGroup,
-                class: None,
-                size: group.employed,
-                name: workforce_name(group.key),
-                measure: format!("{} employed", human_numbers::grouped(group.employed.into())),
-            });
             let target = ClassLinkTarget::Workforce(group.key);
-            let id = format!("works:{}", workforce_tag(group.key));
-            scene.join(graph, id, EdgeKind::Workforce, anchor, &target);
+            scene.add_group(group, full_spokes(graph, &target));
         }
         for owner in &graph.owners {
             let anchor = format!("owner:{}", owner.company);
@@ -156,56 +216,193 @@ impl ClassScene {
                 id: anchor.clone(),
                 kind: NodeKind::Owner,
                 class: None,
-                size: owner_size(owner.distributions_micros),
+                size: scale.owner(owner.distributions_micros),
                 name: owner.label.clone().unwrap_or_else(|| owner.company.clone()),
                 measure: distributed(owner.distributions_micros),
+                hours: None,
             });
             let target = ClassLinkTarget::Owner(owner.company.clone());
             let id = format!("owns:{}", owner.company);
-            scene.join(graph, id, EdgeKind::Ownership, anchor, &target);
+            scene.join(
+                id,
+                EdgeKind::Ownership,
+                anchor.clone(),
+                full_spokes(graph, &target),
+            );
+            scene.distribute(&anchor, owner.distributions_micros);
         }
         if let Some(rest) = graph.other_owners {
             scene.nodes.push(SceneNode {
                 id: OTHER_OWNERS_ID.into(),
                 kind: NodeKind::OtherOwners,
                 class: None,
-                size: owner_size(rest.distributions_micros),
+                size: scale.owner(rest.distributions_micros),
                 name: format!(
                     "{} other owners",
                     human_numbers::grouped(rest.companies.into())
                 ),
                 measure: distributed(rest.distributions_micros),
+                hours: None,
             });
             scene.join(
-                graph,
                 "owns:other".into(),
                 EdgeKind::Ownership,
                 OTHER_OWNERS_ID.into(),
-                &ClassLinkTarget::OtherOwners,
+                full_spokes(graph, &ClassLinkTarget::OtherOwners),
             );
+            scene.distribute(OTHER_OWNERS_ID, rest.distributions_micros);
         }
         scene
     }
 
-    /// Adds the hyperedge that joins `anchor` to each class linked to `target`. A target that
-    /// no class is linked to gets no hyperedge: a relation that joins no class is not drawn.
-    fn join(
-        &mut self,
-        graph: &CountyClassGraph,
-        id: String,
-        kind: EdgeKind,
-        anchor: String,
-        target: &ClassLinkTarget,
-    ) {
-        let classes: Vec<SceneSpoke> = graph
-            .links
+    /// The scene of the known-only view's reading: the class totals, the workforce groups by
+    /// function and every owner as one node. It names no company.
+    pub(crate) fn of_public(graph: &PublicClassGraph) -> Self {
+        let distributions: Vec<u64> = graph
+            .owners
             .iter()
-            .filter(|link| &link.target == target)
-            .map(|link| SceneSpoke {
-                node: class_id(link.class),
-                households: link.households,
-            })
+            .map(|owners| owners.distributions_micros)
             .collect();
+        let scale = Scale::of(graph.classes.iter(), &distributions);
+        let mut scene = Self {
+            withheld: Some(Withheld {
+                classes: graph.withheld_classes.clone(),
+                groups: graph.withheld_groups,
+                owners: graph.withheld_owners,
+            }),
+            ..Self::default()
+        };
+        scene.add_classes(&graph.classes, scale);
+        let spokes = |target: PublicLinkTarget| -> Vec<SceneSpoke> {
+            graph
+                .links
+                .iter()
+                .filter(|link| link.target == target)
+                .map(|link| SceneSpoke {
+                    node: class_id(link.class),
+                    households: link.households,
+                })
+                .collect()
+        };
+        for group in &graph.workforces {
+            scene.add_group(group, spokes(PublicLinkTarget::Workforce(group.key)));
+        }
+        if let Some(OwnersAggregate {
+            companies,
+            distributions_micros,
+            ..
+        }) = graph.owners
+        {
+            scene.nodes.push(SceneNode {
+                id: ALL_OWNERS_ID.into(),
+                kind: NodeKind::OtherOwners,
+                class: None,
+                size: scale.owner(distributions_micros),
+                name: format!(
+                    "All owners · {} companies",
+                    human_numbers::grouped(companies.into())
+                ),
+                measure: distributed(distributions_micros),
+                hours: None,
+            });
+            scene.join(
+                "owns:all".into(),
+                EdgeKind::Ownership,
+                ALL_OWNERS_ID.into(),
+                spokes(PublicLinkTarget::Owners),
+            );
+            scene.distribute(ALL_OWNERS_ID, distributions_micros);
+        }
+        scene
+    }
+
+    /// Adds a node and the two flows of hours for each class a household stands in, and names
+    /// each other class as empty.
+    fn add_classes(&mut self, classes: &[ClassNode], scale: Scale) {
+        for class in classes {
+            // A link counts households that stand in its class, so no link of the reading
+            // joins a class that is left out here.
+            if class.households == 0 {
+                self.empty.push(class.relation);
+                continue;
+            }
+            let id = class_id(class.relation);
+            self.nodes.push(SceneNode {
+                id: id.clone(),
+                kind: NodeKind::Class,
+                class: Some(class.relation),
+                size: class_size(class, scale.income, scale.class),
+                name: class_name(class.relation).into(),
+                measure: class_measure(class),
+                hours: Some(class_hours(class)),
+            });
+            let worked = u128::from(class.hours) * MICROS_PER_HOUR;
+            let commanded = u128::from(class.hours_commanded_micros);
+            for (kind, micro_hours, from, to) in [
+                (
+                    FlowKind::Worked,
+                    worked,
+                    FlowEnd::Node(id.clone()),
+                    FlowEnd::Production,
+                ),
+                (
+                    FlowKind::Commanded,
+                    commanded,
+                    FlowEnd::Production,
+                    FlowEnd::Node(id.clone()),
+                ),
+            ] {
+                // No hours flow, so no arrow: the label still reads the zero.
+                if micro_hours == 0 {
+                    continue;
+                }
+                self.flows.push(SceneFlow {
+                    id: format!("{}:{}", flow_tag(kind), class.relation.tag()),
+                    kind,
+                    from,
+                    to,
+                    class: Some(class.relation),
+                    micro_hours: Some(micro_hours),
+                });
+            }
+        }
+    }
+
+    /// Adds the node of a workforce group and its hyperedge to the classes of `spokes`.
+    fn add_group(&mut self, group: &WorkforceGroup, spokes: Vec<SceneSpoke>) {
+        let anchor = workforce_id(group.key);
+        self.nodes.push(SceneNode {
+            id: anchor.clone(),
+            kind: NodeKind::WorkforceGroup,
+            class: None,
+            size: group.employed,
+            name: workforce_name(group.key),
+            measure: format!("{} employed", human_numbers::grouped(group.employed.into())),
+            hours: None,
+        });
+        let id = format!("works:{}", workforce_tag(group.key));
+        self.join(id, EdgeKind::Workforce, anchor, spokes);
+    }
+
+    /// Adds the flow of an owner's distributions from production to its node. An owner that
+    /// distributed nothing has no arrow.
+    fn distribute(&mut self, owner: &str, distributions: u64) {
+        if distributions == 0 {
+            return;
+        }
+        self.flows.push(SceneFlow {
+            id: format!("{}:{owner}", flow_tag(FlowKind::Distributed)),
+            kind: FlowKind::Distributed,
+            from: FlowEnd::Production,
+            to: FlowEnd::Node(owner.into()),
+            class: None,
+            micro_hours: None,
+        });
+    }
+
+    /// Adds the hyperedge that joins `anchor` to the classes of `classes`. An anchor that no
+    /// class is linked to gets no hyperedge: a relation that joins no class is not drawn.
+    fn join(&mut self, id: String, kind: EdgeKind, anchor: String, classes: Vec<SceneSpoke>) {
         if classes.is_empty() {
             return;
         }
@@ -229,14 +426,70 @@ impl ClassScene {
     /// one. The scene is Wayne County's.
     pub(crate) fn empty_note(&self) -> Option<String> {
         let (last, rest) = self.empty.split_last()?;
-        let last = class_name(*last);
-        let named = if rest.is_empty() {
-            last.to_owned()
-        } else {
-            let rest: Vec<_> = rest.iter().copied().map(class_name).collect();
-            format!("{} or {last}", rest.join(", "))
-        };
-        Some(format!("No one reads {named} in Wayne this period"))
+        Some(format!(
+            "No one reads {} in Wayne this period",
+            named_classes(rest, *last)
+        ))
+    }
+
+    /// The one line that names what the public reading withholds; `None` in the full view
+    /// and when it withholds nothing.
+    pub(crate) fn withheld_note(&self) -> Option<String> {
+        let withheld = self.withheld.as_ref()?;
+        let mut parts = Vec::new();
+        if let Some((last, rest)) = withheld.classes.split_last() {
+            parts.push(named_classes(rest, *last));
+        }
+        if withheld.groups > 0 {
+            parts.push(counted(
+                withheld.groups,
+                "workforce group",
+                "workforce groups",
+            ));
+        }
+        if withheld.owners > 0 {
+            parts.push(counted(withheld.owners, "owner", "owners"));
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "Withheld as the figures of one household or one company: {}",
+            parts.join("; ")
+        ))
+    }
+
+    /// The lines that say what the arrows show; `None` while the scene has no flow.
+    pub(crate) fn flows_note(&self) -> Option<String> {
+        if self.flows.is_empty() {
+            return None;
+        }
+        let mut note = String::from(
+            "Arrows meet at the county's production, among its workforce groups: in, the hours \
+             a class worked; out, the hours it commanded back through wages. Width is hours, on \
+             one scale.",
+        );
+        if self
+            .flows
+            .iter()
+            .any(|flow| flow.kind == FlowKind::Distributed)
+        {
+            note.push_str(
+                "\nGold arrows carry the owners' distributions, in dollars: their width measures \
+                 nothing.",
+            );
+        }
+        Some(note)
+    }
+
+    /// The overlay's note: what the arrows show, what the public reading withholds and which
+    /// classes no household stands in, one line each; `None` when there is nothing to say.
+    pub(crate) fn note(&self) -> Option<String> {
+        let lines: Vec<String> = [self.flows_note(), self.withheld_note(), self.empty_note()]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
     /// The graph the layout places.
@@ -260,6 +513,58 @@ impl ClassScene {
         )
     }
 }
+
+/// The classes linked to `target` in the full reading, in class order.
+fn full_spokes(graph: &CountyClassGraph, target: &ClassLinkTarget) -> Vec<SceneSpoke> {
+    graph
+        .links
+        .iter()
+        .filter(|link| &link.target == target)
+        .map(|link| SceneSpoke {
+            node: class_id(link.class),
+            households: link.households,
+        })
+        .collect()
+}
+
+/// The names of `rest` and `last`, as one phrase: "A, B or C".
+fn named_classes(rest: &[ClassRelation], last: ClassRelation) -> String {
+    let last = class_name(last);
+    if rest.is_empty() {
+        return last.to_owned();
+    }
+    let rest: Vec<_> = rest.iter().copied().map(class_name).collect();
+    format!("{} or {last}", rest.join(", "))
+}
+
+fn counted(count: u64, one: &str, many: &str) -> String {
+    format!(
+        "{} {}",
+        human_numbers::grouped(count.into()),
+        if count == 1 { one } else { many }
+    )
+}
+
+/// The word that starts the id of a flow of this kind.
+const fn flow_tag(kind: FlowKind) -> &'static str {
+    match kind {
+        FlowKind::Worked => "worked",
+        FlowKind::Commanded => "commanded",
+        FlowKind::Distributed => "distributed",
+    }
+}
+
+/// The hours a class worked and commanded through wages, as its label shows them.
+fn class_hours(class: &ClassNode) -> String {
+    format!(
+        "{} h worked · {} h commanded through wages",
+        human_numbers::grouped(class.hours.into()),
+        human_numbers::micro_hours_to_hour(class.hours_commanded_micros.into())
+    )
+}
+
+/// The id of the node of every owner in the known-only view.
+const ALL_OWNERS_ID: &str = "owners:all";
 
 /// The id of the node of the owners too small to name.
 const OTHER_OWNERS_ID: &str = "owners:other";
@@ -415,7 +720,8 @@ pub(crate) mod fixture {
     use babylon_kernel::economic_identity::EconomicFunction;
     use babylon_persistence::observer_reader::{
         ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, CountyClassGraph,
-        OtherOwners, OwnerNode, WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
+        OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph, PublicClassLink,
+        PublicLinkTarget, WorkforceGroup, WorkforceGroupKey, WorkplacePlacement,
     };
 
     use crate::class_graph::read;
@@ -469,20 +775,32 @@ pub(crate) mod fixture {
         }
     }
 
+    /// The proletariat's hours worked and commanded through wages: it commands back fewer
+    /// hours than it works.
+    pub(crate) const PROLETARIAN_HOURS: (u64, u64) = (2_000_000, 1_500_000_000_000);
+    /// The labour aristocracy's: it commands back more hours than it works.
+    pub(crate) const ARISTOCRATIC_HOURS: (u64, u64) = (400_000, 600_000_000_000);
+
     /// Six classes, three workforce groups, two named owners and the other owners, with
     /// eight links. The unplaced group and the owner "idle-holdings" have no link. No
-    /// household stands in the public revenue, so the scene leaves that class out.
+    /// household stands in the public revenue, so the scene leaves that class out. Only the
+    /// two wage-selling classes work and command hours, as the class reading writes them.
     pub(crate) fn wayne_graph() -> CountyClassGraph {
         use ClassLinkTarget::{OtherOwners as Rest, Owner, Workforce};
         use ClassRelation::{
             LabourAristocracy, LabourReserve, Lumpen, Ownership, Proletariat, PublicRevenue,
         };
+        let worked = |relation, persons, (hours, commanded)| ClassNode {
+            hours,
+            hours_commanded_micros: commanded,
+            ..class(relation, persons)
+        };
         CountyClassGraph {
             county: read::wayne(),
             households: 700_000,
             classes: [
-                class(Proletariat, 1_200_000),
-                class(LabourAristocracy, 300_000),
+                worked(Proletariat, 1_200_000, PROLETARIAN_HOURS),
+                worked(LabourAristocracy, 300_000, ARISTOCRATIC_HOURS),
                 class(LabourReserve, 150_000),
                 class(Lumpen, 20_000),
                 class(Ownership, 75_000),
@@ -524,15 +842,76 @@ pub(crate) mod fixture {
             ],
         }
     }
+
+    /// The county's public statistics over the same households: the totals of four classes,
+    /// the lumpen withheld as one household's figures, one workforce group and every owner
+    /// as one node.
+    pub(crate) fn wayne_public() -> PublicClassGraph {
+        use ClassRelation::{LabourAristocracy, Lumpen, Ownership, Proletariat};
+        let full = wayne_graph();
+        let link = |class, target, households| PublicClassLink {
+            class,
+            target,
+            households,
+        };
+        PublicClassGraph {
+            county: full.county,
+            households: full.households,
+            classes: full
+                .classes
+                .iter()
+                .copied()
+                .filter(|class| class.relation != Lumpen)
+                .collect(),
+            withheld_classes: vec![Lumpen],
+            workforces: vec![full.workforces[0]],
+            withheld_groups: 2,
+            owners: Some(OwnersAggregate {
+                companies: 414,
+                households: 13_000,
+                distributions_micros: 11_000_000_000_000,
+            }),
+            withheld_owners: 0,
+            links: vec![
+                link(Proletariat, PublicLinkTarget::Workforce(MAKING), 60_000),
+                link(
+                    LabourAristocracy,
+                    PublicLinkTarget::Workforce(MAKING),
+                    25_000,
+                ),
+                link(LabourAristocracy, PublicLinkTarget::Owners, 500),
+                link(Ownership, PublicLinkTarget::Owners, 12_500),
+            ],
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use babylon_persistence::observer_reader::{ClassOrientation, ClassRelation};
 
-    use super::fixture::{self, CARE, MAKING, UNPLACED};
-    use super::{class_name, workforce_id, ClassScene, EdgeKind, SceneEdge, SceneNode, SceneSpoke};
+    use super::fixture::{self, ARISTOCRATIC_HOURS, CARE, MAKING, PROLETARIAN_HOURS, UNPLACED};
+    use super::{
+        class_name, workforce_id, ClassScene, EdgeKind, FlowEnd, FlowKind, SceneEdge, SceneFlow,
+        SceneNode, SceneSpoke,
+    };
     use crate::class_layout::NodeKind;
+
+    fn flow<'scene>(scene: &'scene ClassScene, id: &str) -> &'scene SceneFlow {
+        scene
+            .flows
+            .iter()
+            .find(|flow| flow.id == id)
+            .unwrap_or_else(|| panic!("no flow {id}"))
+    }
+
+    fn production() -> FlowEnd {
+        FlowEnd::Production
+    }
+
+    fn at(id: &str) -> FlowEnd {
+        FlowEnd::Node(id.into())
+    }
 
     fn node<'scene>(scene: &'scene ClassScene, id: &str) -> &'scene SceneNode {
         scene
@@ -895,5 +1274,183 @@ mod tests {
         let again = graph.owners[0].clone();
         graph.owners.push(again);
         assert!(ClassScene::of(&graph).layout().is_err());
+    }
+
+    #[test]
+    fn each_working_class_sends_its_hours_into_production_and_takes_its_hours_back() {
+        let scene = ClassScene::of(&fixture::wayne_graph());
+        let worked = flow(&scene, "worked:proletariat");
+        assert_eq!(worked.kind, FlowKind::Worked);
+        assert_eq!(
+            (&worked.from, &worked.to),
+            (&at("class:proletariat"), &production())
+        );
+        assert_eq!(worked.class, Some(ClassRelation::Proletariat));
+        assert_eq!(
+            worked.micro_hours,
+            Some(u128::from(PROLETARIAN_HOURS.0) * 1_000_000),
+            "hours on the clock, in the millionths the hours commanded are read in"
+        );
+        let commanded = flow(&scene, "commanded:proletariat");
+        assert_eq!(commanded.kind, FlowKind::Commanded);
+        assert_eq!(
+            (&commanded.from, &commanded.to),
+            (&production(), &at("class:proletariat"))
+        );
+        assert_eq!(commanded.micro_hours, Some(u128::from(PROLETARIAN_HOURS.1)));
+        let aristocracy = flow(&scene, "commanded:labour-aristocracy");
+        assert_eq!(
+            aristocracy.micro_hours,
+            Some(u128::from(ARISTOCRATIC_HOURS.1))
+        );
+    }
+
+    #[test]
+    fn a_flow_joins_one_class_to_production_and_never_one_class_to_another() {
+        let scene = ClassScene::of(&fixture::wayne_graph());
+        for flow in &scene.flows {
+            assert!(
+                flow.from == FlowEnd::Production || flow.to == FlowEnd::Production,
+                "{flow:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_class_with_no_hours_has_no_arrow_and_its_label_reads_both_numbers() {
+        let scene = ClassScene::of(&fixture::wayne_graph());
+        let hours: Vec<_> = scene
+            .flows
+            .iter()
+            .filter(|flow| flow.kind != FlowKind::Distributed)
+            .map(|flow| flow.id.as_str())
+            .collect();
+        assert_eq!(
+            hours,
+            [
+                "worked:proletariat",
+                "commanded:proletariat",
+                "worked:labour-aristocracy",
+                "commanded:labour-aristocracy"
+            ]
+        );
+        assert_eq!(
+            node(&scene, "class:proletariat").hours.as_deref(),
+            Some("2,000,000 h worked · 1,500,000 h commanded through wages")
+        );
+        assert_eq!(
+            node(&scene, "class:labour-aristocracy").hours.as_deref(),
+            Some("400,000 h worked · 600,000 h commanded through wages")
+        );
+        assert_eq!(
+            node(&scene, "class:labour-reserve").hours.as_deref(),
+            Some("0 h worked · 0 h commanded through wages")
+        );
+        assert_eq!(
+            node(&scene, "workforce:manufacturing:in-county").hours,
+            None
+        );
+    }
+
+    #[test]
+    fn distributions_flow_out_of_production_to_each_owner_that_was_paid() {
+        let mut graph = fixture::wayne_graph();
+        graph.owners[1].distributions_micros = 0;
+        let scene = ClassScene::of(&graph);
+        let paid: Vec<_> = scene
+            .flows
+            .iter()
+            .filter(|flow| flow.kind == FlowKind::Distributed)
+            .collect();
+        assert_eq!(
+            paid.iter().map(|flow| flow.id.as_str()).collect::<Vec<_>>(),
+            ["distributed:owner:forge-motor", "distributed:owners:other"]
+        );
+        for flow in paid {
+            assert_eq!(flow.from, production());
+            assert_eq!(flow.micro_hours, None, "distributions are money, not hours");
+            assert_eq!(flow.class, None);
+        }
+    }
+
+    #[test]
+    fn the_public_scene_shows_every_owner_as_one_node_and_names_no_company() {
+        let scene = ClassScene::of_public(&fixture::wayne_public());
+        let ids: Vec<_> = scene.nodes.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "class:proletariat",
+                "class:labour-aristocracy",
+                "class:labour-reserve",
+                "class:ownership",
+                "workforce:manufacturing:in-county",
+                "owners:all"
+            ]
+        );
+        let owners = node(&scene, "owners:all");
+        assert_eq!(owners.kind, NodeKind::OtherOwners);
+        assert_eq!(owners.name, "All owners · 414 companies");
+        assert_eq!(owners.measure, "$11,000,000 distributed");
+        for node in &scene.nodes {
+            assert!(
+                !node.name.contains("forge") && !node.name.contains("idle"),
+                "no company is named: {node:?}"
+            );
+        }
+        assert_eq!(
+            edge(&scene, "owns:all").spokes,
+            [
+                spoke("owners:all", 13_000),
+                spoke("class:labour-aristocracy", 500),
+                spoke("class:ownership", 12_500),
+            ]
+        );
+        assert_eq!(flow(&scene, "distributed:owners:all").to, at("owners:all"));
+        // The class totals and their flows are the full view's.
+        let full = ClassScene::of(&fixture::wayne_graph());
+        assert_eq!(
+            node(&scene, "class:proletariat"),
+            node(&full, "class:proletariat")
+        );
+        assert_eq!(
+            flow(&scene, "worked:proletariat"),
+            flow(&full, "worked:proletariat")
+        );
+    }
+
+    #[test]
+    fn the_public_scene_names_what_it_withholds_in_one_line() {
+        let mut graph = fixture::wayne_public();
+        let scene = ClassScene::of_public(&graph);
+        assert_eq!(
+            scene.withheld_note().as_deref(),
+            Some(
+                "Withheld as the figures of one household or one company: Lumpen; 2 workforce \
+                 groups"
+            )
+        );
+        assert_eq!(
+            scene.empty_note().as_deref(),
+            Some("No one reads Public revenue in Wayne this period")
+        );
+        graph.withheld_classes.clear();
+        graph.withheld_groups = 1;
+        graph.owners = None;
+        graph.withheld_owners = 1;
+        assert_eq!(
+            ClassScene::of_public(&graph).withheld_note().as_deref(),
+            Some(
+                "Withheld as the figures of one household or one company: 1 workforce group; \
+                 1 owner"
+            )
+        );
+        graph.withheld_groups = 0;
+        graph.withheld_owners = 0;
+        assert_eq!(ClassScene::of_public(&graph).withheld_note(), None);
+        assert_eq!(
+            ClassScene::of(&fixture::wayne_graph()).withheld_note(),
+            None
+        );
     }
 }

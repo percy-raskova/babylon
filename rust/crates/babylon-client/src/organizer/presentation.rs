@@ -177,6 +177,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "No member works there: a call goes only where we have members."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
+        OrganizerRefusal::StrikeUnderContract => {
+            "Our contract covers that workplace: no call there until its last period has passed."
+        }
         OrganizerRefusal::OrganizeAtUnavailable => {
             "This campaign keeps no workplaces of the county besides our own; there is nowhere else to organize."
         }

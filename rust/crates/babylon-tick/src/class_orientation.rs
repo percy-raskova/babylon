@@ -26,6 +26,16 @@
 //! no longer covers it (the old f to r gate). A class's shares are its persons by corner,
 //! which the class reading already writes; the spread across households is the S-curve.
 //!
+//! A raise an organization's strike won (the Director's ruling of 2026-12-17 on trade-union
+//! strikes) is a concession: a trade-union win raises the winners' odds of surviving by going along,
+//! so the rise on every hour paid at the won workplace, member or not (PF11), counts on the order's
+//! side while the contract covers the period, and is taken out of what the household bought beyond
+//! its needs, since the comforts it buys are the order's. The part of it the rent share already
+//! counts is not counted twice. Where the line's raise counts is one switch, [`credit_of`].
+//! Members' struck hours under an anti-imperialist call count in O as hours given to the
+//! organization; a trade-union call's do not. The orientation moves only through these amounts:
+//! no corner is written by a strike.
+//!
 //! The step runs after the class reading, only where the graph carries the class layer, and writes
 //! the corner and the rent share alike on each of a household's memberships through the observed
 //! write log.
@@ -47,11 +57,12 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, HouseholdConsumptionReceipt, HouseholdDemandReceipt,
-    HouseholdServiceReceipt, HouseholdTierReceipt, PublicProgramReceipt,
+    HouseholdServiceReceipt, HouseholdTierReceipt, LaborCompensation, MemberLaborUseReceipt,
+    PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    CityPdOutcome, ForceKind, OrganizationMemberId, OrganizerPeriodJournal, OrganizerState,
-    StateForces,
+    CityPdOutcome, ForceKind, OrganizationBook, OrganizationMemberId, OrganizerPeriodJournal,
+    OrganizerState, StateForces, StrikeLine,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
@@ -109,6 +120,78 @@ impl Corner {
     }
 }
 
+/// Which side of the comparison a won raise counts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Credit {
+    /// The order pays it: it raises the household's odds of surviving by going along.
+    Order,
+    /// The movement's own organs won and keep it: it counts with what the movement provides.
+    Movement,
+}
+
+/// Where a raise won on `line` counts (the Director's ruling of 2026-12-17 on trade-union strikes).
+/// Every raise counts with the order, whichever line called the strike: imperial rent pays it either
+/// way. The anti-imperialist line earns organization hours instead (`struck_hours_count`), not a
+/// different raise. The Director, 2026-12-18, on a raise won by an anti-imperialist strike: "Yes,
+/// acquiescence".
+#[must_use]
+pub const fn credit_of(line: StrikeLine) -> Option<Credit> {
+    match line {
+        StrikeLine::TradeUnion | StrikeLine::AntiImperialist => Some(Credit::Order),
+    }
+}
+
+/// Whether members' struck hours under a call put on `line` count in O as hours given to the
+/// organization (Q8 b): an anti-imperialist strike pays in organization hours, a trade-union
+/// strike does not. A call under no line counts none.
+#[must_use]
+pub const fn struck_hours_count(line: Option<StrikeLine>) -> bool {
+    matches!(line, Some(StrikeLine::AntiImperialist))
+}
+
+/// A raise an organization won (PF11): the rise of an hour at a workplace and unit, from the
+/// contract's first period to its last, and the side it counts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Concession {
+    pub site_id: SiteId,
+    pub unit_id: UnitId,
+    pub from_period: u64,
+    pub last_period: u64,
+    /// The rise of an hour, in micro-units.
+    pub rise_micros_per_hour: u128,
+    pub credit: Credit,
+}
+
+impl Concession {
+    /// The concessions of `book`'s contracts, in its order: each contract won on a line that
+    /// counts somewhere. A contract won under no line counts on neither side.
+    #[must_use]
+    pub fn of_book(book: &OrganizationBook) -> Vec<Self> {
+        book.contracts
+            .iter()
+            .filter_map(|contract| {
+                let credit = credit_of(contract.line?)?;
+                let rise = u128::try_from(contract.rise_micros_per_hour).ok()?;
+                Some(Self {
+                    site_id: SiteId::from_bytes(contract.site_id),
+                    unit_id: UnitId::from_bytes(contract.unit_id),
+                    from_period: contract.from_period,
+                    last_period: contract.last_period,
+                    rise_micros_per_hour: rise,
+                    credit,
+                })
+            })
+            .collect()
+    }
+
+    /// Whether the won rate is paid in `period`: the contract covers it, so the employer may not
+    /// cut (PF11). A renewed contract covers its new term.
+    #[must_use]
+    pub const fn covers(&self, period: u64) -> bool {
+        self.from_period <= period && period <= self.last_period
+    }
+}
+
 /// The movement as the period opened: who is on its roster, whether its provision is proven, the
 /// hours its members gave and the paid hours the forces spent against it last period, and what
 /// its fund brought each household then.
@@ -126,6 +209,8 @@ pub struct Movement {
     pub repression_hours: u64,
     /// What the organization's fund paid each household's members last period, in micro-units.
     pub provision: BTreeMap<FinalDemandPrincipalId, u128>,
+    /// The raises its strikes won, from its book's contracts.
+    pub concessions: Vec<Concession>,
 }
 
 impl Movement {
@@ -145,13 +230,16 @@ impl Movement {
     }
 
     /// The movement as `state` and its journal open the period, with the paid hours `city_pd`
-    /// and `forces` spent against it; none without an organization book.
+    /// and `forces` spent against it; none without an organization book. `withheld` is the
+    /// period's hours withheld by order: under a call standing as the period opened on the
+    /// anti-imperialist line, its members' struck hours count in O (Q8 b).
     #[must_use]
     pub fn read(
         state: &OrganizerState,
         journal: Option<&OrganizerPeriodJournal>,
         city_pd: Option<&CityPdRegister>,
         forces: &StateForces,
+        withheld: &[WithheldReceipt],
     ) -> Option<Self> {
         let book = state.organization.as_ref()?;
         let household = |id: OrganizationMemberId| {
@@ -164,12 +252,22 @@ impl Movement {
                 .engagement
                 .as_ref()
                 .is_some_and(|engagement| engagement.proven.is_some()),
+            concessions: Concession::of_book(book),
             ..Self::default()
         };
         for member in book.roster.members() {
             movement
                 .members
                 .insert(FinalDemandPrincipalId::from_bytes(member.household));
+        }
+        if struck_hours_count(state.strike_call.and_then(|call| call.line)) {
+            for row in withheld {
+                if movement.members.contains(&row.payee) {
+                    movement.organization_hours = movement
+                        .organization_hours
+                        .saturating_add(row.withheld_hours);
+                }
+            }
         }
         if let Some(last) = journal.and_then(OrganizerPeriodJournal::latest) {
             if let Some(meeting) = &last.meeting {
@@ -247,6 +345,8 @@ pub struct OrientationReceipts<'a> {
     pub demand: &'a [HouseholdDemandReceipt],
     pub tiers: &'a [HouseholdTierReceipt],
     pub programs: &'a [PublicProgramReceipt],
+    /// Each member's waged hours at each workplace, which a won raise is paid on.
+    pub labor_use: &'a [MemberLaborUseReceipt],
     /// The movement as the period opened; none in a campaign without an organization.
     pub movement: Option<&'a Movement>,
 }
@@ -309,6 +409,11 @@ pub struct Standing {
     pub social_wage: u128,
     /// The largest share of any one need or service that went unmet: unmet over required.
     pub without: Share,
+    /// What a won raise the order pays it brought it this period, beyond what its rent share
+    /// already counts.
+    pub won_order: u128,
+    /// What a won raise counted with the movement brought it this period.
+    pub won_movement: u128,
 }
 
 /// A share of two measured quantities, kept as its parts; zero over one when nothing is unmet.
@@ -376,13 +481,19 @@ pub fn orient(
         None => None,
         Some(movement) => {
             let (survived, whole) = movement.survival();
-            let provision = movement
-                .provision
-                .get(&principal)
-                .copied()
-                .unwrap_or_default();
+            let provision = add(
+                movement
+                    .provision
+                    .get(&principal)
+                    .copied()
+                    .unwrap_or_default(),
+                standing.won_movement,
+            )?;
             let offered = mul(provision, survived)?;
-            let order = add(standing.rent_share, standing.social_wage)?;
+            let order = add(
+                add(standing.rent_share, standing.social_wage)?,
+                standing.won_order,
+            )?;
             let clears = if standing.clears {
                 add(mul(standing.margin, whole)?, offered)? >= mul(order, whole)?
             } else {
@@ -571,6 +682,7 @@ pub fn apply_class_orientation(
         });
         let stake = receipts.stakes.get(household).copied().unwrap_or_default();
         standing.rent_share = rent_share(&stake)?;
+        standing.won_order = won_beyond_rent(standing.won_order, &stake)?;
         standing.social_wage = standing
             .social_wage
             .checked_add(u128::from(stake.transfers))
@@ -682,6 +794,23 @@ pub fn rent_share(stake: &HouseholdStake) -> Result<u128, ClassOrientationError>
         .ok_or(ClassOrientationError::Arithmetic)
 }
 
+/// The part of a won raise `won` the order pays a household beyond what its rent share already
+/// counts: the rent share holds the share of its wages, the raise among them, that commands hours
+/// beyond those it gave, so that share of the raise is not counted twice.
+///
+/// # Errors
+/// `Arithmetic` when a product leaves its exact range.
+pub fn won_beyond_rent(won: u128, stake: &HouseholdStake) -> Result<u128, ClassOrientationError> {
+    if stake.commanded <= stake.given {
+        return Ok(won);
+    }
+    let in_rent = won
+        .checked_mul(stake.commanded - stake.given)
+        .ok_or(ClassOrientationError::Arithmetic)?
+        / stake.commanded;
+    Ok(won - in_rent)
+}
+
 /// The share of a need that went unmet; a need with nothing required counts whole.
 fn unmet_share(unmet: u64, required: u64) -> Share {
     Share {
@@ -782,9 +911,56 @@ fn standings(
             .checked_add(micros(row.paid)?)
             .ok_or(ClassOrientationError::Arithmetic)?;
     }
+    won_raises(receipts, &mut standings)?;
     Ok(standings)
+}
+
+/// Credit each household the raises won at the workplaces it was paid at this period: the rise on
+/// every waged hour paid there while a concession covers the period, whoever it is (PF11), on the
+/// concession's side, and taken out of what it bought beyond its needs.
+fn won_raises(
+    receipts: &OrientationReceipts<'_>,
+    standings: &mut BTreeMap<FinalDemandPrincipalId, Standing>,
+) -> Result<(), ClassOrientationError> {
+    let Some(movement) = receipts.movement else {
+        return Ok(());
+    };
+    for row in receipts.labor_use {
+        if !matches!(row.compensation, LaborCompensation::Wage(_)) {
+            continue;
+        }
+        for concession in &movement.concessions {
+            if (concession.site_id, concession.unit_id) != (row.site_id, row.unit_id)
+                || !concession.covers(row.period)
+            {
+                continue;
+            }
+            let paid = concession
+                .rise_micros_per_hour
+                .checked_mul(u128::from(row.attended_hours))
+                .ok_or(ClassOrientationError::Arithmetic)?;
+            let standing = standings.entry(row.payee).or_insert(Standing {
+                clears: true,
+                shortfall: Some(0),
+                ..Standing::default()
+            });
+            let side = match concession.credit {
+                Credit::Order => &mut standing.won_order,
+                Credit::Movement => &mut standing.won_movement,
+            };
+            *side = side
+                .checked_add(paid)
+                .ok_or(ClassOrientationError::Arithmetic)?;
+            standing.margin = standing.margin.saturating_sub(paid);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 #[path = "class_orientation_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "class_orientation_won_tests.rs"]
+mod won_tests;

@@ -4,6 +4,8 @@
 //! grow City PD's threat, the county turns to protect City PD's force, skips its debt service, and its rate rises
 //! one step of 200 basis points for each skip.
 
+use std::collections::BTreeSet;
+
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{
@@ -367,6 +369,7 @@ fn play(acts: &[u64]) -> (Vec<Row>, MaterialCircuitState) {
             &file,
             &tree,
             0,
+            &BTreeSet::new(),
             period,
         )
         .expect("the State's turn");

@@ -172,6 +172,7 @@ pub(super) fn restore<C>(
         closed_fund,
         body_attribution,
         history,
+        decision: None,
     })
 }
 
@@ -253,6 +254,11 @@ fn restore_checkpoint(
     let Some(stored) = stored else {
         return Ok((None, initial_lookup_chain));
     };
+    // The tail continues from its whole register: a register with the class layer's ledger is rebuilt from
+    // the tail's ledger keyframe, and one read without it cannot be followed (PER-412).
+    if !stored.register.class_hours_kept() {
+        return Err(MaterialRuntimeError::InvalidCheckpoint);
+    }
     session.restore_full_checkpoint_with_sources(
         stored
             .graph

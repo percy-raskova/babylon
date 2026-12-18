@@ -12,11 +12,11 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    Detention, MemberSlice, MembershipDecision, OrganizationDetentions, OrganizationMemberId,
-    OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace, OrganizerChoice,
-    OrganizerConfig, OrganizerCountyWorkplace, OrganizerInquiry, OrganizerMemberContactHours,
-    OrganizerOrganizingDemand, OrganizerPeriodJournal, OrganizerState, OrganizerStrikeTerms,
-    ResolvedOrganizerPeriod,
+    Detention, ForceKind, MemberSlice, MembershipDecision, OrganizationDetentions,
+    OrganizationMemberId, OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace,
+    OrganizerChoice, OrganizerConfig, OrganizerCountyWorkplace, OrganizerInquiry,
+    OrganizerMemberContactHours, OrganizerOrganizingDemand, OrganizerPeriodJournal, OrganizerState,
+    OrganizerStrikeTerms, ResolvedOrganizerPeriod,
 };
 
 use super::slices::{HOURS_PER_WORKER, LARGE, PAY_A_HOUSEHOLD, SMALL};
@@ -592,4 +592,101 @@ fn a_held_slice_gives_no_contact_hours() {
     .expect("the organization's period resolves");
     assert_eq!(contacts(&six), vec![]);
     assert_eq!(slices::invitations(&six), vec![]);
+}
+
+/// The organization's period 6 of the joined campaign with the large slice held from period 6
+/// by `force`, City PD's support at `city_hourly` and the state force's at `state_hourly`.
+fn with_the_large_slice_held(
+    force: Option<ForceKind>,
+    city_hourly: i128,
+    state_hourly: Option<i128>,
+) -> (OrganizerState, ResolvedOrganizerPeriod) {
+    let config = config(1);
+    let (five, journal) = joined(&config);
+    let held = [Detention {
+        participant_id: member(LARGE, &slice_there(5, 4)).to_bytes(),
+        organization_id: organization::ORGANIZATION,
+        from_period: 6,
+        periods: 2,
+        supported_at: None,
+        force,
+    }];
+    let accepted = slices::choose(&config, &five.state, OrganizerChoice::PauseStanding);
+    let resources = organization::resources(&config, 6);
+    let practice = practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &five.state,
+        &support::facts(6, 160),
+        Some(&accepted),
+        &resources,
+        practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+            funds_micros: 0,
+        },
+    )
+    .expect("the practice of the period resolves");
+    let six = practice_contract::resolve_organization_period(
+        &config,
+        &five.state,
+        &journal,
+        Some(&accepted),
+        practice,
+        &resources,
+        &[],
+        &OrganizationWorkplace {
+            pools: &POOLS,
+            slices: &both(40),
+            strike_pay: &[],
+        },
+        &OrganizationDetentions {
+            in_force: &held,
+            support_hourly_micros: city_hourly,
+            state_support_hourly_micros: state_hourly,
+            support_funds_micros: 0,
+        },
+        &[],
+    )
+    .expect("the organization's period resolves");
+    (five.state, six)
+}
+
+/// A held slice is bailed per household (the Director's ruling of 2026-12-16): each of its five
+/// households at the hours a household that joins whole gives, at the going wage of the force
+/// that holds it, as a whole member's bail is its own hours at that wage. A federal detention
+/// still allows none.
+#[test]
+fn a_held_slice_is_bailed_at_each_of_its_households_hours() {
+    let city = 5_000_000;
+    let state = 7_000_000;
+    let (opening, _) = with_the_large_slice_held(None, city, Some(state));
+    let cap = opening
+        .organization
+        .as_ref()
+        .expect("the book")
+        .roster
+        .hours_cap();
+    assert!(cap > 0, "a household that joins whole gives hours");
+    let price = |force| -> i128 {
+        let (_, six) = with_the_large_slice_held(force, city, Some(state));
+        let book = six.state.organization.as_ref().expect("the book");
+        let [item] = book.detentions.as_slice() else {
+            panic!("the slice's detention comes to the next meeting");
+        };
+        assert_eq!(item.meeting_period, 7);
+        assert_eq!(contacts(&six), vec![], "the held slice makes no contact");
+        item.support_micros
+    };
+    let hours = i128::from(5 * cap);
+    assert_eq!(
+        price(None),
+        city * hours,
+        "City PD's price on each household"
+    );
+    assert_eq!(
+        price(Some(ForceKind::StatePolice)),
+        state * hours,
+        "the state force's own price on each household"
+    );
+    assert_eq!(price(Some(ForceKind::Federal)), 0, "no federal bail");
 }

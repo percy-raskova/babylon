@@ -25,6 +25,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DEFINES = ROOT / "content" / "scenarios" / "michigan" / "defines.toml"
+DEFAULT_MODS = ROOT / "content" / "mods"
 DEFAULT_RUNTIME_DSN = "host=127.0.0.1 port=5433 dbname=babylon_test user=test password=test"
 OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 # The runtime's database statement timeout is 120 seconds. EOF/Stop gets time
@@ -932,6 +933,7 @@ def run_pair(
     *,
     defines_path: Path,
     initial_target: NewCampaignTarget | OpenCampaignTarget,
+    mods_path: Path | None = None,
     analytics_binary: Path | None = None,
     on_publisher_started: Callable[[subprocess.Popen[bytes]], None] | None = None,
     qualification_control: Path | None = None,
@@ -959,8 +961,11 @@ def run_pair(
         descriptors.extend(requests)
         responses = os.pipe()
         descriptors.extend(responses)
+        runtime_args = [str(runtime_binary), "session", "--stdio", "--defines", str(defines_path)]
+        if mods_path is not None:
+            runtime_args += ["--mods", str(mods_path)]
         runtime = subprocess.Popen(
-            [str(runtime_binary), "session", "--stdio", "--defines", str(defines_path)],
+            runtime_args,
             cwd=root,
             env=dict(runtime_environment),
             stdin=requests[0],
@@ -1070,6 +1075,12 @@ def main(argv: list[str] | None = None) -> int:
         help="TOML values for new Michigan controls; national uses pinned policy, Open uses saved parameters",
     )
     parser.add_argument(
+        "--mods",
+        type=Path,
+        default=DEFAULT_MODS,
+        help="folder of .bsl rule files a new national game adds; Open runs its saved rules",
+    )
+    parser.add_argument(
         "--preset",
         choices=(
             "standard",
@@ -1144,6 +1155,7 @@ def main(argv: list[str] | None = None) -> int:
             reader_environment,
             defines_path=args.defines.expanduser().resolve(),
             initial_target=initial_target,
+            mods_path=args.mods.expanduser().resolve(),
             analytics_binary=runtime.with_name("babylon-economic-projections"),
         )
     except (ObserverLaunchError, OSError, ValueError, subprocess.SubprocessError) as error:

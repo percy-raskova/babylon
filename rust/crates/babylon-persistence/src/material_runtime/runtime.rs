@@ -1,5 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use super::decision_host::DecisionHost;
 use super::{envelope, observer_actions, open, runtime_checkpoint, MaterialComponentIdentity};
 use crate::causal_events::CausalEventError;
 use crate::organizer_runtime::{ClosedFundReceipts, OrganizerBodyAttribution};
@@ -55,6 +56,7 @@ use babylon_tick::replay_session::{ReplayCommitDisposition, ReplayTickSession};
 use postgres::fallible_iterator::FallibleIterator as _;
 use postgres::{Config, GenericClient, NoTls};
 
+use crate::class_hours_keyframe::ClassHoursKeyframe;
 use crate::economic_content::{EconomicContentAdmission, EconomicContentHandle};
 #[cfg(test)]
 use crate::michigan_content::MichiganContentPreset;
@@ -376,6 +378,18 @@ impl MaterialRuntimeFoundation {
                 Some(graph.stable_resolver()),
             )?;
         }
+        if let Some(class_hours) = source
+            .initial_class_hours(&admitted.catalog, register.state())
+            .map_err(|error| {
+                MaterialRuntimeError::Graph(RustPersistenceRuntimeError::EconomicCatalog(error))
+            })?
+        {
+            register = register.with_class_hours(
+                &admitted.catalog,
+                class_hours,
+                Some(graph.stable_resolver()),
+            )?;
+        }
         Self::from_parts(graph, graph_foundation, admitted, register, spec)
     }
 
@@ -428,6 +442,14 @@ impl MaterialRuntimeFoundation {
                 ),
                 None => (None, None, None, None),
             };
+        // The ledger is solved again from the captured opening, so a stored foundation is admitted only with
+        // the ledger its own catalog and state value.
+        let expected_class_hours = match graph_foundation.content_bundle().economic_catalog() {
+            Some(source) => source
+                .initial_class_hours(&catalog, &state)
+                .map_err(|_| MaterialRuntimeError::FoundationMismatch)?,
+            None => None,
+        };
         if register.state() != &state
             || register.catalog_digest() != catalog.catalog_digest()
             || register.organizer_config() != organizer.as_ref().map(|(config, _)| config)
@@ -437,6 +459,7 @@ impl MaterialRuntimeFoundation {
             || register.city_pd() != expected_city_pd.as_ref()
             || register.county_review() != expected_county_review.as_ref()
             || register.pay_fight() != expected_pay_fight.as_ref()
+            || register.class_hours() != expected_class_hours.as_ref()
         {
             return Err(MaterialRuntimeError::FoundationMismatch);
         }
@@ -589,9 +612,17 @@ pub struct DurableMaterialRuntime {
     /// Absent once unknown (a campaign stored before checkpoints, or a refused fold): the
     /// runtime then stores periods without a history checkpoint and observers replay them.
     pub(super) history: Option<OrderHistory>,
+    /// The decision-model host (Amendment AN; PER-398), when the host installed one: asked for
+    /// City PD's odds at each advance. Absent, City PD keeps its rotation.
+    pub(super) decision: Option<DecisionHost>,
 }
 
 impl DurableMaterialRuntime {
+    /// Ask `host` for City PD's odds at each advance, as the player's settings allow.
+    pub fn set_decision_host(&mut self, host: Option<DecisionHost>) {
+        self.decision = host;
+    }
+
     /// Install both foundation components in one transaction, without an implicit tick.
     /// # Errors
     /// Refuses absent authority, existing graph-only campaigns, mismatched foundation or DB failure.
@@ -696,6 +727,7 @@ impl DurableMaterialRuntime {
             closed_fund: None,
             body_attribution,
             history,
+            decision: None,
         })
     }
     /// Reconstruct the stored foundation and hydrate the latest complete V3 checkpoint.
@@ -897,9 +929,18 @@ impl DurableMaterialRuntime {
         } else {
             None
         };
-        let candidate = self
-            .session
-            .prepare_advance_with_organizer(actions, pending.as_ref())?;
+        // Asked once, after the close and before the period (Amendment AN, A6): the committed
+        // decision keeps what the roll used, so nothing here is asked again on replay.
+        let odds = self
+            .decision
+            .as_mut()
+            .and_then(|host| host.city_pd_odds(self.session.material()));
+        let candidate = self.session.prepare_advance_with_recorded_odds(
+            actions,
+            pending.as_ref(),
+            None,
+            odds.as_ref(),
+        )?;
         let adjudicated = Instant::now();
         progress(MaterialAdvanceStage::PreparingStorage);
         let identity = *candidate.identity();
@@ -934,6 +975,8 @@ impl DurableMaterialRuntime {
             &self.lookup,
             self.lookup_chain,
         )?;
+        let class_hours = ClassHoursKeyframe::compose(candidate.material().register())
+            .map_err(|_| MaterialRuntimeError::Bounds)?;
         detail.preparation.material_encode = encode_started.elapsed();
         let history_started = Instant::now();
         let history_checkpoint::NextCheckpoint {
@@ -954,11 +997,17 @@ impl DurableMaterialRuntime {
         detail.preparation.history_checkpoint = history_started.elapsed();
         detail.preparation.history_checkpoint_bytes = history_bytes.as_ref().map(Vec::len);
         let envelope_started = Instant::now();
+        // The envelope binds the register's stored form: a register with the class layer's ledger names the
+        // ledger's frame by its length and SHA-256, which every period keeps (PER-412).
         let envelope = CommittedMaterialTickEnvelope::compose(
             self.campaign,
             &identity,
             families,
-            candidate.material().register().canonical_bytes(),
+            &candidate
+                .material()
+                .register()
+                .stored_form()
+                .map_err(|_| MaterialRuntimeError::Bounds)?,
             candidate.material().receipt_bytes(),
             history_digest,
         )?;
@@ -1055,6 +1104,27 @@ impl DurableMaterialRuntime {
         detail.publication.typed_families = typed_started.elapsed();
         let material_started = Instant::now();
         tx.execute("INSERT INTO babylon_state.material_tick_v3 (campaign_id,resolve_tick,identity_bytes,register_storage_bytes,receipt_storage_bytes,lookup_delta_bytes) VALUES ($1::uuid,$2,$3,$4,$5,$6)",&[self.campaign.as_uuid(),&tick_sql,&identity.canonical_bytes(),&encoded.register_storage_bytes,&encoded.receipt_storage_bytes,&encoded.lookup_delta_bytes])?;
+        // The ledger's frame is kept beside the tail and the period before it only (PER-412).
+        if let Some(keyframe) = &class_hours {
+            tx.execute(
+                "INSERT INTO babylon_state.class_hours_keyframe_v1 \
+                 (campaign_id, resolve_tick, codec, decoded_length, decoded_sha256, frame) \
+                 VALUES ($1::uuid, $2, $3, $4, $5, $6)",
+                &[
+                    self.campaign.as_uuid(),
+                    &tick_sql,
+                    &crate::class_hours_keyframe::CLASS_HOURS_KEYFRAME_CODEC_ZSTD,
+                    &keyframe.decoded_length,
+                    &&keyframe.decoded_sha256[..],
+                    &keyframe.frame,
+                ],
+            )?;
+            tx.execute(
+                crate::class_hours_keyframe::PRUNE_CLASS_HOURS_KEYFRAMES,
+                &[self.campaign.as_uuid(), &tick_sql],
+            )?;
+        }
+        drop(class_hours);
         if let Some(bytes) = &history_bytes {
             tx.execute("INSERT INTO babylon_state.history_checkpoint_v1 (campaign_id,resolve_tick,checkpoint_bytes) VALUES ($1::uuid,$2,$3)",&[self.campaign.as_uuid(),&tick_sql,bytes])?;
         }
@@ -2120,6 +2190,22 @@ impl<'a, 'w> MaterialReadAuthority<'a, 'w> {
     }
 }
 
+/// The ledger frame of a captured class-hours keyframe row (PER-412). The period's package then checks it
+/// against the length and SHA-256 it stores for the frame.
+fn class_hours_frame(row: Option<&Row>) -> Result<Option<Vec<u8>>, MaterialRuntimeError> {
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    ClassHoursKeyframe::decode(
+        row.try_get(0)?,
+        row.try_get(1)?,
+        row.try_get::<_, &[u8]>(2)?,
+        row.try_get::<_, &[u8]>(3)?,
+    )
+    .map(Some)
+    .map_err(|_| MaterialRuntimeError::InvalidCheckpoint)
+}
+
 pub(crate) fn read_authenticated_material_tick<'w>(
     client: &mut impl GenericClient,
     source: StoredTickReadSource,
@@ -2246,6 +2332,9 @@ fn history_checkpoint_digest(row: &Row) -> Result<Option<[u8; 32]>, MaterialRunt
 
 pub(crate) struct CapturedMaterialTick {
     row: Row,
+    /// The class layer's ledger keyframe of a period that keeps one, read by the runtime alone: an observer
+    /// reads every register from its stored form (PER-412).
+    class_hours: Option<Row>,
     graph: CapturedGraphState,
     material: CapturedMaterialRows,
     checkpoint: CapturedCheckpointRows,
@@ -2332,8 +2421,17 @@ impl CapturedMaterialTick {
             client.query_opt(&package, &[campaign.as_uuid(), &tick_sql])
         })?
         .ok_or(MaterialRuntimeError::InvalidCheckpoint)?;
+        let class_hours = match source {
+            StoredTickReadSource::Runtime => client.query_opt(
+                "SELECT codec, decoded_length, decoded_sha256, frame \
+                 FROM babylon_state.class_hours_keyframe_v1 WHERE campaign_id=$1::uuid AND resolve_tick=$2",
+                &[campaign.as_uuid(), &tick_sql],
+            )?,
+            StoredTickReadSource::FullObserver => None,
+        };
         Ok(Self {
             row,
+            class_hours,
             graph: Timing::measure(Stage::TickGraphCapture, tick, || {
                 CapturedGraphState::capture(client, source, campaign, tick_sql)
             })?,
@@ -2357,6 +2455,10 @@ impl CapturedMaterialTick {
             })?,
         })
     }
+    #[allow(
+        clippy::too_many_lines,
+        reason = "admission proves each stored package in order and releases each owner as soon as it is proved"
+    )]
     pub(crate) fn admit<'w>(
         self,
         campaign: CampaignId,
@@ -2390,14 +2492,17 @@ impl CapturedMaterialTick {
                 resolver: Some(resolver),
             },
             tick,
-            &register_storage,
-            &receipt_storage,
+            material_storage::PeriodPackages {
+                state: &register_storage,
+                receipts: &receipt_storage,
+                // The frame is a temporary of this statement, released once the package is read.
+                class_hours: class_hours_frame(self.class_hours.as_ref())?.as_deref(),
+            },
             &decoded.lookup,
             lookup_chain,
             authority.storage_witnesses(tick),
         )?;
-        drop(register_storage);
-        drop(receipt_storage);
+        drop((register_storage, receipt_storage));
         let lookup_identity = material_storage::lookup_identity(&decoded.lookup)?;
         drop(decoded);
         let decoded_register = admitted.register;
@@ -2443,7 +2548,9 @@ impl CapturedMaterialTick {
             campaign,
             &identity,
             families,
-            decoded_register.canonical_bytes(),
+            &decoded_register
+                .stored_form()
+                .map_err(|_| MaterialRuntimeError::InvalidCheckpoint)?,
             &admitted.receipt_bytes,
             history_checkpoint,
         )?;
@@ -2482,11 +2589,18 @@ impl CapturedMaterialTick {
         }
         let register_storage: Vec<u8> = self.row.try_get(1)?;
         let receipt_storage: Vec<u8> = self.row.try_get(2)?;
-        let register_bytes = crate::state_storage::restore_register(
+        // The venue's evidence needs no ledger: the period is read from its stored form, under the digest
+        // its package carries, which the world hash below binds (PER-412).
+        let crate::state_storage::RestoredRegister {
+            bytes: register_bytes,
+            digest: register_digest,
+            ..
+        } = crate::state_storage::restore_register(
             authority.opening,
             &register_storage,
             &decoded.lookup,
             decoded.chain,
+            None,
         )
         .map_err(material_storage::Error::State)?;
         let (receipt_bytes, receipts) =
@@ -2495,7 +2609,7 @@ impl CapturedMaterialTick {
         if receipts.resolve_tick != tick
             || babylon_tick::material_world::nominal_material_world_hash_from_register_digest(
                 identity.graph_world_after(),
-                content_digest::sha256_of(&register_bytes),
+                register_digest,
             ) != identity.result_world_hash()
         {
             return Err(MaterialRuntimeError::InvalidCheckpoint);

@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 use super::between_periods::{
-    self, Ask, Dated, Decided, MemberShare, PayFightBook, StrikeFund, StrikeFunds,
+    self, Ask, Decided, MemberShare, PayFightBook, StrikeFund, StrikeFunds,
 };
 use super::weighings::{self, PayFightError, Stoppage};
 use crate::orders::OrderedHours;
@@ -179,7 +179,12 @@ struct Held<'a> {
     /// Each waged member at the workplace, with its household and rate.
     members: BTreeMap<StaffingMemberId, (FinalDemandPrincipalId, Currency)>,
     shares: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), MemberShare>,
+    /// L: what a full stoppage there costs the employer, the close's count of `stopped_profit`.
     lost_profit: Currency,
+    /// The profit premise 3 sets for a period with every waged hour withheld.
+    stopped_profit: Currency,
+    /// The usual profit, which premise 3's second way sets for a period with only some hours withheld.
+    usual_profit: Currency,
     /// The waged hours on the rolls there: a period with all of them withheld is a full stoppage.
     total_hours: u64,
 }
@@ -237,6 +242,8 @@ pub fn forecast(
             .map(|share| ((share.household, share.site_id, share.unit_id), *share))
             .collect(),
         lost_profit: weighings::full_stoppage_cost(unstruck, site_waged, site_all)?,
+        stopped_profit: weighings::full_stoppage_profit(unstruck, site_waged, site_all)?,
+        usual_profit: weighings::usual_profit(unstruck)?,
         total_hours,
     };
     let Some(hours_before) = reading
@@ -458,7 +465,7 @@ impl Held<'_> {
     fn periods_needed(&self, year_of_ask: Currency) -> Result<Option<u64>, PayFightError> {
         let mut book = self.book.clone();
         for (out, period) in (1_u64..).zip(self.periods()?) {
-            self.count_full_stoppage(&mut book, period);
+            self.count_struck(&mut book, period, self.stopped_profit)?;
             let count = book.employer_count(self.reading.site_id, period)?;
             if weighings::employer_gives_way(count, year_of_ask) {
                 return Ok(Some(out));
@@ -486,16 +493,22 @@ impl Held<'_> {
         }
     }
 
-    /// A period that costs the employer L on its count: one with every waged hour withheld (premise 3), or, where a
-    /// part-struck period makes no profit, one with any withheld.
-    fn count_full_stoppage(&self, book: &mut PayFightBook, period: u64) {
-        let ledger = book.sites.entry(self.reading.site_id).or_default();
-        if self.lost_profit.micro_units() > 0 {
-            ledger.counts.push(Dated {
-                period,
-                amount: self.lost_profit,
-            });
-        }
+    /// A struck period on the employer's count in `book`, counted by the struck close's own code
+    /// ([`SiteLedger::count_struck`](between_periods::SiteLedger)) on the profit premise 3 sets for it: a full
+    /// stoppage's (L), or, for a period with only some hours withheld, a full stoppage's or the usual profit.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    fn count_struck(
+        &self,
+        book: &mut PayFightBook,
+        period: u64,
+        profit: Currency,
+    ) -> Result<(), PayFightError> {
+        book.sites
+            .entry(self.reading.site_id)
+            .or_default()
+            .count_struck(period, profit)
     }
 
     /// The call run period by period for a year, with the fund's cash or with no strike pay as `funding` says:
@@ -559,10 +572,13 @@ impl Held<'_> {
             let struck = withheld > 0;
             if struck {
                 run.struck = run.struck.checked_add(1).ok_or(PayFightError::Arithmetic)?;
-                self.count_full_stoppage(&mut counts.no_profit, period);
-            }
-            if struck && withheld == self.total_hours {
-                self.count_full_stoppage(&mut counts.full_only, period);
+                self.count_struck(&mut counts.no_profit, period, self.stopped_profit)?;
+                let part_profit = if withheld == self.total_hours {
+                    self.stopped_profit
+                } else {
+                    self.usual_profit
+                };
+                self.count_struck(&mut counts.full_only, period, part_profit)?;
             }
             let row = PeriodForecast {
                 withheld,

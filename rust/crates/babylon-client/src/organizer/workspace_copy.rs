@@ -194,7 +194,11 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         return terms;
     }
     let parties = match (choice.target, choice.partner, &choice.contact) {
-        _ if choice.benefit == PossibleBenefit::Agitation => {
+        _ if matches!(
+            choice.benefit,
+            PossibleBenefit::Agitation | PossibleBenefit::Engagement
+        ) =>
+        {
             "No named party; the act addresses a hex".into()
         }
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
@@ -298,6 +302,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "{}. It rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.",
             readiness(view, choice.choice)
         ),
+        PossibleBenefit::Engagement => {
+            "Captured materiel joins our deck; members lost are killed or held, and the State's reserve stays out for a while.".into()
+        }
         PossibleBenefit::PauseRoutine => "Paused until explicitly resumed.".into(),
         PossibleBenefit::NoPractice => "No neighborhood practice will run.".into(),
     }

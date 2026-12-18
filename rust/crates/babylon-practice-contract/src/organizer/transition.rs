@@ -4,6 +4,7 @@ use super::aid::OrganizerAidSupportStatus;
 use super::aid::OrganizerPendingAidPractice;
 use super::doctrine::DeclarationSupply;
 use super::time_resources::OrganizerPeriodTimeResources;
+use super::DoctrineBook;
 use super::OrganizerAllocation;
 use super::OrganizerChoice;
 use super::OrganizerCommand;
@@ -274,6 +275,14 @@ pub(super) fn intent_for_authorized_commitment(
             PracticeId::Agitate,
             PracticeTargetTag::SocialClass,
             super::agitation::target(config).ok_or(OrganizerError::InvalidCommitment)?,
+            vec![],
+        ),
+        // An engagement aims force at the State's forces: a facility of the State the organization
+        // contests, named by the organization itself. The hand and the plays stay in the order.
+        OrganizerChoice::Engage(_) => (
+            PracticeId::Damage,
+            PracticeTargetTag::Facility,
+            target_identity(b"babylon.organizer-engage.v1", config.controlled_actor_id),
             vec![],
         ),
         // A declaration is the organization working on itself. It carries no control: the node it
@@ -603,6 +612,7 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::ReviewContact(_) => Some(OrganizerOutcome::ReviewContactMade),
         OrganizerChoice::CallStrike { .. } => Some(OrganizerOutcome::StrikeCalled),
         OrganizerChoice::Agitate { .. } => Some(OrganizerOutcome::AgitationHeld),
+        OrganizerChoice::Engage(_) => Some(OrganizerOutcome::Engaged),
         OrganizerChoice::OrganizeAt { .. } => Some(OrganizerOutcome::WorkplaceContactMade),
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             Some(OrganizerOutcome::WorkplaceInvestigated)
@@ -625,6 +635,7 @@ fn partner_for_choice(
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::DeclareDoctrine { .. } => None,
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => Some(&config.workplace_partner),
@@ -1043,10 +1054,13 @@ pub fn resolve_organizer_practice_with_time(
                     workplace,
                 } => {
                     super::agitation::spend_for_call(config, &mut next, asked_steps)?;
+                    // The line held when the call is put, after this period's upkeep.
+                    let line = next.doctrine.as_ref().and_then(DoctrineBook::strike_line);
                     next.strike_call = Some(OrganizerStrikeCall {
                         asked_steps,
                         called_period: facts.period,
                         workplace,
+                        line,
                     });
                 }
                 OrganizerChoice::Agitate { site } => {
@@ -1257,6 +1271,7 @@ fn execute_practice(
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::DeclareDoctrine { .. } => return Err(OrganizerError::InvalidCommitment),
     }

@@ -42,12 +42,14 @@ fn pending() -> PendingDetention {
                 price_hours: 24,
                 price_micros: 576_000_000,
             }),
+            roll: None,
         },
         ranking: vec![RankedParticipant {
             participant_id: [0xa1; 32],
             organization_id: 90,
             documented_ties: 5,
             recent_records: 0,
+            former_member: false,
         }],
         available: EventCost {
             hours: 120,

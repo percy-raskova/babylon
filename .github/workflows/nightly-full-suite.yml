@@ -1,0 +1,48 @@
+name: Nightly Full Suite
+
+# Pull requests to dev run a changed-input subset of the Rust integration
+# tests and one PostgreSQL smoke. This lane runs the whole CI workflow on dev
+# every night exactly as a main PR does: Rust Lint plus full Rust Validation
+# (together `mise run ci:rust`) and every PostgreSQL contract shard. The
+# report job keeps one `nightly-red` issue in step with the result: a red run
+# opens it or comments on it, labels it `red` and pins it (a red alert at the
+# top of the issue list); a green run unpins and closes it.
+
+on:
+  schedule:
+    - cron: "30 3 * * *"  # daily 03:30 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly-full-suite
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  report:
+    name: Report to the nightly issue
+    needs: ci
+    if: always() && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read  # this run's failed jobs and its Rust test report
+      contents: read  # the reporter script
+      issues: write  # open, label, pin, comment on, unpin or close the nightly issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          persist-credentials: false
+      - name: Update the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUITE_RESULT: ${{ needs.ci.result }}
+        run: python3 tools/nightly_suite_issue.py

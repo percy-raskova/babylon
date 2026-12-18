@@ -46,6 +46,7 @@ MAIN_CODEQL_CHECK_MANIFEST: Final[tuple[CheckRequirement, ...]] = (
 # GitHub may display a skipped matrix parent before expanding its focus value.
 SCOPED_CI_CHECKS: Final[frozenset[str]] = frozenset(
     {
+        "Rust Lint",
         "Rust Validation",
         "Python Tooling Tests",
         "Security Audit (pip-audit policy — blocking since item-41)",

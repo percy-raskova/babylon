@@ -52,6 +52,15 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 column: GridCell::COLUMN_POPULATION,
             },
         )),
+        // An engagement aims force at the State's forces, another actor: the Damage verb, the
+        // design's armed struggle (reference section 3.4).
+        OrganizerChoice::Engage(_) => Some((
+            PracticeId::Damage,
+            GridCell {
+                row: GridCell::ROW_PROJECT_POWER,
+                column: GridCell::COLUMN_OTHER_ACTORS,
+            },
+        )),
         // Collect gathers contributions for aid; the organizer's own intent files it as mutual aid.
         OrganizerChoice::Collect | OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             Some((
@@ -85,6 +94,7 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
 pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
     match choice {
         OrganizerChoice::Agitate { site } => Some(site),
+        OrganizerChoice::Engage(engagement) => Some(engagement.site),
         OrganizerChoice::Inquiry(_)
         | OrganizerChoice::Collect
         | OrganizerChoice::LocalAid

@@ -603,6 +603,47 @@ To lower the risk:
    - Alternative: every force weighs the same best-documented member. Consequence: nodes 5 and 6
      add almost nothing the player feels, except the federal length.
 
+## H. The Director's rulings of 2026-12-16
+
+A 52-turn play-through of this branch showed three faults: the State took nodes 2, 3, 5 and 6 in
+four closes, a detention cost the organization nothing because every member but the organizer
+was a slice with no hours, and the forces detained people who had left. The Director ruled:
+
+1. **Escalation answers survival.** The fusion center is adopted only once City PD has begun a
+   detention in an earlier period, and federal charges only once the state force has. The check
+   comes before "threat not grown" and holds as `TierBelowHasNotDetained`. City PD's detention
+   record keeps the period each force first detained (`first_detentions`), because a held row
+   leaves the record when its member is free. The field is absent until a force first detains.
+2. **A held slice costs the organization.** While held it makes no contacts and pays no dues: a
+   member share owes dues on `dues_hours`, its hours less one worker's hours for each held
+   household. A held household counts among the share's workers, so a hold lowers dues even where
+   the workplace employs fewer than the share's households. Its bail is each household's hours
+   at the force's going wage, each household priced at the hours a household that joins whole
+   gives. State bail still goes to the county at the state force's price, and a federal
+   detention still allows none.
+3. **Former members rank last.** Someone no longer on the roster stands as a former member and
+   ranks after every current one. The Director re-ruled the rest of this rule on 2026-12-17 (see
+   below): as first built, someone the file had not named in 13 periods also dropped from the known
+   count, and a 52-turn run then saw known members fall from 18 to 1 or 2 and the federal tier
+   never join.
+
+No number is added.
+
+### The Director's ruling of 2026-12-17 02:45Z
+
+> The state can drop individuals from active pursuit/collection, but they **never** drop a file.
+> everything accumulates. you can stop being surveilled temporarily, but its like gravity. your
+> either stopped temporarily or being sucked more into the eye of sauron, but you never orbit
+> further away from it. just like in real life.
+
+- **The file never shrinks.** City PD's file keeps every lead and record. The known count of the
+  perceived threat (`known_members`) counts everyone the file has ever named, so it never falls.
+  The tree's "threat has grown" test, the tier pages and the county's debt choice read that count.
+- **Only pursuit pauses.** Someone the file has named in none of the last 13 periods
+  (`PUBLIC_ACT_MEMORY_PERIODS`) leaves every force's detention ranking. A new lead or captured
+  record on them brings them back with every tie the file holds on them.
+- Current members still rank before former members.
+
 ## Numbers and their classes
 
 | Number | Value | Class | Basis |

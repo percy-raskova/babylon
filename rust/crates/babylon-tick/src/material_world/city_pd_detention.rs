@@ -26,6 +26,8 @@
 //! detentions in force through [`in_force`], which draws the length of each
 //! that begins in the period exactly as City PD's own resolution does.
 
+use std::collections::BTreeSet;
+
 use babylon_kernel::replay::RngSeedContext;
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision,
@@ -42,7 +44,7 @@ use super::state_tree_turn::StateTreeTurn;
 use super::{CityPdRegister, CityPdRegisterError};
 
 /// What City PD reads of the organization when it decides a detention.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetentionSubject {
     /// The organization's actor identity.
     pub organization_id: u64,
@@ -50,6 +52,11 @@ pub struct DetentionSubject {
     pub workplace_id: u64,
     /// The roster identity of the organization's organizer, whom City PD never detains.
     pub organizer_member: [u8; 32],
+    /// The roster identities of the organization's members as the period left them, organizer
+    /// included: someone the file names who is not among them has left, and the forces weigh
+    /// them after every current member (the Director's ruling of 2026-12-16). None where no
+    /// roster is read, and then everyone the file names is a member.
+    pub members: Option<BTreeSet<[u8; 32]>>,
 }
 
 impl DetentionSubject {
@@ -61,6 +68,12 @@ impl DetentionSubject {
             organization_id: config.controlled_actor_id,
             workplace_id: config.workplace_id,
             organizer_member: book.roster.organizer().id.to_bytes(),
+            members: Some(
+                book.roster
+                    .members()
+                    .map(|member| member.id.to_bytes())
+                    .collect(),
+            ),
         })
     }
 }
@@ -155,6 +168,35 @@ pub fn in_force(
     Ok(held)
 }
 
+/// The members a force holds in `period`, read at the close before it: each whose detention in
+/// force still holds in `period`, and each a force decided to detain in `period`. No length is
+/// drawn here: a detention that begins in `period` holds in it, whatever its length.
+///
+/// # Errors
+///
+/// Returns [`CityPdRegisterError::Limit`] when a release period overflows, and
+/// [`CityPdRegisterError::Decision`] for a decision with no one ranked.
+pub(crate) fn held_in(
+    record: &CityPdDetentionRecord,
+    period: u64,
+) -> Result<BTreeSet<[u8; 32]>, CityPdRegisterError> {
+    let mut held = BTreeSet::new();
+    for row in &record.held {
+        if holds(&row.detention, period)? {
+            held.insert(row.detention.participant_id);
+        }
+    }
+    for (_, pending) in pending_detentions(record) {
+        let CityPdDecision::Detain(intent) = &pending.decision.decision else {
+            return Err(CityPdRegisterError::Decision);
+        };
+        if intent.resolve_period == period {
+            held.insert(intent.target_member_id);
+        }
+    }
+    Ok(held)
+}
+
 /// What City PD reads of the organization when its period resolves.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct OrganizationPeriodFile<'a> {
@@ -163,6 +205,9 @@ pub(crate) struct OrganizationPeriodFile<'a> {
     pub(crate) meeting: Option<&'a OrganizerMeetingReceipt>,
     /// The organization's roster as the period left it.
     pub(crate) roster: &'a OrganizationRoster,
+    /// The members City PD took in the engagement the organization fought this period and
+    /// lost (Contact), in member order.
+    pub(crate) captured: &'a [OrganizationMemberId],
 }
 
 /// The organizer receipt `case`'s public record publishes, when a paid visit read that record
@@ -266,11 +311,36 @@ pub(crate) fn resolve(
         }
         file.sort_by_key(|row| row.lead);
     }
+    // The first detention each force begins is kept after its member is free, for the State's
+    // tree to read (the Director's ruling of 2026-12-16).
+    let mut first_detentions = record.first_detentions.clone();
+    for row in &held {
+        if row.detention.from_period == period {
+            first_detentions
+                .entry(row.detention.force_kind())
+                .or_insert(period);
+        }
+    }
     let mut in_force_after = Vec::with_capacity(held.len());
     for row in held {
         if holds(&row.detention, period)? {
             in_force_after.push(row);
         }
+    }
+    let mut captured = Vec::with_capacity(record.captured.len());
+    for row in &record.captured {
+        if holds(&row.detention, period)? || row.detention.from_period > period {
+            captured.push(*row);
+        }
+    }
+    if let Some(organization) = organization {
+        take_captured(
+            &mut captured,
+            &in_force_after,
+            organization,
+            rng,
+            period.checked_add(1).ok_or(CityPdRegisterError::Limit)?,
+        )?;
     }
     Ok(CityPdDetentionRecord {
         terms: record.terms,
@@ -280,7 +350,74 @@ pub(crate) fn resolve(
         pending: None,
         held: in_force_after,
         forces: Vec::new(),
+        captured,
+        first_detentions,
     })
+}
+
+/// Hold each member the organization's engagement of the period lost to capture (Contact) from
+/// `from_period`, for a length drawn under City PD's own stream, unless the member has left the
+/// roster, is its organizer, or is already held.
+fn take_captured(
+    captured: &mut Vec<HeldDetention>,
+    held: &[HeldDetention],
+    organization: &OrganizationPeriodFile<'_>,
+    rng: RngSeedContext<'_>,
+    from_period: u64,
+) -> Result<(), CityPdRegisterError> {
+    let organizer = organization.roster.organizer().id;
+    for member in organization.captured {
+        let participant_id = member.to_bytes();
+        if *member == organizer
+            || organization.roster.member(*member).is_none()
+            || held
+                .iter()
+                .chain(captured.iter())
+                .any(|row| row.detention.participant_id == participant_id)
+        {
+            continue;
+        }
+        let draw = babylon_practice_contract::draw_force_detention_length(
+            ForceKind::CityPd,
+            rng.session,
+            rng.seed,
+            from_period,
+            participant_id,
+        )
+        .map_err(|_| CityPdRegisterError::Decision)?;
+        captured.push(HeldDetention {
+            detention: Detention {
+                participant_id,
+                organization_id: organization.organization_id,
+                from_period,
+                periods: draw.periods,
+                supported_at: None,
+                force: None,
+            },
+            drawn: draw.drawn,
+            outcome_event: None,
+        });
+    }
+    captured.sort_by_key(|row| row.detention.participant_id);
+    Ok(())
+}
+
+/// The members City PD holds from an engagement in `period` (Contact), in member order.
+///
+/// # Errors
+///
+/// [`CityPdRegisterError::Limit`] when a release period overflows.
+pub(crate) fn captured_in_force(
+    record: &CityPdDetentionRecord,
+    period: u64,
+) -> Result<Vec<Detention>, CityPdRegisterError> {
+    let mut held = Vec::with_capacity(record.captured.len());
+    for row in &record.captured {
+        if holds(&row.detention, period)? {
+            held.push(row.detention);
+        }
+    }
+    Ok(held)
 }
 
 /// City PD's open cases on the organization, named by the organization.
@@ -381,13 +518,16 @@ fn detention_receipt(
         period,
         decision_basis_digest: ranking_digest,
         decision: CityPdDecision::Detain(intent),
+        roll: None,
     };
     receipt.decision_id =
         babylon_practice_contract::city_pd_decision_id(&receipt).map_err(|_| E::Decision)?;
     Ok(receipt)
 }
 
-/// The members of the file who are free when a decision of `period` would resolve.
+/// The members of the file who are free when a decision of `period` would resolve: those the
+/// forces still pursue at the close of `period`, each marked a member or a former member by the
+/// subject's roster (the Director's rulings of 2026-12-16 and 2026-12-17).
 fn free_members(
     record: &CityPdDetentionRecord,
     subject: &DetentionSubject,
@@ -400,12 +540,13 @@ fn free_members(
         &record.file,
         &record.records,
         Some(subject.organizer_member),
+        subject.members.as_ref(),
         period,
     )
     .map_err(|_| E::Decision)?
     {
         let mut free = true;
-        for held in &record.held {
+        for held in record.held.iter().chain(&record.captured) {
             if held.detention.participant_id == row.participant_id
                 && holds(&held.detention, resolve_period)?
             {
@@ -582,6 +723,27 @@ pub(crate) fn validate(
             return Err(E::History);
         }
     }
+    // An engagement's captive is held from the period after the engagement, by City PD alone,
+    // and never beside a force's detention of the same member.
+    for row in &record.captured {
+        let waiting = row.detention.from_period == completed_tick.saturating_add(1);
+        if row.detention.force.is_some()
+            || !(waiting || holds(&row.detention, completed_tick)?)
+            || record
+                .held
+                .iter()
+                .any(|held| held.detention.participant_id == row.detention.participant_id)
+        {
+            return Err(E::History);
+        }
+    }
+    if record
+        .first_detentions
+        .values()
+        .any(|first| *first > completed_tick)
+    {
+        return Err(E::History);
+    }
     let config_digest = babylon_practice_contract::city_pd_config_digest(&register.config)
         .map_err(|_| E::Binding)?;
     for (kind, pending) in pending_detentions(record) {
@@ -617,14 +779,14 @@ pub(crate) fn validate(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
     use babylon_practice_contract::{
         DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost, LiberalActKind,
         MemberRole, OrganizationMember, OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow,
         PerceivedThreat, StateAdoptionDecision, StateForces, StateTreeMemory, StateTreeRecord,
-        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
+        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, PUBLIC_ACT_MEMORY_PERIODS,
     };
 
     use super::super::state_tree_turn;
@@ -648,6 +810,7 @@ mod tests {
         organization_id: ORGANIZATION,
         workplace_id: WORKPLACE,
         organizer_member: member(1),
+        members: None,
     };
 
     const fn lead(tail: u8, kind: LiberalActKind, evidence: u8) -> DocumentableLead {
@@ -695,6 +858,7 @@ mod tests {
             &tree_fixture::open_cases(1),
             &tree_fixture::opening(),
             2,
+            &BTreeSet::new(),
             2,
         )
         .expect("a turn");
@@ -759,6 +923,7 @@ mod tests {
             organization_id: ORGANIZATION,
             meeting,
             roster: &roster,
+            captured: &[],
         };
         with_seed(|rng| resolve(record, rng, period, &[], Some(&organization)))
     }
@@ -784,6 +949,7 @@ mod tests {
             &cases,
             &remembered,
             2,
+            &BTreeSet::new(),
             2,
         )
         .expect("a turn");
@@ -898,6 +1064,58 @@ mod tests {
     }
 
     #[test]
+    fn a_member_who_left_ranks_after_the_current_members_and_a_quiet_file_pauses_pursuit() {
+        // Member 5, the best documented, has left the roster; member 3 is still on it.
+        let roster = DetentionSubject {
+            members: Some(BTreeSet::from([member(1), member(3)])),
+            ..SUBJECT
+        };
+        let pending = chosen_for(&file(), &roster, 2)
+            .pending
+            .expect("member 3 yields nothing, so City PD detains");
+        assert_eq!(
+            pending
+                .ranking
+                .iter()
+                .map(|row| (row.participant_id, row.former_member))
+                .collect::<Vec<_>>(),
+            [(member(3), false), (member(5), true)],
+            "the current member first, though member 5 has more ties"
+        );
+        // The file filed every lead in period 1: thirteen periods on, no one is pursued, but the
+        // file keeps everyone it named (the Director's ruling of 2026-12-17).
+        let last = PUBLIC_ACT_MEMORY_PERIODS;
+        assert!(chosen_for(&file(), &roster, last).pending.is_some());
+        assert_eq!(
+            chosen_for(&file(), &roster, last + 1),
+            DetentionChoice::default(),
+            "no one has a record in thirteen periods, so pursuit pauses"
+        );
+        assert_eq!(file().known_members(), 3, "the file never forgets");
+        // A new lead on member 5 brings them back with every tie the file holds on them.
+        let mut renamed = file();
+        renamed.file.push(DocumentedLead {
+            lead: lead(5, LiberalActKind::LooseTalk, 7),
+            organization_id: ORGANIZATION,
+            acquired_period: last + 1,
+        });
+        renamed.file.sort_by_key(|row| row.lead);
+        let pending = chosen_for(&renamed, &roster, last + 1)
+            .pending
+            .expect("member 5 is pursued again");
+        assert_eq!(
+            pending
+                .ranking
+                .iter()
+                .map(|row| (row.participant_id, row.documented_ties, row.former_member))
+                .collect::<Vec<_>>(),
+            [(member(5), 3, true)],
+            "member 5 again, with all three ties; member 3, still quiet, is not pursued"
+        );
+        assert_eq!(renamed.known_members(), 3);
+    }
+
+    #[test]
     fn the_length_is_drawn_when_the_decision_resolves_and_a_replay_draws_it_again() {
         let mut record = file();
         record.pending = decided(&record);
@@ -935,6 +1153,55 @@ mod tests {
         let free =
             resolve_period(&current, 3 + row.detention.periods, None).expect("the release period");
         assert_eq!(free.held.len(), 0);
+        // The first detention City PD began stays on the record after its member is free, for
+        // the State's tree: the organization outlasted it from period 4.
+        assert_eq!(
+            free.first_detentions,
+            BTreeMap::from([(ForceKind::CityPd, 3)])
+        );
+        assert!(free.detained_before(3).is_empty());
+        assert_eq!(free.detained_before(4), BTreeSet::from([ForceKind::CityPd]));
+        let mut again = free;
+        again.first_detentions = BTreeMap::from([(ForceKind::CityPd, 1)]);
+        again.pending = decided(&again);
+        let later = resolve_period(&again, 3, None).expect("a second detention");
+        assert_eq!(later.held.len(), 1);
+        assert_eq!(
+            later.first_detentions,
+            BTreeMap::from([(ForceKind::CityPd, 1)]),
+            "a later detention keeps the first period"
+        );
+    }
+
+    #[test]
+    fn the_members_held_in_a_period_are_those_still_held_and_those_decided_for_it() {
+        let mut record = file();
+        record.held = vec![HeldDetention {
+            detention: Detention {
+                participant_id: member(3),
+                organization_id: ORGANIZATION,
+                from_period: 1,
+                periods: 2,
+                supported_at: None,
+                force: None,
+            },
+            drawn: 1,
+            outcome_event: None,
+        }];
+        assert_eq!(
+            held_in(&record, 2).expect("a reading"),
+            BTreeSet::from([member(3)])
+        );
+        assert!(
+            held_in(&record, 3).expect("a reading").is_empty(),
+            "member 3 is free from period 3"
+        );
+        record.pending = decided(&record);
+        assert_eq!(
+            held_in(&record, 3).expect("a reading"),
+            BTreeSet::from([member(5)]),
+            "the member City PD decided to detain in period 3 is held in it"
+        );
     }
 
     fn meeting(
@@ -1074,6 +1341,7 @@ mod tests {
             organization_id: ORGANIZATION,
             meeting: None,
             roster: &named,
+            captured: &[],
         };
         let second = with_seed(|rng| resolve(&record, rng, 2, &cases, Some(&organization)))
             .expect("City PD's period resolves");
@@ -1148,6 +1416,7 @@ mod tests {
             organization_id: ORGANIZATION,
             meeting: None,
             roster: &named,
+            captured: &[],
         };
         let second = with_seed(|rng| resolve(&record, rng, 2, &cases, Some(&organization)))
             .expect("City PD's period resolves");
@@ -1178,6 +1447,7 @@ mod tests {
             &second.file,
             &second.records,
             Some(organizer),
+            None,
             2,
         )
         .expect("the file's members");
@@ -1303,6 +1573,7 @@ mod tests {
                 &tree_fixture::open_cases(period),
                 &record,
                 0,
+                &tree_fixture::below_detained(),
                 u64::from(period),
             )
             .expect("a turn")
@@ -1314,6 +1585,7 @@ mod tests {
             &tree_fixture::open_cases(4),
             &record,
             0,
+            &tree_fixture::below_detained(),
             5,
         )
         .expect("a turn");
@@ -1521,5 +1793,63 @@ mod tests {
             Some(member(5)),
             "City PD weighs alone"
         );
+    }
+
+    #[test]
+    fn city_pd_holds_the_members_an_engagement_lost_to_capture_but_never_the_organizer() {
+        let record = file();
+        let named = roster(&[]);
+        let organizer = OrganizationMemberId::derive(ORGANIZATION, [1; 32]);
+        let supporter = OrganizationMemberId::derive(ORGANIZATION, [3; 32]);
+        let stranger = OrganizationMemberId::derive(ORGANIZATION, [9; 32]);
+        let organization = OrganizationPeriodFile {
+            organization_id: ORGANIZATION,
+            meeting: None,
+            roster: &named,
+            captured: &[organizer, supporter, stranger],
+        };
+        let after = with_seed(|rng| resolve(&record, rng, 2, &[], Some(&organization)))
+            .expect("City PD's period resolves");
+        let [taken] = after.captured.as_slice() else {
+            panic!("one captive: {:?}", after.captured);
+        };
+        assert_eq!(taken.detention.participant_id, supporter.to_bytes());
+        assert_eq!(taken.detention.from_period, 3, "held from the next period");
+        assert_eq!(taken.detention.force_kind(), ForceKind::CityPd);
+        assert!(after.held.is_empty(), "no force decided the capture");
+
+        // The next period reads the captive as held apart from the decided detentions.
+        assert_eq!(
+            captured_in_force(&after, 3).expect("in force"),
+            vec![taken.detention]
+        );
+        with_seed(|rng| {
+            assert_eq!(in_force(&after, rng, 3).expect("in force"), Vec::new());
+        });
+
+        // Captured again while held, the member is held once.
+        let again = with_seed(|rng| resolve(&after, rng, 3, &[], Some(&organization)))
+            .expect("City PD's period resolves");
+        assert_eq!(again.captured, vec![*taken]);
+    }
+
+    #[test]
+    fn a_captive_is_not_free_for_a_force_to_detain() {
+        let mut holding = file();
+        holding.captured = vec![HeldDetention {
+            detention: Detention {
+                participant_id: member(5),
+                organization_id: ORGANIZATION,
+                from_period: 3,
+                periods: 2,
+                supported_at: None,
+                force: None,
+            },
+            drawn: 0,
+            outcome_event: None,
+        }];
+        let free = free_members(&holding, &SUBJECT, 2).expect("the file reads");
+        assert!(free.iter().all(|row| row.participant_id != member(5)));
+        assert!(free.iter().any(|row| row.participant_id == member(3)));
     }
 }

@@ -24,7 +24,7 @@ ANALYSIS_TASKS_CONFIG = REPO_ROOT / ".mise" / "tasks" / "analysis.toml"
 WORKFLOWS_DIR = REPO_ROOT / ".github" / "workflows"
 ACTIONS_DIR = REPO_ROOT / ".github" / "actions"
 HOSTED_RUNTIME_DSN = "dbname=babylon_test host=127.0.0.1 port=5433 user=test password=test"
-REVIEWED_RUST_INSTALL_ACTION = "taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29"
+REVIEWED_RUST_INSTALL_ACTION = "taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579"
 
 
 def _write_executable(path: Path, content: str) -> None:
@@ -273,17 +273,43 @@ def test_ci_cargo_caches_track_git_sources_and_toolchain() -> None:
         for step in job.get("steps", [])
     )
     profile_key = "hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml', 'rust/Cargo.toml')"
-    for steps in (
-        workflow["jobs"]["rust-gate"]["steps"],
-        persistence_bootstrap["runs"]["steps"],
-    ):
-        cache = next(step for step in steps if step.get("id") == "cargo-cache")["with"]
+    toolchain_key = "hashFiles('rust/rust-toolchain.toml')"
+    lock_key = "hashFiles('rust/Cargo.lock', 'rust/Cargo.toml')"
+    caches = [
+        (
+            next(s for s in persistence_bootstrap["runs"]["steps"] if s.get("id") == "cargo-cache"),
+            {
+                "key": [profile_key],
+                "restore": [profile_key],
+            },
+        ),
+        # The gate and lint caches fall back across a lock change, never a toolchain change.
+        (
+            next(s for s in workflow["jobs"]["rust-gate"]["steps"] if s.get("id") == "cargo-cache"),
+            {
+                "key": [toolchain_key, lock_key],
+                "restore": [toolchain_key],
+            },
+        ),
+        (
+            next(s for s in workflow["jobs"]["rust-lint"]["steps"] if s.get("id") == "lint-cache"),
+            {
+                "key": [toolchain_key, lock_key],
+                "restore": [toolchain_key],
+            },
+        ),
+    ]
+    for step, required in caches:
+        cache = step["with"]
         assert any(
             path == "~/.cargo/git" or path.startswith("~/.cargo/git/")
             for path in cache["path"].splitlines()
         )
-        assert profile_key in cache["key"]
-        assert all(profile_key in key for key in cache["restore-keys"].splitlines())
+        assert all(fragment in cache["key"] for fragment in required["key"])
+        restore_keys = cache["restore-keys"].splitlines()
+        assert restore_keys
+        for fragment in required["restore"]:
+            assert all(fragment in key for key in restore_keys)
 
 
 def test_ci_debug_profile_reaches_every_persistence_consumer_and_cache(tmp_path: Path) -> None:

@@ -17,11 +17,12 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateForces, StateTreeMemory,
-    StateTreeRecord, CITY_PD_MAX_ROWS,
+    CityPdOutcome, CityPdReceipt, CityPdRecordedOdds, DetentionTerms, ForceKind, PerceivedThreat,
+    StateForces, StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
 use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
+use crate::state_opponent::CityPdRollInput;
 use crate::state_opponent::{self, CityPdState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +78,15 @@ pub struct DecodedCityPdAttemptEvidence {
     pub attempts: Vec<CityPdAttempt>,
 }
 
+/// What the City PD decides on at a close beside its register: the detention subject the period
+/// named, the State's forces as the period left them and the recorded odds' roll, when there is one.
+#[derive(Clone, Copy)]
+pub(crate) struct CityPdPeriodInputs<'a> {
+    pub(crate) subject: Option<&'a DetentionSubject>,
+    pub(crate) forces: &'a StateForces,
+    pub(crate) roll: Option<CityPdRollInput<'a>>,
+}
+
 impl CityPdRegister {
     pub(crate) fn decide_next(
         &mut self,
@@ -84,9 +94,13 @@ impl CityPdRegister {
         material: &MaterialCircuitState,
         tick: u64,
         resolver: &StableElementResolver,
-        subject: Option<&DetentionSubject>,
-        forces: &StateForces,
+        period_inputs: &CityPdPeriodInputs<'_>,
     ) -> Result<(), CityPdRegisterError> {
+        let CityPdPeriodInputs {
+            subject,
+            forces,
+            roll,
+        } = *period_inputs;
         let CircuitAccounting::Monetary(money) = &material.accounting else {
             return Err(CityPdRegisterError::Account);
         };
@@ -97,14 +111,17 @@ impl CityPdRegister {
             )))
             .map_err(|_| CityPdRegisterError::Account)?;
         self.state.last_decision = Some(
-            state_opponent::decide_city_pd(
+            state_opponent::decide_city_pd_rolled(
                 &self.config,
                 &self.state,
                 resolver,
                 &self.bindings,
-                &self.last_visits(),
-                cash,
-                tick,
+                state_opponent::CityPdTurn {
+                    last_visits: &self.last_visits(),
+                    available: cash,
+                    period: tick,
+                },
+                roll,
             )
             .map_err(|_| CityPdRegisterError::Decision)?,
         );
@@ -116,6 +133,7 @@ impl CityPdRegister {
                 &self.state.cases,
                 record,
                 self.known_members(),
+                &self.detained_before(tick),
                 tick,
             )?;
             // The detentions are decided after the tree's turn, from what the turn left of each
@@ -162,12 +180,23 @@ impl CityPdRegister {
     }
 
     /// How many members City PD's file names: none until a meeting lead or a captured public
-    /// record names one.
+    /// record names one. The file never drops anyone, so the count never falls (the Director's
+    /// ruling of 2026-12-17).
     #[must_use]
     pub fn known_members(&self) -> u64 {
         self.detention
             .as_ref()
             .map_or(0, CityPdDetentionRecord::known_members)
+    }
+
+    /// The forces that began a detention in a period before `period`, which the State's tree
+    /// reads when it decides at the close of `period`: none without the detention act.
+    #[must_use]
+    pub fn detained_before(&self, period: u64) -> BTreeSet<ForceKind> {
+        self.detention
+            .as_ref()
+            .map(|record| record.detained_before(period))
+            .unwrap_or_default()
     }
 
     /// The register with the detention act under `terms` (ADR344 R1): nothing filed, decided
@@ -420,14 +449,35 @@ impl CityPdRegister {
         {
             return Err(E::Period);
         }
-        if state_opponent::decide_city_pd(
+        // A rolled decision is re-derived from the masses it rolled on and its draw; rolling the
+        // already-filtered acts again keeps them, so the receipt reproduces itself.
+        let recorded = decision.roll.as_ref().map(|roll| CityPdRecordedOdds {
+            actor_id: decision.actor_id,
+            source_period: roll.source_period,
+            record_sha256: roll.record_sha256,
+            acts: roll.acts.clone(),
+        });
+        let replayed = decision
+            .roll
+            .as_ref()
+            .zip(recorded.as_ref())
+            .map(|(roll, odds)| CityPdRollInput {
+                odds,
+                draw: roll.draw,
+            });
+        let last_visits = self.last_visits();
+        let turn = state_opponent::CityPdTurn {
+            last_visits: &last_visits,
+            available: balance,
+            period: completed_tick,
+        };
+        if state_opponent::decide_city_pd_rolled(
             &self.config,
             &self.state,
             resolver,
             &self.bindings,
-            &self.last_visits(),
-            balance,
-            completed_tick,
+            turn,
+            replayed,
         )
         .map_err(|_| E::Decision)?
             != *decision

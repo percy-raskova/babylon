@@ -21,32 +21,38 @@
 //! once more before the runtime does, so a period takes about twice as long, and records whether the receipts it
 //! read are the ones the runtime committed.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::time::Instant;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, MoneyLocation,
-    MoneyTransferPurpose, OrganizationAccountId, SiteId,
+    MoneyTransferPurpose, OrganizationAccountId, SiteId, UnitId,
 };
 use babylon_practice_contract::{
-    doctrine_tree_catalog, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
-    OrganizerCommand, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
-    OrganizerPreview, OrganizerStrikeTerms, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerAidKind, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
+    OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview,
+    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizerView, PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
-use babylon_tick::material_world::{decode_material_receipts, MaterialTickReceipts};
+use babylon_tick::material_world::{
+    decode_material_receipts, CityPdRegister, MaterialTickReceipts,
+};
 use postgres::Config;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::DurableMaterialRuntime;
-use crate::economic_catalog::{self, CapturedEconomicCatalog};
+use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
 use crate::organizer_runtime::OrganizerSnapshot;
 
@@ -64,7 +70,7 @@ const INVESTIGATE: usize = 3;
 /// agitates (ADR360 R4): enough to reach four households at once.
 const ORGANIZE_READINESS: u32 = 4;
 
-/// The three trunks the run can play, root first.
+/// The four trunks the run can play, root first.
 const MASS_LINE: [&str; 3] = [
     "social-investigation",
     "from-the-masses-to-the-masses",
@@ -77,6 +83,11 @@ const DEMOCRATIC_CENTRALISM: [&str; 3] = [
 ];
 const TRADE_UNION_ECONOMISM: [&str; 3] =
     ["workplace-committees", "wage-demands", "thirty-for-forty"];
+const ANTI_IMPERIALIST: [&str; 3] = [
+    "labour-aristocracy-thesis",
+    "oppressed-nations",
+    "gender-strand",
+];
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
@@ -87,12 +98,15 @@ fn line_nodes(line: &str) -> [&'static str; 3] {
         "mass-line" => MASS_LINE,
         "democratic-centralism" => DEMOCRATIC_CENTRALISM,
         "trade-union" => TRADE_UNION_ECONOMISM,
-        other => panic!("unknown line {other}: mass-line, democratic-centralism or trade-union"),
+        "anti-imperialist" => ANTI_IMPERIALIST,
+        other => panic!(
+            "unknown line {other}: mass-line, democratic-centralism, trade-union or anti-imperialist"
+        ),
     }
 }
 
 fn slug_of(identity: [u8; 32]) -> String {
-    doctrine_tree_catalog()
+    babylon_practice_contract::doctrine_tree_catalog()
         .nodes()
         .find(|node| node.id.identity(TreeKind::Doctrine) == identity)
         .map_or_else(|| "unknown".to_owned(), |node| node.id.to_string())
@@ -119,10 +133,7 @@ struct Offer {
     clippy::too_many_lines,
     reason = "one list of every choice the client offers, in the client's order"
 )]
-fn offers(
-    snapshot: &OrganizerSnapshot,
-    review_key: Option<babylon_practice_contract::PositionKey>,
-) -> Vec<Offer> {
+fn offers(snapshot: &OrganizerSnapshot, review_key: Option<PositionKey>) -> Vec<Offer> {
     let view = &snapshot.view;
     let none = OrganizerAllocation::None;
     let mut out = vec![
@@ -254,7 +265,7 @@ fn offers(
             allocation: none,
         });
     }
-    for node in doctrine_tree_catalog().nodes() {
+    for node in babylon_practice_contract::doctrine_tree_catalog().nodes() {
         out.push(Offer {
             label: format!("declare:{}", node.id),
             choice: OrganizerChoice::DeclareDoctrine {
@@ -313,7 +324,7 @@ fn organization_cash(runtime: &DurableMaterialRuntime) -> Option<i128> {
             account,
         )))
         .ok()
-        .map(babylon_kernel::currency::Currency::micro_units)
+        .map(Currency::micro_units)
 }
 
 /// Every account's cash and every reserve of the book, in micros: criterion 1 holds it each turn.
@@ -640,14 +651,14 @@ fn recruit_record(runtime: &DurableMaterialRuntime) -> Value {
 
 /// A Wayne County workplace and unit where people are paid a wage, as the opening captures it.
 struct WayneSite {
-    site_id: babylon_material_circuit::SiteId,
-    unit_id: babylon_material_circuit::UnitId,
+    site_id: SiteId,
+    unit_id: UnitId,
     label: String,
     function: String,
 }
 
 /// Every Wayne County workplace and unit the opening pays a wage at.
-fn wayne_sites(opening: &crate::economic_catalog::EconomicOpening) -> Vec<WayneSite> {
+fn wayne_sites(opening: &EconomicOpening) -> Vec<WayneSite> {
     let wayne = format!("county:{WAYNE}");
     let waged: BTreeSet<_> = opening
         .employment
@@ -723,7 +734,10 @@ fn wayne_ranking(
             reason = "a ratio for the record's ordering and reading, not a mechanic"
         )]
         let ratio = if w > 0 { l as f64 / w as f64 } else { f64::MAX };
-        let wins = forecast.asks.iter().any(|ask| ask.wins_after.is_some());
+        let wins = forecast
+            .asks
+            .iter()
+            .any(|ask| ask.wins_after.zip(ask.wins_after_full_only).is_some());
         let own = site.site_id.as_bytes() == workplace;
         rows.push((
             ratio,
@@ -773,7 +787,7 @@ fn hex8(bytes: &[u8; 32]) -> String {
 }
 
 /// What City PD decided and did at the last close, the State's threat and tree, and detentions.
-fn city_pd_summary(pd: &babylon_tick::material_world::CityPdRegister) -> Value {
+fn city_pd_summary(pd: &CityPdRegister) -> Value {
     use babylon_practice_contract::{CityPdCaseSource, CityPdCaseStatus, CityPdDecision};
     let decision = pd.state.last_decision.as_ref();
     let period = decision.map_or(0, |receipt| receipt.period);
@@ -782,6 +796,7 @@ fn city_pd_summary(pd: &babylon_tick::material_world::CityPdRegister) -> Value {
         CityPdDecision::NoFunds { available_micros, required_micros } => json!({"kind": "no_funds", "available": available_micros.to_string(), "required": required_micros.to_string()}),
         CityPdDecision::Selected(intent) => json!({"kind": "visit", "case": hex8(&intent.case_id), "subject": intent.subject_id, "resolves": intent.resolve_period}),
         CityPdDecision::Detain(intent) => json!({"kind": "detain", "intent": truncated(format!("{intent:?}"), 300)}),
+        CityPdDecision::Waited => json!({"kind": "waited"}),
     });
     let visits: Vec<Value> = pd
         .attempts
@@ -801,8 +816,7 @@ fn city_pd_summary(pd: &babylon_tick::material_world::CityPdRegister) -> Value {
         .map(|(case, at)| json!([hex8(case), at]))
         .collect();
     let known = pd.known_members();
-    let threat =
-        babylon_practice_contract::PerceivedThreat::from_city_pd(&pd.state.cases, known, period);
+    let threat = PerceivedThreat::from_city_pd(&pd.state.cases, known, period);
     let tree = pd.state_tree.as_ref().map(|record| json!({
         "held": record.holding.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "remembered": [record.memory.threat_at_last_adoption.open_cases, record.memory.threat_at_last_adoption.known_members, record.memory.threat_at_last_adoption.public_acts_last_13],
@@ -946,8 +960,8 @@ fn best_call(
             let wins = forecast_of(workplace)?
                 .asks
                 .iter()
-                .find(|ask| ask.asked_steps == steps)?
-                .wins_after?;
+                .find(|ask| ask.asked_steps == steps)
+                .and_then(sure_win)?;
             Some((
                 (steps, std::cmp::Reverse(wins), workplace.is_none()),
                 (steps, workplace),
@@ -957,7 +971,7 @@ fn best_call(
     if let Some((_, best)) = winner {
         return Some((
             call(best),
-            "call where the forecast wins: the largest winning ask",
+            "call where the forecast wins both ways: the largest winning ask",
         ));
     }
     if view.strike_forecast.is_empty() {
@@ -973,16 +987,14 @@ fn best_call(
             });
     }
     // No ask wins anywhere: the site of the highest L over W, compared exactly, then the largest ask there.
-    let ratio_better =
-        |a: &babylon_practice_contract::OrganizerStrikeForecast,
-         b: &babylon_practice_contract::OrganizerStrikeForecast| {
-            a.lost_profit_micros
-                .saturating_mul(b.strikers_pay_micros.max(1))
-                .cmp(
-                    &b.lost_profit_micros
-                        .saturating_mul(a.strikers_pay_micros.max(1)),
-                )
-        };
+    let ratio_better = |a: &OrganizerStrikeForecast, b: &OrganizerStrikeForecast| {
+        a.lost_profit_micros
+            .saturating_mul(b.strikers_pay_micros.max(1))
+            .cmp(
+                &b.lost_profit_micros
+                    .saturating_mul(a.strikers_pay_micros.max(1)),
+            )
+    };
     open.iter()
         .filter_map(|&(steps, workplace)| forecast_of(workplace).map(|row| (row, steps, workplace)))
         .max_by(|a, b| ratio_better(a.0, b.0).then(a.1.cmp(&b.1)))
@@ -994,30 +1006,34 @@ fn best_call(
         })
 }
 
+/// The period of the call after which the forecast has the employer give way both ways ADR349 R9 shows a period
+/// with only some hours withheld: as making no profit and as making the usual profit. The struck close counts the
+/// actual profit drop, which lies between the two, so this is the win the run can count on; none where either way
+/// does not win within the year.
+fn sure_win(ask: &OrganizerStrikeAskForecast) -> Option<u32> {
+    ask.wins_after
+        .zip(ask.wins_after_full_only)
+        .map(|(no_profit, usual_profit)| no_profit.max(usual_profit))
+}
+
 /// The forecast the view carries at a workplace: as a place to call, or as another workplace of the county. The
 /// view carries every county workplace's; the client's known view shows one only once investigated (R7).
 fn forecast_row(
-    view: &babylon_practice_contract::OrganizerView,
+    view: &OrganizerView,
     workplace: OrganizerStrikeTerms,
-) -> Option<&babylon_practice_contract::OrganizerStrikeForecast> {
+) -> Option<&OrganizerStrikeForecast> {
     view.strike_forecast
         .iter()
         .chain(&view.county_forecast)
         .find(|row| row.workplace == workplace)
 }
 
-/// How good a forecast is: its largest winning ask and the sooner win, then L over W, compared exactly.
-fn forecast_order(
-    a: &babylon_practice_contract::OrganizerStrikeForecast,
-    b: &babylon_practice_contract::OrganizerStrikeForecast,
-) -> std::cmp::Ordering {
-    let winning = |row: &babylon_practice_contract::OrganizerStrikeForecast| {
+/// How good a forecast is: its largest ask that wins both ways and the sooner win, then L over W, compared exactly.
+fn forecast_order(a: &OrganizerStrikeForecast, b: &OrganizerStrikeForecast) -> Ordering {
+    let winning = |row: &OrganizerStrikeForecast| {
         row.asks
             .iter()
-            .filter_map(|ask| {
-                ask.wins_after
-                    .map(|wins| (ask.asked_steps, std::cmp::Reverse(wins)))
-            })
+            .filter_map(|ask| sure_win(ask).map(|wins| (ask.asked_steps, std::cmp::Reverse(wins))))
             .max()
     };
     winning(a).cmp(&winning(b)).then_with(|| {
@@ -1032,9 +1048,7 @@ fn forecast_order(
 
 /// The next county workplace to investigate: the one not yet investigated whose forecast god mode rates best (the
 /// run's stand-in for a player's guess), or the first listed where the view carries no forecast.
-fn next_to_investigate(
-    view: &babylon_practice_contract::OrganizerView,
-) -> Option<OrganizerStrikeTerms> {
+fn next_to_investigate(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
     let investigated: BTreeSet<_> = view
         .investigated_workplaces
         .iter()
@@ -1054,9 +1068,7 @@ fn next_to_investigate(
 }
 
 /// Where the player organizes: the investigated workplace whose known forecast is best (R7).
-fn organize_target(
-    view: &babylon_practice_contract::OrganizerView,
-) -> Option<OrganizerStrikeTerms> {
+fn organize_target(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
     view.investigated_workplaces
         .iter()
         .filter_map(|row| {
@@ -1085,8 +1097,7 @@ fn county_record(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot)
         })
     });
     let material = runtime.session().material();
-    let mut by_site: std::collections::BTreeMap<String, (u64, u64)> =
-        std::collections::BTreeMap::new();
+    let mut by_site: std::collections::BTreeMap<String, (u64, u64)> = BTreeMap::new();
     if let Some(book) = material
         .organizer_state()
         .and_then(|state| state.organization.as_ref())
@@ -1109,6 +1120,43 @@ fn county_record(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot)
         "slices_by_site": by_site.iter().map(|(site, (slices, households))| json!({"site": site, "slices": slices, "households": households})).collect::<Vec<_>>(),
         "readiness_after_fade": view.agitation.map(|notice| notice.workplace_readiness_after_fade),
     })
+}
+
+/// The own-call policy's pick: while its call stands, contact or agitate at the workplace; with no call,
+/// call at the own workplace with the largest ask readiness allows.
+fn own_call_choice(
+    previews: &[(
+        String,
+        OrganizerChoice,
+        OrganizerAllocation,
+        Result<OrganizerPreview, String>,
+    )],
+    standing: Option<OrganizerStrikeCall>,
+    after_fade: u32,
+) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
+    if let Some(call) = standing {
+        // While the call stands at the organizer's own workplace, the workplace contact reaches slices
+        // there, which weigh the rise it asks (ADR348 R10).
+        if call.workplace.is_none() && after_fade >= ORGANIZE_READINESS {
+            if let Some((choice, allocation)) = open(previews, "reinforce") {
+                return Some((
+                    choice,
+                    allocation,
+                    "contact at the own workplace while the call stands",
+                ));
+            }
+        }
+        if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
+            return Some((choice, allocation, "agitate while the call stands"));
+        }
+    } else if let Some(choice) = largest_open_call(previews, None) {
+        return Some((
+            choice,
+            OrganizerAllocation::None,
+            "own-call: call at the own workplace, the largest ask readiness allows",
+        ));
+    }
+    None
 }
 
 impl Player {
@@ -1174,27 +1222,8 @@ impl Player {
             .agitation
             .map_or(0, |notice| notice.workplace_readiness_after_fade);
         if self.policy == "own-call" {
-            if let Some(call) = standing {
-                // While the call stands at the organizer's own workplace, the workplace contact reaches slices
-                // there, which weigh the rise it asks (ADR348 R10).
-                if call.workplace.is_none() && after_fade >= ORGANIZE_READINESS {
-                    if let Some((choice, allocation)) = open(previews, "reinforce") {
-                        return (
-                            choice,
-                            allocation,
-                            "contact at the own workplace while the call stands",
-                        );
-                    }
-                }
-                if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
-                    return (choice, allocation, "agitate while the call stands");
-                }
-            } else if let Some(choice) = largest_open_call(previews, None) {
-                return (
-                    choice,
-                    OrganizerAllocation::None,
-                    "own-call: call at the own workplace, the largest ask readiness allows",
-                );
+            if let Some(picked) = own_call_choice(previews, standing, after_fade) {
+                return picked;
             }
         }
         if standing.is_none() {
@@ -1323,7 +1352,7 @@ fn wayne_playthrough() {
     let resume = env("BABYLON_PLAYTHROUGH_RESUME").is_some();
     let policy = env("BABYLON_PLAYTHROUGH_POLICY").unwrap_or_else(|| "organize-at".to_owned());
     let read_world = env("BABYLON_PLAYTHROUGH_WORLD").is_some_and(|value| value == "on");
-    let mut out = std::fs::OpenOptions::new()
+    let mut out = OpenOptions::new()
         .create(true)
         .append(resume)
         .write(true)
@@ -1633,4 +1662,62 @@ fn wayne_decision_conflict_diagnosis() {
             }
         }
     }
+}
+
+/// Each line the run can play is one trunk of the doctrine tree, root first, and the anti-imperialist line is
+/// among them: with economism it is one of the two lines that open the strike (PER-386).
+#[test]
+fn each_line_the_run_plays_is_a_trunk_of_the_doctrine_tree_root_first() {
+    let catalog = babylon_practice_contract::doctrine_tree_catalog();
+    for line in [
+        "mass-line",
+        "democratic-centralism",
+        "trade-union",
+        "anti-imperialist",
+    ] {
+        let nodes = line_nodes(line);
+        let parents: Vec<Option<String>> = nodes
+            .iter()
+            .map(|slug| {
+                catalog
+                    .nodes()
+                    .find(|node| node.id.to_string() == *slug)
+                    .unwrap_or_else(|| panic!("{line}: {slug} is a node of the tree"))
+                    .parent
+                    .as_ref()
+                    .map(ToString::to_string)
+            })
+            .collect();
+        assert_eq!(
+            parents,
+            vec![None, Some(nodes[0].to_owned()), Some(nodes[1].to_owned())],
+            "{line} runs its root, then each node on the one before"
+        );
+    }
+}
+
+/// The run claims a win only where the forecast shows one both ways a part-struck period's profit may go (ADR349
+/// R9): where only the reading that such a period makes no profit wins, the struck close, which counts the actual
+/// profit drop, may never see the employer give way.
+#[test]
+fn the_run_counts_on_a_win_only_where_the_forecast_shows_it_both_ways() {
+    let ask = |wins_after, wins_after_full_only| OrganizerStrikeAskForecast {
+        asked_steps: 1,
+        year_of_ask_micros: 0,
+        periods_needed: None,
+        struck_without_fund: 0,
+        struck_with_fund: 0,
+        deciders: Vec::new(),
+        periods: Vec::new(),
+        wins_after,
+        wins_after_full_only,
+    };
+    assert_eq!(sure_win(&ask(Some(3), Some(5))), Some(5));
+    assert_eq!(sure_win(&ask(Some(4), Some(4))), Some(4));
+    assert_eq!(
+        sure_win(&ask(Some(3), None)),
+        None,
+        "a win only if a part stoppage makes no profit is no win to count on"
+    );
+    assert_eq!(sure_win(&ask(None, None)), None);
 }

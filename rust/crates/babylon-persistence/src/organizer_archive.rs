@@ -536,6 +536,7 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
         OrganizerChoice::Agitate { .. } => "Agitate among the class",
         OrganizerChoice::DeclareDoctrine { .. } => "Declare a doctrine node",
+        OrganizerChoice::Engage(_) => "Meet the State in the street",
     };
     let outcome = match receipt.outcome {
         OrganizerOutcome::CollectionCompleted => {
@@ -579,6 +580,7 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::WorkplaceInvestigated => {
             "The workplace was investigated; the forecast of a call there is known"
         }
+        OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",
     };
     let response = match receipt.partner_response {
         OrganizerPartnerResponse::Participated => "participated",

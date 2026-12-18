@@ -166,6 +166,7 @@ fn masthead(root: &mut ChildSpawnerCommands) {
             super::processing_feedback::spawn(row);
             crate::production::button(row, "World", ProductionCommand::Map);
             crate::production::button(row, "Evidence", ProductionCommand::Open);
+            crate::observer_ui::button(row, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
             ui::button(row, "Archive", OrganizerAction::ArchiveSelection);
             crate::observer_ui::button(
                 row,
@@ -538,6 +539,11 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             panel,
             super::organize_sites::TITLE,
             OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
+        );
+        ui::button(
+            panel,
+            super::contact::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::Contact),
         );
         ui::button(
             panel,

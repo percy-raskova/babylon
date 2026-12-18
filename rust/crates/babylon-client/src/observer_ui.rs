@@ -246,6 +246,8 @@ pub enum ObserverCommand {
     Readiness,
     RoadLayer(RoadLayer),
     NetworkSector(NetworkSector),
+    /// Open the class hypergraph's workspace; the Classes plugin admits it as the G key.
+    Classes,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -529,6 +531,7 @@ fn spawn_hud(commands: &mut Commands) {
                     crate::production::button(bar, "Circuit [P]", ProductionCommand::Open);
                 bar.commands().entity(circuit).insert(CircuitNavigation);
                 crate::production::button(bar, "World [M]", ProductionCommand::Map);
+                button(bar, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
                 button(bar, "Menu [Esc]", ObserverCommand::Menu);
                 button(bar, "Advance one period", ObserverCommand::Step);
             });
@@ -2775,6 +2778,33 @@ pub(crate) mod tests {
     use bevy::input_focus::FocusCause;
 
     #[test]
+    fn the_bar_offers_the_class_graph_by_a_button_that_names_its_key() {
+        let campaign = babylon_persistence::identity::CampaignId::from_uuid(Uuid::nil());
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(ObserverSession::new(campaign))
+            .add_systems(Startup, |mut commands: Commands| spawn_hud(&mut commands));
+        app.update();
+        let world = app.world_mut();
+        let buttons: Vec<Entity> = world
+            .query::<(Entity, &ObserverButton)>()
+            .iter(world)
+            .filter(|(_, button)| button.command == ObserverCommand::Classes)
+            .map(|(entity, _)| entity)
+            .collect();
+        assert_eq!(buttons.len(), 1, "one entry to the class graph in the bar");
+        let world = app.world();
+        let labels: Vec<&str> = world
+            .get::<Children>(buttons[0])
+            .expect("the button holds its caption")
+            .iter()
+            .filter_map(|child| world.get::<Text>(child))
+            .map(|text| text.0.as_str())
+            .collect();
+        assert_eq!(labels, [crate::classes::OPEN_LABEL]);
+    }
+
+    #[test]
     fn circuit_navigation_names_the_actual_organizer_destination() {
         let campaign = babylon_persistence::identity::CampaignId::from_uuid(Uuid::nil());
         let mut app = App::new();
@@ -3281,6 +3311,36 @@ pub(crate) mod tests {
             [command]
         );
         assert!(!app.world().resource::<ObserverSession>().playing);
+    }
+
+    #[test]
+    fn the_classes_button_asks_for_the_workspace_by_pointer_and_keyboard() {
+        let (mut app, window, target) = focused_shell(false, ObserverCommand::Classes);
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
+        app.update();
+        assert!(
+            app.world()
+                .get::<ObserverFocusTarget>(target)
+                .expect("the fixture world holds the addressed component")
+                .available
+        );
+        let drain = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Messages<ObserverCommand>>()
+                .drain()
+                .collect::<Vec<_>>()
+        };
+        drain(&mut app);
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(target, FocusCause::Navigated);
+        focus_key(&mut app, window, KeyCode::Enter);
+        assert_eq!(drain(&mut app), [ObserverCommand::Classes]);
+        app.world_mut()
+            .entity_mut(target)
+            .insert(Interaction::Pressed);
+        app.update();
+        assert_eq!(drain(&mut app), [ObserverCommand::Classes]);
     }
 
     #[test]

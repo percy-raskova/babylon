@@ -14,6 +14,7 @@ use babylon_kernel::clock::TICKS_PER_YEAR;
 use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
+use super::StrikeLine;
 use super::{
     OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace, OrganizerPeriodJournal,
     OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
@@ -172,8 +173,24 @@ pub struct OrganizationBrought {
     pub benefit: MembershipBenefit,
 }
 
+/// Designed (ADR323 F6 and the line on Designed figures; design item 17): a contract's term, in
+/// periods, from the first period it covers to its last. Source: the United Auto Workers'
+/// contracts of 2023 with the three Detroit automakers, ratified in November 2023 and running to
+/// April 30, 2028: four and a half years. A period is four weeks (13 a year, `TICKS_PER_YEAR`), so
+/// four and a half years is 58.5 periods; the term is held at 58, the whole number nearer the
+/// source's own dates (about 4.4 years).
+pub const CONTRACT_TERM_PERIODS: u64 = 58;
+
+/// Designed (ADR323 F6; design item 17): bargaining opens this many periods before a contract's
+/// end. Source: the same contracts of 2023, whose bargaining opened two months before the old
+/// contracts ended; two months is about two four-week periods. Bargaining is open in the
+/// contract's last `CONTRACT_BARGAINING_PERIODS` periods.
+pub const CONTRACT_BARGAINING_PERIODS: u64 = 2;
+
 /// A contract the organization won (PF11): the rate it asked holds at the workplace and unit
-/// from `from_period`, `rise_micros_per_hour` above the rate before the call (ADR348 R5).
+/// from `from_period`, `rise_micros_per_hour` above the rate before the call (ADR348 R5), until
+/// `last_period`. Until then the organization calls no stoppage there and pays no strike pay
+/// there, and the employer does not cut (ADR323 F6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizationContract {
@@ -181,9 +198,101 @@ pub struct OrganizationContract {
     pub unit_id: [u8; 32],
     /// The first period the won rate holds.
     pub from_period: u64,
+    /// The last period the contract covers; renewal moves it on by a term (PF11).
+    pub last_period: u64,
     /// The rise of an hour, in micros; positive.
     #[serde(with = "nonnegative_decimal_i128")]
     pub rise_micros_per_hour: i128,
+    /// The line the winning call was put under (the Director's ruling of 2026-12-17 on trade-union
+    /// strikes), none where it was put under none. Left off the wire when none, so a contract
+    /// saved before the line keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<StrikeLine>,
+}
+
+impl OrganizationContract {
+    /// The contract won at `site_id` and `unit_id`, holding from `from_period` for one term
+    /// (`CONTRACT_TERM_PERIODS`). None on overflow.
+    #[must_use]
+    pub const fn won(
+        site_id: [u8; 32],
+        unit_id: [u8; 32],
+        from_period: u64,
+        rise_micros_per_hour: i128,
+    ) -> Option<Self> {
+        let Some(last_period) = from_period.checked_add(CONTRACT_TERM_PERIODS - 1) else {
+            return None;
+        };
+        Some(Self {
+            site_id,
+            unit_id,
+            from_period,
+            last_period,
+            rise_micros_per_hour,
+            line: None,
+        })
+    }
+
+    /// The contract, won by a call put under `line`.
+    #[must_use]
+    pub const fn with_line(self, line: Option<StrikeLine>) -> Self {
+        Self { line, ..self }
+    }
+
+    /// The workplace the contract covers.
+    #[must_use]
+    pub const fn workplace(&self) -> OrganizerStrikeTerms {
+        OrganizerStrikeTerms {
+            site_id: self.site_id,
+            unit_id: self.unit_id,
+        }
+    }
+
+    /// Whether the contract covers `period`: from its first period to its last.
+    #[must_use]
+    pub const fn covers(&self, period: u64) -> bool {
+        self.from_period <= period && period <= self.last_period
+    }
+
+    /// The first period of bargaining: `CONTRACT_BARGAINING_PERIODS` before the end, never
+    /// before the contract's first period.
+    #[must_use]
+    pub const fn bargaining_opens(&self) -> u64 {
+        let opens = self
+            .last_period
+            .saturating_add(1)
+            .saturating_sub(CONTRACT_BARGAINING_PERIODS);
+        if opens < self.from_period {
+            self.from_period
+        } else {
+            opens
+        }
+    }
+
+    /// The contract as renewed as it stands (PF11): the same rise for one more term. None on
+    /// overflow.
+    #[must_use]
+    pub const fn renewed(self) -> Option<Self> {
+        let Some(last_period) = self.last_period.checked_add(CONTRACT_TERM_PERIODS) else {
+            return None;
+        };
+        Some(Self {
+            last_period,
+            ..self
+        })
+    }
+}
+
+/// The contract of `book` that covers `workplace` in `period` (PF11), if one does.
+#[must_use]
+pub fn contract_covering(
+    book: &OrganizationBook,
+    workplace: OrganizerStrikeTerms,
+    period: u64,
+) -> Option<&OrganizationContract> {
+    book.contracts
+        .iter()
+        .find(|contract| contract.workplace() == workplace && contract.covers(period))
 }
 
 /// The organization's own record: who its members are and what its meetings left open.
@@ -761,8 +870,8 @@ fn validate_brought(book_period: u64, book: &OrganizationBook) -> Result<(), Org
 }
 
 /// The book's won contracts each name a workplace and unit, hold from a period after the opening
-/// and no later than the one after the book's, and rise by a positive amount, in workplace, unit
-/// and period order.
+/// and no later than the one after the book's, end no earlier than they begin, and rise by a
+/// positive amount, in workplace, unit and period order.
 fn validate_contracts(book_period: u64, book: &OrganizationBook) -> Result<(), OrganizerError> {
     let mut last = None;
     for row in &book.contracts {
@@ -770,6 +879,7 @@ fn validate_contracts(book_period: u64, book: &OrganizationBook) -> Result<(), O
         if row.site_id == [0; 32]
             || row.unit_id == [0; 32]
             || row.from_period == 0
+            || row.last_period < row.from_period
             || book_period
                 .checked_add(1)
                 .is_none_or(|next| row.from_period > next)

@@ -334,12 +334,12 @@ const fn gameplay_surface(
 pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
     gameplay_surface(
         SurfaceId::OrganizerWorkspace,
-        "How should our organization use its time, which liberal acts should its meeting struggle over, and whose demands can our partners take to the relief hearing? After the final period: what did our work change, and what did it run into? When we call a stoppage: how long can we pay the members who stop? When City PD takes a member: what did we lose, for how long? Which line do we declare, and what can the police do to us now, as far as we know?",
-        &["earned period-specific reports", "committed organizer time", "attributed proposals and objections", "dated notice, signatory households and authorized delegates", "accepted ruling and actual practice receipts", "the county's lines, money for relief, roll and list order", "who works in each band", "the units paid and unpaid at each session", "a position's own figures once a household there is reached", "the next meeting's agenda, struggle hours, members, slides and split threshold", "the closing report's counts, strike call, strike fund, City PD check-ins, county books and world hash", "the strike fund's money, dues share, orders for the period and our members' lost pay, and the readiness each ask needs", "each detained member, the period taken, the periods left, the release and the price of support", "each detained member's cold contacts and the period they open again", "the doctrine catalog's four trunks with each node's requirements, exclusions, cost, upkeep and grants, and the State's nodes City PD has used on us"],
-        &["partner cooperation is independent", "speaking authority can be narrower than settlement authority", "maintenance recovery is not political success", "report access expires", "missing knowledge is not zero", "a position's amounts are hidden until a household there is reached", "the preview is the last close seen, not the period the session will use", "nation, legal status, homes and wealth are not in this slice", "the hours free for struggle are known only when the period resolves", "a closing value the client does not hold is not known, with its reason, and never zero", "a strike fund figure the world did not disclose is not known, and never zero", "what the dues of a period take is not known until its wages are paid", "whom City PD watches and what its file holds", "declaring a line is not yet in the game, so no doctrine node is held", "a node of the State's tree is not known to us until it is used against us, and the State's holding is never shown"],
+        "How should our organization use its time, which liberal acts should its meeting struggle over, and whose demands can our partners take to the relief hearing? After the final period: what did our work change, and what did it run into? When we call a stoppage: how long can we pay the members who stop? When City PD takes a member: what did we lose, for how long? Which line do we declare, and what can the police do to us now, as far as we know? Do we meet the State in the street, with which cards, and what will it cost us?",
+        &["earned period-specific reports", "committed organizer time", "attributed proposals and objections", "dated notice, signatory households and authorized delegates", "accepted ruling and actual practice receipts", "the county's lines, money for relief, roll and list order", "who works in each band", "the units paid and unpaid at each session", "a position's own figures once a household there is reached", "the next meeting's agenda, struggle hours, members, slides and split threshold", "the closing report's counts, strike call, strike fund, City PD check-ins, county books and world hash", "the strike fund's money, dues share, orders for the period and our members' lost pay, and the readiness each ask needs", "each detained member, the period taken, the periods left, the release and the price of support", "each detained member's cold contacts and the period they open again", "the doctrine catalog's four trunks with each node's requirements, exclusions, cost, upkeep and grants, and the State's nodes City PD has used on us", "the movement's deck with each card's lane, strength and people, the State's patrols, investigators, files and reserve, and the odds of each State draw"],
+        &["partner cooperation is independent", "speaking authority can be narrower than settlement authority", "maintenance recovery is not political success", "report access expires", "missing knowledge is not zero", "a position's amounts are hidden until a household there is reached", "the preview is the last close seen, not the period the session will use", "nation, legal status, homes and wealth are not in this slice", "the hours free for struggle are known only when the period resolves", "a closing value the client does not hold is not known, with its reason, and never zero", "a strike fund figure the world did not disclose is not known, and never zero", "what the dues of a period take is not known until its wages are paid", "whom City PD watches and what its file holds", "declaring a line is not yet in the game, so no doctrine node is held", "a node of the State's tree is not known to us until it is used against us, and the State's holding is never shown", "the State's hand is face down until we hold Eyes, and who is killed and who is taken is drawn when the period resolves"],
         &["only the player's actor-scoped organizer projection", "historical views cannot submit", "local drafts never execute"],
-        &[SurfaceAction::available("inquiry"), SurfaceAction::available("reinforce"), SurfaceAction::available("hold"), SurfaceAction::available("configure-standing-work"), SurfaceAction::available("invite-to-relief-hearing"), SurfaceAction::available("review-contact"), SurfaceAction::available("hold-meeting")],
-        &["immutable accepted commitment", "resolving-period time and partner response", "earned report provenance", "resumed or paused standing work", "committed testimony and the next review agenda", "the county session record and its list", "the contact's receipt and the session that follows it", "the food run's receipt", "the meeting's answer to each agenda item", "the meeting's answer to each detention: support paid or the loss absorbed"],
+        &[SurfaceAction::available("inquiry"), SurfaceAction::available("reinforce"), SurfaceAction::available("hold"), SurfaceAction::available("configure-standing-work"), SurfaceAction::available("invite-to-relief-hearing"), SurfaceAction::available("review-contact"), SurfaceAction::available("hold-meeting"), SurfaceAction::available("meet-the-state")],
+        &["immutable accepted commitment", "resolving-period time and partner response", "earned report provenance", "resumed or paused standing work", "committed testimony and the next review agenda", "the county session record and its list", "the contact's receipt and the session that follows it", "the food run's receipt", "the meeting's answer to each agenda item", "the meeting's answer to each detention: support paid or the loss absorbed", "the engagement's hand and every play, kept in the journal"],
         &["earned workplace report", "practice receipt", "county/<geoid>", "county review session"],
     ),
     DecisionSurfaceContract {
@@ -408,6 +408,7 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
             "the classes of the county and their sizes at the committed period",
             "the firms whose workforce and ownership tie classes together",
             "the relations a class shares with another through one firm",
+            "the hours each class worked and the hours it commanded back through wages",
         ],
         visible_uncertainty: &[
             "a relation between classes does not prove organization or readiness for collective action",
@@ -415,7 +416,7 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
             "the scene shows one county, not the country",
         ],
         fog_requirements: &[
-            "class values show only in the full view, and the known-only view names that refusal",
+            "company names show only in the full view; the known-only view shows the county's public statistics and every owner as one node",
             "full-observer and known-only views never mix on one page",
             "same campaign, committed period, perspective and generation as the map",
         ],
@@ -558,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn the_class_hypergraph_surface_asks_its_question_as_a_full_view_observation() {
+    fn the_class_hypergraph_surface_asks_its_question_and_names_companies_only_in_the_full_view() {
         let contract = contract_for(SurfaceId::ClassHypergraph);
         assert!(contract.validate().is_ok());
         assert_eq!(SurfaceId::ClassHypergraph.to_string(), "class-hypergraph");
@@ -569,11 +570,10 @@ mod tests {
             Some("Which classes in Wayne County does this firm's workforce and ownership tie together, and where would agitation travel?")
         );
         assert!(
-            contract
-                .fog_requirements
-                .iter()
-                .any(|line| line.contains("full view")),
-            "the surface states that its values need the full view (UI-09)"
+            contract.fog_requirements.iter().any(|line| line
+                .contains("company names show only in the full view")
+                && line.contains("public statistics")),
+            "the surface states what each view shows (UI-09)"
         );
         assert!(SurfaceId::ALL.contains(&SurfaceId::ClassHypergraph));
         assert!(

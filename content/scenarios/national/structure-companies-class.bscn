@@ -60,4 +60,31 @@
   (deffield class-body/hours-commanded real extensive)
   ; The fundamental theorem on the class (economics/class-fundamental-theorem): the micro-hours its
   ; wages brought back beyond the hours it gave, zero when they brought back no more.
-  (deffield class-body/imperial-rent real extensive))
+  (deffield class-body/imperial-rent real extensive)
+  ; What the households whose persons stand in the class weighed this period, as the class
+  ; orientation compares them (ADR366): each household's figures whole, summed over the class's
+  ; households, in micro-units. Going along keeps the rent share, the social wage and the part of a
+  ; won raise beyond the rent share; the movement offers its strike pay after repression, and the
+  ; comforts a household keeps. won-raise is the raise a won strike brought, whole; its part
+  ; already in the rent share (won-raise-in-rent) is paid out of imperial rent. Written by
+  ; class/orientation from the first period on; the opening seeds none.
+  (deffield class-body/rent-share currency extensive)
+  (deffield class-body/social-wage currency extensive)
+  (deffield class-body/won-raise currency extensive)
+  (deffield class-body/won-raise-in-rent currency extensive)
+  (deffield class-body/comforts currency extensive)
+  (deffield class-body/strike-pay currency extensive)
+  ; The movement as the period opened, the same on every body: 0 no organization, 1 its provision
+  ; not yet proven, 2 proven; O, the hours its members gave, and R, the paid hours spent against
+  ; it, both last period.
+  (deffield class-body/movement int intensive)
+  (deffield class-body/movement-hours real extensive)
+  (deffield class-body/repression-hours real extensive)
+  ; The same figures as the period before left them, written only where it left them.
+  (deffield class-body/rent-share-before currency extensive)
+  (deffield class-body/social-wage-before currency extensive)
+  (deffield class-body/won-raise-before currency extensive)
+  (deffield class-body/comforts-before currency extensive)
+  (deffield class-body/strike-pay-before currency extensive)
+  (deffield class-body/movement-hours-before real extensive)
+  (deffield class-body/repression-hours-before real extensive))

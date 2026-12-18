@@ -17,7 +17,7 @@
 
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::{
-    CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, PublicClassGraph,
+    ClassNode, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, PublicClassGraph,
 };
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
@@ -61,6 +61,15 @@ pub(crate) enum ClassGraph {
 }
 
 impl ClassGraph {
+    /// The class nodes of the reading, in class order: all six in the full view, those the
+    /// public reading does not withhold in the known-only view.
+    pub(crate) fn classes(&self) -> &[ClassNode] {
+        match self {
+            Self::Full(graph) => &graph.classes,
+            Self::Public(graph) => &graph.classes,
+        }
+    }
+
     /// The view that may hold this reading.
     pub(crate) const fn perspective(&self) -> Perspective {
         match self {
@@ -124,7 +133,6 @@ pub(crate) struct ClassGraphReading {
 impl ClassGraphReading {
     /// The observation asked for; `None` outside the workspace, while the view is changing
     /// and while no frame of the viewed period is installed.
-    #[cfg(test)]
     pub(crate) fn key(&self) -> Option<&ClassGraphKey> {
         self.key.as_ref()
     }
@@ -456,6 +464,7 @@ mod tests {
                 hours_unknown_micros: 0,
                 units_unmeasured_micros: 0,
                 imperial_rent_micros: None,
+                survival: None,
                 banded: None,
                 orientation: ClassOrientation::default(),
             }),

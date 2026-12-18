@@ -20,6 +20,7 @@ use super::mapping::{self, ClassScene, FlowEnd, FlowMedium, SceneFlow};
 use super::scene::{self, ArrowHead, ClassSceneModel, FlowArrow, GraphRoot};
 use super::visuals::{self, FlowScale, TENDRIL_SEGMENTS};
 use crate::class_layout::{LayoutPositions, LayoutSettings};
+use crate::observer_theme;
 
 /// The radius of a particle on the thinnest flow, and how much wider than its flow's shaft a
 /// particle is drawn.
@@ -117,7 +118,7 @@ const MEDIA: [FlowMedium; 3] = [
 
 /// A particle: unlit and lighter than its flow, so it reads as a bead of the flow in motion.
 fn bead(colour: Color) -> StandardMaterial {
-    let light = colour.mix(&Color::WHITE, 0.45);
+    let light = colour.mix(&observer_theme::PAPER, 0.45);
     StandardMaterial {
         base_color: light,
         emissive: light.to_linear() * 1.5,

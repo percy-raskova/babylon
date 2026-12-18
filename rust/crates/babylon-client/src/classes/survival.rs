@@ -18,7 +18,8 @@ use babylon_persistence::observer_reader::{
 };
 use bevy::prelude::*;
 
-use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12};
+use babylon_interface::kit::well;
+use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle};
 use bevy::ecs::system::SystemParam;
 use bevy::window::PrimaryWindow;
 
@@ -82,9 +83,13 @@ pub(crate) fn pinned_text(graph: &ClassGraph, node: &str) -> Option<String> {
     Some(panel_text(class, matches!(graph, ClassGraph::Public(_))))
 }
 
-/// The one survival panel under the overlay.
+/// The one survival panel under the overlay: the kit's well, placed by its left and top.
 #[derive(Component)]
 pub(crate) struct SurvivalPanel;
+
+/// The words of the survival panel, the one child of its well.
+#[derive(Component)]
+pub(crate) struct SurvivalPanelWords;
 
 /// What the panel reads: the pinned label, the reading, and the kit's look.
 #[derive(SystemParam)]
@@ -108,13 +113,14 @@ type Panels<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static mut Text,
         &'static mut Node,
         &'static ComputedNode,
         &'static mut Visibility,
     ),
     With<SurvivalPanel>,
 >;
+
+type PanelWords<'w, 's> = Query<'w, 's, &'static mut Text, With<SurvivalPanelWords>>;
 
 /// Shows the survival panel of the class whose label the pointer pins, under that label, and
 /// takes it away while no class label is pinned. The words come from [`pinned_text`] alone.
@@ -124,6 +130,7 @@ pub(crate) fn show(
     place: PanelPlace,
     overlays: Query<Entity, With<ClassesOverlay>>,
     mut panels: Panels,
+    mut texts: PanelWords,
 ) {
     let wanted = source.pinned.0.as_ref().and_then(|(node, rect)| {
         let graph = source.reading.graph()?;
@@ -135,12 +142,19 @@ pub(crate) fn show(
         }
         return;
     };
-    let Ok((_, mut shown_text, mut node, computed, mut visibility)) = panels.single_mut() else {
+    let Ok((_, mut node, computed, mut visibility)) = panels.single_mut() else {
         let Ok(root) = overlays.single() else {
             return;
         };
-        commands.spawn((
+        let panel = well::well(&mut commands, &source.theme);
+        commands.entity(panel).insert((
             SurvivalPanel,
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(root),
+        ));
+        commands.spawn((
+            SurvivalPanelWords,
             text::text(
                 &source.theme,
                 &source.fonts,
@@ -148,22 +162,20 @@ pub(crate) fn show(
                 ColorToken::Ink,
                 &words,
             ),
-            BackgroundColor(source.theme.color(ColorToken::PlateGlass)),
-            Node {
-                position_type: PositionType::Absolute,
-                max_width: px(PANEL_WIDTH),
-                padding: UiRect::all(px(SPACE_12)),
-                ..default()
-            },
-            Visibility::Hidden,
             Pickable::IGNORE,
-            ChildOf(root),
+            ChildOf(panel),
         ));
         return;
     };
     let displayed = text::displayed(PANEL_STYLE, &words);
-    if shown_text.0 != displayed {
-        shown_text.0 = displayed;
+    if let Ok(mut shown_text) = texts.single_mut() {
+        if shown_text.0 != displayed {
+            shown_text.0 = displayed;
+        }
+    }
+    if node.position_type != PositionType::Absolute {
+        node.position_type = PositionType::Absolute;
+        node.max_width = px(PANEL_WIDTH);
     }
     let (Some(bounds), Ok(window)) = (place.viewport.0, place.windows.single()) else {
         return;

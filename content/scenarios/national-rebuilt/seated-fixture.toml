@@ -1,0 +1,21 @@
+# A development fixture, not shipped (ADR364; elections and government design F.2, F.3 step 8).
+#
+# The organization opens holding seats of the Wayne County Commission. In play a seat is first won
+# at the count of period 51 and held from 53, most likely only from 105 (design F.2), so testers
+# would not see a roll call, a veto or a law in force in a 52-period play. This table opens the
+# body that way instead. It is a fixture, not play: no preset reads it and the shipped game
+# (game.toml) never does. Any surface that shows a game opened on it is marked admin_debug_exempt.
+#
+# The body's other terms are the game's own: the Observed [county_government] table of game.toml.
+# Only the holders of the listed seats change; each keeps the line, the seating and the term the
+# game opens it with.
+#
+# Designed. The fixture moves no number of a mechanic, only who holds seats at the opening, so
+# Amendment AO's play test has nothing to weigh. organization_seats are the districts the organization holds, 10 of the 15:
+# two thirds of the commissioners serving (Charter 3.115(5)), so its bills pass over the County
+# Executive's veto (design E.3, E.5, E.6). Its first 8 are the body's majority (design A.3); the
+# tests drop the last two to play the veto that stands.
+[development_opening]
+evidence_class = "Designed"
+admin_debug_exempt = true
+organization_seats = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]

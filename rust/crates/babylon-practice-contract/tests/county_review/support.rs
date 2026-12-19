@@ -536,6 +536,7 @@ pub fn state_before_contact() -> (CountyReviewConfig, CountyReviewState) {
         roster: r,
         last_facts: Some(f),
         last_session: None,
+        government: None,
     };
     (c, state)
 }
@@ -552,6 +553,7 @@ pub fn state_after_contact() -> (CountyReviewConfig, CountyReviewState) {
         roster: outcome.roster,
         last_facts: Some(facts),
         last_session: Some(outcome.record),
+        government: None,
     };
     (c, state)
 }

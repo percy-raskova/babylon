@@ -649,6 +649,7 @@ dependencies = [
  "babylon-recorded-labor",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

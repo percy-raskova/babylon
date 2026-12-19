@@ -535,6 +535,7 @@ fn wayne_config() -> OrganizerConfig {
         .collect();
     OrganizerConfig {
         doctrine: None,
+        election: None,
         agitation: None,
         dues: None,
         organization: None,

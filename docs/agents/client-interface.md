@@ -282,7 +282,7 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       ├─ Organizer
-      │  └─ OrganizerInspector  Closed · the eighteen readings · History; built at stage 3
+      │  └─ OrganizerInspector  Closed · the twenty-three readings · History; built at stage 3
       └─ Classes                the class hypergraph of one county (ADR342)
          └─ ClassesRail         Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
@@ -403,6 +403,34 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   line order and names a node only when the organizer view says City PD has used it on the
   organization. The client receives no holding of the State, so the full view keeps that rule
   and says so (UI-09). Its word in the control protocol is `"Doctrine"`.
+- **The campaign** (ADR364, elections and government design G.3) is the reading
+  `OrganizerInspector::Campaign`. The board's "Campaign" button opens it at the live period of a
+  game that holds the county's government. It answers "Which road do we take for each seat, whom
+  must we reach before its count, and what does it cost us?": each seat with its holder and line,
+  the cycle's dates with the periods left to each, our hours and fund, our programme, filings,
+  door order and reach, a petition's signatures against the statute's minimum, the roads and the
+  closed road of a new party, and each count the page holds, opened on its rows. Its controls
+  draft the campaign's acts (declare, file for a seat on each road, canvass, send the members to
+  doors or back to work); a control the contract would refuse says so by the refusal's name. The
+  known page comes on the organizer's snapshot; in god mode the full view reads
+  `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
+  does not hold is stated as not held, by name (UI-07). Its word in the control protocol is
+  `"Campaign"`.
+- **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
+  board's "Government" button opens it. It answers "Who holds the county, what law is in force
+  over us, and what can our seats do this period?": each seat, each row of law by government
+  with its status and, for a preempted row, the row that voids it, Michigan's election law with
+  its sources, the closed roads with their reasons, the motion, the roll call seat by seat, the
+  lapses, and the county's ledger, which a seat opens. Its controls move a bill of our programme.
+  Its word in the control protocol is `"Government"`.
+- **The election notice** (ADR364, design G.3) is the reading `OrganizerInspector::Election`. A
+  count that is news in the live period, the primary's or the general's, pauses play and opens it
+  once, as a detention does; the board's "Election notice" button reopens it while a count is
+  news. It answers "What did the count say, and why?": each seat's count by row (kept, switched,
+  without an hour, stayed home, never reached) and, after a primary, each line's nominee. It has
+  no action. A god-mode event page opens the county's decision bodies (a count, the incumbents'
+  filing, a roll call, a row of law, a lapsed bill) on their rows
+  (`organizer/county_government_panel.rs`). Its word in the control protocol is `"Election"`.
 - **The agitation readiness lens** (PER-403) is the value `MapLens::Readiness` of the World
   map's lens, in `map_readiness.rs`. The key `8` and the lens picker's "Readiness [8]" control
   choose it, and an organizer campaign reaches it on the World map in either view. It answers

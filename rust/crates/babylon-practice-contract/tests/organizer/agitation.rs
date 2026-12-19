@@ -262,7 +262,7 @@ fn between() -> H3CellId {
 }
 
 /// The neighbourhood's hex, three steps from the workplace: no hex is in both rings.
-fn neighbourhood() -> H3CellId {
+pub(crate) fn neighbourhood() -> H3CellId {
     let workplace = cell(HEXAGON);
     let near_workplace = second_ring(workplace);
     second_ring(between())

@@ -200,6 +200,8 @@ pub(super) enum PossibleBenefit {
     Doctrine,
     /// A declaration whose hours next period would study the node, not complete it.
     DoctrineStudy,
+    /// An act of the organization's campaign for the county's body (ADR364).
+    Campaign,
     PauseRoutine,
     NoPractice,
 }
@@ -338,7 +340,12 @@ fn captured_parties<'a>(
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
-        | OrganizerChoice::DeclareDoctrine { .. } => (None, None),
+        | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => (None, None),
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => (
             Some(NamedSubject {
                 subject: OrganizerSubject::Workplace(view.workplace_id),
@@ -410,6 +417,11 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
             PossibleBenefit::DoctrineStudy
         }
         OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
+        OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => PossibleBenefit::Campaign,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     }
@@ -431,11 +443,16 @@ fn practice<'a>(
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::CallStrike { .. } => Some(view.contact_hours),
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::MoveBill { .. } => Some(view.contact_hours),
         OrganizerChoice::Hold if view.standing.authorized => Some(view.contact_hours),
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
-        | OrganizerChoice::WithdrawStrike => Some(0),
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::SendMembers { .. } => Some(0),
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map(|hearing| hearing.attendance_hours)
         }
@@ -613,6 +630,7 @@ fn availability(
         .or_else(|| super::organize_sites::refusal(view, choice))
         .or_else(|| agitation_refusal(view, choice))
         .or_else(|| super::doctrine::refusal(view, choice))
+        .or_else(|| super::campaign::refusal(client, view, choice))
     {
         return ChoiceAvailability::Refused(refusal);
     }

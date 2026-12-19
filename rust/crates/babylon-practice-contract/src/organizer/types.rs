@@ -24,8 +24,13 @@ use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
     OrganizerOrganizationTerms, OrganizerOrganizingDemand, OrganizerStateNodeUse,
 };
+use super::{
+    OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
+    OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
+};
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, OrganizerEngagementRecord};
+use crate::{OrganizationMemberId, Road};
 
 use serde::{Deserialize, Serialize};
 use std::fmt::Formatter;
@@ -131,6 +136,10 @@ pub struct OrganizerConfig {
     /// Present only in a campaign whose organization plays the doctrine tree (PER-403).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<OrganizerDoctrineTerms>,
+    /// The county's election terms (ADR364): present only in a campaign whose county holds
+    /// elections the organization may run in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub election: Option<OrganizerElectionTerms>,
     /// The workplaces of the organization's county besides its own where it may organize and investigate,
     /// captured when the campaign opens, in site and unit order (ADR360 R2). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -440,6 +449,33 @@ pub enum OrganizerChoice {
     DeclareDoctrine {
         node: [u8; 32],
     },
+    /// Declare a campaign for the next election of the county's body whose filing is open, and the
+    /// bills it pledges (ADR364 R8; elections and government design B.6).
+    DeclareCampaign {
+        programme: OrganizerProgramme,
+    },
+    /// File `member` of the roster for `seat` of the county's body on `road`: in a party's primary
+    /// by the filing period, paying the filing fee from the organization's own account (MCL
+    /// 46.411), or without party affiliation by the qualifying period, with a qualifying petition
+    /// and no fee (MCL 168.590, 168.590c; ADR364 R17).
+    FileCandidacy {
+        seat: u16,
+        member: OrganizationMemberId,
+        road: Road,
+    },
+    /// Canvass at the doors of the hex `site`, an H3 cell index: the neighbourhood's.
+    Canvass {
+        site: u64,
+    },
+    /// Send the members' contact hours to doors in the home district or back to their workplaces:
+    /// a standing order.
+    SendMembers {
+        to: OrganizerMemberHours,
+    },
+    /// Move a bill from a seat the organization holds.
+    MoveBill {
+        bill: OrganizerBill,
+    },
     /// Fight an engagement at the hex `site` with a hand sealed from the movement's deck (Contact,
     /// the combat card duel; the Director's ruling of 2026-12-17).
     Engage(OrganizerEngagement),
@@ -590,6 +626,27 @@ pub enum OrganizerRefusal {
     /// The workplace named is not one of the county's workplaces the campaign captured: it lies outside the
     /// county, or it pays no wage (ADR360 R2).
     NotACountyWorkplace,
+    /// The campaign has no election terms, or no election of the game is left to run in.
+    CampaignUnavailable,
+    /// The organization has declared no campaign that stands: none, or its count is past.
+    NoCampaign,
+    /// A campaign stands until its count: one at a time.
+    CampaignStanding,
+    /// Filing on the road for the campaign's election has closed: the filing period for a party's
+    /// primary (MCL 168.163), the qualifying period without party affiliation (MCL 168.590c).
+    PastFilingPeriod,
+    /// The qualifying petition holds fewer signatures than it needs: the campaign has reached
+    /// fewer households of the district (ADR364 R17).
+    PetitionShort,
+    /// The organization has no account of its own to pay the filing fee from.
+    FilingFeeUncovered,
+    /// No member of the roster to name: the filing names someone who is not a member, or no member
+    /// slice gives contact hours to send.
+    NoMemberToName,
+    /// The organization already stands a candidate for the seat in this election.
+    CandidacyStands,
+    /// The organization holds no seat of the body to move a bill from.
+    NoSeat,
     /// A contract the organization won covers the workplace in the period the call would resolve:
     /// until its last period the organization calls no stoppage there (PF11, ADR323 F6).
     StrikeUnderContract,
@@ -738,6 +795,19 @@ pub enum OrganizerOutcome {
     WorkplaceContactMade,
     /// The organizer investigated a workplace of its county; the book keeps it as investigated (ADR360 R7).
     WorkplaceInvestigated,
+    /// The organization declared its campaign and programme.
+    CampaignDeclared,
+    /// The organization filed a member for a seat and owes the fee.
+    CandidacyFiled,
+    /// The organization's account could not pay the filing fee from what the period left it, so
+    /// nothing was filed and nothing spent.
+    FilingFeeShort,
+    /// The organizer canvassed at the neighbourhood's doors.
+    CanvassMade,
+    /// The members' contact hours go where the order sends them from this period.
+    MembersSent,
+    /// The organization moved a bill from its seat.
+    BillMoved,
     /// The organization fought an engagement; the period's journal carries the duel and its result.
     Engaged,
 }
@@ -872,6 +942,10 @@ pub struct OrganizerState {
     /// the doctrine tree (PER-403).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<DoctrineBook>,
+    /// The organization's campaign and the seats it holds, present exactly where the config has
+    /// election terms (ADR364).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub election: Option<OrganizerElectionBook>,
     /// What the organization's engagements left: captured materiel, the periods it fought and the
     /// reserves the State spent against it (Contact). Absent until the first engagement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -906,6 +980,13 @@ pub struct OrganizerPeriodJournalEntries {
     /// and for an adoption that completes earlier study.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine_study: Option<OrganizerDoctrineStudy>,
+    /// The fee the organization owes for the candidacy it filed this period, which the tick moves
+    /// out of its account to the county's. Present exactly where a filing succeeded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign_payment: Option<OrganizerCampaignPayment>,
+    /// The bill the organization moved from its seat this period, for the body's vote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<OrganizerMotion>,
     /// The engagement the organization fought this period: the duel as it was played and what it
     /// cost (Contact). Present exactly where an engagement resolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -928,6 +1009,8 @@ impl OrganizerPeriodJournalEntries {
             doctrine: None,
             doctrine_payment: None,
             doctrine_study: None,
+            campaign_payment: None,
+            motion: None,
             engagement: None,
         }
     }
@@ -952,6 +1035,8 @@ impl OrganizerPeriodJournalEntries {
             && self.doctrine.is_none()
             && self.doctrine_payment.is_none()
             && self.doctrine_study.is_none()
+            && self.campaign_payment.is_none()
+            && self.motion.is_none()
             && self.engagement.is_none()
     }
 
@@ -968,6 +1053,8 @@ impl OrganizerPeriodJournalEntries {
             || (self.doctrine.is_some() && other.doctrine.is_some())
             || (self.doctrine_payment.is_some() && other.doctrine_payment.is_some())
             || (self.doctrine_study.is_some() && other.doctrine_study.is_some())
+            || (self.campaign_payment.is_some() && other.campaign_payment.is_some())
+            || (self.motion.is_some() && other.motion.is_some())
         {
             return Err(OrganizerError::PeriodMismatch);
         }
@@ -981,6 +1068,8 @@ impl OrganizerPeriodJournalEntries {
         self.doctrine = self.doctrine.take().or(other.doctrine);
         self.doctrine_payment = self.doctrine_payment.take().or(other.doctrine_payment);
         self.doctrine_study = self.doctrine_study.take().or(other.doctrine_study);
+        self.campaign_payment = self.campaign_payment.take().or(other.campaign_payment);
+        self.motion = self.motion.take().or(other.motion);
         Ok(())
     }
 }

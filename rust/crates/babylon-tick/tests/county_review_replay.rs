@@ -32,9 +32,10 @@ use babylon_material_circuit::{
     PublicTransferTreatment,
 };
 use babylon_practice_contract::{
-    ContactOutcome, OrganizerChoice, OrganizerOutcome, PositionKey, SessionRecord,
+    ContactOutcome, CountyElectionCalendar, CountyGovernment, CountyGovernmentTerms,
+    OrganizerChoice, OrganizerOutcome, PositionKey, SessionRecord,
 };
-use babylon_tick::material_world::{self, MaterialWorldRegister};
+use babylon_tick::material_world::{self, CountyReviewRegister, MaterialWorldRegister};
 
 use crate::county_fixture::{Options, COUNTY_ACTOR, GRANT_MICROS, UNIT_MICROS};
 use crate::organizer_aid_fixture::{Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
@@ -569,4 +570,129 @@ fn the_county_section_binds_in_either_order() {
     .expect("a county register with an organizer decodes");
     assert_eq!(decoded.county_review(), organizer_first.county_review());
     assert_eq!(decoded.organizer_state(), organizer_first.organizer_state());
+}
+
+/// The Wayne County Commission's terms as `[county_government]` captures them, with the fixture's
+/// county administration standing for the incumbents.
+fn commission(county: [u8; 5]) -> CountyGovernmentTerms {
+    CountyGovernmentTerms {
+        county,
+        terms: babylon_practice_contract::wayne_county_commission_terms(),
+        calendar: CountyElectionCalendar::new(
+            babylon_practice_contract::GOVERNMENT_OPENING,
+            2024,
+            4,
+        )
+        .expect("the Commission's calendar"),
+        incumbents: COUNTY_ACTOR,
+        filing_fee_micros: babylon_practice_contract::MICHIGAN_COUNTY_FILING_FEE_MICROS,
+        parties: None,
+    }
+}
+
+#[test]
+fn a_session_holding_the_commission_with_no_campaign_keeps_every_byte() {
+    let run = |governed: bool| {
+        let mut session = session(Options::default());
+        if governed {
+            session = session
+                .with_county_government(Some(commission(*b"26163")))
+                .expect("the Commission is the county's");
+            assert!(session.county_government().is_some());
+        }
+        let key = second_workplace(session.material());
+        let mut digests = Vec::new();
+        // The fixture's horizon ends long before the count of 2028; the count's period is held
+        // by the unit tests of `county_government_tests`. This holds the session's plumbing.
+        for choice in [Some(OrganizerChoice::ReviewContact(key)), None, None] {
+            period(&mut session, choice);
+            digests.push((
+                session.material().digest(),
+                session.current_world_hash().expect("the world hashes"),
+            ));
+        }
+        let county = session
+            .material()
+            .county_review()
+            .expect("the county's section")
+            .state()
+            .government
+            .clone();
+        (
+            digests,
+            session.material().canonical_bytes().to_vec(),
+            county,
+        )
+    };
+    let (today, bytes, _) = run(false);
+    let (governed, governed_bytes, government) = run(true);
+    assert_eq!(
+        governed, today,
+        "every period's register and world hash agree"
+    );
+    assert_eq!(governed_bytes, bytes);
+    assert_eq!(
+        government, None,
+        "nobody filed, so nothing was counted or kept"
+    );
+}
+
+#[test]
+fn the_commission_of_another_county_is_refused() {
+    assert!(matches!(
+        session(Options::default()).with_county_government(Some(commission(*b"26125"))),
+        Err(
+            babylon_tick::material_replay::MaterialReplayError::Material(
+                babylon_tick::material_world::MaterialWorldError::Wire
+            )
+        )
+    ));
+}
+
+/// The county's period runs after the material cycle, which takes the period's material inputs;
+/// it still reads the Commission's terms the session holds. A county opening with a government
+/// (here the body as it opens, held by the incumbents) keeps it through a period, where a period
+/// read without the terms would refuse the government it cannot govern.
+#[test]
+fn the_countys_period_reads_the_commissions_terms_after_the_material_cycle() {
+    let options = Options::default();
+    let terms = commission(*b"26163");
+    let county = county_fixture::county_register(options);
+    let government =
+        CountyGovernment::standing(terms.opening_body().expect("the Commission opens"));
+    let county = CountyReviewRegister::try_new(
+        county.config().clone(),
+        babylon_practice_contract::CountyReviewState {
+            government: Some(government.clone()),
+            ..county.state().clone()
+        },
+    )
+    .expect("the governed county follows its configuration");
+    let config = county_fixture::organizer_config(options);
+    let state =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the organizer opens");
+    let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+        .expect("the Michigan hex foundation builds");
+    let mut session = county_fixture::try_session_opening(
+        foundation,
+        &rules(),
+        options,
+        county_fixture::Opening {
+            organizer: (config, state),
+            county: Some(county),
+            pay_fight: None,
+        },
+    )
+    .expect("the governed county opens a session")
+    .with_county_government(Some(terms))
+    .expect("the Commission is the county's");
+    period(&mut session, None);
+    assert_eq!(
+        session
+            .material()
+            .county_review()
+            .and_then(|county| county.state().government.clone()),
+        Some(government),
+        "the body stands as it opened"
+    );
 }

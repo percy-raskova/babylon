@@ -178,6 +178,15 @@ pub enum OrganizerInspector {
     /// The doctrine tree and the State's tree: which line we declare, and what the police can
     /// do to us now, as far as we know (PER-403).
     Doctrine,
+    /// The campaign for the county's body: which road we take for each seat, whom we must reach
+    /// before its count, and what it costs us; the controls that draft the campaign's acts
+    /// (ADR364, elections and government design G.3).
+    Campaign,
+    /// The county's government: who holds the county, what law is in force over us, and what our
+    /// seats can do; the controls that move a bill (ADR364, design G.3).
+    Government,
+    /// The notice of a count that is news: what it said, and why, row by row (ADR364, design G.3).
+    Election,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

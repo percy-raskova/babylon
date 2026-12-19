@@ -1,0 +1,206 @@
+//! The Government reading (ADR364; elections and government design G.3, D): who holds the county,
+//! each row of law with its status and the row that preempts it, the election law with its sources,
+//! the roll call seat by seat, and the county's ledger, which a seat opens. Its controls move a bill
+//! of our programme, refused by name without a seat.
+use super::super::super::{OrganizerAction, TextPart};
+use super::campaign_tests::{self, OURS};
+use crate::navigation::{support, GodMode, Perspective};
+use crate::observer::ObserverSession;
+use crate::organizer::{government, OrganizerClient, OrganizerInspector};
+use babylon_practice_contract::{
+    CountyDebtOrder, CountyGovernment, CountyLaw, CountyMotion, CountyRollCall, EnactingAct,
+    EventId, FloorStep, LawEffective, LawJurisdiction, LawRow, LawValue, Lever, OrganizerBill,
+    OrganizerChoice, OrganizerElectionBook, RollCall, SeatRollCall, SeatVote,
+};
+use bevy::prelude::App;
+
+const GOVERNMENT: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Government);
+
+fn private_floor() -> LawRow {
+    LawRow {
+        jurisdiction: LawJurisdiction::Place(*b"26163"),
+        lever: Lever::PrivatePayFloor,
+        scope: Lever::PrivatePayFloor.scope(),
+        value: LawValue::Floor(vec![FloorStep {
+            from_period: 2,
+            hourly_micros: 30_000_000,
+        }]),
+        band: None,
+        effective: LawEffective {
+            from: 2,
+            until: None,
+        },
+        enacting_act: EnactingAct::Event(EventId([7; 32])),
+    }
+}
+
+/// The government with the private floor enacted and its roll call, and seat 1 held by us where
+/// `seated`.
+fn governed(seated: bool) -> CountyGovernment {
+    let mut body = super::campaign_tests::terms()
+        .opening_body()
+        .expect("the Commission opens");
+    if seated {
+        body.seats[0].organization = OURS;
+    }
+    let roll_call = CountyRollCall {
+        voted_period: 1,
+        motion: CountyMotion {
+            moved_period: 0,
+            mover: OURS,
+            receipt_id: [3; 32],
+            bill: private_floor(),
+        },
+        roll_call: RollCall {
+            mover: OURS,
+            bill: private_floor(),
+            seats: body
+                .seats
+                .iter()
+                .map(|seat| SeatRollCall {
+                    seat: seat.number,
+                    organization: seat.organization,
+                    vote: if seat.organization == OURS {
+                        SeatVote::Aye
+                    } else {
+                        SeatVote::Nay
+                    },
+                })
+                .collect(),
+            ayes: u16::from(seated),
+            nays: 15 - u16::from(seated),
+            passed: false,
+            vetoed: false,
+            overridden: false,
+        },
+    };
+    CountyGovernment {
+        law: CountyLaw {
+            roll_call: Some(roll_call),
+            enacted: vec![private_floor()],
+            ..CountyLaw::default()
+        },
+        ..CountyGovernment::standing(body)
+    }
+}
+
+fn book(seats: Vec<u16>) -> OrganizerElectionBook {
+    OrganizerElectionBook {
+        campaign: Some(campaign_tests::our_campaign(&[], 0)),
+        seats,
+    }
+}
+
+fn reading(app: &App) -> String {
+    government::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+        Perspective::PlayerKnowledge,
+        GodMode::Off,
+    )
+}
+
+#[test]
+fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preempts() {
+    let government = governed(false);
+    let mut app = campaign_tests::as_player(campaign_tests::fixture(Some(campaign_tests::page(
+        Some(&government),
+        book(vec![]),
+        &campaign_tests::known(),
+    ))));
+    campaign_tests::act(&mut app, GOVERNMENT);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Government
+    );
+    let body = campaign_tests::painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    assert_eq!(body, reading(&app));
+    assert!(body.starts_with(government::QUESTION), "{body}");
+    assert!(
+        body.contains("the county (26163) · a pay floor for the employers in the county · $30.00 an hour from period 2 · PREEMPTED: void, by Michigan's row on no local labour rule for private employers (row "),
+        "a preempted row names the row above that voids it: {body}"
+    );
+    assert!(
+        body.contains("The economy does not read this row yet"),
+        "{body}"
+    );
+    assert!(body.contains("ELECTION LAW · Observed"), "{body}");
+    assert!(
+        body.contains("\nMichigan · one party's ticket in a primary · MCL 168.576"),
+        "each rule is named in words with its source: {body}"
+    );
+    assert!(
+        body.contains("MCL 168.576"),
+        "each rule with its source: {body}"
+    );
+    campaign_tests::assert_lines(
+        &body,
+        &[
+            "0 ayes · 15 nays · FAILED",
+            "  Seat 1 · organization 900900, which holds the body · nay",
+            "Not known: the county's ledger is not held: the organization holds no seat; a seat opens it.",
+        ],
+    );
+}
+
+#[test]
+fn a_seat_opens_the_county_s_ledger_and_our_seat_s_vote() {
+    let government = governed(true);
+    let app = campaign_tests::as_player(campaign_tests::fixture(Some(campaign_tests::page(
+        Some(&government),
+        book(vec![1]),
+        &campaign_tests::known(),
+    ))));
+    let body = reading(&app);
+    campaign_tests::assert_lines(
+        &body,
+        &[
+            "Cash · $5,000.00 · spending limit $9,000.00",
+            "Wayne General · $2,000.00 · paid before relief",
+            "  Seat 1 · us · aye",
+            "1 aye · 14 nays · FAILED",
+        ],
+    );
+    assert!(!body.contains("ledger is not held"), "{body}");
+}
+
+#[test]
+fn moving_a_bill_is_refused_by_name_without_a_seat_and_admitted_with_one() {
+    let bill = OrganizerChoice::MoveBill {
+        bill: OrganizerBill::OrderWhenShort(CountyDebtOrder::Creditors),
+    };
+    // The fixture's own perspective: a change of it leaves a status request in flight, and a
+    // control drafts nothing while one is.
+    let mut app = campaign_tests::fixture(Some(campaign_tests::page(
+        Some(&governed(false)),
+        book(vec![]),
+        &campaign_tests::known(),
+    )));
+    campaign_tests::act(&mut app, GOVERNMENT);
+    assert_eq!(government::shown_acts(app.world_mut()), vec![bill]);
+    let controls = government::controls(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    );
+    assert_eq!(
+        controls[0].label,
+        "Move a bill · when the county is short, it pays its creditors first · 8 hours\nREFUSED: We hold no seat to move a bill from."
+    );
+    let seated = campaign_tests::page(
+        Some(&governed(true)),
+        book(vec![1]),
+        &campaign_tests::known(),
+    );
+    app.world_mut().resource_mut::<OrganizerClient>().government = Some(seated);
+    let controls = government::controls(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    );
+    assert_eq!(
+        controls[0].label,
+        "Move a bill · when the county is short, it pays its creditors first · 8 hours"
+    );
+    campaign_tests::act(&mut app, OrganizerAction::Choose(bill));
+    let client = app.world().resource::<OrganizerClient>();
+    assert_eq!(client.choice(), bill, "{}", client.message);
+}

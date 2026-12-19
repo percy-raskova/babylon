@@ -6,12 +6,15 @@ use crate::economic_catalog::{
 use crate::national_economy::AidChildCapture;
 use crate::national_economy::NationalSupportClaimant;
 use crate::national_economy::{NationalAidCapture, NationalGamePolicy, NATIONAL_SCENARIO_ID};
+use babylon_kernel::clock::CampaignDuration;
 use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings, WorkplaceRow};
+use babylon_practice_contract::CountyReviewConfig;
 use babylon_practice_contract::OrganizerAgitationTerms;
 use babylon_practice_contract::OrganizerCountyWorkplace;
 use babylon_practice_contract::OrganizerDoctrineTerms;
 use babylon_practice_contract::OrganizerDuesTerms;
+use babylon_practice_contract::OrganizerElectionTerms;
 use babylon_practice_contract::OrganizerHearingConfig;
 use babylon_practice_contract::OrganizerObservation;
 use babylon_practice_contract::OrganizerOrganizationTerms;
@@ -196,6 +199,54 @@ fn agitation_terms(policy: &NationalGamePolicy) -> Result<Option<OrganizerAgitat
         .transpose()
 }
 
+/// The county's election terms the organizer campaigns under (ADR364 R8; elections and government
+/// design, F.3 steps 3 and 12), derived from the captured policy and never written apart from it: the
+/// Commission's terms the session holds beside its register
+/// ([`super::county_review::county_government_terms`]), the district and the hex of the
+/// organization's neighbourhood (`[organizer.agitation]`), and every election whose count falls by
+/// the game's last period. None in a campaign without the county's review, a `[county_government]`
+/// table, the neighbourhood's district or a last period: a continuous world dates no election in
+/// it, so its organizer does not campaign.
+/// # Errors
+/// Refuses a policy the capture cannot read, a table for another county than the review's, or a
+/// calendar or district the county's terms refuse.
+pub(crate) fn election_terms(
+    input: &EconomicCatalogInput,
+    county: &CountyReviewConfig,
+) -> Result<Option<OrganizerElectionTerms>> {
+    let CampaignDuration::Finite { final_period } = input.duration else {
+        return Ok(None);
+    };
+    let source = input
+        .sources
+        .iter()
+        .find(|s| s.kind() == SourceArtifactKind::NationalGamePolicy)
+        .ok_or(EconomicCatalogError::Source(
+            SourceArtifactKind::NationalGamePolicy,
+        ))?;
+    let policy = NationalGamePolicy::from_captured_bytes(source.bytes())
+        .map_err(|_| EconomicCatalogError::Source(SourceArtifactKind::NationalGamePolicy))?;
+    let Some(agitation) = policy.organizer.agitation.as_ref() else {
+        return Ok(None);
+    };
+    let (Some(home_seat), Some(government)) = (
+        agitation.neighbourhood_district,
+        super::county_review::county_government_terms(&policy, county.county)?,
+    ) else {
+        return Ok(None);
+    };
+    let (_, canvass_cell) = agitation.cells().ok_or(EconomicCatalogError::Identity)?;
+    OrganizerElectionTerms::of_county(
+        &government,
+        home_seat,
+        canvass_cell,
+        government.filing_fee_micros,
+        final_period,
+    )
+    .map(Some)
+    .map_err(|_| EconomicCatalogError::Identity)
+}
+
 pub(crate) fn assemble(
     campaign: [u8; 16],
     source_basis: NationalOrganizerSourceBasis,
@@ -270,6 +321,7 @@ pub(crate) fn assemble(
             .doctrine
             .as_ref()
             .map(|_| OrganizerDoctrineTerms::default()),
+        election: None,
         agitation: agitation_terms(&policy)?,
         dues: dues_terms(&policy),
         organization: organization_terms(&policy),

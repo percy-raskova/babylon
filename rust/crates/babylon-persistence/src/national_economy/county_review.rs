@@ -16,9 +16,9 @@ use babylon_material_circuit::{
     PublicAccountId, PublicTransferTreatment, StaffingMemberId,
 };
 use babylon_practice_contract::{
-    Band, CityPdConfig, CountyReviewConfig, CountyReviewCrew, CountyReviewError, CountyReviewGroup,
-    CountyReviewState, GroupKind, OpeningCrew, OrganizerHearingConfig, PayMode,
-    COUNTY_REVIEW_SCHEMA_VERSION,
+    Band, CityPdConfig, CountyGovernmentTerms, CountyReviewConfig, CountyReviewCrew,
+    CountyReviewError, CountyReviewGroup, CountyReviewState, GroupKind, OpeningCrew,
+    OrganizerHearingConfig, PayMode, COUNTY_REVIEW_SCHEMA_VERSION,
 };
 
 use crate::economic_catalog::{EconomicCatalogError, EconomicOpening};
@@ -110,6 +110,44 @@ fn actor_key() -> StableElementKey {
 
 fn actor_id() -> Result<u64> {
     super::city_pd::actor_id_of(&actor_key())
+}
+
+/// The organization of the Commission's sitting members (ADR364): it holds every seat as the game
+/// opens, and is not the county administration that runs the county's books.
+pub(crate) fn county_incumbents_id() -> Result<u64> {
+    super::city_pd::actor_id_of(&StableElementKey::Node {
+        scenario: NATIONAL_SCENARIO_ID.into(),
+        local_name: "wayne-county-incumbents".into(),
+    })
+}
+
+/// The Commission's terms the captured policy writes (ADR364; elections and government design,
+/// F.3 steps 0, 4 and 10): its seats, calendar, filing fee and parties, and the incumbents who hold
+/// every seat as the game opens. None where the policy writes no `[county_government]`. The
+/// session holds these beside its register and the organizer's election terms are derived from
+/// them, so both read one capture.
+/// # Errors
+/// Refuses a table for another county than `county`, the county review's.
+pub(crate) fn county_government_terms(
+    policy: &NationalGamePolicy,
+    county: [u8; 5],
+) -> Result<Option<CountyGovernmentTerms>> {
+    let Some(government) = &policy.county_government else {
+        return Ok(None);
+    };
+    if government.county.as_bytes() != county {
+        return Err(EconomicCatalogError::Opening(
+            "the county's government governs another county than its review",
+        ));
+    }
+    Ok(Some(CountyGovernmentTerms {
+        county,
+        terms: government.terms,
+        calendar: government.calendar,
+        incumbents: county_incumbents_id()?,
+        filing_fee_micros: government.filing_fee.micro_units(),
+        parties: government.parties.clone(),
+    }))
 }
 
 fn authority_id(campaign: [u8; 16], actor_id: u64) -> [u8; 16] {
@@ -563,6 +601,7 @@ pub(crate) fn assemble(
         roster,
         last_facts: None,
         last_session: None,
+        government: None,
     };
     babylon_practice_contract::validate_county_review_state(&config, &state)?;
     Ok(CountyReviewOpening { config, state })

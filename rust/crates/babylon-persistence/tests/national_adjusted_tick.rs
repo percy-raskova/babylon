@@ -351,6 +351,15 @@ fn close(
 fn the_adjusted_country_runs_its_periods_on_the_tick() {
     let started = Instant::now();
     let (mut live, domestic) = session_and_domestic_sites(PLAIN_SESSION);
+    // A run longer than the campaign plays on past its final period, as the player may (ADR370).
+    if live
+        .duration()
+        .final_period()
+        .is_some_and(|last| periods() > last)
+    {
+        live.continue_past_final_period()
+            .expect("a finite campaign plays on past its final period");
+    }
     let products = Products::of(live.catalog(), domestic);
     let opening_money = money(live.material().state());
     let (mut before, reserve) = people(&live);

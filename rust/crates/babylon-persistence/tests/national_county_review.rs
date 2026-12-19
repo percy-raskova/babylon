@@ -57,8 +57,13 @@ fn snapshot(catalog: CapturedEconomicCatalog) -> OrganizerSnapshot {
         .expect("ordinary national foundation")
         .into_session()
         .expect("national session");
-    aid::material_disclosure(session.catalog(), session.material(), session.duration())
-        .expect("the opening disclosure")
+    aid::material_disclosure(
+        session.catalog(),
+        session.material(),
+        session.duration(),
+        session.continued(),
+    )
+    .expect("the opening disclosure")
 }
 
 #[test]
@@ -305,9 +310,13 @@ fn the_first_session_is_held_and_the_snapshot_shows_only_the_position_the_organi
     for _ in 0..3 {
         advance(&mut session, None);
     }
-    let before =
-        aid::material_disclosure(session.catalog(), session.material(), session.duration())
-            .expect("the disclosure before the first session");
+    let before = aid::material_disclosure(
+        session.catalog(),
+        session.material(),
+        session.duration(),
+        session.continued(),
+    )
+    .expect("the disclosure before the first session");
     let view = before.county_review.expect("the county's projection");
     assert_eq!((view.roster_period, view.session_period), (3, None));
     let target = view
@@ -337,8 +346,13 @@ fn the_first_session_is_held_and_the_snapshot_shows_only_the_position_the_organi
     )
     .expect("the contact is admitted");
     advance(&mut session, Some(&commitment));
-    let after = aid::material_disclosure(session.catalog(), session.material(), session.duration())
-        .expect("the disclosure after the first session");
+    let after = aid::material_disclosure(
+        session.catalog(),
+        session.material(),
+        session.duration(),
+        session.continued(),
+    )
+    .expect("the disclosure after the first session");
     let view = after.county_review.expect("the county's projection");
     assert_eq!((view.roster_period, view.session_period), (4, Some(4)));
     let (key, _) = view.contact.expect("the session records the contact");
@@ -378,9 +392,13 @@ fn print_wayne_opening_roster() {
         .county_review()
         .expect("the county section");
     let (config, roster) = (register.config(), &register.state().roster);
-    let snapshot =
-        aid::material_disclosure(session.catalog(), session.material(), session.duration())
-            .expect("the opening disclosure");
+    let snapshot = aid::material_disclosure(
+        session.catalog(),
+        session.material(),
+        session.duration(),
+        session.continued(),
+    )
+    .expect("the opening disclosure");
     let line = serde_json::to_vec(&RuntimeSessionResponse::OrganizerStatus {
         request_id: 1,
         scope: RuntimeSessionScope {

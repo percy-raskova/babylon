@@ -59,6 +59,10 @@ impl std::error::Error for RuntimeSessionErrorCode {}
 
 pub(crate) trait SessionBackend {
     fn duration(&self) -> CampaignDuration;
+    /// Whether the player chose to keep playing past the final period (ADR370).
+    fn continued(&self) -> bool {
+        false
+    }
     fn tail(&self) -> RuntimeSessionTail;
     fn has_organizer(&self) -> bool {
         false
@@ -89,6 +93,13 @@ pub(crate) trait SessionBackend {
         expected: &RuntimeSessionTail,
         progress: &mut dyn FnMut(RuntimeAdvanceStage),
     ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode>;
+    /// Record durably that play goes on past the final period, whose tail is `expected`.
+    fn continue_campaign(
+        &mut self,
+        _expected: &RuntimeSessionTail,
+    ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
+        Err(RuntimeSessionErrorCode::InvalidRequest)
+    }
 }
 
 pub(crate) fn emit(

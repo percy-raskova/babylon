@@ -117,6 +117,7 @@ fn observer_command_name(command: ObserverCommand) -> &'static str {
         }
         ObserverCommand::ReopenCampaign => "reopen_campaign",
         ObserverCommand::Quit => "quit",
+        ObserverCommand::KeepPlaying => "keep_playing",
         ObserverCommand::UiScale => "ui_scale",
         ObserverCommand::ReducedMotion => "reduced_motion",
         ObserverCommand::MusicVolume => "music_volume",

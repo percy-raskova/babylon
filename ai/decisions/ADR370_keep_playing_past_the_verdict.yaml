@@ -1,0 +1,100 @@
+ADR370_keep_playing_past_the_verdict:
+  status: accepted
+  date: '2026-12-18'
+  title: Period 260 is the campaign's verdict, not the end of play; the closing report offers Keep playing, the choice is recorded once in the campaign's own history, periods 261 and later run normally, and the verdict at 260 stays the verdict
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-18, ruling how the campaign ends: "verdit at 260.
+      life goes on - tupac".
+    - >-
+      The project's coordinator reading "life goes on" as play that can
+      continue past the verdict, and handing the build this design: the
+      closing report of a completed campaign gets a Keep playing button;
+      pressing it durably records the choice; periods 261 and later run
+      normally; the verdict at 260 stays the verdict; the report stays
+      reachable but does not reopen by itself.
+    - ADR341 P3, ADR176 (1), the reference spec 2026-12-03 D3 and T1
+  context: |
+    ADR341 P3 rules that a v1 campaign runs 260 periods from founding,
+    ends, and returns the world state; the reference spec's D3 and T1 add
+    that no period 261 runs. The 2026-12-18 ruling names period 260 the
+    verdict: the closing report says which end Wayne County settled into.
+    "Life goes on" says the world does not stop at the verdict.
+
+    A campaign's foundation records its duration in its canonical bytes,
+    and its digest names the campaign. Changing a finite campaign to a
+    continuous one would change the digest of every campaign that has
+    reached its verdict, so the choice cannot live in the foundation.
+  decision: |
+    R1. THE VERDICT STAYS AT 260. The foundation keeps
+    CampaignDuration::Finite { final_period: 260 }. Its bytes and digest
+    never change. The closing report's verdict reads the verdict period,
+    whatever period play has reached.
+
+    R2. KEEP PLAYING IS A RECORDED CHOICE. At the verdict period the
+    closing report of an organizer campaign offers Keep playing beside it.
+    Pressing it records the choice once, in an append-only table with one
+    row per campaign (material_campaign_continuation_v1), which names the
+    verdict period. The row can be written only for a finite campaign
+    whose committed tail is its verdict period, and can never be updated
+    or deleted. Asking again is answered from the row and records nothing.
+
+    R3. THE HORIZON. Play runs to the effective horizon: the authored
+    duration until the choice, no end after it. The tick session, the
+    runtime, the readers and the client all read the horizon, not the
+    authored duration. The database refuses a tick past a finite
+    campaign's final period unless the campaign's row exists.
+
+    R4. THE REPORT STAYS. After the choice the closing report stays on the
+    board, does not open by itself again, keeps the verdict at period 260
+    and says that play went on and to which period. The world hash it shows
+    is the hash of the period play has reached, named as such. Where the
+    record no longer holds the verdict period's class reading (the class
+    reading keeps the last two periods only), the report says so and
+    shows no number.
+  consequences: |
+    Positive: the ruling's verdict and "life goes on" both hold. A campaign
+    keeps its foundation digest whether or not the player chooses Keep
+    playing.
+    Negative: the runtime session protocol moves to version 24
+    (ContinueCampaign, Continued, Ready.continued), so a client and runtime
+    of different builds refuse each other. The schema census, the
+    inspection copy footprints and the current schema marker change, so a
+    saved database from an earlier build needs the inspection copy's
+    predecessor path. Equipment cohorts keep growing past period 260; their
+    installed ceiling is unchanged and unmeasured beyond 260.
+  open_questions:
+    - >-
+      Whether the verdict should be read again at a later period once one of
+      the four ends becomes reachable. Not ruled; today the verdict is read
+      once, at 260.
+    - >-
+      Whether an observer (non-organizer) finite campaign may keep playing.
+      Not ruled; today only an organizer campaign's closing report offers
+      it.
+  implementation_status: |
+    Built. babylon-kernel CampaignDuration::horizon; babylon-tick
+    MaterialReplaySession continue_past_final_period and horizon gates;
+    babylon-persistence material_campaign_continuation_v1 with its
+    triggers, the continued column of v_material_campaign_identity_v2 and
+    v_observer_material_foundation_v1, DurableMaterialRuntime
+    continue_past_final_period, runtime_session protocol 24, organizer
+    snapshot continued; babylon-client ObserverSession keep_playing_offered,
+    begin_keep_playing and kept_playing, ObserverCommand::KeepPlaying,
+    OrganizerAction::KeepPlaying on the board, and the closing report's
+    verdict, masthead and world lines.
+  verification: |
+    babylon-kernel duration tests: the horizon of a finite campaign after
+    the choice is continuous.
+    babylon-tick tests/staffed_material_replay/continuation.rs: the final
+    period stops play until the player continues and later periods
+    restore; continuing is idempotent and keeps the verdict period; a
+    continuous campaign has no final period to keep playing past.
+    babylon-persistence coordinator lifecycle test
+    keep_playing_records_the_choice_then_play_runs_past_the_final_period.
+    babylon-client observer session, observer controls and closing report
+    tests.
+  related:
+    - ADR341_a_playable_country_for_v1
+    - ADR176_director_rulings_batch_gds_dispositions

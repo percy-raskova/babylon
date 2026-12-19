@@ -93,8 +93,11 @@ CROSS JOIN LATERAL (
 ) AS permission;
 
 CREATE VIEW public.v_material_campaign_identity_v2 AS
-SELECT campaign_id, preset_id, duration_kind, final_period, content_sha256, foundation_sha256
-FROM babylon_state.material_campaign_foundation_v3;
+SELECT f.campaign_id, f.preset_id, f.duration_kind, f.final_period, f.content_sha256,
+       f.foundation_sha256,
+       EXISTS (SELECT 1 FROM babylon_state.material_campaign_continuation_v1 AS c
+               WHERE c.campaign_id = f.campaign_id) AS continued
+FROM babylon_state.material_campaign_foundation_v3 AS f;
 
 -- Captured sources belong to the full observer capability only.
 CREATE VIEW public.v_observer_material_foundation_v1 AS
@@ -103,7 +106,9 @@ SELECT f.campaign_id, f.preset_id, f.duration_kind, f.final_period,
        g.foundation_sha256 AS graph_foundation_sha256,
        g.stable_graph, g.world_registers, g.resolver_manifest, g.prepared_environment,
        g.replay_session_id, g.rng_seed, g.defines_hash, g.rules_hash, g.ref_digest,
-       g.content_bundle_bytes
+       g.content_bundle_bytes,
+       EXISTS (SELECT 1 FROM babylon_state.material_campaign_continuation_v1 AS c
+               WHERE c.campaign_id = f.campaign_id) AS continued
 FROM babylon_state.material_campaign_foundation_v3 AS f
 JOIN babylon_state.campaign_foundation AS g USING (campaign_id);
 REVOKE ALL ON public.v_observer_material_foundation_v1 FROM PUBLIC;

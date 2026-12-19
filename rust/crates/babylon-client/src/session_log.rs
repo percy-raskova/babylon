@@ -131,6 +131,7 @@ fn observer_command_name(command: ObserverCommand) -> &'static str {
         ObserverCommand::Money => "money_flows",
         ObserverCommand::Relationships => "relationships",
         ObserverCommand::Readiness => "readiness_lens",
+        ObserverCommand::Classes => "classes_open",
         ObserverCommand::NetworkSector(_) => "network_sector",
         ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork) => "economy_network",
         ObserverCommand::RoadLayer(RoadLayer::SelectedPaths) => "selected_paths_layer",

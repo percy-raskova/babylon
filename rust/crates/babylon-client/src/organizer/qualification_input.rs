@@ -4773,6 +4773,7 @@ mod tests {
         let fresh = babylon_persistence::runtime_session::OrganizerSnapshot {
             county_review: None,
             government: None,
+            engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),
             view: client.view.clone().expect("the fixture value clones"),

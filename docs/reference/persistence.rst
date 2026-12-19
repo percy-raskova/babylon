@@ -191,6 +191,17 @@ its keyframe. An older period is authenticated against its node rows and
 the first two digests. The class hypergraph is read from the keyframe, so an
 older period refuses it as not kept.
 
+A world with the class layer ends its material register with the
+recorded-labor ledger, which grows with the households' wage windows. Each
+period's register package names that frame by its length and SHA-256, and
+the envelope binds the register's stored form, which ends with the same
+reference. The frame itself is kept as one zstd keyframe for the committed
+tail and the period before it, and committing a period deletes older ones.
+Reopening rebuilds the tail register exactly from its keyframe. An older
+period is read from its stored form under the digest its package names,
+which its world hash binds. It can be inspected but not followed. A world
+without the class layer stores the same rows as before.
+
 Current format identities remain explicit. The runtime rejects unsupported inputs.
 Independent semantic byte and refusal vectors remain executable. Superseded
 implementations and contracts are recoverable through Git history.

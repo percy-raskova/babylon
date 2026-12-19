@@ -1,0 +1,113 @@
+ADR369_city_pd_runs_informants_from_fascist_and_liberal_households:
+  status: accepted
+  date: '2026-12-18'
+  title: City PD's informant act is node 4 of the State's tree; while the State holds it, City PD's Contact deck carries one Informant card for each of the few household pools with the most persons who would inform, every person at the fascist corner and half of those at the liberal corner
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-18 05:44Z, ruling ADR344 R3's informant node, asked
+      whether City PD's informant act is approved and which households give
+      the State informants, picking fascist and liberal households: "option
+      2 - liberals love snitching to the fbi but some wont".
+    - >-
+      The project's coordinator relaying that ruling: fascist and liberal
+      households can give City PD informants, and liberal households yield
+      them only some of the time.
+    - ADR344 R3, ADR366 R1, ADR368, the Contact design (Claude Doc "Babylon combat: Contact")
+  context: |
+    ADR344 R3 lists the State's tree as six nodes in nearly a straight
+    line, with the informant fourth, and holds nodes 4 to 6 until the
+    Director rules each one. The code built nodes 1 to 3, the fusion center
+    and federal charges, and kept the informant awaiting its ruling. The
+    Contact design gives the State informant cards from hostile or neutral
+    households; ADR368 R5 held them on this ruling.
+
+    ADR366 puts each household pool's persons at a corner each period.
+    Liberal is going along while the rent is not threatened; fascist is
+    going along while it is. A pool is national and large: about 1,900
+    pools of tens of thousands of persons each. The State draws its six
+    card hand at random from its whole deck.
+  decision: |
+    R1. THE INFORMANT IS NODE 4. City PD's informant act is approved. It
+    hangs from watch the workplace, and the fusion center now hangs from
+    it, so the tree is the six ADR344 R3 lists. City PD pays it. It costs
+    and keeps what watch the workplace does (Amendment AO): it facilitates
+    play, adding no new number to learn; it does not detract from realism,
+    since running informants is the same kind of city police work as
+    watching a workplace; a principled number would need City PD's
+    informant payroll, which the record does not carry. Holding it sets
+    the tag state-informant.
+
+    R2. WHO INFORMS. A pool's persons who would inform are every person at
+    the fascist corner and half of those at the liberal corner, rounded
+    down, summed over its memberships as ADR368 R1 sums the revolutionary
+    corner. The half is a designed number (Amendment AO): it facilitates
+    play, one share the player can read; it does not detract from realism,
+    since the ruling says liberals inform but some won't, so a share
+    between none and all; a principled number would need surveys of who
+    cooperates with police by political camp, which the record does not
+    carry. Revolutionary, stranded and unread persons do not inform.
+
+    R3. KEPT AT THE CLOSE, DEALT WHILE THE NODE IS HELD. The pools are read
+    when the material period closes, with sanctuary. The four pools with
+    the most persons who would inform are kept in the organization's
+    engagement book, ties by household. The next period's offer and fight
+    both deal them to City PD only while the State holds the informant, so
+    the hand the player sealed is the hand fought.
+
+    R4. THE CARD. State side, Eyes lane, force City PD: the eyes that watch
+    the movement for the State, against the movement's own Eyes cards. Its
+    count is the pool's persons who would inform; its strength is by their
+    share of the pool, in the thirds ADR368 R4 uses. It is no officer, so
+    no fate falls on it.
+
+    R5. FOUR CARDS AT MOST, the file cards' cap (Amendment AO): it
+    facilitates play, since nearly every national pool holds some persons
+    who would inform and 1,900 cards would fill the State's random hand
+    with informants; it does not detract from realism, since City PD runs
+    its informants from the few places it knows best; a principled number
+    would need City PD's informant caseload for the county.
+  consequences: |
+    Positive: the State's escalation matches ADR344 R3's six nodes, and the
+    households that go along with the order now show at the State's table
+    the way the movement's show at its own.
+    Negative: the State now adopts the informant before the fusion center,
+    so the fusion center and federal charges come one adoption later in
+    every run, the shipped world's included. A pool's count is national,
+    as with sanctuary.
+  open_questions:
+    - >-
+      Whether the liberal share should move with how threatened the rent
+      is, or with the period's class reading. Not ruled; today it is half.
+    - >-
+      The count at the fight's hex: a pool's persons are national, and the
+      county share needs pool geography (ADR368's open question). Not
+      ruled.
+    - >-
+      Sanctuary has no card cap; a large movement could deal hundreds of
+      Sanctuary cards. Not ruled.
+  implementation_status: |
+    Built. babylon-practice-contract state_tree adds the informant node
+    (INFORMANT, tag state-informant, City PD pays) and drops the awaiting
+    ruling marker; the Informant card kind (code 14), EngagementInformant,
+    EngagementBook.informants, keep_engagement_informants,
+    informant_strength and the State deck's informant cards. babylon-tick
+    class_orientation counts each pool's persons who would inform
+    (informing, PoolCount) and returns them with sanctuary; material_replay
+    carries them out of the material close; tick_runner keeps them after
+    the period's fight; material_world engagement deals them while the
+    State's tree holds state-informant.
+  verification: |
+    practice-contract tests/state_tree.rs: six nodes, the informant hangs
+    from node 3 and the fusion center from it, City PD pays it, the lapse
+    cascade decays to it.
+    practice-contract tests/engagement.rs
+    households_city_pd_runs_informants_from_sit_at_the_states_table.
+    practice-contract tests/organizer/engagement.rs
+    the_pools_with_the_most_informers_are_kept_and_dealt_only_while_the_state_holds_the_informant.
+    babylon-tick class_orientation_tests
+    the_persons_who_would_inform_are_the_fascist_corner_and_half_the_liberal_one.
+  related:
+    - ADR344_city_pd_detains_known_organizers
+    - ADR366_class_orientation_from_what_each_household_survives_on
+    - ADR368_sanctuary_cards_from_households_standing_with_the_movement

@@ -56,6 +56,7 @@ pub(crate) enum RenderMode {
     OrganizerCampaign,
     OrganizerGovernment,
     OrganizerElection,
+    OrganizerContact,
 }
 
 impl RenderMode {
@@ -98,6 +99,7 @@ impl RenderMode {
             Self::OrganizerCampaign => "organizer-campaign",
             Self::OrganizerGovernment => "organizer-government",
             Self::OrganizerElection => "organizer-election",
+            Self::OrganizerContact => "organizer-contact",
             Self::OrganizerFoodRun => "organizer-food-run",
         }
     }
@@ -261,6 +263,7 @@ fn sample_frames(
                     OrganizerInspector::Campaign => RenderMode::OrganizerCampaign,
                     OrganizerInspector::Government => RenderMode::OrganizerGovernment,
                     OrganizerInspector::Election => RenderMode::OrganizerElection,
+                    OrganizerInspector::Contact => RenderMode::OrganizerContact,
                 },
                 (Workspace::Map, _) => money
                     .as_deref()

@@ -639,22 +639,22 @@ mod tests {
         assert_eq!(shown(SettingKey::InterfaceSize, settings), "Automatic");
         assert_eq!(shown(SettingKey::MusicVolume, settings), "25%");
         assert_eq!(shown(SettingKey::EffectsVolume, settings), "40%");
-        assert_eq!(shown(SettingKey::DecisionModel, settings), "Off");
-        assert_eq!(shown(SettingKey::ModelDevice, settings), "CPU");
+        assert_eq!(shown(SettingKey::DecisionModel, settings), "On");
+        assert_eq!(shown(SettingKey::ModelDevice, settings), "GPU");
         assert_eq!(shown(SettingKey::GodMode, settings), "On");
         assert_eq!(shown(SettingKey::Perspective, settings), "PLAYER KNOWLEDGE");
         assert!(shown(SettingKey::MusicTrack, settings).starts_with("Ashes (2/"));
         settings.display.ui_scale = InterfaceSize::Larger;
         settings.display.reduced_motion = true;
         settings.sound.music_volume = Percent::new_clamped(0);
-        settings.decision_model.enabled = true;
-        settings.decision_model.device = ModelDevice::Gpu;
+        settings.decision_model.enabled = false;
+        settings.decision_model.device = ModelDevice::Cpu;
         settings.debug.god_mode = GodMode::Off;
         assert_eq!(shown(SettingKey::InterfaceSize, settings), "Larger (115%)");
         assert_eq!(shown(SettingKey::ReducedMotion, settings), "On");
         assert_eq!(shown(SettingKey::MusicVolume, settings), "Muted");
-        assert_eq!(shown(SettingKey::DecisionModel, settings), "On");
-        assert_eq!(shown(SettingKey::ModelDevice, settings), "GPU");
+        assert_eq!(shown(SettingKey::DecisionModel, settings), "Off");
+        assert_eq!(shown(SettingKey::ModelDevice, settings), "CPU");
         assert_eq!(shown(SettingKey::GodMode, settings), "Off");
     }
 }

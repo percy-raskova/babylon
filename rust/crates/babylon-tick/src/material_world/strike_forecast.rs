@@ -8,6 +8,8 @@
 //! household group's workers as the next period opens, from which a member share's hours are read.
 //! The register does not keep those, so the forecast is read from the register and the receipts of
 //! the period it closed, and from nothing else.
+use std::collections::BTreeSet;
+
 use babylon_material_circuit::{
     AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast, SiteId, UnitId,
 };
@@ -107,7 +109,13 @@ fn forecasts_at(
     if receipts.period != register.completed_tick() {
         return Ok(Vec::new());
     }
-    let shares = pay_fight::member_shares(config, state, register.state(), &receipts.workers)?;
+    let shares = pay_fight::member_shares(
+        config,
+        state,
+        register.state(),
+        &receipts.workers,
+        &BTreeSet::new(),
+    )?;
     let mut forecasts = Vec::new();
     for terms in places(config, state) {
         let (site_id, unit_id) = (

@@ -16,6 +16,7 @@
 
 use super::{ObserverEconomyError, ObserverEconomyReader};
 use crate::economic_catalog::EconomicProjectionView;
+use crate::economic_content::EconomicContentHandle;
 use crate::graph_keyframe::{GraphSectionReference, StoredKeyframe};
 use crate::identity::CampaignId;
 use crate::michigan_economy;
@@ -111,8 +112,102 @@ pub struct ClassNode {
     pub hours_unknown_micros: u64,
     /// Units never measured, in millionths of a unit.
     pub units_unmeasured_micros: u64,
+    /// The hours the class commands through wages past the hours it gives, in millionths of an
+    /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR365).
+    /// `None` for a period kept before the class bodies were seeded.
+    pub imperial_rent_micros: Option<u64>,
+    /// What the households whose persons stand in the class weighed this period, as
+    /// `class/orientation` stored it on the class's body (ADR366). `None` for a period kept
+    /// before the orientation weighed on the bodies, and always in the public reading.
+    pub survival: Option<ClassSurvival>,
     /// Whether the place was banded this period; only `Lumpen` carries it.
     pub banded: Option<bool>,
+    /// Where the relation's persons survive this period (ledger 1.2).
+    pub orientation: ClassOrientation,
+}
+
+/// What the households of a class weighed in one period: the two sides of the comparison each
+/// household makes (ADR366 R2 and R3), summed over the households whose persons stand in the
+/// class, each household whole. Money in millionths of the currency unit, hours whole.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SurvivalWeighing {
+    /// What the order pays them beyond their own labour, which revolution would strip.
+    pub rent_share_micros: u64,
+    /// What the State paid them: public programs and transfers.
+    pub social_wage_micros: u64,
+    /// The raises won strikes brought them, which the order pays, whole.
+    pub won_raise_micros: u64,
+    /// What they bought beyond their needs.
+    pub comforts_micros: u64,
+    /// What the movement's fund paid their members.
+    pub strike_pay_micros: u64,
+    /// O: the hours the organization's members gave, the same for every class.
+    pub organization_hours: u64,
+    /// R: the paid hours the forces spent against the organization, the same for every class.
+    pub repression_hours: u64,
+}
+
+/// The movement as the period opened, as the orientation read it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MovementStanding {
+    /// The campaign has no organization.
+    NoOrganization,
+    /// The organization has not come through a fight with the State, so its provision does
+    /// not count yet (ADR366 R5).
+    Unproven,
+    /// Its provision counts.
+    Proven,
+}
+
+/// A class's survival figures for the period, and those of the period before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassSurvival {
+    pub now: SurvivalWeighing,
+    /// `None` where the period before left no figures on the body.
+    pub before: Option<SurvivalWeighing>,
+    /// The part of the won raises the rent share already counts, in millionths: the share that
+    /// commands hours beyond those given, paid out of imperial rent.
+    pub won_raise_in_rent_micros: u64,
+    pub movement: MovementStanding,
+}
+
+/// A relation's persons by where their households survive this period (ledger 1.2, ADR366).
+///
+/// A world saved before the orientation was read carries no corner, and its persons read as not
+/// yet read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClassOrientation {
+    /// Persons in households the orientation has not read.
+    pub unread: u64,
+    /// Persons in households that go along while their rent is not threatened.
+    pub liberal: u64,
+    /// Persons in households that survive with the movement.
+    pub revolutionary: u64,
+    /// Persons in households that go along while their rent is threatened.
+    pub fascist: u64,
+    /// Persons in households that went without and have no proven way out.
+    pub stranded: u64,
+}
+
+impl ClassOrientation {
+    /// The order's hold on the relation: its persons who go along, liberal or fascist. A count,
+    /// never a score; elections and the legislative route read it as the State's support.
+    #[must_use]
+    pub const fn order_holds(&self) -> u64 {
+        self.liberal.saturating_add(self.fascist)
+    }
+
+    fn add(&mut self, corner: u64, persons: u64) -> Reading<()> {
+        let total = match corner {
+            0 => &mut self.unread,
+            1 => &mut self.liberal,
+            2 => &mut self.revolutionary,
+            3 => &mut self.fascist,
+            4 => &mut self.stranded,
+            _ => return Err(REFUSED),
+        };
+        add(total, persons)
+    }
 }
 
 /// Where a workplace stands against the county whose households work there.
@@ -206,6 +301,71 @@ pub struct CountyClassGraph {
     pub links: Vec<ClassLink>,
 }
 
+/// The least count of units over which a sum is a public statistic.
+///
+/// Designed, from the call of 2026-12-17 that county aggregates are public statistics: a sum
+/// over one household is that household's own figure, and a sum over one workplace or one
+/// company is that company's own figure. Fewer than two units is no aggregate, so the public
+/// reading withholds it.
+pub const PUBLIC_UNITS: u64 = 2;
+
+/// Every company with a claimant in the county, as one node that names none of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnersAggregate {
+    pub companies: u64,
+    /// The county's households with a claim on any company, each counted once.
+    pub households: u64,
+    /// Distributions in millionths of the currency unit.
+    pub distributions_micros: u64,
+}
+
+/// The far end of a link from a class node in the public reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PublicLinkTarget {
+    Workforce(WorkforceGroupKey),
+    /// The one node of every owner.
+    Owners,
+}
+
+/// The households a class node shares with a workforce group or the owners, in the public
+/// reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PublicClassLink {
+    pub class: ClassRelation,
+    pub target: PublicLinkTarget,
+    /// Never zero: a pair that shares no household has no link.
+    pub households: u64,
+}
+
+/// One county's class hypergraph for one committed period, as county statistics show it.
+///
+/// It holds sums alone: the class totals, the workforce groups by function, and every owner
+/// as one node. No company is named, and a sum over fewer than [`PUBLIC_UNITS`] households,
+/// workplaces or companies is withheld and counted, never shown as zero.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublicClassGraph {
+    pub county: CountyGeoid,
+    /// The county's households in its `CLASS` hyperedges, whatever their amounts.
+    pub households: u64,
+    /// The relations whose totals show, in declaration order: those no household stands in
+    /// and those two households or more stand in. Their orientation is withheld (empty): where
+    /// persons survive is no public statistic.
+    pub classes: Vec<ClassNode>,
+    /// The relations one household alone stands in, in declaration order.
+    pub withheld_classes: Vec<ClassRelation>,
+    /// The groups of two workplaces or more and two households or more, in key order.
+    pub workforces: Vec<WorkforceGroup>,
+    /// The groups withheld as the figures of one workplace or one household.
+    pub withheld_groups: u64,
+    /// Every company with a claimant in the county; `None` when there is none or when the
+    /// sum is withheld.
+    pub owners: Option<OwnersAggregate>,
+    /// The companies withheld because their sum is one company's or one household's figure.
+    pub withheld_owners: u64,
+    /// In class order, then in target order, between nodes the reading shows.
+    pub links: Vec<PublicClassLink>,
+}
+
 /// One stored membership: the member's local name, its `f64` fields as stored bits, and its
 /// money fields in micro-units as its exact lane stores them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,6 +396,20 @@ pub struct StoredClassGraph {
     pub classes: Vec<StoredHyperedge>,
     pub workforces: Vec<StoredHyperedge>,
     pub owners: Vec<StoredHyperedge>,
+    /// The stored bits of `class-body/imperial-rent`, by the local name of each class body of
+    /// the county; empty for a period kept before the class bodies were seeded.
+    pub rents: BTreeMap<String, u64>,
+    /// Each class body of the county that the orientation weighed on, by its local name, with
+    /// those fields alone; empty for a period kept before it did.
+    pub bodies: BTreeMap<String, StoredBody>,
+}
+
+/// The orientation's figures on one class body: its `f64` fields as stored bits and its money
+/// in micro-units as its exact lane stores it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StoredBody {
+    pub values: BTreeMap<String, u64>,
+    pub money: BTreeMap<String, i128>,
 }
 
 type Reading<T> = Result<T, ObserverEconomyError>;
@@ -246,6 +420,9 @@ const RELATION: &str = "class/relation";
 const COUNTY_FIPS: &str = "class/county-fips";
 const BANDED: &str = "class/banded";
 const PERSONS: &str = "class/persons";
+const CORNER: &str = "class/corner";
+const CORNER_WITHOUT: &str = "class/corner-without";
+const WITHOUT: &str = "class/without";
 const CLASS_HOURS: &str = "class/hours";
 const INCOME: &str = "class/income";
 const COMMANDED: &str = "class/hours-commanded";
@@ -256,6 +433,28 @@ const RESERVE: &str = "workforce/reserve";
 const WORKFORCE_HOURS: &str = "workforce/hours";
 const WAGES: &str = "workforce/wages";
 const DISTRIBUTIONS: &str = "owners/distributions";
+const IMPERIAL_RENT: &str = "class-body/imperial-rent";
+const BODY_MOVEMENT: &str = "class-body/movement";
+/// The orientation's figures of a body: each field of [`SurvivalWeighing`] with its field of
+/// the period before, money first.
+const WEIGHED_MONEY: [(&str, &str); 5] = [
+    ("class-body/rent-share", "class-body/rent-share-before"),
+    ("class-body/social-wage", "class-body/social-wage-before"),
+    ("class-body/won-raise", "class-body/won-raise-before"),
+    ("class-body/comforts", "class-body/comforts-before"),
+    ("class-body/strike-pay", "class-body/strike-pay-before"),
+];
+const WEIGHED_HOURS: [(&str, &str); 2] = [
+    (
+        "class-body/movement-hours",
+        "class-body/movement-hours-before",
+    ),
+    (
+        "class-body/repression-hours",
+        "class-body/repression-hours-before",
+    ),
+];
+const WON_IN_RENT: &str = "class-body/won-raise-in-rent";
 
 /// The bits below the exponent of a binary64.
 const FRACTION_BITS: u64 = 52;
@@ -368,6 +567,18 @@ fn read_class<'a>(
         if any {
             standing.insert(home);
         }
+        // A world saved before the orientation carries none of its fields: not yet read.
+        let stored = |field| {
+            member
+                .values
+                .get(field)
+                .map_or(Ok(0), |bits| exact_integer(*bits))
+        };
+        let persons = amount(&member.values, PERSONS)?;
+        let without = stored(WITHOUT)?;
+        let along = persons.checked_sub(without).ok_or(REFUSED)?;
+        node.orientation.add(stored(CORNER)?, along)?;
+        node.orientation.add(stored(CORNER_WITHOUT)?, without)?;
     }
     node.households = count(standing.len())?;
     Ok((node, standing))
@@ -383,8 +594,116 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
         hours_commanded_micros: 0,
         hours_unknown_micros: 0,
         units_unmeasured_micros: 0,
+        imperial_rent_micros: None,
+        survival: None,
         banded: None,
+        orientation: ClassOrientation {
+            unread: 0,
+            liberal: 0,
+            revolutionary: 0,
+            fascist: 0,
+            stranded: 0,
+        },
     }
+}
+
+/// The local name of the body of one class of the county.
+fn body_name(county: CountyGeoid, relation: ClassRelation) -> String {
+    format!("class-body-{}-{}", county.as_str(), relation.tag())
+}
+
+/// The imperial rent of each class from its body, or none at all for a period without bodies.
+///
+/// A county whose bodies stand at all holds one for each class: a missing body, or a rent that
+/// is not a nonnegative integer, refuses the reading.
+fn read_rents(
+    county: CountyGeoid,
+    rents: &BTreeMap<String, u64>,
+    nodes: &mut [ClassNode; 6],
+) -> Reading<()> {
+    if rents.is_empty() {
+        return Ok(());
+    }
+    if rents.len() != ClassRelation::ALL.len() {
+        return Err(REFUSED);
+    }
+    for node in nodes {
+        let bits = rents
+            .get(&body_name(county, node.relation))
+            .ok_or(REFUSED)?;
+        node.imperial_rent_micros = Some(exact_integer(*bits)?);
+    }
+    Ok(())
+}
+
+/// A body's money from its exact lane, or a refusal: absent, negative or past `u64`.
+fn body_money(body: &StoredBody, field: &str) -> Reading<u64> {
+    u64::try_from(*body.money.get(field).ok_or(REFUSED)?).map_err(|_| REFUSED)
+}
+
+/// One period's figures of a body, from the fields `pick` takes of each pair.
+fn weighing(
+    body: &StoredBody,
+    pick: fn((&'static str, &'static str)) -> &'static str,
+) -> Reading<SurvivalWeighing> {
+    let [rent, social, won, comforts, strike] = WEIGHED_MONEY.map(pick);
+    let [organization, repression] = WEIGHED_HOURS.map(pick);
+    Ok(SurvivalWeighing {
+        rent_share_micros: body_money(body, rent)?,
+        social_wage_micros: body_money(body, social)?,
+        won_raise_micros: body_money(body, won)?,
+        comforts_micros: body_money(body, comforts)?,
+        strike_pay_micros: body_money(body, strike)?,
+        organization_hours: amount(&body.values, organization)?,
+        repression_hours: amount(&body.values, repression)?,
+    })
+}
+
+/// A class's survival figures from its body. The period before stands where the body holds its
+/// first field, and then must hold every one.
+fn read_survival(body: &StoredBody) -> Reading<ClassSurvival> {
+    let movement = match amount(&body.values, BODY_MOVEMENT)? {
+        0 => MovementStanding::NoOrganization,
+        1 => MovementStanding::Unproven,
+        2 => MovementStanding::Proven,
+        _ => return Err(REFUSED),
+    };
+    let before = if body.money.contains_key(WEIGHED_MONEY[0].1) {
+        Some(weighing(body, |(_, before)| before)?)
+    } else {
+        None
+    };
+    Ok(ClassSurvival {
+        now: weighing(body, |(now, _)| now)?,
+        before,
+        won_raise_in_rent_micros: body_money(body, WON_IN_RENT)?,
+        movement,
+    })
+}
+
+/// What each class's households weighed, from its body, or none at all for a period the
+/// orientation did not weigh on the bodies.
+///
+/// A county whose bodies carry the figures at all carries them on each class: a missing body,
+/// field or code, or an amount that is not a nonnegative integer, refuses the reading.
+fn read_survivals(
+    county: CountyGeoid,
+    bodies: &BTreeMap<String, StoredBody>,
+    nodes: &mut [ClassNode; 6],
+) -> Reading<()> {
+    if bodies.is_empty() {
+        return Ok(());
+    }
+    if bodies.len() != ClassRelation::ALL.len() {
+        return Err(REFUSED);
+    }
+    for node in nodes {
+        let body = bodies
+            .get(&body_name(county, node.relation))
+            .ok_or(REFUSED)?;
+        node.survival = Some(read_survival(body)?);
+    }
+    Ok(())
 }
 
 fn read_classes(county: CountyGeoid, edges: &[StoredHyperedge]) -> Reading<ClassReading<'_>> {
@@ -525,6 +844,74 @@ fn read_owners<'a>(
     Ok(owners)
 }
 
+/// The sums of one county's stored rows, with the households each sum stands on.
+struct Sums<'a> {
+    classes: ClassReading<'a>,
+    groups: BTreeMap<WorkforceGroupKey, GroupSum<'a>>,
+    /// Every company with a claimant in the county, the largest distributions first.
+    owners: Vec<OwnerSum<'a>>,
+}
+
+fn sums<'a>(
+    county: CountyGeoid,
+    stored: &'a StoredClassGraph,
+    workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
+) -> Reading<Sums<'a>> {
+    let mut classes = read_classes(county, &stored.classes)?;
+    read_rents(county, &stored.rents, &mut classes.nodes)?;
+    read_survivals(county, &stored.bodies, &mut classes.nodes)?;
+    let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
+    let owners = read_owners(&stored.owners, &classes.homes)?;
+    Ok(Sums {
+        classes,
+        groups,
+        owners,
+    })
+}
+
+/// The households each class shares with each target, in class order and then in the order
+/// of `targets`; a pair that shares none is left out.
+fn link_counts<T: Clone + Ord>(
+    standing: &[BTreeSet<&str>; 6],
+    mut targets: Vec<(T, &BTreeSet<&str>)>,
+) -> Reading<Vec<(ClassRelation, T, u64)>> {
+    targets.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut links = Vec::new();
+    for (class, standing) in ClassRelation::ALL.into_iter().zip(standing) {
+        for (target, homes) in &targets {
+            let households = count(standing.intersection(homes).count())?;
+            if households != 0 {
+                links.push((class, target.clone(), households));
+            }
+        }
+    }
+    Ok(links)
+}
+
+fn workforce_group(key: WorkforceGroupKey, sum: &GroupSum<'_>) -> Reading<WorkforceGroup> {
+    Ok(WorkforceGroup {
+        key,
+        workplaces: sum.workplaces,
+        households: count(sum.homes.len())?,
+        employed: sum.employed,
+        reserve: sum.reserve,
+        hours: sum.hours,
+        wages_micros: sum.wages,
+    })
+}
+
+/// The companies of `owners` as one sum: their count, the households with a claim on any of
+/// them, and their distributions.
+fn owner_total<'a>(owners: &[OwnerSum<'a>]) -> Reading<(u64, BTreeSet<&'a str>, u64)> {
+    let mut homes = BTreeSet::new();
+    let mut distributions = 0;
+    for owner in owners {
+        add(&mut distributions, owner.distributions)?;
+        homes.extend(owner.homes.iter().copied());
+    }
+    Ok((count(owners.len())?, homes, distributions))
+}
+
 /// Aggregate one county's stored class hypergraph.
 ///
 /// `workplaces` gives the function and placement of each workplace the opening admits, by the
@@ -543,16 +930,13 @@ pub fn aggregate(
     stored: &StoredClassGraph,
     workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
 ) -> Result<CountyClassGraph, ObserverEconomyError> {
-    let classes = read_classes(county, &stored.classes)?;
-    let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
-    let mut named = read_owners(&stored.owners, &classes.homes)?;
+    let Sums {
+        classes,
+        groups,
+        owners: mut named,
+    } = sums(county, stored, workplaces)?;
     let others = named.split_off(named.len().min(NAMED_OWNERS));
-    let mut other_homes = BTreeSet::new();
-    let mut other_distributions = 0;
-    for owner in &others {
-        add(&mut other_distributions, owner.distributions)?;
-        other_homes.extend(owner.homes.iter().copied());
-    }
+    let (other_companies, other_homes, other_distributions) = owner_total(&others)?;
     let mut targets: Vec<(ClassLinkTarget, &BTreeSet<&str>)> = groups
         .iter()
         .map(|(key, sum)| (ClassLinkTarget::Workforce(*key), &sum.homes))
@@ -566,37 +950,21 @@ pub fn aggregate(
     if !others.is_empty() {
         targets.push((ClassLinkTarget::OtherOwners, &other_homes));
     }
-    targets.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut links = Vec::new();
-    for (class, standing) in ClassRelation::ALL.into_iter().zip(&classes.standing) {
-        for (target, homes) in &targets {
-            let households = count(standing.intersection(homes).count())?;
-            if households != 0 {
-                links.push(ClassLink {
-                    class,
-                    target: target.clone(),
-                    households,
-                });
-            }
-        }
-    }
+    let links = link_counts(&classes.standing, targets)?
+        .into_iter()
+        .map(|(class, target, households)| ClassLink {
+            class,
+            target,
+            households,
+        })
+        .collect();
     Ok(CountyClassGraph {
         county,
         households: count(classes.homes.len())?,
         classes: classes.nodes,
         workforces: groups
             .iter()
-            .map(|(key, sum)| {
-                Ok(WorkforceGroup {
-                    key: *key,
-                    workplaces: sum.workplaces,
-                    households: count(sum.homes.len())?,
-                    employed: sum.employed,
-                    reserve: sum.reserve,
-                    hours: sum.hours,
-                    wages_micros: sum.wages,
-                })
-            })
+            .map(|(key, sum)| workforce_group(*key, sum))
             .collect::<Reading<_>>()?,
         owners: named
             .iter()
@@ -613,10 +981,98 @@ pub fn aggregate(
             None
         } else {
             Some(OtherOwners {
-                companies: count(others.len())?,
+                companies: other_companies,
                 households: count(other_homes.len())?,
                 distributions_micros: other_distributions,
             })
+        },
+        links,
+    })
+}
+
+/// Aggregate one county's stored class hypergraph as county statistics show it.
+///
+/// The sums are those of [`aggregate`]. A class keeps its totals when no household or two
+/// households or more stand in it. A workforce group shows when it holds two workplaces or
+/// more and two households or more. Every company with a claimant in the county stands in
+/// one node when there are two companies or more and two claimant households or more. Every
+/// other sum is the figure of one household, one workplace or one company: it is withheld and
+/// counted, and its links go with it.
+///
+/// # Errors
+/// The refusals of [`aggregate`].
+pub fn aggregate_public(
+    county: CountyGeoid,
+    stored: &StoredClassGraph,
+    workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
+) -> Result<PublicClassGraph, ObserverEconomyError> {
+    let Sums {
+        classes,
+        groups,
+        owners,
+    } = sums(county, stored, workplaces)?;
+    let withheld = |households: u64| households != 0 && households < PUBLIC_UNITS;
+    // Where a class's persons survive is the engine's reading of each household, not a figure
+    // that public statistics count, so no class carries its orientation here, nor what its
+    // households weighed to land there.
+    let (shown_classes, withheld_classes): (Vec<ClassNode>, Vec<ClassNode>) = classes
+        .nodes
+        .iter()
+        .map(|node| ClassNode {
+            orientation: ClassOrientation::default(),
+            survival: None,
+            ..*node
+        })
+        .partition(|node| !withheld(node.households));
+    // A withheld class stands on no household here, so no link joins it.
+    let mut standing = classes.standing.clone();
+    for (node, homes) in classes.nodes.iter().zip(&mut standing) {
+        if withheld(node.households) {
+            homes.clear();
+        }
+    }
+    let mut targets: Vec<(PublicLinkTarget, &BTreeSet<&str>)> = Vec::new();
+    let mut workforces = Vec::new();
+    let mut withheld_groups = 0;
+    for (key, sum) in &groups {
+        let group = workforce_group(*key, sum)?;
+        if group.workplaces < PUBLIC_UNITS || group.households < PUBLIC_UNITS {
+            add(&mut withheld_groups, 1)?;
+        } else {
+            targets.push((PublicLinkTarget::Workforce(*key), &sum.homes));
+            workforces.push(group);
+        }
+    }
+    let (companies, owner_homes, distributions) = owner_total(&owners)?;
+    let claimants = count(owner_homes.len())?;
+    let shown_owners = companies >= PUBLIC_UNITS && claimants >= PUBLIC_UNITS;
+    if shown_owners {
+        targets.push((PublicLinkTarget::Owners, &owner_homes));
+    }
+    let links = link_counts(&standing, targets)?
+        .into_iter()
+        .map(|(class, target, households)| PublicClassLink {
+            class,
+            target,
+            households,
+        })
+        .collect();
+    Ok(PublicClassGraph {
+        county,
+        households: count(classes.homes.len())?,
+        classes: shown_classes,
+        withheld_classes: withheld_classes.iter().map(|node| node.relation).collect(),
+        workforces,
+        withheld_groups,
+        owners: shown_owners.then_some(OwnersAggregate {
+            companies,
+            households: claimants,
+            distributions_micros: distributions,
+        }),
+        withheld_owners: if shown_owners || companies == 0 {
+            0
+        } else {
+            companies
         },
         links,
     })
@@ -777,6 +1233,41 @@ impl<'g> KeptGraph<'g> {
         Ok(edges.into_values().collect())
     }
 
+    /// The orientation's fields of each of `bodies` that carries its code: every field but the
+    /// imperial rent and the place and relation the opening seeds.
+    fn weighed_bodies(&self, bodies: &BTreeSet<String>) -> BTreeMap<String, StoredBody> {
+        let rows = self.graph.rows();
+        let weighed = |qname: &str| {
+            qname == BODY_MOVEMENT
+                || qname == WON_IN_RENT
+                || WEIGHED_MONEY
+                    .iter()
+                    .chain(&WEIGHED_HOURS)
+                    .any(|(now, before)| qname == *now || qname == *before)
+        };
+        let mut found: BTreeMap<String, StoredBody> = BTreeMap::new();
+        for (local_name, qname, bits) in rows.node_f64() {
+            if bodies.contains(local_name) && weighed(qname) {
+                found
+                    .entry(local_name.clone())
+                    .or_default()
+                    .values
+                    .insert(qname.clone(), *bits);
+            }
+        }
+        for (local_name, qname, micros) in rows.node_currency() {
+            if bodies.contains(local_name) && weighed(qname) {
+                found
+                    .entry(local_name.clone())
+                    .or_default()
+                    .money
+                    .insert(qname.clone(), *micros);
+            }
+        }
+        found.retain(|_, body| body.values.contains_key(BODY_MOVEMENT));
+        found
+    }
+
     /// The rows of one county: its six classes, then the relations its households stand in.
     fn county(&self, county: CountyGeoid) -> Reading<StoredClassGraph> {
         let names: Vec<String> = ClassRelation::ALL
@@ -796,6 +1287,19 @@ impl<'g> KeptGraph<'g> {
             .iter()
             .flat_map(|edge| edge.members.iter().map(|member| member.name.as_str()))
             .collect();
+        let bodies: BTreeSet<String> = ClassRelation::ALL
+            .into_iter()
+            .map(|relation| body_name(county, relation))
+            .collect();
+        let rents = self
+            .graph
+            .rows()
+            .node_f64()
+            .iter()
+            .filter(|(local_name, qname, _)| qname == IMPERIAL_RENT && bodies.contains(local_name))
+            .map(|(local_name, _, bits)| (local_name.clone(), *bits))
+            .collect();
+        let bodies = self.weighed_bodies(&bodies);
         let workforces = self.holding("workforce", WORKFORCE, &homes);
         let owners = self.holding("owners", OWNERS, &homes);
         let workforces = self.hyperedges(&workforces, Some(&homes))?;
@@ -804,6 +1308,8 @@ impl<'g> KeptGraph<'g> {
             classes,
             workforces,
             owners,
+            rents,
+            bodies,
         })
     }
 }
@@ -957,6 +1463,50 @@ impl ObserverEconomyReader {
         foundation: &str,
         tick_hash: &str,
     ) -> Result<CountyClassGraph, ObserverEconomyError> {
+        let frame = (campaign, tick, foundation, tick_hash);
+        self.county_reading_for_frame(frame, county, full_reading)
+    }
+
+    /// Read one county's class hypergraph at an exact committed period of an observed frame,
+    /// as county statistics show it (`aggregate_public`): no company named, and no figure
+    /// of one household, one workplace or one company.
+    ///
+    /// The read takes the same authenticated period as [`Self::county_class_graph_for_frame`]
+    /// and returns only the public sums, so a caller of this read never holds a company's
+    /// name or its own figures.
+    ///
+    /// # Errors
+    /// The refusals of [`Self::county_class_graph_for_frame`].
+    pub fn county_public_class_graph_for_frame(
+        &self,
+        campaign: CampaignId,
+        tick: u64,
+        county: CountyGeoid,
+        foundation: &str,
+        tick_hash: &str,
+    ) -> Result<PublicClassGraph, ObserverEconomyError> {
+        let frame = (campaign, tick, foundation, tick_hash);
+        self.county_reading_for_frame(frame, county, |county, stored, expected| {
+            aggregate_public(
+                county,
+                stored,
+                &admitted_workplaces(&expected.view(), county),
+            )
+        })
+    }
+
+    /// Authenticates the period of the frame `(campaign, tick, foundation, tick_hash)` and
+    /// projects the county's stored rows of its kept graph with `project`.
+    fn county_reading_for_frame<T>(
+        &self,
+        (campaign, tick, foundation, tick_hash): (CampaignId, u64, &str, &str),
+        county: CountyGeoid,
+        project: impl FnOnce(
+            CountyGeoid,
+            &StoredClassGraph,
+            &EconomicContentHandle,
+        ) -> Result<T, ObserverEconomyError>,
+    ) -> Result<T, ObserverEconomyError> {
         self.with_statement_source(campaign, tick, |transaction, expected| {
             let period = i64::try_from(tick).map_err(|_| ObserverEconomyError::TickAbsent)?;
             if period == 0 {
@@ -984,22 +1534,32 @@ impl ObserverEconomyReader {
             let graph = kept_graph(transaction, campaign, period, scope)?;
             let stored = county_rows(&graph, county)?;
             drop(graph);
-            let view = expected.view();
-            let mut graph = aggregate(county, &stored, &admitted_workplaces(&view, county))?;
-            // A foundation without a roster of companies names none: the owners keep the
-            // local names of their graph nodes.
-            let roster = expected
-                .foundation()
-                .graph_foundation()
-                .content_bundle()
-                .economic_catalog()
-                .and_then(|catalog| catalog.national_companies())
-                .into_iter()
-                .flat_map(|roster| roster.companies.iter().map(|company| company.key));
-            label_owners(&mut graph, &company_labels(scope, roster));
-            Ok((graph, Some(hash)))
+            Ok((project(county, &stored, expected)?, Some(hash)))
         })
     }
+}
+
+/// The full reading of one county: [`aggregate`], with each named owner's company label.
+fn full_reading(
+    county: CountyGeoid,
+    stored: &StoredClassGraph,
+    expected: &EconomicContentHandle,
+) -> Result<CountyClassGraph, ObserverEconomyError> {
+    let scope = expected.foundation_graph().scenario_scope();
+    let view = expected.view();
+    let mut graph = aggregate(county, stored, &admitted_workplaces(&view, county))?;
+    // A foundation without a roster of companies names none: the owners keep the local names
+    // of their graph nodes.
+    let roster = expected
+        .foundation()
+        .graph_foundation()
+        .content_bundle()
+        .economic_catalog()
+        .and_then(|catalog| catalog.national_companies())
+        .into_iter()
+        .flat_map(|roster| roster.companies.iter().map(|company| company.key));
+    label_owners(&mut graph, &company_labels(scope, roster));
+    Ok(graph)
 }
 
 #[cfg(test)]

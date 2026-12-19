@@ -11,11 +11,13 @@ use super::phase_order;
 use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
+use crate::material_world::organization_meeting::PeriodDetentions;
 use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerOutcome;
+use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
 use babylon_practice_contract::OrganizerState;
 
@@ -299,7 +301,7 @@ pub enum PrepareError {
     /// `load_scenario_with_prelude`).
     Scenario(ScenarioError),
     /// One `(rule …)` form was rejected. `rule_id` is `None` for a
-    /// composition-level [`split_content`] failure (a malformed content
+    /// composition-level [`split_content`](rule_pipeline::split_content) failure (a malformed content
     /// source or duplicate rule id) raised before any individual rule's own
     /// id is in scope; `Some` for a specific rule's own load rejection.
     Rule {
@@ -761,7 +763,7 @@ pub(crate) fn prepare_error_source_id(
 /// report of a content set's problems, not just its first one.
 ///
 /// Continuation discipline, staged:
-/// - each element of `rule_sources` is [`split_content`] independently — one
+/// - each element of `rule_sources` is [`split_content`](rule_pipeline::split_content) independently — one
 ///   malformed source cannot hide the forms a SIBLING source parses
 ///   cleanly, so a failure here is recorded and the NEXT source still gets
 ///   its own chance;
@@ -2132,6 +2134,43 @@ fn run_county_review<C>(
     .map_err(|error| transaction_error(identity, format!("County review refused: {error}")))
 }
 
+/// Fight the engagement the period's organizer act opened, when it opened one (Contact): replay
+/// the sealed duel on the decks `opening` and City PD's opening register deal, post what it left
+/// to `next`, and keep the fight on the period's journal entry, where City PD's period reads the
+/// members it captured.
+fn fight_engagement(
+    candidate: &crate::material_world::PreparedMaterialWorld,
+    rng: babylon_kernel::replay::RngSeedContext<'_>,
+    config: &babylon_practice_contract::OrganizerConfig,
+    opening: &OrganizerState,
+    detentions: &PeriodDetentions,
+    next: &mut OrganizerState,
+    journal: &mut OrganizerPeriodJournal,
+) -> Result<(), String> {
+    let Some(entry) = journal.periods.last_mut() else {
+        return Ok(());
+    };
+    let Some(engagement) = entry
+        .receipts
+        .iter()
+        .find_map(|receipt| match receipt.choice {
+            OrganizerChoice::Engage(engagement) if receipt.outcome == OrganizerOutcome::Engaged => {
+                Some(engagement)
+            }
+            _ => None,
+        })
+    else {
+        return Ok(());
+    };
+    let record = candidate
+        .organizer_engagement(rng, config, opening, detentions, &engagement)
+        .map_err(|error| format!("engagement refused: {error}"))?;
+    babylon_practice_contract::apply_engagement(config, next, &record)
+        .map_err(|error| format!("engagement refused: {error}"))?;
+    entry.engagement = Some(record);
+    Ok(())
+}
+
 /// The organizer's acts the public venue publishes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PublicAct {
@@ -2179,7 +2218,10 @@ impl PublicAct {
             | OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::DeclareCampaign { .. }
             | OrganizerChoice::SendMembers { .. }
-            | OrganizerChoice::MoveBill { .. } => None,
+            | OrganizerChoice::MoveBill { .. }
+            // An engagement is fought, not published: City PD learns of it from the captives it
+            // takes, not from the venue.
+            | OrganizerChoice::Engage(_) => None,
         }
     }
 
@@ -2428,6 +2470,11 @@ where
     let mut committed_events = Vec::new();
     let mut choice_by_sample_subject = HashMap::new();
     let mut material = None;
+    // The household pools standing with the movement as this tick's material period closed, kept
+    // for the next period's Contact fights (ADR368), and those who would inform for City PD
+    // (ADR369).
+    let mut sanctuary = Vec::new();
+    let mut informants = Vec::new();
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
     // The material cycle takes the inputs; the county's period after it still reads the
     // Commission's terms (ADR364).
@@ -2435,6 +2482,10 @@ where
         .as_ref()
         .and_then(|inputs| inputs.county_government);
     let opening_venue_sources = material_base.as_ref().map(|inputs| inputs.venue_sources);
+    // Read before the material cycle takes the inputs: City PD rolls after it.
+    let city_pd_odds = material_base
+        .as_ref()
+        .and_then(|inputs| inputs.city_pd_odds);
     let organizer_opening = material_base.as_ref().and_then(|inputs| {
         inputs
             .opening
@@ -2495,6 +2546,8 @@ where
             committed_events.extend_from_slice(close.staffing.committed_events());
             audit_receipts.extend(close.company_writes);
             audit_receipts.extend(close.class_writes);
+            sanctuary = close.sanctuary;
+            informants = close.informants;
             material = Some(close.world);
             per_rule_considered.push((id.clone(), 1));
             per_rule_fired.push((id.clone(), 1));
@@ -2664,7 +2717,20 @@ where
                                 format!("organizer journal refused: {error}"),
                             )
                         })?;
-                    let next = next.state;
+                    let mut next = next.state;
+                    // The engagement the period's act opened, fought and posted back (Contact).
+                    fight_engagement(
+                        candidate,
+                        identity.rng_seed(),
+                        config,
+                        opening,
+                        &detentions,
+                        &mut next,
+                        &mut journal,
+                    )
+                    .map_err(|message| transaction_error(identity, message))?;
+                    babylon_practice_contract::keep_engagement_sanctuary(&mut next, &sanctuary);
+                    babylon_practice_contract::keep_engagement_informants(&mut next, &informants);
                     let catalog = organizer_catalog.ok_or_else(|| {
                         transaction_error(
                             identity,
@@ -2757,6 +2823,7 @@ where
                     )
                 })?,
                 identity.rng_seed(),
+                city_pd_odds,
             )
             .map_err(|error| {
                 transaction_error(identity, format!("City PD observation refused: {error}"))

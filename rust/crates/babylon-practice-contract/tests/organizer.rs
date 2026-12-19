@@ -46,5 +46,7 @@ mod growth;
 #[path = "organizer/campaign.rs"]
 mod campaign;
 
+#[path = "organizer/engagement.rs"]
+mod engagement;
 #[path = "organizer/primary.rs"]
 mod primary;

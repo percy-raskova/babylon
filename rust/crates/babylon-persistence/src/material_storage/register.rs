@@ -383,6 +383,8 @@ pub fn read_period_lookup(
 }
 
 /// Reconstruct both complete canonical sequences using each codec's exact authenticated prefix.
+/// `class_hours` is the ledger frame of a period that keeps it (PER-412); without it a register with the
+/// ledger is reconstructed as its stored form.
 /// # Errors
 /// Refuses invalid base state, package framing, lengths, kinds, references or hashes.
 pub fn decode(
@@ -392,12 +394,16 @@ pub fn decode(
     receipt_package: &[u8],
     lookup: &TypedLookup,
     lookup_chain: [u8; 32],
+    class_hours: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Vec<u8>)> {
     let admitted = decode_typed(
         provenance,
         tick,
-        state_package,
-        receipt_package,
+        PeriodPackages {
+            state: state_package,
+            receipts: receipt_package,
+            class_hours,
+        },
         lookup,
         lookup_chain,
     )?;
@@ -415,11 +421,31 @@ pub(crate) struct DecodedMaterial<R = MaterialWorldRegister> {
     pub(crate) receipt_witness: AdmittedReceiptWitness,
 }
 
+/// One period's stored packages: the state's, the receipts' and, where the period keeps it, the class
+/// layer's ledger frame (PER-412).
+#[derive(Clone, Copy)]
+pub(crate) struct PeriodPackages<'a> {
+    pub(crate) state: &'a [u8],
+    pub(crate) receipts: &'a [u8],
+    pub(crate) class_hours: Option<&'a [u8]>,
+}
+
+impl<'a> PeriodPackages<'a> {
+    /// A period read from its stored form, without any ledger frame: its register carries the digest
+    /// its package names, which the period's world hash binds.
+    pub(crate) const fn stored_form(state: &'a [u8], receipts: &'a [u8]) -> Self {
+        Self {
+            state,
+            receipts,
+            class_hours: None,
+        }
+    }
+}
+
 pub(crate) fn decode_typed(
     provenance: MaterialProvenance<'_>,
     tick: u64,
-    state_package: &[u8],
-    receipt_package: &[u8],
+    packages: PeriodPackages<'_>,
     lookup: &TypedLookup,
     lookup_chain: [u8; 32],
 ) -> Result<DecodedMaterial> {
@@ -428,6 +454,11 @@ pub(crate) fn decode_typed(
         opening,
         resolver,
     } = provenance;
+    let PeriodPackages {
+        state: state_package,
+        receipts: receipt_package,
+        class_hours,
+    } = packages;
     if tick == 0 {
         return Err(Error::Tick);
     }
@@ -438,6 +469,7 @@ pub(crate) fn decode_typed(
         lookup,
         lookup_chain,
         resolver,
+        class_hours,
     )?;
     let (receipt_bytes, receipts) = receipt_storage::decode_admitted(receipt_package, lookup)?;
     if register.completed_tick() != tick || receipts.resolve_tick != tick {
@@ -475,8 +507,7 @@ pub struct MaterialProvenance<'a> {
 pub(crate) fn decode_typed_with_witness<'w>(
     provenance: MaterialProvenance<'_>,
     tick: u64,
-    state_package: &[u8],
-    receipt_package: &[u8],
+    packages: PeriodPackages<'_>,
     lookup: &TypedLookup,
     lookup_chain: [u8; 32],
     witnesses: MaterialStorageWitnesses<'w>,
@@ -486,12 +517,21 @@ pub(crate) fn decode_typed_with_witness<'w>(
         opening,
         resolver,
     } = provenance;
+    let PeriodPackages {
+        state: state_package,
+        receipts: receipt_package,
+        class_hours,
+    } = packages;
     if tick == 0 {
         return Err(Error::Tick);
     }
     let register = if let Some(witness) = witnesses.register {
         if !opening.accepts_city_pd(witness) {
             return Err(Error::State(state_storage::StorageError::ParentMismatch));
+        }
+        // A kept ledger frame is the witness's own, which the package is compared with.
+        if class_hours.is_some() && class_hours != state_storage::class_hours_frame(witness)? {
+            return Err(Error::State(state_storage::StorageError::DigestMismatch));
         }
         state_storage::decode_against_admitted(
             opening,
@@ -502,12 +542,18 @@ pub(crate) fn decode_typed_with_witness<'w>(
         )?;
         if witness.city_pd().is_some() {
             let resolver = resolver.ok_or(Error::State(state_storage::StorageError::Canonical))?;
+            let bytes = witness.canonical_bytes().to_vec();
             Cow::Owned(
-                MaterialWorldRegister::decode_external_with_resolver(
-                    catalog,
-                    witness.canonical_bytes().to_vec(),
-                    resolver,
-                )
+                if witness.class_hours_kept() {
+                    MaterialWorldRegister::decode_external_with_resolver(catalog, bytes, resolver)
+                } else {
+                    MaterialWorldRegister::decode_stored_form(
+                        catalog,
+                        bytes,
+                        witness.digest(),
+                        Some(resolver),
+                    )
+                }
                 .map_err(|_| Error::State(state_storage::StorageError::Canonical))?,
             )
         } else {
@@ -521,6 +567,7 @@ pub(crate) fn decode_typed_with_witness<'w>(
             lookup,
             lookup_chain,
             resolver,
+            class_hours,
         )?)
     };
     let (receipt_bytes, receipts) = if let Some(witness) = witnesses.receipt {
@@ -632,8 +679,11 @@ mod typed_decode_controls {
                     resolver: Some(session.graph_session().stable_resolver()),
                 },
                 1,
-                &encoded.register_storage_bytes,
-                &encoded.receipt_storage_bytes,
+                crate::material_storage::PeriodPackages {
+                    state: &encoded.register_storage_bytes,
+                    receipts: &encoded.receipt_storage_bytes,
+                    class_hours: None,
+                },
                 &loaded.lookup,
                 loaded.chain,
                 MaterialStorageWitnesses {
@@ -694,8 +744,11 @@ mod typed_decode_controls {
                     resolver: Some(session.graph_session().stable_resolver()),
                 },
                 1,
-                package,
-                &encoded.receipt_storage_bytes,
+                crate::material_storage::PeriodPackages {
+                    state: package,
+                    receipts: &encoded.receipt_storage_bytes,
+                    class_hours: None,
+                },
                 &loaded.lookup,
                 loaded.chain,
                 MaterialStorageWitnesses {
@@ -784,8 +837,11 @@ mod typed_decode_controls {
                 resolver: Some(session.graph_session().stable_resolver()),
             },
             1,
-            &encoded.register_storage_bytes,
-            &encoded.receipt_storage_bytes,
+            crate::material_storage::PeriodPackages {
+                state: &encoded.register_storage_bytes,
+                receipts: &encoded.receipt_storage_bytes,
+                class_hours: None,
+            },
             &loaded.lookup,
             loaded.chain,
         )
@@ -814,6 +870,7 @@ mod typed_decode_controls {
                 &encoded.receipt_storage_bytes,
                 &loaded.lookup,
                 loaded.chain,
+                None,
             )
             .expect("the committed canonical bytes decode"),
             (
@@ -828,8 +885,11 @@ mod typed_decode_controls {
                 resolver: Some(session.graph_session().stable_resolver())
             },
             2,
-            &encoded.register_storage_bytes,
-            &encoded.receipt_storage_bytes,
+            crate::material_storage::PeriodPackages {
+                state: &encoded.register_storage_bytes,
+                receipts: &encoded.receipt_storage_bytes,
+                class_hours: None
+            },
             &loaded.lookup,
             loaded.chain,
         )
@@ -841,8 +901,11 @@ mod typed_decode_controls {
                 resolver: Some(session.graph_session().stable_resolver())
             },
             1,
-            &encoded.register_storage_bytes[..encoded.register_storage_bytes.len() - 1],
-            &encoded.receipt_storage_bytes,
+            crate::material_storage::PeriodPackages {
+                state: &encoded.register_storage_bytes[..encoded.register_storage_bytes.len() - 1],
+                receipts: &encoded.receipt_storage_bytes,
+                class_hours: None
+            },
             &loaded.lookup,
             loaded.chain,
         )
@@ -854,8 +917,11 @@ mod typed_decode_controls {
                 resolver: Some(session.graph_session().stable_resolver())
             },
             1,
-            &encoded.register_storage_bytes,
-            &encoded.receipt_storage_bytes[..encoded.receipt_storage_bytes.len() - 1],
+            crate::material_storage::PeriodPackages {
+                state: &encoded.register_storage_bytes,
+                receipts: &encoded.receipt_storage_bytes[..encoded.receipt_storage_bytes.len() - 1],
+                class_hours: None
+            },
             &loaded.lookup,
             loaded.chain,
         )
@@ -867,8 +933,11 @@ mod typed_decode_controls {
                 resolver: Some(session.graph_session().stable_resolver())
             },
             1,
-            &encoded.register_storage_bytes,
-            &encoded.receipt_storage_bytes,
+            crate::material_storage::PeriodPackages {
+                state: &encoded.register_storage_bytes,
+                receipts: &encoded.receipt_storage_bytes,
+                class_hours: None
+            },
             &loaded.lookup,
             [0; 32],
         )

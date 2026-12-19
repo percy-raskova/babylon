@@ -61,11 +61,43 @@ impl ObserverLayout {
             ObserverRegion::Footer => self.footer,
         }
     }
+
+    /// The rectangle of the class hypergraph. Classes has no subject of its own for the right
+    /// rail, so while History is closed the scene spans the rail too and stands in the middle of
+    /// the window; while History is open the rail is History's and the scene keeps the world.
+    pub fn classes_scene(&self, history: HistoryDrawerState) -> Rect {
+        match history {
+            HistoryDrawerState::Open => self.world,
+            HistoryDrawerState::Closed => Rect::new(
+                self.world.min.x,
+                self.world.min.y,
+                self.subject.max.x,
+                self.world.max.y,
+            ),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_class_scene_spans_the_empty_rail_and_yields_it_to_history() {
+        for size in [Vec2::new(1366.0, 768.0), Vec2::new(1920.0, 1080.0)] {
+            let closed = ObserverLayout::new(size, 1.0, HistoryDrawerState::Closed);
+            let scene = closed.classes_scene(HistoryDrawerState::Closed);
+            assert_eq!(scene.min, closed.world.min);
+            assert_eq!(scene.max.y, closed.world.max.y);
+            assert_eq!(scene.max.x, closed.region(ObserverRegion::Context).max.x);
+            assert!((scene.center().x - size.x / 2.0).abs() <= 1.0);
+
+            let open = ObserverLayout::new(size, 1.0, HistoryDrawerState::Open);
+            let scene = open.classes_scene(HistoryDrawerState::Open);
+            assert_eq!(scene, open.world);
+            assert!(scene.max.x < open.region(ObserverRegion::Log).min.x);
+        }
+    }
 
     #[test]
     fn world_and_active_panels_remain_disjoint_at_supported_sizes_and_scales() {

@@ -187,6 +187,9 @@ pub enum OrganizerInspector {
     Government,
     /// The notice of a count that is news: what it said, and why, row by row (ADR364, design G.3).
     Election,
+    /// Contact: the card table of an engagement with the State at the street, where the
+    /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
+    Contact,
     /// The history of committed periods, which the board's Trends button opens. It is not a
     /// reading: it shows in the shell's History region and the board under it takes input.
     History,

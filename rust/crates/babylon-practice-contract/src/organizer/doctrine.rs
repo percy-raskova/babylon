@@ -159,6 +159,33 @@ impl DoctrineBook {
     }
 }
 
+/// The line a strike is called under (the Director's ruling of 2026-12-17 on trade-union strikes):
+/// the root that opened the strike. Workplace committees open it on the trade-union line, whose
+/// win is the ceiling of trade-union consciousness while imperial rent holds; the labour
+/// aristocracy thesis opens it on the anti-imperialist line, which pays in organization hours.
+/// Mass-line nodes held beside either root open no strike, so they do not change it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrikeLine {
+    TradeUnion,
+    AntiImperialist,
+}
+
+impl DoctrineBook {
+    /// The line a strike called now would be called under: the root it holds that opens the
+    /// strike. None where it holds neither root; the two roots exclude each other.
+    #[must_use]
+    pub fn strike_line(&self) -> Option<StrikeLine> {
+        self.adoptions
+            .iter()
+            .find_map(|row| match row.node.as_str() {
+                crate::WORKPLACE_COMMITTEES => Some(StrikeLine::TradeUnion),
+                crate::LABOUR_ARISTOCRACY_THESIS => Some(StrikeLine::AntiImperialist),
+                _ => None,
+            })
+    }
+}
+
 /// What the organizer sees of its doctrine, present exactly where the campaign plays the tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

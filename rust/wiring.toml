@@ -87,6 +87,14 @@ consumer = "rust/crates/babylon-persistence/src/recorded_labor.rs::babylon_recor
 effect = "Labour hours carried through each period; class readings use them."
 
 [[subsystem]]
+id = "crate/babylon-decision"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-decision"
+consumer = "rust/crates/babylon-persistence/src/material_runtime/decision_host.rs::babylon_decision"
+effect = "The City PD decision model's odds, recorded after each close and rolled at the next period (Amendment AN; PER-398)."
+
+[[subsystem]]
 id = "crate/babylon-practice-contract"
 kind = "crate"
 status = "live"
@@ -212,6 +220,16 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "The county review session after City PD (hearings, county pay)."
 
 [[subsystem]]
+id = "rule/national/class-theory"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/class-theory.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/class-theory.bsl"
+effect = "Each class body's imperial rent in hours (commanded past given, ADR365), as the class screen's '· N hours of imperial rent'."
+reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game sets. The player's class screen (Classes button or G key) reads the rent from the public reading too. No rule reads it yet: the consciousness gate that would use it waits on ADR171 OQ9's guard."
+tracking = "PER-405"
+
+[[subsystem]]
 id = "rule/michigan/material-cycle"
 kind = "rule-file"
 status = "live"
@@ -287,7 +305,7 @@ kind = "rule-file"
 status = "test-only"
 producer = "rust/crates/babylon-tick/content/rules/fundamental-theorem.bsl"
 effect = "The fundamental theorem (economics namespace)."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare. Its theorem runs live, re-framed in hours on the class bodies, as rule/national/class-theory (ADR365)."
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
@@ -944,6 +962,74 @@ consumer = "rust/crates/babylon-client/src/observer_io/runtime.rs::NationalWorld
 effect = "Title row 'New Game · Wayne in the national world' founds the 260-period Wayne campaign."
 
 [[subsystem]]
+id = "feature/contact-engagement"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/engagement.rs::offer"
+consumer = "rust/crates/babylon-client/src/organizer/contact.rs::reading"
+effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck."
+
+[[subsystem]]
+id = "feature/pay-fight-contract-term"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::contract_dates"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::contract_dates"
+effect = "A won contract runs 58 periods (PF11): until its last period a call at its workplace is refused ('Our contract covers that workplace') and the employer does not cut pay there; unasked, it renews as it stands."
+
+[[subsystem]]
+id = "feature/strike-line-orientation"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::credit_of"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::read_classes"
+effect = "A strike call is stamped with the line it was put under and the contract it wins keeps it. Each period a trade-union win's raise, paid on every hour at the won workplace, counts on the order's side of each winner's orientation and out of its comforts, so the class screen's corner counts tilt toward going along; members' struck hours under an anti-imperialist call count in O (the Director's ruling of 2026-12-17 on trade-union strikes)."
+reason = "The corner counts it moves show only in the class screen's full view (god mode). A raise won on either line counts with the order (the Director, 2026-12-18)."
+tracking = "PER-418"
+target = "2027-01-08"
+
+[[subsystem]]
+id = "feature/won-raise-from-imperial-rent"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::won_raises"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::won_raise_parts"
+effect = "The class screen draws a trade-union win's raise into the winning class twice: the part past the clock as a gold tendril from past the map edge, paid out of imperial rent, and the rest as a gold arrow out of production, paid out of the owners' profit."
+reason = "The orientation writes each class body's won raise (class-body/won-raise and class-body/won-raise-in-rent) from period 1, unseeded so the campaign foundation keeps its size; the reader carries it only in the full view (god mode), as the known-only view withholds what households weigh."
+tracking = "PER-418"
+target = "2027-01-08"
+
+[[subsystem]]
+id = "feature/class-survival-panel"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+consumer = "rust/crates/babylon-client/src/classes/survival.rs::show"
+effect = "Hovering a class on the class screen opens a panel of what its households weigh: going along (rent share, social wage, won raise past the rent share) against the movement (strike pay after repression, O and R, comforts kept), its persons in each corner, and what moved since the period before."
+reason = "The weighing shows only in the full view (god mode); the known-only view the organizer plays in says it is withheld, as no public statistic counts it."
+tracking = "PER-421"
+target = "2 — Interface stage 3"
+
+[[subsystem]]
+id = "feature/class-orientation"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::orientation_line"
+effect = "Each period every household lands liberal, revolutionary, fascist or stranded; the class screen counts each class's persons by corner, and a Contact fight the State failed proves the movement's provision (ADR366)."
+reason = "The counts show only in the full view (god mode), on the class screen and in the closing report's verdict; the known-only view the organizer plays in withholds them, as no public statistic counts them. Elections and the legislative route read ClassOrientation once they are built."
+tracking = "PER-421"
+target = "2 — Interface stage 3"
+
+[[subsystem]]
+id = "feature/campaign-verdict"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/organizer/closing_report.rs::append_verdict"
+consumer = "rust/crates/babylon-client/src/organizer/presentation.rs::inspector_text"
+effect = "When the campaign runs its final period (260), the closing report opens on THE VERDICT: the end Wayne settled into, today always THE LONG CONTAINMENT (ADR176), with what the four other ends wait on; in the full view it counts the county's persons by orientation corner at the final period (the Director, 2026-12-18)."
+
+[[subsystem]]
 id = "feature/causal-event-page"
 kind = "feature"
 status = "live"
@@ -954,12 +1040,50 @@ effect = "The event page lists each period's acts and outcomes with their causes
 [[subsystem]]
 id = "feature/class-hypergraph-screen"
 kind = "feature"
-status = "god-mode"
+status = "live"
 producer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
 consumer = "rust/crates/babylon-client/src/app.rs::ClassesPlugin"
-effect = "The 3D class hypergraph of Wayne."
-reason = "Opens only on the undocumented G key and refuses in the known-only view; Wayne is hard-coded. Needs a button, a hint and a known-only reading."
-tracking = "PER-405"
+effect = "The 3D class hypergraph of Wayne, opened by the 'Classes [G]' button of the organizer's masthead and the map's top bar or the G key; the known-only view reads the county's public statistics."
+
+[[subsystem]]
+id = "feature/hypergraph-flow-arrows"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/scene.rs::place_flows"
+consumer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
+effect = "Arrows of hours worked and hours commanded between each class and production, each class's income and the owners' distributions, on the class hypergraph, in the known-only view as in the full one. Each arrow takes the colour of its medium (hours arterial red, money gold) and its width is its figure's share of the heaviest flow of the same medium."
+
+[[subsystem]]
+id = "feature/hypergraph-flow-particles"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::particle_count"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::spawn"
+effect = "Beads in the colour of each flow's medium run along it from tail to head, as many as the flow's share of the heaviest flow of its medium (12 for the heaviest), so a heavy flow is a dense one."
+
+[[subsystem]]
+id = "feature/imperial-rent-tendrils"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::periphery_root"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::trace"
+effect = "Each class with imperial rent above zero (ADR365, the class bodies' `imperial_rent_micros`) has a red tendril reaching in from beyond the edge of the class graph: as wide where it meets the class as the rent on the scale of hours, writhing as far as its share of the heaviest flow of hours. The note under the graph says what the tendrils carry."
+
+[[subsystem]]
+id = "feature/class-webs"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::class_webs"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::spawn"
+effect = "A faint web in each class's colour joins the class to every workforce group and owner it shares households with, and rims those nodes; each strand is as strong as its share of the class's most shared node."
+
+[[subsystem]]
+id = "feature/class-breath"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::ClassPulse"
+consumer = "rust/crates/babylon-client/src/classes/scene.rs::pulse"
+effect = "When the period before was read in the session, each class hull breathes by how far its persons (or income, for a class of money) moved: it swells as far as it grew and sags as far as it shrank, held to 35 per cent, and a swing of a tenth or more in any of its figures shudders at the start of each breath. A class whose figures held, or with no period before read, is still."
 
 [[subsystem]]
 id = "feature/credit-bills"
@@ -1096,20 +1220,12 @@ tracking = "PER-372"
 target = "2 — Interface stage 3"
 
 [[subsystem]]
-id = "feature/hypergraph-flow-arrows"
-kind = "feature"
-status = "not-built"
-effect = "Flow arrows on the class hypergraph (value and rent flows)."
-reason = "No arrow or flow code in classes/, class_layout or class_graph."
-tracking = "PER-207"
-
-[[subsystem]]
 id = "feature/labour-aristocracy-fix"
 kind = "feature"
-status = "not-built"
-effect = "The labour aristocracy reading valued at recipe hours."
-reason = "Unmerged draft PR #1230."
-tracking = "PER-412"
+status = "live"
+producer = "rust/crates/babylon-tick/src/class_reading.rs::reads_aristocracy"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::class_hours"
+effect = "Each workforce cell reads the labour aristocracy by its household's trailing 13 periods of hours back through wages, from a recorded-labor ledger opened once at recipe hours and carried (PER-412); the class screen's Labour aristocracy node, in the known-only view too, counts those persons and the hours they commanded through wages."
 
 [[subsystem]]
 id = "feature/elections"

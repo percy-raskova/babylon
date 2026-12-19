@@ -4,12 +4,13 @@
 //! The overlay is a kit surface. It is spawned on entering the workspace and leaves with it
 //! (UI-04). It covers the part of the window the scene is drawn to. While a graph shows, it
 //! holds one kit text for each node, placed where the camera sees the node: the name of the
-//! class, the workforce group or the owner, over its measured amount. While no graph shows,
-//! it holds one kit missing-state frame with the words of [`scene::words`], and no number
-//! (UI-07).
+//! class, the workforce group or the owner, over its measured amount, and under a class the
+//! hours it worked and the hours it commanded through wages. While no graph shows, it holds
+//! one kit missing-state frame with the words of [`scene::words`], and no number (UI-07).
 //!
-//! A class with no household has no node and no label. One more kit text, in the lower left
-//! corner of the overlay, names those classes in one line ([`EmptyClassesNote`]).
+//! One more kit text, in the lower left corner of the overlay, holds the scene's note
+//! ([`SceneNote`]): what the arrows show, what the known-only view's public reading withholds,
+//! and the classes no household stands in, which have no node and no label.
 //!
 //! The labels wait until the renderer has drawn the parts of the scene for the first time
 //! ([`PartsDrawn`]). Then a label shows only where it covers no label placed before it:
@@ -33,11 +34,12 @@ use bevy::window::PrimaryWindow;
 use super::drawn::{self, PartsDrawn};
 use super::mapping::{ClassScene, SceneNode};
 use super::scene::{self, ClassSceneModel, ClassesCamera};
+use super::survival;
 use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
-use crate::navigation::{Navigation, Workspace};
+use crate::navigation::Workspace;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverViewport;
 
@@ -47,6 +49,9 @@ const MISSING_KIND: &str = "Class hypergraph · Wayne County";
 const LABEL_DROP: f32 = 10.0;
 /// How near the pointer must be to the centre of a node to pin its label, in window pixels.
 const HOVER_REACH: f32 = 48.0;
+/// The gap between the pinned label and the edge of the scene it stands against, in window
+/// pixels.
+const TOOLTIP_MARGIN: f32 = 16.0;
 
 /// The root of the overlay.
 #[derive(Component)]
@@ -75,11 +80,21 @@ pub(crate) struct NodeLabel {
     kind: NodeKind,
     /// The size weight of the node. A larger node keeps its label before a smaller one.
     size: u64,
+    /// The words the label shows at a glance: the node's name.
+    pub(crate) glance: String,
+    /// The words the label shows while the pointer pins it: [`label_text`].
+    pub(crate) full: String,
 }
 
-/// The line that names the classes no household stands in this period.
+/// The label the pointer pins: the id of its node and the rectangle it stands in, in the pixels
+/// of the overlay. `None` while no label is pinned. The survival panel hangs from it.
+#[derive(Resource, Debug, Default, PartialEq)]
+pub(crate) struct PinnedLabel(pub(crate) Option<(String, Rect)>);
+
+/// The note of the scene: what its arrows show, what its reading withholds, and the classes no
+/// household stands in this period.
 #[derive(Component)]
-pub(crate) struct EmptyClassesNote;
+pub(crate) struct SceneNote;
 
 /// The box of a kit text that the overlay places in its own rectangle, this far from its
 /// left and its lower edge. A label takes `Val::Auto` for both, and follows its node.
@@ -109,9 +124,29 @@ fn open(mut commands: Commands) {
     ));
 }
 
-/// The two lines of a node's label.
+impl NodeLabel {
+    /// The words the label shows: its figures while the pointer pins it, its name otherwise.
+    pub(crate) fn words(&self, pinned: Option<&str>) -> &str {
+        if pinned == Some(self.node.as_str()) {
+            &self.full
+        } else {
+            &self.glance
+        }
+    }
+}
+
+/// The words of a node's label at a glance: its name alone, so the labels of a crowded scene
+/// stand clear of one another. The figures show while the pointer pins the label.
+pub(crate) fn glance_text(node: &SceneNode) -> String {
+    node.name.clone()
+}
+
+/// The lines of a node's pinned label: its name, its measured amount, and a class's hours.
 pub(crate) fn label_text(node: &SceneNode) -> String {
-    format!("{}\n{}", node.name, node.measure)
+    match &node.hours {
+        Some(hours) => format!("{}\n{}\n{hours}", node.name, node.measure),
+        None => format!("{}\n{}", node.name, node.measure),
+    }
 }
 
 fn spawn_label(
@@ -133,8 +168,10 @@ fn spawn_label(
             node: node.id.clone(),
             kind: node.kind,
             size: node.size,
+            glance: text::displayed(style, &glance_text(node)),
+            full: text::displayed(style, &label_text(node)),
         },
-        text::text(&theme, fonts, style, token, &label_text(node)),
+        text::text(&theme, fonts, style, token, &glance_text(node)),
         TextLayout::justify(Justify::Center),
         pinned(Val::Auto, Val::Auto),
         Visibility::Hidden,
@@ -143,7 +180,7 @@ fn spawn_label(
     ));
 }
 
-/// Spawns the line of the empty classes in the lower left corner of the overlay.
+/// Spawns the note of the scene in the lower left corner of the overlay.
 fn spawn_note(
     commands: &mut Commands,
     root: Entity,
@@ -153,7 +190,7 @@ fn spawn_note(
 ) {
     commands.spawn((
         OverlayPart,
-        EmptyClassesNote,
+        SceneNote,
         text::text(
             &theme,
             fonts,
@@ -170,7 +207,6 @@ fn spawn_note(
 /// What the overlay shows, and the kit's look to show it in.
 #[derive(SystemParam)]
 struct Content<'w> {
-    position: Navigation<'w>,
     reading: Res<'w, ClassGraphReading>,
     model: Res<'w, ClassSceneModel>,
     theme: Res<'w, Theme>,
@@ -179,7 +215,7 @@ struct Content<'w> {
 
 impl Content<'_> {
     fn wanted(&self) -> Shown {
-        scene::words(self.position.perspective(), &self.reading, &self.model)
+        scene::words(&self.reading, &self.model)
             .map_or_else(|| Shown::Labels(self.model.revision()), Shown::Words)
     }
 }
@@ -216,7 +252,7 @@ fn fill(
             for node in scene.into_iter().flat_map(|scene| &scene.nodes) {
                 spawn_label(&mut commands, root, node, theme, fonts);
             }
-            if let Some(note) = scene.and_then(ClassScene::empty_note) {
+            if let Some(note) = scene.and_then(ClassScene::note) {
                 spawn_note(&mut commands, root, &note, theme, fonts);
             }
         }
@@ -298,6 +334,21 @@ pub(crate) fn uncluttered(labels: &[LabelBox], pinned: Option<usize>) -> Vec<boo
     kept
 }
 
+/// The top-left corner of the pinned label of `size`, while the pointer is at `pointer`, in a
+/// scene of `bounds` (all in the pixels of the overlay).
+///
+/// The pinned label stands against the far side of the scene from the pointer, level with it
+/// and held inside the scene, so it never covers the node it names or what lies around it.
+pub(crate) fn tooltip_corner(pointer: Vec2, size: Vec2, bounds: Vec2) -> Vec2 {
+    let left = if pointer.x < bounds.x * 0.5 {
+        bounds.x - size.x - TOOLTIP_MARGIN
+    } else {
+        TOOLTIP_MARGIN
+    };
+    let room = (bounds - size).max(Vec2::ZERO);
+    Vec2::new(left, pointer.y - size.y * 0.5).clamp(Vec2::ZERO, room)
+}
+
 /// The label of the node whose centre is nearest to the pointer, within [`HOVER_REACH`].
 /// The id decides between two nodes at one distance.
 pub(crate) fn nearest(labels: &[LabelBox], pointer: Vec2) -> Option<usize> {
@@ -315,8 +366,14 @@ type LabelSizes<'w, 's> =
 type LabelBoxes<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static mut Node, &'static mut Visibility),
-    (With<NodeLabel>, Without<ClassesOverlay>),
+    (
+        Entity,
+        &'static NodeLabel,
+        &'static mut Text,
+        &'static mut Node,
+        &'static mut Visibility,
+    ),
+    Without<ClassesOverlay>,
 >;
 
 /// What the camera of the scene sees, and where the pointer is.
@@ -381,15 +438,16 @@ impl View<'_, '_> {
 /// Keeps the overlay on the scene's rectangle and each label on its node.
 ///
 /// A label shows once the renderer has drawn the parts of the scene, and only where it
-/// covers no label placed before it ([`uncluttered`]). The label of the node under the
-/// pointer always shows.
+/// covers no label placed before it ([`uncluttered`]). A label shows its node's name; the label
+/// of the node under the pointer always shows, with its figures ([`label_text`]), against the
+/// far side of the scene ([`tooltip_corner`]).
 fn place(
     view: View,
-    scale: Option<Res<UiScale>>,
-    drawn: Res<PartsDrawn>,
+    (scale, drawn): (Option<Res<UiScale>>, Res<PartsDrawn>),
     mut overlays: Query<&mut Node, With<ClassesOverlay>>,
     sizes: LabelSizes,
     mut boxes: LabelBoxes,
+    mut pinned_label: ResMut<PinnedLabel>,
 ) {
     let Ok(mut overlay) = overlays.single_mut() else {
         return;
@@ -403,9 +461,18 @@ fn place(
         );
     }
     let mut corners = BTreeMap::new();
+    let mut pinned_now = None;
     if *drawn == PartsDrawn::Drawn {
-        let (entities, labels): (Vec<_>, Vec<_>) = view.labels(&sizes).into_iter().unzip();
-        let pinned = view.pointer().and_then(|pointer| nearest(&labels, pointer));
+        let (entities, mut labels): (Vec<_>, Vec<_>) = view.labels(&sizes).into_iter().unzip();
+        let pointer = view.pointer();
+        let pinned = pointer.and_then(|pointer| nearest(&labels, pointer));
+        // The pinned label moves aside, off the node it names.
+        if let (Some(index), Some(pointer), Some(bounds)) = (pinned, pointer, view.bounds()) {
+            let size = labels[index].rect.size();
+            let corner = tooltip_corner(pointer, size, bounds.size());
+            labels[index].rect = Rect::from_corners(corner, corner + size);
+        }
+        pinned_now = pinned.map(|index| (labels[index].id.to_owned(), labels[index].rect));
         let kept = uncluttered(&labels, pinned);
         corners.extend(
             entities
@@ -415,7 +482,13 @@ fn place(
                 .filter_map(|((entity, label), kept)| kept.then_some((entity, label.rect.min))),
         );
     }
-    for (entity, mut node, mut shown) in &mut boxes {
+    let pinned_id = pinned_now.as_ref().map(|(id, _)| id.clone());
+    pinned_label.set_if_neq(PinnedLabel(pinned_now));
+    for (entity, label, mut words, mut node, mut shown) in &mut boxes {
+        let wanted = label.words(pinned_id.as_deref());
+        if words.0 != wanted {
+            wanted.clone_into(&mut words.0);
+        }
         match corners.get(&entity) {
             Some(corner) => {
                 set_box(&mut node, *corner / scale, None);
@@ -430,11 +503,14 @@ fn place(
 
 /// Registers the overlay and the systems that fill and place it.
 pub(crate) fn install(app: &mut App) {
-    app.add_systems(OnEnter(Workspace::Classes), open)
+    app.init_resource::<PinnedLabel>()
+        .add_systems(OnEnter(Workspace::Classes), open)
         .add_systems(Update, fill.in_set(ObserverSet::Paint).after(scene::ScenePaint))
         // The camera takes its pose after the paint, and the labels follow the camera.
         // The labels also wait for the renderer's first frames of the parts.
-        .add_systems(Update, place.after(scene::ScenePose).after(drawn::watch));
+        .add_systems(Update, place.after(scene::ScenePose).after(drawn::watch))
+        // The survival panel hangs from the label the pointer pins.
+        .add_systems(Update, survival::show.after(place));
 }
 
 #[cfg(test)]
@@ -442,7 +518,8 @@ mod tests {
     use bevy::prelude::*;
 
     use super::{
-        label_corner, label_text, nearest, uncluttered, LabelBox, HOVER_REACH, LABEL_DROP,
+        glance_text, label_corner, label_text, nearest, tooltip_corner, uncluttered, LabelBox,
+        NodeLabel, HOVER_REACH, LABEL_DROP, TOOLTIP_MARGIN,
     };
     use crate::class_layout::NodeKind;
     use crate::classes::mapping::{fixture, ClassScene};
@@ -583,10 +660,66 @@ mod tests {
     }
 
     #[test]
+    fn the_pinned_label_stands_against_the_far_side_from_the_pointer() {
+        let bounds = Vec2::new(1000.0, 600.0);
+        let size = Vec2::new(240.0, 80.0);
+        // The pointer on the left: the label stands against the right edge, level with it.
+        let right = tooltip_corner(Vec2::new(200.0, 300.0), size, bounds);
+        assert_eq!(right, Vec2::new(1000.0 - 240.0 - TOOLTIP_MARGIN, 260.0));
+        // On the right: against the left edge.
+        let left = tooltip_corner(Vec2::new(800.0, 300.0), size, bounds);
+        assert_eq!(left, Vec2::new(TOOLTIP_MARGIN, 260.0));
+        // Near the top or the bottom it stays inside the scene.
+        assert_eq!(tooltip_corner(Vec2::new(200.0, 5.0), size, bounds).y, 0.0);
+        assert_eq!(
+            tooltip_corner(Vec2::new(200.0, 598.0), size, bounds).y,
+            600.0 - 80.0
+        );
+        // The label never covers the pointer, whichever side it stands.
+        for x in [10.0, 300.0, 499.0, 501.0, 700.0, 990.0] {
+            let pointer = Vec2::new(x, 300.0);
+            let corner = tooltip_corner(pointer, size, bounds);
+            assert!(
+                !Rect::from_corners(corner, corner + size).contains(pointer),
+                "{x}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_the_pinned_label_shows_its_figures() {
+        let label = NodeLabel {
+            node: "class:proletariat".to_owned(),
+            kind: NodeKind::Class,
+            size: 1,
+            glance: "Proletariat".to_owned(),
+            full: "Proletariat\n1 persons".to_owned(),
+        };
+        assert_eq!(label.words(None), "Proletariat");
+        assert_eq!(label.words(Some("class:lumpen")), "Proletariat");
+        assert_eq!(
+            label.words(Some("class:proletariat")),
+            "Proletariat\n1 persons"
+        );
+    }
+
+    #[test]
+    fn a_label_at_a_glance_is_the_name_alone() {
+        let scene = ClassScene::of(&fixture::wayne_graph());
+        let glances: Vec<_> = scene.nodes.iter().map(glance_text).collect();
+        assert_eq!(glances[0], "Proletariat");
+        assert!(glances.iter().all(|words| !words.contains('\n')));
+    }
+
+    #[test]
     fn a_label_is_the_name_over_the_measured_amount() {
         let scene = ClassScene::of(&fixture::wayne_graph());
         let texts: Vec<_> = scene.nodes.iter().map(label_text).collect();
-        assert_eq!(texts[0], "Proletariat\n1,200,000 persons");
+        assert_eq!(
+            texts[0],
+            "Proletariat\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through \
+             wages"
+        );
         assert!(texts.contains(&"Manufacturing · in county\n90,000 employed".to_owned()));
         assert!(texts.contains(&"forge-motor\n$8,000,000 distributed".to_owned()));
         assert!(

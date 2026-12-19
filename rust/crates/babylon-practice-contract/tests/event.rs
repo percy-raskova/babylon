@@ -446,6 +446,7 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
         period: 4,
         decision_basis_digest: [5; 32],
         decision: CityPdDecision::Selected(intent),
+        roll: None,
     };
     let receipt = CityPdReceipt {
         receipt_id: [10; 32],

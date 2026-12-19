@@ -3,6 +3,7 @@
 use super::OrganizerKnownAidPartner;
 use super::OrganizerPartnerFacts;
 use super::OrganizerReportBasis;
+use super::StrikeLine;
 use super::{
     OrganizerAidBinding, OrganizerAidOption, OrganizerAidResolutionReceipt, OrganizerAidSupport,
     OrganizerCollectionFact, OrganizerCollectionMandate, OrganizerCollectionResolution,
@@ -28,6 +29,7 @@ use super::{
     OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
 };
 use crate::county_review::{ContactPreview, PositionKey};
+use crate::{EngagementBook, OrganizerEngagementRecord};
 use crate::{OrganizationMemberId, Road};
 
 use serde::{Deserialize, Serialize};
@@ -202,8 +204,9 @@ pub struct OrganizerDuesTerms {
 pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 8;
 
 /// The organization's own record of a call standing at a workplace (PF10): what is asked, in steps of pay, the
-/// period the call was put, and the workplace, none for the organization's own (ADR349). The call itself
-/// carries no figure (ADR234).
+/// period the call was put, the workplace, none for the organization's own (ADR349), and the line it was put
+/// under, none where the organization held no line that opens the strike (the Director's ruling of 2026-12-17
+/// on trade-union strikes: the line held when the call was put). The call itself carries no figure (ADR234).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeCall {
@@ -211,6 +214,9 @@ pub struct OrganizerStrikeCall {
     pub called_period: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workplace: Option<OrganizerStrikeTerms>,
+    /// Left off the wire when none, so a call saved before the line keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<StrikeLine>,
 }
 
 /// What the organization's own households are paid at its workplace as a period opens (PF3, PF10): the rate of an
@@ -470,6 +476,31 @@ pub enum OrganizerChoice {
     MoveBill {
         bill: OrganizerBill,
     },
+    /// Fight an engagement at the hex `site` with a hand sealed from the movement's deck (Contact,
+    /// the combat card duel; the Director's ruling of 2026-12-17).
+    Engage(OrganizerEngagement),
+}
+
+/// The engagement an organizer commits: where, the hand it loaded out and sealed, and how it plays.
+///
+/// The hand names cards of the movement's deck by position, the deck as the period opens in card-identity
+/// order; `deck` is that deck's digest, so a hand sealed against one deck cannot be played against another.
+/// The plays are the movement's acts in order, each a hand position or [`crate::ENGAGEMENT_PASS`]; with
+/// `auto`, the engine plays the hand by its own rule and `plays` is empty (every byte
+/// [`crate::ENGAGEMENT_UNUSED`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerEngagement {
+    /// The H3 cell index of the hex the engagement is fought at.
+    pub site: u64,
+    /// The digest of the movement's deck the hand was sealed from.
+    pub deck: [u8; 32],
+    /// Deck positions of the sealed hand; unused slots are [`crate::ENGAGEMENT_UNUSED`].
+    pub hand: [u8; crate::ENGAGEMENT_HAND_MAX],
+    /// The movement's acts; unused slots are [`crate::ENGAGEMENT_UNUSED`].
+    pub plays: [u8; crate::ENGAGEMENT_PLAY_MAX],
+    /// Whether the fight is handed to the engine.
+    pub auto: bool,
 }
 
 /// Exact selected material request, authenticated with its practice kind.
@@ -568,6 +599,9 @@ pub enum OrganizerRefusal {
     NoStrikeCalled,
     /// The campaign has no agitation terms, so the organizer cannot agitate.
     AgitationUnavailable,
+    /// The campaign has no agitation terms or no organization book, so the organization cannot
+    /// fight an engagement (Contact).
+    EngagementUnavailable,
     /// The workplace's hex will not hold a unit of readiness for each step the call asks (PER-56).
     ReadinessShort,
     /// The campaign does not play the doctrine tree, so the organization cannot declare a node.
@@ -613,6 +647,9 @@ pub enum OrganizerRefusal {
     CandidacyStands,
     /// The organization holds no seat of the body to move a bill from.
     NoSeat,
+    /// A contract the organization won covers the workplace in the period the call would resolve:
+    /// until its last period the organization calls no stoppage there (PF11, ADR323 F6).
+    StrikeUnderContract,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -771,6 +808,8 @@ pub enum OrganizerOutcome {
     MembersSent,
     /// The organization moved a bill from its seat.
     BillMoved,
+    /// The organization fought an engagement; the period's journal carries the duel and its result.
+    Engaged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -907,6 +946,10 @@ pub struct OrganizerState {
     /// election terms (ADR364).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub election: Option<OrganizerElectionBook>,
+    /// What the organization's engagements left: captured materiel, the periods it fought and the
+    /// reserves the State spent against it (Contact). Absent until the first engagement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engagement: Option<EngagementBook>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -944,6 +987,10 @@ pub struct OrganizerPeriodJournalEntries {
     /// The bill the organization moved from its seat this period, for the body's vote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion: Option<OrganizerMotion>,
+    /// The engagement the organization fought this period: the duel as it was played and what it
+    /// cost (Contact). Present exactly where an engagement resolved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engagement: Option<OrganizerEngagementRecord>,
 }
 
 impl OrganizerPeriodJournalEntries {
@@ -964,6 +1011,7 @@ impl OrganizerPeriodJournalEntries {
             doctrine_study: None,
             campaign_payment: None,
             motion: None,
+            engagement: None,
         }
     }
 
@@ -989,6 +1037,7 @@ impl OrganizerPeriodJournalEntries {
             && self.doctrine_study.is_none()
             && self.campaign_payment.is_none()
             && self.motion.is_none()
+            && self.engagement.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.

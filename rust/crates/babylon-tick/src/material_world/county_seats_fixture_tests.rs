@@ -18,6 +18,7 @@ use babylon_practice_contract::{
     Lever, PerceivedThreat, StateForces, GOVERNMENT_OPENING,
 };
 use serde::Deserialize;
+use std::collections::BTreeSet;
 
 use super::county_debt_bind_tests as bind;
 use super::county_law;
@@ -148,6 +149,7 @@ fn play(law: Option<CountyDebtOrder>) -> Vec<Row> {
             &file,
             &tree,
             0,
+            &BTreeSet::new(),
             period,
         )
         .expect("the State's turn")

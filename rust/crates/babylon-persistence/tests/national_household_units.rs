@@ -4451,10 +4451,15 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Agitation's terms in `[organizer.agitation]` (PER-56) then moved both.
 /// The detention act's terms in `[city_pd]` (PER-385) then moved both.
 /// The doctrine tree's section `[organizer.doctrine]` (PER-403, #1210) then moved both.
+/// Three merges then moved both by design without re-pinning them (PER-420): the slices with the flat
+/// dues deleted (ADR348, #1232, fd034571e), the members' contact terms in the rebuilt defines (ADR363,
+/// #1244, fe8f0875d), and `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231, 09215e26b).
+/// The county's election terms in the rebuilt defines (ADR364, cf1092aa5), merged with those, then moved
+/// both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "3edefb92dbaf6183fb5b417bf4660667668c90d9205f0a4d1334bff9692b4a18";
+    "100071b5a16b52930aa3a5b7828c67e4c3818e17086b1a2d2019cbfd28214b78";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "b5fbe1ec6fabb27dde2a419f7a40b0c6932bfc1c6c6697fdd2f05542dd5d90a4";
+    "72c6fa3c93b924de51dd5c6e14980f0c7be84ea445d34a03fe906c8ccb0f5989";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

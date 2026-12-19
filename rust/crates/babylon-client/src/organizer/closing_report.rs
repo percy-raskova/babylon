@@ -6,12 +6,15 @@
 //! the reason, and is never shown as zero (UI-07).
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
+use crate::class_graph::read::{ClassGraph, ClassGraphReading, NOT_READ};
+use crate::classes::mapping;
 use crate::human_numbers;
 use crate::navigation::{Navigation, Workspace};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use babylon_kernel::clock::CampaignDuration;
+use babylon_persistence::observer_reader::{ClassOrientation, CountyClassGraph};
 use babylon_persistence::runtime_session::{
     CountyReviewProjection, OrganizerStrikeFundClosed, OrganizerStrikeNotice, OrganizerView,
 };
@@ -77,13 +80,21 @@ fn counted(count: usize, one: &str, many: &str) -> String {
     )
 }
 
-/// The body of the reading.
-pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
+/// The body of the reading: the verdict first, then what the organization did and met.
+///
+/// `classes` is the class hypergraph the report asked for when it opened; the verdict counts
+/// where the county's persons survive from it.
+pub(super) fn reading(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    classes: Option<&ClassGraphReading>,
+) -> String {
     if session.phase != SessionPhase::Complete {
         return "The campaign has not ended. The closing report opens after its final period."
             .into();
     }
     let mut text = String::new();
+    append_verdict(&mut text, session, classes);
     match final_view(client, session) {
         Some(view) => {
             append_organization(&mut text, view);
@@ -107,6 +118,83 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     }
     append_world(&mut text, session);
     text
+}
+
+/// The verdict at the final period (ADR176 (1); the Director's ruling of 2026-12-18, "verdit at
+/// 260"): the end Wayne County settled into.
+///
+/// Four ends are designed (porch-02 §15): the false summit in Washington, the red-settler
+/// state, the warlord archipelago and liberation. Each rests on a system the game does not run
+/// yet: elections, the seizure of power, the fall of imperial rent and decolonization. Until one
+/// does, no campaign can settle into them, and the no-pattern end, THE LONG CONTAINMENT, is the
+/// verdict of every campaign. The page says so, rather than scoring a basin the world never
+/// reached. Where the county's persons survive at the final period is its record: the class
+/// orientation's corners, which the full view reads and the known-only view withholds.
+fn append_verdict(
+    text: &mut String,
+    session: &ObserverSession,
+    classes: Option<&ClassGraphReading>,
+) {
+    let last = session
+        .duration
+        .and_then(CampaignDuration::final_period)
+        .unwrap_or(session.durable_tick);
+    let _ = write!(
+        text,
+        "THE VERDICT · THE LONG CONTAINMENT\nAfter {last} periods Wayne County settled into none of the four ends, and the order held.\nNo other end can be reached in this build. The false summit in Washington, the red-settler state, the warlord archipelago and liberation wait on elections, the seizure of power, the fall of imperial rent and decolonization, which the game does not run yet.\n"
+    );
+    match classes.and_then(|reading| reading.graph_at(session.durable_tick)) {
+        Some(ClassGraph::Full(graph)) => append_corners(text, session.durable_tick, graph),
+        Some(ClassGraph::Public(_)) => text.push_str(
+            "Where the county's persons survive · not known in the known-only view. Where a household survives is no public statistic; the full view counts it.\n",
+        ),
+        None => {
+            let words = classes
+                .and_then(ClassGraphReading::words)
+                .unwrap_or_else(|| NOT_READ.into());
+            let _ = writeln!(text, "Where the county's persons survive · {words}");
+        }
+    }
+    text.push('\n');
+}
+
+/// The county's persons by corner at `period`, then each class that has persons on a corner.
+fn append_corners(text: &mut String, period: u64, graph: &CountyClassGraph) {
+    let county = graph
+        .classes
+        .iter()
+        .fold(ClassOrientation::default(), |sum, class| {
+            let corners = class.orientation;
+            ClassOrientation {
+                unread: sum.unread.saturating_add(corners.unread),
+                liberal: sum.liberal.saturating_add(corners.liberal),
+                revolutionary: sum.revolutionary.saturating_add(corners.revolutionary),
+                fascist: sum.fascist.saturating_add(corners.fascist),
+                stranded: sum.stranded.saturating_add(corners.stranded),
+            }
+        });
+    let Some(line) = mapping::orientation_line(&county) else {
+        let _ = writeln!(
+            text,
+            "Where the county's persons survive · not read. The orientation read no household at period {period}."
+        );
+        return;
+    };
+    let read = county
+        .order_holds()
+        .saturating_add(county.revolutionary)
+        .saturating_add(county.stranded);
+    let _ = writeln!(
+        text,
+        "Where the county's persons survive at period {period} · {line}\nThe order holds {} of the {} persons the orientation read.",
+        human_numbers::grouped(county.order_holds().into()),
+        human_numbers::grouped(read.into())
+    );
+    for class in &graph.classes {
+        if let Some(line) = mapping::orientation_line(&class.orientation) {
+            let _ = writeln!(text, "{} · {line}", mapping::class_name(class.relation));
+        }
+    }
 }
 
 fn append_organization(text: &mut String, view: &OrganizerView) {

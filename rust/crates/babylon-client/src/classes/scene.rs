@@ -6,6 +6,15 @@
 //! its members, and a rod is thicker where the member shares more households. Each part
 //! follows [`LayoutPositions`] in every frame, so the layout settles on screen.
 //!
+//! A flow is an arrow: an unlit shaft and a cone at its head, so the eye tells it from the
+//! lit, translucent rods of a hyperedge. The arrows meet at the county's production, a pale
+//! mark at the centre of the workforce groups ([`production_point`]). A class's arrows run
+//! side by side, the hours worked in, the hours commanded through wages out, and its income in
+//! money between them. An arrow takes the colour of its medium, and its shaft's radius is its
+//! figure's share of the heaviest flow of the same medium in the scene ([`FlowScale`]): hours
+//! on one scale, money on another, with no rate between them. The particles along the
+//! arrows, the tendrils of imperial rent and the webs of the classes are `living`'s.
+//!
 //! Every part is a child of the graph root, on the scene's render layer. The parts stay
 //! spawned: the scene root hides with the workspace, and the graph root hides while words
 //! stand in place of the graph (UI-04, UI-07). A new reading replaces the parts only when
@@ -15,6 +24,8 @@
 //! under a new [`EdgeKind`], [`spawn_parts`] gives them their looks from [`SceneAssets`], and
 //! a lit strike path is a second material on the rods of the hyperedges it names.
 
+use std::collections::BTreeMap;
+
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::Viewport;
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -23,14 +34,20 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use babylon_persistence::observer_reader::ClassRelation;
+use babylon_persistence::identity::CampaignId;
+use babylon_persistence::observer_reader::{ClassNode, ClassRelation};
 
-use super::mapping::{ClassScene, EdgeKind, SceneEdge, SceneNode};
-use super::{ClassesScene, KNOWN_ONLY_REFUSAL};
+use super::labels::SceneNote;
+use super::mapping::{
+    ClassScene, EdgeKind, FlowEnd, FlowKind, FlowMedium, SceneEdge, SceneFlow, SceneNode,
+};
+use super::visuals::{self, ClassPulse, FlowScale};
+use super::{living, ClassesScene};
 use crate::class_graph::read::ClassGraphReading;
-use crate::class_layout::{LayoutGraph, LayoutPositions, LayoutSettings, NodeKind};
+use crate::class_layout::{LayoutFrame, LayoutGraph, LayoutPositions, LayoutSettings, NodeKind};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Navigation, Perspective, Workspace};
+use crate::observer::ObservationContext;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_map3d::CLASSES_LAYER;
@@ -38,6 +55,11 @@ use crate::observer_theme as theme;
 use crate::observer_ui::ObserverViewport;
 use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
 
+/// The lane of the arrow of a won raise out of the owners' profit, in the lanes of
+/// [`LANE_GAP`]: past the hours commanded back (lane -1), apart from the income (lane 0).
+///
+/// Designed, for display only.
+const WON_LANE: f32 = -2.0;
 /// The vertical field of view of the camera, in radians.
 const FIELD_OF_VIEW: f32 = std::f32::consts::FRAC_PI_4;
 /// The room the fitted camera leaves around the layout, as a share of its extent.
@@ -62,6 +84,21 @@ const HUB_RADIUS: (f32, f32) = (0.08, 0.2);
 /// The radius of the rod of the lightest and of the heaviest membership.
 const ROD_RADIUS: (f32, f32) = (0.015, 0.11);
 
+/// The radius of the head of an arrow whose shaft is thinner: a head this wide still shows
+/// which way the thinnest flow runs.
+pub(crate) const THINNEST_HEAD: f32 = 0.03;
+/// The gap between the two arrows of a class, either side of its line to production.
+const LANE_GAP: f32 = 0.05;
+/// The radius and the length of an arrowhead, as multiples of the radius of its shaft. A
+/// shaft thinner than [`THINNEST_HEAD`] takes that head, so its way still shows.
+const HEAD_WIDTH: f32 = 2.2;
+const HEAD_LENGTH: f32 = 4.0;
+/// The radius of the mark of the county's production, where the arrows meet.
+pub(crate) const PRODUCTION_RADIUS: f32 = 0.3;
+/// How much of a flow of hours commanded the eye sees through: the hours that come back are
+/// drawn lighter than the hours given.
+const COMMANDED_ALPHA: f32 = 0.6;
+
 /// The radius of the ring the classes stand on, in the units of the layout.
 ///
 /// Designed, for display only. Each class is joined to nearly every workforce group and
@@ -69,6 +106,20 @@ const ROD_RADIUS: (f32, f32) = (0.015, 0.11);
 /// each other and the small hulls inside the large. On the ring each class has its own place,
 /// and the groups and the owners settle between the classes they share households with.
 const CLASS_RING: f32 = 7.0;
+
+/// The least gap the settled layout keeps between the surfaces of two nodes, so no two read
+/// as one clump.
+///
+/// Designed, for display only: the test of the layout holds [`REPULSION`] to it.
+#[cfg(test)]
+pub(crate) const NODE_GAP: f32 = 0.6;
+
+/// The strength of the repulsion between two nodes of the scene: well above the layout's
+/// default, so a county of many workforce groups and owners spreads out rather than clumping
+/// about production ([`NODE_GAP`]).
+///
+/// Designed, for display only.
+const REPULSION: f32 = 110.0;
 
 /// The most steps of the layout that one frame runs while the scene settles.
 ///
@@ -95,7 +146,7 @@ pub(crate) struct GraphRoot;
 
 /// A part that belongs to the drawn scene and leaves when another scene is drawn.
 #[derive(Component)]
-struct GraphPart;
+pub(crate) struct GraphPart;
 
 /// The sphere of one node.
 #[derive(Component, Debug, PartialEq, Eq)]
@@ -104,6 +155,8 @@ pub(crate) struct NodeBall {
     pub(crate) id: String,
     /// What the node stands for.
     pub(crate) kind: NodeKind,
+    /// The class of a class node, whose hull breathes; `None` for every other kind.
+    pub(crate) class: Option<ClassRelation>,
 }
 
 /// The hub at the centre of one hyperedge.
@@ -126,6 +179,28 @@ pub(crate) struct EdgeRod {
     /// The radius of the rod, from the households the member shares.
     pub(crate) radius: f32,
 }
+
+/// The shaft of one flow, or with [`ArrowHead`] its head.
+#[derive(Component, Debug, PartialEq)]
+pub(crate) struct FlowArrow {
+    /// The id of the flow in the scene.
+    pub(crate) id: String,
+    pub(crate) kind: FlowKind,
+    /// What the flow carries, which gives it its colour.
+    pub(crate) medium: FlowMedium,
+    from: FlowEnd,
+    to: FlowEnd,
+    /// The radius of the shaft.
+    pub(crate) radius: f32,
+}
+
+/// The cone at the head of a flow.
+#[derive(Component, Debug)]
+pub(crate) struct ArrowHead;
+
+/// The mark of the county's production, where the arrows meet.
+#[derive(Component, Debug)]
+pub(crate) struct ProductionMark;
 
 /// Whether the camera follows the fitted distance or holds the pose the player chose.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -245,16 +320,10 @@ impl ClassSceneModel {
 
 /// The words the workspace shows in place of the graph; `None` while the graph shows.
 ///
-/// The known-only view names its refusal (UI-09). A read in flight, a refused read and a
-/// reading that cannot be drawn each name themselves (UI-07). No zero stands in for them.
-pub(crate) fn words(
-    perspective: Perspective,
-    reading: &ClassGraphReading,
-    model: &ClassSceneModel,
-) -> Option<String> {
-    if perspective == Perspective::PlayerKnowledge {
-        return Some(KNOWN_ONLY_REFUSAL.into());
-    }
+/// A read in flight, a refused read and a reading that cannot be drawn each name themselves
+/// (UI-07). No zero stands in for them. Each view reads its own graph (UI-09), so neither
+/// view refuses here.
+pub(crate) fn words(reading: &ClassGraphReading, model: &ClassSceneModel) -> Option<String> {
     reading.words().or_else(|| model.fault.clone())
 }
 
@@ -265,6 +334,15 @@ struct SceneAssets {
     ball: Handle<Mesh>,
     /// A cylinder of radius one and height one along +Y.
     rod: Handle<Mesh>,
+    /// A cone of radius one and height one, its tip towards +Y, centred between tip and base.
+    cone: Handle<Mesh>,
+    /// The arrows of hours given, in the colour of hours.
+    hours: Handle<StandardMaterial>,
+    /// The arrows of hours commanded back, lighter than the hours given.
+    hours_back: Handle<StandardMaterial>,
+    /// The arrows of money, income and distributions alike.
+    money: Handle<StandardMaterial>,
+    production: Handle<StandardMaterial>,
     /// The hull and the core of each class, in declaration order.
     classes: [(Handle<StandardMaterial>, Handle<StandardMaterial>); 6],
     group: Handle<StandardMaterial>,
@@ -283,6 +361,14 @@ impl SceneAssets {
             .position(|other| *other == relation)
             .expect("ALL holds every relation");
         &self.classes[index]
+    }
+
+    fn flow(&self, flow: &SceneFlow) -> Handle<StandardMaterial> {
+        match (flow.medium(), flow.kind) {
+            (FlowMedium::Hours, FlowKind::Commanded) => self.hours_back.clone(),
+            (FlowMedium::Hours, _) => self.hours.clone(),
+            (FlowMedium::Money | FlowMedium::Commodities, _) => self.money.clone(),
+        }
     }
 
     fn edge(&self, kind: EdgeKind) -> Handle<StandardMaterial> {
@@ -306,7 +392,7 @@ pub(crate) const fn class_colour(relation: ClassRelation) -> Color {
 }
 
 /// A translucent shell that glows a little in its own colour, seen from both sides.
-fn hull(colour: Color) -> StandardMaterial {
+pub(crate) fn hull(colour: Color) -> StandardMaterial {
     StandardMaterial {
         base_color: colour.with_alpha(HULL_ALPHA),
         emissive: colour.to_linear() * 0.35,
@@ -339,6 +425,21 @@ fn relation(colour: Color) -> StandardMaterial {
     }
 }
 
+/// A flow: unlit and opaque, or with `alpha` below one see-through, so no light makes it
+/// read as a body or as the lit rod of a hyperedge.
+pub(crate) fn flow(colour: Color, alpha: f32) -> StandardMaterial {
+    StandardMaterial {
+        base_color: colour.with_alpha(alpha),
+        unlit: true,
+        alpha_mode: if alpha < 1.0 {
+            AlphaMode::Blend
+        } else {
+            AlphaMode::Opaque
+        },
+        ..default()
+    }
+}
+
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -348,6 +449,14 @@ fn setup(
     let assets = SceneAssets {
         ball: meshes.add(Sphere::new(1.0).mesh().uv(48, 24)),
         rod: meshes.add(Cylinder::new(1.0, 1.0)),
+        cone: meshes.add(Cone::new(1.0, 1.0)),
+        hours: materials.add(flow(visuals::medium_colour(FlowMedium::Hours), 1.0)),
+        hours_back: materials.add(flow(
+            visuals::medium_colour(FlowMedium::Hours),
+            COMMANDED_ALPHA,
+        )),
+        money: materials.add(flow(visuals::medium_colour(FlowMedium::Money), 1.0)),
+        production: materials.add(solid(theme::PAPER)),
         classes: ClassRelation::ALL.map(|relation| {
             let colour = class_colour(relation);
             (materials.add(hull(colour)), materials.add(solid(colour)))
@@ -428,7 +537,7 @@ fn model(
     let Some(graph) = reading.graph() else {
         return;
     };
-    let scene = ClassScene::of(graph);
+    let scene = ClassScene::of_reading(graph);
     if model.fault.is_none() && model.scene.as_ref() == Some(&scene) {
         return;
     }
@@ -458,6 +567,67 @@ fn model(
                 revision,
             };
         }
+    }
+}
+
+/// How each class breathes this period: its pulse against the period before, by class. A class
+/// with no pulse is still.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub(crate) struct ClassPulses(pub(crate) BTreeMap<ClassRelation, ClassPulse>);
+
+/// The periods kept to set a reading against the period before it.
+const PERIODS_KEPT: usize = 4;
+
+/// The class nodes of the last readings taken in this session, by period, for one campaign and
+/// one view. A pulse sets a reading against the period before it only when that period was
+/// read too, so no breath is drawn from a figure the client never read.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct ReadPeriods {
+    owner: Option<(CampaignId, Perspective)>,
+    classes: BTreeMap<u64, Vec<ClassNode>>,
+}
+
+impl ReadPeriods {
+    /// Keeps the classes of a reading at `context`, and returns the pulses against the period
+    /// before it; none when the period before was not read.
+    pub(crate) fn take(
+        &mut self,
+        context: &ObservationContext,
+        classes: &[ClassNode],
+    ) -> BTreeMap<ClassRelation, ClassPulse> {
+        let owner = (context.campaign, context.perspective);
+        if self.owner != Some(owner) {
+            self.owner = Some(owner);
+            self.classes.clear();
+        }
+        self.classes.insert(context.tick, classes.to_vec());
+        while self.classes.len() > PERIODS_KEPT {
+            self.classes.pop_first();
+        }
+        context
+            .tick
+            .checked_sub(1)
+            .and_then(|before| self.classes.get(&before))
+            .map(|before| visuals::class_pulses(before, classes))
+            .unwrap_or_default()
+    }
+}
+
+/// Sets each class's pulse from a new reading against the period before it.
+fn pulse(
+    reading: Res<ClassGraphReading>,
+    mut periods: ResMut<ReadPeriods>,
+    mut pulses: ResMut<ClassPulses>,
+) {
+    if !reading.is_changed() {
+        return;
+    }
+    let (Some(key), Some(graph)) = (reading.key(), reading.graph()) else {
+        return;
+    };
+    let next = ClassPulses(periods.take(&key.context, graph.classes()));
+    if *pulses != next {
+        *pulses = next;
     }
 }
 
@@ -499,7 +669,7 @@ fn rebuild(
 }
 
 /// What every drawn part carries: its place in the scene, hidden until the layout places it.
-fn part(root: Entity) -> impl Bundle {
+pub(crate) fn part(root: Entity) -> impl Bundle {
     (
         GraphPart,
         DeclaredSurface::new(SurfaceId::ClassHypergraph),
@@ -510,8 +680,54 @@ fn part(root: Entity) -> impl Bundle {
     )
 }
 
-/// Spawns one sphere for each node, and one hub and its rods for each hyperedge.
+/// Spawns the shaft and the head of each flow between a node and production, and the mark of
+/// production where they meet. A flow from the periphery is a tendril, which `living` draws.
+fn spawn_flows(commands: &mut Commands, root: Entity, scene: &ClassScene, assets: &SceneAssets) {
+    let arrows: Vec<&SceneFlow> = scene
+        .flows
+        .iter()
+        .filter(|flow| flow.from != FlowEnd::Periphery)
+        .collect();
+    if arrows.is_empty() {
+        return;
+    }
+    commands.spawn((
+        part(root),
+        ProductionMark,
+        Mesh3d(assets.ball.clone()),
+        MeshMaterial3d(assets.production.clone()),
+    ));
+    let scale = FlowScale::of(&scene.flows);
+    for flow in arrows {
+        let arrow = || FlowArrow {
+            id: flow.id.clone(),
+            kind: flow.kind,
+            medium: flow.medium(),
+            from: flow.from.clone(),
+            to: flow.to.clone(),
+            radius: scale.radius(flow.amount),
+        };
+        let material = MeshMaterial3d(assets.flow(flow));
+        commands.spawn((
+            part(root),
+            arrow(),
+            Mesh3d(assets.rod.clone()),
+            material.clone(),
+        ));
+        commands.spawn((
+            part(root),
+            arrow(),
+            ArrowHead,
+            Mesh3d(assets.cone.clone()),
+            material,
+        ));
+    }
+}
+
+/// Spawns one sphere for each node, one hub and its rods for each hyperedge, and the arrows of
+/// the flows.
 fn spawn_parts(commands: &mut Commands, root: Entity, scene: &ClassScene, assets: &SceneAssets) {
+    spawn_flows(commands, root, scene, assets);
     for node in &scene.nodes {
         spawn_node(commands, root, node, assets);
     }
@@ -543,6 +759,7 @@ fn spawn_node(commands: &mut Commands, root: Entity, node: &SceneNode, assets: &
     let ball = NodeBall {
         id: node.id.clone(),
         kind: node.kind,
+        class: node.class,
     };
     let Some(relation) = node.class else {
         let material = match node.kind {
@@ -608,12 +825,11 @@ fn spawn_edge(
 
 /// Shows the graph only while no words stand in its place.
 fn show_graph(
-    position: Navigation,
     reading: Res<ClassGraphReading>,
     model: Res<ClassSceneModel>,
     mut roots: Query<&mut Visibility, With<GraphRoot>>,
 ) {
-    let next = if words(position.perspective(), &reading, &model).is_none() {
+    let next = if words(&reading, &model).is_none() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -635,6 +851,99 @@ pub(crate) fn rod_transform(hub: Vec3, member: Vec3, radius: f32) -> Option<Tran
         rotation: Quat::from_rotation_arc(Vec3::Y, span / length),
         scale: Vec3::new(radius, length, radius),
     })
+}
+
+/// The county's production: the centre of the workforce groups the layout placed, or the
+/// centre of the layout while it placed none.
+pub(crate) fn production_point(scene: &ClassScene, positions: &LayoutPositions) -> Vec3 {
+    let groups: Vec<Vec3> = scene
+        .nodes
+        .iter()
+        .filter(|node| node.kind == NodeKind::WorkforceGroup)
+        .filter_map(|node| positions.nodes.get(&node.id).copied())
+        .collect();
+    if groups.is_empty() {
+        return Vec3::ZERO;
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a count of drawn groups is far below the 24 bits of an f32"
+    )]
+    let count = groups.len() as f32;
+    groups.iter().sum::<Vec3>() / count
+}
+
+/// Where the arrow of a flow starts and ends: from the surface of its node to the surface of
+/// the mark of production, or back, on the lane of its kind; `None` while its node is not
+/// placed or stands on production.
+///
+/// A class's two arrows run either side of the line from the class to production, on the
+/// side `axis` sets: the hours worked on one, the hours commanded on the other. A flow of
+/// distributions runs on the line itself.
+pub(crate) fn flow_ends(
+    arrow: &FlowArrow,
+    positions: &LayoutPositions,
+    production: Vec3,
+    axis: Vec3,
+) -> Option<(Vec3, Vec3)> {
+    let (node, outward) = match (&arrow.from, &arrow.to) {
+        (FlowEnd::Node(node), FlowEnd::Production) => (node, false),
+        (FlowEnd::Production, FlowEnd::Node(node)) => (node, true),
+        _ => return None,
+    };
+    let centre = *positions.nodes.get(node)?;
+    let radius = positions.radii.get(node).copied().unwrap_or(0.0);
+    let towards = production - centre;
+    let length = towards.length();
+    if length <= radius + PRODUCTION_RADIUS || !length.is_finite() {
+        return None;
+    }
+    let direction = towards / length;
+    let side = direction
+        .cross(axis)
+        .try_normalize()
+        .unwrap_or_else(|| direction.any_orthonormal_vector());
+    let lane = match arrow.kind {
+        FlowKind::Worked => 1.0,
+        FlowKind::Commanded => -1.0,
+        FlowKind::Distributed | FlowKind::Income | FlowKind::Rent | FlowKind::WonFromRent => 0.0,
+        // Out of production beside the class's income, which already holds it: a lane of its
+        // own, past the hours commanded back, so the two arrows of money do not lie on one line.
+        FlowKind::WonFromProfit => WON_LANE,
+    };
+    let offset = side * lane * (arrow.radius + LANE_GAP);
+    let at_node = centre + direction * radius + offset;
+    let at_production = production - direction * PRODUCTION_RADIUS + offset;
+    Some(if outward {
+        (at_production, at_node)
+    } else {
+        (at_node, at_production)
+    })
+}
+
+/// The transforms of an arrow's shaft and of its head, from `tail` to the tip at `tip`;
+/// `None` when the two meet.
+pub(crate) fn arrow_transforms(
+    tail: Vec3,
+    tip: Vec3,
+    radius: f32,
+) -> Option<(Transform, Transform)> {
+    let span = tip - tail;
+    let length = span.length();
+    if length <= f32::EPSILON || !length.is_finite() {
+        return None;
+    }
+    let direction = span / length;
+    let head_radius = radius.max(THINNEST_HEAD) * HEAD_WIDTH;
+    let head_length = (radius.max(THINNEST_HEAD) * HEAD_LENGTH).min(length * 0.5);
+    let neck = tip - direction * head_length;
+    let shaft = rod_transform(tail, neck, radius)?;
+    let head = Transform {
+        translation: tip - direction * (head_length * 0.5),
+        rotation: Quat::from_rotation_arc(Vec3::Y, direction),
+        scale: Vec3::new(head_radius, head_length, head_radius),
+    };
+    Some((shaft, head))
 }
 
 fn put(part: (Mut<Transform>, Mut<Visibility>), placed: Option<Transform>) {
@@ -659,14 +968,29 @@ type Rods<'w, 's> =
     Query<'w, 's, (&'static EdgeRod, Placed), (Without<NodeBall>, Without<EdgeHub>)>;
 
 /// Moves each part to where the layout put it. A part the layout has not placed is hidden.
-fn place(positions: Res<LayoutPositions>, mut balls: Balls, mut hubs: Hubs, mut rods: Rods) {
+///
+/// A class's hull breathes by its pulse ([`visuals::breath_scale`]): a class whose figures did not move
+/// since the period before stands at its laid-out radius.
+fn place(
+    positions: Res<LayoutPositions>,
+    breath: Breath,
+    mut balls: Balls,
+    mut hubs: Hubs,
+    mut rods: Rods,
+) {
+    let seconds = breath.time.elapsed_secs();
     for (ball, part) in &mut balls {
+        let pulse = ball
+            .class
+            .and_then(|class| breath.pulses.0.get(&class).copied())
+            .unwrap_or_default();
+        let swell = visuals::breath_scale(pulse, seconds);
         let placed = positions
             .nodes
             .get(&ball.id)
             .zip(positions.radii.get(&ball.id))
             .map(|(centre, radius)| {
-                Transform::from_translation(*centre).with_scale(Vec3::splat(*radius))
+                Transform::from_translation(*centre).with_scale(Vec3::splat(*radius * swell))
             });
         put(part, placed);
     }
@@ -685,6 +1009,43 @@ fn place(positions: Res<LayoutPositions>, mut balls: Balls, mut hubs: Hubs, mut 
             .and_then(|(hub, member)| rod_transform(*hub, *member, rod.radius));
         put(part, placed);
     }
+}
+
+type Arrows<'w, 's> =
+    Query<'w, 's, (&'static FlowArrow, Has<ArrowHead>, Placed), Without<ProductionMark>>;
+type Marks<'w, 's> = Query<'w, 's, Placed, (With<ProductionMark>, Without<FlowArrow>)>;
+
+/// Moves the mark of production to the centre of the workforce groups, and each arrow between
+/// it and its node. An arrow whose node the layout has not placed is hidden.
+fn place_flows(
+    positions: Res<LayoutPositions>,
+    settings: Res<LayoutSettings>,
+    model: Res<ClassSceneModel>,
+    mut arrows: Arrows,
+    mut marks: Marks,
+) {
+    let Some(scene) = model.scene() else {
+        return;
+    };
+    let production = production_point(scene, &positions);
+    for mark in &mut marks {
+        let placed =
+            Transform::from_translation(production).with_scale(Vec3::splat(PRODUCTION_RADIUS));
+        put(mark, Some(placed));
+    }
+    for (arrow, head, part) in &mut arrows {
+        let placed = flow_ends(arrow, &positions, production, settings.class_ring_axis)
+            .and_then(|(tail, tip)| arrow_transforms(tail, tip, arrow.radius))
+            .map(|(shaft, cone)| if head { cone } else { shaft });
+        put(part, placed);
+    }
+}
+
+/// The clock and the pulses the hulls breathe by.
+#[derive(SystemParam)]
+struct Breath<'w> {
+    time: Res<'w, Time>,
+    pulses: Res<'w, ClassPulses>,
 }
 
 #[derive(SystemParam)]
@@ -758,12 +1119,29 @@ fn physical_viewport(rect: Rect, window: &Window) -> Viewport {
     }
 }
 
+/// The gap kept between the drawn scene and the note under it, in logical pixels.
+const NOTE_GAP: f32 = 8.0;
+
+/// The part of the scene's rectangle the camera draws in: all of it, or the part above the
+/// note of the scene, so the note never lies over a node. The rectangle keeps its top left
+/// corner, where the overlay's labels are measured from. A note that would leave the camera
+/// less than half the scene is not made room for.
+pub(crate) fn above_note(rect: Rect, note_top: Option<f32>) -> Rect {
+    match note_top {
+        Some(top) if top - NOTE_GAP < rect.max.y && top - NOTE_GAP >= rect.center().y => {
+            Rect::from_corners(rect.min, Vec2::new(rect.max.x, top - NOTE_GAP))
+        }
+        _ => rect,
+    }
+}
+
 /// Keeps the camera on its pose and its viewport, and active only in the workspace.
 fn sync_camera(
     position: Navigation,
     viewport: Res<ObserverViewport>,
     windows: Query<&Window, With<PrimaryWindow>>,
     positions: Res<LayoutPositions>,
+    notes: Query<(&ComputedNode, &UiGlobalTransform), With<SceneNote>>,
     mut orbit: ResMut<ClassesOrbit>,
     mut cameras: Query<(&mut Camera, &mut Transform), With<ClassesCamera>>,
 ) {
@@ -774,8 +1152,14 @@ fn sync_camera(
     if camera.is_active != active {
         camera.is_active = active;
     }
+    let note_top = windows.single().ok().and_then(|window| {
+        let (node, place) = notes.single().ok()?;
+        (node.size().y > 0.0)
+            .then(|| (place.affine().translation.y - node.size().y / 2.0) / window.scale_factor())
+    });
     let rect = viewport
         .0
+        .map(|rect| above_note(rect, note_top))
         .filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0);
     if let (Some(rect), Ok(window)) = (rect, windows.single()) {
         let next = physical_viewport(rect, window);
@@ -797,7 +1181,10 @@ fn sync_camera(
 
 /// Registers the scene: its root, its camera, and the systems that draw the reading.
 pub(crate) fn install(app: &mut App) {
+    living::install(app);
     app.init_resource::<ClassSceneModel>()
+        .init_resource::<ClassPulses>()
+        .init_resource::<ReadPeriods>()
         .init_resource::<ClassesOrbit>()
         .init_resource::<ObserverViewport>()
         .init_resource::<ButtonInput<MouseButton>>()
@@ -805,6 +1192,7 @@ pub(crate) fn install(app: &mut App) {
         .init_resource::<AccumulatedMouseScroll>()
         .insert_resource(LayoutSettings {
             steps_per_frame: SETTLE_STEPS_PER_FRAME,
+            repulsion: REPULSION,
             class_ring: Some(CLASS_RING),
             // The ring faces the camera's home pose, so the classes stand round the groups
             // and the owners on screen, and no class hides behind them.
@@ -820,7 +1208,18 @@ pub(crate) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            (model, rebuild, show_graph, place)
+            // The layout takes the graph of `model` and steps it in the same frame, and the
+            // parts follow the positions of that frame.
+            (
+                (model, pulse).before(LayoutFrame),
+                rebuild,
+                living::spawn,
+                show_graph,
+                place.after(LayoutFrame),
+                place_flows,
+                living::trace,
+                living::place,
+            )
                 .chain()
                 .in_set(ScenePaint)
                 .in_set(ObserverSet::Paint),

@@ -15,8 +15,8 @@ use babylon_material_circuit::{
     WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerConfig, OrganizerState, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode,
+    OrganizationContract, OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerState,
+    OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
 };
 use std::collections::BTreeSet;
 
@@ -256,17 +256,21 @@ impl PayFightReceipts {
 /// the campaign has no strike terms or no call stands.
 #[must_use]
 pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeCall> {
-    match (
-        babylon_practice_contract::standing_call_workplace(config, state),
-        state.strike_call,
-    ) {
-        (Some(terms), Some(call)) => vec![StrikeCall {
-            site_id: SiteId::from_bytes(terms.site_id),
-            unit_id: UnitId::from_bytes(terms.unit_id),
-            asked_steps: call.asked_steps,
-        }],
-        _ => Vec::new(),
-    }
+    state
+        .strike_call
+        .and_then(|call| weighed_call(config, call))
+        .into_iter()
+        .collect()
+}
+
+/// The organization's call as the weighings read it: at the workplace it names, or its own where it names none.
+/// None where the campaign offers no call.
+fn weighed_call(config: &OrganizerConfig, call: OrganizerStrikeCall) -> Option<StrikeCall> {
+    babylon_practice_contract::workplace_of(config, call.workplace).map(|terms| StrikeCall {
+        site_id: SiteId::from_bytes(terms.site_id),
+        unit_id: UnitId::from_bytes(terms.unit_id),
+        asked_steps: call.asked_steps,
+    })
 }
 
 /// The households whose people give their hours to the organization itself (PF3, PF10), as the campaign binds
@@ -411,6 +415,11 @@ pub(super) fn whole_member_workplaces(
 /// one worker a household, as many as the group still employs there, at the group's hours a person. In order of
 /// household, workplace and unit. None where the organization has no account of its own.
 ///
+/// A slice whose member identity `held` names is held by a force in the next period and pays no dues while held
+/// (the Director's ruling of 2026-12-16): the share owes dues on its hours less one worker's hours for each held
+/// household. A held household is one of the share's workers, so it lowers dues even where the group employs fewer
+/// than the share's households there.
+///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub(super) fn member_shares(
@@ -418,6 +427,7 @@ pub(super) fn member_shares(
     state: &OrganizerState,
     material: &MaterialCircuitState,
     workers: &[GroupWorkers],
+    held: &BTreeSet<[u8; 32]>,
 ) -> Result<Vec<MemberShare>, MaterialWorldError> {
     let (Some(book), Some(collection)) = (&state.organization, &config.collection) else {
         return Ok(Vec::new());
@@ -432,8 +442,20 @@ pub(super) fn member_shares(
             .find(|row| (row.household, row.site_id, row.unit_id) == (household, site_id, unit_id));
         let (employed, hours_per_worker) =
             group.map_or((0, 0), |row| (row.workers, row.hours_per_worker));
-        let hours = households
-            .min(employed)
+        let working = households.min(employed);
+        let hours = working
+            .checked_mul(hours_per_worker)
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        let mut held_households = 0_u64;
+        for (member, slice) in book.roster.slices_of(household.as_bytes(), site, unit) {
+            if held.contains(&member.id.to_bytes()) {
+                held_households = held_households
+                    .checked_add(slice.households)
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+            }
+        }
+        let dues_hours = working
+            .saturating_sub(held_households)
             .checked_mul(hours_per_worker)
             .ok_or(MaterialWorldError::Arithmetic)?;
         out.push(MemberShare {
@@ -444,6 +466,7 @@ pub(super) fn member_shares(
             households,
             group_households: group_households(material, household).unwrap_or(employed),
             hours,
+            dues_hours,
         });
     }
     Ok(out)
@@ -466,29 +489,137 @@ pub(super) fn group_households(
         .map(|cohort| cohort.households)
 }
 
+/// The dates of the organization's contracts at the close of a period (PF11), read from its book as the period
+/// opened and the order of its period, so that the close's staffing and the weighings after it read the same.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContractDates {
+    /// The workplaces and units whose employers do not cut at this close: a contract covers the period its cut
+    /// would be decided in, or is renewed at this close.
+    pub no_cut: BTreeSet<(SiteId, UnitId)>,
+    /// The contracts renewed as they stand at this close, as the book holds them before renewal.
+    pub renewing: Vec<OrganizationContract>,
+}
+
+/// The dates of the organization's contracts at the close of `period` (PF11; ADR323 F6), from its book as the
+/// period opened and `commitment`, the order that resolves in `period`.
+///
+/// - Until a contract's last period the employer does not cut: a cut is decided at a close and holds from the
+///   next period, so the employer cuts at no close from the one before its first period to its last.
+/// - The organization may call once the contract has ended: a call resolving in the period after its last is
+///   the first it may put there (the call's refusal, `StrikeUnderContract`). At the close of that period the
+///   contract is renewed as it stands for one more term, unless the organization asked for something there:
+///   its order of the period is a call at the workplace, or it declared an organizing demand there since
+///   bargaining opened (ADR363 R1). A renewed contract binds the employer at that close too.
+///
+/// A campaign without a book has no contract.
+#[must_use]
+pub fn contract_dates(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    period: u64,
+    commitment: Option<&OrganizerCommitment>,
+) -> ContractDates {
+    let mut dates = ContractDates::default();
+    let Some(book) = &state.organization else {
+        return dates;
+    };
+    let called = commitment
+        .filter(|commitment| commitment.resolves_period == period)
+        .and_then(|commitment| match commitment.command.choice {
+            OrganizerChoice::CallStrike { workplace, .. } => {
+                babylon_practice_contract::workplace_of(config, workplace)
+            }
+            _ => None,
+        });
+    for contract in &book.contracts {
+        let key = (
+            SiteId::from_bytes(contract.site_id),
+            UnitId::from_bytes(contract.unit_id),
+        );
+        let running =
+            contract.from_period <= period.saturating_add(1) && period <= contract.last_period;
+        let ended_last = contract.last_period.checked_add(1) == Some(period);
+        if running {
+            dates.no_cut.insert(key);
+        } else if ended_last {
+            let workplace = contract.workplace();
+            let demanded = book.organizing_demands.iter().any(|demand| {
+                demand.workplace == workplace && demand.period >= contract.bargaining_opens()
+            });
+            if called != Some(workplace) && !demanded {
+                dates.no_cut.insert(key);
+                dates.renewing.push(*contract);
+            }
+        }
+    }
+    dates
+}
+
+/// Renew each of `renewing` in the organization's book as it stands, for one more term (PF11).
+///
+/// # Errors
+/// `Wire` for a contract the book does not hold; `Arithmetic` on overflow.
+pub(super) fn renew_contracts(
+    state: &mut OrganizerState,
+    renewing: &[OrganizationContract],
+) -> Result<(), MaterialWorldError> {
+    if renewing.is_empty() {
+        return Ok(());
+    }
+    let book = state
+        .organization
+        .as_mut()
+        .ok_or(MaterialWorldError::Wire)?;
+    for contract in renewing {
+        let held = book
+            .contracts
+            .iter_mut()
+            .find(|row| *row == contract)
+            .ok_or(MaterialWorldError::Wire)?;
+        *held = contract.renewed().ok_or(MaterialWorldError::Arithmetic)?;
+    }
+    Ok(())
+}
+
 /// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
 /// still standing would put a new ask on the new rate. The organization's book keeps the contract it won, the rise
-/// on the rate the call was first put on, from the period after this close (ADR348 R5). Returns the call it ended.
+/// on the rate the call was first put on, from the period after this close (ADR348 R5), and the line the call was
+/// put under (the Director's ruling of 2026-12-17 on trade-union strikes). Returns the call it ended.
+///
+/// The call is the one standing in `state`, or `stood`, the one that stood as the period opened. A call withdrawn
+/// in the period still stood through it: the employer's answer at the close reads that period's stoppage, and the
+/// withdrawal is a decision for the next (ADR323, the order inside a period; ADR349 R2, a call stands until
+/// withdrawn or won). So a win at that close ends it as won.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub(super) fn end_won_call(
     config: &OrganizerConfig,
     state: &mut OrganizerState,
+    stood: Option<OrganizerStrikeCall>,
     opening: &PayFightBook,
     closed_period: u64,
     gave_way: &[GaveWay],
 ) -> Result<Option<StrikeCall>, MaterialWorldError> {
-    let won = strike_calls(config, state).into_iter().find(|call| {
-        gave_way
-            .iter()
-            .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
-    });
-    let Some(call) = won else {
+    let won = [state.strike_call, stood]
+        .into_iter()
+        .flatten()
+        .filter_map(|call| weighed_call(config, call).map(|weighed| (weighed, call.line)))
+        .find(|(call, _)| {
+            gave_way
+                .iter()
+                .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
+        });
+    let Some((call, line)) = won else {
         return Ok(None);
     };
-    state.strike_call = None;
     let key = (call.site_id, call.unit_id);
+    if strike_calls(config, state)
+        .iter()
+        .any(|standing| (standing.site_id, standing.unit_id) == key)
+    {
+        state.strike_call = None;
+    }
     let won_rate = gave_way
         .iter()
         .find(|row| (row.site_id, row.unit_id) == key)
@@ -502,14 +633,19 @@ pub(super) fn end_won_call(
             .checked_sub(ask.rate_before)
             .map_err(|_| MaterialWorldError::Arithmetic)?;
         if rise.micro_units() > 0 {
-            book.contracts.push(OrganizationContract {
-                site_id: call.site_id.as_bytes(),
-                unit_id: call.unit_id.as_bytes(),
-                from_period: closed_period
-                    .checked_add(1)
-                    .ok_or(MaterialWorldError::Arithmetic)?,
-                rise_micros_per_hour: rise.micro_units(),
-            });
+            let from_period = closed_period
+                .checked_add(1)
+                .ok_or(MaterialWorldError::Arithmetic)?;
+            book.contracts.push(
+                OrganizationContract::won(
+                    call.site_id.as_bytes(),
+                    call.unit_id.as_bytes(),
+                    from_period,
+                    rise.micro_units(),
+                )
+                .ok_or(MaterialWorldError::Arithmetic)?
+                .with_line(line),
+            );
             book.contracts
                 .sort_by_key(|row| (row.site_id, row.unit_id, row.from_period));
         }

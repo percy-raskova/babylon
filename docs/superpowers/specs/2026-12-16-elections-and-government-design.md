@@ -632,6 +632,22 @@ that wins district 1 with relief at twice the unit price is 26,800 of its 46,768
 votes to 2,726 (`national_standing_electorate`). No row of Michigan preempts it: it is the county's
 own spending.
 
+**Its legal status in Michigan is Designed.** Michigan's cash assistance is the state's, not the
+county's. The Social Welfare Act puts the full cost of general relief on the state from fiscal
+1979-80 (MCL 400.18), and the county department the Act charges with granting general assistance
+(MCL 400.55(a)) acts as the state department's agent (MCL 400.55(n)). Michigan ended general
+assistance for adults without children in October 1991 ("nearly 83,000 childless adults lost
+monthly payments", The Christian Science Monitor, 24 March 1992), and what remains of cash aid, the
+Family Independence Program and State Disability Assistance, is administered by the Michigan
+Department of Health and Human Services. A county board may still appropriate, "within its
+discretion", the funds "necessary to maintain the various welfare services within the county" (MCL
+400.70), and 2015 PA 105 closes wages, hours and organizing, not relief (MCL 123.1385 to 123.1389).
+So the design reads county relief as the Commission's appropriation for the county's own relief
+roll, on top of whatever the state pays, which no row the design read preempts. This is a creative
+reading, under the owner's word that the game is not a real-life simulator ("we can be a little
+creative with the interpretation here"): the County Review's relief roll is itself the game's own
+construct (ADR301), and no court has been asked.
+
 The county pay floor is not preempted. 2015 PA 105 defines "employer" to exclude a local
 governmental body (MCL 123.1383), so the county's wages for its own workers are outside the act.
 This is the design's reading of the definition, not a court's.

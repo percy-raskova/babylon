@@ -21,7 +21,7 @@ const WARM_UP_TITLE: &str = "Warm-up";
 /// Installs the theme and the kit in the client, and declares the kit trees it spawns.
 ///
 /// `KitClientPlugin::default()` is the game's form: it goes after `DefaultPlugins` and
-/// before the shell's plugins. [`KitClientPlugin::headless`] is for tests with no asset
+/// before the shell's plugins. `KitClientPlugin::headless` is for tests with no asset
 /// plugin. At start-up it spawns one small titled plate below every other root, so the
 /// pipelines of a sliced frame, a shadow and a gradient are warm before the first screen
 /// that shows a cut part; it leaves with the warning screen. The plate holds a sliced frame,

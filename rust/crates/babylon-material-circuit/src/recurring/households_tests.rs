@@ -738,6 +738,8 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         limits_share_the_margin: false,
         restock_by_shares: false,
         employers_move_pay: false,
+        public_grants_cover_shortfalls: false,
+        payouts_without_period_cap: false,
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -877,6 +879,8 @@ fn opening_with_two_rows() -> (MaterialCatalog, MaterialCircuitState) {
         limits_share_the_margin: false,
         restock_by_shares: false,
         employers_move_pay: false,
+        public_grants_cover_shortfalls: false,
+        payouts_without_period_cap: false,
         public_debt: None,
         adjustments: Vec::new(),
         household_shares: [(s(), 6), (second, 4)]

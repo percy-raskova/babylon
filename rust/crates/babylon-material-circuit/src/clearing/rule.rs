@@ -188,6 +188,17 @@ pub struct MarketClearingPolicy {
     /// place has as many people looking for work who would take its pay above their benefit as it keeps at work
     /// cuts its rate one step. Needs `SeekingInPlace`. `false` moves no pay and keeps bytes.
     pub employers_move_pay: bool,
+    /// Operating grants cover a shortfall (ADR372): from the second period, where budgets follow receipts or spend
+    /// idle cash, a provider operating grant is offered no more than its recipient's cash lacks of the floor
+    /// under which it pays its owners nothing (one period of its payroll), read as its account funds, so a
+    /// provider that kept its cash gets none. What the grants leave of the budget of an account without a debt
+    /// book is offered to the account's household support rows in proportion to their amounts; an account with
+    /// a book keeps it (ADR362 R3). Needs budgets that follow receipts or spend idle cash. `false` keeps bytes.
+    pub public_grants_cover_shortfalls: bool,
+    /// Owners are paid without a period cap (ADR372): a workplace pays its owners its fraction of what it earned in
+    /// the period, after its fund for equipment, as far as its cash above its floor pays; the cap of its payout
+    /// policy holds nothing back. `false` keeps the cap and bytes.
+    pub payouts_without_period_cap: bool,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.

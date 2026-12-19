@@ -279,6 +279,20 @@ mod tests {
 
     /// The same world, with or without a handling coefficient for site 7's good 1, and with or
     /// without the service input (a restocking buyer needs none).
+    /// The retailer's one handling coefficient, where asked.
+    fn coefficients(coefficient: bool) -> Vec<MerchantHandlingCoefficient> {
+        coefficient
+            .then(|| MerchantHandlingCoefficient {
+                site_id: limit_fixture::site(7),
+                good_id: limit_fixture::good(1),
+                unit_id: limit_fixture::units(),
+                hours_per_unit: 1,
+                units: 1,
+            })
+            .into_iter()
+            .collect()
+    }
+
     fn build(
         merchant: bool,
         ordered: bool,
@@ -317,17 +331,7 @@ mod tests {
                 })
                 .into_iter()
                 .collect(),
-            handling_coefficients: if coefficient {
-                vec![MerchantHandlingCoefficient {
-                    site_id: limit_fixture::site(7),
-                    good_id: limit_fixture::good(1),
-                    unit_id: limit_fixture::units(),
-                    hours_per_unit: 1,
-                    units: 1,
-                }]
-            } else {
-                vec![]
-            },
+            handling_coefficients: coefficients(coefficient),
             maintenance_binding: None,
             aid_mandates: vec![],
             household_time_policy: vec![],
@@ -376,6 +380,8 @@ mod tests {
                 limits_share_the_margin: false,
                 restock_by_shares: false,
                 employers_move_pay: false,
+                public_grants_cover_shortfalls: false,
+                payouts_without_period_cap: false,
                 public_debt: None,
                 household_shares: Vec::new(),
                 seller_reaches: Vec::new(),

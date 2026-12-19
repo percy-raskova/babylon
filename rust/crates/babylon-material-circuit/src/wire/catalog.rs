@@ -136,6 +136,16 @@ const EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION: u16 = 41;
 /// writes without it, then its terms as the very last tail.
 const PUBLIC_DEBT_CATALOG_SCHEMA_VERSION: u16 = 42;
 
+/// `public_grants_cover_shortfalls` (ADR372): a market policy that sets the switch writes this version after 42
+/// where that is written, else after every version before it, and before every other version, then every byte
+/// the same catalog writes without it.
+const GRANTS_COVER_SHORTFALLS_CATALOG_SCHEMA_VERSION: u16 = 43;
+
+/// `payouts_without_period_cap` (ADR372): a market policy that sets the switch writes this version after 43 where
+/// that is written, else after every version before it, and before every other version, then every byte the same
+/// catalog writes without it.
+const PAYOUTS_WITHOUT_CAP_CATALOG_SCHEMA_VERSION: u16 = 44;
+
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
 /// and its lenders, counted as u32, in order.
@@ -574,6 +584,12 @@ fn append_tail_versions(
         }
         if policy.public_debt.is_some() {
             out.extend_from_slice(&PUBLIC_DEBT_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.public_grants_cover_shortfalls {
+            out.extend_from_slice(&GRANTS_COVER_SHORTFALLS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.payouts_without_period_cap {
+            out.extend_from_slice(&PAYOUTS_WITHOUT_CAP_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
     }
     let blocks = catalog

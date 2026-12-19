@@ -397,6 +397,12 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
+        // Grants that cover a shortfall (ADR372) size the offers of budgets that follow receipts or spend idle cash.
+        if policy.public_grants_cover_shortfalls
+            && !(policy.public_budgets_follow_receipts || policy.public_budgets_spend_idle_cash)
+        {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
         // Public debt (ADR362) is paid from budgets that follow receipts or spend idle cash.
         if let Some(terms) = &policy.public_debt {
             let funded =
@@ -681,6 +687,8 @@ mod tests {
             limits_share_the_margin: false,
             restock_by_shares: false,
             employers_move_pay: false,
+            public_grants_cover_shortfalls: false,
+            payouts_without_period_cap: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1016,6 +1024,60 @@ mod tests {
         let bytes = crate::wire::catalog_bytes(&moved).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 41_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 2..],
+            &plain[head..],
+            "the switch adds its version and changes no other byte"
+        );
+    }
+
+    #[test]
+    fn grants_that_cover_a_shortfall_need_a_following_budget_and_write_version_forty_three() {
+        let covering = |idle: bool| {
+            let mut definition = asking(&[]);
+            let policy = definition.market_clearing.as_mut().expect("a policy");
+            policy.public_budgets_spend_idle_cash = idle;
+            policy.public_grants_cover_shortfalls = true;
+            definition
+        };
+        assert_eq!(
+            MaterialCatalog::try_new(covering(false)).map(|_| ()),
+            Err(MaterialCircuitError::MarketClearingInvariant),
+            "a grant is sized where the budget follows receipts or spends idle cash"
+        );
+        let mut idle = asking(&[]);
+        idle.market_clearing
+            .as_mut()
+            .expect("a policy")
+            .public_budgets_spend_idle_cash = true;
+        let quiet = MaterialCatalog::try_new(idle).expect("valid");
+        let sized = MaterialCatalog::try_new(covering(true)).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&sized).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 26_u16.to_be_bytes());
+        assert_eq!(bytes[head + 2..head + 4], 43_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 4..],
+            &plain[head + 2..],
+            "the switch adds its version and changes no other byte"
+        );
+    }
+
+    #[test]
+    fn payouts_without_a_period_cap_write_version_forty_four() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .payouts_without_period_cap = true;
+        let uncapped = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&uncapped).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 44_u16.to_be_bytes());
         assert_eq!(
             &bytes[head + 2..],
             &plain[head..],

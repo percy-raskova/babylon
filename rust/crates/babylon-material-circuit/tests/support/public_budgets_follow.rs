@@ -23,6 +23,14 @@ struct World {
     floor: i128,
 }
 
+/// A world whose first row is an operating grant to the workplace instead of the agency's appropriation, with
+/// the workplace's payout floor, and whether grants cover a shortfall (ADR372).
+struct Granted {
+    world: World,
+    site_floor: i128,
+    covers: bool,
+}
+
 /// The public account owns the workplace whole; its rows ask 30 for an agency and then 10 for a household, and
 /// its opening cap is their sum.
 fn world(given: &World) -> (MaterialCatalog, MaterialCircuitState) {
@@ -68,6 +76,8 @@ fn world(given: &World) -> (MaterialCatalog, MaterialCircuitState) {
             limits_share_the_margin: false,
             restock_by_shares: false,
             employers_move_pay: false,
+            public_grants_cover_shortfalls: false,
+            payouts_without_period_cap: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -123,6 +133,22 @@ fn world(given: &World) -> (MaterialCatalog, MaterialCircuitState) {
             amount_per_period: super::money(10),
         },
     ];
+    (catalog, state)
+}
+
+fn granted(given: &Granted) -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = world(&given.world);
+    let catalog = super::resealed(catalog, |d| {
+        if let Some(policy) = d.market_clearing.as_mut() {
+            policy.public_grants_cover_shortfalls = given.covers;
+        }
+    });
+    let f = &mut super::economy_mut(&mut state).financial;
+    f.distributions[0].cash_floor = super::money(given.site_floor);
+    f.public_allocations[0].recipient = AccountId::Site(super::site());
+    f.public_allocations[0].treatment = PublicTransferTreatment::ProviderOperatingGrant;
+    f.public_allocations
+        .sort_by_key(|r| (r.public_account, r.priority, r.recipient, r.treatment));
     (catalog, state)
 }
 
@@ -379,5 +405,91 @@ fn beside_budgets_that_follow_receipts_the_idle_share_is_added_to_them() {
     assert_eq!(cap(&first.state), super::money(14));
     let second = advance(&catalog, &first.state);
     assert_eq!(rows(&second), [(30, 11, 19), (10, 3, 7)]);
+    assert_eq!(total(&second.state), total(&state), "money is exact");
+}
+
+#[test]
+fn a_grant_to_a_workplace_above_its_floor_asks_nothing_and_household_support_takes_the_budget() {
+    let (catalog, state) = granted(&Granted {
+        world: World {
+            follows: false,
+            spends: true,
+            earnings: 30,
+            payout_cap: 12,
+            cash: 1_000,
+            floor: 0,
+        },
+        site_floor: 0,
+        covers: true,
+    });
+    // The first period spends the opening's cap, as without the flag.
+    let first = advance(&catalog, &state);
+    assert_eq!(rows(&first), [(30, 30, 0), (10, 10, 0)]);
+    let budget = cap(&first.state).micro_units();
+    assert!(
+        budget > 40,
+        "the account spends its idle cash beside its receipts"
+    );
+    // The workplace holds its cash above its floor of nothing: its grant asks nothing and writes no receipt, and
+    // household support is offered the whole budget.
+    let second = advance(&catalog, &first.state);
+    assert_eq!(rows(&second), [(budget, budget, 0)]);
+    for t in [&first, &second] {
+        assert_eq!(total(&t.state), total(&state), "money is exact");
+    }
+}
+
+#[test]
+fn a_grant_to_a_workplace_short_of_its_floor_is_offered_up_to_what_it_lacks() {
+    let given = |covers| Granted {
+        world: World {
+            follows: false,
+            spends: true,
+            earnings: 30,
+            payout_cap: 12,
+            cash: 1_000,
+            floor: 0,
+        },
+        site_floor: 1_000,
+        covers,
+    };
+    let (asking, state) = granted(&given(true));
+    let (plain, _) = granted(&given(false));
+    let first = advance(&asking, &state);
+    assert_eq!(rows(&first), rows(&advance(&plain, &state)));
+    // The workplace lacks far more of its floor than its share of the budget: its offer stands, as without the
+    // flag, and household support is offered its own share.
+    let second = advance(&asking, &first.state);
+    assert_eq!(rows(&second), rows(&advance(&plain, &first.state)));
+    assert_eq!(total(&second.state), total(&state), "money is exact");
+}
+
+#[test]
+fn a_grant_is_cut_to_what_the_workplace_lacks_and_the_rest_goes_to_household_support() {
+    let (catalog, state) = granted(&Granted {
+        world: World {
+            follows: false,
+            spends: true,
+            earnings: 30,
+            payout_cap: 12,
+            cash: 1_000,
+            floor: 0,
+        },
+        site_floor: 0,
+        covers: true,
+    });
+    let first = advance(&catalog, &state);
+    let budget = cap(&first.state).micro_units();
+    let site_cash = super::economy(&first.state)
+        .book
+        .cash(AccountId::Site(super::site()))
+        .expect("the workplace")
+        .micro_units();
+    // Lift the workplace's floor five above its cash: its grant is offered five, the support row the rest.
+    let mut short = first.state.clone();
+    super::economy_mut(&mut short).financial.distributions[0].cash_floor =
+        super::money(site_cash + 5);
+    let second = advance(&catalog, &short);
+    assert_eq!(rows(&second), [(5, 5, 0), (budget - 5, budget - 5, 0)]);
     assert_eq!(total(&second.state), total(&state), "money is exact");
 }

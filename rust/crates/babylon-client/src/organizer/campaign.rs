@@ -27,8 +27,8 @@ use babylon_persistence::national_economy::government::{CountyGovernmentPage, Cy
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
     CountyDebtOrder, OrganizationMemberId, OrganizerBill, OrganizerCampaign, OrganizerChoice,
-    OrganizerMemberHours, OrganizerProgramme, OrganizerRefusal, PartyLine, Road,
-    MICHIGAN_COUNTY_FILING_FEE_MICROS, MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+    OrganizerMemberHours, OrganizerProgramme, OrganizerRefusal, OrganizerReliefUnit, PartyLine,
+    Road, MICHIGAN_COUNTY_FILING_FEE_MICROS, MICHIGAN_QUALIFYING_PETITION_MINIMUM,
 };
 use bevy::prelude::*;
 use std::cmp::Ordering;
@@ -241,14 +241,52 @@ pub(super) fn members(view: &OrganizerView) -> Vec<OrganizationMemberId> {
     named
 }
 
+/// How many times what a unit of relief pays now the reading's relief programme pledges.
+///
+/// Designed, under Amendment AO, for the reading's menu only: the engine reads whatever price a
+/// programme pledges. Gameplay: the client has no rate editor yet, and a programme that changes no
+/// household's books cannot win a seat (the Director's ruling of 19 December 2026 is that a county
+/// race is winnable through county relief), so the menu offers one relief pledge. Realism: a
+/// relief campaign asks for a grant that feeds a household, and a unit is a household's food for a
+/// period (`county_support_unit_price`), so doubling it is a plain ask. Effort: a principled figure
+/// needs the rate editor.
+pub(super) const RELIEF_PLEDGE_TIMES: i128 = 2;
+
 /// The programmes the reading offers to declare. A pay floor needs a rate, and the client has no
-/// rate editor for it yet, so the programmes offered are the order when short, which takes none.
-pub(super) fn programmes() -> [OrganizerProgramme; 2] {
-    [CountyDebtOrder::Creditors, CountyDebtOrder::Force].map(|order| OrganizerProgramme {
+/// rate editor for it yet, so the programmes offered are the order when short, which takes none,
+/// and, where the county's unit of relief is known, county relief at [`RELIEF_PLEDGE_TIMES`] what
+/// a unit pays now.
+pub(super) fn programmes(unit_price_micros: Option<i128>) -> Vec<OrganizerProgramme> {
+    let none = OrganizerProgramme {
         county_pay_floor: None,
-        order_when_short: Some(order),
+        order_when_short: None,
         private_pay_floor: None,
-    })
+        county_relief: None,
+    };
+    let mut offered: Vec<OrganizerProgramme> = [CountyDebtOrder::Creditors, CountyDebtOrder::Force]
+        .map(|order| OrganizerProgramme {
+            order_when_short: Some(order),
+            ..none
+        })
+        .into();
+    if let Some(unit_micros) = unit_price_micros
+        .filter(|price| *price > 0)
+        .and_then(|price| price.checked_mul(RELIEF_PLEDGE_TIMES))
+    {
+        offered.push(OrganizerProgramme {
+            county_relief: Some(OrganizerReliefUnit { unit_micros }),
+            ..none
+        });
+    }
+    offered
+}
+
+/// What a unit of the county's relief pays now, where the client holds the county's review.
+pub(super) fn unit_price(client: &OrganizerClient) -> Option<i128> {
+    client
+        .county_review
+        .as_ref()
+        .map(|county| county.unit_price_micros)
 }
 
 /// The canvass the view can draft: at the neighbourhood's hex.
@@ -392,7 +430,7 @@ impl Control {
 
 fn declare_controls(client: &OrganizerClient, view: &OrganizerView, controls: &mut Vec<Control>) {
     controls.push(Control::line("Declare a campaign, pledging a programme"));
-    for programme in programmes() {
+    for programme in programmes(unit_price(client)) {
         let choice = OrganizerChoice::DeclareCampaign { programme };
         let bills = programme
             .bills()

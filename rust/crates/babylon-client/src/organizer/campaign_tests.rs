@@ -16,9 +16,9 @@ use babylon_practice_contract::{
     CountyGovernmentTerms, CountyPrimary, CountyReviewCrew, Filing, LawJurisdiction, LedgerLine,
     LedgerLineKind, Nominee, OrganizationMemberId, OrganizerAgitationNotice, OrganizerCampaign,
     OrganizerCandidacy, OrganizerChoice, OrganizerElectionBook, OrganizerMeetingNotice,
-    OrganizerMemberHours, OrganizerProgramme, OrganizerRefusal, OrganizerSliceNotice, PartyLine,
-    PartyTerms, PayMode, PositionKey, PrimaryCount, Road, RowCount, SeatCount, SlateVotes,
-    GOVERNMENT_OPENING,
+    OrganizerMemberHours, OrganizerProgramme, OrganizerRefusal, OrganizerReliefUnit,
+    OrganizerSliceNotice, PartyLine, PartyTerms, PayMode, PositionKey, PrimaryCount, Road,
+    RowCount, SeatCount, SlateVotes, GOVERNMENT_OPENING,
 };
 use bevy::prelude::*;
 
@@ -150,6 +150,7 @@ pub(crate) fn our_campaign(filed: &[u16], doors: u64) -> OrganizerCampaign {
             county_pay_floor: None,
             order_when_short: Some(CountyDebtOrder::Creditors),
             private_pay_floor: None,
+            county_relief: None,
         },
         candidacies: filed
             .iter()
@@ -421,7 +422,8 @@ fn without_a_campaign_the_controls_declare_and_refuse_the_acts_that_need_one() {
     let mut app = as_player(fixture(Some(page(None, book(None), &known()))));
     act(&mut app, CAMPAIGN);
     let acts = campaign::shown_acts(app.world_mut());
-    for programme in campaign::programmes() {
+    let unit_price = campaign::unit_price(app.world().resource::<OrganizerClient>());
+    for programme in campaign::programmes(unit_price) {
         let declare = OrganizerChoice::DeclareCampaign { programme };
         assert!(acts.contains(&declare), "{acts:?}");
         assert_eq!(refusal(&app, declare), None, "a campaign may be declared");
@@ -464,6 +466,53 @@ fn without_a_campaign_the_controls_declare_and_refuse_the_acts_that_need_one() {
     }));
 }
 
+/// The Director's ruling of 19 December 2026 ("Yes, winnable"): a county race is won through
+/// county relief, so where the county's unit of relief is known the reading offers a programme of
+/// county relief at twice what a unit pays now, and the campaign may declare it.
+#[test]
+fn with_the_countys_relief_known_the_controls_offer_a_programme_of_county_relief() {
+    let mut app = as_player(fixture(Some(page(None, book(None), &known()))));
+    let county = crate::organizer::ui::county_tests::fixture();
+    let unit = county.unit_price_micros;
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .county_review = Some(county);
+    app.update();
+    act(&mut app, CAMPAIGN);
+    let relief = OrganizerChoice::DeclareCampaign {
+        programme: OrganizerProgramme {
+            county_pay_floor: None,
+            order_when_short: None,
+            private_pay_floor: None,
+            county_relief: Some(OrganizerReliefUnit {
+                unit_micros: unit * campaign::RELIEF_PLEDGE_TIMES,
+            }),
+        },
+    };
+    let acts = campaign::shown_acts(app.world_mut());
+    assert!(acts.contains(&relief), "{acts:?}");
+    assert_eq!(refusal(&app, relief), None, "a campaign may pledge relief");
+    let controls = campaign::controls(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    );
+    assert!(
+        controls
+            .iter()
+            .any(|control| control.label.starts_with("Declare · county relief of ")),
+        "{:?}",
+        controls
+            .iter()
+            .map(|control| &control.label)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        campaign::programmes(None).len(),
+        2,
+        "without the county's relief the reading offers the two orders when short"
+    );
+}
+
 #[test]
 fn a_standing_campaign_offers_each_seat_on_each_road_and_refuses_by_name() {
     let mut app = as_player(fixture(Some(page(
@@ -483,7 +532,7 @@ fn a_standing_campaign_offers_each_seat_on_each_road_and_refuses_by_name() {
         }
     }
     let declare = OrganizerChoice::DeclareCampaign {
-        programme: campaign::programmes()[0],
+        programme: campaign::programmes(None)[0],
     };
     assert_eq!(
         refusal(&app, declare),

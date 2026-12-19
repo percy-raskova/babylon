@@ -12,7 +12,10 @@ live says why, names the Linear issue that wires it in, and says when.
 1. a subsystem in code has no row;
 1. a row says `live`, `god-mode` or `off` but no game binary reaches its consumer;
 1. a row's producer or consumer path or symbol no longer exists;
-1. the floating ratchet breaks (next section).
+1. the floating ratchet breaks (next section);
+1. a content file gives the households a nation (a `household/...` field, or a field with
+   `:member NodeType/HOUSEHOLD`, whose name holds the word nation) before the nationalism guard
+   ships as a `live` or `god-mode` row `feature/nationalism-guard` (ADR171 OQ9, ADR366 R8; the guard is defined in ADR367).
 
 The gate also runs `mise run check:decisions-ledger`, which fails when the generated ADR
 table in `ai/decisions/LEDGER.md` no longer matches `ai/decisions/index.yaml`. Fix it with

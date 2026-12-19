@@ -32,6 +32,7 @@ mod scene;
 mod board;
 mod campaign;
 mod closing_report;
+mod contact;
 mod county_debt_ledger;
 mod county_debt_panel;
 mod county_government_panel;
@@ -519,6 +520,7 @@ pub(crate) mod tests {
         let snapshot = OrganizerSnapshot {
             county_review: None,
             government: None,
+            engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
             collection: None,
@@ -1040,6 +1042,7 @@ pub(crate) mod tests {
                 OrganizerSnapshot {
                     county_review: None,
                     government: None,
+                    engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
                     collection: None,
@@ -1171,6 +1174,7 @@ pub(crate) mod tests {
                     OrganizerSnapshot {
                         county_review: None,
                         government: None,
+                        engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),
                         collection: None,

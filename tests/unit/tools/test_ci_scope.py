@@ -300,3 +300,11 @@ def test_unrecognized_job_receipt_cannot_bypass_the_gate(outcome: str) -> None:
     results["additional-contract"] = outcome
     with pytest.raises(ValueError, match="unexpected job receipts: additional-contract"):
         verify_results(plan, results)
+
+
+@pytest.mark.parametrize(
+    "path", ["tools/rust_test_report.py", "tests/unit/tools/test_rust_test_report.py"]
+)
+def test_the_rust_test_selection_runs_the_rust_tests_it_selects(path: str) -> None:
+    plan = scope([path], full=False)
+    assert plan["rust"] and plan["python"]

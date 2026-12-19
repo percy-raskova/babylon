@@ -10,8 +10,8 @@ pub use crate::organizer_runtime::{
     OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution, OrganizerAidRouteStage,
     OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
     OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview,
-    OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot,
-    CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    OrganizerEngagementOffer, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
+    OrganizerSnapshot, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 
 pub use babylon_practice_contract::{

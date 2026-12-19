@@ -4,6 +4,7 @@ use super::super::{CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifact
 use super::CLASS_RELATIONS;
 use crate::checkpoint::{CommittedFullCheckpoint, CommittedResolveTick};
 use crate::checkpoint_reference::{Reference, MAX_CHECKPOINT_SECTION_BYTES};
+use crate::class_hours_keyframe::ClassHoursKeyframe;
 use crate::committed_tick_envelope::{
     CommittedTickRow, MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES,
     MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES, MAX_COMMITTED_TICK_ROWS,
@@ -13,6 +14,7 @@ use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickEnvelope, MAX_COMMITTED_MATERIAL_TICK_BYTES};
 use crate::material_runtime::MaterialRuntimeFoundation;
 use crate::runtime;
+use crate::state_storage::OpeningRegister;
 use babylon_bsl::scenario::LoadedScenario;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
@@ -22,6 +24,7 @@ use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_tick::material_replay::PreparedMaterialTick;
+use babylon_tick::material_world::MaterialWorldRegister;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -114,10 +117,15 @@ fn declaring_the_class_vocabulary_moves_the_catalog_identity() {
 fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let company = std::str::from_utf8(preset::COMPANY_STRUCTURE).expect("text");
     let class = std::str::from_utf8(preset::CLASS_STRUCTURE).expect("text");
-    let widened = company.replace(
-        "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
-        "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))",
-    );
+    let widened = company
+        .replace(
+            "PARTICIPANT_BODY COMPANY))",
+            "PARTICIPANT_BODY COMPANY CLASS_BODY))",
+        )
+        .replace(
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))",
+        );
     let head = widened
         .strip_suffix("))\n")
         .expect("the company declarations close one scenario");
@@ -327,6 +335,63 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
 }
 
 #[test]
+fn every_class_has_its_own_body() {
+    let catalog = with_class();
+    let (graph, loaded) = load(&catalog);
+    let names = names(&loaded);
+    let classes = graph.hyperedges("CLASS");
+    let bodies = graph.nodes("CLASS_BODY");
+    assert_eq!(bodies.len(), classes.len(), "one body for each class");
+    let by_name: BTreeMap<&str, NodeId> = bodies
+        .iter()
+        .map(|body| (names[body].as_str(), *body))
+        .collect();
+    for edge in classes {
+        let fips = graph
+            .hyperedge_attribute(edge, "class/county-fips")
+            .expect("a class names its place");
+        let relation = graph
+            .hyperedge_attribute(edge, "class/relation")
+            .expect("a class names its relation");
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "an enum ordinal is a small whole number"
+        )]
+        let (_, tag) = CLASS_RELATIONS[relation as usize];
+        let name = format!("class-body-{fips:05.0}-{tag}");
+        let body = by_name[name.as_str()];
+        assert_eq!(
+            graph
+                .node_attribute(body, "class-body/county-fips")
+                .expect("its place"),
+            fips
+        );
+        assert_eq!(
+            graph
+                .node_attribute(body, "class-body/relation")
+                .expect("its relation"),
+            relation
+        );
+        for field in [
+            "class-body/persons",
+            "class-body/hours-given",
+            "class-body/hours-commanded",
+            "class-body/imperial-rent",
+        ] {
+            assert!(
+                graph
+                    .node_attribute(body, field)
+                    .expect("written whole")
+                    .abs()
+                    < f64::EPSILON,
+                "{name}: the opening writes every body amount as zero"
+            );
+        }
+    }
+}
+
+#[test]
 fn the_class_seed_is_deterministic() {
     let catalog = with_class();
     let (first, first_loaded) = load(&catalog);
@@ -457,7 +522,12 @@ fn prepare_for_storage(
 ) -> StoredSizes {
     let report = candidate.graph_report();
     let identity = *candidate.identity();
-    let register = candidate.material().register().canonical_bytes();
+    let stored_form = candidate
+        .material()
+        .register()
+        .stored_form()
+        .expect("the register's stored form");
+    let register = stored_form.as_ref();
     let receipts = candidate.material().receipt_bytes();
     let tick = CommittedResolveTick::try_from(identity.resolve_tick()).expect("a period");
     let checkpoint = CommittedFullCheckpoint::capture(campaign, tick, report)
@@ -522,6 +592,43 @@ fn prepare_for_storage(
     sizes
 }
 
+/// A period of the class game stores its ledger by reference (PER-412): the register's package names the
+/// ledger's frame by its length and SHA-256 and holds none of its bytes, and only the tail's keyframe holds
+/// them. Before, the frame was stored inside section 73, compressed with it, in every period: on this game
+/// that was 886,293, 948,250 and 965,886 bytes of the package for periods 1 to 3.
+fn stores_its_ledger_by_reference(
+    period: u64,
+    opening: &OpeningRegister,
+    register: &MaterialWorldRegister,
+) {
+    let frame = crate::state_storage::class_hours_frame(register)
+        .expect("the frame walks")
+        .expect("the class game keeps its ledger");
+    let package =
+        crate::state_storage::encode_register_with_opening(opening, register, opening.lookup())
+            .expect("the period's register encodes");
+    let sections = crate::state_storage::stored_sections(&package.package);
+    let named = sections.last().expect("the package's sections");
+    assert_eq!(
+        (named.0, named.2, named.3, named.4),
+        (80, frame.len(), content_digest::sha256_of(frame), 0),
+        "the package names the ledger and holds none of it"
+    );
+    let inline = crate::storage_compression::compress_exact(frame, frame.len())
+        .expect("the frame compresses")
+        .len();
+    let keyframe = ClassHoursKeyframe::compose(register)
+        .expect("the frame compresses")
+        .expect("the class game has a keyframe");
+    println!(
+        "class game period {period}: register package {} bytes; ledger frame {} bytes, which section 73 \
+         would hold in {inline} compressed bytes, named in a 95-byte section header; tail keyframe {} bytes",
+        package.package.len(),
+        frame.len(),
+        keyframe.frame.len()
+    );
+}
+
 /// The class game's first three periods are ready to be stored: each one's nine checkpoint
 /// sections, six row families and complete envelope pass every bound that is checked before the
 /// database. The ceremony of 2026-12-11 raised a checkpoint section to 128 MiB for it; the graph
@@ -531,6 +638,8 @@ fn prepare_for_storage(
 fn the_class_game_prepares_its_first_periods_for_storage() {
     let (campaign, foundation) = class_game_foundation();
     let mut live = foundation.into_session().expect("a typed replay session");
+    let opening =
+        OpeningRegister::from_opening(live.material()).expect("the game's opening is admitted");
     for period in 1..=3 {
         let actions = babylon_practice_contract::organizer_action_batch(
             live.material()
@@ -545,6 +654,7 @@ fn the_class_game_prepares_its_first_periods_for_storage() {
         .expect("an ordinary organizer period");
         let candidate = live.prepare_advance(&actions).expect("a closed period");
         let sizes = prepare_for_storage(campaign, period, &candidate);
+        stores_its_ledger_by_reference(period, &opening, candidate.material().register());
         // Reopening reads each period a visit of the City PD names through this view.
         let stored = candidate.material().register();
         let evidence = babylon_tick::material_world::decode_material_organizer_evidence(

@@ -156,6 +156,7 @@ pub(super) fn national_seed(
         hyperedges.extend(super::class_graph::class_hyperedges(
             scope, opening, sources,
         )?);
+        nodes.extend(super::class_graph::class_bodies(scope, opening)?);
     }
     if city_pd.is_some() {
         nodes.push(node(

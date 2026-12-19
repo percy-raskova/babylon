@@ -520,6 +520,7 @@ fn fund_after_members(
         reading.opening,
         reading.state,
         &reading.receipts.workers,
+        &BTreeSet::new(),
     )?;
     let mut owed = 0_i128;
     for terms_row in economy

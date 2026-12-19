@@ -46,6 +46,21 @@ pub(crate) struct PeriodDetentions {
     /// The households whose hours are withheld from the period's practice: those of the
     /// members held as the period opens, and those of the members whose ties are still cold.
     pub(crate) quiet_households: Vec<[u8; 32]>,
+    /// The members City PD holds from an engagement the organization lost (Contact), in member
+    /// order. They give no hours, but the meeting answers no support for them: no force
+    /// decided their detention, so no outcome stands for a support act to cite.
+    pub(crate) captured: Vec<Detention>,
+}
+
+impl PeriodDetentions {
+    /// Every member held in the period, by a force's decision or from an engagement.
+    pub(crate) fn held_members(&self) -> BTreeSet<OrganizationMemberId> {
+        self.in_force
+            .iter()
+            .chain(&self.captured)
+            .map(|held| OrganizationMemberId::from_bytes(held.participant_id))
+            .collect()
+    }
 }
 
 /// The price the state force's own terms put on support, for each hour a period a member it
@@ -90,7 +105,14 @@ pub(super) fn period_detentions(
             detentions.in_force.push(row.detention);
         }
     }
-    detentions.quiet_households = quiet_households(book, &detentions.in_force, period);
+    detentions.captured = city_pd_detention::captured_in_force(record, period)?;
+    let held: Vec<Detention> = detentions
+        .in_force
+        .iter()
+        .chain(&detentions.captured)
+        .copied()
+        .collect();
+    detentions.quiet_households = quiet_households(book, &held, period);
     Ok(detentions)
 }
 

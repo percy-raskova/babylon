@@ -31,7 +31,8 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerCollectionResolution;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerPeriodJournal;
-use babylon_tick::material_world::MaterialTickReceipts;
+use babylon_practice_contract::{EngagementCard, EngagementStateSide};
+use babylon_tick::material_world::{EngagementOffer, MaterialTickReceipts};
 use postgres::Row;
 use std::collections::BTreeSet;
 
@@ -120,6 +121,38 @@ pub struct OrganizerSnapshot {
     /// campaign whose game holds no county government.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub government: Option<CountyGovernmentPage>,
+    /// The engagement the next period would deal at the organization's workplace (Contact).
+    /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
+    /// alone, which has no replay identity to key the dice with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engagement: Option<OrganizerEngagementOffer>,
+}
+
+/// What an engagement at one site would be dealt in the next period (Contact): the movement's
+/// deck the player loads a hand from, the State's side of the county, and the dice key, so the
+/// table can play the duel out before the command is sealed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerEngagementOffer {
+    pub period: u64,
+    pub site: u64,
+    pub deck: Vec<EngagementCard>,
+    pub deck_digest: [u8; 32],
+    pub state: EngagementStateSide,
+    pub key: [u8; 32],
+}
+
+impl From<EngagementOffer> for OrganizerEngagementOffer {
+    fn from(offer: EngagementOffer) -> Self {
+        Self {
+            period: offer.period,
+            site: offer.site,
+            deck: offer.deck,
+            deck_digest: offer.deck_digest,
+            state: offer.state,
+            key: offer.key,
+        }
+    }
 }
 
 fn disclose_partner_counties(
@@ -337,6 +370,7 @@ pub(crate) fn captured_organizer_snapshot(
         collection_resolutions: collection_history(journal, &view),
         county_review: super::county_review::projection(catalog, register, journal)?,
         government: None,
+        engagement: None,
         view,
         pending,
         duration,
@@ -759,6 +793,16 @@ impl DurableMaterialRuntime {
             self.body_attribution.as_ref(),
         )?;
         snapshot.body_scope.source = Some(source);
+        if let Some(terms) = register
+            .organizer_config()
+            .and_then(|config| config.agitation)
+        {
+            snapshot.engagement = self
+                .session()
+                .engagement_offer(terms.workplace_cell)
+                .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?
+                .map(OrganizerEngagementOffer::from);
+        }
         Ok(snapshot)
     }
     /// Preview a ruling from the current actor-safe knowledge and commitments.

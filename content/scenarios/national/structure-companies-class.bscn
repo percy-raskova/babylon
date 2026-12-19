@@ -1,5 +1,5 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY))
   (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))
   (defvocabulary EdgeType (CONTACT))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
@@ -38,4 +38,53 @@
   ; micro-units of opening stock whose hours were never measured.
   (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
   (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD))
+  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)
+  ; The class orientation (ADR366): where the membership's persons survive this period. A pooled
+  ; household's persons who went without are class/without, at class/corner-without; the rest are at
+  ; class/corner. 0 not yet read, 1 liberal, 2 revolutionary, 3 fascist, 4 stranded (it went without
+  ; and no proven provision covers it). A class's shares are its persons by corner.
+  (deffield class/corner int intensive :member NodeType/HOUSEHOLD)
+  (deffield class/corner-without int intensive :member NodeType/HOUSEHOLD)
+  (deffield class/without int extensive :member NodeType/HOUSEHOLD)
+  ; What the order pays the household beyond its own labour, which revolution would strip: the share
+  ; of its wages that commands hours beyond those it works, and its ownership distributions.
+  (deffield class/rent-share currency extensive :member NodeType/HOUSEHOLD)
+  ; Each CLASS hyperedge's own node, named class-body-<place>-<relation>: the subject the theory rules
+  ; read, since a rule cannot take a hyperedge as its subject. The class reading writes its sums each
+  ; period, fresh: its members' persons, and in micro-hours the hours they gave (on the clock and on
+  ; agencies' paid visits) and the hours their wages brought back (ADR322 H1 and H4).
+  (deffield class-body/relation enum ClassRelation)
+  (deffield class-body/county-fips int extensive)
+  (deffield class-body/persons int extensive)
+  (deffield class-body/hours-given real extensive)
+  (deffield class-body/hours-commanded real extensive)
+  ; The fundamental theorem on the class (economics/class-fundamental-theorem): the micro-hours its
+  ; wages brought back beyond the hours it gave, zero when they brought back no more.
+  (deffield class-body/imperial-rent real extensive)
+  ; What the households whose persons stand in the class weighed this period, as the class
+  ; orientation compares them (ADR366): each household's figures whole, summed over the class's
+  ; households, in micro-units. Going along keeps the rent share, the social wage and the part of a
+  ; won raise beyond the rent share; the movement offers its strike pay after repression, and the
+  ; comforts a household keeps. won-raise is the raise a won strike brought, whole; its part
+  ; already in the rent share (won-raise-in-rent) is paid out of imperial rent. Written by
+  ; class/orientation from the first period on; the opening seeds none.
+  (deffield class-body/rent-share currency extensive)
+  (deffield class-body/social-wage currency extensive)
+  (deffield class-body/won-raise currency extensive)
+  (deffield class-body/won-raise-in-rent currency extensive)
+  (deffield class-body/comforts currency extensive)
+  (deffield class-body/strike-pay currency extensive)
+  ; The movement as the period opened, the same on every body: 0 no organization, 1 its provision
+  ; not yet proven, 2 proven; O, the hours its members gave, and R, the paid hours spent against
+  ; it, both last period.
+  (deffield class-body/movement int intensive)
+  (deffield class-body/movement-hours real extensive)
+  (deffield class-body/repression-hours real extensive)
+  ; The same figures as the period before left them, written only where it left them.
+  (deffield class-body/rent-share-before currency extensive)
+  (deffield class-body/social-wage-before currency extensive)
+  (deffield class-body/won-raise-before currency extensive)
+  (deffield class-body/comforts-before currency extensive)
+  (deffield class-body/strike-pay-before currency extensive)
+  (deffield class-body/movement-hours-before real extensive)
+  (deffield class-body/repression-hours-before real extensive))

@@ -50,3 +50,10 @@ pub const CLASS_OWNER: Color = YELLOW;
 /// The workforce groups of the class hypergraph: a neutral mid-tone, which keeps its edge
 /// inside a translucent class hull where paper white washes out.
 pub const CLASS_WORKFORCE_GROUP: Color = Color::srgb_u8(150, 144, 130);
+/// The flows of the class hypergraph, one colour for each medium they carry (ledger,
+/// 2026-12-17: "hours, money and commodities as distinct flows"). Hours are arterial: the
+/// living labour the picture is made of. Money is the gold of the owners. Commodities are
+/// electric cyan, apart from every class.
+pub const FLOW_HOURS: Color = Color::srgb_u8(214, 20, 60);
+pub const FLOW_MONEY: Color = CLASS_OWNER;
+pub const FLOW_COMMODITIES: Color = Color::srgb_u8(60, 220, 240);

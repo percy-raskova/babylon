@@ -12,7 +12,7 @@ use babylon_practice_contract::{
     OrganizerChoice, OrganizerStateNodeUse, OrganizerTimeBindingMode, OrganizerView,
     PendingDetention, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
     DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, FEDERAL_CHARGES,
-    FUSION_CENTER, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
+    FUSION_CENTER, INFORMANT, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -1133,6 +1133,7 @@ fn three_force_city_pd(foundation: &MaterialRuntimeFoundation) -> CityPdRegister
     for slug in [
         DETAIN_KNOWN_ORGANIZERS,
         WATCH_THE_WORKPLACE,
+        INFORMANT,
         FUSION_CENTER,
         FEDERAL_CHARGES,
     ] {

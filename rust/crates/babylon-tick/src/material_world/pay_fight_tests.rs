@@ -11,15 +11,17 @@ use babylon_material_circuit::{
     AboveRollsCause, AboveRollsOrder, CircuitAccounting, Employer, FinalDemandPrincipalId,
     FundPaymentOrder, GaveWay, LaborCapacityRow, MaterialCatalog, MaterialCircuitState, MemberDues,
     MemberLaborCapacityRow, OrderReceipt, OrganizationAccountId, PayFightBook, PeriodOrders,
-    RateOrder, StaffingMemberId, StrikeCall, StrikeFund, WageShareOrder, WithheldOrder,
-    MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
+    RateOrder, SiteId, StaffingMemberId, StrikeCall, StrikeFund, UnitId, WageShareOrder,
+    WithheldOrder, WithheldReceipt, MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
 };
 use babylon_practice_contract::{
     MemberRole, OrganizationBook, OrganizationContract, OrganizationMember, OrganizationRoster,
-    OrganizerCollectionMandate, OrganizerConfig, OrganizerContribution, OrganizerDuesTerms,
-    OrganizerGiftConsent, OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner,
-    OrganizerPartnerPolicy, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode, SlideRecord, ORGANIZER_SCHEMA_VERSION,
+    OrganizerAllocation, OrganizerChoice, OrganizerCollectionMandate, OrganizerCommand,
+    OrganizerCommitment, OrganizerConfig, OrganizerContribution, OrganizerDuesTerms,
+    OrganizerGiftConsent, OrganizerHouseholdBinding, OrganizerMeetingOrder,
+    OrganizerOrganizingDemand, OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy,
+    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    SlideRecord, StateForces, StrikeLine, CONTRACT_TERM_PERIODS, ORGANIZER_SCHEMA_VERSION,
 };
 use std::collections::BTreeSet;
 
@@ -29,6 +31,7 @@ use super::{
     MaterialWorldError, MaterialWorldRegister, PayFightOutcomes, PayFightRegister,
     PreparedMaterialWorld,
 };
+use crate::class_orientation::Movement;
 
 const REGISTER_V7: &[u8] = b"babylon.material-world-register.v7\0";
 const REGISTER_PAY_FIGHT: &[u8] = b"babylon.material-world-register.pf\0";
@@ -135,6 +138,7 @@ fn the_organizations_standing_call_is_the_weighings_call_at_its_own_workplace() 
         asked_steps: 2,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     assert_eq!(
         pay_fight::strike_calls(&config, &state),
@@ -190,6 +194,7 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
         asked_steps: 2,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     assert_eq!(
         pay_fight::strike_funds(&config, &state),
@@ -207,6 +212,7 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
         asked_steps: 2,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     assert!(
         pay_fight::strike_funds(&unbound, &state).is_empty(),
@@ -228,6 +234,7 @@ fn a_call_elsewhere_is_the_weighings_call_there_and_its_fund_is_the_organization
         asked_steps: 3,
         called_period: 4,
         workplace: Some(elsewhere),
+        line: None,
     });
     assert_eq!(
         pay_fight::strike_calls(&config, &state),
@@ -258,7 +265,14 @@ fn a_call_elsewhere_is_the_weighings_call_there_and_its_fund_is_the_organization
         rate: agency_control::money(25),
     };
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &PayFightBook::default(), 5, &[won]),
+        pay_fight::end_won_call(
+            &config,
+            &mut state,
+            None,
+            &PayFightBook::default(),
+            5,
+            &[won]
+        ),
         Ok(None),
         "a win at the organization's own workplace does not end a call that stands elsewhere"
     );
@@ -357,6 +371,7 @@ fn whole_member_call() -> (OrganizerConfig, OrganizerState) {
         asked_steps: 8,
         called_period: 0,
         workplace: Some(terms()),
+        line: None,
     });
     (config, state)
 }
@@ -370,7 +385,7 @@ fn weighed(asks: &PayFightAsks) -> (MaterialCatalog, PreparedMaterialWorld, PayF
         .expect("the opening section fits");
     let mut prepared = register.prepare_next(&catalog).expect("the close");
     let outcomes = prepared
-        .weigh_pay_fight(&catalog, asks, &resolver())
+        .weigh_pay_fight(&catalog, asks, None, &[], &resolver())
         .expect("the weighings of the close");
     (catalog, prepared, outcomes)
 }
@@ -565,6 +580,7 @@ fn the_organizations_member_households_pay_dues_where_the_campaign_takes_them() 
         asked_steps: 2,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     let asks = PayFightAsks::of(&config, &state);
     assert_eq!(
@@ -587,6 +603,7 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
         asked_steps: 1,
         called_period: 4,
         workplace: None,
+        line: None,
     });
     state.strike_call = call;
     let win = |site_id, unit_id| GaveWay {
@@ -604,7 +621,7 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
     );
     let book = PayFightBook::default();
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &book, 5, &[elsewhere]),
+        pay_fight::end_won_call(&config, &mut state, None, &book, 5, &[elsewhere]),
         Ok(None)
     );
     assert_eq!(state.strike_call, call);
@@ -613,23 +630,17 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
         agency_control::unit(90),
     );
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &book, 5, &[elsewhere, here]),
+        pay_fight::end_won_call(&config, &mut state, None, &book, 5, &[elsewhere, here]),
         Ok(Some(employer_call(1))),
         "the call it ended is the one its employer gave way to"
     );
     assert_eq!(state.strike_call, None, "a won call is not put again");
 }
 
-#[test]
-fn a_won_call_leaves_the_organization_the_rise_it_won() {
-    let (config, mut state) = organizer(Some(terms()));
-    state.strike_call = Some(OrganizerStrikeCall {
-        asked_steps: 1,
-        called_period: 4,
-        workplace: None,
-    });
+/// An organization book whose roster holds its organizer alone, with no contract.
+fn organization_book() -> OrganizationBook {
     let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
-    state.organization = Some(OrganizationBook {
+    OrganizationBook {
         roster: OrganizationRoster::new(1, 8, [(organizer.id, organizer)].into_iter().collect())
             .expect("the organizer's roster"),
         slide_record: SlideRecord::new(),
@@ -642,12 +653,11 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
         whole_member_workplaces: vec![],
         investigated_workplaces: vec![],
         organizing_demands: vec![],
-    });
-    let (site, unit) = (
-        agency_control::site(agency_control::EMPLOYER),
-        agency_control::unit(90),
-    );
-    // A book whose one ask stands at the call's workplace: put at a rate of 24, asking 26, since period 4.
+    }
+}
+
+/// A book whose one ask stands at `site` and `unit`: put at a rate of 24, asking 26, since period 4.
+fn book_with_one_ask(site: SiteId, unit: UnitId) -> PayFightBook {
     let mut bytes = PAY_FIGHT_BOOK_DOMAIN.to_vec();
     bytes.extend_from_slice(&0_u64.to_be_bytes());
     bytes.extend_from_slice(&1_u64.to_be_bytes());
@@ -660,7 +670,24 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
     // No workplace's hours kept, and no household's count.
     bytes.extend_from_slice(&0_u64.to_be_bytes());
     bytes.extend_from_slice(&0_u64.to_be_bytes());
-    let book = PayFightBook::from_canonical_bytes(&bytes).expect("a book with one ask");
+    PayFightBook::from_canonical_bytes(&bytes).expect("a book with one ask")
+}
+
+#[test]
+fn a_won_call_leaves_the_organization_the_rise_it_won() {
+    let (config, mut state) = organizer(Some(terms()));
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: 4,
+        workplace: None,
+        line: None,
+    });
+    state.organization = Some(organization_book());
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let book = book_with_one_ask(site, unit);
     let won = GaveWay {
         period: 5,
         employer: Employer::Owners(site),
@@ -671,7 +698,7 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
         rate: agency_control::money(25),
     };
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &book, 5, &[won]),
+        pay_fight::end_won_call(&config, &mut state, None, &book, 5, &[won]),
         Ok(Some(employer_call(1)))
     );
     assert_eq!(
@@ -680,9 +707,304 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
             site_id: site.as_bytes(),
             unit_id: unit.as_bytes(),
             from_period: 6,
+            last_period: 63,
             rise_micros_per_hour: 1,
+            line: None,
         }],
-        "the contract holds from the period after the close, the rise on the rate the call was first put on"
+        "the contract holds from the period after the close for a term of 58 periods, the rise on the rate the \
+         call was first put on"
+    );
+}
+
+/// A call withdrawn in the period its employer gives way at the close is won (ADR323, the order inside a period:
+/// the employer's answer at the close of N reads the stoppage of N, under the call that stood through N, and the
+/// withdrawal is a decision for N+1; ADR349 R2: a call stands until withdrawn or won). The win ends the call that
+/// stood as the period opened and leaves the organization the rise it won.
+#[test]
+fn a_call_withdrawn_in_the_period_its_employer_gives_way_ends_won() {
+    let (config, mut state) = organizer(Some(terms()));
+    let stood = OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: 4,
+        workplace: None,
+        line: None,
+    };
+    // The organization withdrew the call during the period: its record holds no call at the close.
+    state.strike_call = None;
+    state.organization = Some(organization_book());
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let book = book_with_one_ask(site, unit);
+    let won = GaveWay {
+        period: 5,
+        employer: Employer::Owners(site),
+        site_id: site,
+        unit_id: unit,
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    assert_eq!(
+        pay_fight::end_won_call(&config, &mut state, Some(stood), &book, 5, &[won]),
+        Ok(Some(employer_call(1))),
+        "the call that stood through the struck period is the one its employer gave way to"
+    );
+    assert_eq!(state.strike_call, None);
+    assert_eq!(
+        state.organization.expect("the book").contracts,
+        vec![OrganizationContract {
+            site_id: site.as_bytes(),
+            unit_id: unit.as_bytes(),
+            from_period: 6,
+            last_period: 63,
+            rise_micros_per_hour: 1,
+            line: None,
+        }],
+        "the withdrawn call's win is kept as a contract"
+    );
+}
+
+/// The Director's ruling of 2026-12-17 on trade-union strikes: the contract a call wins keeps the line the call
+/// was put under, whether the call still stands at the close or only stood through the period, and renewal keeps
+/// it. A call put under no line leaves a contract with none.
+#[test]
+fn a_won_contract_keeps_the_line_its_call_was_put_under() {
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let won = GaveWay {
+        period: 5,
+        employer: Employer::Owners(site),
+        site_id: site,
+        unit_id: unit,
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    for line in [
+        Some(StrikeLine::TradeUnion),
+        Some(StrikeLine::AntiImperialist),
+        None,
+    ] {
+        let call = OrganizerStrikeCall {
+            asked_steps: 1,
+            called_period: 4,
+            workplace: None,
+            line,
+        };
+        for standing in [true, false] {
+            let (config, mut state) = organizer(Some(terms()));
+            state.strike_call = standing.then_some(call);
+            state.organization = Some(organization_book());
+            let stood = (!standing).then_some(call);
+            pay_fight::end_won_call(
+                &config,
+                &mut state,
+                stood,
+                &book_with_one_ask(site, unit),
+                5,
+                &[won],
+            )
+            .expect("the call is won");
+            let contract = state.organization.expect("the book").contracts[0];
+            assert_eq!(contract.line, line, "standing {standing}");
+            assert_eq!(
+                contract.renewed().expect("a term more").line,
+                line,
+                "renewal keeps the line"
+            );
+        }
+    }
+}
+
+/// Q8 (b) of the Director's ruling of 2026-12-17 on trade-union strikes: members' struck hours in a period under an
+/// anti-imperialist call count in O as hours given to the organization; under a trade-union call, or a call under
+/// no line, they do not, and hours a household off the roster withheld never do.
+#[test]
+fn members_struck_hours_under_an_anti_imperialist_call_count_as_hours_given_to_the_organization() {
+    let member = FinalDemandPrincipalId::from_bytes([9; 32]);
+    let outsider = FinalDemandPrincipalId::from_bytes([10; 32]);
+    let withheld = |payee: FinalDemandPrincipalId, hours| WithheldReceipt {
+        period: 5,
+        member_id: StaffingMemberId::from_bytes(payee.as_bytes()),
+        site_id: agency_control::site(agency_control::EMPLOYER),
+        payee,
+        rolls_hours: 40,
+        withheld_hours: hours,
+    };
+    let rows = [withheld(member, 30), withheld(outsider, 40)];
+    let organization = |line| {
+        let (_, mut state) = organizer(Some(terms()));
+        state.organization = Some(organization_book());
+        state.strike_call = Some(OrganizerStrikeCall {
+            asked_steps: 1,
+            called_period: 4,
+            workplace: None,
+            line,
+        });
+        Movement::read(&state, None, None, &StateForces::default(), &rows)
+            .expect("an organization")
+            .organization_hours
+    };
+    assert_eq!(organization(Some(StrikeLine::AntiImperialist)), 30);
+    assert_eq!(organization(Some(StrikeLine::TradeUnion)), 0);
+    assert_eq!(organization(None), 0);
+}
+
+/// The organization's state with a contract won at the close of `won_at` at its own workplace: the measured play's
+/// shape, a contract won at the close of 46.
+fn contracted_at_close(won_at: u64) -> (OrganizerConfig, OrganizerState, OrganizationContract) {
+    let (config, mut state) = organizer(Some(terms()));
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: won_at - 1,
+        workplace: None,
+        line: None,
+    });
+    state.organization = Some(organization_book());
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let won = GaveWay {
+        period: won_at,
+        employer: Employer::Owners(site),
+        site_id: site,
+        unit_id: unit,
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    pay_fight::end_won_call(
+        &config,
+        &mut state,
+        None,
+        &book_with_one_ask(site, unit),
+        won_at,
+        &[won],
+    )
+    .expect("the call is won");
+    let contract = state.organization.as_ref().expect("the book").contracts[0];
+    (config, state, contract)
+}
+
+/// A command whose choice is `choice`, resolving in `period`.
+fn commitment(choice: OrganizerChoice, period: u64) -> OrganizerCommitment {
+    OrganizerCommitment {
+        command: OrganizerCommand {
+            campaign_id: [0; 16],
+            actor_id: 1,
+            authority_id: [0; 16],
+            expected_period: period - 1,
+            content_digest: [0; 32],
+            resource_digest: [0; 32],
+            nonce: [0; 16],
+            choice,
+            allocation: OrganizerAllocation::None,
+            meeting: OrganizerMeetingOrder::default(),
+        },
+        resolves_period: period,
+        commitment_id: [0; 32],
+    }
+}
+
+/// PF11 (ADR323 F6): until its last period the employer does not cut. In the measured play of 2026-12-17 the own
+/// workplace's rate was cut 2.5% at the close of 51 under a contract won at the close of 46; that close is covered.
+#[test]
+fn the_employer_does_not_cut_until_the_contracts_last_period() {
+    let (config, state, contract) = contracted_at_close(46);
+    assert_eq!(
+        (contract.from_period, contract.last_period),
+        (47, 46 + CONTRACT_TERM_PERIODS),
+        "a contract won at the close of 46 holds from 47 for 58 periods"
+    );
+    let own = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let at = |period| pay_fight::contract_dates(&config, &state, period, None);
+    assert!(
+        at(51).no_cut.contains(&own),
+        "the close of 51 is in the contract's term: the employer does not cut"
+    );
+    assert!(at(46).no_cut.contains(&own) && at(104).no_cut.contains(&own));
+    assert!(
+        at(45).no_cut.is_empty(),
+        "before the period before its first, no contract binds"
+    );
+    assert!(at(51).renewing.is_empty() && at(104).renewing.is_empty());
+}
+
+/// PF11: when the last period has passed with nobody asking, the contract is renewed as it stands, and the
+/// employer does not cut at that close; a call at the workplace, the first the organization may put there, or an
+/// organizing demand declared there since bargaining opened, ends it instead.
+#[test]
+fn a_contract_nobody_asks_about_is_renewed_as_it_stands() {
+    let (config, mut state, contract) = contracted_at_close(46);
+    let own = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    let after = contract.last_period + 1;
+    let quiet = pay_fight::contract_dates(&config, &state, after, None);
+    assert_eq!(quiet.renewing, vec![contract]);
+    assert!(
+        quiet.no_cut.contains(&own),
+        "a renewed contract binds at its close"
+    );
+    let call = commitment(
+        OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        },
+        after,
+    );
+    let asked = pay_fight::contract_dates(&config, &state, after, Some(&call));
+    assert!(
+        asked.renewing.is_empty() && asked.no_cut.is_empty(),
+        "the organization called: the contract has ended"
+    );
+    let book = state.organization.as_mut().expect("the book");
+    book.organizing_demands = vec![OrganizerOrganizingDemand {
+        workplace: terms(),
+        period: contract.bargaining_opens(),
+    }];
+    assert_eq!(contract.bargaining_opens(), contract.last_period - 1);
+    let demanded = pay_fight::contract_dates(&config, &state, after, None);
+    assert!(
+        demanded.renewing.is_empty(),
+        "a demand declared since bargaining opened asks for something"
+    );
+    let book = state.organization.as_mut().expect("the book");
+    book.organizing_demands[0].period = contract.bargaining_opens() - 1;
+    assert_eq!(
+        pay_fight::contract_dates(&config, &state, after, None).renewing,
+        vec![contract],
+        "a demand before bargaining opened asks nothing of the end"
+    );
+    pay_fight::renew_contracts(&mut state, &[contract]).expect("the book holds it");
+    let renewed = state.organization.as_ref().expect("the book").contracts[0];
+    assert_eq!(
+        (
+            renewed.from_period,
+            renewed.last_period,
+            renewed.rise_micros_per_hour
+        ),
+        (
+            47,
+            104 + CONTRACT_TERM_PERIODS,
+            contract.rise_micros_per_hour
+        ),
+        "the same rise for one more term"
+    );
+    assert!(
+        pay_fight::contract_dates(&config, &state, after + 1, None)
+            .no_cut
+            .contains(&own),
+        "the renewed contract covers the next close"
     );
 }
 
@@ -722,14 +1044,14 @@ fn a_close_weighs_the_call_and_the_world_keeps_the_book_and_the_next_orders() {
         ..PayFightAsks::default()
     };
     let outcomes = prepared
-        .weigh_pay_fight(&catalog, &asks, &resolver())
+        .weigh_pay_fight(&catalog, &asks, None, &[], &resolver())
         .expect("the weighings of the close");
     assert!(
         outcomes.gave_way.is_empty(),
         "nobody was out, so nobody gives way"
     );
     assert_eq!(
-        prepared.weigh_pay_fight(&catalog, &asks, &resolver()),
+        prepared.weigh_pay_fight(&catalog, &asks, None, &[], &resolver()),
         Err(MaterialWorldError::Wire),
         "a close is weighed once"
     );

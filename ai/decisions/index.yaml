@@ -1,6 +1,6 @@
 meta:
-  version: 1.132.0
-  updated: '2026-12-17'
+  version: 1.135.0
+  updated: '2026-12-19'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -41,7 +41,40 @@ meta:
   # above ADR362).
   # ADR364 = seats, laws and the county election (mainline, next free slot
   # above ADR363; ADR347, ADR353 and ADR361 are taken on lane branches).
+  # ADR365 = class bodies and the fundamental theorem in hours (lane
+  # claude/class-consciousness; ADR364 is taken on the election lane).
+  # ADR366 = class orientation (ADR364 elections and ADR365 class bodies are on open
+  # branches).
+  # ADR367 = the nationalism guard and the fascist offer (mainline, next free slot
+  # above ADR366).
+  # ADR368 = Contact's sanctuary cards (mainline, next free slot above ADR367).
+  # ADR369 = City PD's informants (mainline, next free slot above ADR368).
 decisions:
+  ADR369_city_pd_runs_informants_from_fascist_and_liberal_households:
+    title: City PD's informant act is node 4 of the State's tree; while the State holds it, City PD's Contact deck carries one Informant card for each of the few household pools with the most persons who would inform, every person at the fascist corner and half of those at the liberal corner
+    status: accepted
+    date: '2026-12-18'
+    file: ADR369_city_pd_runs_informants_from_fascist_and_liberal_households.yaml
+  ADR368_sanctuary_cards_from_households_standing_with_the_movement:
+    title: Contact's household cards start with Sanctuary, one card for each household pool whose persons stand at the revolutionary corner, read as the last period closed; informant cards wait on the State tree's informant ruling
+    status: accepted
+    date: '2026-12-18'
+    file: ADR368_sanctuary_cards_from_households_standing_with_the_movement.yaml
+  ADR367_the_nationalism_guard_and_the_fascist_offer:
+    title: The nationalism guard counts national liberation by what a movement does to the oppressor, not by who does it; the fascist offer is a public program that pays the Settler nation and the repression payroll
+    status: accepted
+    date: '2026-12-17'
+    file: ADR367_the_nationalism_guard_and_the_fascist_offer.yaml
+  ADR366_class_orientation_from_what_each_household_survives_on:
+    title: Each period every household lands liberal, revolutionary, fascist or stranded by whether going along or the movement keeps it, read from the period's own money; a Contact fight the State failed proves the movement's provision, and the order's hold is a count of persons
+    status: accepted
+    date: '2026-12-17'
+    file: ADR366_class_orientation_from_what_each_household_survives_on.yaml
+  ADR365_class_bodies_and_the_fundamental_theorem_in_hours:
+    title: Each class of ADR342 gets its own node that the theory rules read, and the fundamental theorem runs live on it in hours
+    status: proposed
+    date: '2026-12-17'
+    file: ADR365_class_bodies_and_the_fundamental_theorem_in_hours.yaml
   ADR364_seats_laws_and_the_county_election:
     title: A seat is held by an organization and a body pursues what the class holding its majority takes; a county election is counted household by household from what each known slate would leave in a household's own books; a law is a row won by a roll call, void where a row above it forbids it
     status: proposed

@@ -7,7 +7,7 @@ use babylon_practice_contract::{
     StateAdoptionDecision, StateHoldReason, StateTreeDecisionBasis, StateTreeMemory,
     StateTreeRecord, StateTreeRecordError, TreeCatalog, TreeHolding, TreeKind, TreeNodeId,
     DETAIN_KNOWN_ORGANIZERS, FEDERAL_CHARGES, FEDERAL_CHARGES_TAG, FUSION_CENTER,
-    FUSION_CENTER_TAG, OBSERVE_PUBLIC_ACTIVITY, STATE_TREE_AWAITING_RULING, WATCH_THE_WORKPLACE,
+    FUSION_CENTER_TAG, INFORMANT, INFORMANT_TAG, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
 };
 
 const PD_ACTOR: u64 = 9;
@@ -44,7 +44,15 @@ fn decide(
     available: EventCost,
 ) -> StateAdoptionDecision {
     let (catalog, holding) = opening();
-    practice_contract::decide_state_adoption(&catalog, &holding, memory, now, available, HORIZON)
+    practice_contract::decide_state_adoption(
+        &catalog,
+        &holding,
+        memory,
+        now,
+        &BTreeSet::new(),
+        available,
+        HORIZON,
+    )
 }
 
 fn case(subject_id: u64, status: CityPdCaseStatus) -> CityPdCase {
@@ -71,8 +79,8 @@ fn the_catalog_validates_and_the_root_is_held_at_the_opening() {
     let (catalog, holding) = opening();
     assert_eq!(
         catalog.len(),
-        5,
-        "nodes 1 to 3 (ADR344 R3) and nodes 5 and 6 (ADR347 C) may be adopted"
+        6,
+        "nodes 1 to 3 (ADR344 R3), node 4 (ADR369) and nodes 5 and 6 (ADR347 C) may be adopted"
     );
     assert!(
         catalog.nodes().all(|node| node.tree == TreeKind::State),
@@ -91,12 +99,14 @@ fn the_catalog_validates_and_the_root_is_held_at_the_opening() {
         vec![&id(DETAIN_KNOWN_ORGANIZERS)],
         "watch-the-workplace hangs from node 2"
     );
-    for slug in STATE_TREE_AWAITING_RULING {
-        assert!(
-            catalog.get(&id(slug)).is_none(),
-            "{slug} waits for a ruling and is not in the catalog"
-        );
-    }
+    let informant = catalog
+        .get(&id(INFORMANT))
+        .expect("the informant is in the catalog since the Director's ruling (ADR369)");
+    assert_eq!(
+        informant.requires.iter().collect::<Vec<_>>(),
+        vec![&id(WATCH_THE_WORKPLACE)],
+        "the informant hangs from node 3"
+    );
     let tags = practice_contract::tags(&catalog, &holding);
     assert_eq!(
         tags.into_iter().collect::<Vec<_>>(),
@@ -192,15 +202,26 @@ fn the_fusion_center_then_federal_charges_follow_the_three_nodes() {
     let three = holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE]);
     assert_eq!(
         practice_contract::state_tree_next_in_line(&catalog, &three).map(|node| &node.id),
+        Some(&id(INFORMANT)),
+        "the informant is next after node 3"
+    );
+    let four = holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE, INFORMANT]);
+    assert_eq!(
+        practice_contract::state_tree_next_in_line(&catalog, &four).map(|node| &node.id),
         Some(&id(FUSION_CENTER)),
-        "the fusion center is next after node 3"
+        "the fusion center is next after the informant"
     );
     assert_eq!(
         practice_contract::check_adoption(&catalog, &three, &id(FEDERAL_CHARGES), plenty()),
         Err(AdoptionRefusal::MissingRequirement(id(FUSION_CENTER))),
         "federal charges wait for the fusion center"
     );
-    let five = holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE, FUSION_CENTER]);
+    let five = holding_through(&[
+        DETAIN_KNOWN_ORGANIZERS,
+        WATCH_THE_WORKPLACE,
+        INFORMANT,
+        FUSION_CENTER,
+    ]);
     assert_eq!(
         practice_contract::state_tree_next_in_line(&catalog, &five).map(|node| &node.id),
         Some(&id(FEDERAL_CHARGES)),
@@ -209,6 +230,7 @@ fn the_fusion_center_then_federal_charges_follow_the_three_nodes() {
     let all = holding_through(&[
         DETAIN_KNOWN_ORGANIZERS,
         WATCH_THE_WORKPLACE,
+        INFORMANT,
         FUSION_CENTER,
         FEDERAL_CHARGES,
     ]);
@@ -217,26 +239,130 @@ fn the_fusion_center_then_federal_charges_follow_the_three_nodes() {
         &all,
         &StateTreeMemory::default(),
         &threat(5, 5, 5),
+        &BTreeSet::from([ForceKind::CityPd, ForceKind::StatePolice]),
         plenty(),
         HORIZON,
     );
     assert_eq!(
         decision,
         StateAdoptionDecision::Hold(StateHoldReason::NothingLeft),
-        "all five held leaves nothing to adopt"
+        "all six held leaves nothing to adopt"
+    );
+}
+
+/// The State's decision on `holding` with every count grown and money enough, when the forces
+/// of `detained` have detained in an earlier period.
+fn decide_after(holding: &TreeHolding, detained: &[ForceKind]) -> StateAdoptionDecision {
+    let (catalog, _) = opening();
+    practice_contract::decide_state_adoption(
+        &catalog,
+        holding,
+        &StateTreeMemory::default(),
+        &threat(5, 5, 5),
+        &detained.iter().copied().collect(),
+        plenty(),
+        HORIZON,
+    )
+}
+
+#[test]
+fn a_higher_tier_joins_only_after_the_tier_below_has_detained() {
+    let waiting = StateAdoptionDecision::Hold(StateHoldReason::TierBelowHasNotDetained);
+    // City PD's own nodes wait for no detention.
+    let (_, root) = opening();
+    assert_eq!(
+        decide_after(&root, &[]),
+        StateAdoptionDecision::Adopt(id(DETAIN_KNOWN_ORGANIZERS))
+    );
+    let three = holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE]);
+    assert_eq!(
+        decide_after(&three, &[]),
+        StateAdoptionDecision::Adopt(id(INFORMANT)),
+        "City PD's informant waits for no detention"
+    );
+    let four = holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE, INFORMANT]);
+    assert_eq!(
+        decide_after(&four, &[]),
+        waiting,
+        "the fusion center waits for City PD to detain, however the threat grew"
+    );
+    assert_eq!(
+        decide_after(&four, &[ForceKind::StatePolice, ForceKind::Federal]),
+        waiting,
+        "only City PD's detention opens the state force's node"
+    );
+    assert_eq!(
+        decide_after(&four, &[ForceKind::CityPd]),
+        StateAdoptionDecision::Adopt(id(FUSION_CENTER))
+    );
+    let five = holding_through(&[
+        DETAIN_KNOWN_ORGANIZERS,
+        WATCH_THE_WORKPLACE,
+        INFORMANT,
+        FUSION_CENTER,
+    ]);
+    assert_eq!(
+        decide_after(&five, &[ForceKind::CityPd]),
+        waiting,
+        "federal charges wait for the state force to detain"
+    );
+    assert_eq!(
+        decide_after(&five, &[ForceKind::CityPd, ForceKind::StatePolice]),
+        StateAdoptionDecision::Adopt(id(FEDERAL_CHARGES))
+    );
+    // The gate comes before the threat: with the tier below silent the State says so, whatever
+    // the threat did.
+    let (catalog, _) = opening();
+    assert_eq!(
+        practice_contract::decide_state_adoption(
+            &catalog,
+            &four,
+            &StateTreeMemory::after_adoption(threat(5, 5, 5), 2),
+            &threat(5, 5, 5),
+            &BTreeSet::new(),
+            plenty(),
+            HORIZON,
+        ),
+        waiting
+    );
+    for (slug, opened) in [
+        (OBSERVE_PUBLIC_ACTIVITY, true),
+        (DETAIN_KNOWN_ORGANIZERS, true),
+        (WATCH_THE_WORKPLACE, true),
+        (INFORMANT, true),
+        (FUSION_CENTER, false),
+        (FEDERAL_CHARGES, false),
+    ] {
+        assert_eq!(
+            practice_contract::tier_below_has_detained(&id(slug), &BTreeSet::new()),
+            opened,
+            "{slug} with no detention"
+        );
+    }
+    assert_eq!(ForceKind::CityPd.tier_below(), None);
+    assert_eq!(ForceKind::StatePolice.tier_below(), Some(ForceKind::CityPd));
+    assert_eq!(
+        ForceKind::Federal.tier_below(),
+        Some(ForceKind::StatePolice)
     );
 }
 
 #[test]
-fn nodes_five_and_six_cost_what_node_three_costs_and_only_set_tags() {
+fn nodes_four_to_six_cost_what_node_three_costs_and_only_set_tags() {
     let (catalog, _) = opening();
     let watch = catalog
         .get(&id(WATCH_THE_WORKPLACE))
         .expect("node 3 is in the catalog");
     for (slug, parent, tag, payer) in [
         (
-            FUSION_CENTER,
+            INFORMANT,
             WATCH_THE_WORKPLACE,
+            INFORMANT_TAG,
+            ForceKind::CityPd,
+        ),
+        (
+            FUSION_CENTER,
+            INFORMANT,
             FUSION_CENTER_TAG,
             ForceKind::StatePolice,
         ),
@@ -284,6 +410,7 @@ fn nodes_five_and_six_cost_what_node_three_costs_and_only_set_tags() {
         OBSERVE_PUBLIC_ACTIVITY,
         DETAIN_KNOWN_ORGANIZERS,
         WATCH_THE_WORKPLACE,
+        INFORMANT,
     ] {
         assert_eq!(
             practice_contract::state_tree_payer(&id(slug)),
@@ -291,18 +418,6 @@ fn nodes_five_and_six_cost_what_node_three_costs_and_only_set_tags() {
             "City PD pays for {slug}"
         );
     }
-    assert_eq!(STATE_TREE_AWAITING_RULING, ["informant"]);
-    assert_eq!(practice_contract::state_tree_payer(&id("informant")), None);
-    assert_eq!(
-        practice_contract::adopt(
-            &catalog,
-            &holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE]),
-            &id("informant"),
-            plenty()
-        ),
-        Err(AdoptionRefusal::UnknownNode(id("informant"))),
-        "node 4 stays out of the catalog"
-    );
 }
 
 fn budgets(
@@ -328,6 +443,7 @@ fn each_node_is_kept_from_its_own_payers_time() {
     let all = holding_through(&[
         DETAIN_KNOWN_ORGANIZERS,
         WATCH_THE_WORKPLACE,
+        INFORMANT,
         FUSION_CENTER,
         FEDERAL_CHARGES,
     ]);
@@ -342,10 +458,10 @@ fn each_node_is_kept_from_its_own_payers_time() {
     assert_eq!(
         settled.paid.get(&ForceKind::CityPd),
         Some(&EventCost {
-            hours: 4 + 8 + 8,
-            money_micros: 96_000_000 + 2 * 192_000_000
+            hours: 4 + 8 + 8 + 8,
+            money_micros: 96_000_000 + 3 * 192_000_000
         }),
-        "City PD pays nodes 1 to 3"
+        "City PD pays nodes 1 to 4"
     );
     assert_eq!(settled.paid.get(&ForceKind::StatePolice), Some(&UPKEEP));
     assert_eq!(settled.paid.get(&ForceKind::Federal), Some(&UPKEEP));
@@ -362,6 +478,7 @@ fn a_lapse_cascades_across_payers() {
     let all = holding_through(&[
         DETAIN_KNOWN_ORGANIZERS,
         WATCH_THE_WORKPLACE,
+        INFORMANT,
         FUSION_CENTER,
         FEDERAL_CHARGES,
     ]);
@@ -379,8 +496,8 @@ fn a_lapse_cascades_across_payers() {
     );
     assert_eq!(
         state_short.holding,
-        holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE]),
-        "the State decays to node 3"
+        holding_through(&[DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE, INFORMANT]),
+        "the State decays to node 4"
     );
     assert_eq!(
         state_short.remaining.get(&ForceKind::Federal),
@@ -422,6 +539,7 @@ fn a_lapse_cascades_across_payers() {
         city_short.lapsed,
         vec![
             id(WATCH_THE_WORKPLACE),
+            id(INFORMANT),
             id(FUSION_CENTER),
             id(FEDERAL_CHARGES)
         ],
@@ -435,6 +553,7 @@ fn settling_with_one_payer_is_the_one_payer_settlement() {
     let all = holding_through(&[
         DETAIN_KNOWN_ORGANIZERS,
         WATCH_THE_WORKPLACE,
+        INFORMANT,
         FUSION_CENTER,
         FEDERAL_CHARGES,
     ]);

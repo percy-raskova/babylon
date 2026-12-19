@@ -109,6 +109,9 @@ pub struct MemberShare {
     /// The share's hours on the rolls there in the next period: its workers' at their hours a person, never more
     /// than its group's own there.
     pub hours: u64,
+    /// The part of `hours` whose pay owes the organization dues: the hours of the share's households that no force
+    /// holds in the next period (the Director's ruling of 2026-12-16), never more than `hours`.
+    pub dues_hours: u64,
 }
 
 /// What organizations put to one close's weighings (PF3, PF10; ADR348).
@@ -185,6 +188,30 @@ pub struct PayFightBook {
     pub(super) worked: BTreeMap<(SiteId, UnitId), Vec<u64>>,
     pub(super) households: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), Vec<Dated>>,
     pub(super) shares: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), ShareLedger>,
+}
+
+impl SiteLedger {
+    /// PF7's count of one struck period: what `period`, making `profit`, cost the employer
+    /// ([`weighings::struck_period_cost`] on the workplace's unstruck periods), kept where it cost anything. The
+    /// struck close counts the profit its receipts state; the forecast counts, by this same code, the profit its
+    /// premise 3 sets (ADR349 R5).
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(super) fn count_struck(
+        &mut self,
+        period: u64,
+        profit: Currency,
+    ) -> Result<(), PayFightError> {
+        let cost = weighings::struck_period_cost(&self.unstruck, profit)?;
+        if cost > Currency::from_micro_units(0) {
+            self.counts.push(Dated {
+                period,
+                amount: cost,
+            });
+        }
+        Ok(())
+    }
 }
 
 impl PayFightBook {
@@ -512,7 +539,8 @@ pub fn weigh(
 /// The member shares by household, workplace and unit (ADR348 R6).
 ///
 /// # Errors
-/// `Shares` for shares out of order, holding no household, of an organization with no account in the book, or of a
+/// `Shares` for shares out of order, holding no household, owing dues on more than their hours, of an organization
+/// with no account in the book, or of a
 /// household that pays the same organization dues as a whole member.
 fn member_shares(
     economy: &MonetaryCircuit,
@@ -530,6 +558,7 @@ fn member_shares(
     };
     let valid = asked.shares.iter().all(|share| {
         share.households > 0
+            && share.dues_hours <= share.hours
             && !whole(share)
             && economy
                 .book
@@ -779,8 +808,11 @@ fn uncovered(pay: Currency, left: &mut Currency) -> Result<Option<Currency>, Pay
 /// states them. A period with no hours withheld there is kept as one of its unstruck periods, the last thirteen.
 /// A period with hours withheld there is read as a struck period's cost: the mean of its unstruck periods' profit
 /// less its profit in this one, never less than nothing, added to its count. A workplace that pays its owners
-/// nothing is counted the same: what a stoppage costs is the profit it stops, paid out or not. Returns the struck
-/// workplaces.
+/// nothing is counted the same: what a stoppage costs is the profit it stops, paid out or not. Where its owners
+/// work too, the profit their own hours keep making is already in the struck period's profit, so the fall is the
+/// waged hours' part alone and is counted whole, as the Director's card of 2026-12-15 has it ("count the actual
+/// profit drop"); parting it again by hours on the rolls counted the owners' work twice (ADR363 director question
+/// R3.3, settled 2026-12-17). Returns the struck workplaces.
 fn count_sites(
     book: &mut PayFightBook,
     closed: &PayFightReading<'_>,
@@ -799,7 +831,6 @@ fn count_sites(
         .filter(|row| row.withheld_hours > 0)
         .map(|row| row.site_id)
         .collect();
-    let rolls = closed_rolls(closed)?;
     let mut sites: BTreeSet<SiteId> = book.sites.keys().copied().collect();
     sites.extend(profits.keys().copied());
     sites.extend(struck.iter().copied());
@@ -807,18 +838,7 @@ fn count_sites(
         let ledger = book.sites.entry(site).or_default();
         let profit = profits.get(&site).copied().unwrap_or(nothing);
         if struck.contains(&site) {
-            let (waged, all) = rolls.get(&site).copied().unwrap_or((0, 0));
-            let cost = weighings::waged_part_of_cost(
-                weighings::struck_period_cost(&ledger.unstruck, profit)?,
-                waged,
-                all,
-            )?;
-            if cost > nothing {
-                ledger.counts.push(Dated {
-                    period: closed.period,
-                    amount: cost,
-                });
-            }
+            ledger.count_struck(closed.period, profit)?;
         } else {
             ledger.unstruck.push(profit);
             let extra = ledger.unstruck.len().saturating_sub(year);
@@ -829,35 +849,6 @@ fn count_sites(
             .retain(|row| in_year(row.period, closed.period));
     }
     Ok(struck)
-}
-
-/// The hours on the rolls at each workplace in the closed period: its waged people's, and everyone's who works
-/// there, working owners and unpaid family with them (ADR363 R3). A member whose hours were withheld had the hours
-/// its withheld receipt states; every other member, those its labor of the period states.
-///
-/// # Errors
-/// `Arithmetic` where a workplace's hours pass `u64`.
-fn closed_rolls(
-    closed: &PayFightReading<'_>,
-) -> Result<BTreeMap<SiteId, (u64, u64)>, PayFightError> {
-    let out: BTreeMap<StaffingMemberId, u64> = closed
-        .withheld
-        .iter()
-        .map(|row| (row.member_id, row.rolls_hours))
-        .collect();
-    let mut rolls: BTreeMap<SiteId, (u64, u64)> = BTreeMap::new();
-    for row in closed.member_labor_use {
-        let hours = out
-            .get(&row.member_id)
-            .copied()
-            .unwrap_or(row.available_hours);
-        let (waged, all) = rolls.entry(row.site_id).or_insert((0, 0));
-        *all = all.checked_add(hours).ok_or(PayFightError::Arithmetic)?;
-        if matches!(row.compensation, LaborCompensation::Wage(_)) {
-            *waged = waged.checked_add(hours).ok_or(PayFightError::Arithmetic)?;
-        }
-    }
-    Ok(rolls)
 }
 
 /// PF7's base of what is asked (ADR349 R11): at each workplace with no hours withheld in the closed period, the
@@ -1445,7 +1436,8 @@ pub(super) fn decide_households(
 /// The dues of the next period of each member share whose organization takes dues and that works there (ADR348
 /// R6): `share_bps` of the pay of its own hours, through its group's one member at the workplace, in order of
 /// household, organization and member: a group with shares at several workplaces owes each its own (ADR360 R5). A share that stops has no pay and owes nothing; a share with no hours or whose group
-/// has no member paid a wage there has no row.
+/// has no member paid a wage there has no row. The hours that owe are the share's `dues_hours`: a household a
+/// force holds pays no dues while held.
 ///
 /// # Errors
 /// `Shares` for a group with more than one member at a share's workplace.
@@ -1480,14 +1472,14 @@ fn share_dues(
         if members.len() > 1 {
             return Err(PayFightError::Shares);
         }
-        let (Some(member_id), false, true) = (members.first(), out, share.hours > 0) else {
+        let (Some(member_id), false, true) = (members.first(), out, share.dues_hours > 0) else {
             continue;
         };
         orders.push(ShareDuesOrder {
             payer: household,
             organization: share.organization,
             member_id: *member_id,
-            hours: share.hours,
+            hours: share.dues_hours,
             share_bps: terms.share_bps,
         });
     }

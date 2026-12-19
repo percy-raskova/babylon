@@ -541,6 +541,7 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood's doors",
         OrganizerChoice::SendMembers { .. } => "Send the members' contact hours",
         OrganizerChoice::MoveBill { .. } => "Move a bill from the organization's seat",
+        OrganizerChoice::Engage(_) => "Meet the State in the street",
     };
     let outcome = match receipt.outcome {
         OrganizerOutcome::CollectionCompleted => {
@@ -594,6 +595,7 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::CanvassMade => "The neighbourhood was canvassed",
         OrganizerOutcome::MembersSent => "The members' contact hours go where the order sends them",
         OrganizerOutcome::BillMoved => "The bill was moved for the body's vote",
+        OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",
     };
     let response = match receipt.partner_response {
         OrganizerPartnerResponse::Participated => "participated",

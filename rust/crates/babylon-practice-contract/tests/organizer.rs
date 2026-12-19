@@ -48,3 +48,6 @@ mod campaign;
 
 #[path = "organizer/primary.rs"]
 mod primary;
+
+#[path = "organizer/engagement.rs"]
+mod engagement;

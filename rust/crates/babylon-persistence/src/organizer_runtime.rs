@@ -36,7 +36,7 @@ pub(crate) use snapshot::{
 };
 pub use snapshot::{
     OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource,
-    OrganizerSnapshot,
+    OrganizerEngagementOffer, OrganizerSnapshot,
 };
 
 use crate::runtime_session::RuntimeSessionErrorCode;

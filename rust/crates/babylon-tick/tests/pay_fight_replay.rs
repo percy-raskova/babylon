@@ -83,6 +83,7 @@ fn the_organizers_call_is_weighed_at_its_members_workplace() {
             asked_steps: 2,
             called_period: 1,
             workplace: None,
+            line: None,
         }),
         "the organization writes what it asks as its own record"
     );

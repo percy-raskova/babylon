@@ -12,7 +12,7 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     DetentionAnswer, EventCost, ForceKind, OrganizationMemberId, OrganizerChoice,
     OrganizerStateNodeUse, PeriodEvents, StateForces, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
-    DETENTION_WATCH_PERIODS, FUSION_CENTER, WATCH_THE_WORKPLACE,
+    DETENTION_WATCH_PERIODS, FUSION_CENTER, INFORMANT, WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -222,7 +222,12 @@ fn holding_the_fusion_center(mut pd: CityPdRegister) -> CityPdRegister {
         .state_tree
         .as_mut()
         .expect("the game plays the State's tree");
-    for slug in [DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE, FUSION_CENTER] {
+    for slug in [
+        DETAIN_KNOWN_ORGANIZERS,
+        WATCH_THE_WORKPLACE,
+        INFORMANT,
+        FUSION_CENTER,
+    ] {
         tree.holding = babylon_practice_contract::adopt(
             &catalog,
             &tree.holding,

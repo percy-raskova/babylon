@@ -37,6 +37,7 @@ PEDANTIC_RUST_PACKAGES = [
     "babylon-bsl",
     "babylon-circuit-worlds",
     "babylon-client",
+    "babylon-decision",
     "babylon-evidence",
     "babylon-graph",
     "babylon-interface",
@@ -754,6 +755,9 @@ def test_rustdoc_remains_hosted_and_blocking_after_single_pass_refactor() -> Non
     assert 'if [ "$FULL_QUALIFICATION" = true ]; then' in hosted_step["run"]
     assert "mise run ci:rust-tests" in hosted_step["run"]
     assert "mise run rust:check-tests -- --dev" in hosted_step["run"]
+    # A PR runs Rustdoc too, so a broken doc link fails the PR, not the nightly.
+    dev_branch = hosted_step["run"].split("else", 1)[1]
+    assert "RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked" in dev_branch
     assert "--dev" not in ci_script
     assert "--dev" not in tests_script
     assert "continue-on-error" not in hosted_step

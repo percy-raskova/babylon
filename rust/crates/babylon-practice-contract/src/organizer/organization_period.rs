@@ -52,8 +52,8 @@ use crate::{
     DetentionAgendaItem, DetentionAnswer, EventActor, EventCause, EventCost, EventId, EventKind,
     ForceKind, GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice, MeetingObservations,
     MeetingSitting, MeetingTerms, MemberRole, MemberSlice, MembershipBenefit, MembershipChange,
-    MembershipDecision, OrganizationDues, OrganizationMemberId, OrganizationRoster,
-    ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
+    MembershipDecision, OrganizationDues, OrganizationMember, OrganizationMemberId,
+    OrganizationRoster, ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
 /// The effect the sitting act writes.
@@ -314,6 +314,24 @@ fn answer_detentions(
         });
     }
     Ok((rows, answered))
+}
+
+/// The hours a period whose price buys back a detained member: a whole household's own
+/// available hours, and for a slice each of its households' hours (the Director's ruling of
+/// 2026-12-16). A slice gives the organization no practice hours of its own (ADR348 R7), so each
+/// of its households is priced at the hours a household that joins whole gives, `hours_cap`, the
+/// same rule a whole member's bail uses. A participant who has left the roster gives no hours.
+fn bail_hours(member: Option<&OrganizationMember>, hours_cap: u64) -> Result<u64, OrganizerError> {
+    match member {
+        None => Ok(0),
+        Some(member) => match member.slice {
+            None => Ok(member.available_hours),
+            Some(slice) => slice
+                .households
+                .checked_mul(hours_cap)
+                .ok_or(OrganizerError::Arithmetic),
+        },
+    }
 }
 
 /// The organization's act of sitting: the meeting of `period`, decided by `decision_digest`.
@@ -1635,9 +1653,7 @@ pub fn resolve_organization_period(
                 // of the force that holds them; a federal detention allows none (ADR347 C.7).
                 support_micros: match detentions.support_hourly_of(row.force_kind())? {
                     Some(hourly) => hourly
-                        .checked_mul(i128::from(
-                            member.map_or(0, |member| member.available_hours),
-                        ))
+                        .checked_mul(i128::from(bail_hours(member, book.roster.hours_cap())?))
                         .ok_or(OrganizerError::Arithmetic)?,
                     None => 0,
                 },

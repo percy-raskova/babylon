@@ -18,9 +18,9 @@ use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_material_circuit::{
     ClosedMaterialPeriod, MaterialCatalog, PlaceStaffing, PoolMembers, SiteId,
-    StaffingMemberReceipt, StopHold, WorkplaceStanding, WorkplaceStandingRow,
+    StaffingMemberReceipt, StopHold, UnitId, WorkplaceStanding, WorkplaceStandingRow,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Whether the stop rule holds the workplace back: 0 free, 1 held.
 pub const STOP_HOLD: &str = "business/stop-hold";
@@ -175,7 +175,8 @@ fn decided_receipts(placed: &PlaceStaffing) -> Vec<StaffingMemberReceipt> {
 ///
 /// Every read and the engine's whole decision finish before the first write. The caller supplies a detached
 /// candidate and discards it on any error, as for `apply_material_staffing`. The returned `PlaceStaffing` is
-/// what `finish_with_place_staffing` takes.
+/// what `finish_with_place_staffing` takes. Where employers move pay, none of the workplaces and units of
+/// `contracted`, which a contract covers at this close, cuts (PF11).
 /// # Errors
 /// As `apply_material_staffing`; `Place(..)` when the engine's staffing by place refuses; `Standing` when a
 /// workplace the stop rule remembers has no node.
@@ -185,6 +186,7 @@ pub fn apply_place_staffing(
     composition: &StaffingComposition,
     catalog: &MaterialCatalog,
     closed: &ClosedMaterialPeriod,
+    contracted: &BTreeSet<(SiteId, UnitId)>,
 ) -> Result<(StaffingEffects, PlaceStaffing), MaterialStaffingError> {
     validate_standing_fields(context)?;
     let lifecycle = closed.household_lifecycle();
@@ -195,7 +197,13 @@ pub fn apply_place_staffing(
     let attrition = opening.apply_resident_attrition(lifecycle)?;
     let members = pool_members(&opening)?;
     let placed = closed
-        .staff_in_places(catalog, &opening.state, &members, composition.places())
+        .staff_in_places_under_contracts(
+            catalog,
+            &opening.state,
+            &members,
+            composition.places(),
+            contracted,
+        )
         .map_err(MaterialStaffingError::Place)?;
     if placed.receipts.len() != opening.workplaces.len()
         || placed.members.len() != opening.workplaces.len()

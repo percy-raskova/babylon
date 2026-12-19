@@ -823,7 +823,7 @@ fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the
         .sum();
     assert_eq!(grant(prepared.register().state()) - before, rise);
     prepared
-        .weigh_pay_fight(&catalog, &PayFightAsks::default(), &resolver)
+        .weigh_pay_fight(&catalog, &PayFightAsks::default(), None, &[], &resolver)
         .expect("the close is weighed");
     let orders = prepared
         .register()

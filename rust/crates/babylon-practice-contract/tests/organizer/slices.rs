@@ -440,12 +440,7 @@ fn a_contract_the_organization_won_brings_its_rise_on_a_slices_own_hours() {
     // periods 2 and 3 of the last year, is $640; a year of dues on $1,000 of pay is $260.
     let pay = 1_000_000_000;
     let book = third.state.organization.as_mut().expect("the book");
-    book.contracts = vec![OrganizationContract {
-        site_id: SITE,
-        unit_id: UNIT,
-        from_period: 2,
-        rise_micros_per_hour: 1_000_000,
-    }];
+    book.contracts = vec![OrganizationContract::won(SITE, UNIT, 2, 1_000_000).expect("a term")];
     practice_contract::validate_organizer_pair(&config, &third.state)
         .expect("a book with a won contract is valid");
     let mut facts = invited_facts(pay, None, None);
@@ -914,6 +909,60 @@ fn the_organization_may_call_only_where_its_roster_holds_members() {
     assert!(serde_json::to_string(&call_at(Some(ELSEWHERE)))
         .expect("encodes")
         .contains(r#""workplace":{"site_id":"#));
+}
+
+/// Until a contract's last period the organization calls no stoppage at the workplace it covers
+/// (PF11, ADR323 F6): a call that would resolve in the contract's term is refused with a reason the
+/// player sees; a call elsewhere is not; once the last period has passed, it may call there again.
+#[test]
+fn the_organization_calls_no_stoppage_where_its_contract_runs() {
+    let (config, mut first, _, _, _) = slices_at_two_workplaces();
+    let own = config.strike.expect("the campaign offers a call");
+    let resolves = practice_contract::preview_organizer(
+        &config,
+        &first.state,
+        &support::command(&config, &first.state, call_at(None)),
+    )
+    .expect("the call previews")
+    .resolves_period;
+    let refusal = |state: &OrganizerState, choice| {
+        practice_contract::preview_organizer(
+            &config,
+            state,
+            &support::command(&config, state, choice),
+        )
+        .expect("the choice previews")
+        .refusal
+    };
+    let book = first.state.organization.as_mut().expect("the book");
+    let mut contract =
+        OrganizationContract::won(own.site_id, own.unit_id, 1, 1_000_000).expect("a term");
+    assert_eq!(
+        contract.last_period,
+        practice_contract::CONTRACT_TERM_PERIODS,
+        "a term of 58 four-week periods from its first"
+    );
+    contract.last_period = resolves;
+    book.contracts = vec![contract];
+    practice_contract::validate_organizer_pair(&config, &first.state)
+        .expect("a book with a running contract is valid");
+    assert_eq!(
+        refusal(&first.state, call_at(None)),
+        Some(OrganizerRefusal::StrikeUnderContract),
+        "the call would resolve in the contract's last period"
+    );
+    assert_eq!(
+        refusal(&first.state, call_at(Some(ELSEWHERE))),
+        None,
+        "the contract covers its own workplace only"
+    );
+    let book = first.state.organization.as_mut().expect("the book");
+    book.contracts[0].last_period = resolves - 1;
+    assert_eq!(
+        refusal(&first.state, call_at(None)),
+        None,
+        "the contract has ended: the organization may call"
+    );
 }
 
 /// A workplace where a whole member group is paid a wage, as the close writes it into the book.

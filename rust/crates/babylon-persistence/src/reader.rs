@@ -1,7 +1,7 @@
 //! Fog-safe read-only Archive reader and explicit reader-role provisioning.
 //!
 //! `SemanticArchiveReaderV1` is the split read-only counterpart of
-//! [`SemanticArchiveStore`](crate::SemanticArchiveStoreV1): it exposes
+//! [`SemanticArchiveStore`](crate::SemanticArchiveStore): it exposes
 //! search and projection reads and is structurally incapable of schema
 //! installation, knowledge grants, or receipt materialization. Client
 //! credentials ship with the client, so fog is enforced by the `PostgreSQL`
@@ -337,7 +337,7 @@ fn connection_target_error(error: &CatalogError) -> SemanticArchiveReaderError {
 ///
 /// Writer operations (`install_schema`, `grant_knowledge`,
 /// `materialize_receipt`, worker sweeps) are unrepresentable on this type;
-/// [`SemanticArchiveStore`](crate::SemanticArchiveStoreV1) and the runtime
+/// [`SemanticArchiveStore`](crate::SemanticArchiveStore) and the runtime
 /// binary remain the sole writers.
 #[derive(Clone)]
 pub struct SemanticArchiveReader {

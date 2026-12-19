@@ -1233,7 +1233,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::CountyGovernment"
 consumer = "rust/crates/babylon-client/src/organizer/government_read.rs::CountyGovernmentPage"
-effect = "Elections and government, the reform route: the organizer's Campaign and Government readings declare, file, canvass and move a bill; the Election notice opens on each count."
+effect = "Elections and government, the reform route: the organizer's Campaign and Government readings declare (county relief among the programmes, the Director's ruling of 2026-12-19 that a county race is winnable), file, canvass and move a bill; county relief in force pays the relief session's units at its price; the Election notice opens on each count."
 
 [[subsystem]]
 id = "feature/live-wiki-tooltips"

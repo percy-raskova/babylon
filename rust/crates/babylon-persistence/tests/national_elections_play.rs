@@ -30,7 +30,8 @@ use babylon_practice_contract::{
     OrganizerAllocation, OrganizerBill, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
     OrganizerConfig, OrganizerElectionCycle, OrganizerElectionTerms, OrganizerHearingOffer,
     OrganizerInquiry, OrganizerMeetingOrder, OrganizerMemberHours, OrganizerProgramme,
-    OrganizerRate, OrganizerState, OrganizerStrikeTerms, PartyLine, Road, TreeNodeId,
+    OrganizerRate, OrganizerReliefUnit, OrganizerState, OrganizerStrikeTerms, PartyLine, Road,
+    TreeNodeId,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -104,6 +105,9 @@ struct Options {
     file_from: u64,
     /// The county pay floor the programme pledges and the seat moves, in micros an hour.
     floor_micros: i128,
+    /// The county relief the programme pledges and the seat moves, in basis points of the county's
+    /// unit price of relief; none where unset (the Director's ruling of 19 December 2026).
+    relief_bps: Option<i128>,
     /// Site identities (hex prefixes) of the workplaces to investigate, in order.
     workplaces: Vec<String>,
 }
@@ -125,6 +129,7 @@ impl Options {
             doors_from: env("BABYLON_ELECTION_DOORS_FROM").unwrap_or(doors_default),
             file_from: env("BABYLON_ELECTION_FILE_FROM").unwrap_or(42),
             floor_micros: env::<i128>("BABYLON_ELECTION_FLOOR_CENTS").unwrap_or(2_000) * 10_000,
+            relief_bps: env("BABYLON_ELECTION_RELIEF_BPS"),
             workplaces: std::env::var("BABYLON_ELECTION_WORKPLACES")
                 .unwrap_or_else(|_| "5a0e9063,677b2cf2".to_owned())
                 .split(',')
@@ -233,6 +238,7 @@ fn first_cycle(terms: &OrganizerElectionTerms) -> OrganizerElectionCycle {
 )]
 fn wishes(
     options: &Options,
+    relief: Option<OrganizerReliefUnit>,
     chosen: &[OrganizerStrikeTerms],
     memory: &mut Memory,
     config: &OrganizerConfig,
@@ -294,13 +300,25 @@ fn wishes(
         let campaign = election.and_then(|book| book.campaign.as_ref());
         let seats = election.map_or(0, |book| book.seats.len());
         if seats > 0 && !memory.moved {
-            wishes.push((
-                OrganizerChoice::MoveBill {
-                    bill: OrganizerBill::CountyPayFloor(OrganizerRate {
-                        hourly_micros: options.floor_micros,
-                    }),
+            wishes.push(relief.map_or_else(
+                || {
+                    (
+                        OrganizerChoice::MoveBill {
+                            bill: OrganizerBill::CountyPayFloor(OrganizerRate {
+                                hourly_micros: options.floor_micros,
+                            }),
+                        },
+                        "move the county pay floor",
+                    )
                 },
-                "move the county pay floor",
+                |unit| {
+                    (
+                        OrganizerChoice::MoveBill {
+                            bill: OrganizerBill::CountyRelief(unit),
+                        },
+                        "move county relief",
+                    )
+                },
             ));
         }
         let standing = campaign.filter(|_| period <= cycle.count);
@@ -379,6 +397,7 @@ fn wishes(
                         }),
                         order_when_short: None,
                         private_pay_floor: None,
+                        county_relief: relief,
                     },
                 },
                 "declare the campaign",
@@ -454,7 +473,14 @@ fn choose(
     let config = live.material().organizer_config().expect("the organizer");
     let state = live.material().organizer_state().expect("the organizer");
     let mut refused = Vec::new();
-    for (choice, why) in wishes(options, chosen, memory, config, state) {
+    let relief = options.relief_bps.and_then(|bps| {
+        live.material()
+            .county_review()
+            .map(|county| OrganizerReliefUnit {
+                unit_micros: county.config().unit_price_micros * bps / 10_000,
+            })
+    });
+    for (choice, why) in wishes(options, relief, chosen, memory, config, state) {
         match admit(live, choice) {
             Ok(accepted) => return (Some((accepted, why)), refused),
             Err(error) => refused.push(format!("{why}: {error}")),
@@ -900,13 +926,17 @@ fn opening_line(
         .as_ref()
         .expect("the game's organizer campaigns");
     format!(
-        "ELECTION OPEN: road {:?} session {} declare-from {} doors-from {} file-from {} floor {} | home seat {} canvass {:x} cycle {:?} parties {:?} | county workplaces {} chosen [{}] | money {opening} world {}",
+        "ELECTION OPEN: road {:?} session {} declare-from {} doors-from {} file-from {} floor {} relief {:?} bps of the unit price {} | home seat {} canvass {:x} cycle {:?} parties {:?} | county workplaces {} chosen [{}] | money {opening} world {}",
         options.plan,
         options.session,
         options.declare_from,
         options.doors_from,
         options.file_from,
         m(options.floor_micros),
+        options.relief_bps,
+        live.material()
+            .county_review()
+            .map_or(0, |county| county.config().unit_price_micros),
         terms.home_seat,
         terms.canvass_cell,
         first_cycle(terms),

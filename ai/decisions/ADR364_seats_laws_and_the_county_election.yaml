@@ -620,6 +620,26 @@ ADR364_seats_laws_and_the_county_election:
     BABYLON_ELECTION_FLOOR_CENTS=3600); BABYLON_ELECTION_CYCLE picks a later
     cycle. Money was exact at every close.
 
+    Two plays on the default schedule (declare at 8, doors from 41, file
+    at 42) ran to period 58 on 2026-12-19 with relief at twice the unit
+    price and a $36 county pay floor, exit 0, money exact at every close.
+    No seat was won, so no bill was moved and no roll call was held.
+    Larger party's primary at 47: 5,254 for the incumbents, 1,959 for the
+    organization, with 11,379 of 46,809 households reached. Petition's
+    general at 51: 3,465 to 2,364, with 17,796 of 46,806 reached. The
+    fourth run's $36 pledge alone took 847 and 633. The county's relief
+    session paid its 70,993 units ($3.68 million a period) to period 20
+    and nothing from 21 on. Its first-class claims passed its budget, it
+    borrowed from 22, it skipped its debt service from 33, and its rate
+    reached the 18 per cent cap at 40; it owed $1.66 billion at 58. The
+    count still values each relief household's units at the price in
+    force whether or not the session paid them, so the standing vote
+    counts relief the county does not pay, and a relief law won would pay
+    nothing while the bind holds. Whether the count reads relief as paid
+    is open for the Director. Runs: BABYLON_ELECTION_ROAD=larger or
+    petition, BABYLON_ELECTION_RELIEF_BPS=20000,
+    BABYLON_ELECTION_FLOOR_CENTS=3600, BABYLON_TICK_PERIODS=58.
+
     Steps 0 to 6, 8 and 10 to 14 of the build plan are built on
     claude/project-thread-20k0bz (2026-12-16 and 17, commits 77416f2 to
     8f0b1b9): law rows and bodies, the count and the primary with the

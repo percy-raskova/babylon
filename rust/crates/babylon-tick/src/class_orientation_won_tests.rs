@@ -137,6 +137,7 @@ fn receipts<'a>(
         programs: &[],
         labor_use: labor,
         movement,
+        residents: &[],
     }
 }
 

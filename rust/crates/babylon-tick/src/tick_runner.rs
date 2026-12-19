@@ -2676,8 +2676,17 @@ where
                         &mut journal,
                     )
                     .map_err(|message| transaction_error(identity, message))?;
-                    babylon_practice_contract::keep_engagement_sanctuary(&mut next, &sanctuary);
-                    babylon_practice_contract::keep_engagement_informants(&mut next, &informants);
+                    // The household pools the next period's fights are dealt: those of the
+                    // county the organization fights in (ADR368 and ADR369 as amended 2026-12-18).
+                    let county = candidate.organizer_engagement_county(config);
+                    babylon_practice_contract::keep_engagement_sanctuary(
+                        &mut next, &sanctuary, county,
+                    );
+                    babylon_practice_contract::keep_engagement_informants(
+                        &mut next,
+                        &informants,
+                        county,
+                    );
                     let catalog = organizer_catalog.ok_or_else(|| {
                         transaction_error(
                             identity,

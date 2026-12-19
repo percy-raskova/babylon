@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 
 use babylon_kernel::currency::Currency;
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{DomesticCounty, EconomicLocation};
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitState, MerchantRole,
     OrganizationAccountId, OrganizationPaymentOrder,
@@ -22,13 +22,30 @@ use super::organization_meeting;
 use super::MaterialWorldError;
 use super::PayFightRegister;
 
+/// The organization's home county: the location of the household its collection mandate names,
+/// the organizer's own, which the state carries as a final-demand principal with its location.
+/// None where the campaign names no such household or the household lives in no county.
+#[must_use]
+pub(super) fn home_county(
+    state: &MaterialCircuitState,
+    config: &OrganizerConfig,
+) -> Option<DomesticCounty> {
+    let collection = config.collection.as_ref()?;
+    state
+        .final_demand_principals
+        .iter()
+        .find(|principal| principal.id.as_bytes() == collection.household_principal_id)
+        .and_then(|principal| match principal.location {
+            EconomicLocation::County(county) => Some(county),
+            EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => None,
+        })
+}
+
 /// The business a doctrine declaration's money price pays, by a rule that reads only the world:
 /// the retail merchant site with the lowest id whose location is the organization's home county
-/// and whose own account the monetary book holds.
+/// ([`home_county`]) and whose own account the monetary book holds.
 ///
-/// The organization's home county is the location of the household its collection mandate names,
-/// the organizer's own: the state carries it as a final-demand principal with its location. A
-/// retail merchant is the catalog's one clean business tag for a shop that sells to the public,
+/// A retail merchant is the catalog's one clean business tag for a shop that sells to the public,
 /// the kind of business an organization rents a room and buys supplies from. The payment buys no
 /// goods: it is a gift in the cost book, as bail is.
 ///
@@ -41,16 +58,10 @@ pub(super) fn payee(
     state: &MaterialCircuitState,
     config: &OrganizerConfig,
 ) -> Option<AccountId> {
-    let collection = config.collection.as_ref()?;
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return None;
     };
-    let home = state
-        .final_demand_principals
-        .iter()
-        .find(|principal| principal.id.as_bytes() == collection.household_principal_id)
-        .map(|principal| principal.location)
-        .filter(|location| matches!(location, EconomicLocation::County(_)))?;
+    let home = EconomicLocation::County(home_county(state, config)?);
     catalog
         .merchants
         .iter()

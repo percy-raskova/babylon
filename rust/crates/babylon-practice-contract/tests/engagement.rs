@@ -425,21 +425,25 @@ fn households_standing_with_the_movement_give_it_sanctuary() {
             household: [5; 32],
             persons: 2,
             of: 90,
+            county: *b"26163",
         },
         EngagementSanctuary {
             household: [6; 32],
             persons: 40,
             of: 50,
+            county: *b"26163",
         },
         EngagementSanctuary {
             household: [7; 32],
             persons: 0,
             of: 70,
+            county: *b"26163",
         },
         EngagementSanctuary {
             household: [8; 32],
             persons: 30,
             of: 60,
+            county: *b"26163",
         },
     ];
     let deck = babylon_practice_contract::movement_deck(
@@ -505,11 +509,49 @@ fn households_standing_with_the_movement_give_it_sanctuary() {
 }
 
 #[test]
+fn the_movement_deck_deals_at_most_four_sanctuary_cards_from_the_pools_with_the_most() {
+    let sanctuary: Vec<EngagementSanctuary> = (1..=7)
+        .map(|byte| EngagementSanctuary {
+            household: [byte; 32],
+            persons: u64::from(byte) * 10,
+            of: 100,
+            county: *b"26163",
+        })
+        .collect();
+    let deck = babylon_practice_contract::movement_deck(
+        &roster(),
+        &BTreeSet::new(),
+        &[],
+        0,
+        1,
+        &[],
+        &sanctuary,
+    );
+    let mut persons: Vec<u64> = deck
+        .iter()
+        .filter(|card| card.kind == EngagementCardKind::Sanctuary)
+        .map(|card| card.people)
+        .collect();
+    persons.sort_unstable();
+    assert_eq!(
+        persons,
+        vec![40, 50, 60, 70],
+        "the four pools with the most persons standing with the movement"
+    );
+    assert_eq!(
+        babylon_practice_contract::ENGAGEMENT_SANCTUARY_CARDS_MAX,
+        babylon_practice_contract::ENGAGEMENT_INFORMANT_CARDS_MAX,
+        "Sanctuary is capped like the State's informants"
+    );
+}
+
+#[test]
 fn households_city_pd_runs_informants_from_sit_at_the_states_table() {
     let pool = |tag: u8, persons: u64, of: u64| EngagementInformant {
         household: [tag; 32],
         persons,
         of,
+        county: *b"26163",
     };
     let side = EngagementStateSide {
         informants: vec![

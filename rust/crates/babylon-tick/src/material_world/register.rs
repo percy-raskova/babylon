@@ -1005,6 +1005,7 @@ impl MaterialWorldRegister {
             state,
         )?;
         super::engagement::offer(
+            &self.state,
             self.city_pd.as_ref(),
             forces,
             rng,
@@ -1736,6 +1737,14 @@ impl PreparedMaterialWorld {
         )
     }
 
+    /// The county `config`'s organization fights its engagements in, whose household pools the
+    /// period's close keeps for the next period's fights (ADR368 and ADR369 as amended
+    /// 2026-12-18); see [`super::engagement::engagement_county`].
+    #[must_use]
+    pub(crate) fn organizer_engagement_county(&self, config: &OrganizerConfig) -> Option<[u8; 5]> {
+        super::engagement::engagement_county(&self.register.state, config)
+    }
+
     /// Fight the organization's engagement of this period (Contact): deal the decks from the
     /// opening book, City PD's opening register and the forces, with the members `detentions`
     /// holds kept out, and replay the duel the command sealed.
@@ -1752,6 +1761,7 @@ impl PreparedMaterialWorld {
         engagement: &OrganizerEngagement,
     ) -> Result<OrganizerEngagementRecord, MaterialWorldError> {
         let offer = super::engagement::offer(
+            &self.register.state,
             self.city_pd_opening.as_ref(),
             &self.forces,
             rng,

@@ -1,6 +1,6 @@
 # Elections and government: design
 
-**Date:** 16 December 2026. **Status:** Proposed. Draft decision record:
+**Date:** 16 December 2026. **Status:** Accepted by the Director on 19 December 2026 ("Yes, winnable": a county race is winnable through county relief, D.2). Decision record:
 [ADR364](../../../ai/decisions/ADR364_seats_laws_and_the_county_election.yaml). Drafted against
 `origin/dev` at `096b43dda` and against PR #1231 (`claude/project-thread-wuhu46`, not merged) at
 `b2ef072e3`. Amended the same day, after the Director ruled on the four questions of Section H:
@@ -612,6 +612,7 @@ LawRow
 | County pay floor | Place | (site, unit) rows at workplaces the county's account funds | each row's rate; its scheduled hours | a `RateOrder` at each opening for every covered row under the floor; the county's grant to that workplace, raised by exactly the lifted rows' hours times the rise | a household with persons at work on a lifted row: the rise, times its hours, times 13 |
 | Order when short | Place | the county's debt book | nothing | `DebtBook.protects`, in place of the owners' rule `DebtBook::choose` | none: it changes no household's row directly |
 | Private pay floor | Place | employers in the county | nothing | nothing: preempted (D.4) | none |
+| County relief (19 December) | Place | the county's relief roll | the units each household holds | the relief session of each period the row is in force pays each unit at the row's price where that is above the unit price; the county's money bounds it as it bounds every line | a household holding units: the rise, times its units, times 13 |
 | Minimum wage (Observed) | State 26 | employers in Michigan | not read by the economy yet | nothing yet | none |
 | Local labour preemption (Observed) | State 26 | local governmental bodies | the levers a lower row uses | the status `preempted` on a covered lower row | none |
 | Public strike ban (Observed) | State 26 | public employees | not read yet (C.3) | nothing yet | none |
@@ -621,6 +622,15 @@ The Michigan minimum wage row is a schedule: $12.48 from 21 February 2025 (perio
 January 2026 (period 14), $15.00 from 1 January 2027 (period 27), then indexed (2025 PA 1). The
 economy does not read it yet. The surface says so in those words (UI-07). Making every employer obey
 it changes the measured economy, so it sits behind a switch with a baseline ceremony (F.4).
+
+County relief was added by the Director's ruling of 19 December 2026 ("Yes, winnable", answering
+whether a county race can be won, through county relief, as a trade-union strike can). It is the
+lever that moves the relief roll, which is about three in four of the households the county pays at
+the opening, so a campaign that pledges it and reaches more of its district's county-paid
+households than it leaves unreached takes the seat (ADR364 R24). On Wayne's opening the least reach
+that wins district 1 with relief at twice the unit price is 26,800 of its 46,768 households, 2,730
+votes to 2,726 (`national_standing_electorate`). No row of Michigan preempts it: it is the county's
+own spending.
 
 The county pay floor is not preempted. 2015 PA 105 defines "employer" to exclude a local
 governmental body (MCL 123.1383), so the county's wages for its own workers are outside the act.
@@ -888,8 +898,8 @@ Deferred, with the reason for each:
   federal body after it. Neither is ruled.
 - The unlawful-strike tag's effect, City PD's rows as budget levers (collision with PR #1231).
 - The seat's salary and drift in office.
-- Paid door hours; the relief roll as a lever; the ballot initiative of Charter 7.112 (its
-  threshold was not read).
+- Paid door hours; the ballot initiative of Charter 7.112 (its threshold was not read). The relief
+  roll became a lever on 19 December 2026 (county relief, D.2).
 - Courts; land use; licensing and environmental rules.
 - Program 25 (ADR127 to ADR140) is not ported. Nothing here reads it.
 

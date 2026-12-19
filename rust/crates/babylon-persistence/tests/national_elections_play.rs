@@ -8,6 +8,8 @@
 //! The roads (`BABYLON_ELECTION_ROAD`): `none` (the baseline: the same growth and no campaign),
 //! `larger` and `smaller` (the party's primary for the home district), and `petition` (without
 //! party affiliation, filed only once the petition holds the signatures the statute asks).
+//! `BABYLON_ELECTION_RELIEF_BPS` pledges county relief at that share of the unit price, which a
+//! seat then moves (ADR364 R24), and `BABYLON_ELECTION_CYCLE` runs for a later cycle than 2028's.
 //!
 //! `cargo test -p babylon-persistence --test national_elections_play -- --ignored --nocapture`
 use std::fmt::Write as _;
@@ -99,6 +101,8 @@ struct Options {
     plan: Plan,
     /// The period from which the campaign is declared.
     declare_from: u64,
+    /// The election the play runs for, by its place in the game's cycles: 0 for 2028's.
+    cycle: usize,
     /// The period from which the members go to doors and the organizer canvasses.
     doors_from: u64,
     /// The period from which a filing in a party's primary is made.
@@ -126,6 +130,7 @@ impl Options {
                 .unwrap_or_else(|_| "adjusted/tick-third".to_owned()),
             plan,
             declare_from: env("BABYLON_ELECTION_DECLARE_FROM").unwrap_or(8),
+            cycle: env("BABYLON_ELECTION_CYCLE").unwrap_or(0),
             doors_from: env("BABYLON_ELECTION_DOORS_FROM").unwrap_or(doors_default),
             file_from: env("BABYLON_ELECTION_FILE_FROM").unwrap_or(42),
             floor_micros: env::<i128>("BABYLON_ELECTION_FLOOR_CENTS").unwrap_or(2_000) * 10_000,
@@ -226,9 +231,13 @@ struct Memory {
     never_qualified: bool,
 }
 
-/// The cycle the play runs for: the first.
-fn first_cycle(terms: &OrganizerElectionTerms) -> OrganizerElectionCycle {
-    *terms.cycles.first().expect("the game holds an election")
+/// The cycle the play runs for: `BABYLON_ELECTION_CYCLE`'s place in the game's cycles, the first
+/// unless set.
+fn the_cycle(terms: &OrganizerElectionTerms, options: &Options) -> OrganizerElectionCycle {
+    *terms
+        .cycles
+        .get(options.cycle)
+        .expect("the game holds the election")
 }
 
 /// The orders the play would give this period, best first, each with why.
@@ -295,7 +304,7 @@ fn wishes(
     // The campaign's deadlines first, then a demand about to lapse, then the campaign's doors.
     let mut doors = Vec::new();
     if let (Some(road), Some(terms)) = (options.plan.road(), config.election.as_ref()) {
-        let cycle = first_cycle(terms);
+        let cycle = the_cycle(terms, options);
         let election = state.election.as_ref();
         let campaign = election.and_then(|book| book.campaign.as_ref());
         let seats = election.map_or(0, |book| book.seats.len());
@@ -926,10 +935,11 @@ fn opening_line(
         .as_ref()
         .expect("the game's organizer campaigns");
     format!(
-        "ELECTION OPEN: road {:?} session {} declare-from {} doors-from {} file-from {} floor {} relief {:?} bps of the unit price {} | home seat {} canvass {:x} cycle {:?} parties {:?} | county workplaces {} chosen [{}] | money {opening} world {}",
+        "ELECTION OPEN: road {:?} session {} declare-from {} cycle {} doors-from {} file-from {} floor {} relief {:?} bps of the unit price {} | home seat {} canvass {:x} cycle {:?} parties {:?} | county workplaces {} chosen [{}] | money {opening} world {}",
         options.plan,
         options.session,
         options.declare_from,
+        options.cycle,
         options.doors_from,
         options.file_from,
         m(options.floor_micros),
@@ -939,7 +949,7 @@ fn opening_line(
             .map_or(0, |county| county.config().unit_price_micros),
         terms.home_seat,
         terms.canvass_cell,
-        first_cycle(terms),
+        the_cycle(terms, options),
         terms.parties,
         config.county_workplaces.len(),
         chosen

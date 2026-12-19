@@ -1,9 +1,20 @@
 ADR364_seats_laws_and_the_county_election:
-  status: proposed
+  status: accepted
   date: '2026-12-16'
   title: A seat is held by an organization and a body pursues what the class holding its majority takes; a county election is counted household by household from what each known slate would leave in a household's own books; a law is a row won by a roll call, void where a row above it forbids it
   evidence_class: Designed
   authority:
+    - >-
+      Director, 2026-12-19 00:57Z, relayed by the coordinator (verbatim):
+      "Yes, winnable". It answered the coordinator's question "Elections wait
+      for your design OK and one choice: can a county race be won? I suggest
+      yes, through county relief, like your strike ruling." So this record is
+      accepted as designed, with the rulings of 16 and 17 December below, and
+      a county race is winnable by the organization through county relief,
+      as a trade-union strike is winnable (the ledger's strike rulings of 17
+      and 18 December): the win is real and paid visibly, and it teaches the
+      limit of reform. R24 records what makes a race winnable in the build
+      and where that is tested.
     - >-
       Director, 2026-12-16, relayed by the coordinator (verbatim): "once the
       state and federal governments are built, here's where we can actually
@@ -11,8 +22,9 @@ ADR364_seats_laws_and_the_county_election:
       electoral and government system, which effectively opens up the DSA play
       route." Then: "nope i say we build it in for january 8 and try to
       squeeze it in". This record is the design the Director asked for. The
-      Director has not ruled on it as a whole; the four questions of the
-      design's Section H were ruled the same day (below).
+      four questions of the design's Section H were ruled the same day
+      (below), the fifth on 17 December, and the whole on 19 December
+      (above).
     - >-
       Standing rulings relayed with the ask: a legislature pursues what the
       class holding its seats takes, United States governments open held by
@@ -346,6 +358,52 @@ ADR364_seats_laws_and_the_county_election:
     apart from the count. Each is an invented score or a die, where the
     engine has a household's own books and an exact count (Constitution
     Article III, Amendment AM).
+
+    R24. A COUNTY RACE IS WINNABLE THROUGH COUNTY RELIEF. Ruled by the
+    Director on 19 December 2026 ("Yes, winnable"). The list of levers (R11)
+    gains (d) county relief: a row of the county's own account, on its
+    relief roll, that sets what one unit of relief pays a period (lever
+    county_relief, scope relief_roll, value relief_unit). A place writes it,
+    no row of Michigan preempts it, and two rows compose by the higher. A
+    campaign may pledge it beside the other levers, and a seat may move it.
+    The count (R5) reads it on a household's own books and nowhere else: a
+    reached household holding units would hold them at the pledged price
+    where that is higher, so it votes for the slate that pledges it when its
+    units times the rise, for 13 periods, exceed the hour a vote costs. A
+    household holding no unit gains nothing from it, and the payroll and the
+    relief roll the campaign did not reach keep the holder (R19). No curve
+    and no new number enter the count: the price is the programme's own
+    pledge, and the unit price, the going wage and vote_hours are the
+    existing figures. What makes a race winnable is reach. The relief roll
+    is about three in four of the households the county pays at the opening
+    (70,301 on relief only and 692 on both, against 24,451 on the payroll
+    only), so a campaign that pledges county relief and reaches more of its
+    district's county-paid households than it leaves unreached takes the
+    seat, and one that does not campaign is never counted and takes nothing.
+    In force, the row is read by the economy as the pay floor is: the
+    county's relief session of a period in which a row is in force pays each
+    unit at the row's price where that is higher (county_law::relief_config),
+    so the lines it announces, paid at the next opening, carry the raise, and
+    the county's money bounds them as it bounds every line. The count of that
+    period reads the same price. A law won is credited to the state (the
+    legislative route's first ruling, 17 December): the relief is paid from
+    the county's account and the households see it as the county's, which is
+    the limit of reform the strike rulings teach. The client's Campaign
+    reading offers a relief programme at twice what a unit pays now
+    (RELIEF_PLEDGE_TIMES, a Designed figure of the reading's menu only,
+    because the client has no rate editor); the engine reads any price a
+    programme pledges. Where tested: babylon-practice-contract
+    tests/government/law.rs
+    (county_relief_is_the_countys_own_lever_and_composes_by_the_higher) and
+    tests/government/election.rs
+    (a_reached_household_on_relief_votes_for_county_relief_that_pays_its_unit_more,
+    county_relief_wins_a_seat_only_where_the_campaign_reached_more_than_it_left);
+    babylon-tick material_world/county_law_tests.rs
+    (county_relief_in_force_pays_each_unit_of_the_session_at_its_price) and
+    material_world/campaign_slates_tests.rs
+    (a_campaign_of_county_relief_wins_the_home_seat_at_51_and_is_seated_at_53);
+    babylon-persistence tests/national_elections_play.rs, the measured play
+    on the game's own Wayne (implementation_status).
   consequences: |
     The electoral road has two counts a cycle and a choice of road for each
     seat: the larger party's primary decides in August (period 47 in 2028),
@@ -501,8 +559,9 @@ ADR364_seats_laws_and_the_county_election:
       (c) A Designed two-year county term, the law before the 2024 election;
       a count every 26 periods, and a departure from the law in force.
     - >-
-      Open. Whose is the payroll's standing vote once a seat has changed
-      hands? (a) The body's holder, where it stands on the household's
+      Ruled by the owner 2026-12-17, as recommended (a). Whose is the
+      payroll's standing vote once a seat has changed hands? (a) The body's
+      holder, where it stands on the household's
       ballot, as R19 has it (recommended: the ruled option's words are "the
       households the body pays vote to keep it", and the county pays under
       the appropriation the body's majority passes; it gives the incumbents'
@@ -513,6 +572,47 @@ ADR364_seats_laws_and_the_county_election:
       owners' money exists. Either is one function of the count (step 11),
       and at the opening the two give the same count.
   implementation_status: |
+    2026-12-19, after the Director accepted the record ("Yes, winnable"):
+    the branch was merged with origin/dev (the verdict at period 260,
+    Contact, class orientation, the card rulings, the wiring gate and the
+    decisions ledger), and county relief was built (R24): the lever, the
+    count's reading of a relief pledge, the relief session paying each unit
+    at the price in force, and the Campaign reading's relief programme.
+    Elections are live in the game loop: the county's period
+    (county_review_execution::resolve) holds the filings, the primary, the
+    general count, the seating, the roll call and the law after each
+    session, and the client's Campaign, Government and Election readings
+    show them. Measured on Wayne's opening (national_standing_electorate):
+    relief at twice the unit price wins district 1 once its doors have
+    reached 26,800 of the district's 46,768 households (2,730 votes to
+    2,726; one door fewer loses 2,727 to 2,729); reaching nobody loses to
+    6,391; reaching all wins 4,758 to 0. Measured on the game's real tick
+    (national_elections_play, smaller party's road, relief at twice the unit
+    price): with the members sent to doors from period 20 the organization
+    stopped growing (31 workers at 51), its doors reached 506 households,
+    and the general count of 51 went to the incumbents 5,759 to 58: a race
+    is won by reach, and doors taken from growth too early cost the race.
+    Two more plays declared at 39, sent the members to doors from 40 and
+    filed on the smaller party's road at 42: the members stopped at 3,367
+    workers and the doors reached 18,373 households (18,569 with the
+    workplaces' reach, 39.7 per cent of district 1). The general count of
+    51 went to the incumbents 3,369 to 1,896 with relief alone, and 3,369
+    to 2,435 with relief and a $36 county pay floor. At 51 the standing
+    vote is smaller than at the opening, so from these counts the seat
+    would turn at about 54 per cent of the district reached with relief
+    alone and about 48 per cent with the floor beside it: some 3,700 doors
+    more than the plays reached. The play's policy grows the organization
+    by ADR363 and its members' doors reach about half a household a worker
+    a period, so on this policy the first race is lost narrowly and the
+    seat waits for the 2032 count at 103, as the design's F.2 foresaw. A
+    play to 103 runs past two hours of the measuring machine and was not
+    finished: one was stopped at period 47, holding 8,493 workers with no
+    campaign. Runs: BABYLON_ELECTION_ROAD=smaller,
+    BABYLON_ELECTION_RELIEF_BPS=20000, BABYLON_ELECTION_DECLARE_FROM=39,
+    BABYLON_ELECTION_DOORS_FROM=40, BABYLON_ELECTION_FILE_FROM=42 (and
+    BABYLON_ELECTION_FLOOR_CENTS=3600); BABYLON_ELECTION_CYCLE picks a later
+    cycle. Money was exact at every close.
+
     Steps 0 to 6, 8 and 10 to 14 of the build plan are built on
     claude/project-thread-20k0bz (2026-12-16 and 17, commits 77416f2 to
     8f0b1b9): law rows and bodies, the count and the primary with the

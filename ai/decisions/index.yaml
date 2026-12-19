@@ -77,7 +77,7 @@ decisions:
     file: ADR365_class_bodies_and_the_fundamental_theorem_in_hours.yaml
   ADR364_seats_laws_and_the_county_election:
     title: A seat is held by an organization and a body pursues what the class holding its majority takes; a county election is counted household by household from what each known slate would leave in a household's own books; a law is a row won by a roll call, void where a row above it forbids it
-    status: proposed
+    status: accepted
     date: '2026-12-16'
     file: ADR364_seats_laws_and_the_county_election.yaml
   ADR363_the_organization_grows_before_a_call:

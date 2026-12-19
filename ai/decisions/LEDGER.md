@@ -159,6 +159,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR372](ADR372_local_fulfillments_and_the_public_money_loop.yaml) | 2026-12-18 | accepted | The local fulfillment family holds every household need and want hand-over; closing the public money loop (grants sized to a shortfall, the rest to household support, payouts without a period cap) was built and measured, does not stop the… |  |
 | [ADR371](ADR371_machines_age_by_irs_class_life_run_or_idle.yaml) | 2026-12-18 | accepted | Every installed machine ages one period each period, run or idle, over its trade's IRS class life (Rev. Proc. 87-56) at 13 periods a year; its value moves straight-line over that life and it retires at the end of it |  |
 | [ADR369](ADR369_city_pd_runs_informants_from_fascist_and_liberal_households.yaml) | 2026-12-18 | accepted | City PD's informant act is node 4 of the State's tree; while the State holds it, City PD's Contact deck carries one Informant card for each of the few household pools with the most persons who would inform, every person at the fascist corn… |  |
 | [ADR368](ADR368_sanctuary_cards_from_households_standing_with_the_movement.yaml) | 2026-12-18 | accepted | Contact's household cards start with Sanctuary, one card for each household pool whose persons stand at the revolutionary corner, read as the last period closed; informant cards wait on the State tree's informant ruling |  |

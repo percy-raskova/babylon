@@ -1,0 +1,128 @@
+ADR372_local_fulfillments_and_the_public_money_loop:
+  status: accepted
+  date: '2026-12-18'
+  title: The local fulfillment family holds every household need and want hand-over; closing the public money loop (grants sized to a shortfall, the rest to household support, payouts without a period cap) was built and measured, does not stop the quiet country's slide, and is not adopted
+  issue: PER-380
+  evidence_class: Designed (the row limit); Measured (the loop fix, rejected)
+  authority:
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "It can turn. At least one fall
+      recovers by itself. A slump is fine, a one-way slide is not." And G4:
+      the 260-period proof that the country holds stays the later proof.
+    - >-
+      PER-380 ruling (2026-12-03, coordinator under the Director's
+      delegation, recorded in ADR341 P13 and ADR362's authority): a public
+      budget follows its receipts; a deficit is covered by debt.
+    - >-
+      ADR266: household support and provider operating grants enter paired
+      expense and income accounts; owners are paid within the captured
+      fraction, cap and cash floor.
+    - >-
+      The opening's records plan of 2026-11-20
+      (docs/superpowers/plans/2026-11-20-opening-stage-4b-records.md,
+      decision 4): under format 23 the local fulfillment family holds
+      MAX_HOUSEHOLD_NEEDS plus MAX_HOUSEHOLD_WANTS rows. Planned, never
+      built.
+    - >-
+      Main session, 2026-12-18: the diagnosis of the quiet country's one-way
+      slide on origin/dev e00a2a625 and the fix to test, under the
+      Director's standing word for Babylon dev work ("just do it",
+      2026-12-17), with the instruction to measure and report rather than
+      stack guesses if the fix does not stop the slide.
+  context: |
+    With nobody playing, the national economy slides one way. On the
+    age-wear build (ADR371) county households at work fall from 163.2
+    million at period 1 to 131.0 million at period 60 and everyone at work
+    (abroad included) from 3.57e9 to 2.23e9; services made fall from 838 to
+    685 (thousand millions at each period's posted prices). ADR343 G1.3 says
+    a slump is fine and a one-way slide is not.
+
+    The diagnosis on e00a2a625 found that workers were not short; demand
+    was. Households spend what they receive and their income fell. Money
+    collected, unspent, in a public loop: a county's budget (its receipts
+    and a thirteenth of its idle cash, PER-380) went almost wholly to
+    operating grants (178 a period against 0.46 of household support); a
+    grant to a provider that already made money bought no labour, came back
+    as the provider's payout to its public owner, and was offered again as a
+    larger grant (178 rising to 295 a period), while what the payout cap
+    held back stayed with the workplace for good under the equipment fund
+    (PER-370).
+  decision: |
+    R1. THE LOCAL FULFILLMENT FAMILY. Under receipt formats 23 and 24 the
+    local fulfillment family (tag 8, index 7) holds up to MAX_HOUSEHOLD_NEEDS
+    plus MAX_HOUSEHOLD_WANTS rows (393,216): one hand-over a household need
+    row and one a want row, as the opening's records plan decided. Formats
+    20 to 22 keep 65,536. No width, other limit or maximum changes; every
+    family still shares the format's complete maximum. The national country
+    opens at 61,630 of the old 65,536 local fulfillments a period, so any
+    rise in household buying (a recovery, relief, a boom the player makes)
+    overran it and the tick refused the period (ByteLimit at prepare_advance;
+    it did at period 2 of the loop fix below).
+
+    R2. THE LOOP FIX IS NOT ADOPTED. Three rules were built behind two
+    market-policy switches and run on the national tick:
+    (a) from the second period a provider operating grant is offered no more
+    than its workplace's cash lacks of its payout floor (one period of its
+    payroll), read as the account funds; a grant capped at nothing writes no
+    receipt;
+    (b) what the grants leave of a budget that follows receipts is offered
+    to the account's household support rows by their amounts; an account
+    with a debt book keeps it (ADR362 R3);
+    (c) owners are paid their fraction of the period's earnings after the
+    equipment fund, as far as their workplace's cash pays, with no period
+    cap.
+    They did what they were built to do: grants fell to what loss-making
+    providers lacked (4.8 a period at period 14 against about 290 in the
+    diagnosis), public workplaces' cash stopped growing (240 to 285 from
+    period 8 on), the cap stopped stranding earnings, and household
+    support became the largest public transfer (about 365 a period). They
+    did not stop the slide. County households at work held above the
+    baseline to period 16 (158.8 against 154.3 million at period 10), met
+    it by period 20 and fell below it after period 34: 124.2 against 131.0
+    million at period 60 and 114.0 against 124.6 at period 80, the last
+    period run. Everyone at work fell faster abroad: 1.39e9 against 2.23e9
+    at period 60 and 1.10e9 against 2.08e9 at period 80. With (a) and (b)
+    alone, the cap held back 33 to 99 a period of public workplaces'
+    earnings in every period from 3 to 10, and county households at work
+    were 150.7 million at period 10, under the baseline's 154.3.
+
+    R3. WHAT ELSE IS GOING ON (measured, not designed). In both the
+    baseline and the loop fix, goods' posted prices rise in every period
+    after the third (the sum of the counties' workplaces' next prices over
+    their prices at the open: 1.005 to 1.020 in the diagnosis's periods 4 to
+    21, 1.002 to 1.014 under the loop fix) while the counties' mean wage
+    rate falls by pay steps (34.36 an hour at period 1, 31.37 at period 32
+    and 29.22 at period 60 under the loop fix), so the real wage falls about
+    one per cent a period. Under the loop
+    fix the money the public loop no longer holds collects in private
+    county workplaces instead: their cash rose from 1,918 at period 1 to
+    3,388 at period 32 (about 45 a period), against about 3 a period in the
+    diagnosis, though they pay out nearly all their eligible earnings (the
+    private distribution fraction is 10,000 basis points; the counties'
+    workplaces declared 380.6 of 382.1 eligible at period 20) and the
+    counties' workplaces order more machines (about 60 to 95 a period) than
+    their funds set aside (37 to 82): their cash grows faster than their
+    retained earnings, which this record did not trace. Abroad, the hours on
+    the rolls of foreign workplaces fell from 506e9 to 250e9 by period 54. The next design starts from these three
+    readings, not from the public loop.
+  alternatives_rejected:
+    - The loop fix of R2, measured above.
+    - Removing the payout cap alone, or stopping pay steps alone (the diagnosis on e00a2a625; the money moved and the grants ran away).
+    - Carrying what the payout cap held back into later periods, as ADR266 did before the equipment fund. The cap bound in every period from 3 to 10 under R2(a) and (b), so a carry would not have drained it.
+  consequences: |
+    R1 changes no byte of any register that fits the old limit, and a
+    register written under it decodes as before. No receipt width, format
+    version, state schema, catalog byte or pinned digest moves. A period
+    whose households buy more than 65,536 local hand-overs now closes
+    instead of refusing.
+
+    R2's code is not merged. The slide stays open under ADR343 G1.3.
+  verification:
+    - rust/crates/babylon-tick/src/material_world/receipt_format.rs formats_23_and_24_hold_a_local_hand_over_for_every_need_and_want_row, and every babylon-tick test, which encode and decode format 23 and 24 registers through MaterialReceiptFormat::row_limit
+    - rust/crates/babylon-persistence/tests/national_adjusted_tick.rs on the loop fix (BABYLON_TICK_PERIODS=100, stopped after period 80), which closed period 2 only with R1, against the age-wear baseline run of the same test (soak-300, 168 periods)
+  related:
+    - ADR266
+    - ADR341
+    - ADR343
+    - ADR362
+    - ADR371

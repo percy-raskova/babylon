@@ -60,7 +60,11 @@ pub(crate) fn project_economic_current(
     let tick = register.completed_tick();
     let metadata = diagnostics::timed_projection(Stage::Metadata, tick, || Metadata::new(view))?;
     let state = register.state();
-    if !view.duration.contains(register.completed_tick()) {
+    if !view
+        .duration
+        .horizon(view.continued)
+        .contains(register.completed_tick())
+    {
         return diagnostics::projection(
             Stage::Duration,
             tick,

@@ -22,7 +22,9 @@ use bevy::prelude::*;
 
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 
-use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
+use crate::observer::{
+    Continuation, ObservationContext, ObserverSession, Perspective, SessionPhase,
+};
 
 use crate::observer_controls::ControlAvailability;
 
@@ -438,6 +440,31 @@ pub(crate) fn send_advance(
     }
 }
 
+/// Asks the runtime to record the player's choice to keep playing past the verdict period.
+pub(crate) fn send_keep_playing(pipe: &RuntimePipe, state: &mut ObserverSession) -> Option<u64> {
+    let request_id = state.begin_keep_playing()?;
+    let request = RuntimeSessionRequest::ContinueCampaign {
+        protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+        scope: state
+            .runtime_scope()
+            .expect("admitted runtime scope")
+            .clone(),
+        request_id,
+        expected_tail: RuntimeSessionTail {
+            resolve_tick: state.durable_tick,
+            tick_content_hash: state.content_hash.clone(),
+            world_hash: state.world_hash.clone(),
+        },
+    };
+    match pipe.requests.try_send(request) {
+        Ok(()) => Some(request_id),
+        Err(error) => {
+            state.fail(format!("Cannot record keep playing: {error}"));
+            None
+        }
+    }
+}
+
 pub(crate) fn next_response(
     receiver: &Receiver<Result<RuntimeSessionResponse, String>>,
 ) -> Result<Option<RuntimeSessionResponse>, String> {
@@ -648,6 +675,7 @@ pub(crate) fn response_scope(response: &RuntimeSessionResponse) -> &RuntimeSessi
         | RuntimeSessionResponse::Ready { scope, .. }
         | RuntimeSessionResponse::AdvanceProgress { scope, .. }
         | RuntimeSessionResponse::Committed { scope, .. }
+        | RuntimeSessionResponse::Continued { scope, .. }
         | RuntimeSessionResponse::ArchiveProgress { scope, .. }
         | RuntimeSessionResponse::Error { scope, .. }
         | RuntimeSessionResponse::Stopped { scope, .. }
@@ -684,6 +712,7 @@ pub(crate) struct CampaignAdmission {
     tail: RuntimeSessionTail,
     organizer: bool,
     duration: CampaignDuration,
+    continued: bool,
 }
 
 pub(crate) fn admit_campaign(
@@ -698,12 +727,16 @@ pub(crate) fn admit_campaign(
         tail,
         organizer,
         duration,
+        continued,
     } = admission;
-    if !duration.contains(tail.resolve_tick) {
+    if !duration.horizon(continued).contains(tail.resolve_tick)
+        || (continued && duration.final_period().is_none())
+    {
         return Err("Runtime supplied an invalid campaign duration".into());
     }
     state.admitted(request_id, foundation_digest, tail)?;
     state.duration = Some(duration);
+    state.continuation = Continuation::recorded(continued);
     state.organizer_enabled = organizer;
     state.set_organizer_control_pending(organizer);
     if organizer {
@@ -741,7 +774,7 @@ pub(crate) fn refuse_runtime_request(
 ) -> Result<(), String> {
     let complete = code == RuntimeSessionErrorCode::HorizonComplete
         && state
-            .duration
+            .horizon()
             .is_some_and(|duration| duration.complete(state.durable_tick))
         && tail.is_some_and(|tail| {
             tail.resolve_tick == state.durable_tick
@@ -819,30 +852,29 @@ pub(crate) fn apply_response(
             request_id,
             previous_scope,
             scope,
-        } => {
-            reset.switching(state, refresh, request_id, &previous_scope, scope)?;
-        }
+        } => reset.switching(state, refresh, request_id, &previous_scope, scope)?,
         RuntimeSessionResponse::Ready {
             request_id,
             foundation_digest,
             tail,
             duration,
+            continued,
             organizer,
             ..
         } => {
-            admit_campaign(
-                state,
-                refresh,
-                reset,
-                CampaignAdmission {
-                    request_id,
-                    foundation_digest,
-                    tail,
-                    organizer,
-                    duration,
-                },
-            )?;
+            let admission = CampaignAdmission {
+                request_id,
+                foundation_digest,
+                tail,
+                organizer,
+                duration,
+                continued,
+            };
+            admit_campaign(state, refresh, reset, admission)?;
         }
+        RuntimeSessionResponse::Continued {
+            request_id, tail, ..
+        } => apply_continued_response(state, refresh, reset, request_id, &tail)?,
         RuntimeSessionResponse::AdvanceProgress { .. } => {
             return Err("Advance progress must use its readonly presentation admission".into());
         }
@@ -901,6 +933,28 @@ pub(crate) fn apply_response(
             }
         }
     }
+    Ok(())
+}
+
+/// The runtime recorded the choice to keep playing at the verdict period (ADR370): play runs on,
+/// and an organizer campaign refetches its status for the next period.
+fn apply_continued_response(
+    state: &mut ObserverSession,
+    refresh: &mut DossierRefresh,
+    reset: &mut CampaignReset,
+    request_id: u64,
+    tail: &RuntimeSessionTail,
+) -> Result<(), String> {
+    if tail.tick_content_hash != state.content_hash
+        || tail.world_hash != state.world_hash
+        || !state.kept_playing(request_id, tail.resolve_tick)
+    {
+        return Err("Keep playing did not match the verdict period; reopen the campaign.".into());
+    }
+    if state.organizer_enabled {
+        reset.organizer()?.require_status(state);
+    }
+    refresh.bump();
     Ok(())
 }
 
@@ -1093,6 +1147,17 @@ pub(crate) fn apply_command(
             state.pause_playback();
             if let Some(pipe) = pipe {
                 let _ = send_advance(pipe, state, qualification.as_deref_mut());
+            } else {
+                feedback.reject(
+                    "No campaign connection. Reopen the campaign from Menu.",
+                    time.elapsed_secs_f64(),
+                );
+            }
+        }
+        ObserverCommand::KeepPlaying => {
+            state.pause_playback();
+            if let Some(pipe) = pipe {
+                let _ = send_keep_playing(pipe, state);
             } else {
                 feedback.reject(
                     "No campaign connection. Reopen the campaign from Menu.",
@@ -1743,7 +1808,10 @@ pub(crate) fn install_observation(
         return false;
     }
     if let Some(production) = &snapshot.production {
-        if !production.duration.contains(snapshot.resolve_tick)
+        if !production
+            .duration
+            .horizon(state.continued())
+            .contains(snapshot.resolve_tick)
             || state
                 .duration
                 .is_some_and(|duration| duration != production.duration)

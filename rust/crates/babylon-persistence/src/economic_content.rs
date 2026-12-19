@@ -182,15 +182,18 @@ impl EconomicContentAdmission {
     }
     /// # Errors
     /// Refuses clocks or source/foundation identities from any other campaign.
+    /// `continued` says the player chose to keep playing past a finite duration's final
+    /// period (ADR370): the clock is then checked against the horizon, not the final period.
     pub fn validate_header(
         &self,
         duration: CampaignDuration,
+        continued: bool,
         content: &[u8],
         foundation: &[u8],
         tick: u64,
     ) -> Result<(), EconomicContentError> {
         if duration != self.duration()
-            || !duration.contains(tick)
+            || !duration.horizon(continued).contains(tick)
             || content != self.content_digest()
             || foundation != self.digest()
         {
@@ -316,10 +319,12 @@ impl EconomicAdmissionOwner {
 
 /// Header checking alone never admits opaque material authority.
 /// # Errors
-/// Refuses unsupported presets, invalid clocks, absent or malformed identities.
+/// Refuses unsupported presets, invalid clocks, absent or malformed identities. A finite
+/// campaign the player continued past its final period (ADR370) admits later clocks.
 pub fn validate_economic_header(
     preset: &str,
     duration: CampaignDuration,
+    continued: bool,
     content: &[u8],
     foundation: &[u8],
     tick: u64,
@@ -331,7 +336,7 @@ pub fn validate_economic_header(
         return Err(EconomicContentError::UnknownPreset);
     }
     if duration.validate().is_err()
-        || !duration.contains(tick)
+        || !duration.horizon(continued).contains(tick)
         || content.len() != 32
         || foundation.len() != 32
         || content.iter().all(|byte| *byte == 0)
@@ -341,7 +346,8 @@ pub fn validate_economic_header(
     }
     Ok(())
 }
-/// Decode captured sources once and verify the complete reconstructed foundation.
+/// Decode captured sources once and verify the complete reconstructed foundation, at a clock
+/// within the captured duration.
 /// # Errors
 /// Refuses unsupported, changed, noncanonical or mismatched current authority.
 pub fn admit_economic_content(
@@ -352,7 +358,7 @@ pub fn admit_economic_content(
     tick: u64,
     bytes: &[u8],
 ) -> Result<EconomicContentAdmission, EconomicContentError> {
-    validate_economic_header(preset, duration, content, foundation, tick)?;
+    validate_economic_header(preset, duration, false, content, foundation, tick)?;
     let digest = foundation
         .try_into()
         .map_err(|_| EconomicContentError::Header)?;
@@ -363,7 +369,7 @@ pub fn admit_economic_content(
     if admitted.preset_id() != preset {
         return Err(EconomicContentError::Identity);
     }
-    admitted.validate_header(duration, content, foundation, tick)?;
+    admitted.validate_header(duration, false, content, foundation, tick)?;
     Ok(admitted)
 }
 

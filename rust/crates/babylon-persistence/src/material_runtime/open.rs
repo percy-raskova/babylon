@@ -21,6 +21,8 @@ use runtime_checkpoint::CapturedRuntimeCheckpoint;
 
 struct CapturedOpen {
     tick: u64,
+    /// The player chose to keep playing past the final period, read in the tail's snapshot.
+    continued: bool,
     marker: Option<Row>,
     checkpoint: Option<CapturedRuntimeCheckpoint>,
     history: Option<Vec<u8>>,
@@ -32,6 +34,7 @@ impl CapturedOpen {
         campaign: CampaignId,
     ) -> Result<Self, MaterialRuntimeError> {
         let tick = super::read_tail_tick(transaction, campaign)?;
+        let continued = super::runtime::read_continued(transaction, campaign)?;
         let marker = if tick == 0 {
             None
         } else {
@@ -65,6 +68,7 @@ impl CapturedOpen {
         };
         Ok(Self {
             tick,
+            continued,
             marker,
             checkpoint,
             history,
@@ -149,6 +153,9 @@ pub(super) fn restore<C>(
     let closed_fund = stored.as_ref().map(|tick| tick.closed_fund.clone());
     let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
     let mut session = foundation.into_session()?;
+    if captured.continued {
+        session.continue_past_final_period()?;
+    }
     let (tail, lookup_chain) =
         restore_checkpoint(&mut session, stored, initial_lookup_chain, sources)?;
     revalidate_capture(
@@ -157,6 +164,7 @@ pub(super) fn restore<C>(
         digest,
         fingerprint,
         captured.tick,
+        captured.continued,
         captured.marker.as_ref(),
     )?;
     Ok(DurableMaterialRuntime {
@@ -281,6 +289,7 @@ fn revalidate_capture(
     digest: [u8; 32],
     fingerprint: [u8; 32],
     tick: u64,
+    continued: bool,
     original_marker: Option<&Row>,
 ) -> Result<(), MaterialRuntimeError> {
     let mut transaction = client
@@ -288,7 +297,9 @@ fn revalidate_capture(
         .isolation_level(IsolationLevel::RepeatableRead)
         .read_only(true)
         .start()?;
-    if super::read_tail_tick(&mut transaction, campaign)? != tick {
+    if super::read_tail_tick(&mut transaction, campaign)? != tick
+        || super::runtime::read_continued(&mut transaction, campaign)? != continued
+    {
         return Err(MaterialRuntimeError::TailConflict);
     }
     let foundation = super::capture_material_foundation_components(

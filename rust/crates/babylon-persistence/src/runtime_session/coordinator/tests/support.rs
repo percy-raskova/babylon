@@ -115,6 +115,7 @@ impl ArchiveControl for Driver {
 
 pub(in crate::runtime_session::coordinator) struct Backend {
     tick: u64,
+    continued: bool,
     fail_commit: bool,
     notify_inside_advance: bool,
     pub(super) state: DriverStateHandle,
@@ -123,6 +124,22 @@ pub(in crate::runtime_session::coordinator) struct Backend {
 impl SessionBackend for Backend {
     fn duration(&self) -> CampaignDuration {
         CampaignDuration::Finite { final_period: 16 }
+    }
+    fn continued(&self) -> bool {
+        self.continued
+    }
+    fn continue_campaign(
+        &mut self,
+        expected: &RuntimeSessionTail,
+    ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
+        if expected != &self.tail() {
+            return Err(RuntimeSessionErrorCode::StaleExpectedTail);
+        }
+        if self.duration().final_period() != Some(self.tick) {
+            return Err(RuntimeSessionErrorCode::InvalidRequest);
+        }
+        self.continued = true;
+        Ok(self.tail())
     }
     fn tail(&self) -> RuntimeSessionTail {
         RuntimeSessionTail {
@@ -138,6 +155,13 @@ impl SessionBackend for Backend {
     ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
         if expected != &self.tail() {
             return Err(RuntimeSessionErrorCode::StaleExpectedTail);
+        }
+        if !self
+            .duration()
+            .horizon(self.continued)
+            .can_advance(self.tick)
+        {
+            return Err(RuntimeSessionErrorCode::HorizonComplete);
         }
         for stage in [
             RuntimeAdvanceStage::PreparingCommitments,
@@ -169,8 +193,14 @@ impl SessionBackend for Backend {
 }
 
 pub(in crate::runtime_session::coordinator) fn backend() -> Backend {
+    backend_at(0)
+}
+
+/// A backend whose durable tail is `tick`.
+pub(in crate::runtime_session::coordinator) fn backend_at(tick: u64) -> Backend {
     Backend {
-        tick: 0,
+        tick,
+        continued: false,
         fail_commit: false,
         notify_inside_advance: false,
         state: DriverStateHandle::default(),
@@ -304,6 +334,15 @@ pub(in crate::runtime_session::coordinator) fn responses(
 impl SessionBackend for &mut Backend {
     fn duration(&self) -> CampaignDuration {
         CampaignDuration::Finite { final_period: 16 }
+    }
+    fn continued(&self) -> bool {
+        (**self).continued()
+    }
+    fn continue_campaign(
+        &mut self,
+        expected: &RuntimeSessionTail,
+    ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
+        (**self).continue_campaign(expected)
     }
     fn tail(&self) -> RuntimeSessionTail {
         (**self).tail()

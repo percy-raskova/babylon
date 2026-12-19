@@ -84,7 +84,7 @@ pub const COMPARISON_PERIODS: u64 = TICKS_PER_YEAR;
 /// The County Review's configuration names a crew's workplace. It holds neither the crew's rate,
 /// nor its wages, nor who funds the workplace. The engine holds all three, so the caller reads
 /// them there: this crate cannot. The count shares the wages among the crew's people
-/// ([`county_pay_shares`]).
+/// ([`crate::county_pay_shares`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CountyCrewPay {
     /// Index of the crew in the configuration.

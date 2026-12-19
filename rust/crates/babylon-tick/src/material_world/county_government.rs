@@ -370,7 +370,7 @@ pub(super) fn standing_body(
 
 /// The Commission as it stands at `period`, as a reader shows it: the body the county's
 /// `government` keeps, else the incumbents in every seat for the term of the last seating at or
-/// before `period` ([`standing_body`]), as the county's step would open it.
+/// before `period` (`standing_body`), as the county's step would open it.
 ///
 /// # Errors
 ///

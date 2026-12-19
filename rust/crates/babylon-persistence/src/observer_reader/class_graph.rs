@@ -1468,7 +1468,7 @@ impl ObserverEconomyReader {
     }
 
     /// Read one county's class hypergraph at an exact committed period of an observed frame,
-    /// as county statistics show it ([`aggregate_public`]): no company named, and no figure
+    /// as county statistics show it (`aggregate_public`): no company named, and no figure
     /// of one household, one workplace or one company.
     ///
     /// The read takes the same authenticated period as [`Self::county_class_graph_for_frame`]

@@ -409,16 +409,19 @@ receipts:
     - tag: 31
       name: equipment_wear
       width: 176
+      # ADR371: every usable cohort ages each period, run or idle. The two fields once named
+      # used_batches and carried_to_output keep their place and width as aged_batches and
+      # transferred; a row whose process made nothing went to the unused service expense.
       fields:
         - period
         - cohort_id
         - process_id
         - site_id
         - opening_service_batches
-        - used_batches
+        - aged_batches
         - remaining_service_batches
         - opening_carrying
-        - carried_to_output
+        - transferred
         - closing_carrying
     - tag: 32
       name: investment

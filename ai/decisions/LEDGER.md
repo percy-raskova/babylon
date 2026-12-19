@@ -162,6 +162,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR371](ADR371_machines_age_by_irs_class_life_run_or_idle.yaml) | 2026-12-18 | accepted | Every installed machine ages one period each period, run or idle, over its trade's IRS class life (Rev. Proc. 87-56) at 13 periods a year; its value moves straight-line over that life and it retires at the end of it |  |
 | [ADR370](ADR370_keep_playing_past_the_verdict.yaml) | 2026-12-18 | accepted | Period 260 is the campaign's verdict, not the end of play; the closing report offers Keep playing, the choice is recorded once in the campaign's own history, periods 261 and later run normally, and the verdict at 260 stays the verdict |  |
 | [ADR369](ADR369_city_pd_runs_informants_from_fascist_and_liberal_households.yaml) | 2026-12-18 | accepted | City PD's informant act is node 4 of the State's tree; while the State holds it, City PD's Contact deck carries one Informant card for each of the few household pools with the most persons who would inform, every person at the fascist corn… |  |
 | [ADR368](ADR368_sanctuary_cards_from_households_standing_with_the_movement.yaml) | 2026-12-18 | accepted | Contact's household cards start with Sanctuary, one card for each household pool whose persons stand at the revolutionary corner, read as the last period closed; informant cards wait on the State tree's informant ruling |  |
@@ -252,7 +253,7 @@ see how much.
 | [ADR271](ADR271_national_storage_budget_and_marker_validation.yaml) | 2026-10-02 | accepted | A bounded national save validates event continuity once at its commit marker |  |
 | [ADR270](ADR270_household_time_and_material_organizer.yaml) | 2026-10-02 | accepted | Household time and material support constrain independently authorized organizational practice |  |
 | [ADR269](ADR269_sparse_household_budgets.yaml) | 2026-10-02 | accepted | Sparse counted household budgets preserve separate earnings and ownership exposure |  |
-| [ADR268](ADR268_productive_equipment_and_installation.yaml) | 2026-10-01 | accepted | Real equipment, installation work and wear supply process capacity |  |
+| [ADR268](ADR268_productive_equipment_and_installation.yaml) | 2026-10-01 | accepted | Real equipment, installation work and wear supply process capacity | ADR371 |
 | [ADR267](ADR267_resident_workplace_staffing.yaml) | 2026-10-01 | accepted | Resident members under one graph-owned workplace staffing decision | ADR269 |
 | [ADR266](ADR266_funded_public_and_ownership_flows.yaml) | 2026-10-01 | accepted | Captured ownership and public policies post funded flows through the common monetary close | ADR268 |
 | [ADR265](ADR265_captured_economic_catalog.yaml) | 2026-10-01 | accepted | One captured economic catalog initializes the shared runtime with explicit geography | ADR269 |

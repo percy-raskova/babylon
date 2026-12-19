@@ -1,0 +1,144 @@
+ADR371_machines_age_by_irs_class_life_run_or_idle:
+  status: accepted
+  date: '2026-12-18'
+  title: Every installed machine ages one period each period, run or idle, over its trade's IRS class life (Rev. Proc. 87-56) at 13 periods a year; its value moves straight-line over that life and it retires at the end of it
+  evidence_class: Observed (class lives as Rev. Proc. 87-56 publishes them), Designed (which asset class stands for each trade; straight-line aging at the nameplate, run or idle)
+  authority:
+    - >-
+      Director, 2026-12-18: "idle and running machines should both wear out
+      with age, and you could just use IRS depreciation schedules or
+      something like that as a baseline."
+    - >-
+      Main session's default, sent with the ruling (2026-12-18): lifespans
+      from IRS class lives, value straight-line over that life, idle and
+      running alike; not the MACRS front-loaded percentages. The Director
+      was offered "Use the MACRS curve" as the alternative.
+    - ADR257 (one period is four weeks, 13 a year), ADR268 (productive equipment, wear and retirement)
+  partially_supersedes:
+    - ADR268's usage-based wear (actual production consumes service life; wear goes only into produced output); its installation, investment and retirement rules stand
+  context: |
+    Under ADR268 a cohort's life was a count of service batches that only
+    production used up. An idle machine never aged, so a site that stopped
+    producing kept its machines and their carrying value forever, and a
+    trade's machines lasted however long its plan took to run their
+    batches. In the national-rebuilt scenario every trade's machine lived
+    `machine_life_periods = 100` periods of full running (about 7.7 years),
+    one figure for every trade, Designed.
+
+    ADR268's own source note already named deterioration while idle as
+    something Capital II discusses and the first kernel left out. The
+    Director's ruling closes that: a machine wears out with age whether it
+    runs or not, and the baseline lives come from the IRS schedules.
+  sources: |
+    - Rev. Proc. 87-56, 1987-2 C.B. 674, Table of Class Lives and Recovery
+      Periods: the "Class Life" column (in years), asset classes 00.11
+      through 80.0. Not the GDS/ADS recovery periods and not the MACRS
+      percentage tables of Rev. Proc. 87-57.
+    - IRS Publication 946 (How To Depreciate Property), Appendix B, which
+      reprints the same table.
+    - Capital II, ch. 8 section II (wear of fixed capital, including
+      deterioration while idle), already recorded under ADR268.
+  decision: |
+    R1. Each trade's machine has a life in periods: the class life in
+    years of one Rev. Proc. 87-56 asset class times the 13 four-week
+    periods of a year (ADR257). The scenario states the class number and
+    its class life for each trade under `[equipment.class_lives]`, and
+    `life_periods_per_year = 13`; the policy refuses a life outside 1 to
+    50 years, an asset class not written as digits, a point and digits,
+    or a table whose trades differ from `workers_per_machine`. The
+    template tools/national_opening_v13_defines.toml.in carries the table
+    with a comment for each trade naming the class taken and the nearer
+    alternatives.
+
+    | trade                 | asset class | class life (years) | periods |
+    |-----------------------|-------------|--------------------|---------|
+    | business_services     | 57.0        | 9                  | 117     |
+    | capital_goods         | 35.0        | 10                 | 130     |
+    | construction_housing  | 15.0        | 6                  | 78      |
+    | consumer_goods        | 37.11       | 12                 | 156     |
+    | energy_utilities      | 49.12       | 28                 | 364     |
+    | extraction            | 10.0        | 10                 | 130     |
+    | food                  | 20.4        | 12                 | 156     |
+    | household_services    | 57.0        | 9                  | 117     |
+    | leisure_hospitality   | 57.0        | 9                  | 117     |
+    | manufacturing         | 34.0        | 12                 | 156     |
+    | public_provisioning   | 00.11       | 10                 | 130     |
+
+    distribution_transport has no machines (it has no
+    `workers_per_machine` row) and so no life.
+
+    R2. A machine of a trade serves `batches_per_unit_per_period x life`
+    batches (its nameplate times its life). Every usable cohort ages each
+    period by its nameplate, `ceil(units x batches_per_unit x factor)`,
+    capped at what it has left (`MachineRate::age`), whether the process
+    runs it or not, so a cohort lasts exactly its life in periods at step
+    0. A mechanization step rescales the service left as before (PER-388),
+    so a cohort still lives as many periods.
+
+    R3. Value moves straight-line: each period the cohort's carrying value
+    falls by its aged share of the service it had (the exact proportional
+    withdrawal of ADR268), and the last batch transfers the remainder.
+    Not the MACRS 200 or 150 percent declining-balance curves.
+
+    R4. Where the process produced in the period, the aged value enters
+    the cost of what it made (`equipment_wear_capitalized`, as before).
+    Where it produced nothing, the aged value is a period expense on the
+    site's existing `unused_service_expense` line, and recorded labor
+    releases the aged service hours to the `UnusedServiceExpiry` sink.
+    Production can never use more batches than its cohorts aged in the
+    period. The income statement and its receipt keep their width; a
+    later record may split idle wear onto its own line.
+
+    R5. A cohort with no service left retires in the same close (ADR268's
+    retirement rule), so idle cohorts retire at the end of their life.
+    The equipment orders ahead (PER-370) and at the opening count the
+    cohorts that age out, run or idle, not the cohorts the plan runs out.
+
+    R6. The opening builder (tools/make_national_opening_numbers.py) sizes
+    one machine and its wear from these lives: the machines that wear out
+    a period are each trade's machines over its life (`machines_worn`),
+    not the machines in use; a batch carries its machine's price over the
+    batches its workers run in the trade's life; the public grant's wear
+    is the public trade's share of the machines that wear out.
+  consequences: |
+    The equipment wear receipt keeps its width and order; its fields are
+    renamed `aged_batches` and `transferred` (from `used_batches` and
+    `carried_to_output`). No receipt format, state schema, wire domain or
+    runtime protocol version changes: the bytes and their meaning per
+    field are the same, and an idle row is told from a running one by the
+    period's production receipts. The national-rebuilt opening is
+    regenerated (defines.toml and defines.metadata.json): every price,
+    tax rate and grant that depends on the machine's size moves.
+
+    The old scenario (national, schema 7) keeps its batch-counted
+    machines, which now also age idle at their nameplate.
+
+    Class lives are the tax code's averages for a whole asset class, not a
+    measurement of a trade's machines; where a trade spans several
+    classes the record takes its largest part. That is the baseline the
+    Director asked for, not a calibrated life.
+  open_questions:
+    - Whether idle wear gets its own income statement line instead of unused_service_expense (needs a receipt format bump).
+    - Whether government trades should take a building class (e.g. 00.11 is office furniture; government structures are not in the table).
+  implementation_status: |
+    Built in rust/crates/babylon-material-circuit (technique.rs `MachineRate::age`,
+    valuation/equipment.rs `CostClose::wear`, `age_idle`; transition/state.rs
+    calls `age_idle` before installation retires exhausted cohorts;
+    equipment/opening.rs and equipment/ahead.rs count cohorts that age out),
+    babylon-tick (equipment_receipt/join.rs), babylon-recorded-labor
+    (production.rs, auxiliary/assets.rs `idle_equipment`) and
+    babylon-persistence (policy admission of `class_lives`, opening
+    definitions, production projection wear reconciliation, the economic
+    qualification audit's use-equipment path), and the opening builder
+    tools.
+  verification:
+    - rust/crates/babylon-material-circuit/tests/productive_equipment.rs (an idle machine ages and its value is expensed)
+    - rust/crates/babylon-material-circuit/tests/equipment_orders/techniques.rs (every cohort ages its nameplate)
+    - rust/crates/babylon-material-circuit/src/equipment/ahead.rs and opening.rs unit tests
+    - rust/crates/babylon-persistence/tests/national_game_policy.rs (class lives admitted and refused)
+    - rust/crates/babylon-persistence/tests/national_adjusted_tick.rs (installed cohorts and retirements over 40 periods). Measured 2026-12-18 with BABYLON_TICK_PERIODS=40 - installed cohorts 55,459 after period 1 and 92,822 after period 40 (55,092 and 92,989 before this record); 17,584 cohorts retired over the 40 periods, 70 in period 1, 333 to 645 a period after it; about 3,100 cohorts a period aged idle; money equal and receipts agreeing with the graph in every period.
+    - rust/crates/babylon-persistence/tests/national_twelve_trades.rs about_one_machine_in_a_hundred_is_due (88 machines in 10,000 due a period over the first year)
+    - tests/unit/tools/test_national_opening_solve.py and test_national_opening_units.py (machines that wear out)
+  related:
+    - ADR257
+    - ADR268

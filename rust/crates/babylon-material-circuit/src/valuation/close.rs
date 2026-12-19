@@ -26,8 +26,8 @@ use crate::MoneyTransferReceipt;
 use crate::ServicePerformanceReceipt;
 use crate::{
     AccountId, CircuitAccounting, FinalDemandOrder, FreightLotId, MaterialCircuitError,
-    MaterialCircuitState, MemberLaborUseReceipt, OrderId, OrderRow, OutboundOrderId, ProcessOutput,
-    RoutedFreightLot, SiteId, UnitId, WageAccrualReceipt,
+    MaterialCircuitState, MemberLaborUseReceipt, OrderId, OrderRow, OutboundOrderId, ProcessId,
+    ProcessOutput, RoutedFreightLot, SiteId, UnitId, WageAccrualReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -37,6 +37,8 @@ pub(crate) struct CostClose {
     pub(super) active: Option<ActiveCosts>,
     pub(super) attendance: AttendanceLedger,
     pub(crate) wear_receipts: Vec<EquipmentWearReceipt>,
+    /// The processes whose cohorts aged in this close (ADR371): each ages once a period.
+    pub(super) aged: BTreeSet<ProcessId>,
     pub(super) goods: GoodsCostLedger,
     /// Household orders whose goods are used at the purchase and never stocked: wants.
     used_at_purchase: BTreeSet<OrderId>,
@@ -105,6 +107,7 @@ impl CostClose {
         Self {
             active,
             wear_receipts: Vec::new(),
+            aged: BTreeSet::new(),
             goods: GoodsCostLedger::default(),
             attendance: AttendanceLedger::default(),
             used_at_purchase: BTreeSet::new(),
@@ -947,6 +950,7 @@ mod funded_wage_tests {
                 ),
             ]),
             wear_receipts: Vec::new(),
+            aged: BTreeSet::new(),
             goods: GoodsCostLedger::default(),
             used_at_purchase: BTreeSet::new(),
         };

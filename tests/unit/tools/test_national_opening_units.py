@@ -246,6 +246,7 @@ SETTINGS = replace(
     crossing=frozenset({"food", "resources", "equipment", "business_services"}),
     country_services=frozenset({"business_services", "leisure", "utility"}),
     workers_per_machine={t: 4 for t in TRADES if t != SHOP},
+    machine_lives={t: 100 for t in TRADES if t != SHOP},
 )
 MACHINES = {FOOD: 10, EXT: 5, ENERGY: 5, CAP: 5, HOUSE: 5, HS: 10, BS: 3, LEIS: 2, PUB: 5, SHOP: 0}
 FACTS = u.TemplateFacts(
@@ -403,9 +404,10 @@ def test_the_other_units_follow_their_rules() -> None:
         assert w.products[product].price_micros == 280_000_000
     # Resources: a minute of extraction's output, 1 / (60 h) = 40 / 60 accounts dollars.
     assert w.products["resources"].dollars_per_unit == F(2, 3)
-    # One machine: E / p x life / NU, NU = 105 / 640 (hours at work over 160 x 4 a machine).
-    assert w.products["equipment"].dollars_per_unit == F(1000 * 100 * 640, 105)
-    assert w.machine_price_micros == half_up_micros(F(1000 * 100 * 640, 105))
+    # One machine: E / p / NW, NW = 50 machines over a life of 100 periods: every machine wears out
+    # over its life, run or idle (ADR371).
+    assert w.products["equipment"].dollars_per_unit == 2000
+    assert w.machine_price_micros == half_up_micros(F(2000))
     # Public provision: its output over the domestic persons, at the fee.
     assert w.products["public_provision"].dollars_per_unit == 1
     assert w.products["public_provision"].price_micros == 1_000_000
@@ -415,13 +417,9 @@ def half_up_micros(dollars: Fraction) -> int:
     return u.half_up(dollars * s.MICROS)
 
 
-def test_the_machine_is_sized_by_the_machines_in_use() -> None:
+def test_the_machine_is_sized_by_the_machines_that_wear_out() -> None:
     q = hand_opening().quantities
-    two = replace(
-        q,
-        hours={FOOD: 6400, CAP: 64000},
-        machines={FOOD: 11, CAP: 11},
-    )
+    two = replace(q, machines={FOOD: 10, CAP: 5})
     o = replace(
         hand_opening(),
         quantities=two,
@@ -431,11 +429,15 @@ def test_the_machine_is_sized_by_the_machines_in_use() -> None:
             prices={**hand_opening().prices.prices, CAP: F(1, 2)},
         ),
     )
-    settings = replace(SETTINGS, workers_per_machine={FOOD: 4, CAP: 40})
-    assert s.machines_in_use(o.quantities, settings) == 20
+    settings = replace(SETTINGS, machine_lives={FOOD: 100, CAP: 50})
+    # NW = 10 / 100 + 5 / 50 = 1 / 5 machines a period: one machine is E / p / NW = 2200 x 5.
+    assert s.machines_worn(o.quantities, settings, ECONOMY) == F(1, 5)
     units = u._units(o, 1, settings, ECONOMY)
     assert units["equipment"] == 11_000
-    more = replace(o, quantities=replace(two, machines={FOOD: 1, CAP: 99}))
+    # Idle or at work, a machine ages (ADR371): the hours worked do not size it.
+    idle = replace(o, quantities=replace(two, hours={t: F(0) for t in two.hours}))
+    assert u._units(idle, 1, settings, ECONOMY)["equipment"] == 11_000
+    more = replace(o, quantities=replace(two, machines={FOOD: 20, CAP: 0}))
     assert u._units(more, 1, settings, ECONOMY)["equipment"] == 11_000
 
 
@@ -599,7 +601,7 @@ def test_rounded_recipes_keep_three_sides(committed: Any) -> None:
         assert hours_error <= F(1, 400), trade
         assert all(count > 0 for count in recipe.inputs.values()), trade
         life = u.machine_life_batches(
-            hpp, w.workers_per_machine[trade], w.machine_life_periods, hours
+            hpp, w.workers_per_machine[trade], w.machine_lives[trade], hours
         )
         if trade != r.TWELVE.public_trade:
             wage = u.half_up(q.wage[trade] * s.MICROS)
@@ -615,14 +617,14 @@ def test_rounded_recipes_keep_three_sides(committed: Any) -> None:
             f"lost={(w.batch_hours_lost[trade] * 10**6).__floor__()}ppm"
         )
     assert all(abs(moved) <= F(1, 200) for moved in w.demand_moved.values())
-    in_use = s.machines_in_use(o.quantities, settings)
+    nw = s.machines_worn(o.quantities, settings)
     cost = w.machines_worn * machine / s.MICROS
     assert abs(cost / o.prices.equipment - 1) <= F(1, 200)
     lines.append(
         f"demand_moved_ppm={ {k: (v * 10**6).__floor__() for k, v in sorted(w.demand_moved.items())} }"
     )
     lines.append(
-        f"machine_price_micros={machine} in_use={in_use} worn={w.machines_worn} "
+        f"machine_price_micros={machine} nw={nw} worn={w.machines_worn} "
         f"cost={cost} equipment={o.prices.equipment} ratio_ppm={(cost / o.prices.equipment * 10**6).__floor__()}"
     )
     lines.append(f"kinds={ {k: p.kind for k, p in sorted(w.products.items())} }")

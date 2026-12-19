@@ -764,6 +764,22 @@ impl MachineRate {
         Ok(shares)
     }
 
+    /// The service a cohort of `units` machines with `remaining` service ages by in one period, run or idle
+    /// (ADR371): `min(remaining, ceil(units × B0 × mf_k / 10^9))`; at step 0, `min(remaining, units × B0)`. A
+    /// machine's service is `B0` times its life in periods, so a cohort ages out after its life whatever it ran,
+    /// and a cohort with service left always ages by at least one batch.
+    ///
+    /// # Errors
+    /// Refuses an overflow.
+    pub fn age(&self, units: u64, remaining: u64) -> Result<u64> {
+        let run = u128::from(units)
+            .checked_mul(u128::from(self.batches_per_unit))
+            .and_then(|v| v.checked_mul(u128::from(self.factor_ppb)))
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            .div_ceil(u128::from(FACTOR_ONE_PPB));
+        Ok(u64::try_from(run).unwrap_or(u64::MAX).min(remaining))
+    }
+
     /// The process's batches of a period from its cohorts, given as (units, remaining): `floor(Σ x_c / 10^9)`.
     ///
     /// # Errors

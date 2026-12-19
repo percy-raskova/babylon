@@ -30,9 +30,10 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 /// merges then moved it by design and none re-pinned it (PER-420): the doctrine tree's
 /// `[organizer.doctrine]` (PER-403, #1215 at 352243786: 6915bfec), the slices with the flat dues deleted
 /// from the defines (ADR348, 33b3968d6 in #1232 at fd034571e: 0c18d7a1), and the state and federal
-/// forces' `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231 at 09215e26b: 097cf075).
+/// forces' `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231 at 09215e26b: 097cf075). Machines
+/// that stand idle in the first period now age too (ADR371: 035ffc43).
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "097cf0750199cd64b1310f680c4b1567eb95864393eb9dc7bec2430d94443826";
+    "035ffc438de28a266b9bd8ef23e674433fb3ddac5efbd995dccc616672674214";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]

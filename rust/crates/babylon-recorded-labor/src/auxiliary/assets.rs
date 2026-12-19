@@ -125,24 +125,44 @@ pub fn productive_assets(
     for &(ordinal, row) in wear {
         let source = LaborNode::equipment(row.cohort_id);
         if row.process_id != process
-            || row.used_batches == 0
-            || row.used_batches.checked_add(row.remaining_service_batches)
+            || row.aged_batches == 0
+            || row.aged_batches.checked_add(row.remaining_service_batches)
                 != Some(row.opening_service_batches)
             || frame.quantity(source) != row.opening_service_batches
         {
             return Err(RecordedLaborError::ReceiptMismatch("equipment wear"));
         }
-        let basis = frame.take(source, row.used_batches)?;
+        let basis = frame.take(source, row.aged_batches)?;
         frame.edge(
             source,
             target,
-            row.used_batches,
+            row.aged_batches,
             basis,
             ReceiptRef::new(LaborReceiptFamily::EquipmentWear, ordinal),
         );
         total = total.add(basis)?;
     }
     Ok(total)
+}
+
+/// The age of the cohorts of a process that produced nothing (ADR371): their service expires unused.
+///
+/// # Errors
+/// A receipt that does not match the stock, or an arithmetic overflow: `RecordedLaborError`.
+pub fn idle_equipment(frame: &mut Frame, wear: &[(usize, &EquipmentWearReceipt)]) -> Result<()> {
+    for &(ordinal, row) in wear {
+        let source = LaborNode::equipment(row.cohort_id);
+        if frame.quantity(source) != row.opening_service_batches {
+            return Err(RecordedLaborError::ReceiptMismatch("equipment wear"));
+        }
+        frame.release(
+            source,
+            LaborNode::sink(LaborDisposition::UnusedServiceExpiry),
+            row.aged_batches,
+            ReceiptRef::new(LaborReceiptFamily::EquipmentWear, ordinal),
+        )?;
+    }
+    Ok(())
 }
 
 /// Maintenance service and installation projects of the period.

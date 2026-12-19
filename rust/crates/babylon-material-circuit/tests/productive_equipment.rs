@@ -123,13 +123,13 @@ fn actual_use_transfers_the_complete_carrying_remainder_to_unsold_output_without
     let fourth = babylon_material_circuit::advance_material_circuit(&catalog, &state)
         .expect("the authored material state advances one period");
     assert_eq!(fourth.production[0].produced_batches, 2);
-    assert_eq!(fourth.equipment_wear[0].carried_to_output, money(21));
+    assert_eq!(fourth.equipment_wear[0].transferred, money(21));
     assert_eq!(equipment_cost(&fourth.state), money(11));
     assert_eq!(stock_cost(&fourth.state, good(4)), money(29));
     let fifth = babylon_material_circuit::advance_material_circuit(&catalog, &fourth.state)
         .expect("the authored material state advances one period");
     assert_eq!(fifth.production[0].produced_batches, 1);
-    assert_eq!(fifth.equipment_wear[0].carried_to_output, money(11));
+    assert_eq!(fifth.equipment_wear[0].transferred, money(11));
     assert_eq!(position(&fifth.state).cohorts.len(), 0);
     assert_eq!(equipment_cost(&fifth.state), money(0));
     assert_eq!(stock_cost(&fifth.state, good(4)), money(44));
@@ -480,7 +480,7 @@ fn eighty_staffed_periods_preserve_unfinished_installation_after_horizon_and_exa
             .sum::<u64>();
         for r in &closed.equipment_wear {
             wear = wear
-                .checked_add(r.carried_to_output)
+                .checked_add(r.transferred)
                 .expect("the fixture arithmetic stays in range");
         }
         state = closed.state;
@@ -489,23 +489,24 @@ fn eighty_staffed_periods_preserve_unfinished_installation_after_horizon_and_exa
     assert_eq!(installed_hours, 60);
     // The captured next-period roster retains one paid idle hour as equipment exhausts.
     assert_eq!(paid_idle_hours, 1);
+    // All 86 is transferred; the part aged idle (ADR371) is expensed, not carried to the output.
     assert_eq!(wear, money(86));
     assert_eq!(position(&state).pending.len(), 0);
     assert_eq!(position(&state).cohorts.len(), 0);
-    assert_eq!(stock_cost(&state, good(4)), money(95));
+    assert_eq!(stock_cost(&state, good(4)), money(92));
     assert_eq!(
         economy(&state)
             .book
             .cash(AccountId::Site(site()))
             .expect("the fixture book holds the payer account"),
-        money(36)
+        money(37)
     );
     assert_eq!(
         economy(&state)
             .book
             .cash(AccountId::Household(household()))
             .expect("the fixture book holds the payer account"),
-        money(64)
+        money(63)
     );
     assert_eq!(
         people.pools()[0].employed() + people.pools()[0].reserve(),
@@ -551,15 +552,20 @@ fn installed_capacity_cannot_replace_missing_inputs_or_avoid_paid_idle_loss() {
             .sum::<u64>(),
         0
     );
-    assert_eq!(closed.equipment_wear.len(), 0);
-    assert_eq!(equipment_cost(&closed.state), money(32));
+    // The idle machine still ages two of its three batches (ADR371): their 21 is no product's cost, so it is
+    // expensed as unused service.
+    assert_eq!(closed.equipment_wear.len(), 1);
+    assert_eq!(closed.equipment_wear[0].aged_batches, 2);
+    assert_eq!(equipment_cost(&closed.state), money(11));
     let income = closed
         .income
         .iter()
         .find(|r| r.account == AccountId::Site(site()))
         .expect("the fixture holds the searched element");
     assert_eq!(income.statement.idle_labor_expense, money(4));
-    assert_eq!(income.net_income, money(-4));
+    assert_eq!(income.statement.equipment_wear_capitalized, money(0));
+    assert_eq!(income.statement.unused_service_expense, money(21));
+    assert_eq!(income.net_income, money(-25));
 }
 
 #[test]

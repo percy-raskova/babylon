@@ -29,10 +29,10 @@ fn zero_price_wear_carries_floor_shares_and_the_final_residual_to_output() {
         process_id: process,
         site_id: SiteId::from_bytes([3; 32]),
         opening_service_batches: 3,
-        used_batches: 1,
+        aged_batches: 1,
         remaining_service_batches: 2,
         opening_carrying: free,
-        carried_to_output: free,
+        transferred: free,
         closing_carrying: free,
     };
     let first = assets::productive_assets(&mut frame, process, None, &[(8, &receipt)])
@@ -55,7 +55,7 @@ fn zero_price_wear_carries_floor_shares_and_the_final_residual_to_output() {
     );
     receipt.period = 2;
     receipt.opening_service_batches = 2;
-    receipt.used_batches = 2;
+    receipt.aged_batches = 2;
     receipt.remaining_service_batches = 0;
     let last = assets::productive_assets(&mut frame, process, None, &[(0, &receipt)])
         .expect("last two batches");

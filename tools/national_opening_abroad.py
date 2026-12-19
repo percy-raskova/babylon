@@ -172,7 +172,7 @@ def _model(w: Written, t: Tiers, settings: Settings, economy: Economy) -> _Model
         if workers is not None and equipment is not None:
             # Task 6b: a machine serves `machine_life_batches` batches, a batch makes `n` units.
             life = machine_life_batches(
-                hpp, workers, w.machine_life_periods, recipe.labor_hours_per_batch
+                hpp, workers, w.machine_lives[trade], recipe.labor_hours_per_batch
             )
             if trade == economy.capital_trade:
                 # The region's one maker of machines keeps up its own (Task 14p, decision 6).

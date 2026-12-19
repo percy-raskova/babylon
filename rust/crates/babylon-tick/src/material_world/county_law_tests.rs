@@ -3,7 +3,8 @@
 //! 14 to 1 on one seat, a veto with 8 and law with 10; a private pay floor passes and is void at
 //! once; an order in force sets what the county protects and the county's own rule is not called;
 //! a county pay floor lifts only the rows under it, raises their workplace's grant by the exact
-//! sum, restores an employer's cut at the next opening and runs into the county's debt bind.
+//! sum, restores an employer's cut at the next opening and runs into the county's debt bind;
+//! county relief in force pays each unit of the relief session at its price.
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
@@ -12,13 +13,14 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     Body, CausalEvent, CountyDebtOrder, CountyElectionCalendar, CountyGovernment,
-    CountyGovernmentTerms, CountyLapsedMotion, CountyMotion, CountyReviewState, DecisionKind,
-    EnactingAct, EventActor, EventCause, EventId, EventKind, FloorStep, LapseReason, LawEffective,
-    LawJurisdiction, LawRow, LawStatus, LawValue, Lever, PerceivedThreat, StateForces,
-    GOVERNMENT_OPENING,
+    CountyGovernmentTerms, CountyLapsedMotion, CountyMotion, CountyReviewConfig, CountyReviewState,
+    DecisionKind, EnactingAct, EventActor, EventCause, EventId, EventKind, FloorStep, LapseReason,
+    LawEffective, LawJurisdiction, LawRow, LawStatus, LawValue, Lever, PerceivedThreat, ReliefStep,
+    StateForces, GOVERNMENT_OPENING,
 };
 
 use super::county_debt_bind_tests as bind;
+use super::county_government_tests;
 use super::county_review_execution;
 use super::county_review_tests;
 use super::pay_fight::{PayFightAsks, PayFightRegister};
@@ -921,4 +923,78 @@ fn the_countys_period_closes_when_the_mover_holds_no_seat_at_the_roll_call() {
         .decisions()
         .iter()
         .any(|decision| decision.kind == DecisionKind::CountyMotionLapsed));
+}
+
+/// County relief of `unit_micros` a unit, enacted and in force from period `from`.
+fn relief_row(unit_micros: i128, from: u64) -> LawRow {
+    LawRow {
+        jurisdiction: LawJurisdiction::Place(*b"26163"),
+        lever: Lever::CountyRelief,
+        scope: Lever::CountyRelief.scope(),
+        value: LawValue::ReliefUnit(vec![ReliefStep {
+            from_period: from,
+            unit_micros,
+        }]),
+        band: None,
+        effective: LawEffective { from, until: None },
+        enacting_act: EnactingAct::Event(EventId([7; 32])),
+    }
+}
+
+/// The Director's ruling of 19 December 2026 ("Yes, winnable"), on the tick: while a row of county
+/// relief is in force, the county's relief session of the period pays each unit at the row's price,
+/// so the lines it announces carry the raise; before the row is in force, or under a row below the
+/// unit price, the county keeps its configuration and every byte.
+#[test]
+fn county_relief_in_force_pays_each_unit_of_the_session_at_its_price() {
+    let (config, state, facts) = county_government_tests::period(57);
+    let price = config.unit_price_micros;
+    let mut government = governed(8);
+    government.law.enacted = vec![relief_row(price * 2, 57)];
+    let held = Some(&government);
+    assert_eq!(
+        county_law::relief_in_force(held, config.county, 57),
+        Ok(Some(price * 2))
+    );
+    assert_eq!(
+        county_law::relief_in_force(held, config.county, 56),
+        Ok(None)
+    );
+    assert!(matches!(
+        county_law::relief_config(&config, held, 56).expect("the register reads"),
+        std::borrow::Cow::Borrowed(_)
+    ));
+    let mut under = governed(8);
+    under.law.enacted = vec![relief_row(price - 1, 57)];
+    assert!(matches!(
+        county_law::relief_config(&config, Some(&under), 57).expect("the register reads"),
+        std::borrow::Cow::Borrowed(_)
+    ));
+
+    let raised = county_law::relief_config(&config, held, 57).expect("the register reads");
+    assert_eq!(raised.unit_price_micros, price * 2);
+    let session = |config: &CountyReviewConfig| {
+        county_review_execution::hold_period(config, &state, &facts, None)
+            .expect("the county's period is held")
+            .session
+            .expect("a session is held")
+            .record
+    };
+    let before = session(&config);
+    let after = session(&raised);
+    assert!(!before.lines.is_empty(), "the fixture's roll pays relief");
+    assert_eq!(
+        after.roll_total_micros,
+        before.roll_total_micros * 2,
+        "the roll's units are priced at the law's price"
+    );
+    for (record, unit) in [(&before, price), (&after, price * 2)] {
+        for line in &record.lines {
+            assert_eq!(
+                line.amount_micros,
+                i128::from(line.units) * unit,
+                "every unit a line pays is paid at the price in force"
+            );
+        }
+    }
 }

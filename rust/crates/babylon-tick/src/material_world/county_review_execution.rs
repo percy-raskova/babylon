@@ -48,13 +48,21 @@ pub(crate) fn resolve(
     let register = candidate.register();
     let period = register.completed_tick();
     let facts = period_facts(opening.config(), &labor, register.state(), period)?;
+    // The county's relief pays each unit at the price its law holds in force this period, where
+    // that is above the unit price (ADR364; the Director's ruling of 19 December 2026). Without
+    // such a row this is the configuration as captured.
+    let config = super::county_law::relief_config(
+        opening.config(),
+        opening.state().government.as_ref(),
+        period,
+    )?;
     let contact = review_contact(
         register
             .organizer_journal()
             .and_then(|journal| journal.latest()),
         period,
     )?;
-    let held = hold_period(opening.config(), opening.state(), &facts, contact)?;
+    let held = hold_period(&config, opening.state(), &facts, contact)?;
     let session = held
         .session
         .as_ref()
@@ -62,7 +70,7 @@ pub(crate) fn resolve(
     let organizer = register.organizer_config().zip(register.organizer_state());
     let governed = county_government::hold_government(
         government,
-        opening.config(),
+        &config,
         opening.state(),
         &facts,
         session,

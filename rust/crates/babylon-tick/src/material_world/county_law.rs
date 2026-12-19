@@ -15,6 +15,12 @@
 //!   floor again, and the next opening restores it. The floor composes with the weighings' own
 //!   rate orders by the higher.
 //! - A private pay floor is void from the day it passes: a row of Michigan preempts it.
+//! - County relief: while a row of it is in force, the county's relief session of the period pays
+//!   each unit of relief at the row's price where that is above the unit price, so the lines it
+//!   announces, which the households are paid at the next opening, carry the raise, and the
+//!   county's money bounds them as it bounds every line (the Director's ruling of 19 December
+//!   2026, that a county race is winnable through county relief). The count of the period reads
+//!   the same price as what the county's relief pays a household.
 //!
 //! A play in which no seat moves a bill keeps no law, and none of this reads anything.
 
@@ -26,10 +32,12 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     Body, CountyDebtOrder, CountyGovernment, CountyGovernmentTerms, CountyLapsedMotion,
-    CountyMotion, CountyRollCall, DecisionKind, EventDecision, EventError, EventId, LapseReason,
-    LawJurisdiction, LawRegister, LawScope, LawStatus, LawValue, Lever, OrganizerConfig,
-    OrganizerPeriodJournalEntries, PerceivedThreat, PeriodEventsError,
+    CountyMotion, CountyReviewConfig, CountyRollCall, DecisionKind, EventDecision, EventError,
+    EventId, LapseReason, LawJurisdiction, LawRegister, LawScope, LawStatus, LawValue, Lever,
+    OrganizerConfig, OrganizerPeriodJournalEntries, PerceivedThreat, PeriodEventsError,
 };
+
+use std::borrow::Cow;
 
 use super::county_government::{self, GovernmentEvents};
 use super::county_review::{self, CountyReviewRegisterError};
@@ -205,6 +213,49 @@ pub(crate) fn floor_in_force(
             period,
         )?
         .map(|floor| floor.hourly_micros))
+}
+
+/// What one unit of the county's relief pays in `period`, in millionths of a dollar: the highest
+/// of the county's rows of county relief in force (design D.4). None where none is.
+///
+/// # Errors
+///
+/// The register's refusals.
+pub(crate) fn relief_in_force(
+    government: Option<&CountyGovernment>,
+    county: [u8; 5],
+    period: u64,
+) -> Result<Option<i128>, MaterialWorldError> {
+    let Some(held) = government.filter(|held| {
+        held.law
+            .enacted
+            .iter()
+            .any(|row| row.lever == Lever::CountyRelief)
+    }) else {
+        return Ok(None);
+    };
+    Ok(register_of(Some(held))?.relief_unit_at(LawJurisdiction::Place(county), period)?)
+}
+
+/// The county's configuration as its relief pays in `period`: the unit price raised to the county
+/// relief in force where that is higher, and the configuration as captured otherwise, so a county
+/// that enacted no relief keeps every byte.
+///
+/// # Errors
+///
+/// The register's refusals.
+pub(super) fn relief_config<'config>(
+    config: &'config CountyReviewConfig,
+    government: Option<&CountyGovernment>,
+    period: u64,
+) -> Result<Cow<'config, CountyReviewConfig>, MaterialWorldError> {
+    match relief_in_force(government, config.county, period)? {
+        Some(unit) if unit > config.unit_price_micros => Ok(Cow::Owned(CountyReviewConfig {
+            unit_price_micros: unit,
+            ..config.clone()
+        })),
+        Some(_) | None => Ok(Cow::Borrowed(config)),
+    }
 }
 
 /// One workplace and unit the floor lifts: what its operating grant rises by, the sum over its

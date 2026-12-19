@@ -171,7 +171,7 @@ fn tab_node(spec: CutTabSpec) -> ImageNode {
 /// The image node carries the spec's slice border at once. The image is
 /// painted when the component is inserted, by an observer the theme plugin
 /// registers, so the node has its pixels before the next update. A spec changed
-/// in place, or a [`Theme`] change, is painted by [`apply_cut_images`] in
+/// in place, or a [`Theme`] change, is painted by `apply_cut_images` in
 /// `InterfaceSystems::Paint`.
 #[must_use]
 pub fn frame(spec: CutFrameSpec) -> (ImageNode, ThemedCutFrame) {

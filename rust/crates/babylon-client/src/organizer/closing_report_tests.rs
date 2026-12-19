@@ -7,9 +7,12 @@ use super::super::closing_report::{self, HeadLine};
 use super::super::{OrganizerClient, OrganizerInspector};
 use super::tests;
 use super::{ActionButton, OrganizerAction, TextPart};
+use crate::class_graph::read::{self as class_read, ClassGraph, ClassGraphReading};
+use crate::classes::mapping::{self, fixture};
 use crate::navigation::support;
 use crate::observer::{ObserverSession, SessionPhase};
 use babylon_kernel::clock::CampaignDuration;
+use babylon_persistence::observer_reader::ClassOrientation;
 use babylon_persistence::runtime_session::{
     OrganizerAgreement, OrganizerCollectionPreview, OrganizerGiftConsent, OrganizerMeetingNotice,
     OrganizerStrikeCall, OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeNotice,
@@ -48,6 +51,7 @@ fn report(app: &App) -> String {
     closing_report::reading(
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
+        app.world().get_resource::<ClassGraphReading>(),
     )
 }
 
@@ -404,3 +408,80 @@ fn a_complete_campaign_shows_its_end_in_place_of_choices() {
 /// organizer's interface module, and `ui.rs` is at its size limit and takes no new line.
 #[path = "strike_fund_tests.rs"]
 mod strike_fund_tests;
+
+/// The report with `graph` read for the final period, as the class read leaves it.
+fn report_with(app: &App, graph: ClassGraph) -> String {
+    let session = app.world().resource::<ObserverSession>();
+    closing_report::reading(
+        app.world().resource::<OrganizerClient>(),
+        session,
+        Some(&class_read::support::holding(session, graph)),
+    )
+}
+
+#[test]
+fn the_report_opens_on_the_verdict_of_the_long_containment() {
+    let app = complete();
+    let report = report(&app);
+    assert!(
+        report.starts_with(
+            "THE VERDICT · THE LONG CONTAINMENT\nAfter 3 periods Wayne County settled into none of the four ends, and the order held.\n"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains("No other end can be reached in this build."),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "Where the county's persons survive · {}",
+            class_read::NOT_READ
+        )),
+        "{report}"
+    );
+}
+
+#[test]
+fn the_verdict_counts_where_the_county_survives_in_the_full_view() {
+    let app = complete();
+    let mut graph = fixture::wayne_graph();
+    for class in &mut graph.classes {
+        class.orientation = ClassOrientation::default();
+    }
+    graph.classes[0].orientation = ClassOrientation {
+        liberal: 900,
+        revolutionary: 40,
+        stranded: 10,
+        ..ClassOrientation::default()
+    };
+    graph.classes[1].orientation = ClassOrientation {
+        fascist: 50,
+        ..ClassOrientation::default()
+    };
+    let report = report_with(&app, ClassGraph::Full(Box::new(graph.clone())));
+    let first = mapping::class_name(graph.classes[0].relation);
+    let second = mapping::class_name(graph.classes[1].relation);
+    for line in [
+        "Where the county's persons survive at period 3 · 900 liberal · 50 fascist · 40 revolutionary · 10 stranded",
+        "The order holds 950 of the 1,000 persons the orientation read.",
+        &format!("{first} · 900 liberal · 40 revolutionary · 10 stranded"),
+        &format!("{second} · 50 fascist"),
+    ] {
+        assert!(
+            report.lines().any(|found| found == line),
+            "missing line {line:?} in:\n{report}"
+        );
+    }
+}
+
+#[test]
+fn the_known_only_view_withholds_where_the_county_survives() {
+    let app = complete();
+    let report = report_with(&app, ClassGraph::Public(fixture::wayne_public()));
+    assert!(
+        report.contains("Where the county's persons survive · not known in the known-only view."),
+        "{report}"
+    );
+    assert!(!report.contains("liberal"), "{report}");
+}

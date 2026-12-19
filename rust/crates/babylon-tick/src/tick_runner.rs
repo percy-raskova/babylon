@@ -299,7 +299,7 @@ pub enum PrepareError {
     /// `load_scenario_with_prelude`).
     Scenario(ScenarioError),
     /// One `(rule …)` form was rejected. `rule_id` is `None` for a
-    /// composition-level [`split_content`] failure (a malformed content
+    /// composition-level [`split_content`](rule_pipeline::split_content) failure (a malformed content
     /// source or duplicate rule id) raised before any individual rule's own
     /// id is in scope; `Some` for a specific rule's own load rejection.
     Rule {
@@ -761,7 +761,7 @@ pub(crate) fn prepare_error_source_id(
 /// report of a content set's problems, not just its first one.
 ///
 /// Continuation discipline, staged:
-/// - each element of `rule_sources` is [`split_content`] independently — one
+/// - each element of `rule_sources` is [`split_content`](rule_pipeline::split_content) independently — one
 ///   malformed source cannot hide the forms a SIBLING source parses
 ///   cleanly, so a failure here is recorded and the NEXT source still gets
 ///   its own chance;

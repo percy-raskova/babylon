@@ -750,7 +750,7 @@ fn class_measure(class: &ClassNode) -> String {
 
 /// The persons of a class by where their households survive, the corners with anyone in them;
 /// none while the orientation has read no household of the class.
-fn orientation_line(orientation: &ClassOrientation) -> Option<String> {
+pub(crate) fn orientation_line(orientation: &ClassOrientation) -> Option<String> {
     let parts: Vec<String> = [
         (orientation.liberal, "liberal"),
         (orientation.fascist, "fascist"),

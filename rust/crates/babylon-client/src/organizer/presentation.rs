@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 use super::evidence::EvidenceMode;
 use super::workspace::{DispatchPractice, PeriodDispatch};
 use super::{OrganizerClient, OrganizerInspector};
+use crate::class_graph::read::ClassGraphReading;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 
@@ -2005,6 +2006,7 @@ pub(super) fn inspector_text(
     open: OrganizerInspector,
     session: &ObserverSession,
     (view_shown, god_mode): (Perspective, GodMode),
+    classes: Option<&ClassGraphReading>,
 ) -> (String, String) {
     let (inspector_title, mut inspector_body) = inspector(client, open, session.viewed_tick);
     if open == OrganizerInspector::Meeting {
@@ -2014,7 +2016,7 @@ pub(super) fn inspector_text(
         inspector_body = super::events::reading(client, session, god_mode);
     }
     if open == OrganizerInspector::ClosingReport {
-        inspector_body = super::closing_report::reading(client, session);
+        inspector_body = super::closing_report::reading(client, session, classes);
     }
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);

@@ -91,7 +91,7 @@ pub(crate) fn json_sha256(value: &Value) -> Result<[u8; 32], DecisionError> {
 /// Turn one `/v1/systemone` answer into recorded masses.
 ///
 /// The answer's probability keys must be exactly the menu's act ids, each a
-/// finite non-negative number, summing to one within [`SUM_TOLERANCE`]. Each
+/// finite non-negative number, summing to one within `SUM_TOLERANCE`. Each
 /// crosses into Mass by AJ's one conversion, [`Mass::quantize`].
 ///
 /// # Errors

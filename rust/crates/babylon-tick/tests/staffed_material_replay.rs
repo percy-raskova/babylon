@@ -14,6 +14,9 @@ mod recurring;
 #[path = "staffed_material_replay/financial.rs"]
 mod financial;
 
+#[path = "staffed_material_replay/continuation.rs"]
+mod continuation;
+
 #[path = "staffed_material_replay/support.rs"]
 mod support;
 

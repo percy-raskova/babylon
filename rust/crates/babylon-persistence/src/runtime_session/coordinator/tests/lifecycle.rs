@@ -105,7 +105,7 @@ fn stale_version_twelve_refuses_before_organizer_status() {
         rows.as_slice(),
         [
             RuntimeSessionResponse::Hello {
-                protocol_version: 23,
+                protocol_version: 24,
                 ..
             },
             RuntimeSessionResponse::Error {
@@ -156,6 +156,87 @@ fn a_withdrawal_reaches_the_admitted_campaign_and_its_refusal_names_the_request(
         ],
         "no campaign is open, then the campaign plays no organizer"
     );
+}
+
+#[test]
+fn keep_playing_records_the_choice_then_play_runs_past_the_final_period() {
+    let final_tail = || RuntimeSessionTail {
+        resolve_tick: 16,
+        tick_content_hash: Some(format!("{:064x}", 16)),
+        world_hash: None,
+    };
+    let advance = |request_id| RuntimeSessionRequest::Advance {
+        protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+        request_id,
+        scope: support::scope(1, A),
+        expected_tail: final_tail(),
+    };
+    let rows = lifecycle(
+        &[
+            support::switching(RuntimeSessionScope::default(), A, 1),
+            advance(2),
+            RuntimeSessionRequest::ContinueCampaign {
+                protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+                request_id: 3,
+                scope: support::scope(1, A),
+                expected_tail: RuntimeSessionTail {
+                    resolve_tick: 15,
+                    tick_content_hash: None,
+                    world_hash: None,
+                },
+            },
+            RuntimeSessionRequest::ContinueCampaign {
+                protocol_version: RUNTIME_SESSION_PROTOCOL_VERSION,
+                request_id: 4,
+                scope: support::scope(1, A),
+                expected_tail: final_tail(),
+            },
+            advance(5),
+            stop_at(support::scope(1, A)),
+        ],
+        vec![Ok(support::backend_at(16))],
+    );
+    assert!(matches!(
+        rows.as_slice(),
+        [
+            RuntimeSessionResponse::Hello { .. },
+            RuntimeSessionResponse::Switching { .. },
+            RuntimeSessionResponse::Ready {
+                continued: false,
+                ..
+            },
+            RuntimeSessionResponse::Error {
+                request_id: Some(2),
+                code: RuntimeSessionErrorCode::HorizonComplete,
+                ..
+            },
+            RuntimeSessionResponse::Error {
+                request_id: Some(3),
+                code: RuntimeSessionErrorCode::StaleExpectedTail,
+                ..
+            },
+            RuntimeSessionResponse::Continued {
+                request_id: 4,
+                tail: RuntimeSessionTail {
+                    resolve_tick: 16,
+                    ..
+                },
+                ..
+            },
+            ..,
+        ]
+    ));
+    assert!(rows.iter().any(|row| matches!(
+        row,
+        RuntimeSessionResponse::Committed {
+            request_id: 5,
+            tail: RuntimeSessionTail {
+                resolve_tick: 17,
+                ..
+            },
+            ..
+        }
+    )));
 }
 
 #[test]

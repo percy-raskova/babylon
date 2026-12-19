@@ -178,7 +178,13 @@ fn actual_national_playable_source_and_cold_foundation_preserve_one_opening() {
     let admitted = EconomicContentAdmission::from_foundation(cold)
         .expect("the foundation admits the derived value");
     admitted
-        .validate_header(admitted.duration(), &catalog_digest, &foundation_digest, 0)
+        .validate_header(
+            admitted.duration(),
+            false,
+            &catalog_digest,
+            &foundation_digest,
+            0,
+        )
         .expect("the authored fixture satisfies the rule");
     assert_native_bindings(&admitted, &expected_config, &targets);
 }

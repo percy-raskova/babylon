@@ -804,6 +804,48 @@ impl DurableMaterialRuntime {
     pub fn stop_storing_history_checkpoints(&mut self) {
         self.history = None;
     }
+    /// Keep playing past the finite campaign's final period, which stays its verdict period
+    /// (ADR370). The choice is recorded durably before the session runs on, once the final
+    /// period is the durable tail; recording it again changes nothing.
+    /// # Errors
+    /// Refuses a continuous campaign or a tail short of the final period (`Bounds`), a durable
+    /// tail other than the session's (`TailConflict`), and database failure.
+    pub fn continue_past_final_period(&mut self) -> Result<(), MaterialRuntimeError> {
+        let Some(final_period) = self.session.duration().final_period() else {
+            return Err(MaterialRuntimeError::Bounds);
+        };
+        if self.session.completed_tick() != final_period {
+            return Err(MaterialRuntimeError::Bounds);
+        }
+        let verdict = i64::try_from(final_period).map_err(|_| MaterialRuntimeError::Bounds)?;
+        let mut client = self.config.connect(NoTls)?;
+        let mut tx = client.transaction()?;
+        tx.batch_execute(
+            "SET LOCAL search_path TO pg_catalog; SET LOCAL synchronous_commit TO on",
+        )?;
+        // Serialize with period installation, as the advance does.
+        let locked = tx.query_opt(
+            "SELECT campaign_id FROM babylon_state.material_campaign_foundation_v3
+             WHERE campaign_id=$1::uuid FOR NO KEY UPDATE",
+            &[self.campaign.as_uuid()],
+        )?;
+        if locked.is_none() {
+            return Err(MaterialRuntimeError::MissingCampaign);
+        }
+        runtime::verify_runtime_schema_client(&mut tx)?;
+        if read_tail_tick(&mut tx, self.campaign)? != final_period {
+            return Err(MaterialRuntimeError::TailConflict);
+        }
+        tx.execute(
+            "INSERT INTO babylon_state.material_campaign_continuation_v1 (campaign_id,verdict_period) \
+             VALUES ($1::uuid,$2) ON CONFLICT (campaign_id) DO NOTHING",
+            &[self.campaign.as_uuid(), &verdict],
+        )?;
+        tx.commit()?;
+        self.session.continue_past_final_period()?;
+        Ok(())
+    }
+
     /// Process-local diagnostics for the last acknowledged tick.
     #[must_use]
     pub const fn diagnostic_receipt(&self) -> Option<&crate::CommittedTickReceipt> {
@@ -1822,6 +1864,20 @@ pub(crate) fn read_tail_tick(
         return Err(MaterialRuntimeError::TailConflict);
     }
     u64::try_from(tick).map_err(|_| MaterialRuntimeError::TailConflict)
+}
+
+/// Whether the player chose to keep playing past the finite campaign's final period (ADR370).
+pub(crate) fn read_continued(
+    client: &mut impl GenericClient,
+    campaign: CampaignId,
+) -> Result<bool, MaterialRuntimeError> {
+    Ok(client
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM babylon_state.material_campaign_continuation_v1 \
+             WHERE campaign_id=$1::uuid)",
+            &[campaign.as_uuid()],
+        )?
+        .try_get(0)?)
 }
 
 pub(crate) fn marker_matches(

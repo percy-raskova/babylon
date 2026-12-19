@@ -413,6 +413,7 @@ impl CapturedEconomicCatalog {
             scenario_id: &self.input.scenario_id,
             preset_id: &self.input.preset_id,
             duration: self.input.duration,
+            continued: false,
             source_digest: self.digest,
             opening: &self.opening,
             sources: match &self.sources {

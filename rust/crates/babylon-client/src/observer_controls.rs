@@ -55,9 +55,14 @@ fn advance_availability(state: &ObserverSession) -> ControlAvailability {
     if state.viewed_tick != state.durable_tick {
         return HISTORICAL;
     }
+    if state.keep_playing_offered() {
+        return ControlAvailability::Disabled(
+            "The verdict is in; choose Keep playing to run on past it",
+        );
+    }
     if state.phase == SessionPhase::Complete
         || state
-            .duration
+            .horizon()
             .is_some_and(|duration| duration.complete(state.durable_tick))
     {
         return ControlAvailability::Disabled(
@@ -78,12 +83,34 @@ fn advance_availability(state: &ObserverSession) -> ControlAvailability {
 }
 
 fn pending_finishes_scenario(state: &ObserverSession) -> bool {
-    state.duration.is_some_and(|duration| {
+    state.horizon().is_some_and(|duration| {
         state
             .durable_tick
             .checked_add(1)
             .is_some_and(|next| duration.complete(next))
     })
+}
+
+/// Keep playing is offered once, at a finite campaign's verdict period, on its live view.
+fn keep_playing_availability(state: &ObserverSession) -> ControlAvailability {
+    if state.advance_pending() {
+        return PENDING;
+    }
+    if state.organizer_control_pending() {
+        return ControlAvailability::Disabled("Waiting for the organization's runtime response");
+    }
+    if state.lifecycle_pending() {
+        return ControlAvailability::Disabled("Waiting for the selected campaign to open");
+    }
+    if state.keep_playing_offered() {
+        ControlAvailability::Enabled
+    } else if state.continued() {
+        ControlAvailability::Disabled("Play already runs on past the verdict")
+    } else if state.viewed_tick != state.durable_tick {
+        HISTORICAL
+    } else {
+        ControlAvailability::Disabled("Keep playing opens at the verdict period")
+    }
 }
 
 /// Both the visible button and its command handler consult this same result.
@@ -127,6 +154,7 @@ pub(crate) fn availability(
         };
     }
     match command {
+        ObserverCommand::KeepPlaying => keep_playing_availability(state),
         Perspective if state.organizer_enabled && !god_mode.opens_full_view_to_organizer() => {
             Disabled("This campaign uses the organization's earned knowledge")
         }
@@ -261,6 +289,9 @@ fn turn_status(state: &ObserverSession) -> String {
     if state.phase == SessionPhase::Closed {
         return "Campaign closed. Reopen to continue.".into();
     }
+    if state.keep_playing_pending() {
+        return "Recording the choice to keep playing past the verdict...".into();
+    }
     if state.advance_pending() || state.phase == SessionPhase::Advancing {
         return pending_status(state);
     }
@@ -285,6 +316,10 @@ fn turn_status(state: &ObserverSession) -> String {
             "Loading the opening campaign observation...".into()
         }
         SessionPhase::Loading => format!("Loading committed period {}...", state.durable_tick),
+        SessionPhase::Complete if state.keep_playing_offered() => format!(
+            "The verdict is in at period {}. Keep playing, or read the closing report.",
+            state.durable_tick
+        ),
         SessionPhase::Complete => "Scenario complete. History remains available.".into(),
         SessionPhase::Ready if historical => format!(
             "History {} / live {}. Return Live to advance.",
@@ -299,14 +334,22 @@ fn turn_status(state: &ObserverSession) -> String {
 }
 
 pub(crate) fn turn_presentation(state: &ObserverSession) -> TurnPresentation {
-    let pending = state.advance_pending() || state.phase == SessionPhase::Advancing;
+    let pending = (state.advance_pending() && !state.keep_playing_pending())
+        || state.phase == SessionPhase::Advancing;
     let next = state.durable_tick.checked_add(1);
     let historical = state.viewed_tick < state.durable_tick;
-    // A finite campaign counts toward its final period, read from the session's duration.
+    // A finite campaign counts toward its final period, read from the session's duration. Once
+    // play runs on past it, the period it reached the verdict at stays named.
     let of_final = state
         .duration
         .and_then(CampaignDuration::final_period)
-        .map_or_else(String::new, |last| format!(" OF {last}"));
+        .map_or_else(String::new, |last| {
+            if state.continued() {
+                format!(" · VERDICT AT {last}")
+            } else {
+                format!(" OF {last}")
+            }
+        });
     let period = format!(
         "PERIOD {}{of_final}{}\n{WEEKS_PER_TICK} weeks / {DAYS_PER_TICK} days",
         state.viewed_tick,
@@ -329,6 +372,7 @@ pub(crate) fn turn_presentation(state: &ObserverSession) -> TurnPresentation {
         ),
         _ if historical => "Advance unavailable".into(),
         SessionPhase::Loading => format!("Loading period {}", state.viewed_tick),
+        SessionPhase::Complete if state.keep_playing_offered() => "Verdict reached".into(),
         SessionPhase::Complete => "Scenario complete".into(),
         _ => next.map_or_else(
             || "Period limit reached".into(),
@@ -698,6 +742,59 @@ mod tests {
         assert_eq!(
             turn_presentation(&state).period,
             "PERIOD 12\n4 weeks / 28 days"
+        );
+    }
+
+    /// The verdict at period 260 offers Keep playing (ADR370). Once the runtime records the
+    /// choice, play runs on, and the period label keeps naming the verdict period.
+    #[test]
+    fn the_verdict_offers_keep_playing_and_play_on_names_the_verdict_period() {
+        let mut state = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(1)));
+        state.organizer_enabled = true;
+        state.duration =
+            Some(babylon_kernel::clock::CampaignDuration::Finite { final_period: 260 });
+        state.ready(260, None);
+        assert!(state.installed(&state.context()));
+        assert_eq!(state.phase, SessionPhase::Complete);
+        let turn = turn_presentation(&state);
+        assert_eq!(turn.step_label, "Verdict reached");
+        assert_eq!(
+            turn.status,
+            "The verdict is in at period 260. Keep playing, or read the closing report."
+        );
+        assert_eq!(
+            availability(ObserverCommand::KeepPlaying, &state, GodMode::On),
+            ControlAvailability::Enabled
+        );
+        assert_eq!(
+            availability(ObserverCommand::Step, &state, GodMode::On),
+            ControlAvailability::Disabled(
+                "The verdict is in; choose Keep playing to run on past it"
+            )
+        );
+        let request = state
+            .begin_keep_playing()
+            .expect("the verdict period offers keep playing");
+        assert_eq!(
+            turn_presentation(&state).status,
+            "Recording the choice to keep playing past the verdict..."
+        );
+        assert_eq!(
+            availability(ObserverCommand::KeepPlaying, &state, GodMode::On),
+            PENDING
+        );
+        assert!(state.kept_playing(request, 260));
+        assert_eq!(
+            turn_presentation(&state).period,
+            "PERIOD 260 · VERDICT AT 260\n4 weeks / 28 days"
+        );
+        assert_eq!(
+            availability(ObserverCommand::Step, &state, GodMode::On),
+            ControlAvailability::Enabled
+        );
+        assert_eq!(
+            availability(ObserverCommand::KeepPlaying, &state, GodMode::On),
+            ControlAvailability::Disabled("Play already runs on past the verdict")
         );
     }
 

@@ -3,6 +3,7 @@
 use super::amount_editor::{self, AmountField};
 use super::navigation::OrganizerFocus;
 use super::{board, workspace, workspace_copy as copy};
+use crate::class_graph::read::ClassGraphReading;
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationHistory;
@@ -76,6 +77,8 @@ pub(crate) enum OrganizerAction {
     Confirm,
     Withdraw,
     Advance,
+    /// Record the choice to keep playing past the verdict period (ADR370).
+    KeepPlaying,
     Refresh,
     Inspect(OrganizerInspector),
     OpenReferences,
@@ -1316,6 +1319,10 @@ pub(super) fn enabled(
             crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
                 == ControlAvailability::Enabled
         }
+        OrganizerAction::KeepPlaying => {
+            crate::observer_controls::campaign_availability(ObserverCommand::KeepPlaying, session)
+                == ControlAvailability::Enabled
+        }
         OrganizerAction::Confirm => {
             client.available(session)
                 && client.choice_available(client.choice())
@@ -1742,6 +1749,9 @@ fn perform_action(
         OrganizerAction::Advance => {
             observer_commands.write(ObserverCommand::Step);
         }
+        OrganizerAction::KeepPlaying => {
+            observer_commands.write(ObserverCommand::KeepPlaying);
+        }
         OrganizerAction::Refresh => {
             client.status_due = true;
         }
@@ -2161,7 +2171,12 @@ struct Paint<'w, 's> {
     detail_controls: DetailPanels<'w, 's>,
 }
 
-fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
+fn paint(
+    scope: Scope,
+    focus: Res<InputFocus>,
+    classes: Option<Res<ClassGraphReading>>,
+    mut paint: Paint,
+) {
     let primary = scope.view.workspace() == Some(Workspace::Organizer)
         && scope.session.organizer_enabled
         && scope.position.world_live();
@@ -2170,8 +2185,9 @@ fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
         || scope.session.is_changed()
         || scope.view.is_changed()
         || focus.is_changed()
+        || classes.as_ref().is_some_and(Res::is_changed)
     {
-        paint_text(&scope, &focus, &mut paint);
+        paint_text(&scope, &focus, classes.as_deref(), &mut paint);
     }
     paint_buttons(&scope, &mut paint.buttons);
 }
@@ -2263,7 +2279,12 @@ fn approach_text(
     }
 }
 
-fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
+fn paint_text(
+    scope: &Scope,
+    focus: &InputFocus,
+    classes: Option<&ClassGraphReading>,
+    paint: &mut Paint,
+) {
     let historical = scope.session.viewed_tick != scope.session.durable_tick;
     let complete = scope.session.phase == SessionPhase::Complete;
     let (inspector_title, inspector_body) = presentation::inspector_text(
@@ -2271,6 +2292,7 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
         scope.position.inspector(),
         &scope.session,
         (scope.position.perspective(), scope.position.god_mode()),
+        classes,
     );
     let note_focused = focus
         .get()
@@ -2400,6 +2422,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
             || matches!(
                 button.0,
                 OrganizerAction::FocusAmount(_)
+                    | OrganizerAction::KeepPlaying
                     | OrganizerAction::DraftFromReport
                     | OrganizerAction::PreparePartnerOffer
                     | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
@@ -2442,6 +2465,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 OrganizerAction::Review => scope.client.preview.is_none(),
                 OrganizerAction::Confirm => scope.client.preview.is_some(),
                 OrganizerAction::Advance => scope.client.commitment.is_some(),
+                OrganizerAction::KeepPlaying => true,
                 _ => false,
             };
         let accent = super::action_style::accent(button.0);

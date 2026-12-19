@@ -187,6 +187,29 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
         }
         Ok(())
     }
+    /// Records the player's choice to keep playing past the verdict period, or refuses it.
+    fn continue_campaign(
+        &mut self,
+        request_id: u64,
+        expected_tail: &RuntimeSessionTail,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let result = self
+            .active
+            .as_mut()
+            .ok_or(RuntimeSessionErrorCode::CampaignAbsent)
+            .and_then(|active| active.backend.continue_campaign(expected_tail));
+        match result {
+            Ok(tail) => super::super::emit(
+                self.output,
+                &RuntimeSessionResponse::Continued {
+                    request_id,
+                    scope: self.scope.clone(),
+                    tail,
+                },
+            ),
+            Err(code) => self.refuse(Some(request_id), code),
+        }
+    }
     pub(super) fn request<F, G>(
         &mut self,
         bytes: &[u8],
@@ -225,6 +248,9 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
             }
             RuntimeSessionRequest::Advance { expected_tail, .. } => {
                 self.advance(request_id, &expected_tail)?;
+            }
+            RuntimeSessionRequest::ContinueCampaign { expected_tail, .. } => {
+                self.continue_campaign(request_id, &expected_tail)?;
             }
             RuntimeSessionRequest::PreviewOrganizer { command, .. } => {
                 let result = self
@@ -447,6 +473,7 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
         };
         let tail = backend.tail();
         let duration = backend.duration();
+        let continued = backend.continued();
         let organizer = backend.has_organizer();
         self.active = Some(Active::new(backend, archive));
         // Driver reports can be queued, but this ACK is always flushed first.
@@ -457,6 +484,7 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
                 scope: self.scope.clone(),
                 foundation_digest,
                 duration,
+                continued,
                 organizer,
                 tail,
             },

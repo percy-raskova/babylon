@@ -94,7 +94,9 @@ ADR341_a_playable_country_for_v1:
 
     P3. RULED. A v1 campaign runs 260 periods (20 years of four-week
     periods) from founding, ends, and returns the world state. The Party
-    clock stays the long-term plan (ADR340 D5).
+    clock stays the long-term plan (ADR340 D5). Amended by ADR370: period
+    260 is the verdict, and play runs on past it when the player chooses
+    Keep playing.
 
     P4. RULED. Development runs in god mode (ADR340 D4).
 

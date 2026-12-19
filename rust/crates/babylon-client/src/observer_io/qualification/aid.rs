@@ -19,6 +19,10 @@ use aid::Summary;
 use serde::Serialize;
 use serde_json::Value;
 
+/// The native audit qualifies an authored run, which never records the choice to keep playing
+/// past its verdict period (ADR370). A later period is refused, never read.
+const AUTHORED: bool = false;
+
 #[derive(Clone, Default)]
 pub(super) struct Custody {
     audit: Audit,
@@ -105,8 +109,9 @@ impl Custody {
         register: &MaterialWorldRegister,
         duration: CampaignDuration,
     ) -> Result<(), String> {
-        let mut actual = aid::material_disclosure(admission.material_catalog(), register, duration)
-            .map_err(|e| e.to_string())?;
+        let mut actual =
+            aid::material_disclosure(admission.material_catalog(), register, duration, AUTHORED)
+                .map_err(|e| e.to_string())?;
         // The restored register holds no receipt of the period that closed.
         if let Some(original) = &self.material {
             aid::carry_closed_fund(&mut actual, original);
@@ -129,8 +134,9 @@ impl Custody {
         {
             return Err("native aid opening campaign differs".into());
         }
-        let material = aid::material_disclosure(admission.material_catalog(), register, duration)
-            .map_err(|e| e.to_string())?;
+        let material =
+            aid::material_disclosure(admission.material_catalog(), register, duration, AUTHORED)
+                .map_err(|e| e.to_string())?;
         self.audit
             .open(admission.material_catalog(), register, &material)
             .map_err(|e| e.to_string())?;
@@ -321,8 +327,9 @@ impl Custody {
         register: &MaterialWorldRegister,
         duration: CampaignDuration,
     ) -> Result<Boundary, String> {
-        let mut after = aid::material_disclosure(admission.material_catalog(), register, duration)
-            .map_err(|e| e.to_string())?;
+        let mut after =
+            aid::material_disclosure(admission.material_catalog(), register, duration, AUTHORED)
+                .map_err(|e| e.to_string())?;
         aid::disclose_closed_fund(&mut after, register, admitted);
         let fact = self
             .audit

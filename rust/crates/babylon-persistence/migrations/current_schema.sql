@@ -1013,6 +1013,62 @@ CREATE TRIGGER material_tick_marker_v3 BEFORE INSERT ON babylon_state.tick_commi
 REVOKE ALL ON FUNCTION babylon_state.require_material_tick_v3() FROM PUBLIC;
 REVOKE ALL ON babylon_state.material_campaign_foundation_v3, babylon_state.material_tick_v3 FROM PUBLIC;
 
+-- The player's durable choice to keep playing past a finite campaign's final period, which
+-- stays its verdict period (ADR370). One row per campaign, written once and never changed.
+-- The foundation and its digest stay as captured; later periods are refused without the row.
+CREATE TABLE babylon_state.material_campaign_continuation_v1 (
+    campaign_id uuid PRIMARY KEY REFERENCES babylon_state.material_campaign_foundation_v3(campaign_id),
+    verdict_period bigint NOT NULL CHECK (verdict_period > 0)
+);
+CREATE FUNCTION babylon_state.require_material_continuation_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM babylon_state.material_campaign_foundation_v3 f
+        WHERE f.campaign_id = NEW.campaign_id AND f.duration_kind = 'finite'
+          AND f.final_period = NEW.verdict_period
+    ) THEN
+        RAISE EXCEPTION 'material continuation needs the finite campaign''s final period';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM babylon_state.tick_commit t
+        WHERE t.campaign_id = NEW.campaign_id AND t.resolve_tick = NEW.verdict_period
+    ) THEN
+        RAISE EXCEPTION 'material continuation before the verdict period committed';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER material_continuation_v1 BEFORE INSERT ON babylon_state.material_campaign_continuation_v1
+FOR EACH ROW EXECUTE FUNCTION babylon_state.require_material_continuation_v1();
+CREATE FUNCTION babylon_state.material_continuation_immutable_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'material_continuation_append_only';
+END $$;
+CREATE TRIGGER material_continuation_immutable_v1 BEFORE UPDATE OR DELETE ON babylon_state.material_campaign_continuation_v1
+FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.material_continuation_immutable_v1();
+CREATE FUNCTION babylon_state.require_material_horizon_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM babylon_state.material_campaign_foundation_v3 f
+        WHERE f.campaign_id = NEW.campaign_id AND f.duration_kind = 'finite'
+          AND NEW.resolve_tick > f.final_period
+    ) AND NOT EXISTS (
+        SELECT 1 FROM babylon_state.material_campaign_continuation_v1 c
+        WHERE c.campaign_id = NEW.campaign_id
+    ) THEN
+        RAISE EXCEPTION 'material tick past the final period without a continuation';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER material_tick_horizon_v1 BEFORE INSERT ON babylon_state.material_tick_v3
+FOR EACH ROW EXECUTE FUNCTION babylon_state.require_material_horizon_v1();
+REVOKE ALL ON FUNCTION babylon_state.require_material_continuation_v1(),
+    babylon_state.material_continuation_immutable_v1(),
+    babylon_state.require_material_horizon_v1() FROM PUBLIC;
+REVOKE ALL ON babylon_state.material_campaign_continuation_v1 FROM PUBLIC;
+
 -- The observer's order history after one committed period (history_checkpoint.rs). The
 -- period's committed material envelope binds the SHA-256 of these bytes as its family 9, so the
 -- row is optional: a period stored without one keeps an envelope without that family.

@@ -515,8 +515,9 @@ fn report_text(observation: &OrganizerObservation) -> String {
         observation.observed_period, observation.acquired_period
     )
 }
-fn receipt_text(receipt: &OrganizerReceipt) -> String {
-    let practice = match receipt.choice {
+/// What the receipt's practice was, in words.
+const fn practice_text(choice: OrganizerChoice) -> &'static str {
+    match choice {
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::InviteToHearing(_) => "Invite a delegation to the county relief hearing",
         OrganizerChoice::ReviewContact(_) => "County review contact",
@@ -542,7 +543,11 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerChoice::SendMembers { .. } => "Send the members' contact hours",
         OrganizerChoice::MoveBill { .. } => "Move a bill from the organization's seat",
         OrganizerChoice::Engage(_) => "Meet the State in the street",
-    };
+    }
+}
+
+fn receipt_text(receipt: &OrganizerReceipt) -> String {
+    let practice = practice_text(receipt.choice);
     let outcome = match receipt.outcome {
         OrganizerOutcome::CollectionCompleted => {
             "Voluntary contribution collected; funds available for later aid"

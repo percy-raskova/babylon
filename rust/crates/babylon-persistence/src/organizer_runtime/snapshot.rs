@@ -699,6 +699,36 @@ impl DurableMaterialRuntime {
     pub fn has_organizer(&self) -> bool {
         self.session().material().organizer_config().is_some()
     }
+    /// Disclose to `snapshot` the strike fund as the period closed and as it is forecast, and the
+    /// county's government as the organization knows it.
+    fn disclose_fund_and_government(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let register = self.session().material();
+        if let Some(config) = register.organizer_config() {
+            super::strike_fund::disclose_closed(
+                &mut snapshot.view.strike,
+                config,
+                register.pay_fight(),
+                register.organizer_state().zip(register.organizer_journal()),
+                snapshot.view.period,
+                self.closed_fund.as_ref(),
+            );
+        }
+        super::strike_fund::disclose_forecast(
+            &mut snapshot.view,
+            register,
+            self.closed_fund.as_ref(),
+        );
+        super::disclose_government(
+            snapshot,
+            self.session().catalog(),
+            register,
+            self.session().county_government(),
+        )?;
+        Ok(())
+    }
     /// Read the controlled organization and its durable pending ruling.
     /// # Errors
     /// Refuses unavailable authority, stale storage or malformed accepted inputs.
@@ -752,27 +782,7 @@ impl DurableMaterialRuntime {
         {
             return Err(RuntimeSessionErrorCode::StorageRefused);
         }
-        if let Some(config) = register.organizer_config() {
-            super::strike_fund::disclose_closed(
-                &mut snapshot.view.strike,
-                config,
-                register.pay_fight(),
-                register.organizer_state().zip(register.organizer_journal()),
-                snapshot.view.period,
-                self.closed_fund.as_ref(),
-            );
-        }
-        super::strike_fund::disclose_forecast(
-            &mut snapshot.view,
-            register,
-            self.closed_fund.as_ref(),
-        );
-        super::disclose_government(
-            &mut snapshot,
-            self.session().catalog(),
-            register,
-            self.session().county_government(),
-        )?;
+        self.disclose_fund_and_government(&mut snapshot)?;
         let source = match self.tail() {
             None if snapshot.view.period == 0 => OrganizerBodySource::Foundation {
                 foundation_digest: self.session().foundation_digest(),

@@ -835,19 +835,7 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
             receipt.outcome,
             OrganizerOutcome::CollectionCompleted | OrganizerOutcome::CollectionRefused
         ) && receipt.choice != OrganizerChoice::Collect)
-        || (receipt.outcome == OrganizerOutcome::HearingInvitationIssued
-            && !matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)))
-        || (receipt.outcome == OrganizerOutcome::ReviewContactMade
-            && !matches!(receipt.choice, OrganizerChoice::ReviewContact(_)))
-        || (receipt.outcome == OrganizerOutcome::StrikeCalled
-            && !matches!(receipt.choice, OrganizerChoice::CallStrike { .. }))
-        || (receipt.outcome == OrganizerOutcome::StrikeWithdrawn
-            && receipt.choice != OrganizerChoice::WithdrawStrike)
-        || (receipt.outcome == OrganizerOutcome::AgitationHeld
-            && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
-        || super::engagement::outcome_without_engagement(receipt)
-        || super::doctrine::outcome_without_declaration(receipt)
-        || super::campaign::outcome_without_act(receipt)
+        || outcome_without_its_act(receipt)
         || receipt.actor_id == 0
         || receipt.period == 0
         || own_hours != receipt.hours_spent
@@ -906,6 +894,25 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
         return Err(OrganizerError::InvalidState);
     }
     Ok(())
+}
+
+/// Whether the receipt names an outcome that only another act gives: a hearing invitation, a
+/// review contact, a call, a withdrawal, an agitation, an engagement, a declaration of doctrine or
+/// an act of the campaign.
+fn outcome_without_its_act(receipt: &OrganizerReceipt) -> bool {
+    (receipt.outcome == OrganizerOutcome::HearingInvitationIssued
+        && !matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)))
+        || (receipt.outcome == OrganizerOutcome::ReviewContactMade
+            && !matches!(receipt.choice, OrganizerChoice::ReviewContact(_)))
+        || (receipt.outcome == OrganizerOutcome::StrikeCalled
+            && !matches!(receipt.choice, OrganizerChoice::CallStrike { .. }))
+        || (receipt.outcome == OrganizerOutcome::StrikeWithdrawn
+            && receipt.choice != OrganizerChoice::WithdrawStrike)
+        || (receipt.outcome == OrganizerOutcome::AgitationHeld
+            && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
+        || super::engagement::outcome_without_engagement(receipt)
+        || super::doctrine::outcome_without_declaration(receipt)
+        || super::campaign::outcome_without_act(receipt)
 }
 
 /// Encode a validated receipt in its canonical domain-framed form.

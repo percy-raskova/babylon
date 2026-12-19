@@ -1201,6 +1201,38 @@ fn set_time_witness(
     Ok(())
 }
 
+/// The contact of a reinforcement, a hold or a resumed routine with the partner `partner_actor_id`:
+/// a contact product where the partner took part, and the contact uncompleted otherwise.
+fn make_contact(
+    config: &OrganizerConfig,
+    next: &mut OrganizerState,
+    receipt: &mut OrganizerReceipt,
+    partner_actor_id: u64,
+) -> Result<(), OrganizerError> {
+    if receipt.partner_response != OrganizerPartnerResponse::Participated {
+        receipt.outcome = OrganizerOutcome::ContactUncompleted;
+        return Ok(());
+    }
+    let period = next.period;
+    let receipt_id = receipt.receipt_id;
+    let product_id = super::contract::organizer_contact_product_id(
+        receipt_id,
+        config.controlled_actor_id,
+        partner_actor_id,
+        period,
+    )?;
+    receipt.contact_product_id = Some(product_id);
+    receipt.outcome = OrganizerOutcome::ContactCompleted;
+    next.contact_products.push(OrganizerContactProduct {
+        product_id,
+        receipt_id,
+        actor_id: config.controlled_actor_id,
+        partner_actor_id,
+        produced_period: period,
+    });
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "the practice executor binds one receipt to its exact state, evidence and supplied budgets"
@@ -1280,25 +1312,7 @@ fn execute_practice(
             }
         }
         OrganizerChoice::Reinforce | OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
-            if receipt.partner_response == OrganizerPartnerResponse::Participated {
-                let product_id = super::contract::organizer_contact_product_id(
-                    receipt_id,
-                    config.controlled_actor_id,
-                    partner.actor_id,
-                    period,
-                )?;
-                receipt.contact_product_id = Some(product_id);
-                receipt.outcome = OrganizerOutcome::ContactCompleted;
-                next.contact_products.push(OrganizerContactProduct {
-                    product_id,
-                    receipt_id,
-                    actor_id: config.controlled_actor_id,
-                    partner_actor_id: partner.actor_id,
-                    produced_period: period,
-                });
-            } else {
-                receipt.outcome = OrganizerOutcome::ContactUncompleted;
-            }
+            make_contact(config, next, receipt, partner.actor_id)?;
         }
         OrganizerChoice::PauseStanding
         | OrganizerChoice::Collect

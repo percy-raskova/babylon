@@ -34,10 +34,11 @@ impl NationalGraph {
     }
 }
 
-/// The last period a national game runs: 260 four-week periods, 20 years, from founding. The
-/// campaign then ends and returns the world state, and no later period runs. Designed: the
-/// Director's ruling of 2026-12-03, ADR341 D3. Only the game takes it; the observer-only national
-/// economy stays continuous.
+/// The verdict period of a national game: 260 four-week periods, 20 years, from founding. The
+/// campaign then reaches its verdict and returns the world state; a later period runs only once
+/// the player chooses Keep playing, and the verdict at 260 stays the verdict. Designed: the
+/// Director's rulings of 2026-12-03 (ADR341 P3) and 2026-12-18 (ADR370). Only the game takes it;
+/// the observer-only national economy stays continuous.
 pub const NATIONAL_GAME_FINAL_PERIOD: u64 = 260;
 
 /// Capture the committed source artifacts and Designed policy.

@@ -19,6 +19,7 @@ use babylon_graph::state_hash::CanonicalState;
 
 use babylon_graph::substrate::GraphSubstrate;
 
+use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 
 use babylon_kernel::tick_content_hash::RefDigest;
@@ -350,6 +351,20 @@ pub(crate) fn try_session_with_material(
     labor: StaffingComposition,
     material: Materials,
 ) -> Result<Session, MaterialReplayError> {
+    try_session_with_duration(
+        rules,
+        labor,
+        material,
+        CampaignDuration::Finite { final_period: 7 },
+    )
+}
+
+pub(crate) fn try_session_with_duration(
+    rules: &str,
+    labor: StaffingComposition,
+    material: Materials,
+    duration: CampaignDuration,
+) -> Result<Session, MaterialReplayError> {
     let Materials { catalog, state } = material;
     let catalog = MaterialCatalog::try_new(catalog)
         .expect("the authored definitions canonicalize before admission");
@@ -382,7 +397,7 @@ pub(crate) fn try_session_with_material(
             .expect("the authored fixture satisfies the constructor invariants"),
         catalog,
         content_digest::sha256_of(b"staffed-replay-fixture-foundation"),
-        babylon_kernel::clock::CampaignDuration::Finite { final_period: 7 },
+        duration,
         labor,
     )
 }

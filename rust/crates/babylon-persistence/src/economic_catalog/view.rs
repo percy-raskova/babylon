@@ -47,6 +47,9 @@ pub struct EconomicProjectionView<'a> {
     pub scenario_id: &'a str,
     pub preset_id: &'a str,
     pub duration: CampaignDuration,
+    /// The player chose to keep playing past the finite duration's final period (ADR370). The
+    /// captured catalog does not know it; a reader sets it from the campaign's stored choice.
+    pub continued: bool,
     pub source_digest: [u8; 32],
     pub opening: &'a EconomicOpening,
     pub sources: EconomicSourceView<'a>,

@@ -143,6 +143,7 @@ fn admission_refuses_mixed_headers_graphs_and_unadmitted_versions() {
             assert!(expected
                 .validate_header(
                     finite(16),
+                    false,
                     &expected.content_digest(),
                     &expected.digest(),
                     tick
@@ -153,6 +154,7 @@ fn admission_refuses_mixed_headers_graphs_and_unadmitted_versions() {
             assert_eq!(
                 expected.validate_header(
                     finite(horizon),
+                    false,
                     &expected.content_digest(),
                     &expected.digest(),
                     0
@@ -163,6 +165,7 @@ fn admission_refuses_mixed_headers_graphs_and_unadmitted_versions() {
         assert_eq!(
             expected.validate_header(
                 finite(16),
+                false,
                 &expected.content_digest(),
                 &expected.digest(),
                 17
@@ -268,11 +271,16 @@ fn edited_parameters_change_new_foundations_but_stored_campaign_keeps_its_own_va
     assert_ne!(original.digest(), next.digest());
     assert_eq!(next.duration(), finite(8));
     assert!(next
-        .validate_header(finite(8), &next.content_digest(), &next.digest(), 8)
+        .validate_header(finite(8), false, &next.content_digest(), &next.digest(), 8)
         .is_ok());
     assert!(next
-        .validate_header(finite(8), &next.content_digest(), &next.digest(), 9)
+        .validate_header(finite(8), false, &next.content_digest(), &next.digest(), 9)
         .is_err());
+    assert!(
+        next.validate_header(finite(8), true, &next.content_digest(), &next.digest(), 9)
+            .is_ok(),
+        "a campaign continued past its verdict period admits later clocks"
+    );
     assert_eq!(edited.staffing().hours_per_worker_period, 180);
     assert_eq!(
         next.initial_register()
@@ -488,6 +496,7 @@ fn continuous_campaign_admits_explicit_duration_without_a_numeric_stop() {
     assert!(expected
         .validate_header(
             CampaignDuration::Continuous,
+            false,
             &expected.content_digest(),
             &expected.digest(),
             80
@@ -496,6 +505,7 @@ fn continuous_campaign_admits_explicit_duration_without_a_numeric_stop() {
     assert!(expected
         .validate_header(
             finite(16),
+            false,
             &expected.content_digest(),
             &expected.digest(),
             0

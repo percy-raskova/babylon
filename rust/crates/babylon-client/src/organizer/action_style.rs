@@ -36,7 +36,7 @@ pub(super) fn accent(action: OrganizerAction) -> Color {
     match action {
         OrganizerAction::Choose(selected) => choice(selected),
         OrganizerAction::Confirm | OrganizerAction::Review => resource_hud::GREEN,
-        OrganizerAction::Advance => resource_hud::GOLD,
+        OrganizerAction::Advance | OrganizerAction::KeepPlaying => resource_hud::GOLD,
         _ => theme::GRAY,
     }
 }

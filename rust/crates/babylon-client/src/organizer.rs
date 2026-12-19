@@ -532,6 +532,7 @@ pub(crate) mod tests {
             view,
             pending: None,
             duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
+            continued: false,
         };
         (client, session, request, snapshot)
     }
@@ -1054,6 +1055,7 @@ pub(crate) mod tests {
                     view: client.view.clone().expect("the fixture value clones"),
                     pending: Some(accepted.clone()),
                     duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
+                    continued: false,
                 },
                 &mut session,
             )
@@ -1188,6 +1190,7 @@ pub(crate) mod tests {
                         duration: babylon_kernel::clock::CampaignDuration::Finite {
                             final_period: 3,
                         },
+                        continued: false,
                     },
                     &mut session,
                 )

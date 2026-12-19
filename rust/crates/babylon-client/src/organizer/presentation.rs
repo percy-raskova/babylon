@@ -1414,10 +1414,16 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
         .map_or_else(
             || "CAMPAIGN COMPLETE\nNo later period runs.".to_owned(),
             |last| {
-                format!(
-                    "CAMPAIGN COMPLETE · ENDED AFTER PERIOD {last}\nThe campaign ran its {last} periods. No period {} runs.",
-                    last.saturating_add(1)
-                )
+                let next = last.saturating_add(1);
+                if session.keep_playing_offered() {
+                    format!(
+                        "CAMPAIGN COMPLETE · ENDED AFTER PERIOD {last}\nThe campaign ran its {last} periods, and the verdict is in. Period {next} runs only if you choose Keep playing."
+                    )
+                } else {
+                    format!(
+                        "CAMPAIGN COMPLETE · ENDED AFTER PERIOD {last}\nThe campaign ran its {last} periods. No period {next} runs."
+                    )
+                }
             },
         );
     let _ = write!(

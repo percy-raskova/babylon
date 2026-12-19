@@ -107,7 +107,12 @@ pub struct OrganizerSnapshot {
     pub body_scope: OrganizerBodyScope,
     pub city_pd_encounters: Vec<CityPdEncounter>,
     pub pending: Option<OrganizerCommitment>,
+    /// The captured duration: a finite campaign's final period is its verdict period.
     pub duration: CampaignDuration,
+    /// The player chose to keep playing past the final period (ADR370). Absent on the wire
+    /// while false, so a snapshot of a campaign still within its duration keeps its bytes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
     pub aid: Vec<OrganizerMaterialAidPreview>,
     pub pending_aid: Vec<OrganizerAidPending>,
     pub aid_resolutions: Vec<OrganizerAidResolution>,
@@ -374,6 +379,7 @@ pub(crate) fn captured_organizer_snapshot(
         view,
         pending,
         duration,
+        continued: false,
     })
 }
 
@@ -777,6 +783,7 @@ impl DurableMaterialRuntime {
             pending,
             self.session().duration(),
         )?;
+        snapshot.continued = self.session().continued();
         if snapshot.body_scope.campaign_id != *self.campaign_id().canonical_bytes()
             || snapshot.view.period != self.session().completed_tick()
         {
@@ -844,7 +851,7 @@ impl DurableMaterialRuntime {
             .map_err(|error| classify(&error))?;
         self.require_organizer_tail(&mut client)
             .map_err(|error| classify(&error))?;
-        if !self.session().duration().can_advance(state.period) {
+        if !self.session().horizon().can_advance(state.period) {
             return Err(RuntimeSessionErrorCode::HorizonComplete);
         }
         let mut preview = babylon_practice_contract::preview_organizer(config, state, command)
@@ -905,7 +912,7 @@ impl DurableMaterialRuntime {
         }
         self.require_organizer_tail(&mut tx)
             .map_err(|error| classify(&error))?;
-        if !self.session().duration().can_advance(state.period) {
+        if !self.session().horizon().can_advance(state.period) {
             return Err(RuntimeSessionErrorCode::HorizonComplete);
         }
         let accepted = babylon_practice_contract::admit_organizer(config, state, command)

@@ -100,6 +100,7 @@ pub struct ArchiveBoundaryRead {
 struct FoundationHeaders {
     preset: String,
     duration: babylon_kernel::clock::CampaignDuration,
+    continued: bool,
     content: Vec<u8>,
     material_foundation: Vec<u8>,
     graph_foundation: Vec<u8>,
@@ -116,6 +117,7 @@ impl FoundationHeaders {
         crate::economic_content::validate_economic_header(
             &self.preset,
             self.duration,
+            self.continued,
             &self.content,
             &self.material_foundation,
             tick,
@@ -150,7 +152,7 @@ fn capture_foundation_headers(
     let row = client
         .query_opt(
             "SELECT m.campaign_id,m.preset_id,m.duration_kind,m.final_period,\
-             m.content_sha256,m.foundation_sha256,\
+             m.content_sha256,m.foundation_sha256,m.continued,\
              g.foundation_sha256 AS graph_foundation_sha256,g.source_sha256,g.geography_scope \
              FROM public.v_material_campaign_identity_v2 m \
              JOIN public.v_observer_economy_foundation_v1 g USING(campaign_id) \
@@ -167,6 +169,7 @@ fn capture_foundation_headers(
         preset: row.try_get("preset_id").map_err(|_| Refusal::Reader)?,
         duration: crate::material_runtime::read_duration(&row)
             .map_err(|_| Refusal::ChangedBoundary)?,
+        continued: row.try_get("continued").map_err(|_| Refusal::Reader)?,
         content: row.try_get("content_sha256").map_err(|_| Refusal::Reader)?,
         material_foundation: row
             .try_get("foundation_sha256")
@@ -458,6 +461,7 @@ mod tests {
         let mut header = super::FoundationHeaders {
             preset: "national-world".into(),
             duration: CampaignDuration::Continuous,
+            continued: false,
             content: vec![1; 32],
             material_foundation: vec![2; 32],
             graph_foundation: vec![3; 32],

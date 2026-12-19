@@ -417,6 +417,13 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
         OrganizerAction::Inspect(OrganizerInspector::ClosingReport),
     );
     bar.commands().entity(report).insert(PaperAction);
+    // Beside the report: at the verdict period the player may choose to play on (ADR370).
+    let keep = ui::button(
+        bar,
+        super::closing_report::KEEP_PLAYING,
+        OrganizerAction::KeepPlaying,
+    );
+    bar.commands().entity(keep).insert(PaperAction);
     let review = ui::button(bar, "Review choice", OrganizerAction::Review);
     bar.commands()
         .entity(review)

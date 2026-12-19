@@ -617,6 +617,16 @@ pub(super) fn unavailable_message(
                 return reason;
             }
         }
+        OrganizerAction::KeepPlaying => {
+            if let ControlAvailability::Disabled(reason) =
+                crate::observer_controls::campaign_availability(
+                    ObserverCommand::KeepPlaying,
+                    session,
+                )
+            {
+                return reason;
+            }
+        }
         OrganizerAction::KeepEvidence => {
             return client
                 .can_keep_evidence(session)

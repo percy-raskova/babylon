@@ -170,6 +170,9 @@ jobs:
             mise run ci:rust-tests
           else
             mise run rust:check-tests -- --dev
+            # Rustdoc on every PR too: a broken doc link otherwise reaches dev
+            # and turns only the nightly full suite red.
+            (cd rust && RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked)
           fi
 
       - name: Qualify delivery and opening-stock behavior

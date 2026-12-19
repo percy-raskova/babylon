@@ -125,6 +125,7 @@ pub(super) const fn lever_words(lever: Lever) -> &'static str {
         Lever::MinimumWage => "the minimum wage",
         Lever::LocalLabourPreemption => "no local labour rule for private employers",
         Lever::PublicStrikeBan => "no strike by a public employee",
+        Lever::CountyRelief => "what the county's relief pays for a unit",
     }
 }
 
@@ -155,6 +156,17 @@ pub(super) fn value_words(value: &LawValue) -> String {
                 .join("; ")
         ),
         LawValue::Prohibition => "it forbids it".into(),
+        LawValue::ReliefUnit(steps) => steps
+            .iter()
+            .map(|step| {
+                format!(
+                    "{} a unit a period from period {}",
+                    human_numbers::currency_to_cent(step.unit_micros),
+                    step.from_period
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", then "),
     }
 }
 
@@ -172,6 +184,10 @@ pub(super) fn bill_words(bill: OrganizerBill) -> String {
         OrganizerBill::PrivatePayFloor(rate) => format!(
             "a pay floor for the employers in the county of {} an hour",
             human_numbers::currency_to_cent(rate.hourly_micros)
+        ),
+        OrganizerBill::CountyRelief(unit) => format!(
+            "county relief of {} a unit a period",
+            human_numbers::currency_to_cent(unit.unit_micros)
         ),
     }
 }

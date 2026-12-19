@@ -8,7 +8,7 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     CountyDebtOrder, EnactingAct, EventId, FloorInForce, FloorStep, GovernmentError, LawEffective,
     LawJurisdiction, LawRegister, LawRow, LawRowId, LawScope, LawStatus, LawValue, Lever, RateBand,
-    MICHIGAN, WAYNE_COUNTY,
+    ReliefStep, MICHIGAN, WAYNE_COUNTY,
 };
 
 const ROW_DOMAIN: &[u8] = b"babylon.government-law-row.v1\0";
@@ -641,4 +641,89 @@ fn the_michigan_rows_are_observed_and_stand_above_wayne() {
         Ok(Some(LawStatus::InForce)),
         "the ban and the preemption are law when the game opens"
     );
+}
+
+/// County relief of one step: what one unit of relief pays a period from `from`, enacted by the
+/// event `seed` names.
+fn relief_row(jurisdiction: LawJurisdiction, from: u64, unit_micros: i128, seed: u8) -> LawRow {
+    LawRow {
+        jurisdiction,
+        lever: Lever::CountyRelief,
+        scope: LawScope::ReliefRoll,
+        value: LawValue::ReliefUnit(vec![ReliefStep {
+            from_period: from,
+            unit_micros,
+        }]),
+        band: None,
+        effective: LawEffective { from, until: None },
+        enacting_act: EnactingAct::Event(EventId([seed; 32])),
+    }
+}
+
+/// The Director's ruling of 19 December 2026 ("Yes, winnable"): county relief is a lever of the
+/// county's own account. Only a place writes it, on its relief roll, with a price for a unit; no
+/// row of Michigan forbids it; and two rows of it compose by the higher.
+#[test]
+fn county_relief_is_the_countys_own_lever_and_composes_by_the_higher() {
+    let relief = relief_row(WAYNE, 55, 400_000_000, 7);
+    relief.validate().expect("a county writes its own relief");
+    assert_eq!(Lever::CountyRelief.slug(), "county_relief");
+    assert_eq!("county_relief".parse::<Lever>(), Ok(Lever::CountyRelief));
+    assert!(!Lever::CountyRelief.pays_ownership_income());
+    assert_eq!(
+        relief_row(LawJurisdiction::State(MICHIGAN), 55, 400_000_000, 7).validate(),
+        Err(GovernmentError::LeverOutsideJurisdiction),
+        "a state does not pay the county's relief"
+    );
+    let mut wrong_value = relief.clone();
+    wrong_value.value = LawValue::Floor(vec![FloorStep {
+        from_period: 55,
+        hourly_micros: 400_000_000,
+    }]);
+    assert_eq!(
+        wrong_value.validate(),
+        Err(GovernmentError::ValueNotOfLever)
+    );
+    let mut wrong_scope = relief.clone();
+    wrong_scope.scope = LawScope::CountyFundedWorkplaces;
+    assert_eq!(
+        wrong_scope.validate(),
+        Err(GovernmentError::ScopeNotOfLever)
+    );
+    assert_eq!(
+        relief_row(WAYNE, 55, 0, 7).validate(),
+        Err(GovernmentError::InvalidRate),
+        "relief pays something for a unit"
+    );
+    assert_eq!(relief.relief_unit_at(54), None, "not yet");
+    assert_eq!(relief.relief_unit_at(55), Some(400_000_000));
+    assert_eq!(relief.floor_at(55), None, "relief is no pay floor");
+
+    let mut rows = michigan_rows();
+    rows.push(relief.clone());
+    rows.push(relief_row(WAYNE, 60, 450_000_000, 9));
+    let under = register(rows);
+    assert_eq!(
+        under.status_at(&relief, 55),
+        Ok(Some(LawStatus::InForce)),
+        "Michigan's preemption names no relief"
+    );
+    assert_eq!(under.relief_unit_at(WAYNE, 54), Ok(None));
+    assert_eq!(under.relief_unit_at(WAYNE, 55), Ok(Some(400_000_000)));
+    assert_eq!(
+        under.relief_unit_at(WAYNE, 60),
+        Ok(Some(450_000_000)),
+        "two rows compose by the higher"
+    );
+    assert_eq!(
+        under.relief_unit_at(LawJurisdiction::Place(*b"26125"), 60),
+        Ok(None),
+        "Wayne's relief is no other county's"
+    );
+    let bytes = practice_contract::encode_law_row(&relief).expect("the row encodes");
+    let text = String::from_utf8(bytes.clone()).expect("the bytes are text");
+    assert!(text.contains(
+        r#""lever":"county_relief","scope":"relief_roll","value":{"relief_unit":[{"from_period":55,"unit_micros":"400000000"}]}"#
+    ));
+    assert_eq!(practice_contract::decode_law_row(&bytes), Ok(relief));
 }

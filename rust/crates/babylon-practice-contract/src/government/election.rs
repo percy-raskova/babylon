@@ -26,7 +26,9 @@
 //!   its status under the register there, and the rate of its floor there, for the whole year. A
 //!   later step of a floor and the end of a row are not read.
 //! - **Relief is the units a household holds**, at the unit price. Units the county left unpaid in
-//!   the period that closed are not taken off.
+//!   the period that closed are not taken off. A programme's county relief pays the same units at
+//!   its own price where that is higher (the Director's ruling of 19 December 2026: a county race
+//!   is winnable through county relief). A household that holds no unit gains nothing from it.
 //! - **The order of the count** is the seats by number, and in a seat the roster's rows in their
 //!   order. Where a group's hours run out inside one row of one district, the households nobody
 //!   reached and the households reached are admitted in proportion, an exact tie going to those
@@ -523,18 +525,23 @@ impl Books {
 
     /// What the books of one household at `key` would hold from the county over the next year:
     /// `paid`, its people's shares of the pay of each crew the county funds that pays them, at home
-    /// or away, and its relief
-    /// units at the unit price. With no floor that is what the county's rows paid it in the
-    /// period that closed, times the year. A floor lifts a rate under it, by a pay floor's own
-    /// arithmetic (design D.2).
+    /// or away, and its relief units at the unit price. With no pledge that is what the county's
+    /// rows paid it in the period that closed, times the year. A floor lifts a rate under it, by a
+    /// pay floor's own arithmetic, and county relief pays each unit at its price where that is
+    /// above the unit price (design D.2).
     fn worth(
         &self,
         key: &PositionKey,
         paid: &Paid,
-        floor: Option<i128>,
+        pledge: Pledge,
     ) -> Result<i128, GovernmentError> {
-        let pay = paid.at(floor)?;
-        let relief = times_micros(i128::from(key.units), self.unit_price_micros)?;
+        let pay = paid.at(pledge.floor)?;
+        let unit = pledge
+            .relief_unit
+            .map_or(self.unit_price_micros, |pledged| {
+                pledged.max(self.unit_price_micros)
+            });
+        let relief = times_micros(i128::from(key.units), unit)?;
         let a_period = pay.checked_add(relief).ok_or(GovernmentError::Arithmetic)?;
         times_micros(a_period, i128::from(COMPARISON_PERIODS))
     }
@@ -566,24 +573,39 @@ fn county_pay(
     Ok(pay)
 }
 
-/// The floor a programme would set under the pay of the county's own workers: the highest of its
-/// county pay floors that would be in force, each weighed in its own first period. A pledge that
-/// a row above forbids is void, and lifts nobody.
+/// What a programme would change in a household's books from the county: the floor under the pay
+/// of the county's own workers, and what one unit of relief would pay a period.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Pledge {
+    /// The highest of its county pay floors.
+    floor: Option<i128>,
+    /// The highest of its county relief prices.
+    relief_unit: Option<i128>,
+}
+
+/// What a programme would change in the county's rows: the highest of its county pay floors and
+/// of its county relief prices that would be in force, each weighed in its own first period. A
+/// pledge that a row above forbids is void, and lifts nobody.
 ///
-/// Of the levers on the list only this one changes what the county pays a household (design
+/// Of the levers on the list only these two change what the county pays a household (design
 /// D.2): the order when short changes no household's row directly, and the others are not rows
 /// of the county's own account.
-fn pledged_county_floor(
-    programme: &Programme,
-    register: &LawRegister,
-) -> Result<Option<i128>, GovernmentError> {
-    let mut floor: Option<i128> = None;
+fn pledged(programme: &Programme, register: &LawRegister) -> Result<Pledge, GovernmentError> {
+    let mut pledge = Pledge::default();
     for bill in &programme.bills {
+        let first = bill.effective.from;
+        let in_force = || -> Result<bool, GovernmentError> {
+            Ok(register.status_at(bill, first)? == Some(LawStatus::InForce))
+        };
         match bill.lever {
             Lever::CountyPayFloor => {
-                let first = bill.effective.from;
-                if register.status_at(bill, first)? == Some(LawStatus::InForce) {
-                    floor = floor.max(bill.floor_at(first));
+                if in_force()? {
+                    pledge.floor = pledge.floor.max(bill.floor_at(first));
+                }
+            }
+            Lever::CountyRelief => {
+                if in_force()? {
+                    pledge.relief_unit = pledge.relief_unit.max(bill.relief_unit_at(first));
                 }
             }
             Lever::OrderWhenShort
@@ -593,14 +615,14 @@ fn pledged_county_floor(
             | Lever::PublicStrikeBan => {}
         }
     }
-    Ok(floor)
+    Ok(pledge)
 }
 
 /// One slate as the count reads it.
 pub(super) struct Challenge<'ballot> {
     slate: &'ballot Slate,
-    /// The floor its programme would set under the county's own workers' pay.
-    floor: Option<i128>,
+    /// What its programme would change in the county's rows.
+    pledge: Pledge,
     /// The households that know its programme, by district and position.
     known: BTreeMap<(u16, PositionKey), u64>,
 }
@@ -634,7 +656,7 @@ impl<'ballot> Challenge<'ballot> {
         }
         Ok(Self {
             slate,
-            floor: pledged_county_floor(&slate.programme, register)?,
+            pledge: pledged(&slate.programme, register)?,
             known,
         })
     }
@@ -823,7 +845,7 @@ fn choose(
     (key, county): (&PositionKey, &Paid),
     reached_by: Option<(usize, usize)>,
 ) -> Result<Option<(usize, usize)>, GovernmentError> {
-    let paid = books.worth(key, county, None)?;
+    let paid = books.worth(key, county, Pledge::default())?;
     let mut chosen: Option<(usize, usize, i128)> = None;
     for (contest_index, contest) in contests.iter().enumerate() {
         let mut worths = Vec::with_capacity(contest.entrants.len());
@@ -833,7 +855,9 @@ fn choose(
                 books.worth(
                     key,
                     county,
-                    entrant.campaign.and_then(|campaign| campaign.floor),
+                    entrant
+                        .campaign
+                        .map_or_else(Pledge::default, |campaign| campaign.pledge),
                 )?
             } else if contest.standing == Some(organization) {
                 paid

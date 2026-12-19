@@ -260,17 +260,22 @@ pub enum Lever {
     LocalLabourPreemption,
     /// A state's ban on strikes by public employees.
     PublicStrikeBan,
+    /// What a place's own account pays for one unit of relief a period: the relief the County
+    /// Review's session pays the households on its relief roll (the Director's ruling of 19
+    /// December 2026, that a county race is winnable through county relief).
+    CountyRelief,
 }
 
 impl Lever {
     /// Every lever, in the list's order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::CountyPayFloor,
         Self::OrderWhenShort,
         Self::PrivatePayFloor,
         Self::MinimumWage,
         Self::LocalLabourPreemption,
         Self::PublicStrikeBan,
+        Self::CountyRelief,
     ];
 
     /// The lever's one name in bytes.
@@ -283,6 +288,7 @@ impl Lever {
             Self::MinimumWage => "minimum_wage",
             Self::LocalLabourPreemption => "local_labour_preemption",
             Self::PublicStrikeBan => "public_strike_ban",
+            Self::CountyRelief => "county_relief",
         }
     }
 
@@ -295,6 +301,7 @@ impl Lever {
             Self::PrivatePayFloor | Self::MinimumWage => LawScope::Employers,
             Self::LocalLabourPreemption => LawScope::LocalGovernmentalBodies,
             Self::PublicStrikeBan => LawScope::PublicEmployees,
+            Self::CountyRelief => LawScope::ReliefRoll,
         }
     }
 
@@ -302,9 +309,10 @@ impl Lever {
     #[must_use]
     pub const fn is_written_by(self, jurisdiction: LawJurisdiction) -> bool {
         match self {
-            Self::CountyPayFloor | Self::OrderWhenShort | Self::PrivatePayFloor => {
-                matches!(jurisdiction, LawJurisdiction::Place(_))
-            }
+            Self::CountyPayFloor
+            | Self::OrderWhenShort
+            | Self::PrivatePayFloor
+            | Self::CountyRelief => matches!(jurisdiction, LawJurisdiction::Place(_)),
             Self::MinimumWage => matches!(
                 jurisdiction,
                 LawJurisdiction::Nation | LawJurisdiction::State(_)
@@ -317,8 +325,9 @@ impl Lever {
 
     /// Whether a row of this lever pays the households that receive ownership income: what an
     /// owners' seat and the owners' Executive vote for (design A.3). None does. A county pay floor
-    /// pays the county's own workers; an order when short changes no household's row directly;
-    /// the others are not rows of the county's own account (design D.2).
+    /// pays the county's own workers; county relief pays the households on the relief roll; an
+    /// order when short changes no household's row directly; the others are not rows of the
+    /// county's own account (design D.2).
     #[must_use]
     pub const fn pays_ownership_income(self) -> bool {
         match self {
@@ -327,7 +336,8 @@ impl Lever {
             | Self::PrivatePayFloor
             | Self::MinimumWage
             | Self::LocalLabourPreemption
-            | Self::PublicStrikeBan => false,
+            | Self::PublicStrikeBan
+            | Self::CountyRelief => false,
         }
     }
 
@@ -340,6 +350,7 @@ impl Lever {
             Self::OrderWhenShort => matches!(value, LawValue::DebtOrder(_)),
             Self::LocalLabourPreemption => matches!(value, LawValue::Preempts(_)),
             Self::PublicStrikeBan => matches!(value, LawValue::Prohibition),
+            Self::CountyRelief => matches!(value, LawValue::ReliefUnit(_)),
         }
     }
 }
@@ -389,6 +400,8 @@ pub enum LawScope {
     LocalGovernmentalBodies,
     /// The public employees in the jurisdiction.
     PublicEmployees,
+    /// The households on the relief roll of the jurisdiction's own account.
+    ReliefRoll,
 }
 
 /// One step of a pay floor: the hourly rate from a period on.
@@ -400,6 +413,17 @@ pub struct FloorStep {
     /// The hourly rate, in millionths of a dollar.
     #[serde(with = "crate::state_opponent_decimal")]
     pub hourly_micros: i128,
+}
+
+/// One step of county relief: what one unit of relief pays a period, from a period on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReliefStep {
+    /// The first period of the price.
+    pub from_period: u64,
+    /// What one unit of relief pays a period, in millionths of a dollar.
+    #[serde(with = "crate::state_opponent_decimal")]
+    pub unit_micros: i128,
 }
 
 /// A lever's own value.
@@ -414,6 +438,9 @@ pub enum LawValue {
     Preempts(Vec<Lever>),
     /// The covered act is unlawful. A tag, never a number (design C.3).
     Prohibition,
+    /// What one unit of relief pays a period: its steps in order of period, the first at the row's
+    /// first period.
+    ReliefUnit(Vec<ReliefStep>),
 }
 
 /// The range a body may move a rate in, set by a row above it (ADR331 G5).
@@ -515,7 +542,16 @@ impl LawRow {
             return Err(GovernmentError::InvalidEffective);
         }
         match &self.value {
-            LawValue::Floor(steps) => self.validate_floor(steps)?,
+            LawValue::Floor(steps) => self.validate_steps(
+                steps
+                    .iter()
+                    .map(|step| (step.from_period, step.hourly_micros)),
+            )?,
+            LawValue::ReliefUnit(steps) => self.validate_steps(
+                steps
+                    .iter()
+                    .map(|step| (step.from_period, step.unit_micros)),
+            )?,
             LawValue::Preempts(levers) => validate_preempted(levers)?,
             LawValue::DebtOrder(_) | LawValue::Prohibition => {}
         }
@@ -523,20 +559,23 @@ impl LawRow {
         self.enacting_act.validate()
     }
 
-    fn validate_floor(&self, steps: &[FloorStep]) -> Result<(), GovernmentError> {
+    /// Checks the steps of a floor or of county relief, each a first period and an amount.
+    fn validate_steps(
+        &self,
+        steps: impl Iterator<Item = (u64, i128)>,
+    ) -> Result<(), GovernmentError> {
+        let steps: Vec<(u64, i128)> = steps.collect();
         let starts_with_the_row = steps
             .first()
-            .is_some_and(|step| step.from_period == self.effective.from);
-        let in_order = steps
-            .windows(2)
-            .all(|pair| pair[0].from_period < pair[1].from_period);
+            .is_some_and(|(from, _)| *from == self.effective.from);
+        let in_order = steps.windows(2).all(|pair| pair[0].0 < pair[1].0);
         let before_the_end = steps
             .last()
-            .is_some_and(|step| !self.effective.has_ended(step.from_period));
+            .is_some_and(|(from, _)| !self.effective.has_ended(*from));
         if !(starts_with_the_row && in_order && before_the_end) {
             return Err(GovernmentError::FloorNotCanonical);
         }
-        if steps.iter().all(|step| step.hourly_micros > 0) {
+        if steps.iter().all(|(_, amount)| *amount > 0) {
             Ok(())
         } else {
             Err(GovernmentError::InvalidRate)
@@ -587,6 +626,24 @@ impl LawRow {
             .rev()
             .find(|step| step.from_period <= period)
             .map(|step| step.hourly_micros)
+    }
+
+    /// What one unit of relief pays a period under the row in `period`, in millionths of a
+    /// dollar: the last step that has started. None for a row that is not county relief, and
+    /// outside the row's periods.
+    #[must_use]
+    pub fn relief_unit_at(&self, period: u64) -> Option<i128> {
+        let LawValue::ReliefUnit(steps) = &self.value else {
+            return None;
+        };
+        if self.effective.has_ended(period) {
+            return None;
+        }
+        steps
+            .iter()
+            .rev()
+            .find(|step| step.from_period <= period)
+            .map(|step| step.unit_micros)
     }
 
     /// Whether this row forbids `lower` its lever: it stands above `lower`, and `lower` is the
@@ -807,6 +864,34 @@ impl LawRegister {
             hourly_micros,
             row: row.id()?,
         }))
+    }
+
+    /// What one unit of relief pays a period in `jurisdiction` in `period`: the highest of the
+    /// register's county relief rows of that jurisdiction in force then, as two floors on one
+    /// scope compose (design D.4). None where no row of county relief is in force.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidJurisdiction`, and the refusals of [`LawRow::validate`] for a row of the register.
+    pub fn relief_unit_at(
+        &self,
+        jurisdiction: LawJurisdiction,
+        period: u64,
+    ) -> Result<Option<i128>, GovernmentError> {
+        jurisdiction.validate()?;
+        let mut highest: Option<i128> = None;
+        for row in &self.rows {
+            if row.jurisdiction != jurisdiction {
+                continue;
+            }
+            let Some(price) = row.relief_unit_at(period) else {
+                continue;
+            };
+            if self.status_at(row, period)? == Some(LawStatus::InForce) {
+                highest = highest.max(Some(price));
+            }
+        }
+        Ok(highest)
     }
 }
 

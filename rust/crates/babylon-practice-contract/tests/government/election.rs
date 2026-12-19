@@ -11,8 +11,8 @@ use babylon_practice_contract::{
     CountyReviewCrew, CountyReviewError, CountyReviewGroup, Electorate, EnactingAct, EventId,
     FloorStep, GovernmentError, GroupKind, HourCharge, HouseholdPay, LawEffective, LawJurisdiction,
     LawRegister, LawRow, LawScope, LawValue, Lever, PayMode, PositionKey, Programme, Reach,
-    ReachRow, Roster, RosterGroup, RosterRow, RowCount, Seat, Slate, COMPARISON_PERIODS,
-    COUNTY_REVIEW_SCHEMA_VERSION, MICHIGAN, VOTE_HOURS, WAYNE_COUNTY,
+    ReachRow, ReliefStep, Roster, RosterGroup, RosterRow, RowCount, Seat, Slate,
+    COMPARISON_PERIODS, COUNTY_REVIEW_SCHEMA_VERSION, MICHIGAN, VOTE_HOURS, WAYNE_COUNTY,
 };
 
 const WAYNE: LawJurisdiction = LawJurisdiction::Place(WAYNE_COUNTY);
@@ -1929,5 +1929,138 @@ fn a_slate_a_programme_and_a_reach_have_one_spelling() {
             },
         ]),
         Err(GovernmentError::Arithmetic)
+    );
+}
+
+/// A pledge of county relief: what one unit pays a period from the seating's in-force period.
+fn county_relief(unit_micros: i128) -> LawRow {
+    LawRow {
+        jurisdiction: WAYNE,
+        lever: Lever::CountyRelief,
+        scope: LawScope::ReliefRoll,
+        value: LawValue::ReliefUnit(vec![ReliefStep {
+            from_period: 55,
+            unit_micros,
+        }]),
+        band: None,
+        effective: LawEffective {
+            from: 55,
+            until: None,
+        },
+        enacting_act: EnactingAct::Event(EventId([7; 32])),
+    }
+}
+
+/// The Director's ruling of 19 December 2026 ("Yes, winnable"): a programme of county relief
+/// moves a reached household on its own books. Under it a unit pays the pledged price, so a
+/// household on the relief roll that the campaign reached gains its units times the rise for a
+/// year, and votes for the challenger when that is worth more than the hour. A household that
+/// holds no unit gains nothing, and a pledge under the unit price lifts nobody.
+#[test]
+fn a_reached_household_on_relief_votes_for_county_relief_that_pays_its_unit_more() {
+    let county = usual();
+    let held = count(
+        &county,
+        &[slate(
+            ORGANIZATION,
+            vec![county_relief(UNIT_PRICE + 20 * DOLLAR)],
+            all_seats(),
+            everybody(&county),
+        )],
+    );
+    assert_eq!(
+        figures(row(&held, 1, RELIEF)),
+        (10, 10, 0, 10, 0),
+        "20 dollars more a unit in each of 13 periods is worth more than an hour"
+    );
+    assert_eq!(
+        figures(row(&held, 1, CLINIC)),
+        (30, 30, 0, 0, 0),
+        "relief leaves a household with no unit as it was: nothing is at stake"
+    );
+    assert_eq!(figures(row(&held, 1, NOT_PAID)), (20, 20, 0, 0, 0));
+    for seat in &held.seats {
+        assert_eq!(
+            (
+                seat.votes_for(INCUMBENTS),
+                seat.votes_for(ORGANIZATION),
+                seat.winner
+            ),
+            (0, 10, ORGANIZATION),
+            "seat {}: the relief roll the campaign reached takes the seat",
+            seat.seat
+        );
+    }
+    // 2 dollars more a unit in each of 13 periods is 26 dollars: the hour exactly.
+    let an_hour = slate(
+        ORGANIZATION,
+        vec![county_relief(UNIT_PRICE + 2 * DOLLAR)],
+        all_seats(),
+        everybody(&county),
+    );
+    assert_eq!(
+        figures(row(&count(&county, &[an_hour]), 1, RELIEF)),
+        (10, 10, 0, 0, 0),
+        "a gain worth the hour and no more moves nobody"
+    );
+    let under_the_price = slate(
+        ORGANIZATION,
+        vec![county_relief(UNIT_PRICE - DOLLAR)],
+        all_seats(),
+        everybody(&county),
+    );
+    assert_eq!(
+        figures(row(&count(&county, &[under_the_price]), 1, RELIEF)),
+        (10, 10, 0, 0, 0),
+        "a pledge under the unit price lifts nobody"
+    );
+}
+
+/// The race is won by reach, and lost without it: relief reaching some of the roll moves those
+/// it reached, and the payroll and the relief roll the campaign did not reach keep the holder.
+#[test]
+fn county_relief_wins_a_seat_only_where_the_campaign_reached_more_than_it_left() {
+    let county = usual();
+    // District 1 holds 10 households on relief and 30 on the county's payroll.
+    let reached = |households| {
+        slate(
+            ORGANIZATION,
+            vec![
+                county_floor(20 * DOLLAR),
+                county_relief(UNIT_PRICE + 20 * DOLLAR),
+            ],
+            vec![1],
+            Reach::new(vec![
+                ReachRow {
+                    seat: 1,
+                    key: CLINIC,
+                    households,
+                },
+                ReachRow {
+                    seat: 1,
+                    key: RELIEF,
+                    households: households / 3,
+                },
+            ])
+            .expect("a canvass of district 1"),
+        )
+    };
+    let won = count(&county, &[reached(21)]);
+    assert_eq!(
+        (
+            won.seats[0].votes_for(INCUMBENTS),
+            won.seats[0].votes_for(ORGANIZATION),
+            won.seats[0].winner
+        ),
+        (9 + 3, 21 + 7, ORGANIZATION)
+    );
+    let lost = count(&county, &[reached(12)]);
+    assert_eq!(
+        (
+            lost.seats[0].votes_for(INCUMBENTS),
+            lost.seats[0].votes_for(ORGANIZATION),
+            lost.seats[0].winner
+        ),
+        (18 + 6, 12 + 4, INCUMBENTS)
     );
 }

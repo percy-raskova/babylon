@@ -131,6 +131,7 @@ const fn declare() -> OrganizerChoice {
             }),
             order_when_short: None,
             private_pay_floor: None,
+            county_relief: None,
         },
     }
 }

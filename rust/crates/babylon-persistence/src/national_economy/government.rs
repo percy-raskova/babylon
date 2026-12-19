@@ -702,7 +702,10 @@ fn general_page(
 /// Whether the game reads a row of `lever` (design D.2).
 const fn read_by_economy(lever: Lever) -> bool {
     match lever {
-        Lever::CountyPayFloor | Lever::OrderWhenShort | Lever::LocalLabourPreemption => true,
+        Lever::CountyPayFloor
+        | Lever::OrderWhenShort
+        | Lever::LocalLabourPreemption
+        | Lever::CountyRelief => true,
         Lever::PrivatePayFloor | Lever::MinimumWage | Lever::PublicStrikeBan => false,
     }
 }

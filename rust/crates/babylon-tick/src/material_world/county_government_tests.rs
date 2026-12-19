@@ -1313,6 +1313,7 @@ fn a_campaign_ends_at_the_general_count_and_the_next_cycles_reach_starts_from_me
             }),
             order_when_short: None,
             private_pay_floor: None,
+            county_relief: None,
         },
         candidacies: vec![OrganizerCandidacy {
             seat: 1,

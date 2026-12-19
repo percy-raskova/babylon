@@ -53,7 +53,7 @@ use super::{
 use crate::{
     CountyDebtOrder, CountyGovernmentTerms, EnactingAct, EventId, FloorStep, GovernmentError,
     LawEffective, LawJurisdiction, LawRow, LawValue, Lever, OrganizationMemberId, PartyLine,
-    Programme, Road,
+    Programme, ReliefStep, Road,
 };
 
 /// Observed: the fee a candidate for a county commission pays the county clerk with the filing,
@@ -263,14 +263,24 @@ pub struct OrganizerRate {
     pub hourly_micros: i128,
 }
 
+/// What one unit of county relief a bill pledges pays a period, in micros.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerReliefUnit {
+    #[serde(with = "nonnegative_decimal_i128")]
+    pub unit_micros: i128,
+}
+
 /// One bill on the county's place levers (design D.2): a pay floor for the county's own workers, the
-/// claim a short county pays first, or a pay floor for the employers in the county.
+/// claim a short county pays first, a pay floor for the employers in the county, or what the
+/// county's relief pays for one unit a period (the Director's ruling of 19 December 2026).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OrganizerBill {
     CountyPayFloor(OrganizerRate),
     OrderWhenShort(CountyDebtOrder),
     PrivatePayFloor(OrganizerRate),
+    CountyRelief(OrganizerReliefUnit),
 }
 
 impl OrganizerBill {
@@ -280,6 +290,7 @@ impl OrganizerBill {
         match self {
             Self::CountyPayFloor(rate) | Self::PrivatePayFloor(rate) => rate.hourly_micros > 0,
             Self::OrderWhenShort(_) => true,
+            Self::CountyRelief(unit) => unit.unit_micros > 0,
         }
     }
 
@@ -290,6 +301,7 @@ impl OrganizerBill {
             Self::CountyPayFloor(_) => Lever::CountyPayFloor,
             Self::OrderWhenShort(_) => Lever::OrderWhenShort,
             Self::PrivatePayFloor(_) => Lever::PrivatePayFloor,
+            Self::CountyRelief(_) => Lever::CountyRelief,
         }
     }
 
@@ -313,6 +325,10 @@ impl OrganizerBill {
         let value = match self {
             Self::CountyPayFloor(rate) | Self::PrivatePayFloor(rate) => floor(rate),
             Self::OrderWhenShort(order) => LawValue::DebtOrder(order),
+            Self::CountyRelief(unit) => LawValue::ReliefUnit(vec![ReliefStep {
+                from_period,
+                unit_micros: unit.unit_micros,
+            }]),
         };
         let lever = self.lever();
         let row = LawRow {
@@ -342,6 +358,8 @@ pub struct OrganizerProgramme {
     pub order_when_short: Option<CountyDebtOrder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private_pay_floor: Option<OrganizerRate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_relief: Option<OrganizerReliefUnit>,
 }
 
 impl OrganizerProgramme {
@@ -353,6 +371,7 @@ impl OrganizerProgramme {
             .into_iter()
             .chain(self.order_when_short.map(OrganizerBill::OrderWhenShort))
             .chain(self.private_pay_floor.map(OrganizerBill::PrivatePayFloor))
+            .chain(self.county_relief.map(OrganizerBill::CountyRelief))
             .collect()
     }
 

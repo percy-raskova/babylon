@@ -101,6 +101,7 @@ fn admitted(app: &mut App, responses: &Replies, switch: &Switch, period: u64) {
     responses
         .send(Ok(RuntimeSessionResponse::Ready {
             duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
+            continued: false,
             organizer: false,
             request_id: switch.request_id,
             scope: switch.scope.clone(),
@@ -119,6 +120,7 @@ fn admitted_organizer(app: &mut App, responses: &Replies, switch: &Switch, perio
     responses
         .send(Ok(RuntimeSessionResponse::Ready {
             duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
+            continued: false,
             organizer: true,
             request_id: switch.request_id,
             scope: switch.scope.clone(),
@@ -487,6 +489,7 @@ fn return_to_a_rejects_stale_results(failed_b: bool) {
     for stale in [
         RuntimeSessionResponse::Ready {
             duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
+            continued: false,
             organizer: false,
             request_id: 0,
             scope: old_scope.clone(),

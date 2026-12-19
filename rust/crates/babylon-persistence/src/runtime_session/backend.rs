@@ -43,6 +43,9 @@ impl SessionBackend for DurableBackend {
     fn duration(&self) -> CampaignDuration {
         self.runtime.session().duration()
     }
+    fn continued(&self) -> bool {
+        self.runtime.session().continued()
+    }
     fn has_organizer(&self) -> bool {
         self.runtime.has_organizer()
     }
@@ -94,6 +97,24 @@ impl SessionBackend for DurableBackend {
             )),
             world_hash: Some(michigan_economy::digest_hex(&receipt.result_world_hash())),
         };
+        Ok(self.tail.clone())
+    }
+    fn continue_campaign(
+        &mut self,
+        expected: &RuntimeSessionTail,
+    ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
+        if expected != &self.tail || durable_tail(&self.config, self.campaign)? != self.tail {
+            return Err(RuntimeSessionErrorCode::StaleExpectedTail);
+        }
+        self.runtime
+            .continue_past_final_period()
+            .map_err(|error| match error {
+                MaterialRuntimeError::Bounds
+                | MaterialRuntimeError::Replay(MaterialReplayError::Horizon) => {
+                    RuntimeSessionErrorCode::InvalidRequest
+                }
+                error => advance_error(&error),
+            })?;
         Ok(self.tail.clone())
     }
 }
@@ -417,6 +438,7 @@ fn admit_runtime_content(
     admitted
         .validate_header(
             duration,
+            false,
             row.try_get("content_sha256")?,
             row.try_get("foundation_sha256")?,
             0,

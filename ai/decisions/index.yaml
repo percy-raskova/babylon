@@ -1,5 +1,5 @@
 meta:
-  version: 1.135.0
+  version: 1.136.0
   updated: '2026-12-18'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -49,12 +49,18 @@ meta:
   # ADR369 = City PD's informants (mainline, next free slot above ADR368).
   # ADR371 = machines age by IRS class life, run or idle (mainline; ADR370 is
   # taken on an open branch).
+  # ADR370 = Keep playing past the verdict (mainline, next free slot above ADR369).
 decisions:
   ADR371_machines_age_by_irs_class_life_run_or_idle:
     title: Every installed machine ages one period each period, run or idle, over its trade's IRS class life (Rev. Proc. 87-56) at 13 periods a year; its value moves straight-line over that life and it retires at the end of it
     status: accepted
     date: '2026-12-18'
     file: ADR371_machines_age_by_irs_class_life_run_or_idle.yaml
+  ADR370_keep_playing_past_the_verdict:
+    title: Period 260 is the campaign's verdict, not the end of play; the closing report offers Keep playing, the choice is recorded once in the campaign's own history, periods 261 and later run normally, and the verdict at 260 stays the verdict
+    status: accepted
+    date: '2026-12-18'
+    file: ADR370_keep_playing_past_the_verdict.yaml
   ADR369_city_pd_runs_informants_from_fascist_and_liberal_households:
     title: City PD's informant act is node 4 of the State's tree; while the State holds it, City PD's Contact deck carries one Informant card for each of the few household pools with the most persons who would inform, every person at the fascist corner and half of those at the liberal corner
     status: accepted

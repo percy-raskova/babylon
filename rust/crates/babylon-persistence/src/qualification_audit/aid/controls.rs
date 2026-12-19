@@ -22,8 +22,13 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 fn snapshot(session: &Session) -> OrganizerSnapshot {
-    audit::material_disclosure(session.catalog(), session.material(), session.duration())
-        .expect("the fixture call `material_disclosure` succeeds for the authored inputs")
+    audit::material_disclosure(
+        session.catalog(),
+        session.material(),
+        session.duration(),
+        session.continued(),
+    )
+    .expect("the fixture call `material_disclosure` succeeds for the authored inputs")
 }
 fn start(
     routed: bool,

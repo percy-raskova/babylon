@@ -927,7 +927,7 @@ pub(crate) fn read_commit_identity(
 // Catalog rows expose only safe identities. Dynamic material configuration is
 // opaque here; full observation independently reconstructs its stored content.
 pub(crate) const CAMPAIGN_CATALOG_SQL: &str = "SELECT header.campaign_id,header.preset_id,header.duration_kind,header.final_period,header.content_sha256,
- header.foundation_sha256,COALESCE(max(marker.resolve_tick),0)::bigint AS durable_tick
+ header.foundation_sha256,header.continued,COALESCE(max(marker.resolve_tick),0)::bigint AS durable_tick
 FROM public.v_material_campaign_identity_v2 AS header
 JOIN public.v_observer_economy_foundation_v1 AS graph USING(campaign_id)
 LEFT JOIN public.v_committed_tick_status_v1 AS marker ON marker.campaign_id=header.campaign_id
@@ -938,8 +938,8 @@ WHERE header.preset_id=ANY($1::text[])
  AND octet_length(header.foundation_sha256)=32 AND header.foundation_sha256<>decode(repeat('00',32),'hex')
  AND octet_length(graph.foundation_sha256)=32 AND graph.foundation_sha256<>decode(repeat('00',32),'hex')
  AND octet_length(graph.source_sha256)=32 AND graph.source_sha256<>decode(repeat('00',32),'hex')
-GROUP BY header.campaign_id,header.preset_id,header.duration_kind,header.final_period,header.content_sha256,header.foundation_sha256
-HAVING COALESCE(max(marker.resolve_tick),0)>=0 AND (header.duration_kind='continuous' OR COALESCE(max(marker.resolve_tick),0)<=header.final_period)
+GROUP BY header.campaign_id,header.preset_id,header.duration_kind,header.final_period,header.content_sha256,header.foundation_sha256,header.continued
+HAVING COALESCE(max(marker.resolve_tick),0)>=0 AND (header.duration_kind='continuous' OR header.continued OR COALESCE(max(marker.resolve_tick),0)<=header.final_period)
  AND bool_and(marker.envelope_layout_version IS NULL OR marker.envelope_layout_version=4)
 ORDER BY header.campaign_id LIMIT 64";
 
@@ -958,13 +958,23 @@ pub(crate) fn campaign_summary(row: &Row) -> Result<CampaignSummary, ObserverEco
     let foundation: Vec<u8> = row
         .try_get("foundation_sha256")
         .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+    let continued: bool = row
+        .try_get("continued")
+        .map_err(|_| ObserverEconomyError::InvalidProjection)?;
     let tick = u64::try_from(
         row.try_get::<_, i64>("durable_tick")
             .map_err(|_| ObserverEconomyError::InvalidProjection)?,
     )
     .map_err(|_| ObserverEconomyError::InvalidProjection)?;
-    economic_content::validate_economic_header(&preset_id, duration, &content, &foundation, tick)
-        .map_err(|_| ObserverEconomyError::ScenarioMismatch)?;
+    economic_content::validate_economic_header(
+        &preset_id,
+        duration,
+        continued,
+        &content,
+        &foundation,
+        tick,
+    )
+    .map_err(|_| ObserverEconomyError::ScenarioMismatch)?;
     if campaign.is_nil() {
         return Err(ObserverEconomyError::InvalidProjection);
     }

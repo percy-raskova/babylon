@@ -86,10 +86,12 @@ fn undisclosed_representative_stock_and_price_leave_local_disclosure_unchanged()
         changed.digest(),
         "full material identity must change"
     );
-    let mut before = aid::material_disclosure(catalog, original, session.duration())
-        .expect("original disclosure");
-    let mut after = aid::material_disclosure(catalog, &changed, session.duration())
-        .expect("changed disclosure");
+    let mut before =
+        aid::material_disclosure(catalog, original, session.duration(), session.continued())
+            .expect("original disclosure");
+    let mut after =
+        aid::material_disclosure(catalog, &changed, session.duration(), session.continued())
+            .expect("changed disclosure");
     // Authentication of the entire world is not an actor's disclosed content.
     before.body_scope.source = None;
     after.body_scope.source = None;
@@ -176,8 +178,9 @@ fn national_opening_shares_only_dated_food_assessments_for_the_known_partners() 
         .map(|binding| binding.partner.actor_id)
         .collect::<BTreeSet<_>>();
     assert_eq!(partners.len(), 2);
+    let horizon = (session.duration(), session.continued());
     let snapshot =
-        aid::material_disclosure(session.catalog(), session.material(), session.duration())
+        aid::material_disclosure(session.catalog(), session.material(), horizon.0, horizon.1)
             .expect("lawful opening disclosure");
     let config = session.material().organizer_config().expect("organizer");
     check_opening(
@@ -214,7 +217,7 @@ fn national_opening_shares_only_dated_food_assessments_for_the_known_partners() 
         candidate.material().receipt_bytes(),
     )
     .expect("typed actual close");
-    let end = aid::material_disclosure(session.catalog(), committed, session.duration())
+    let end = aid::material_disclosure(session.catalog(), committed, horizon.0, horizon.1)
         .expect("completed disclosure");
     assert_eq!(end.view.aid_partners, snapshot.view.aid_partners);
     let CircuitAccounting::Monetary(economy) = &committed.state().accounting else {

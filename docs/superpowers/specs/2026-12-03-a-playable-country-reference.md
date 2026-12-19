@@ -30,7 +30,7 @@ A v1 build is playable when all of D1 to D10 hold.
 |---|---|---|
 | D1 | A campaign starts at founding on the national world (the country), from a start-screen choice. | Ruled (goal "a playable country") |
 | D2 | The v1 start offered is Wayne County / Detroit, the MIM(P) circle, Baseline Late-Empire. | Proposed |
-| D3 | The campaign runs 260 four-week periods from founding, then ends and returns the world state. No later period runs. | Ruled |
+| D3 | The campaign runs 260 four-week periods from founding, then reaches its verdict and returns the world state. A later period runs only when the player chooses Keep playing; the verdict at period 260 stays the verdict. | Ruled (amended by ADR370) |
 | D4 | Through all 260 periods the national economy supplies: milestone 1's proof holds on the same world. | Ruled (milestone 1 at 260 periods) |
 | D5 | Each period the player can order acts from the six demo verbs, filed into the 3x3 grid. | Welcomed |
 | D6 | Each period non-player actors act through the same act schema: a business can play capital strike, the State can repress, the State and capital can adopt tech nodes. | Ruled (one schema, ADR340 D2); the verb set is Welcomed |
@@ -50,7 +50,7 @@ least 13 periods", which the Director never ruled.
 
 | # | Test | Checks | Mark |
 |---|---|---|---|
-| T1 | Unattended run, no player acts, 260 periods on the national world. | Completes. The economy holds by milestone 1's measure. The world state is returned after period 260 and no period 261 runs. | Proposed (D3, D4 are Ruled) |
+| T1 | Unattended run, no player acts, 260 periods on the national world. | Completes. The economy holds by milestone 1's measure. The world state is returned after period 260, and no period 261 runs unless the player chose Keep playing (ADR370). | Proposed (D3, D4 are Ruled) |
 | T2 | Replay of T1 and of one played campaign. | Same world hash every period. | Proposed (D10 is Ruled) |
 | T3 | One fixture per demo verb and for State repression. | The act validates, resolves, writes only its declared effects, and leaves an event whose causes name the order or the actor's decision. | Proposed |
 | T4 | Propagation fixtures. | Agitate reaches the hex neighbours of its site and no other hex. A strike's effect reaches the target's supply and employment edges. | Proposed (the layers are Welcomed) |

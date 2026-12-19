@@ -57,7 +57,7 @@ pub use crate::material_runtime::MaterialAdvanceStage as RuntimeAdvanceStage;
 use babylon_kernel::clock::CampaignDuration;
 use uuid::Uuid;
 
-pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 23;
+pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 24;
 pub const RUNTIME_SESSION_MAX_LINE_BYTES: usize = 1_048_576;
 
 /// A lifecycle incarnation, distinct even when the same campaign is reopened.
@@ -220,6 +220,14 @@ pub enum RuntimeSessionRequest {
         scope: RuntimeSessionScope,
         expected_tail: RuntimeSessionTail,
     },
+    /// Keep playing past the completed campaign's final period, which stays its verdict period
+    /// (ADR370). The choice is durable; the expected tail is the final period.
+    ContinueCampaign {
+        protocol_version: u16,
+        request_id: u64,
+        scope: RuntimeSessionScope,
+        expected_tail: RuntimeSessionTail,
+    },
     RefreshArchive {
         protocol_version: u16,
         request_id: u64,
@@ -275,6 +283,12 @@ impl RuntimeSessionRequest {
                 scope,
                 ..
             }
+            | Self::ContinueCampaign {
+                protocol_version,
+                request_id,
+                scope,
+                ..
+            }
             | Self::RefreshArchive {
                 protocol_version,
                 request_id,
@@ -306,6 +320,9 @@ pub enum RuntimeSessionResponse {
         scope: RuntimeSessionScope,
         foundation_digest: String,
         duration: CampaignDuration,
+        /// The player chose to keep playing past the finite duration's final period, which
+        /// stays its verdict period (ADR370).
+        continued: bool,
         organizer: bool,
         tail: RuntimeSessionTail,
     },
@@ -337,6 +354,12 @@ pub enum RuntimeSessionResponse {
         stage: RuntimeAdvanceStage,
     },
     Committed {
+        request_id: u64,
+        scope: RuntimeSessionScope,
+        tail: RuntimeSessionTail,
+    },
+    /// The choice to keep playing past the final period is durable; play goes on from `tail`.
+    Continued {
         request_id: u64,
         scope: RuntimeSessionScope,
         tail: RuntimeSessionTail,
@@ -414,7 +437,7 @@ mod selection_tests {
 
 #[test]
 fn advance_progress_current_wire_is_closed_and_versioned() {
-    assert_eq!(RUNTIME_SESSION_PROTOCOL_VERSION, 23);
+    assert_eq!(RUNTIME_SESSION_PROTOCOL_VERSION, 24);
     assert!(
         serde_json::from_value::<RuntimeSessionTail>(serde_json::json!({
             "resolve_tick": 0, "tick_content_hash": null
@@ -442,7 +465,7 @@ fn advance_progress_current_wire_is_closed_and_versioned() {
 
 #[test]
 fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
-    let request = r#"{"type":"withdraw_organizer","protocol_version":23,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
+    let request = r#"{"type":"withdraw_organizer","protocol_version":24,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
     let parsed: RuntimeSessionRequest =
         serde_json::from_str(request).expect("the current withdrawal wire");
     assert!(matches!(
@@ -473,6 +496,49 @@ fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
         serde_json::to_value(RuntimeSessionErrorCode::OrganizerNotPending)
             .expect("the code serializes to JSON"),
         serde_json::json!("organizer_not_pending")
+    );
+}
+
+#[test]
+fn the_continuation_wire_names_the_final_tail_and_is_closed() {
+    let request = r#"{"type":"continue_campaign","protocol_version":24,"request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"expected_tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
+    let parsed: RuntimeSessionRequest =
+        serde_json::from_str(request).expect("the current continuation wire");
+    assert!(matches!(
+        &parsed,
+        RuntimeSessionRequest::ContinueCampaign {
+            request_id: 5,
+            expected_tail,
+            ..
+        } if expected_tail.resolve_tick == 260
+    ));
+    assert_eq!(parsed.header().0, RUNTIME_SESSION_PROTOCOL_VERSION);
+    assert_eq!(
+        serde_json::to_value(&parsed).expect("the request serializes to JSON"),
+        serde_json::from_str::<serde_json::Value>(request).expect("the fixture is JSON")
+    );
+    assert!(serde_json::from_str::<RuntimeSessionRequest>(
+        &request.replace(r#""request_id":5"#, r#""request_id":5,"final_period":260"#)
+    )
+    .is_err());
+    let response = r#"{"type":"continued","request_id":5,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
+    let parsed: RuntimeSessionResponse =
+        serde_json::from_str(response).expect("the current continued wire");
+    assert_eq!(
+        serde_json::to_value(&parsed).expect("the response serializes to JSON"),
+        serde_json::from_str::<serde_json::Value>(response).expect("the fixture is JSON")
+    );
+    let ready = r#"{"type":"ready","request_id":1,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"foundation_digest":"00","duration":{"kind":"finite","final_period":260},"organizer":true,"tail":{"resolve_tick":260,"tick_content_hash":null,"world_hash":null}}"#;
+    assert!(
+        serde_json::from_str::<RuntimeSessionResponse>(ready).is_err(),
+        "Ready names whether play continued"
+    );
+    assert!(
+        serde_json::from_str::<RuntimeSessionResponse>(&ready.replace(
+            r#""organizer":true"#,
+            r#""continued":true,"organizer":true"#
+        ))
+        .is_ok()
     );
 }
 

@@ -53,7 +53,9 @@ const PERIODS: &[&str] = &[
     "babylon_state.archive_dirty_receipt_v1",
     "babylon_state.tick_commit",
 ];
+// The continuation names its verdict period, so it follows that period's commit marker.
 const HISTORY: &[&str] = &[
+    "babylon_state.material_campaign_continuation_v1",
     "babylon_state.organizer_command_v1",
     "babylon_state.organizer_subject_v1",
     "babylon_state.organizer_observation_v1",
@@ -69,6 +71,18 @@ const HISTORY: &[&str] = &[
     "babylon_meta.archive_knowledge_membership_v3",
     "babylon_meta.archive_page_revision_v2",
 ];
+
+/// Whether an inspection copy moves the rows of `table`.
+#[cfg(test)]
+pub(super) fn copies(table: &str) -> bool {
+    FOUNDATIONS
+        .iter()
+        .chain(LOOKUPS)
+        .chain([&VECTORS, &FIELDS])
+        .chain(PERIODS)
+        .chain(HISTORY)
+        .any(|name| *name == table)
+}
 
 /// The canonical binary fields must agree across both independently attested PG17 catalogs.
 #[derive(PartialEq, Eq)]

@@ -53,7 +53,36 @@ meta:
   # taken on an open branch).
   # ADR370 = Keep playing past the verdict (mainline, next free slot above ADR369).
   # ADR372 = who is outside every labour relation (mainline, next free slot above ADR371).
+  # ADR373 to ADR375 = the opening fitted to the game's own world, costs at one's
+  # own suppliers' prices, the public token price first (mainline, above ADR372).
+  # ADR376 = the local fulfillment limit (written on a lane branch as ADR372).
+  # ADR377 = the first reorder is what was used (mainline).
 decisions:
+  ADR377_a_workplace_first_reorders_what_it_used:
+    title: In the adjusted economy a workplace opens at its restocking target, so its first order is what it used, and a target is cut to the people at work once and not twice
+    status: accepted
+    date: '2026-12-22'
+    file: ADR377_a_workplace_first_reorders_what_it_used.yaml
+  ADR376_local_fulfillments_and_the_public_money_loop:
+    title: The local fulfillment family holds every household need and want hand-over; closing the public money loop (grants sized to a shortfall, the rest to household support, payouts without a period cap) was built and measured, does not stop the quiet country's slide, and is not adopted
+    status: accepted
+    date: '2026-12-18'
+    file: ADR376_local_fulfillments_and_the_public_money_loop.yaml
+  ADR375_a_public_services_token_price_is_paid_first:
+    title: A household pays the token price of a public service before the services that clear by price, so that no one is refused a school or a clinic because the rent came first
+    status: accepted
+    date: '2026-12-22'
+    file: ADR375_a_public_services_token_price_is_paid_first.yaml
+  ADR374_a_business_is_costed_at_its_own_suppliers_prices:
+    title: What a batch costs a business is reckoned at what its own suppliers ask, and not at the dearest price anyone posts anywhere
+    status: accepted
+    date: '2026-12-22'
+    file: ADR374_a_business_is_costed_at_its_own_suppliers_prices.yaml
+  ADR373_the_game_opens_fitted_to_its_own_world:
+    title: The country a new national game plays opens from a table of day-one demand recorded in its own world, with its economy abroad and its rules, and not from the rebuilt country's
+    status: accepted
+    date: '2026-12-22'
+    file: ADR373_the_game_opens_fitted_to_its_own_world.yaml
   ADR372_who_is_outside_every_labour_relation:
     title: The lumpen count takes out adults whom housework, study, illness, disability or retirement keeps outside the labour force; what remains is 6.4% of the working-age adults outside work and the job search, from the BLS count of 2022
     status: accepted

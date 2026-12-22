@@ -1,0 +1,88 @@
+ADR377_a_workplace_first_reorders_what_it_used:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a workplace opens at its restocking target, so its first order is what it used, and a target is cut to the people at work once and not twice
+  issue: PER-370
+  evidence_class: Derived (it restores what two earlier fixes each meant to do)
+  authority:
+    - >-
+      The opening's rule of 2026-11-27, "a workplace opens at its restocking
+      target" (ADR327): the buyer's first order is what it used.
+    - >-
+      PER-379 of 2026-12-03, inputs follow the labour employed: "The
+      opening's figures stay only as the buffer in periods (target over need,
+      2 in the country) and as the makers' shares."
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "A slump is fine, a one-way slide
+      is not." G1.6: the periphery survives.
+  context: |
+    A restocking row is written for a workplace's whole force, the people at
+    work and the people looking for work. The rule of 27 November then set
+    each row's target to the workplace's opening stock, which is sized on the
+    people at work. The rule of 3 December sizes every row again at each
+    restocking, by what the plan needs over the sum of the rows' maximum
+    purchases, and those are still sized on the whole force. Together they
+    cut the target twice.
+
+    So the buffer was not two periods but two periods times the share of the
+    force at work: 1.8 abroad, where a tenth look for work, and about 1.9 in
+    the counties. In the first period every workplace in the world let its
+    stock run down to the smaller target and ordered that much less: abroad
+    0.8 of what it used. A maker plans what it sold, what is waiting and its
+    buffer less its stock, so an order a fifth short cut its next plan by
+    two fifths.
+
+    Abroad the hands it laid off were taken at once by services and machine
+    makers, and at full employment nobody was left to hire back: a trade
+    hires only people looking for work (A14). Makers of consumer goods and
+    materials stayed at half their people while their stocks ran out. In one
+    run India's power station was outbid for the last consumer goods at
+    period 6, and every trade that takes power stopped at period 8. In
+    another the same thing reached Sub-Saharan Africa's materials at period
+    37. Neither came back.
+  decision: |
+    R1. In the adjusted economy the opening leaves every restocking row as it
+    was written, at two periods of the whole force's use. The engine's own
+    sizing brings the target to two periods of the use of the people at work,
+    which is the opening stock.
+
+    R2. Without the adjusted economy the engine does not size the rows, and
+    the rule of 27 November stays as it is.
+  measured: |
+    The first restocking abroad is 0.998 of what was used, where it was 0.797.
+    On the real tick, nobody acting, under the three names of ADR343, after
+    15 periods: India and Sub-Saharan Africa work without a break in all
+    three, everyone at work is 3.58 to 3.59 billion at period 13 (3.33 to
+    3.54 before), and the counties' lowest close is 7.3 to 7.5 per cent under
+    the opening, at period 3 (the worst turn is 5.1 to 5.2 per cent, where it
+    was 5.7 to 5.9). The same three runs go on to 90 periods, and their
+    reading is entered here with the next change to the opening.
+  alternatives_rejected:
+    - >-
+      Write the maximum purchases for the people at work: they are also how
+      far a workplace that grows may order, and the makers' shares.
+    - >-
+      Open every workplace with more stock: it would hide the shortfall for
+      some periods and leave the target wrong for good.
+    - >-
+      Let a trade hire people who already have a job: it needs a ruling of its
+      own (A14 and A15 speak of people looking for work), and it is not needed
+      to keep the regions alive if nobody is laid off by mistake.
+  consequences: |
+    Makers abroad in the core plan the same output in period 2 as in period 1.
+    In the periphery makers of consumer goods still open making about twice
+    what is ordered, because the mix of jobs abroad is the core's; that is the
+    next thing to look at.
+  verification:
+    - >-
+      national_household_units.rs: a_workplace_first_restocks_what_its_people_used
+    - >-
+      national_twelve_trades.rs: a_workplace_opens_at_its_restocking_target
+      (without the adjusted economy, unchanged)
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR373_the_game_opens_fitted_to_its_own_world
+    - ADR374_a_business_is_costed_at_its_own_suppliers_prices
+    - ADR375_a_public_services_token_price_is_paid_first

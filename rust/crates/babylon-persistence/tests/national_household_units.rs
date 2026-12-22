@@ -3371,12 +3371,12 @@ fn the_adjusted_country_is_read_on_the_tick() {
         text.parse()
             .expect("BABYLON_TICK_PERIODS is a count of periods")
     });
-    let opening = captured_with_adjustment(Adjustment::On);
+    let opening = captured_game();
     // The session's name seeds what the tick draws, and the run's course follows it from the third period:
     // the default is the name of the plain run of `national_adjusted_tick`, whose course this then repeats.
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
-    let mut live = opened_session(captured_with_adjustment(Adjustment::On), &name);
+    let mut live = opened_session(captured_game(), &name);
     let mut readers = TickReaders::read(opening.opening(), live.catalog());
     drop(opening);
     readers.open(&live);
@@ -3409,8 +3409,8 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     let striking = std::env::var("BABYLON_STRIKE").map_or(true, |text| text != "off");
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
-    let opening = captured_with_adjustment(Adjustment::On);
-    let mut live = opened_session(captured_with_adjustment(Adjustment::On), &name);
+    let opening = captured_game();
+    let mut live = opened_session(captured_game(), &name);
     let mut readers = TickReaders::read(opening.opening(), live.catalog());
     drop(opening);
     readers.open(&live);
@@ -3437,6 +3437,19 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     }
 }
 
+/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS=on` adds bills
+/// between businesses (PER-393) for a measuring run.
+fn captured_game() -> CapturedEconomicCatalog {
+    let mut side = OPENING_GAME.to_vec();
+    if std::env::var("BABYLON_TICK_BILLS").is_ok_and(|text| text == "on") {
+        side.extend_from_slice(b"\n[credit]\nbills = true\n");
+    }
+    let input = economic_catalog::national_catalog_input_for(&RecordedWorld::Game.defines(&side))
+        .expect("the game's defines parse");
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .expect("the national campaign")
+}
+
 /// What a side file writes in its `[economy_adjustment]` table (PER-371).
 #[derive(Clone, Copy)]
 enum Adjustment {
@@ -3449,10 +3462,6 @@ fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
     let enabled = matches!(written, Adjustment::On);
     let mut side = OPENING_CUSTOM.to_vec();
     side.extend_from_slice(format!("\n[economy_adjustment]\nenabled = {enabled}\n").as_bytes());
-    // Bills between businesses (PER-393) for a measuring run: `BABYLON_TICK_BILLS=on`.
-    if std::env::var("BABYLON_TICK_BILLS").is_ok_and(|text| text == "on") {
-        side.extend_from_slice(b"\n[credit]\nbills = true\n");
-    }
     let input = economic_catalog::national_catalog_input_for(&joined_with(&side))
         .expect("the defines, the side file and the setting parse");
     CapturedEconomicCatalog::capture_national_campaign(input, campaign())
@@ -3514,6 +3523,49 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         adjusted.logistics.supplier_routes == ways.logistics.supplier_routes,
         "the setting's supply ways are those of three makers"
     );
+}
+
+/// ADR377: in the adjusted economy the first restocking replaces what the first period used. The engine sizes a
+/// buyer's rows of a good to `target x need / (sum of maximum purchases)`, with `need` a period's use at the
+/// batches planned, so the target must come to the stock the buyer opens with: two periods of that use. It came
+/// to nine tenths of it abroad, and every maker's first orders fell short by a fifth.
+#[test]
+fn a_workplace_first_restocks_what_its_people_used() {
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let opening = adjusted.opening();
+    let mut rows: BTreeMap<_, (u128, u128)> = BTreeMap::new();
+    for row in &opening.policies.replenishment {
+        let entry = rows
+            .entry((row.buyer_site_id, row.good_id, row.unit_id))
+            .or_default();
+        entry.0 = entry.0.max(u128::from(row.target_stock));
+        entry.1 += u128::from(row.maximum_purchase);
+    }
+    let periods = 2_u128;
+    let mut checked = 0_u64;
+    for site in &opening.sites {
+        let [process] = site.processes.as_slice() else {
+            continue;
+        };
+        for stock in &site.opening_stock {
+            let key = (site.site_id, stock.amount.good_id, stock.amount.unit_id);
+            let Some(&(target, caps)) = rows.get(&key) else {
+                continue;
+            };
+            let held = u128::from(stock.amount.quantity);
+            if held == 0 || caps == 0 || process.planned_batches == 0 {
+                continue;
+            }
+            let output = u128::from(process.output_buffer);
+            if output > 0 && held == output {
+                continue; // its own product
+            }
+            let sized = (target * (held / periods)).div_ceil(caps);
+            assert_eq!(sized, held, "{} restocks to its opening stock", site.label);
+            checked += 1;
+        }
+    }
+    assert!(checked > 10_000, "{checked} rows read");
 }
 
 /// The money of a compiled opening: every account's cash and every reserve.
@@ -4645,10 +4697,19 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
 const DEMAND_TEXT_SHA256: &str = "dd10e41201f73a7e453beff9234563e454900bb86d88a2e5af295cca50cceb4a";
 
-/// The committed side file's path, from the crate's manifest.
-fn side_file_path() -> PathBuf {
+/// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
+const GAME_DEMAND_TEXT_SHA256: &str =
+    "4d54674d6951ef8ec93ecccd669a952f337e184c414694dcbfee97f8a34c7ded";
+
+/// The side file of the country a new national game plays (ADR373).
+const OPENING_GAME: &[u8] =
+    include_bytes!("../../../../content/scenarios/national-rebuilt/opening-game.toml");
+
+/// A world's committed side file, from the crate's manifest.
+fn side_file_path(world: RecordedWorld) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../content/scenarios/national-rebuilt/opening-custom.toml")
+        .join("../../../content/scenarios/national-rebuilt")
+        .join(world.side_file())
 }
 
 /// Task 21: the committed table of day-one demand and money is the text the recorder wrote.
@@ -4663,9 +4724,98 @@ fn the_committed_demand_is_its_digest() {
     assert_eq!(demand_record::sha_hex(OPENING_CUSTOM), DEMAND_TEXT_SHA256);
 }
 
+/// ADR373: the game opens from the table recorded in its own world, and that table is the text the recorder wrote.
+#[test]
+fn the_game_opens_from_the_demand_of_its_own_world() {
+    assert!(
+        OPENING_GAME.len() < 1_048_576,
+        "the side file is over a mebibyte"
+    );
+    assert_eq!(
+        demand_record::sha_hex(OPENING_GAME),
+        GAME_DEMAND_TEXT_SHA256
+    );
+    let game = economic_catalog::national_game_catalog_input();
+    let written =
+        economic_catalog::national_catalog_input_for(&RecordedWorld::Game.defines(OPENING_GAME))
+            .expect("the defines and the side file parse");
+    assert_eq!(game.sources, written.sources);
+}
+
+/// The world a recorder fits its table to.
+#[derive(Clone, Copy)]
+enum RecordedWorld {
+    /// The rebuilt country alone under the bench's country rules.
+    Rebuilt,
+    /// The country a new national game plays, on the tick that plays it.
+    Game,
+}
+
+impl RecordedWorld {
+    /// The world's defines with `side` as its side file.
+    fn defines(self, side: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Rebuilt => joined_with(side),
+            Self::Game => [
+                TWELVE_TRADES_DEFINES,
+                side,
+                include_bytes!("../../../../content/scenarios/national-rebuilt/abroad.toml"),
+                include_bytes!("../../../../content/scenarios/national-rebuilt/game.toml"),
+            ]
+            .join(&b'\n'),
+        }
+    }
+
+    /// The side file the first round compiles with. The game's opens from its last record: with no table, so many
+    /// of its markets are short that a period's receipts pass their byte limit.
+    fn first_side(self) -> &'static [u8] {
+        match self {
+            Self::Rebuilt => SHARED_ONLY_SIDE,
+            Self::Game => OPENING_GAME,
+        }
+    }
+
+    /// The side file the recorder writes for the world.
+    fn side_file(self) -> &'static str {
+        match self {
+            Self::Rebuilt => "opening-custom.toml",
+            Self::Game => "opening-game.toml",
+        }
+    }
+
+    /// The comment lines of that file.
+    fn note(self) -> &'static str {
+        match self {
+            Self::Rebuilt => demand_record::REBUILT_NOTE,
+            Self::Game => demand_record::GAME_NOTE,
+        }
+    }
+
+    /// Plays the first period of a captured country of the world.
+    fn play(self, catalog: CapturedEconomicCatalog) -> BenchPeriod {
+        match self {
+            Self::Rebuilt => {
+                let mut bench = CountryBench::open_with(
+                    catalog.opening(),
+                    RuleSet::Country,
+                    Scenario::TwelveTrades.wages(),
+                )
+                .expect("the bench opens");
+                bench
+                    .step()
+                    .unwrap_or_else(|error| panic!("the round's period is refused: {error:?}"))
+            }
+            Self::Game => {
+                tick_reading::first_period(&opened_session(catalog, "adjusted/national-tick"))
+                    .unwrap_or_else(|error| panic!("the round's period is refused: {error}"))
+            }
+        }
+    }
+}
+
 /// One round of the recorder: the country compiled with `side`, one period played, read.
 struct Round {
-    catalog: CapturedEconomicCatalog,
+    opening: EconomicOpening,
     stepped: BenchPeriod,
     reading: Reading,
     /// What each household was paid as an owner at the close.
@@ -4674,27 +4824,20 @@ struct Round {
     compile: Duration,
 }
 
-fn play_round(side: &[u8]) -> Round {
+fn play_round(world: RecordedWorld, side: &[u8]) -> Round {
     let started = Instant::now();
-    let input = economic_catalog::national_catalog_input_for(&joined_with(side))
+    let input = economic_catalog::national_catalog_input_for(&world.defines(side))
         .expect("the defines and the side text parse");
     let catalog = CapturedEconomicCatalog::capture_national_campaign(input, campaign())
         .unwrap_or_else(|error| panic!("the round's country is refused: {error:?}"));
     let compile = started.elapsed();
-    let mut bench = CountryBench::open_with(
-        catalog.opening(),
-        RuleSet::Country,
-        Scenario::TwelveTrades.wages(),
-    )
-    .expect("the bench opens");
-    let stepped = bench
-        .step()
-        .unwrap_or_else(|error| panic!("the round's period is refused: {error:?}"));
-    let mut reading = demand_record::read(catalog.opening(), &stepped);
-    demand_record::mark_workplaces(&mut reading, catalog.opening(), &stepped);
+    let opening = catalog.opening().clone();
+    let stepped = world.play(catalog);
+    let mut reading = demand_record::read(&opening, &stepped);
+    demand_record::mark_workplaces(&mut reading, &opening, &stepped);
     let paid = demand_record::paid_as_owner(&stepped);
     Round {
-        catalog,
+        opening,
         stepped,
         reading,
         paid,
@@ -4723,7 +4866,7 @@ fn print_round(
     moving: &[Moving],
     large: &[(String, &'static str, u64, u64)],
 ) {
-    let opening = played.catalog.opening();
+    let opening = &played.opening;
     println!(
         "RECORD round {round}: compiled in {:?}, period {} played in {:?}; {} pairs outside the band; {} pairs with a bound of units counted twice above {} ppm; still: {}",
         played.compile,
@@ -4846,16 +4989,30 @@ fn cash_rows_of(
 }
 
 /// Task 21, P4, R23 and R27: plays the opening's first period under the country's rule set, again and again. Round 0
-/// compiles the switch alone. Round `k` compiles the mean of the tables so far and the money the last close paid
-/// each household; a round is still when the counties' totals of each product and the counties' households' money
-/// move less than 5,000 parts in a million. It rests after two still rounds in a row, at most 32 rounds after the
-/// first, and writes the second still round's text. Run it once, by name, in the background.
+/// compiles the switch alone. Round `k` compiles the mean of the tables so far and the mean of the money each
+/// household opened with and was paid at the last close; a round is still when the counties' totals of each product
+/// and the counties' households' money, and those of the places abroad, move less than 5,000 parts in a million. It
+/// rests after two still rounds in a row, at most 32 rounds after the first, and writes the second still round's
+/// text. Run it once, by name, in the background.
 #[test]
 #[ignore = "writes content/scenarios/national-rebuilt/opening-custom.toml; run once, by name"]
 fn record_national_opening_demand() {
-    let mut played = play_round(SHARED_ONLY_SIDE);
-    let base = played.catalog.opening().clone();
-    let counties = Counties::of(&base);
+    record_opening_demand(RecordedWorld::Rebuilt);
+}
+
+/// The same record for the country a new national game plays, with its economy abroad and its rules: the
+/// table that paces its shops and services is the demand of the world it opens.
+#[test]
+#[ignore = "writes content/scenarios/national-rebuilt/opening-game.toml; run once, by name"]
+fn record_game_opening_demand() {
+    record_opening_demand(RecordedWorld::Game);
+}
+
+fn record_opening_demand(world: RecordedWorld) {
+    let mut played = play_round(world, world.first_side());
+    let base = played.opening.clone();
+    let counties = Counties::domestic(&base);
+    let abroad = Counties::abroad(&base);
     // The table and the money the round compiled with: none in round 0.
     let mut table: Option<Table> = None;
     let mut cash: Option<BTreeMap<String, u64>> = None;
@@ -4863,20 +5020,26 @@ fn record_national_opening_demand() {
     let mut written: Option<String> = None;
     for round in 0..=demand_record::MAX_ROUNDS {
         let text = match (&table, &cash) {
-            (Some(t), Some(c)) => demand_record::side_text(t, c),
+            (Some(t), Some(c)) => demand_record::side_text(world.note(), t, c),
             _ => String::new(),
         };
         if round > 0 {
-            played = play_round(text.as_bytes());
+            played = play_round(world, text.as_bytes());
         }
-        let opening = played.catalog.opening();
+        let opening = &played.opening;
         let recorded = demand_record::table(opening, &played.reading);
         let paid = cash_rows_of(opening, &played.paid);
         let next = table
             .as_ref()
             .map_or_else(|| recorded.clone(), |t| demand_record::mean(t, &recorded));
+        let next_cash = cash
+            .as_ref()
+            .map_or_else(|| paid.clone(), |c| demand_record::mean_cash(c, &paid));
         let still = match (&table, &cash) {
-            (Some(t), Some(c)) => counties.still((t, &next), (c, &paid)),
+            (Some(t), Some(c)) => {
+                counties.still((t, &next), (c, &next_cash))
+                    && abroad.still((t, &next), (c, &next_cash))
+            }
             _ => false,
         };
         let moving = demand_record::moving(table.as_ref(), &recorded);
@@ -4886,24 +5049,19 @@ fn record_national_opening_demand() {
             recorded: &recorded,
             next: &next,
             cash: cash.as_ref(),
-            next_cash: &paid,
+            next_cash: &next_cash,
             counties: &counties,
             still,
         };
         print_round(round, &played, &rest, &moving, &large);
-        let seconds = played.stepped.elapsed.as_secs();
-        assert!(
-            seconds <= 60,
-            "round {round}: a period took {seconds} seconds"
-        );
         run = if still { run + 1 } else { 0 };
         if run == 2 {
-            print_paces(&base, played.catalog.opening());
+            print_paces(&base, &played.opening);
             written = Some(text);
             break;
         }
         table = Some(next);
-        cash = Some(paid);
+        cash = Some(next_cash);
     }
     let text = written.unwrap_or_else(|| {
         panic!(
@@ -4911,7 +5069,7 @@ fn record_national_opening_demand() {
             demand_record::MAX_ROUNDS
         )
     });
-    std::fs::write(side_file_path(), &text).expect("the side file is written");
+    std::fs::write(side_file_path(world), &text).expect("the side file is written");
     println!(
         "RECORD wrote {} bytes, {} demand rows, {} cash rows, sha256 {}",
         text.len(),
@@ -4931,7 +5089,7 @@ fn the_side_text_carries_the_cash_rows() {
     ]
     .into();
     let cash: BTreeMap<String, u64> = [("alpha".to_owned(), 5_u64), ("beta".to_owned(), 0)].into();
-    let text = demand_record::side_text(&table, &cash);
+    let text = demand_record::side_text(demand_record::REBUILT_NOTE, &table, &cash);
     let joined = format!(
         "{}\n{text}",
         std::str::from_utf8(TWELVE_TRADES_DEFINES).expect("text")

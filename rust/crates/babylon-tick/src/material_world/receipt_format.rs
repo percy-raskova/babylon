@@ -117,6 +117,8 @@ impl MaterialReceiptFormat {
             }
         }
     }
+    /// The zero-based index of the local fulfillment family.
+    const LOCAL_FULFILLMENTS: usize = 7;
     /// The most rows a zero-based family may hold in this format: the register's limit for the families of
     /// format 22, and each new family's own under format 23.
     #[must_use]
@@ -143,6 +145,13 @@ impl MaterialReceiptFormat {
             // One share row a household and organization, as the household rows are limited.
             // One organization payment row an organization and payee, as the account rows are limited.
             (Self::Orders, 6..=9) => babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+            // Local fulfillments (family 7): one hand-over a household need row and one a want row, the
+            // override the opening's records planned (ADR376). The national country opens at 61,630 of the old
+            // 65,536, so a household that buys a little more overran it.
+            (Self::OpeningRecords | Self::Orders, _) if index == Self::LOCAL_FULFILLMENTS => {
+                babylon_material_circuit::MAX_HOUSEHOLD_NEEDS
+                    + babylon_material_circuit::MAX_HOUSEHOLD_WANTS
+            }
             _ => register::receipt_row_limit(index),
         }
     }
@@ -175,5 +184,35 @@ impl MaterialReceiptFormat {
         ]
         .into_iter()
         .find(|format| bytes.starts_with(format.domain()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MaterialReceiptFormat;
+
+    #[test]
+    fn formats_23_and_24_hold_a_local_hand_over_for_every_need_and_want_row() {
+        let wide = babylon_material_circuit::MAX_HOUSEHOLD_NEEDS
+            + babylon_material_circuit::MAX_HOUSEHOLD_WANTS;
+        assert_eq!(wide, 393_216);
+        for format in [
+            MaterialReceiptFormat::OpeningRecords,
+            MaterialReceiptFormat::Orders,
+        ] {
+            assert_eq!(format.row_limit(7), wide);
+            assert_eq!(
+                format.row_limit(8),
+                crate::material_world::receipt_row_limit(8),
+                "local transfers keep theirs"
+            );
+        }
+        for format in [
+            MaterialReceiptFormat::Site,
+            MaterialReceiptFormat::Company,
+            MaterialReceiptFormat::HouseholdLifecycle,
+        ] {
+            assert_eq!(format.row_limit(7), 65_536, "formats 20 to 22 keep theirs");
+        }
     }
 }

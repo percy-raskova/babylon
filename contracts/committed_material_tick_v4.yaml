@@ -112,7 +112,8 @@ envelope:
       name: complete_material_register
       count: 1
       key: empty
-      payload: stored_form_of_the_captured_material_world_register_v7_to_v11 # Version 11 names its ledger by reference; see class_hours_storage.
+      # Version 11 names its ledger by reference; see class_hours_storage.
+      payload: stored_form_of_the_captured_material_world_register_v7_to_v11
     - {tag: 8, name: material_receipts, count: 1, key: empty,
        payload: captured_material_tick_receipts_v20_v21_or_v22_bytes}
     - {tag: 9, name: observer_history_checkpoint, count: zero_or_one, key: empty,
@@ -725,6 +726,10 @@ opening_records_receipts:
     - {tag: 44, name: household_tiers, width: 73, maximum_rows: 131072}
     - {tag: 45, name: public_programs, width: 165, maximum_rows: 65536}
     - {tag: 46, name: adjustments, width: 179, maximum_rows: 262144}
+  local_fulfillment_row_limit: 393216
+  local_fulfillment_row_limit_basis: Formats 23 and 24 hold one local fulfillment (tag 8) for each household need
+    row and each want row, MAX_HOUSEHOLD_NEEDS 131072 plus MAX_HOUSEHOLD_WANTS 262144 (ADR376). Formats 20 to 22
+    keep 65536. The complete maximum does not move; every family shares it.
   adjustments:
     row: One kind byte, the period as u64, the kind's fields, then zero bytes to 179. A pad byte that is not
       zero, an unknown kind, or a row of another period is refused.

@@ -5,12 +5,15 @@ file from this release. This preview includes the Wayne organizer campaign and
 Michigan economy observer campaigns. Advance four-week periods, inspect
 production and staffing, revisit history, and compare saved campaigns.
 
-**Prerequisites:** Ubuntu 24.04 x86_64 desktop (glibc 2.39+), Python 3.12+,
+**Prerequisites:** Debian 13 or Ubuntu 24.04 x86_64 desktop (glibc 2.39+), Python 3.12+,
 a working Vulkan graphics driver, and local Docker Engine with the Docker Compose
 plugin. Docker must be usable by your account: `docker info` and
 `docker compose version` should succeed. Other distributions are not qualified.
 
-Install any missing desktop libraries:
+On Debian 13, `sudo apt-get install docker.io docker-compose` gives you both;
+add your account with `sudo usermod -aG docker "$USER"` and sign in again.
+
+Install any missing desktop libraries. The names are the same on both systems:
 
 ```sh
 sudo apt-get install python3 libpq5 libasound2t64 libudev1 libwayland-client0 \

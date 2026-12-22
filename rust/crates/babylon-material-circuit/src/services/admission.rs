@@ -420,8 +420,8 @@ fn receipt(order: &ServiceOrder, requested: u64, price: Currency) -> ServicePerf
 }
 
 /// A phase's markets: the place in the order of paying, then the seller's product. A product left
-/// out of the order is last, and is shared in proportion as it always was.
-type StageKey = (usize, SiteId, GoodId, UnitId);
+/// out of the order is first (ADR375), and is shared in proportion as it always was.
+type StageKey = (Option<usize>, SiteId, GoodId, UnitId);
 
 pub(super) fn phase_of(
     catalog: &MaterialCatalog,
@@ -460,7 +460,9 @@ pub(super) fn owed_quantities(
     Ok(owed)
 }
 
-/// The requests of one phase, by market, each market's buyers in order identity.
+/// The requests of one phase, by market, each market's buyers in order identity. A product left out of the order
+/// of paying is public provision and comes first: its provider lives on its public body's money (ADR325, N3) and
+/// asks a token price, which no household is to miss because it paid for everything else before (ADR375).
 fn phase_markets<'a>(
     catalog: &MaterialCatalog,
     requests: &'a [Request],
@@ -472,9 +474,7 @@ fn phase_markets<'a>(
         if phase_of(catalog, request.good, request.unit)? != phase {
             continue;
         }
-        let place = policy
-            .place(request.good, request.unit)
-            .unwrap_or(usize::MAX);
+        let place = policy.place(request.good, request.unit);
         markets
             .entry((place, request.provider, request.good, request.unit))
             .or_default()
@@ -1144,7 +1144,7 @@ impl Stage<'_> {
     fn supply(&self, key: StageKey) -> Option<u64> {
         let (place, provider, good, unit) = key;
         let product = (provider, good, unit);
-        (place != usize::MAX).then(|| {
+        place.is_some().then(|| {
             self.potential
                 .get(&product)
                 .copied()
@@ -1158,7 +1158,7 @@ impl Stage<'_> {
 /// key leads with the product's place). A product left out of the order of paying has no run to speak of.
 fn run_end(markets: &[(StageKey, Vec<&Request>)], at: usize) -> usize {
     let (place, _, good, unit) = markets[at].0;
-    if place == usize::MAX {
+    if place.is_none() {
         return at + 1;
     }
     markets[at..]

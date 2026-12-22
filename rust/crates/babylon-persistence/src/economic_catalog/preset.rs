@@ -73,7 +73,7 @@ pub fn national_game_catalog_input() -> EconomicCatalogInput {
     // shape too: the four `include_bytes!` rows of the game's defines, one a line. Keep it.
     let rows: &[&[u8]] = &[
         include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml"),
-        include_bytes!("../../../../../content/scenarios/national-rebuilt/opening-custom.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/opening-game.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/abroad.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
     ];

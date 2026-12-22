@@ -287,6 +287,28 @@ fn public_provision_is_still_shared() {
     assert_eq!(closed.market_clearings, vec![]);
 }
 
+/// A household whose money does not pay for everything it needs is still served by its public body: the token
+/// price comes before the services that clear by price.
+#[test]
+fn public_provision_is_paid_before_the_services_with_a_price() {
+    let fixture = ServiceFixture::new(
+        &[support::dollars(150)],
+        &[vec![(LOCAL, 100), (PUBLIC, 20)]],
+    );
+    let closed = close(&fixture);
+    let admitted = |service: u8| -> u64 {
+        rows_of(&closed, service)
+            .iter()
+            .map(|row| row.admitted_quantity)
+            .sum()
+    };
+    let price = |service: u8| service_support::posted(service).micro_units();
+    assert_eq!(admitted(PUBLIC), 20);
+    let left = support::dollars(150).micro_units() - 20 * price(PUBLIC);
+    assert_eq!(i128::from(admitted(LOCAL)), left / price(LOCAL));
+    assert!(admitted(LOCAL) < 100, "the money does not pay for both");
+}
+
 #[test]
 fn a_stage_two_order_does_not_appear_in_stage_one() {
     let mut fixture = ServiceFixture::new(

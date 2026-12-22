@@ -46,7 +46,7 @@ def hand_written(products: dict[str, u.Product], recipes: dict[str, u.Recipe]) -
         recipes=recipes,
         machine_price_micros=1_000_000,
         workers_per_machine={},
-        machine_life_periods=100,
+        machine_lives={},
         wage_tax_bps=2000,
         operating_income_tax_bps=2000,
         fund_share_bps=0,
@@ -238,6 +238,7 @@ def test_a_region_s_machine_makers_keep_up_their_own() -> None:
             },
         ),
         workers_per_machine={"food": 4, "cap": 4},
+        machine_lives={"food": 100, "cap": 100},
     )
     model = ab._model(w, FOOD_HS_TIERS, FOOD_HS_SETTINGS, economy)
     hpp = FOOD_HS_SETTINGS.work_hours_per_person

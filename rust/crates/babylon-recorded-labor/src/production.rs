@@ -138,7 +138,12 @@ pub fn execute(frame: &mut Frame, catalog: &MaterialCatalog, view: &PeriodView<'
                 .map(|b| inputs(frame, catalog, b))
                 .collect::<Result<Vec<_>>>()?;
             for (batch, debit) in batches.iter().zip(debits) {
-                let cohorts = wear.remove(&batch.row.process_id).unwrap_or_default();
+                // A process that produced nothing keeps its rows for the idle age below (ADR371).
+                let cohorts = if batch.row.produced_batches > 0 {
+                    wear.remove(&batch.row.process_id).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
                 output(
                     frame,
                     catalog,
@@ -154,8 +159,8 @@ pub fn execute(frame: &mut Frame, catalog: &MaterialCatalog, view: &PeriodView<'
             services::handoff(frame, catalog, phase, view)?;
         }
     }
-    if !wear.is_empty() {
-        return Err(RecordedLaborError::ReceiptMismatch("equipment_wear"));
+    for cohorts in wear.into_values() {
+        auxiliary::idle_equipment(frame, &cohorts)?;
     }
     services::finish(frame, view)
 }

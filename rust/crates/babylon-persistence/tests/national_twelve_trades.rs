@@ -1080,7 +1080,7 @@ fn every_workplace_can_pay_for_its_first_period() {
     assert_eq!(
         unplanned,
         BTreeMap::from([
-            ("Food".to_owned(), (1, 1)),
+            ("CapitalGoods".to_owned(), (1, 49)),
             ("LeisureHospitality".to_owned(), (1, 1))
         ])
     );
@@ -1205,8 +1205,8 @@ fn without_wants(text: &str) -> String {
     }
     replace_once(
         &out,
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 38\nhandling_hours = 5\nhandling_units = 52\n",
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 38\n",
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\nhandling_hours = 2\nhandling_units = 21\n",
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\n",
     )
 }
 
@@ -1548,7 +1548,7 @@ fn fixture_text() -> &'static str {
 fn fund_text(table: &str) -> String {
     let text = replace_once(
         fixture_text(),
-        "operating_income_tax_share_bps = 2666\nreserve_periods = 2\nwage_tax_share_bps = 2666\n",
+        "operating_income_tax_share_bps = 2661\nreserve_periods = 2\nwage_tax_share_bps = 2661\n",
         "operating_income_tax_share_bps = 2530\nreserve_periods = 2\nwage_tax_share_bps = 2530\n",
     );
     without_grants(&replace_line(&text, "share_by_part = ", table))
@@ -2424,7 +2424,7 @@ fn a_public_provider_s_grant_covers_its_wear() {
         panic!("the scenario counts workers a machine");
     };
     let workers = workers_per_machine[&EconomicFunction::PublicProvisioning];
-    let life = i128::from(*life_periods);
+    let life = i128::from(life_periods[&EconomicFunction::PublicProvisioning]);
     let mut force: BTreeMap<SiteId, u64> = BTreeMap::new();
     for pool in &opening.staffing {
         *force.entry(pool.pool.site_id()).or_default() += pool.pool.labor_force();
@@ -2873,17 +2873,28 @@ fn coarsened_sites_have_machines_for_their_force() {
 /// Pinned once from the first run: the domestic processes with machines and the cohorts they open with.
 const PROCESSES_WITH_MACHINES: u64 = 7_462;
 const OPENING_COHORTS: u64 = 54_049;
+/// Thirteen four-week periods to the year (ADR257).
+const PERIODS_PER_YEAR: u64 = 13;
 
-/// A count of machines: (machines, due so, due by the old measure, worn in millionths of a machine, cohorts
-/// with one batch of service left, their machines).
+/// A count of machines: (machines, due within the first year, due in the first period, worn in the first
+/// period in millionths of a machine, cohorts with one batch of service left, their machines).
 type Count = (u128, u128, u128, u128, u64, u128);
+
+/// One line of counts a trade.
+fn print_trades(by_trade: &BTreeMap<String, Count>) {
+    for (trade, (m, d, o, w, c1, m1)) in by_trade {
+        println!(
+            "{trade}: machines {m}; due within a year {d}; due in the first period {o}; worn {w} millionths; cohorts with one batch left {c1}, their machines {m1}"
+        );
+    }
+}
 
 #[test]
 fn about_one_machine_in_a_hundred_is_due() {
-    // The cohorts are worn as the engine does (`babylon-material-circuit`, `valuation/equipment.rs`
-    // `wear`): each domestic process's planned batches go to its cohorts in the opening's stored order, a
-    // cohort taking `min(batches left, units x batches_per_unit_per_period, remaining_service_batches)`; a
-    // cohort left with no service ENDS, and its machines are due.
+    // The cohorts age as the engine ages them (ADR371; `babylon-material-circuit`, `valuation/equipment.rs`
+    // `age`): every cohort, run or idle, spends `min(units x batches_per_unit_per_period,
+    // remaining_service_batches)` a period, and a cohort left with no service retires, its machines due. The
+    // planned batches still fit the cohorts' nameplate in the opening's stored order.
     let catalog = captured();
     let equipment = productive_equipment(catalog);
     let definitions: BTreeMap<_, _> = equipment.definitions.iter().map(|d| (d.id, d)).collect();
@@ -2931,26 +2942,23 @@ fn about_one_machine_in_a_hundred_is_due() {
         let row = by_trade
             .entry(trade_of[&cohort.process_id].clone())
             .or_default();
+        let nameplate = cohort.units * rate;
         row.0 += u128::from(cohort.units);
-        if cohort.remaining_service_batches <= cohort.units * rate {
+        if cohort.remaining_service_batches <= nameplate * PERIODS_PER_YEAR {
+            row.1 += u128::from(cohort.units);
+        }
+        if cohort.remaining_service_batches <= nameplate {
             row.2 += u128::from(cohort.units);
         }
         let remaining = left.get_mut(&cohort.process_id).expect("a planned process");
-        let used = (*remaining)
-            .min(cohort.units * rate)
-            .min(cohort.remaining_service_batches);
-        *remaining -= used;
-        if used > 0 && cohort.remaining_service_batches == used {
-            row.1 += u128::from(cohort.units);
-        }
+        *remaining -= (*remaining).min(nameplate.min(cohort.remaining_service_batches));
         if cohort.remaining_service_batches == 1 {
             row.4 += 1;
             row.5 += u128::from(cohort.units);
         }
-        worn_by_process.entry(cohort.process_id).or_insert_with(|| {
-            u128::from(planned[&cohort.process_id]) * 1_000_000
-                / u128::from(definition.service_batches_per_unit)
-        });
+        *worn_by_process.entry(cohort.process_id).or_default() +=
+            u128::from(nameplate.min(cohort.remaining_service_batches)) * 1_000_000
+                / u128::from(definition.service_batches_per_unit);
     }
     assert!(
         left.values().all(|batches| *batches == 0),
@@ -2964,14 +2972,10 @@ fn about_one_machine_in_a_hundred_is_due() {
     let one_left: u64 = by_trade.values().map(|c| c.4).sum();
     let one_left_machines = sum(|c| c.5);
     println!(
-        "all: machines {machines}; due so {due}; old measure {old} ({} per 10,000); worn {worn} millionths; cohorts with one batch left {one_left}, their machines {one_left_machines}",
-        old * 10_000 / machines
+        "all: machines {machines}; due within a year {due} ({} per 10,000 a period); due in the first period {old}; worn {worn} millionths; cohorts with one batch left {one_left}, their machines {one_left_machines}",
+        due * 10_000 / machines / u128::from(PERIODS_PER_YEAR)
     );
-    for (trade, (m, d, o, w, c1, m1)) in &by_trade {
-        println!(
-            "{trade}: machines {m}; due so {d}; old measure {o}; worn {w} millionths; cohorts with one batch left {c1}, their machines {m1}"
-        );
-    }
+    print_trades(&by_trade);
     let processes: BTreeSet<_> = cohorts.iter().map(|c| c.process_id).collect();
     println!(
         "processes with machines {}; cohorts {}",
@@ -2980,8 +2984,9 @@ fn about_one_machine_in_a_hundred_is_due() {
     );
     // The machines worn between 5 and 15 in 1,000 of the machines.
     assert!(worn * 1_000 >= machines * 1_000_000 * 5 && worn * 1_000 <= machines * 1_000_000 * 15);
-    // The machines due, between 5 and 15 in 1,000 of the machines.
-    assert!(due * 1_000 >= machines * 5 && due * 1_000 <= machines * 15);
+    // Due in the first year, 5 to 15 in 1,000 a period: one period alone is lumpy (8 cohorts an eighth of a life apart).
+    let year = u128::from(PERIODS_PER_YEAR);
+    assert!(due * 1_000 >= machines * 5 * year && due * 1_000 <= machines * 15 * year);
     assert_eq!(processes.len() as u64, PROCESSES_WITH_MACHINES);
     assert_eq!(cohorts.len() as u64, OPENING_COHORTS);
 }
@@ -2989,15 +2994,15 @@ fn about_one_machine_in_a_hundred_is_due() {
 // ---- Task 5: trade by product ----
 
 /// The scenario with its wants replaced by two (so that the shop buys consumer goods), and Canada's
-/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,194, consumer goods
-/// 4,638 and equipment 2,960.
+/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,190, consumer goods
+/// 4,626 and equipment 2,960.
 fn trade_text() -> String {
     let text = wants_text(2, "");
     let start = text.find("[counterpart.\"canada\"]").expect("canada");
     let end = start + text[start..].find("\n\n").expect("its blank line");
     let block = replace_once(
         &text[start..end],
-        "consumer_goods = 808,",
+        "consumer_goods = 785,",
         "consumer_goods = 1000,",
     );
     let changed = format!("{}{block}{}", &text[..start], &text[end..]);
@@ -3047,7 +3052,7 @@ fn imports_follow_each_product() {
         .iter()
         .map(|s| (s.site_id, s.location))
         .collect();
-    for (good, share) in [("food", 1_194_u64), ("consumer_goods", 4_638)] {
+    for (good, share, pinned_under) in [("food", 1_190_u64, 0_u32), ("consumer_goods", 4_626, 1)] {
         // A workplace that sells the good for want of a shop in its place, and whose recipe takes it, has two needs
         // of it whose shares abroad are one row, each rounded down: its row abroad may be one unit under.
         let commodity = &policy.commodities[good];
@@ -3096,7 +3101,7 @@ fn imports_follow_each_product() {
             "{good}: {checked} domestic buyers with a foreign second row, {one_under} one under"
         );
         assert!(checked > 0, "{good}");
-        assert_eq!(one_under, 1, "{good}: buyers one unit under");
+        assert_eq!(one_under, pinned_under, "{good}: buyers one unit under");
     }
 }
 
@@ -3175,8 +3180,8 @@ fn the_fixture_sends_no_equipment_abroad_by_share() {
     let catalog = CATALOG.get_or_init(|| {
         captured_text(&replace_once(
             fixture_text(),
-            "equipment = 2960, food = 1194,",
-            "equipment = 0, food = 1194,",
+            "equipment = 2960, food = 1190,",
+            "equipment = 0, food = 1190,",
         ))
     });
     let equipment = productive_equipment(catalog);
@@ -3265,16 +3270,16 @@ fn the_fixture_keeps_its_places() {
 #[test]
 fn the_map_does_not_follow_the_food_recipe() {
     let text = std::str::from_utf8(FIXTURE).expect("the fixture is text");
-    // The food recipe's batch (10,000 units in 247 hours) and the food need (28 a person) as the text has
-    // them, each replaced by another. The new batch is made far more productive (25 hours for 10,000 units, about
+    // The food recipe's batch (5,000 units in 124 hours) and the food need (28 a person) as the text has
+    // them, each replaced by another. The new batch is made far more productive (12 hours for 5,000 units, about
     // ten times the units an hour), because a less productive one is now UnderCost at the nation's wage (O5, Task 14b).
-    let recipe = "labor_hours_per_batch = 247\nmargin_bps = 2476\noutput = \"food\"\noutput_units_per_batch = 10000\n";
+    let recipe = "labor_hours_per_batch = 124\nmargin_bps = 1756\noutput = \"food\"\noutput_units_per_batch = 5000\n";
     let need = "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 28\n";
     let changed = replace_once(
         &replace_once(
             text,
             recipe,
-            "labor_hours_per_batch = 25\nmargin_bps = 2476\noutput = \"food\"\noutput_units_per_batch = 10000\n",
+            "labor_hours_per_batch = 12\nmargin_bps = 1756\noutput = \"food\"\noutput_units_per_batch = 5000\n",
         ),
         need,
         "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 1\n",
@@ -3499,13 +3504,13 @@ fn country_services_are_bought_across_the_country() {
     // Units of each service dealt out of state, units dealt to a provider at home, and units whose provider is
     // abroad (set aside from both sums; `crossing_rows_fit_their_bounds` holds those rows). They follow the numbers.
     for (key, pinned_out, pinned_dealt, pinned_abroad) in [
-        ("utility", 2_322_343_589_u64, 20_843_238_147_u64, 0_u64),
-        ("leisure", 55_233_925, 994_346_009, 0),
+        ("utility", 2_320_534_789_u64, 20_828_791_090_u64, 0_u64),
+        ("leisure", 57_088_005, 1_011_960_494, 0),
         (
             "business_services",
-            15_168_337_634,
-            110_271_168_537,
-            3_963_956_343,
+            16_277_934_449,
+            118_318_988_280,
+            4_253_254_365,
         ),
     ] {
         let (with, providers, without, all) = custom_of(catalog, &policy, key);
@@ -3843,8 +3848,8 @@ fn no_household_crosses() {
     println!("{checked} household rows of {CROSSING_KEY}");
 }
 
-const CROSSING_SERVICE_INPUTS: usize = 25_205;
-const CROSSING_CONNECTIONS: usize = 34_479;
+const CROSSING_SERVICE_INPUTS: usize = 25_211;
+const CROSSING_CONNECTIONS: usize = 34_485;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {
@@ -4259,7 +4264,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (64_162, 71_804, 9_988, 56_655));
+    assert_eq!(counts, (64_097, 71_739, 10_030, 56_896));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----
@@ -4502,7 +4507,7 @@ fn a_public_provider_posts_the_scenario_s_fee() {
 fn a_product_under_cost_is_refused() {
     let text = replace_once(
         fixture_text(),
-        "label = \"Food for one person for a day\"\nmaximum_price_micros = 7332264\nminimum_price_micros = 458266\nopening_price_micros = 1833066\nprice_step_micros = 45826\n",
+        "label = \"Food for one person for a day\"\nmaximum_price_micros = 6940368\nminimum_price_micros = 433773\nopening_price_micros = 1735092\nprice_step_micros = 43377\n",
         "label = \"Food for one person for a day\"\nmaximum_price_micros = 1\nminimum_price_micros = 1\nopening_price_micros = 1\nprice_step_micros = 1\n",
     );
     match capture_text(&text) {

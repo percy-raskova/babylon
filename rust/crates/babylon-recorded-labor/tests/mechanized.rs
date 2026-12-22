@@ -166,9 +166,10 @@ fn a_stepped_process_records_fewer_direct_hours_per_batch() {
 
 #[test]
 fn a_step_remeasures_cohorts_and_keeps_their_hours() {
-    // Two machines with 600 batches of service left take the pending step at its stored factor at the close:
-    // floor(600 × 0.888…) = 533 batches, carrying the 600 opening units they held. Their industry has opened no
-    // second step.
+    // Two machines with 600 batches of service left stand idle and still age four (ADR371), releasing four opening
+    // units to unused service; then they take the pending step at its stored factor at the close:
+    // floor(596 × 0.888…) = 529 batches, carrying the 596 opening units they still hold. Their industry has opened
+    // no second step.
     let mut world = mechanizing(0);
     world.installed = 2;
     let before = standing(&world, vec![technique(0, true)], 4);
@@ -179,10 +180,13 @@ fn a_step_remeasures_cohorts_and_keeps_their_hours() {
     );
     let node = LaborNode::equipment(EquipmentCohortId::from_bytes([1; 32]));
     let cohort = folded.closing[&node];
-    assert_eq!(cohort.quantity, 533);
-    assert_eq!(cohort.basis.recorded_micro_hours, 600 * MICROS_PER_UNIT);
-    assert_eq!(folded.closing_recorded, folded.opening_recorded);
-    assert_eq!(folded.released, 0);
+    assert_eq!(cohort.quantity, 529);
+    assert_eq!(cohort.basis.recorded_micro_hours, 596 * MICROS_PER_UNIT);
+    assert_eq!(folded.released, 4 * MICROS_PER_UNIT);
+    assert_eq!(
+        folded.closing_recorded + folded.released,
+        folded.opening_recorded
+    );
 }
 
 #[test]

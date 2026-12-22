@@ -352,7 +352,7 @@ fn workplaces(
         rows.entry(site).or_default().surplus += surplus;
     }
     for receipt in &stepped.receipts.equipment_wear {
-        rows.entry(receipt.site_id).or_default().wear += receipt.carried_to_output.micro_units();
+        rows.entry(receipt.site_id).or_default().wear += receipt.transferred.micro_units();
     }
     rows
 }

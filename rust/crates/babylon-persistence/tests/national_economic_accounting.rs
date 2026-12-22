@@ -186,10 +186,10 @@ fn worked(
         process_id: process,
         site_id: site,
         opening_service_batches: 2,
-        used_batches: 1,
+        aged_batches: 1,
         remaining_service_batches: 1,
         opening_carrying: money(9),
-        carried_to_output: money(4),
+        transferred: money(4),
         closing_carrying: money(5),
     });
     r.production.push(ProductionReceipt {
@@ -557,7 +557,15 @@ fn funded_equipment_arrives_installs_then_its_exact_cohort_performs_later_work()
     );
     let mut third = worked(3, id, site, process);
     third.production.clear();
-    assert_eq!(a.read(&third), Err(Refusal::Equipment));
+    // A cohort that stood idle still aged (ADR371): the path stays open until it performs work.
+    let idle = a
+        .clone()
+        .read(&third)
+        .expect("an idle cohort's age is read");
+    assert_eq!(
+        (idle.completed_equipment_paths, idle.pending_equipment),
+        (0, 1)
+    );
     assert_eq!(a.summary().periods, 2);
     third.production.push(ProductionReceipt {
         process_id: process,

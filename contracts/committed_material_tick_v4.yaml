@@ -112,7 +112,8 @@ envelope:
       name: complete_material_register
       count: 1
       key: empty
-      payload: stored_form_of_the_captured_material_world_register_v7_to_v11 # Version 11 names its ledger by reference; see class_hours_storage.
+      # Version 11 names its ledger by reference; see class_hours_storage.
+      payload: stored_form_of_the_captured_material_world_register_v7_to_v11
     - {tag: 8, name: material_receipts, count: 1, key: empty,
        payload: captured_material_tick_receipts_v20_v21_or_v22_bytes}
     - {tag: 9, name: observer_history_checkpoint, count: zero_or_one, key: empty,

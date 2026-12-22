@@ -257,7 +257,7 @@ fn percent(weight: u16, total: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProcessLabel, Subject};
+    use super::{ProcessLabel, Subject, TECHNIQUE_NOTE};
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::{
         CompanyCondition, CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence,

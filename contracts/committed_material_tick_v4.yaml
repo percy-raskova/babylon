@@ -727,7 +727,7 @@ opening_records_receipts:
     - {tag: 46, name: adjustments, width: 179, maximum_rows: 262144}
   local_fulfillment_row_limit: 393216
   local_fulfillment_row_limit_basis: Formats 23 and 24 hold one local fulfillment (tag 8) for each household need
-    row and each want row, MAX_HOUSEHOLD_NEEDS 131072 plus MAX_HOUSEHOLD_WANTS 262144 (ADR372). Formats 20 to 22
+    row and each want row, MAX_HOUSEHOLD_NEEDS 131072 plus MAX_HOUSEHOLD_WANTS 262144 (ADR376). Formats 20 to 22
     keep 65536. The complete maximum does not move; every family shares it.
   adjustments:
     row: One kind byte, the period as u64, the kind's fields, then zero bytes to 179. A pad byte that is not

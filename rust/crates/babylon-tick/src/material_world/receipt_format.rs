@@ -146,7 +146,7 @@ impl MaterialReceiptFormat {
             // One organization payment row an organization and payee, as the account rows are limited.
             (Self::Orders, 6..=9) => babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
             // Local fulfillments (family 7): one hand-over a household need row and one a want row, the
-            // override the opening's records planned (ADR372). The national country opens at 61,630 of the old
+            // override the opening's records planned (ADR376). The national country opens at 61,630 of the old
             // 65,536, so a household that buys a little more overran it.
             (Self::OpeningRecords | Self::Orders, _) if index == Self::LOCAL_FULFILLMENTS => {
                 babylon_material_circuit::MAX_HOUSEHOLD_NEEDS

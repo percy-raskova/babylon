@@ -64,8 +64,13 @@ meta:
   # ADR379 = makers close the gap to their buffer in parts; ADR380 = owners restart in part;
   # ADR381 = grants cover what a public workplace needs; ADR382 = the equipment fund counts
   # what was saved; ADR383 = owners are paid after the money a workplace opens on; ADR384 = a public
-  # workplace holds the money of its next crew (all mainline).
+  # workplace holds the money of its next crew; ADR385 = a merchant hires for its room (all mainline).
 decisions:
+  ADR385_a_merchant_hires_no_more_hours_than_its_room_uses:
+    title: In the adjusted economy a merchant plans hours only for the goods its room can handle, so crews no longer stand idle in the shops while farms and factories find no workers
+    status: accepted
+    date: '2026-12-22'
+    file: ADR385_a_merchant_hires_no_more_hours_than_its_room_uses.yaml
   ADR384_a_public_workplace_holds_the_money_of_its_next_crew:
     title: In the adjusted economy a public workplace whose grants cover its need also holds the wages and services of its next crew as it plans, because it plans at the close and is paid at the open, so schools, hospitals and offices work at full strength again
     status: accepted

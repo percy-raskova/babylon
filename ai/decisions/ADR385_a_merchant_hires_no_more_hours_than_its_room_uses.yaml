@@ -1,0 +1,65 @@
+ADR385_a_merchant_hires_no_more_hours_than_its_room_uses:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a merchant plans hours only for the goods its room can handle, so crews no longer stand idle in the shops while farms and factories find no workers
+  issue: PER-380
+  evidence_class: Derived (ADR314 A5, the bound on hiring)
+  authority:
+    - >-
+      ADR314 A5 and A6: when a workplace plans the next period, the hours it
+      asks of people are capped at the hours it can work. For a maker that is
+      what its machines run. A merchant was capped at its stock and its money.
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "A slump is fine, a one-way slide
+      is not."
+    - >-
+      Marx, *Capital* II, ch. 6: the labour of buying, selling and keeping
+      stock adds no value, and the less of it a given sale takes the better.
+      Hours that stand idle in a shop are not even that labour.
+  context: |
+    A merchant sells what its stock, its hours and its room allow. Its room
+    is a mass of goods a period. It planned hours for everything its buyers
+    asked for and could pay, sold or not. Where households had more money
+    than their shops had room, that was many times what the room takes: one
+    region's shops were asked for 22,300 million units of one good in a
+    period and could hand over 700.
+
+    Abroad the merchants worked 104,000 million hours at period 10 and paid
+    for 124,000, of 142,000 they asked for. Money used to cut some of it by
+    accident, because their cash bought fewer hours each period. Once ADR383
+    let a merchant hold its crew's wages, they paid for 156,000 at period 24
+    and worked 97,000. There is nearly full employment abroad, so the hours
+    were missing elsewhere: farms there planned 7,800 million hours instead
+    of 13,400, and materials makers waited eight periods for workers while
+    power plants stood without materials.
+  decision: |
+    R1. Where workplaces hold the money of their crews back (ADR383,
+    `payouts_without_period_cap`), a merchant that is asked for more goods
+    than its room handles in the next period plans the hours for the part
+    its room takes, in the proportion of its hours to the mass asked.
+
+    R2. What it plans from spare money (ADR314 A6) is added only as far as
+    the room takes it, and the wages it holds back before its owners are
+    those of the hours it plans.
+
+    R3. What it sells, its prices and its room do not change.
+  measured: |
+    MEASURED385
+  alternatives_rejected:
+    - >-
+      Let the shortage stand as a cap by money: it cut the shops with the
+      least cash, and not the hours that stood idle.
+    - >-
+      Give the shops more room: room is a fact of the opening, taken from what
+      each trade handled, and hours would still be planned beyond it.
+  consequences: |
+    Fewer people work abroad as shop hands who hand over nothing, and more
+    where work was waiting. A merchant whose room is not full plans as
+    before. Catalogs that do not set the flag keep every byte.
+  verification:
+    - recurring/firms.rs a_merchant_plans_no_hours_that_its_room_cannot_use
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR383_owners_are_paid_after_the_money_a_workplace_opens_on

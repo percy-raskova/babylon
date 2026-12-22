@@ -1989,8 +1989,12 @@ fn close_support_parts(
             &dispatches,
             (&outbound.local_transfers, &outbound.local_fulfillments),
             &BTreeMap::new(),
+            state
+                .period
+                .checked_add(1)
+                .ok_or(MaterialCircuitError::Arithmetic)?,
         )?;
-        crate::recurring::crews::wage_bills(&state, &hours)?
+        crate::recurring::crews::wage_bills(&state, &hours.asked)?
     } else {
         BTreeMap::new()
     };

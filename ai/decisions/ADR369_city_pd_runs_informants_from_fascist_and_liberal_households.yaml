@@ -111,3 +111,21 @@ ADR369_city_pd_runs_informants_from_fascist_and_liberal_households:
     - ADR344_city_pd_detains_known_organizers
     - ADR366_class_orientation_from_what_each_household_survives_on
     - ADR368_sanctuary_cards_from_households_standing_with_the_movement
+  amendments:
+    - date: '2026-12-18'
+      issue: PER-421
+      change: |
+        The Director ruled the household decks scoped to the fight's county,
+        for the 2027-01-08 build: "Take all three", then "Put them in Jan 8".
+
+        R6. THE FIGHT'S COUNTY. Each pool's informant row carries the
+        five-digit FIPS code of the county it lives in, as ADR368 R6 states
+        for sanctuary. R3 now reads: the four pools with the most persons who
+        would inform among those of the county the organization fights in
+        (its home county, ADR368 R6) are kept at the close, ties by
+        household; the State's deck is dealt the kept pools of the fight's
+        county, at most four (R5), while the State holds the informant. A
+        larger pool in another county no longer crowds out the fight's own.
+        This settles the open question of the count at the fight's hex only
+        as far as the county. The open question of Sanctuary's missing cap is
+        settled by ADR368 R7: four cards, chosen as the informants are.

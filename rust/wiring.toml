@@ -967,7 +967,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-tick/src/material_world/engagement.rs::offer"
 consumer = "rust/crates/babylon-client/src/organizer/contact.rs::reading"
-effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck."
+effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck. Each side's household cards come from the fight's county alone: at most four Sanctuary cards for the movement and four informant cards for City PD, the pools with the most persons (ADR368, ADR369 as amended 2026-12-18)."
 
 [[subsystem]]
 id = "feature/pay-fight-contract-term"
@@ -1149,15 +1149,6 @@ producer = "rust/crates/babylon-graph/src/backfire.rs::measure"
 effect = "Backfire, exposure and induced heat on the graph (Lane A), for City PD targeting."
 reason = "No consumer outside babylon-graph and its tests."
 tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
-id = "feature/kernel-event-bus"
-kind = "feature"
-status = "test-only"
-producer = "rust/crates/babylon-kernel/src/event_bus.rs"
-effect = "A kernel event bus."
-reason = "Nothing outside its tests uses it; ADR340 causal events replaced it. Delete or wire."
-tracking = "Director: delete or wire (integration inventory 2026-12-17)"
 
 [[subsystem]]
 id = "feature/bsl-metrics"

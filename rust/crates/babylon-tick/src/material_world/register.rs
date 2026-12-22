@@ -650,6 +650,31 @@ impl MaterialWorldRegister {
         )
     }
 
+    /// This register with other `sections` over the same material state. The state and its bytes were admitted
+    /// when this register was built, so neither is encoded nor decoded again.
+    fn with_sections(
+        &self,
+        catalog: &MaterialCatalog,
+        sections: RegisterSections,
+        resolver: Option<&StableElementResolver>,
+    ) -> Result<Self, MaterialWorldError> {
+        let mut frames = self
+            .canonical_bytes()
+            .get(REGISTER_DOMAIN.len() + 12..)
+            .ok_or(MaterialWorldError::Wire)?;
+        let state_bytes = take_organizer_section(&mut frames)?;
+        Self::assemble(
+            catalog,
+            self.completed_tick,
+            self.state.clone(),
+            sections,
+            AssemblyEvidence {
+                resolver,
+                state_bytes,
+            },
+        )
+    }
+
     fn assemble(
         catalog: &MaterialCatalog,
         completed_tick: u64,
@@ -1991,13 +2016,9 @@ impl PreparedMaterialWorld {
             }
         }
         sections.pay_fight = Some(next);
-        self.register = MaterialWorldRegister::build(
-            catalog,
-            self.register.completed_tick,
-            self.register.state.clone(),
-            sections,
-            Some(resolver),
-        )?;
+        self.register = self
+            .register
+            .with_sections(catalog, sections, Some(resolver))?;
         self.pay_fight_receipts = None;
         Ok(outcomes)
     }
@@ -2010,10 +2031,8 @@ impl PreparedMaterialWorld {
         journal: OrganizerPeriodJournal,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
-        self.register = MaterialWorldRegister::build(
+        self.register = self.register.with_sections(
             catalog,
-            self.register.completed_tick,
-            self.register.state.clone(),
             RegisterSections {
                 organizer: Some((config, state, journal)),
                 public_venue: self
@@ -2151,10 +2170,8 @@ impl PreparedMaterialWorld {
         venue: PublicVenueHistory,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
-        self.register = MaterialWorldRegister::build(
+        self.register = self.register.with_sections(
             catalog,
-            self.register.completed_tick,
-            self.register.state.clone(),
             RegisterSections {
                 public_venue: Some(venue),
                 ..self.sections()
@@ -2178,10 +2195,8 @@ impl PreparedMaterialWorld {
         city_pd: CityPdRegister,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
-        self.register = MaterialWorldRegister::build(
+        self.register = self.register.with_sections(
             catalog,
-            self.register.completed_tick,
-            self.register.state.clone(),
             RegisterSections {
                 city_pd: Some(city_pd),
                 ..self.sections()

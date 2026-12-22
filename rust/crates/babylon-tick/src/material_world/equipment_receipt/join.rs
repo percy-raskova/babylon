@@ -5,9 +5,9 @@ use super::InstallationReceipt;
 use super::InvestmentReceipt;
 use super::MaterialWorldError;
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, DeliveryPaymentReceipt, IncomeReceipt, MemberLaborUseReceipt,
-    MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId,
-    ProductionReceipt, SiteId, EQUIPMENT_ADVANCE_PARTS,
+    AccountId, AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt, IncomeReceipt,
+    MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderId,
+    OutboundOrderId, ProductionReceipt, SiteId, EQUIPMENT_ADVANCE_PARTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -214,10 +214,14 @@ pub(crate) fn with_returns(
             Err(MaterialWorldError::Wire)
         };
     };
+    let return_id = |r: &AdvanceReturnReceipt| {
+        OutboundOrderId::Delivery(babylon_material_circuit::equipment_advance_return_order_id(
+            r.order_id, r.period,
+        ))
+    };
+    let of_order = money_of(&returns.clone().map(return_id).collect(), money);
     for r in returns {
-        let id = OutboundOrderId::Delivery(
-            babylon_material_circuit::equipment_advance_return_order_id(r.order_id, r.period),
-        );
+        let id = return_id(r);
         let expected = r
             .advance_per_unit
             .micro_units()
@@ -225,7 +229,7 @@ pub(crate) fn with_returns(
             .ok_or(MaterialWorldError::Arithmetic)?;
         let reserve = MoneyLocation::PurchaseReserve(id);
         let (mut reserved, mut settled) = (0_i128, 0_i128);
-        for m in money {
+        for m in of_order.get(&id).into_iter().flatten() {
             let (sum, from, to) = match m.purpose {
                 MoneyTransferPurpose::PurchaseReservation(of) if of == id => (
                     &mut reserved,
@@ -257,6 +261,30 @@ pub(crate) fn with_returns(
     Ok(Some(explained))
 }
 
+/// The money rows that move under these principals, by principal, each in the order of the period's rows: read
+/// once, since the equipment rows and the money rows are both many.
+fn money_of<'a>(
+    principals: &BTreeSet<OutboundOrderId>,
+    money: &'a [MoneyTransferReceipt],
+) -> BTreeMap<OutboundOrderId, Vec<&'a MoneyTransferReceipt>> {
+    let mut of_order: BTreeMap<OutboundOrderId, Vec<&MoneyTransferReceipt>> = BTreeMap::new();
+    if principals.is_empty() {
+        return of_order;
+    }
+    for row in money {
+        let (MoneyTransferPurpose::PurchaseReservation(id)
+        | MoneyTransferPurpose::PurchaseRefund(id)
+        | MoneyTransferPurpose::DeliverySettlement(id)) = row.purpose
+        else {
+            continue;
+        };
+        if principals.contains(&id) {
+            of_order.entry(id).or_default().push(row);
+        }
+    }
+    of_order
+}
+
 /// The fundings of equipment paid at delivery, by order. A row's money is exact: its buyer reserved its
 /// funded units at its price under the order's own principal, in as many postings as the close made, and
 /// the money of the units not sent went back to the buyer. More may go back in the same close only as whole
@@ -271,10 +299,18 @@ fn fundings<'a>(
     payment: EquipmentPayment,
 ) -> Result<BTreeMap<OrderId, &'a DeliveryPaymentReceipt>> {
     let mut funded = BTreeMap::new();
-    for row in rows {
-        let AdjustmentReceipt::DeliveryPayment(r) = row else {
-            continue;
-        };
+    let payments = rows.iter().filter_map(|row| match row {
+        AdjustmentReceipt::DeliveryPayment(r) => Some(r),
+        _ => None,
+    });
+    let of_order = money_of(
+        &payments
+            .clone()
+            .map(|r| OutboundOrderId::Delivery(r.order_id))
+            .collect(),
+        money,
+    );
+    for r in payments {
         if payment == EquipmentPayment::AtOrder || funded.insert(r.order_id, r).is_some() {
             return Err(MaterialWorldError::Wire);
         }
@@ -282,7 +318,7 @@ fn fundings<'a>(
         let reserve = MoneyLocation::PurchaseReserve(id);
         let buyer = MoneyLocation::Cash(AccountId::Site(r.buyer_site_id));
         let (mut reserved, mut refunded) = (0_i128, 0_i128);
-        for m in money {
+        for m in of_order.get(&id).into_iter().flatten() {
             let (sum, from, to) = match m.purpose {
                 MoneyTransferPurpose::PurchaseReservation(of) if of == id => {
                     (&mut reserved, buyer, reserve)

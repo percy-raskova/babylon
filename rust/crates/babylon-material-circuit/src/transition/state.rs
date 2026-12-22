@@ -1546,6 +1546,8 @@ pub(crate) fn execute_production_stages(
     if let Some(receipt) = &maintenance {
         costs.maintenance(state, receipt)?;
     }
+    // Machines that did not run age too (ADR371), before installation retires the cohorts that aged out.
+    costs.age_idle(catalog, state)?;
     let installation = crate::equipment::install(catalog, state, costs)?;
     Ok(ProductionStageReceipts {
         production,

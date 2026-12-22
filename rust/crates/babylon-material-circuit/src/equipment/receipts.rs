@@ -57,6 +57,10 @@ impl InstallationReceipt {
         Ok(())
     }
 }
+/// One installed cohort's period of age (ADR371). Every usable cohort ages each period, run or idle, by its
+/// nameplate batches of the period, so its carrying cost moves straight-line over its life. Where its process
+/// produced in the period the cost moves into the output; where it produced nothing the cost is the site's unused
+/// service expense. The production receipts tell the two apart: every row of a process falls one way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EquipmentWearReceipt {
     pub period: u64,
@@ -64,31 +68,33 @@ pub struct EquipmentWearReceipt {
     pub process_id: ProcessId,
     pub site_id: SiteId,
     pub opening_service_batches: u64,
-    pub used_batches: u64,
+    /// The service the cohort aged by: its nameplate batches of the period, capped by what it had left.
+    pub aged_batches: u64,
     pub remaining_service_batches: u64,
     pub opening_carrying: Currency,
-    pub carried_to_output: Currency,
+    /// The carrying cost that left the cohort: into the output, or to the unused service expense.
+    pub transferred: Currency,
     pub closing_carrying: Currency,
 }
 impl EquipmentWearReceipt {
     /// # Errors
-    /// Refuses inconsistent productive use or transferred cost.
+    /// Refuses inconsistent age or transferred cost.
     pub fn validate(&self) -> Result<()> {
         if self.period == 0
-            || self.used_batches == 0
+            || self.aged_batches == 0
             || self
-                .used_batches
+                .aged_batches
                 .checked_add(self.remaining_service_batches)
                 != Some(self.opening_service_batches)
             || [
                 self.opening_carrying,
-                self.carried_to_output,
+                self.transferred,
                 self.closing_carrying,
             ]
             .iter()
             .any(|v| v.micro_units() < 0)
             || self
-                .carried_to_output
+                .transferred
                 .checked_add(self.closing_carrying)
                 .map_err(|_| MaterialCircuitError::Arithmetic)?
                 != self.opening_carrying
@@ -96,8 +102,8 @@ impl EquipmentWearReceipt {
             || crate::valuation::portion(
                 self.opening_carrying,
                 self.opening_service_batches,
-                self.used_batches,
-            )? != self.carried_to_output
+                self.aged_batches,
+            )? != self.transferred
         {
             return Err(MaterialCircuitError::EquipmentInvariant);
         }

@@ -158,6 +158,21 @@ mod live_tests {
         encoded.receipt_storage_bytes
     }
 
+    /// The tables whose first publication gathers planner statistics.
+    const PUBLISHED_RELATIONS: [&str; 11] = [
+        "event_field_chunk_v1",
+        "event_parent_chunk_v1",
+        "event_text_lookup_v1",
+        "event_key_lookup_v1",
+        "graph_string_lookup_v1",
+        "tick_choice_receipt_v1",
+        "tick_commit",
+        "graph_node_chunk_v1",
+        "graph_node_f64_chunk_v1",
+        "graph_node_vector_v1",
+        "graph_node_lookup_v1",
+    ];
+
     fn publication_statistics(client: &mut Client) -> Vec<(String, String, String)> {
         client
             .query(
@@ -167,18 +182,26 @@ mod live_tests {
                  JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace \
                  JOIN pg_catalog.pg_attribute AS attribute \
                    ON attribute.attrelid=relation.oid AND attribute.attnum=statistics.staattnum \
-                 WHERE namespace.nspname='babylon_state' AND relation.relname IN (\
-                 'event_field_chunk_v1','event_parent_chunk_v1','event_text_lookup_v1',\
-                 'event_key_lookup_v1','graph_string_lookup_v1','tick_choice_receipt_v1',\
-                 'tick_commit','graph_node_chunk_v1','graph_node_f64_chunk_v1',\
-                 'graph_node_vector_v1','graph_node_lookup_v1') \
+                 WHERE namespace.nspname='babylon_state' AND relation.relname=ANY($1) \
                  ORDER BY relation.relname,attribute.attname",
-                &[],
+                &[&PUBLISHED_RELATIONS.as_slice()],
             )
             .expect("publication statistics are visible in the owned database")
             .iter()
             .map(|row| (row.get(0), row.get(1), row.get(2)))
             .collect()
+    }
+
+    /// The test asks which statistics the publication itself gathers, so the server's own analyzer,
+    /// which wakes every minute, stays off its tables.
+    fn leave_statistics_to_the_publication(client: &mut Client) {
+        for relation in PUBLISHED_RELATIONS {
+            client
+                .batch_execute(&format!(
+                    "ALTER TABLE babylon_state.{relation} SET (autovacuum_enabled=false)"
+                ))
+                .expect("the owned database sets its table's storage parameter");
+        }
     }
 
     fn assert_first_publication_statistics(rows: &[(String, String, String)]) {
@@ -230,6 +253,7 @@ mod live_tests {
         let mut owner = config
             .connect(NoTls)
             .expect("the test database accepts the connection");
+        leave_statistics_to_the_publication(&mut owner);
         assert!(
             publication_statistics(&mut owner).is_empty(),
             "cold tables have no statistics"

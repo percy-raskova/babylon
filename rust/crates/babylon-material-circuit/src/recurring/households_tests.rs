@@ -687,27 +687,9 @@ fn consumption_cannot_skip_an_unresolved_generated_order() {
     assert_eq!(state, before);
 }
 
-/// The fixture with a market policy, and one comfort want of a second good that is no need: its
-/// commodity, its handling, its offer and its purchase row, but no need and no stock row.
-fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
-    let (catalog, mut state) = opening(16, 0);
-    let mut catalog = catalog.into_definition();
-    let other = GoodId::from_bytes([33; 32]);
-    catalog.commodities.push(CommodityDefinition {
-        good_id: other,
-        unit_id: u(),
-        kind: crate::CommodityKind::Storable { grams_per_unit: 1 },
-    });
-    catalog
-        .handling_coefficients
-        .push(MerchantHandlingCoefficient {
-            site_id: s(),
-            good_id: other,
-            unit_id: u(),
-            hours_per_unit: 1,
-            units: 1,
-        });
-    catalog.market_clearing = Some(crate::MarketClearingPolicy {
+/// A policy that clears by price and asks for no other rule and no table; each fixture sets its own.
+fn plain_policy() -> crate::MarketClearingPolicy {
+    crate::MarketClearingPolicy {
         plans_from_spare_money: false,
         service_inputs_from_the_market: false,
         equipment_from_free_cash: false,
@@ -730,8 +712,6 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         merchants_plan_held_back: false,
         equipment_ordered_ahead: false,
         mechanize_on_reinvest: false,
-        mechanization: Vec::new(),
-        mechanization_industries: Vec::new(),
         services_follow_hours_worked: false,
         services_serve_workplaces_first: false,
         bills_between_businesses: false,
@@ -743,10 +723,38 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         public_grants_cover_shortfalls: false,
         payouts_without_period_cap: false,
         equipment_fund_counts_savings: false,
+        mechanization: Vec::new(),
+        mechanization_industries: Vec::new(),
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),
+        paying_order: Vec::new(),
+        household_wants: Vec::new(),
+    }
+}
+
+/// The fixture with a market policy, and one comfort want of a second good that is no need: its
+/// commodity, its handling, its offer and its purchase row, but no need and no stock row.
+fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = opening(16, 0);
+    let mut catalog = catalog.into_definition();
+    let other = GoodId::from_bytes([33; 32]);
+    catalog.commodities.push(CommodityDefinition {
+        good_id: other,
+        unit_id: u(),
+        kind: crate::CommodityKind::Storable { grams_per_unit: 1 },
+    });
+    catalog
+        .handling_coefficients
+        .push(MerchantHandlingCoefficient {
+            site_id: s(),
+            good_id: other,
+            unit_id: u(),
+            hours_per_unit: 1,
+            units: 1,
+        });
+    catalog.market_clearing = Some(crate::MarketClearingPolicy {
         paying_order: vec![(g(), u()), (other, u())],
         household_wants: vec![crate::HouseholdWant {
             principal_id: h(),
@@ -757,6 +765,7 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
             units_per_basis: 1,
             scale_bps: crate::WANT_SCALE_ONE_BPS,
         }],
+        ..plain_policy()
     });
     let rows = household_rows(&mut state);
     for key in [g(), other] {
@@ -852,43 +861,6 @@ fn opening_with_two_rows() -> (MaterialCatalog, MaterialCircuitState) {
             units: 1,
         });
     catalog.market_clearing = Some(crate::MarketClearingPolicy {
-        plans_from_spare_money: false,
-        service_inputs_from_the_market: false,
-        equipment_from_free_cash: false,
-        equipment_from_any_maker: false,
-        inputs_follow_labour: false,
-        equipment_paid_at_delivery: false,
-        equipment_without_opening_ceiling: false,
-        equipment_from_realized_surplus: false,
-        public_budgets_follow_receipts: false,
-        equipment_advance_at_order: false,
-        households_budget_each_need: false,
-        equipment_fund_before_payout: false,
-        restock_moves_to_other_makers: false,
-        public_budgets_spend_idle_cash: false,
-        restart_reads_every_supplier: false,
-        restart_prices_unoffered_input_free: false,
-        owners_put_in_wages: false,
-        equipment_on_order_at_opening: false,
-        merchants_plan_room: false,
-        merchants_plan_held_back: false,
-        equipment_ordered_ahead: false,
-        mechanize_on_reinvest: false,
-        mechanization: Vec::new(),
-        mechanization_industries: Vec::new(),
-        services_follow_hours_worked: false,
-        services_serve_workplaces_first: false,
-        bills_between_businesses: false,
-        limits_share_the_margin: false,
-        restock_by_shares: false,
-        employers_move_pay: false,
-        makers_close_the_gap_in_parts: false,
-        owners_restart_in_part: false,
-        public_grants_cover_shortfalls: false,
-        payouts_without_period_cap: false,
-        equipment_fund_counts_savings: false,
-        public_debt: None,
-        adjustments: Vec::new(),
         household_shares: [(s(), 6), (second, 4)]
             .into_iter()
             .map(|(seller_site_id, weight)| crate::HouseholdPurchaseShare {
@@ -909,7 +881,7 @@ fn opening_with_two_rows() -> (MaterialCatalog, MaterialCircuitState) {
             })
             .collect(),
         paying_order: vec![(g(), u())],
-        household_wants: vec![],
+        ..plain_policy()
     });
     let rows = household_rows(&mut state);
     rows.offers.clear();

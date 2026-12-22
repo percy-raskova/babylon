@@ -90,6 +90,41 @@ pub(crate) fn input_prices(
         .collect()
 }
 
+/// What a period costs each workplace with the machines its plan runs and it does not hold (ADR381, ADR382): its
+/// need of a period and the price of those machines.
+///
+/// # Errors
+/// As `of_sites`; what the reading of the plans' machines refuses.
+pub(crate) fn with_machines(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    let mut needs = of_sites(catalog, state)?;
+    for (site, plan) in super::investment::plan_needs(catalog, state)? {
+        let need = needs.entry(site).or_insert(0);
+        *need = need
+            .checked_add(plan.lacked)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    Ok(needs)
+}
+
+/// What each workplace keeps back of its cash for the next period when it buys machines or saves for them: its need
+/// of a period; nothing where a public grant covers that need at the next open (ADR381).
+///
+/// # Errors
+/// As `of_sites`.
+pub(crate) fn kept_back(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    let mut needs = of_sites(catalog, state)?;
+    for site in crate::financial::follow::granted(catalog, state) {
+        needs.remove(&site);
+    }
+    Ok(needs)
+}
+
 /// The need of a period of every site with a process: over its processes, the batches of the standing plan
 /// that its equipment can run in the next period, times what a batch costs in wages and in inputs at their
 /// prices. An input the site has no priced row for costs nothing.

@@ -3,7 +3,7 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
   date: '2026-12-22'
   title: In the adjusted economy a public workplace is granted what it needs and no more, what is left of a public budget goes to the people out of work, and no workplace holds back earnings above a cap, so public money stops piling up
   issue: PER-380
-  evidence_class: Derived (PER-380, ADR266); what a grant covers is the workplace's own floor and the cost of its standing plan
+  evidence_class: Derived (PER-380, ADR266); what a grant covers is the workplace's own floor, the cost of its standing plan and the machines that plan lacks
   authority:
     - >-
       ADR343 G1.3 (Director, 2026-12-05): "It can turn. At least one fall
@@ -46,9 +46,11 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
   decision: |
     R1. (`public_grants_cover_shortfalls`) From the second period an
     operating grant is offered no more than its workplace's cash lacks of
-    its payout floor and its need of a period: the wages and inputs of its
+    its payout floor, its need of a period (the wages and inputs of its
     standing plan at their prices, the figure the equipment decision already
-    keeps back (PER-379).
+    keeps back, PER-379) and the price of the machines that plan runs and it
+    does not hold. Its need of the next period is granted at the next open,
+    so its purchase of machines keeps back the floor only.
 
     R2. What the grants leave of a budget is offered to the account's
     household support rows in proportion to their amounts. Those rows pay
@@ -63,6 +65,11 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
   measured: |
     MEASURED381
   alternatives_rejected:
+    - >-
+      A grant for wages and inputs alone. It was run first: a public
+      workplace never had the price of a machine, and in 41 periods the
+      country's schools, hospitals and offices lost 28 in a hundred of their
+      machines, with four in ten of the rest waiting for a replacement.
     - >-
       Take the payout cap away and leave the grants: every dollar comes
       back to the public account and is granted again, so grants run away
@@ -80,6 +87,7 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
     receive and a part of their idle cash. Catalogs that do not set the
     flags keep every byte. ADR376 R1 stands; its R2 is replaced.
   verification:
+    - tests/equipment_orders/fund.rs a_grant_covers_the_machine_that_wears_out_with_the_need_of_a_period
     - tests/support/public_budgets_follow.rs a_grant_to_a_workplace_above_its_floor_asks_nothing_and_household_support_takes_the_budget, a_grant_to_a_workplace_short_of_its_floor_is_offered_up_to_what_it_lacks and a_grant_is_cut_to_what_the_workplace_lacks_and_the_rest_goes_to_household_support
     - catalog.rs grants_that_cover_a_shortfall_need_a_following_budget_and_write_version_forty_five and payouts_without_a_period_cap_write_version_forty_six
     - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick

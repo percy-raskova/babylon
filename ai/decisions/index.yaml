@@ -63,7 +63,7 @@ meta:
   # what was saved (all mainline).
 decisions:
   ADR382_a_workplace_saves_only_what_a_machine_still_lacks:
-    title: In the adjusted economy a workplace sets aside for machines only what they still lack beyond the money it has saved, and pays its owners the rest
+    title: In the adjusted economy a workplace sets aside for machines, those that wear out with those it wants more, only what they still lack beyond the money it has saved, and pays its owners the rest
     status: accepted
     date: '2026-12-22'
     file: ADR382_a_workplace_saves_only_what_a_machine_still_lacks.yaml

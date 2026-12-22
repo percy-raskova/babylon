@@ -14,7 +14,9 @@
 //! A market policy that also sets `equipment_fund_counts_savings` (ADR382) has a workplace set aside only what the
 //! machines still lack: their price less what it held above its floor and its need of a period before the
 //! period's income. Without it a workplace whose machines do not come, because its company buys none or no
-//! maker has one, puts their price by again in every period and never pays it out.
+//! maker has one, puts their price by again in every period and never pays it out. The machines are then all
+//! those its plan runs and it does not hold, the worn out with the new: what wear puts by is what a machine once
+//! cost, and where the price has risen since that buys fewer than wear out.
 
 use std::collections::BTreeMap;
 
@@ -76,19 +78,19 @@ pub(crate) fn set_aside(
         .as_ref()
         .is_some_and(|policy| policy.equipment_fund_counts_savings);
     let needs = if counts_savings {
-        super::need::of_sites(catalog, state)?
+        super::need::kept_back(catalog, state)?
     } else {
         BTreeMap::new()
     };
-    for (site, (asked, floor)) in super::investment::plan_needs(catalog, state)? {
+    for (site, plan) in super::investment::plan_needs(catalog, state)? {
         let income = costs.period_surplus(site)?.micro_units();
         let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
-        let floor = floor.micro_units();
+        let floor = plan.floor.micro_units();
         let machines = if counts_savings {
             let need = needs.get(&site).copied().unwrap_or(0);
-            lacking(asked, (cash, income), (floor, need))
+            lacking(plan.lacked, (cash, income), (floor, need))
         } else {
-            asked
+            plan.expansion
         };
         let fund = of(income, machines, cash, floor);
         if fund > 0 {

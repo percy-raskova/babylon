@@ -255,7 +255,7 @@ impl Evidence {
                 .collect(),
             earnings: BTreeMap::new(),
             need: if super::need::asked_for(catalog) {
-                super::need::of_sites(catalog, state)?
+                super::need::kept_back(catalog, state)?
             } else {
                 BTreeMap::new()
             },
@@ -390,6 +390,22 @@ fn earnings(
         + (eligible % 10000) * i128::from(p.expansion_earnings_fraction_bps) / 10000;
     Ok((eligible, fraction))
 }
+/// What a workplace's plans ask of machines, at the price each is reckoned at.
+pub(crate) struct PlanNeed {
+    /// The price of the machines asked beyond those held, on order and replaced.
+    pub expansion: i128,
+    /// The price of every machine the plans run and the workplace does not hold (ADR382), those that wore out or
+    /// are about to with those it wants more.
+    pub lacked: i128,
+    /// The most of its equipment policies' cash floors.
+    pub floor: Currency,
+}
+/// The machines a plan runs and its process does not hold, no more than it asks to replace and to expand by. A
+/// machine the process would replace though its plan leaves it idle is not among them.
+fn lacked_by_plan(runs: u64, held: u64, replacement: u64, expansion: u64) -> u64 {
+    runs.saturating_sub(held)
+        .min(replacement.saturating_add(expansion))
+}
 /// What each site's standing plans ask of machines beyond those it holds, has on order and replaces, at the
 /// price the decision reckons a machine at, and the highest cash floor of its equipment policies (PER-370).
 /// It is read as the equipment decision of this close will read it: the units of last close's orders that
@@ -398,10 +414,10 @@ fn earnings(
 ///
 /// # Errors
 /// `EquipmentInvariant` for a process without a definition; `Arithmetic` on overflow.
-pub(super) fn plan_needs(
+pub(crate) fn plan_needs(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
-) -> Result<BTreeMap<SiteId, (i128, Currency)>> {
+) -> Result<BTreeMap<SiteId, PlanNeed>> {
     let mut needs = BTreeMap::new();
     let Some(content) = catalog.equipment_content() else {
         return Ok(needs);
@@ -422,27 +438,35 @@ pub(super) fn plan_needs(
             .plans
             .get(&p.process_id)
             .map_or(0, |r| r.planned_batches);
-        let target = evidence.target(
-            planned,
-            &crate::technique::aim(catalog, position, p.process_id, d)?,
-            p,
-        )?;
+        let aim = crate::technique::aim(catalog, position, p.process_id, d)?;
+        let target = evidence.target(planned, &aim, p)?;
         let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
         let held = evidence.position(content, (&position.cohorts, &rate), p, target)?;
-        let (_, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
+        let (replacement, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
+        let lacked = lacked_by_plan(aim.units_for(planned)?, held.total, replacement, expansion);
         let want = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
         let price = evidence
             .reckoning_price(p, want)
             .map_or(0, |price| price.micro_units().max(0));
-        let cost = i128::from(expansion)
-            .checked_mul(price)
+        let cost = |units: u64| {
+            i128::from(units)
+                .checked_mul(price)
+                .ok_or(MaterialCircuitError::Arithmetic)
+        };
+        let row = needs.entry(b.site_id).or_insert(PlanNeed {
+            expansion: 0,
+            lacked: 0,
+            floor: p.cash_floor,
+        });
+        row.expansion = row
+            .expansion
+            .checked_add(cost(expansion)?)
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        let row = needs.entry(b.site_id).or_insert((0_i128, p.cash_floor));
-        row.0 = row
-            .0
-            .checked_add(cost)
+        row.lacked = row
+            .lacked
+            .checked_add(cost(lacked)?)
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        row.1 = row.1.max(p.cash_floor);
+        row.floor = row.floor.max(p.cash_floor);
     }
     Ok(needs)
 }
@@ -650,7 +674,7 @@ pub(crate) fn invest(
 
 #[cfg(test)]
 mod tests {
-    use super::{aim, asked, at_its_bound_and_sold, machines_paid_for};
+    use super::{aim, asked, at_its_bound_and_sold, lacked_by_plan, machines_paid_for};
     use crate::technique::MachineRate;
     use crate::{
         EquipmentDefinition, EquipmentDefinitionId, GoodId, InvestmentPolicy, ProcessId, SiteId,
@@ -731,5 +755,15 @@ mod tests {
     fn a_small_plan_aims_at_the_replacement_target_either_way() {
         assert_eq!(aim(false, 1, &rate(2), &policy()), Ok(2));
         assert_eq!(aim(true, 1, &rate(2), &policy()), Ok(2));
+    }
+    #[test]
+    fn a_plan_lacks_what_it_runs_and_does_not_hold_and_no_more_than_is_asked() {
+        // Ten machines run the plan and seven are held: three are lacking, replaced or new.
+        assert_eq!(lacked_by_plan(10, 7, 3, 0), 3);
+        assert_eq!(lacked_by_plan(10, 7, 1, 2), 3);
+        // A machine that would be replaced though the plan leaves it idle is not lacking.
+        assert_eq!(lacked_by_plan(5, 7, 3, 0), 0);
+        // The policy's most units of a period hold.
+        assert_eq!(lacked_by_plan(10, 7, 1, 0), 1);
     }
 }

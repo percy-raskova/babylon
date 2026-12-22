@@ -67,8 +67,8 @@ fn group_by_payer(
 }
 
 /// The cap of each row of one account (ADR381): an operating grant to a workplace is capped at what the
-/// workplace's cash lacks of what it keeps, its floor and its need of a period; every other row has no cap. A
-/// workplace without a payout policy keeps nothing, so its grant is capped at nothing.
+/// workplace's cash lacks of what it keeps, its floor, its need of a period and the price of the machines it
+/// lacks; every other row has no cap. A workplace without a payout policy keeps nothing, so its grant is capped at nothing.
 fn grant_caps(
     rows: &[PublicAllocation],
     keeps: &BTreeMap<SiteId, Currency>,
@@ -181,7 +181,7 @@ impl FinancialClose {
         let follows = follow::applies(catalog, period);
         let covers = follows && follow::covers_shortfalls(catalog);
         let needs = if covers {
-            crate::equipment::need::of_sites(catalog, state)?
+            crate::equipment::need::with_machines(catalog, state)?
         } else {
             BTreeMap::new()
         };
@@ -203,7 +203,8 @@ impl FinancialClose {
         // Allocations are sorted by account, so each account's rows are contiguous and keep that order.
         let allocations = &e.financial.public_allocations;
         // What each workplace keeps where grants cover a shortfall (ADR381): the floor under which it pays its
-        // owners nothing, and what its standing plan costs it in a period, in wages and inputs.
+        // owners nothing, what its standing plan costs it in a period, in wages and inputs, and the price of the
+        // machines that plan runs and it does not hold.
         let keeps: BTreeMap<SiteId, Currency> = if covers {
             e.financial
                 .distributions

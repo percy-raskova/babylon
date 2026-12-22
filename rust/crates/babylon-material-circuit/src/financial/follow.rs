@@ -7,13 +7,16 @@
 //! budget to the account's standing rows, each its share of the rows' amounts, as far as the account's cash
 //! pays. The first period spends the opening's cap as before. Every number is whole.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     CompanyDistributionReceipt, DistributionReceipt, PublicAllocation, PublicBudget,
     PublicSpendingRule, PublicTransferTreatment, Result, TaxReceipt,
 };
-use crate::{AccountId, MaterialCatalog, MaterialCircuitError, PublicAccountId};
+use crate::{
+    AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    PublicAccountId, SiteId,
+};
 use babylon_kernel::currency::Currency;
 
 /// Whether the catalog's market policy lets public budgets follow receipts.
@@ -129,8 +132,30 @@ pub(crate) fn covers_shortfalls(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.public_grants_cover_shortfalls)
 }
 
-/// What a provider's cash lacks of what it keeps (ADR381): the floor under which it pays its owners nothing and
-/// its need of a period, less its cash, never under nothing.
+/// The workplaces whose need of a period a public grant covers at the next open (ADR381): those with a standing
+/// operating grant, where the market policy asks for it; else none.
+pub(crate) fn granted(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> BTreeSet<SiteId> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return BTreeSet::new();
+    };
+    if !covers_shortfalls(catalog) {
+        return BTreeSet::new();
+    }
+    economy
+        .financial
+        .public_allocations
+        .iter()
+        .filter(|row| row.treatment == PublicTransferTreatment::ProviderOperatingGrant)
+        .filter_map(|row| match row.recipient {
+            AccountId::Site(site) => Some(site),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What a provider's cash lacks of what it keeps (ADR381): the floor under which it pays its owners nothing, its
+/// need of a period and the price of the machines its plan runs and it does not hold, less its cash, never under
+/// nothing.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.

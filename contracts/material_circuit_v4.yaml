@@ -553,8 +553,10 @@ market_clearing:
   PER380_public_grants_cover_shortfalls: >-
     one asking and no stored field, allowed only where public budgets follow receipts or spend idle cash (ADR381).
     From the second period a provider operating grant is offered no more than its workplace's cash lacks of its
-    payout floor and its need of a period (the wages and inputs of its standing plan at their prices), read as its
-    account funds, and a grant capped at nothing writes no receipt. What the grants leave
+    payout floor, its need of a period (the wages and inputs of its standing plan at their prices) and the price of
+    the machines that plan runs and it does not hold, read as its account funds, and a grant capped at nothing
+    writes no receipt. A workplace with such a grant keeps back its equipment floor, and not its need of a period,
+    when it saves for machines and buys them. What the grants leave
     of the budget of an account without a debt book is offered to the account's household support rows in
     proportion to their amounts; an account with a book keeps it. A catalog that sets the flag writes u16 45 after
     version 42 where that is written, else after every version before it, and before every other version, then the
@@ -567,7 +569,8 @@ market_clearing:
     catalog writes without it. A catalog that does not set the flag keeps the cap
   PER370_equipment_fund_counts_savings: >-
     one asking and no stored field, read only where the equipment fund is asked (ADR382). Where it is set, a
-    workplace's fund counts against the price of the machines its plan asks the cash it held above the floor of its
+    workplace's fund counts against the price of every machine its plan runs and it does not hold (on hand or on
+    order; those about to age out are not held where machines are ordered ahead) the cash it held above the floor of its
     equipment policy and its need of a period before the period's income: it sets aside only what they still
     lack. A catalog that sets the flag writes u16 47 after version 46 where that is written, else after every
     version before it, and before every other version, then the bytes the same catalog writes without it. A

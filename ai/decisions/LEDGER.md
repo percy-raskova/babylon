@@ -168,7 +168,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
-| [ADR382](ADR382_a_workplace_saves_only_what_a_machine_still_lacks.yaml) | 2026-12-22 | accepted | In the adjusted economy a workplace sets aside for machines only what they still lack beyond the money it has saved, and pays its owners the rest |  |
+| [ADR382](ADR382_a_workplace_saves_only_what_a_machine_still_lacks.yaml) | 2026-12-22 | accepted | In the adjusted economy a workplace sets aside for machines, those that wear out with those it wants more, only what they still lack beyond the money it has saved, and pays its owners the rest |  |
 | [ADR381](ADR381_a_grant_covers_what_a_public_workplace_needs.yaml) | 2026-12-22 | accepted | In the adjusted economy a public workplace is granted what it needs and no more, what is left of a public budget goes to the people out of work, and no workplace holds back earnings above a cap, so public money stops piling up |  |
 | [ADR380](ADR380_an_owner_restarts_the_part_it_can_pay.yaml) | 2026-12-22 | accepted | In the adjusted economy an owner whose spare money covers a batch, but not everything a stopped or penniless workplace could sell, runs it at the size the money pays for |  |
 | [ADR379](ADR379_makers_close_their_gap_a_part_a_period.yaml) | 2026-12-22 | accepted | In the adjusted economy a maker brings its stock to its buffer over four periods and not in one, so a small change in sales no longer swings a whole trade between full work and none |  |

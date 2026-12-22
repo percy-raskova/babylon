@@ -54,7 +54,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 # The player's settings file (PER-414), at the version babylon-persistence pins.
-toml = "=1.1.8"
+toml = "=1.2.0"
 uuid = "1.24"
 # Client logging estate (Director directive 2026-07-28 for location +
 # rotation; Director-approved switch 2026-08-11, #503 item 7): the file
@@ -81,4 +81,4 @@ babylon-bsl = { path = "../babylon-bsl" }
 # schemas, and drives the built binary against a confined login — the same
 # harness shape as babylon-persistence's reader_role_live, self-contained
 # per crate.
-postgres = { version = "=0.19.14", features = ["with-uuid-1"] }
+postgres = { version = "=0.19.15", features = ["with-uuid-1"] }

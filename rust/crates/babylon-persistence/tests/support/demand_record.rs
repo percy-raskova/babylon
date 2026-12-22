@@ -379,20 +379,11 @@ pub fn table(opening: &EconomicOpening, reading: &Reading) -> Table {
     found
 }
 
-/// The side file's text for a table and the households' money: the switch, the room, the country's pace, the cash rows
+/// The side file's text for a table and the households' money: `note` (its comment lines), the switch, the room, the country's pace, the cash rows
 /// by household as one inline array with a row a line (a block a household is
 /// a quarter larger).
-pub fn side_text(table: &Table, cash: &BTreeMap<String, u64>) -> String {
-    let mut text = String::from(
-        "# Shared custom and own pace on the rebuilt country (Tasks 12, 13 and 21 of the shared custom plan).\n\
-         #\n\
-         # Read joined to the rebuilt scenario's defines (`defines + \"\\n\" + this file`). `shared = true` deals every\n\
-         # account the sellers of its place; the demand rows are what each place's households were asked for, and could\n\
-         # pay for, of each product in a played first period, and the cash rows what each household opens with (what\n\
-         # the last close paid it): written by the ignored test `record_national_opening_demand` of\n\
-         # `national_household_units` and never by hand. The defines are not edited.\n\n\
-         [opening_custom]\nshared = true\n",
-    );
+pub fn side_text(note: &str, table: &Table, cash: &BTreeMap<String, u64>) -> String {
+    let mut text = format!("{note}\n[opening_custom]\nshared = true\n");
     let _ = writeln!(text, "room_ppm = {ROOM_PPM}\ncountry_pace = true");
     // The cash array sits among the settings: after a demand table a key would belong to that table.
     if !cash.is_empty() {
@@ -414,6 +405,27 @@ pub fn side_text(table: &Table, cash: &BTreeMap<String, u64>) -> String {
     text
 }
 
+/// The comment lines of the rebuilt country's side file.
+pub const REBUILT_NOTE: &str =
+    "# Shared custom and own pace on the rebuilt country (Tasks 12, 13 and 21 of the shared custom plan).
+#
+# Read joined to the rebuilt scenario's defines (`defines + \"\\n\" + this file`). `shared = true` deals every
+# account the sellers of its place; the demand rows are what each place's households were asked for, and could
+# pay for, of each product in a played first period, and the cash rows what each household opens with (what
+# the last close paid it): written by the ignored test `record_national_opening_demand` of
+# `national_household_units` and never by hand. The defines are not edited.
+";
+
+/// The comment lines of the side file of the country a new national game plays (ADR373).
+pub const GAME_NOTE: &str =
+    "# Shared custom and own pace on the country a new national game plays (ADR373).
+#
+# Read joined to the rebuilt scenario's defines, before `abroad.toml` and `game.toml`. Its rows are those of
+# `opening-custom.toml`, recorded in the game's own world: with its economy abroad and its rules, so a shop or
+# a service abroad opens with the room its own buyers need. Written by the ignored test
+# `record_game_opening_demand` of `national_household_units` and never by hand.
+";
+
 /// The mean of two tables, pair by pair, rounded down; a pair one of them lacks counts 0 there.
 pub fn mean(first: &Table, second: &Table) -> Table {
     first
@@ -423,6 +435,23 @@ pub fn mean(first: &Table, second: &Table) -> Table {
             let sum = u128::from(first.get(pair).copied().unwrap_or(0))
                 + u128::from(second.get(pair).copied().unwrap_or(0));
             (pair.clone(), u64::try_from(sum / 2).unwrap_or(u64::MAX))
+        })
+        .collect()
+}
+
+/// The mean of the money a round opened with and the money its close paid, household by household, rounded down.
+/// Owners who open with more spend more on leisure and are paid less at the close: money carried over whole
+/// swings between two rounds for ever.
+pub fn mean_cash(
+    first: &BTreeMap<String, u64>,
+    second: &BTreeMap<String, u64>,
+) -> BTreeMap<String, u64> {
+    first
+        .keys()
+        .chain(second.keys())
+        .map(|name| {
+            let of = |cash: &BTreeMap<String, u64>| cash.get(name).copied().unwrap_or(0);
+            (name.clone(), of(first).midpoint(of(second)))
         })
         .collect()
 }
@@ -486,20 +515,30 @@ pub struct Counties {
 
 impl Counties {
     /// The counties of an opening.
-    pub fn of(opening: &EconomicOpening) -> Self {
-        let domestic =
-            |location: EconomicLocation| economy_health::scope(&location.to_string()) == "domestic";
+    pub fn domestic(opening: &EconomicOpening) -> Self {
+        Self::of(opening, true)
+    }
+
+    /// The places of an opening that are not counties: the regions abroad and the dependencies.
+    pub fn abroad(opening: &EconomicOpening) -> Self {
+        Self::of(opening, false)
+    }
+
+    fn of(opening: &EconomicOpening, domestic: bool) -> Self {
+        let within = |location: EconomicLocation| {
+            (economy_health::scope(&location.to_string()) == "domestic") == domestic
+        };
         Self {
             places: opening
                 .households
                 .iter()
-                .filter(|h| domestic(h.location))
+                .filter(|h| within(h.location))
                 .map(|h| label(h.location))
                 .collect(),
             households: opening
                 .households
                 .iter()
-                .filter(|h| domestic(h.location))
+                .filter(|h| within(h.location))
                 .map(|h| crate::household_name(&h.subject))
                 .collect(),
         }
@@ -526,14 +565,17 @@ impl Counties {
     }
 
     /// A round is still when each product's total and the households' money stay put between the table and the
-    /// money it compiled and the next ones.
+    /// money it compiled and the next ones. A product sold in traces (under a thousandth of all the units) is
+    /// weighed against that thousandth: the mean of a table with nothing halves for ever.
     pub fn still(
         &self,
         tables: (&Table, &Table),
         cash: (&BTreeMap<String, u64>, &BTreeMap<String, u64>),
     ) -> bool {
         let (was, now) = (self.totals(tables.0), self.totals(tables.1));
-        was.iter().all(|(product, w)| is_still(*w, now[product]))
+        let trace = was.values().sum::<u128>() / 1_000;
+        was.iter()
+            .all(|(product, w)| is_still(*w, now[product]) || (*w).max(now[product]) < trace)
             && is_still(self.money(cash.0), self.money(cash.1))
     }
 }

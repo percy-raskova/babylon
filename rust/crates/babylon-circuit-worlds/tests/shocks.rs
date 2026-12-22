@@ -107,10 +107,10 @@ fn money_and_people_stay_exact_under_every_shock_for_60_periods() -> TestResult 
     cut.strike(Shock::PowerCut, Places::A, Lasts::UntilLifted)?;
     step(&mut cut, 56)?;
     // Measured: the quiet 120 holds to period 4; the cut's first period (5) and the next make
-    // 108; by period 60 the utility makes 81.
+    // 108; by period 60 the utility makes 90 (81 before ADR374).
     assert_eq!(made_at(&cut, 5, UTILITY_A)?, 108);
     assert_eq!(made_at(&cut, 6, UTILITY_A)?, 108);
-    assert_eq!(made_at(&cut, 60, UTILITY_A)?, 81);
+    assert_eq!(made_at(&cut, 60, UTILITY_A)?, 90);
     Ok(())
 }
 

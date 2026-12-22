@@ -141,7 +141,9 @@ pub(crate) struct Extension {
 /// The prices the rule reads: the largest wage of each site's labor unit and the posted offers.
 struct Prices {
     wage: BTreeMap<(SiteId, UnitId), i128>,
-    /// The largest posted price of a product, whoever sells it.
+    /// What each buyer pays its own suppliers for a unit of each input, at the prices they post.
+    paid: BTreeMap<StockKey, i128>,
+    /// The largest posted price of a product, whoever sells it: an input its buyer has no priced supplier of.
     input: BTreeMap<(GoodId, UnitId), i128>,
     /// The posted price of each seller's own offer.
     offer: BTreeMap<StockKey, i128>,
@@ -160,6 +162,7 @@ struct Reads<'a> {
 
 /// The rows `extend` looks up by key, found once for the close in place of one scan of a long list for each
 /// site or product. Each keeps the first row of a key, or every row of a key in row order, as the scan did.
+#[derive(Default)]
 struct Tables<'a> {
     /// The planned hours of each site, by labor unit.
     hours: BTreeMap<SiteId, Vec<(UnitId, u64)>>,
@@ -315,8 +318,13 @@ fn mean_wages(
     Ok(wage)
 }
 
-/// The largest posted price of each product, and each seller's own, as the offers stand now.
-fn input_prices(recurring: &RecurringEconomy, wage: BTreeMap<(SiteId, UnitId), i128>) -> Prices {
+/// What each buyer's suppliers ask (`paid`), the largest posted price of each product, and each seller's own, as
+/// the offers stand now.
+fn input_prices(
+    recurring: &RecurringEconomy,
+    wage: BTreeMap<(SiteId, UnitId), i128>,
+    paid: BTreeMap<StockKey, i128>,
+) -> Prices {
     let mut input = BTreeMap::new();
     let mut offer = BTreeMap::new();
     for row in &recurring.offers {
@@ -325,14 +333,28 @@ fn input_prices(recurring: &RecurringEconomy, wage: BTreeMap<(SiteId, UnitId), i
         *entry = (*entry).max(price);
         offer.insert((row.site_id, row.good_id, row.unit_id), price);
     }
-    Prices { wage, input, offer }
+    Prices {
+        wage,
+        paid,
+        input,
+        offer,
+    }
 }
 
-/// The inputs of one batch of a process at their posted price; `None` when one has no price.
-fn batch_inputs(tables: &Tables<'_>, prices: &Prices, process: ProcessId) -> Result<Option<i128>> {
+/// The inputs of one batch of a site's process at what the site's own suppliers ask, or at the largest posted
+/// price for one it has no priced supplier of; `None` when one has no price.
+fn batch_inputs(
+    tables: &Tables<'_>,
+    prices: &Prices,
+    (site, process): (SiteId, ProcessId),
+) -> Result<Option<i128>> {
     let mut total: i128 = 0;
     for row in tables.inputs_of.get(&process).into_iter().flatten() {
-        let Some(&price) = prices.input.get(&(row.good_id, row.unit_id)) else {
+        let Some(&price) = prices
+            .paid
+            .get(&(site, row.good_id, row.unit_id))
+            .or_else(|| prices.input.get(&(row.good_id, row.unit_id)))
+        else {
             return Ok(None);
         };
         let cost = i128::from(row.quantity_per_batch)
@@ -363,7 +385,7 @@ fn site_outlay(
     let mut batches = Vec::new();
     for &at in tables.production_of_site.get(&site).into_iter().flatten() {
         let row = &recurring.production[at];
-        let per = batch_inputs(tables, &reads.prices, row.process_id)?;
+        let per = batch_inputs(tables, &reads.prices, (site, row.process_id))?;
         batches.push((row.planned_batches, per));
     }
     let restock: Vec<_> = tables
@@ -451,7 +473,8 @@ fn raise_maker(
     let Some(&wage) = reads.prices.wage.get(&(site, labor.unit_id)) else {
         return Ok(false);
     };
-    let Some(inputs) = batch_inputs(&reads.tables, &reads.prices, output.process_id)? else {
+    let Some(inputs) = batch_inputs(&reads.tables, &reads.prices, (site, output.process_id))?
+    else {
         return Ok(false);
     };
     let Some(&at) = reads.tables.production_of_process.get(&output.process_id) else {
@@ -665,6 +688,7 @@ pub(crate) fn extend(
     let inventory = crate::production::planning_inventory(catalog, state, next_period)?;
     let nameplate = nameplates(catalog, state, &sites, next_period)?;
     let labour = crate::technique::labour_rows(catalog, state)?;
+    let paid = crate::equipment::need::input_prices(catalog, state)?;
     let period = state.period;
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Ok(extension);
@@ -676,7 +700,7 @@ pub(crate) fn extend(
         .ok_or(MaterialCircuitError::MonetaryInvariant)?;
     let reads = Reads {
         catalog,
-        prices: input_prices(recurring, wage),
+        prices: input_prices(recurring, wage, paid),
         inventory,
         nameplate,
         tables: Tables::of(catalog, (recurring, &labour), hours, wanted.procurement),
@@ -778,6 +802,42 @@ mod tests {
             outlay(&[(40, Some(10_000_000))], &[], &[(40, None)]),
             Ok(None)
         );
+    }
+
+    #[test]
+    fn an_input_costs_what_the_sites_own_supplier_asks() {
+        // Two units a batch: the site's supplier asks 3, a seller elsewhere 90. Another site has no supplier.
+        let (process, good, unit) = (
+            ProcessId::from_bytes([1; 32]),
+            GoodId::from_bytes([2; 32]),
+            UnitId::from_bytes([3; 32]),
+        );
+        let input = InputOutputCoefficient {
+            process_id: process,
+            good_id: good,
+            unit_id: unit,
+            quantity_per_batch: 2,
+        };
+        let tables = Tables {
+            inputs_of: BTreeMap::from([(process, vec![&input])]),
+            ..Tables::default()
+        };
+        let mut prices = Prices {
+            wage: BTreeMap::new(),
+            paid: BTreeMap::from([((site(1), good, unit), 3)]),
+            input: BTreeMap::from([((good, unit), 90)]),
+            offer: BTreeMap::new(),
+        };
+        assert_eq!(
+            batch_inputs(&tables, &prices, (site(1), process)),
+            Ok(Some(6))
+        );
+        assert_eq!(
+            batch_inputs(&tables, &prices, (site(2), process)),
+            Ok(Some(180))
+        );
+        prices.input.clear();
+        assert_eq!(batch_inputs(&tables, &prices, (site(2), process)), Ok(None));
     }
 
     #[test]

@@ -1,0 +1,102 @@
+ADR378_the_regions_abroad_trade_with_each_other_when_short:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a buyer abroad can order what its own region cannot sell it from the makers of every other region, and not only from the small counties it was dealt
+  issue: PER-370
+  evidence_class: Derived (A4), with one Designed figure, the unit a period of a standing row
+  authority:
+    - >-
+      ADR314 A4: "A buyer takes from the cheapest seller it can reach. A
+      market is one product in one place, with all its sellers."
+    - >-
+      ADR343 criterion 6 (Director, 2026-12-04 and 05): the periphery
+      survives.
+    - >-
+      The precedent of PER-379: a buyer of machines at home has ways to
+      three makers, "so a buyer needs makers to choose among".
+    - >-
+      ADR333 W5 (Director, 2026-11-28) says that nothing more is built on
+      the regions abroad before they become traders. ADR343 came later and
+      made the periphery's survival a condition of the demo while the
+      regions are still economies. So this is a repair with the rows and the
+      market pass that exist, and no new system abroad. It ends when the
+      traders replace the regions.
+  context: |
+    A region abroad buys nearly all its goods from its own single maker and
+    one or two units in a hundred from the country. The compiler dealt that
+    small part to the nearest makers with room, so a buyer in India or
+    Africa was tied to a few of the country's smallest counties (Haines and
+    Bristol Bay in Alaska, Laramie in Wyoming, one plant in Dane County).
+
+    When a maker cannot fill an order, the restocking pass sends what is left
+    to the buyer's other makers that have stock (PER-370,
+    `restock_moves_to_other_makers`). Abroad those were the same small
+    counties. India's power station once asked for thirty times what they
+    had and got a thirtieth, while makers in the country and in every other
+    region held more than a period's output. A trade that gets none of one
+    input stops, the trades that need it stop after it, and nobody has the
+    money or the goods to begin again. That is how India stopped at period 8
+    and Sub-Saharan Africa at periods 33, 38 and 58 of four runs.
+  decision: |
+    R1. In the adjusted economy each buyer in a region abroad that takes a
+    stored good from its own region gets a restocking row of one unit a
+    period to the maker of the good in every other region (the dependencies,
+    which are inside the country, get none). The units come out of what it
+    takes from its own region, so it asks no more in all. In an ordinary
+    period such a row carries a unit. When its own maker runs short, the pass
+    that exists sends the rest of the order to the makers that have stock, at
+    the posted price, as far as the buyer's cash and their stock go.
+
+    R2. The receipts of a period hold a row for every freight lot the state
+    can hold (262,144), in formats 23 and 24, for the five families that
+    follow a lot (dispatches, losses, arrivals, deliveries, realizations).
+    The old limit was 65,536 and the country opened at 59,810 dispatches, so
+    a somewhat busier economy would have made the game refuse a period.
+    Local fulfillments were widened the same way (ADR376).
+  measured: |
+    With rows to the country's five largest makers (rejected below), under
+    `adjusted/tick-third`: Sub-Saharan Africa dipped at period 32, came back
+    at 33 and stopped at 38. With ways between the regions, the same name:
+    its stock of materials, which ran out at period 26 before, came back to
+    6.4 thousand million units by period 25, and every region was at work at
+    period 50, where the run was stopped for the final one. The three names of
+    ADR343 are run to 90 periods and their reading is entered here.
+  alternatives_rejected:
+    - >-
+      Deal the regions the largest makers first instead of the nearest: each
+      buyer would still hold makers in proportion to the little it imports,
+      so what they have in stock is the same share of its need.
+    - >-
+      Rows to the country's five largest makers and no trade between regions:
+      built and run. Sub-Saharan Africa's materials ran out all the same and
+      it stopped at period 38 instead of 33, because five counties' stock is
+      small beside a region's need.
+    - >-
+      Share a short maker's goods among its buyers in proportion: the
+      Director ruled that a short market clears by price (ADR312).
+    - >-
+      Give a stopped region money or stock: it hides the fault.
+  consequences: |
+    A shortage in one region is met from another's plenty, so it raises work
+    there instead of stopping a region. The transport reference has no link
+    between two regions, so these goods pass through a port of the country
+    and use its room; they are few except when a region is short. The opening
+    of the adjusted economy holds several thousand more restocking rows.
+    The rebuilt country without the adjusted economy keeps its bytes. No
+    receipt width, format version or state schema changes, and a register
+    that fitted the old limit keeps every byte.
+  verification:
+    - >-
+      national_household_units.rs: a_buyer_abroad_can_order_from_every_region
+    - >-
+      receipt_format.rs: formats_23_and_24_hold_a_freight_row_for_every_lot
+    - >-
+      national_adjusted_tick.rs: the_adjusted_country_runs_its_periods_on_the_tick,
+      under the three names of ADR343
+  related:
+    - ADR312
+    - ADR314_how_the_economy_adjusts
+    - ADR333_the_world_outside_becomes_traders_and_agents
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR376_local_fulfillments_and_the_public_money_loop
+    - ADR377_a_workplace_first_reorders_what_it_used

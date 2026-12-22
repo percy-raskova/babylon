@@ -1165,6 +1165,7 @@ pub(super) fn deal_goods(
         )?;
         let reached = reachable_makers(builder, network, cargo, &makers, &beyond)?;
         let dealt = deal_makers(builder, network, cargo, &beyond, &reached, reached.len())?;
+        let partners = partners(builder, locations)?;
         for row in &abroad {
             let shares = dealt.get(&AccountId::Site(row.need.buyer));
             restock_rows(builder, &row.need, &good, row.country, shares)?;
@@ -1174,19 +1175,83 @@ pub(super) fn deal_goods(
                 row.home
             };
             if let Some(supplier) = row.own.filter(|_| own_cap > 0) {
+                let beside = partner_rows(
+                    builder,
+                    (network, cargo),
+                    (&row.need, &good),
+                    &partners,
+                    own_cap,
+                )?;
                 builder.add_procurement(ReplenishmentPolicy {
                     buyer_site_id: row.need.buyer,
                     supplier_site_id: supplier,
                     good_id: good.good_id,
                     unit_id: good.unit_id,
                     target_stock: super::quantity(row.need.required, row.need.buffer_periods)?,
-                    maximum_purchase: own_cap,
+                    maximum_purchase: own_cap - beside,
                     cash_floor: markets::payroll(builder, row.need.buyer)?,
                 })?;
             }
         }
     }
     Ok(())
+}
+
+/// The makers a buyer abroad can turn to when its own region runs short (ADR378): every region's makers of the
+/// good with people at work, in location order. None without the adjusted economy.
+fn partners(builder: &Builder<'_>, locations: &ProviderLocations) -> Result<Vec<Stall>> {
+    if !builder.policy.economy_adjustment {
+        return Ok(Vec::new());
+    }
+    let sites: Vec<SiteId> = locations
+        .regions()
+        .iter()
+        .flat_map(|&region| locations.at(region).iter().copied())
+        .collect();
+    stalls(builder, &sites)
+}
+
+/// For a buyer in a region abroad, a row of one unit a period from each partner in another region that a route
+/// reaches: it is ordered from in earnest only by what the buyer's own maker could not fill. Gives the units written, which come out of
+/// `own_cap`, the units the buyer takes from its own region; a buyer that takes no more than that many from it
+/// gets no partner.
+fn partner_rows(
+    builder: &mut Builder<'_>,
+    (network, cargo): (&mut Network<'_>, CargoClass),
+    (need, good): (&Need, &GameCommodity),
+    partners: &[Stall],
+    own_cap: u64,
+) -> Result<u64> {
+    let at = builder
+        .actors
+        .get(&need.buyer)
+        .ok_or(NationalOpeningError::Identity)?
+        .location;
+    if !matches!(at, EconomicLocation::Foreign(_)) {
+        return Ok(0);
+    }
+    let target = super::quantity(need.required, need.buffer_periods)?;
+    let floor = markets::payroll(builder, need.buyer)?;
+    let mut written = 0;
+    for partner in partners {
+        if partner.location == at
+            || written + 1 >= own_cap
+            || !routable(builder, network, partner.location, at, cargo)?
+        {
+            continue;
+        }
+        builder.add_procurement(ReplenishmentPolicy {
+            buyer_site_id: need.buyer,
+            supplier_site_id: partner.site,
+            good_id: good.good_id,
+            unit_id: good.unit_id,
+            target_stock: target,
+            maximum_purchase: 1,
+            cash_floor: floor,
+        })?;
+        written += 1;
+    }
+    Ok(written)
 }
 
 /// What each buyer abroad (or in a dependency) of a crossing service takes from the domestic providers, by

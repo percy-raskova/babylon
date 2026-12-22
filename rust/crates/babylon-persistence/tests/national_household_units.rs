@@ -4,6 +4,7 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentReceipt, CircuitAccounting, EmploymentTerms,
@@ -3519,9 +3520,22 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         adjusted.market_clearing.as_ref() == Some(&bench),
         "the setting's policy is the bench's"
     );
+    let places: BTreeMap<SiteId, EconomicLocation> = adjusted
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site.location))
+        .collect();
+    let mut own = adjusted.logistics.supplier_routes.clone();
+    own.retain(|way| {
+        // The ways between two regions abroad are ADR378's.
+        let (from, to) = (places[&way.supplier_site_id], places[&way.buyer_site_id]);
+        from == to
+            || !matches!(from, EconomicLocation::Foreign(_))
+            || !matches!(to, EconomicLocation::Foreign(_))
+    });
     assert!(
-        adjusted.logistics.supplier_routes == ways.logistics.supplier_routes,
-        "the setting's supply ways are those of three makers"
+        own == ways.logistics.supplier_routes,
+        "at home the setting's supply ways are those of three makers"
     );
 }
 
@@ -3566,6 +3580,59 @@ fn a_workplace_first_restocks_what_its_people_used() {
         }
     }
     assert!(checked > 10_000, "{checked} rows read");
+}
+
+/// ADR378: under the setting a buyer in a region abroad that takes a stored good from its own region can also
+/// order it from the maker of every other region, a unit each, and asks no more in all for having them. Without
+/// it no region buys from another.
+#[test]
+fn a_buyer_abroad_can_order_from_every_region() {
+    #[derive(Default)]
+    struct Ways {
+        asked: u64,
+        own: bool,
+        regions: BTreeMap<EconomicLocation, u64>,
+    }
+    let ways = |opening: &EconomicOpening| {
+        let places: BTreeMap<SiteId, EconomicLocation> = opening
+            .sites
+            .iter()
+            .map(|site| (site.site_id, site.location))
+            .collect();
+        let mut found: BTreeMap<_, Ways> = BTreeMap::new();
+        for row in &opening.policies.replenishment {
+            let at = places[&row.buyer_site_id];
+            if !matches!(at, EconomicLocation::Foreign(_)) {
+                continue;
+            }
+            let ways = found
+                .entry((row.buyer_site_id, row.good_id, row.unit_id))
+                .or_default();
+            ways.asked += row.maximum_purchase;
+            let from = places[&row.supplier_site_id];
+            if from == at {
+                ways.own = true;
+            } else if matches!(from, EconomicLocation::Foreign(_)) {
+                *ways.regions.entry(from).or_default() += row.maximum_purchase;
+            }
+        }
+        found
+    };
+    let with = ways(captured_with_adjustment(Adjustment::On).opening());
+    let without = ways(captured_with_adjustment(Adjustment::Off).opening());
+    assert!(with.keys().eq(without.keys()), "the same buyers and goods");
+    let mut trading = 0;
+    for (key, ways) in &with {
+        let before = &without[key];
+        assert_eq!(ways.asked, before.asked, "a buyer asks no more in all");
+        assert!(before.regions.is_empty(), "no region bought from another");
+        // A maker's purchases of its own product come from the country alone: it holds the rest itself.
+        assert_eq!(ways.regions.len(), if ways.own { 11 } else { 0 });
+        // A unit for each of the buyer's needs of the good: its trade's, and its machines'.
+        assert!(ways.regions.values().all(|&units| units <= 2));
+        trading += usize::from(ways.own);
+    }
+    assert!(trading > 500, "{trading} buyers of a good abroad");
 }
 
 /// The money of a compiled opening: every account's cash and every reserve.

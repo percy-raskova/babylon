@@ -72,8 +72,12 @@ jobs:
     # Measured over eleven hosted runs, 26 to 30 November 2026: this job took
     # 31 to 45 minutes, by the runner it drew, and its validation step alone
     # 27 to 39. Three runs passed 43 minutes; one finished every step and was
-    # cancelled at 45. Sixty lets a slow runner finish and report.
-    timeout-minutes: 60
+    # cancelled at 45. On 22 December, after the elections lane merged, two
+    # runs with an unchanged lockfile took 55 and 59, and a run that changed
+    # Cargo.lock compiled for 33 and was cancelled at 60 with its tests still
+    # running. Eighty lets a lockfile change finish. The test pass alone is
+    # 31, held open by two 15-minute City PD bail tests.
+    timeout-minutes: 80
     # Include the dev/test debug settings in the hosted cache key.
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only

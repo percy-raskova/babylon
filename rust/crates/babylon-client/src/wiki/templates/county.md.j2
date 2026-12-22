@@ -1,0 +1,15 @@
+{{ title }} is a county: the local arm of the settler state. It taxes, it pays the police, it lists who may receive relief and decides who does. What follows is what the {{ view }} shows of it in period {{ period }}.
+{% if background %}
+What the settler record says of it:
+
+{{ background }}
+
+{{ credit }}
+{% endif %}
+Work is where the county's people meet its owners. Who gained hours and who lost them since the last period:
+
+{{ card("county-work-change") }}
+
+The county moves with the country around it.
+
+{{ card("country-work-change") }}

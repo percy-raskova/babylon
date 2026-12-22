@@ -1157,6 +1157,7 @@ impl Plugin for OrganizerPlugin {
         ui::install(app);
         super::events::install(app);
         super::interface_tour::install(app);
+        super::tooltip::install(app);
     }
 }
 

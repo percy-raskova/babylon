@@ -130,7 +130,7 @@ fn call_workplace(
 }
 
 /// The forecast of the place a call names, where the view carries one.
-fn forecast_at(
+pub(super) fn forecast_at(
     view: &OrganizerView,
     workplace: Option<OrganizerStrikeTerms>,
 ) -> Option<&OrganizerStrikeForecast> {

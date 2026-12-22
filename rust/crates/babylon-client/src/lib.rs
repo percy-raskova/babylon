@@ -43,6 +43,7 @@ pub mod tessellate;
 #[cfg(test)]
 mod test_support;
 pub(crate) mod title_home;
+pub(crate) mod tooltip;
 pub mod ui;
 pub(crate) mod visit_history;
 pub mod visual_assets;

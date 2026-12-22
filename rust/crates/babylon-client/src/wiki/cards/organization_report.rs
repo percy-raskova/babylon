@@ -141,6 +141,7 @@ fn signal_row(signal: &ArchiveSignal) -> Vec<DossierSegment> {
 mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
+    use crate::wiki::card::{ClassReading, OrganizerKnowledge};
     use babylon_persistence::archive_revision::{
         ArchiveChangePage, ArchiveDossierPage, ArchiveDossierPending, ArchiveDossierUnavailable,
     };
@@ -206,6 +207,8 @@ mod tests {
             visibility: ObserverVisibility::FullObserver,
             workplace_site: None,
             workplace_company: None,
+            known: OrganizerKnowledge::NotAsked,
+            class_reading: ClassReading::NotAsked,
         }
     }
 

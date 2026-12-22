@@ -41,6 +41,9 @@ babylon-interface = { path = "../babylon-interface" }
 # status command uses the separately provisioned full-observer reader, as does
 # the window's full-observer view. Neither receives a writer capability.
 babylon-persistence = { path = "../babylon-persistence" }
+# Wiki page templates: baseline text with cards placed in it (PER-413). The same pinned
+# version and features as babylon-persistence, so the lock holds one copy.
+minijinja = { version = "=3.1.0", default-features = false, features = ["builtins", "serde"] }
 # The organizer workspace names each choice's practice and 3x3 cell from the
 # contract's own filing (ADR341), never from a second mapping in the client.
 babylon-practice-contract = { path = "../babylon-practice-contract" }
@@ -82,3 +85,6 @@ babylon-bsl = { path = "../babylon-bsl" }
 # harness shape as babylon-persistence's reader_role_live, self-contained
 # per crate.
 postgres = { version = "=0.19.15", features = ["with-uuid-1"] }
+# The wiki's font test reads each shipped face's character map, so a page text with a character
+# its face lacks fails a test and not a player's eyes. The version the lock already holds.
+ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }

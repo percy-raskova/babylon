@@ -89,6 +89,11 @@ impl CheckedRevision {
 
 impl RevisionRecord {
     pub fn validate(&self) -> Result<(), SemanticArchiveError> {
+        // No row of a live kind is stored: the subject and each grant subject is retained (ADR354).
+        archive::refuse_live(self.subject.kind())?;
+        for grant in &self.grants {
+            archive::refuse_live(grant.subject.kind())?;
+        }
         archive::validate_text(&self.title)?;
         if self.source.tick() == 0
             || self.effective_tick != self.source.tick()

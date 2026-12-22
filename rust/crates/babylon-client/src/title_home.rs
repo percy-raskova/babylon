@@ -6,7 +6,9 @@
 
 use babylon_interface::kit::menu_list::{self, MenuListSpec, MenuRowSpec};
 use babylon_interface::kit::plate::{self, BodyPadding, PlateSpec};
-use babylon_interface::kit::{key_hints, ramp_rule, FirstFocus, PartState};
+use babylon_interface::kit::{
+    key_hints, ramp_rule, FirstFocus, MenuListSelection, MenuRow, PartState, RowUnavailable,
+};
 use babylon_interface::theme::{
     text, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_DIALOG, SPACE_24, SPACE_8,
 };
@@ -32,9 +34,9 @@ const ROWS: [(TitleAction, &str); 8] = [
         "New Game · Wayne in the national world",
     ),
     (TitleAction::MichiganControl, "Michigan · organizer control"),
-    (TitleAction::SmallWorld, "A test economy · the small world"),
     (TitleAction::LoadGame, "Load Game"),
     (TitleAction::Campaigns, "Observer Campaigns"),
+    (TitleAction::SmallWorld, "A test economy · the small world"),
     (TitleAction::Settings, "Settings"),
     (TitleAction::Quit, "Quit"),
 ];
@@ -248,6 +250,53 @@ fn keep_focus_on_list(lists: Query<Entity, With<HomeList>>, mut focus: ResMut<In
     }
 }
 
+/// Where the selection was put while Continue could not run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PutAside {
+    /// Continue can run, or the page is not there.
+    #[default]
+    No,
+    /// Continue cannot run, and the list has not moved its selection yet.
+    Leaving,
+    /// Continue cannot run, and the list moved its selection to this row.
+    At(Entity),
+}
+
+/// Gives the selection back to Continue when it can run, unless the player has moved it.
+///
+/// A campaign takes a minute to open. Until it has, Continue cannot run and the list puts its
+/// selection on the first row that can. A player who waited and then presses Enter means Continue.
+/// A player who chose another row keeps it.
+fn give_the_selection_back(
+    rows: Query<(Entity, &TitleAction, Has<RowUnavailable>), With<MenuRow>>,
+    mut lists: Query<&mut MenuListSelection, With<HomeList>>,
+    mut aside: Local<PutAside>,
+) {
+    let first = rows
+        .iter()
+        .find(|(_, action, _)| **action == TitleAction::Continue);
+    let (Some((row, _, unavailable)), Ok(mut selection)) = (first, lists.single_mut()) else {
+        *aside = PutAside::No;
+        return;
+    };
+    *aside = match (*aside, unavailable) {
+        (PutAside::No, true) if selection.0 == Some(row) => PutAside::Leaving,
+        (PutAside::No, true) => selection.0.map_or(PutAside::Leaving, PutAside::At),
+        (PutAside::Leaving, true) => match selection.0 {
+            Some(at) if at != row => PutAside::At(at),
+            _ => PutAside::Leaving,
+        },
+        (at @ PutAside::At(_), true) => at,
+        (PutAside::At(at), false) => {
+            if selection.0 == Some(at) {
+                selection.0 = Some(row);
+            }
+            PutAside::No
+        }
+        (_, false) => PutAside::No,
+    };
+}
+
 /// Installs the title's home page.
 pub(crate) struct TitleHomePlugin;
 
@@ -257,16 +306,15 @@ impl Plugin for TitleHomePlugin {
         app.add_systems(OnEnter(TitleMenu::Home), spawn_home_page)
             .add_systems(
                 Update,
-                (keep_focus_on_list, paint_status).in_set(ObserverSet::Paint),
+                (keep_focus_on_list, give_the_selection_back, paint_status)
+                    .in_set(ObserverSet::Paint),
             );
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use babylon_interface::kit::{
-        DialogRoot, MenuList, MenuListSelection, MenuRow, RowUnavailable,
-    };
+    use babylon_interface::kit::{DialogRoot, MenuList};
     use babylon_persistence::identity::CampaignId;
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::input_focus::InputFocusVisible;
@@ -290,9 +338,9 @@ mod tests {
         "Continue",
         "New Game · Wayne in the national world",
         "Michigan · organizer control",
-        "A test economy · the small world",
         "Load Game",
         "Observer Campaigns",
+        "A test economy · the small world",
         "Settings",
         "Quit",
     ];
@@ -448,9 +496,9 @@ mod tests {
                 TitleAction::Continue,
                 TitleAction::NewGame,
                 TitleAction::MichiganControl,
-                TitleAction::SmallWorld,
                 TitleAction::LoadGame,
                 TitleAction::Campaigns,
+                TitleAction::SmallWorld,
                 TitleAction::Settings,
                 TitleAction::Quit,
             ]
@@ -797,6 +845,48 @@ mod tests {
         assert_eq!(sent(&mut app), Vec::<ObserverCommand>::new());
         app.world_mut().trigger(Activate { entity: new_game });
         assert_eq!(sent(&mut app), vec![ObserverCommand::NewNationalCampaign]);
+    }
+
+    #[test]
+    fn a_campaign_that_opened_gives_the_selection_back_to_continue() {
+        let opened = navigation_support::continuable_session();
+        let mut app = app_at(fresh_session(), NavigationSnapshot::title_home());
+        app.update();
+        let continue_row = row_named(&mut app, "Continue");
+        let waiting = selected(&mut app);
+        assert!(waiting.is_some() && waiting != Some(continue_row));
+        app.insert_resource(opened);
+        app.update();
+        app.update();
+        assert_eq!(selected(&mut app), Some(continue_row));
+    }
+
+    #[test]
+    fn a_player_who_chose_a_row_while_the_campaign_opened_keeps_it() {
+        let opened = navigation_support::continuable_session();
+        let mut app = app_at(fresh_session(), NavigationSnapshot::title_home());
+        app.update();
+        let settings = row_named(&mut app, "Settings");
+        let list = list(&mut app);
+        app.world_mut()
+            .entity_mut(list)
+            .insert(MenuListSelection(Some(settings)));
+        app.update();
+        app.insert_resource(opened);
+        app.update();
+        app.update();
+        assert_eq!(selected(&mut app), Some(settings));
+    }
+
+    #[test]
+    fn the_test_economy_is_never_what_enter_opens_while_a_launch_is_pending() {
+        let mut app = app_at(
+            navigation_support::continuable_session(),
+            NavigationSnapshot::launching(),
+        );
+        app.update();
+        let load = row_named(&mut app, "Load Game");
+        assert_eq!(selected(&mut app), Some(load));
     }
 
     #[test]

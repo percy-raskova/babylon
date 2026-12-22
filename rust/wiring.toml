@@ -882,6 +882,78 @@ consumer = "rust/crates/babylon-tick/src/county_debt_period_events.rs::county_de
 effect = "The county's choice of which order to pay."
 
 [[subsystem]]
+id = "event/county_count_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::county_count_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::county_count_events"
+effect = "A county election's count on the event page: each seat's slates with their votes and the winner (ADR364)."
+
+[[subsystem]]
+id = "event/county_seating_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::county_seating_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::county_seating_events"
+effect = "The county seating an election's winners: the organization that takes each seat (ADR364)."
+
+[[subsystem]]
+id = "event/county_primary_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::county_primary_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::county_primary_events"
+effect = "A county primary's count: each contested line's slates with their votes and the nominee (ADR364)."
+
+[[subsystem]]
+id = "event/county_nominee_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::county_nominee_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::county_nominee_events"
+effect = "The county naming a primary's nominees, each with its seat, line and organization (ADR364)."
+
+[[subsystem]]
+id = "event/incumbents_filing_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::incumbents_filing_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::incumbents_filing_events"
+effect = "The incumbents filing for each seat they contest, with the filing's hours and fee (ADR364 R21)."
+
+[[subsystem]]
+id = "event/county_motion_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/law.rs::county_motion_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_law.rs::county_motion_events"
+effect = "A bill the organizer moved from its seat, received by the county body (ADR364)."
+
+[[subsystem]]
+id = "event/county_motion_lapsed_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/law.rs::county_motion_lapsed_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_law.rs::county_motion_lapsed_events"
+effect = "A motion that lapsed without a roll call, and why (ADR364)."
+
+[[subsystem]]
+id = "event/county_roll_call_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/law.rs::county_roll_call_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_law.rs::county_roll_call_events"
+effect = "The county body's roll call on a bill: each seat's vote, the result, a veto and an override (ADR364)."
+
+[[subsystem]]
+id = "event/county_law_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/law.rs::county_law_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_law.rs::county_law_events"
+effect = "A row of the county's law in its first period, in force or void (ADR364)."
+
+[[subsystem]]
 id = "feature/new-game-national-world"
 kind = "feature"
 status = "live"
@@ -1157,11 +1229,10 @@ effect = "Each workforce cell reads the labour aristocracy by its household's tr
 [[subsystem]]
 id = "feature/elections"
 kind = "feature"
-status = "not-built"
-effect = "Elections and government: the reform route (DSA)."
-reason = "Unmerged PR #1250."
-tracking = "PER-416"
-target = "2027-01-08"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::CountyGovernment"
+consumer = "rust/crates/babylon-client/src/organizer/government_read.rs::CountyGovernmentPage"
+effect = "Elections and government, the reform route: the organizer's Campaign and Government readings declare (county relief among the programmes, the Director's ruling of 2026-12-19 that a county race is winnable), file, canvass and move a bill; county relief in force pays the relief session's units at its price; the Election notice opens on each count."
 
 [[subsystem]]
 id = "feature/live-wiki-tooltips"

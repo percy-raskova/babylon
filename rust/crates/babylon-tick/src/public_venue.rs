@@ -468,6 +468,101 @@ fn committed_workplace_contact_record(
     .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
 }
 
+/// Publish the candidacy the organization filed for a seat of the county's body (elections and
+/// government design C.2, C.3), after the organizer and time close.
+///
+/// A filing is a public record of the county clerk, so the venue's record of it carries the
+/// organizer's receipt and nothing else; which member stands, for which seat, stays the
+/// organization's own record. Inputs must come from the same admitted committed period, as for
+/// [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, a candidacy that was not filed, or any missing/mismatched debit.
+pub fn publish_public_candidacy(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        matches!(choice, OrganizerChoice::FileCandidacy { .. })
+    })?;
+    committed_campaign_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+/// Publish the canvass the organizer made at the neighbourhood's doors (elections and government
+/// design C.2), after the organizer and time close.
+///
+/// A canvass knocks in the open, so the venue's record of it carries the organizer's receipt and
+/// nothing else. Inputs must come from the same admitted committed period, as for
+/// [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, a canvass that was not made, or any missing/mismatched debit.
+pub fn publish_public_canvass(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        matches!(choice, OrganizerChoice::Canvass { .. })
+    })?;
+    committed_campaign_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+// As `committed_contact_record`: the caller supplies the authority that these are the
+// authenticated original records. A filed candidacy and a made canvass are the campaign's two
+// public acts; each is the organizer's alone, on the contact hours.
+fn committed_campaign_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    let receipt = committed_receipt(policy, config, organizer, entries, closed, receipt_id)?;
+    let kind = match (receipt.choice, receipt.outcome) {
+        (OrganizerChoice::FileCandidacy { .. }, OrganizerOutcome::CandidacyFiled) => {
+            PublicVenueRecordKind::CandidacyFiled {
+                organizer_receipt_id: receipt.receipt_id,
+            }
+        }
+        (OrganizerChoice::Canvass { .. }, OrganizerOutcome::CanvassMade) => {
+            PublicVenueRecordKind::CanvassMade {
+                organizer_receipt_id: receipt.receipt_id,
+            }
+        }
+        _ => return Err(Invalid),
+    };
+    if config.election.is_none()
+        || receipt.partner_actor_id.is_some()
+        || receipt.partner_response != OrganizerPartnerResponse::NotRequested
+        || receipt.contact_product_id.is_some()
+        || receipt.hours_spent != config.contact_hours
+    {
+        return Err(Invalid);
+    }
+    validate_debits(
+        config,
+        organizer,
+        receipt,
+        closed,
+        DebitedHours {
+            actor: config.contact_hours,
+            partner: 0,
+        },
+    )?;
+    PublicVenueRecord::from_policy(policy, entries.period, kind)
+        .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
+}
+
 /// Publish the contacts the organization's member households made with their fellow workers at
 /// their own workplaces in the period just closed (ADR363 R2, the Director's ruling of
 /// 2026-12-15), after the organizer and time close.
@@ -979,6 +1074,38 @@ pub enum PublicVenueSourceProof<'a> {
         closed: &'a MaterialCircuitState,
         record: &'a PublicVenueRecord,
     },
+    /// The candidacy the organizer's accepted commitment filed in the period just closed.
+    Candidacy {
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    },
+    /// Original committed candidacy, under the same host duty as `CommittedContact`.
+    CommittedCandidacy {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
+    /// The canvass the organizer's accepted commitment made in the period just closed.
+    Canvass {
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    },
+    /// Original committed canvass, under the same host duty as `CommittedContact`.
+    CommittedCanvass {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
     /// The contacts the organization's members made at their own workplaces (ADR363 R2), from the
     /// period's own committed evidence: no command orders them, so the proof of the period just
     /// closed and of an original committed period is the same, under the same host duty as
@@ -1007,8 +1134,9 @@ impl AdmittedPublicVenueSource {
 ///
 /// The caller must authenticate the original committed envelope, marker and
 /// foundation; these joins alone cannot establish durable authority. The cold
-/// `CommittedContact`, `CommittedAgitation`, `CommittedStrikeCall` and `CommittedWorkplaceContact`
-/// proofs do not re-admit or reconstruct a private command.
+/// `CommittedContact`, `CommittedAgitation`, `CommittedStrikeCall`, `CommittedWorkplaceContact`,
+/// `CommittedCandidacy` and `CommittedCanvass` proofs do not re-admit or reconstruct a private
+/// command.
 ///
 /// # Errors
 /// Refuses a foreign policy, missing publication, or mismatched original proof.
@@ -1031,6 +1159,10 @@ pub fn admit_public_venue_source(
     Ok(AdmittedPublicVenueSource { record })
 }
 /// The record `proof` makes under `policy`, which the venue must have published exactly once.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each proof kind, each naming the record it rebuilds"
+)]
 fn proven_record(
     policy: &PublicVenuePolicy,
     proof: PublicVenueSourceProof<'_>,
@@ -1125,6 +1257,10 @@ fn proven_record(
                 )
             },
         )?,
+        PublicVenueSourceProof::Candidacy { .. }
+        | PublicVenueSourceProof::CommittedCandidacy { .. }
+        | PublicVenueSourceProof::Canvass { .. }
+        | PublicVenueSourceProof::CommittedCanvass { .. } => proven_campaign_record(policy, proof)?,
         PublicVenueSourceProof::CommittedMemberContacts {
             config,
             organizer,
@@ -1133,6 +1269,55 @@ fn proven_record(
             record,
         } => reconstructed_member_contacts(policy, config, organizer, entries, closed, record)?,
     })
+}
+/// The record of the campaign's public act `proof` proves, by the live proof or the cold one.
+fn proven_campaign_record(
+    policy: &PublicVenuePolicy,
+    proof: PublicVenueSourceProof<'_>,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    match proof {
+        PublicVenueSourceProof::Candidacy {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        } => publish_public_candidacy(policy, config, commitment, organizer, entries, closed),
+        PublicVenueSourceProof::CommittedCandidacy {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::CandidacyFiled { .. }),
+            |receipt_id| {
+                committed_campaign_record(policy, config, organizer, entries, closed, receipt_id)
+            },
+        ),
+        PublicVenueSourceProof::Canvass {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        } => publish_public_canvass(policy, config, commitment, organizer, entries, closed),
+        PublicVenueSourceProof::CommittedCanvass {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::CanvassMade { .. }),
+            |receipt_id| {
+                committed_campaign_record(policy, config, organizer, entries, closed, receipt_id)
+            },
+        ),
+        _ => Err(PublicVenueEvidenceError::InvalidPublicationAccess),
+    }
 }
 /// The record of the members' contacts (ADR363 R2) rebuilt from the evidence of its period.
 fn reconstructed_member_contacts(

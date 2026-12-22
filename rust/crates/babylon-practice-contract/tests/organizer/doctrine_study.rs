@@ -122,7 +122,7 @@ fn paid(entries: &OrganizerPeriodJournalEntries) -> (OrganizerOutcome, u64) {
 fn act(entries: &OrganizerPeriodJournalEntries) -> ((u64, i128), Vec<String>) {
     let events = babylon_practice_contract::organizer_receipt_events(
         &entries.receipts[0],
-        entries.doctrine_payment.as_ref(),
+        Some(entries),
         [7; 32],
         0,
     )

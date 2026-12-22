@@ -49,7 +49,7 @@ fn money(micros: i128) -> Currency {
 
 /// Two groups of the paid world: the donors, who work at the employer and have one job-seeker, and
 /// the recipients, who have nobody in the labor force.
-fn config(first_session_period: u64) -> CountyReviewConfig {
+pub(super) fn config(first_session_period: u64) -> CountyReviewConfig {
     let group = |principal: u8, label: &str, roll_units: u64| CountyReviewGroup {
         group_id: [principal; 32],
         label: label.to_owned(),
@@ -88,7 +88,7 @@ fn config(first_session_period: u64) -> CountyReviewConfig {
     }
 }
 
-fn state_for(config: &CountyReviewConfig) -> CountyReviewState {
+pub(super) fn state_for(config: &CountyReviewConfig) -> CountyReviewState {
     CountyReviewState {
         schema_version: COUNTY_REVIEW_SCHEMA_VERSION,
         roster: babylon_practice_contract::opening_roster(
@@ -103,10 +103,11 @@ fn state_for(config: &CountyReviewConfig) -> CountyReviewState {
         .expect("the donors place over their households"),
         last_facts: None,
         last_session: None,
+        government: None,
     }
 }
 
-fn county_with(config: CountyReviewConfig) -> CountyReviewRegister {
+pub(super) fn county_with(config: CountyReviewConfig) -> CountyReviewRegister {
     let state = state_for(&config);
     CountyReviewRegister::try_new(config, state)
         .expect("the opening state follows its configuration")
@@ -147,7 +148,7 @@ fn world() -> (MaterialCatalog, MaterialCircuitState) {
     (catalog, state)
 }
 
-fn plain_register() -> (MaterialCatalog, MaterialWorldRegister) {
+pub(super) fn plain_register() -> (MaterialCatalog, MaterialWorldRegister) {
     let (catalog, state) = world();
     let register =
         MaterialWorldRegister::try_new(&catalog, 0, state).expect("the paid world opens");
@@ -162,7 +163,7 @@ fn county_register(first_session_period: u64) -> (MaterialCatalog, MaterialWorld
     (catalog, register)
 }
 
-fn resolver() -> StableElementResolver {
+pub(super) fn resolver() -> StableElementResolver {
     StableElementResolver::seal(
         &HypergraphStore::new(),
         "county/fixture",
@@ -469,7 +470,7 @@ fn a_county_register_carries_the_company_frame_only_when_a_register_today_would(
         county_review_execution::hold_period(county().config(), county().state(), &facts, None)
             .expect("before the first session only the roster moves");
     prepared
-        .set_county_review(&catalog, held.next, held.session.as_ref(), &resolver())
+        .set_county_review(&catalog, held.next, held.session.as_ref(), &[], &resolver())
         .expect("the county's next section fits the closed world");
     let register = prepared.register();
     assert_eq!(register.completed_tick(), 1);
@@ -503,7 +504,7 @@ fn a_closed_successor_has_no_section_until_the_county_writes_it() {
             .expect("before the first session only the roster moves");
     assert!(held.session.is_none());
     prepared
-        .set_county_review(&catalog, held.next.clone(), None, &resolver())
+        .set_county_review(&catalog, held.next.clone(), None, &[], &resolver())
         .expect("the county's next section fits the closed world");
     assert_eq!(prepared.register().state(), &before);
     let written = prepared
@@ -800,7 +801,7 @@ fn the_county_review_counts_only_its_own_account() {
 
 /// An organizer with one participant, the county review it may reach a household for, and a
 /// journal that holds the closed period 1 with no receipt: the contact the rule reads is none.
-fn organizer_for(
+pub(super) fn organizer_for(
     county: &CountyReviewConfig,
 ) -> (OrganizerConfig, OrganizerState, OrganizerPeriodJournal) {
     let partner = |actor_id: u64, authority: u8, label: &str| OrganizerPartner {
@@ -813,6 +814,7 @@ fn organizer_for(
     };
     let config = OrganizerConfig {
         doctrine: None,
+        election: None,
         agitation: None,
         dues: None,
         organization: None,
@@ -869,7 +871,7 @@ fn organizer_for(
 }
 
 /// The closed period 1 of the county world, with an organizer whose journal holds that period.
-fn organized_candidate() -> (MaterialCatalog, PreparedMaterialWorld) {
+pub(super) fn organized_candidate() -> (MaterialCatalog, PreparedMaterialWorld) {
     let (catalog, opening) = county_register(1);
     let mut prepared = opening
         .prepare_next(&catalog)
@@ -885,7 +887,7 @@ fn organized_candidate() -> (MaterialCatalog, PreparedMaterialWorld) {
 fn resolving_the_same_candidate_twice_writes_the_same_register() {
     let (catalog, mut prepared) = organized_candidate();
     let resolver = resolver();
-    county_review_execution::resolve(&mut prepared, &catalog, &resolver)
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver, None)
         .expect("the county's period resolves");
     let bytes = prepared.register().canonical_bytes().to_vec();
     let county = prepared
@@ -897,7 +899,7 @@ fn resolving_the_same_candidate_twice_writes_the_same_register() {
         county.state().last_session.is_some(),
         "period 1 is the first session"
     );
-    county_review_execution::resolve(&mut prepared, &catalog, &resolver)
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver, None)
         .expect("the same candidate resolves again");
     assert_eq!(
         prepared.register().canonical_bytes(),
@@ -911,7 +913,7 @@ fn resolving_the_same_candidate_twice_writes_the_same_register() {
 fn every_other_writer_carries_the_county_section() {
     let (catalog, mut prepared) = organized_candidate();
     let resolver = resolver();
-    county_review_execution::resolve(&mut prepared, &catalog, &resolver)
+    county_review_execution::resolve(&mut prepared, &catalog, &resolver, None)
         .expect("the county's period resolves");
     let county = prepared
         .register()
@@ -957,6 +959,7 @@ fn resolving_a_period_twice_changes_nothing() {
                 &catalog,
                 held.next.clone(),
                 held.session.as_ref(),
+                &[],
                 &resolver,
             )
             .expect("the county's section is written");

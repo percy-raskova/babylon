@@ -3,11 +3,13 @@
 use super::adjustment_receipt::{self, Rests};
 use super::agency_paid_receipt;
 use super::aid_receipt;
+use super::campaign_fee;
 use super::city_pd::DecodedCityPdAttemptEvidence;
 use super::city_pd::{self, CityPdRegister, CityPdRegisterError};
 use super::city_pd_detention;
 use super::class_hours::{self, ClassHoursError, ClassHoursRegister};
 use super::collection_receipt;
+use super::county_law;
 use super::county_review::{
     self, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };
@@ -55,6 +57,7 @@ use babylon_material_circuit::ResidentWorkforceAttrition;
 use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
+use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerPartnerFacts;
 use babylon_practice_contract::PerceivedThreat;
 use babylon_practice_contract::PublicVenueHistory;
@@ -62,7 +65,7 @@ use babylon_practice_contract::PublicVenueRecordKind;
 use babylon_practice_contract::ResolvedOrganizerPeriod;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{CityPdCase, ObservedStoppage};
-use babylon_practice_contract::{CountyReviewState, SessionOutcome};
+use babylon_practice_contract::{CountyReviewState, HourCharge, SessionOutcome};
 use babylon_practice_contract::{OrganizationContract, OrganizerStrikeCall};
 use babylon_practice_contract::{OrganizerEngagement, OrganizerEngagementRecord};
 use std::collections::BTreeSet;
@@ -1717,18 +1720,33 @@ impl PreparedMaterialWorld {
     ///
     /// # Errors
     /// `Organizer` for a refusal of the organization's period; the household time book's bindings.
-    /// What a doctrine declaration of this period can spend from the organization's account (PER-409): the
-    /// account's cash after the close where the world weighs the pay fight and holds a business in the
-    /// organization's county for the price to pay; nothing otherwise, so every node with a money price resolves
-    /// `DoctrineFundsShort`. The meeting's support of the period pays from what the declaration left.
+    /// What the act `choice` of this period can spend from the organization's account. A doctrine declaration
+    /// (PER-409): the account's cash after the close where the world weighs the pay fight and holds a business in
+    /// the organization's county for the price to pay; nothing otherwise, so every node with a money price
+    /// resolves `DoctrineFundsShort`. A filing: the same cash where the county's account can take the fee
+    /// (MCL 46.411); nothing otherwise, so it resolves `FilingFeeShort`. The meeting's support of the period pays
+    /// from what the act left.
     ///
     /// # Errors
     /// `Wire` for an organization account the book does not hold.
-    pub(crate) fn organizer_doctrine_funds(
+    pub(crate) fn organizer_act_funds(
         &self,
         catalog: &MaterialCatalog,
         config: &OrganizerConfig,
+        choice: Option<OrganizerChoice>,
     ) -> Result<i128, MaterialWorldError> {
+        if choice.is_some_and(campaign_fee::pays_fee) {
+            // The county's period runs after the organizer's, so the candidate holds no county
+            // section yet: the county that takes the fee is the one the period opened with.
+            return campaign_fee::funds(
+                &self.register.state,
+                config,
+                self.register.pay_fight.as_ref(),
+                self.county_review_opening
+                    .as_ref()
+                    .map(CountyReviewRegister::config),
+            );
+        }
         doctrine_purchase::funds(
             catalog,
             &self.register.state,
@@ -1912,6 +1930,16 @@ impl PreparedMaterialWorld {
             self.register.organizer_journal(),
             self.register.completed_tick,
         )?;
+        // The fee of the candidacy the period filed (MCL 46.411) is the organization's payment to the county.
+        let fee = campaign_fee::order(
+            self.register.organizer_config(),
+            self.register.organizer_journal(),
+            self.register
+                .county_review
+                .as_ref()
+                .map(CountyReviewRegister::config),
+            self.register.completed_tick,
+        )?;
         // The member shares are read from the roster and this close's staffing (ADR348 R6). A slice a force holds
         // in the next period pays no dues in it (the Director's ruling of 2026-12-16).
         let next_period = self
@@ -1937,7 +1965,7 @@ impl PreparedMaterialWorld {
             _ => Vec::new(),
         };
         let asks = PayFightAsks {
-            payments: doctrine_purchase::merged(bail.into_iter().chain(purchase))?,
+            payments: doctrine_purchase::merged(bail.into_iter().chain(purchase).chain(fee))?,
             shares,
             ..asks.clone()
         };
@@ -1948,6 +1976,7 @@ impl PreparedMaterialWorld {
             receipts,
             &asks,
         )?;
+        let next = self.with_county_floor(next)?;
         let mut sections = self.sections();
         if let Some((config, state, _)) = &mut sections.organizer {
             outcomes.called_period = state
@@ -2022,17 +2051,18 @@ impl PreparedMaterialWorld {
         self.county_review_opening.as_ref()
     }
     /// Write the county's next section and, when a session was held, its support lines and the
-    /// hours it charged.
+    /// hours it charged, and the hours a count's `votes` took.
     ///
     /// The household support rows of the configured groups are replaced by the session's lines at
     /// priority 1: a group with no line has no row, because every amount must be above zero. No
     /// other row of the state changes. Each charge is one use of the group's household hours under
-    /// the county's actor. A period with no session writes neither.
+    /// the county's actor. A period with no session and no vote writes neither.
     pub(crate) fn set_county_review(
         &mut self,
         catalog: &MaterialCatalog,
         next: CountyReviewState,
         session: Option<&SessionOutcome>,
+        votes: &[HourCharge],
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
         let config = self
@@ -2043,6 +2073,7 @@ impl PreparedMaterialWorld {
             .clone();
         let period = self.register.completed_tick;
         let mut state = self.register.state.clone();
+        let mut uses = Vec::new();
         if let Some(held) = session {
             county_review::write_support_lines(
                 &config,
@@ -2050,24 +2081,40 @@ impl PreparedMaterialWorld {
                 &held.record.lines,
                 &held.record.collective_lines,
             )?;
-            let uses = county_review::hour_uses(&config, period, &held.hour_charges)?;
-            if !uses.is_empty() {
-                babylon_material_circuit::consume_household_contributions(
-                    catalog, &mut state, period, &uses,
-                )?;
+            uses = county_review::hour_uses(&config, period, &held.hour_charges)?;
+        }
+        // A count's votes take their groups' hours as the session's do (ADR364, design B.3).
+        uses.extend(super::county_government::vote_uses(&config, period, votes)?);
+        if !uses.is_empty() {
+            babylon_material_circuit::consume_household_contributions(
+                catalog, &mut state, period, &uses,
+            )?;
+        }
+        let account = PublicAccountId::from_bytes(config.public_account_id);
+        let opens = period
+            .checked_add(1)
+            .ok_or(CountyReviewRegisterError::Arithmetic)?;
+        // A county pay floor in force at the next opening raises the grant of each workplace it lifts, before
+        // the cap is held to the rows; the weighings of this close write the rates (ADR364, design D.2).
+        if let Some(floor) =
+            county_law::floor_in_force(next.government.as_ref(), config.county, opens)?
+        {
+            let lifts = county_law::floor_lifts(account, floor, &state)?;
+            if !lifts.is_empty() && self.register.pay_fight.is_none() {
+                return Err(CountyReviewRegisterError::PayFloorWithoutOrders.into());
             }
+            county_law::raise_grants(account, &lifts, &mut state)?;
         }
         county_review::hold_cap_to_lines(&config, catalog, &mut state)?;
         // The county's choice of order when short (ADR362 R6): its session runs after City PD's turn, so it
-        // reads the threat City PD documented in the period that closed.
-        if let Some(pd) = self.register.city_pd() {
-            let threat = PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period);
-            county_review::choose_debt_order(
-                PublicAccountId::from_bytes(config.public_account_id),
-                threat,
-                &mut state,
-            )?;
-        }
+        // reads the threat City PD documented in the period that closed. A row of the county's law in force at
+        // the next opening sets the order in its place, and the county's own rule is not called (design D.6).
+        let threat = self
+            .register
+            .city_pd()
+            .map(|pd| PerceivedThreat::from_city_pd(&pd.state.cases, pd.known_members(), period));
+        let ordered = county_law::order_in_force(next.government.as_ref(), opens)?;
+        county_law::hold_debt_order(account, ordered, threat, &mut state)?;
         self.register = MaterialWorldRegister::build(
             catalog,
             period,
@@ -2079,6 +2126,34 @@ impl PreparedMaterialWorld {
             Some(resolver),
         )?;
         Ok(())
+    }
+    /// The weighed section with the county pay floor's rate orders for the next opening (ADR364, design D.2):
+    /// the floor in force then lifts the rows the county's step raised the grants of, from the same closed
+    /// state. A world whose county keeps no floor keeps the section as weighed.
+    fn with_county_floor(
+        &self,
+        weighed: PayFightRegister,
+    ) -> Result<PayFightRegister, MaterialWorldError> {
+        let Some(county) = self.register.county_review.as_ref() else {
+            return Ok(weighed);
+        };
+        let opens = self
+            .register
+            .completed_tick
+            .checked_add(1)
+            .ok_or(CountyReviewRegisterError::Arithmetic)?;
+        let Some(floor) = county_law::floor_in_force(
+            county.state().government.as_ref(),
+            county.config().county,
+            opens,
+        )?
+        else {
+            return Ok(weighed);
+        };
+        let account = PublicAccountId::from_bytes(county.config().public_account_id);
+        let lifts = county_law::floor_lifts(account, floor, &self.register.state)?;
+        let orders = county_law::floor_orders(weighed.orders().cloned(), &lifts, floor, opens)?;
+        PayFightRegister::try_new(weighed.book().clone(), orders)
     }
     pub(crate) fn set_public_venue(
         &mut self,

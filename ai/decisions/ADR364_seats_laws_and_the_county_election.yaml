@@ -1,0 +1,796 @@
+ADR364_seats_laws_and_the_county_election:
+  status: accepted
+  date: '2026-12-16'
+  title: A seat is held by an organization and a body pursues what the class holding its majority takes; a county election is counted household by household from what each known slate would leave in a household's own books; a law is a row won by a roll call, void where a row above it forbids it
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-19 00:57Z, relayed by the coordinator (verbatim):
+      "Yes, winnable". It answered the coordinator's question "Elections wait
+      for your design OK and one choice: can a county race be won? I suggest
+      yes, through county relief, like your strike ruling." So this record is
+      accepted as designed, with the rulings of 16 and 17 December below, and
+      a county race is winnable by the organization through county relief,
+      as a trade-union strike is winnable (the ledger's strike rulings of 17
+      and 18 December): the win is real and paid visibly, and it teaches the
+      limit of reform. R24 records what makes a race winnable in the build
+      and where that is tested.
+    - >-
+      Director, 2026-12-16, relayed by the coordinator (verbatim): "once the
+      state and federal governments are built, here's where we can actually
+      make a gameplay surface people can interact with. Is we can design the
+      electoral and government system, which effectively opens up the DSA play
+      route." Then: "nope i say we build it in for january 8 and try to
+      squeeze it in". This record is the design the Director asked for. The
+      four questions of the design's Section H were ruled the same day
+      (below), the fifth on 17 December, and the whole on 19 December
+      (above).
+    - >-
+      Standing rulings relayed with the ask: a legislature pursues what the
+      class holding its seats takes, United States governments open held by
+      owners, and elections change who holds seats; labour law first (the wage
+      floor, hours, the legality of organizing and striking), land use second;
+      legality is a tag that changes the act, never a number.
+    - >-
+      Proposed and not ruled, taken as the working shape: a law is a typed
+      row (jurisdiction, lever, scope, value, band, effective period,
+      enacting act); a vote is news at N+1 and in force at N+2; courts wait
+      behind a status of in force, enjoined or struck.
+    - >-
+      Director, 2026-12-16, on the four cards of the design's Section H,
+      relayed by the coordinator: (1) the households the county pays, and
+      that no challenger reached, keep the holder; (2) 15 equal districts;
+      (3) "nothing gets cut to make room for parties and primaries - those
+      go in", so parties and the August primary are in the 8 January build
+      and nothing else is cut to make room; (4) the game opens in 2025 with
+      the real four-year terms. With the third the Director asked for a study
+      of Victoria 3's elections, parties, votes, legitimacy and laws: borrow
+      its mechanics, and bring nothing of Paradox's into the repository.
+    - ADR331 (public agencies; G1 one actor a body, G5 bands, G15 a vote at the close of N+1 that lands in N+2, G16 laws are won through offices), ADR334 (a state pursues what the class holding it takes; who holds a government is a fact that play changes; V5 no real organization's name), ADR340 and ADR341 (one act schema; the 3x3 grid; a tree node grants a practice, a target or a tag, never a number), ADR342 (class read fresh each period), ADR344 (City PD's documented threat), ADR347 (state and federal forces; PR 1231, not merged), ADR362 (a short county chooses its creditors or City PD), ADR363 (members organize members), ADR300 (Amendment AM), ADR329 (Amendment AN), ADR345 (Amendment AO)
+  context: |
+    ADR331 G16 leaves the road to a law closed "until the electoral design is
+    built". The law register (babylon-persistence, national_economy/laws.rs)
+    is read-only and mirrors tax rates, programs and budgets. No office, seat,
+    election or law act exists.
+
+    The engine holds one table of households by position: Wayne's County
+    Review roster (group, band, crew, persons at work, persons seeking, relief
+    units), rolled forward at every close. It holds no household's address and
+    no roster outside Wayne.
+
+    Wayne's county step already writes the county's rows each period
+    (set_county_review: write_support_lines, hold_cap_to_lines,
+    choose_debt_order), and ADR362 gives the county a debt book and an order
+    when short. The pay fight has rate orders (PF1). PR 1231 adds a state and
+    a federal force whose payrolls are named and not moved.
+
+    Michigan law closes the three labour levers to a county for private
+    employers: 2015 PA 105 forbids a local body to require a wage above the
+    state minimum (MCL 123.1385), to regulate strikes or the means by which
+    employees organize (123.1387), or to regulate hours and scheduling
+    (123.1389). Its definition of employer excludes a local governmental body
+    (123.1383).
+
+    Michigan nominates and elects county commissioners by partisan
+    elections (MCL 46.411), at an open August primary where a voter takes
+    one party's ballot (MCL 168.534, 168.576). A candidate without party
+    affiliation reaches the November ballot by a qualifying petition (MCL
+    168.590, 168.590c). A new party qualifies only statewide (MCL 168.685).
+    At the opening the Commission is held 14 to 1 by party line: district 9
+    on the smaller party's, the other 14 on the larger party's.
+  decision: |
+    The full design is docs/superpowers/specs/
+    2026-12-16-elections-and-government-design.md. Its rules, in short:
+
+    R1. A SEAT IS A ROW HELD BY AN ORGANIZATION. Body, seat number, holder,
+    seated period, term end, seating event, and the party line it was won
+    on, or none (R16). No person node is added. The organization names a
+    member as its candidate, and that name is public. The owners' seats are
+    held by one organization named by place and kind.
+
+    R2. WHO HOLDS A BODY. The Wayne County Commission has 15 seats (Observed,
+    Charter 3.111). A bill passes with 8 (Derived). The County Executive may
+    veto (Charter 4.112(a)(7)) and the Commission overrides with two thirds
+    of the commissioners serving (Charter 3.115(5)): 10. Each seat votes as
+    its holder decides. An owners' seat votes for a bill when the bill's own
+    rows pay the households that receive ownership income, and against it
+    otherwise. No dice: the body is one authority and takes the top of its
+    own ranking (Amendment AN). In the slice the Executive is the owners'.
+
+    R3. THE ELECTORATE IS THE ROSTER. Each of the 15 district seats has one
+    fifteenth of each roster row, by exact division with remainders in seat
+    order (Derived: districts are equal in population by Charter 2.111, and
+    the economy places no household in a district). Ruled by the Director.
+
+    R4. WHAT A HOUSEHOLD KNOWS. It knows a slate's programme only if that
+    slate's organization reached it since the campaign was declared: as a
+    member household, by a contact (which lands at a workplace, so one
+    fifteenth in each district), or by a canvass at a hex (which lands in
+    that hex's district, in proportion over its rows). A canvasser tells the
+    whole programme.
+
+    R5. THE ONE RULE. For each slate on its seat's ballot a household reckons
+    what its own books would hold from the county over the next 13 periods:
+    under the holder, what the county's rows paid it in the period that
+    closed (pay from a crew at a workplace the county's account funds, relief
+    units at the unit price), times 13; under a slate whose programme it
+    knows, the same changed by the programme's rows; under a slate it does
+    not know, nothing. The holder is the organization that holds the body,
+    where it stands on the household's ballot (R19). It votes for the
+    largest when that exceeds the next by more than vote_hours at the
+    county's going wage, and its household group has the hours, which are
+    charged as a session hour is. Otherwise it does not vote. The slate with
+    the most votes takes the seat. A tie keeps the holder. A seat nobody
+    challenges is not counted. The Director ruled that the households the
+    county pays, and that no challenger reached, keep the holder. A
+    household's pay from a crew is its people's shares of the crew's wages
+    at the rate the period paid: the whole hours by exact division among
+    the crew's people, the hours left over and then the millionths of a
+    dollar left over one each to its people in the roster's order (rows in
+    order, a row district by district in seat order, those nobody reached
+    first), as R3 deals a row's remainder to the districts (2026-12-17).
+    The pay of people at work away from their home crew is placed with the
+    home crew's rows as the County Review places away wages: the crew's
+    hours and then its millionths left over go to its own people present
+    and to each home crew's people away there in proportion, by largest
+    remainder, and nothing is dropped (2026-12-17). A home crew's part is
+    shared by the same exact rule among as many of its people at work as
+    were away there, and no others: a person away is one household's
+    earner. A home crew's people away are its first people at work in the
+    roster's order, host by host in order of crew, so each person away adds
+    at most one household to the county's payroll (2026-12-17).
+
+    R6. AMENDMENT AM. The rule decides for one household from amounts in its
+    own books. The county's response is the count of households admitted.
+    The shape follows from the spread of crew rates, persons at work and
+    units held. The required mutation test gives every county-funded crew
+    one rate and shows the count turn all at once, where the real rates turn
+    it row by row. The required line test (step 11) gives every slate of a
+    count another party's line, or none, and the count must not change.
+
+    R7. THE CALENDAR. The opening date is 1 January 2025 (Designed; ruled by
+    the Director, with the real four-year terms). Each event falls in the
+    period that holds its legal date. In 2028: filing in a party's primary
+    closes at the fifteenth Tuesday before the August primary (MCL 168.163,
+    by 46.411), period 44; a qualifying petition without party affiliation
+    closes on the 110th day before the general election (MCL 168.590c),
+    period 47; the primary is the Tuesday after the first Monday of August
+    (MCL 168.534), period 47, and its nominees are news at 48; the general
+    count (MCL 168.641(1)(c)) is period 51; the result is news at 52; seats
+    change at 53, which is both 1 January 2029 and N+2. Later cycles: filing
+    96, 148, 200, 252; qualifying 99, 151, 203, 256; primary 99, 152, 204,
+    256; general 103, 155, 207, 259. Where the qualifying date and the
+    primary share a period, petitions are checked first. A campaign may be
+    declared in any period, and it ends at its cycle's general count (R20).
+
+    R8. THE ORGANIZATION'S ACTS. Declare a campaign with a programme; file
+    for a seat in one party's primary (2 hours and the Observed $100 fee,
+    paid to the county's account as an organization payment) or without
+    party affiliation (2 hours and a qualifying petition, no fee: R17);
+    canvass at the neighbourhood hex; send its members' contact hours to
+    doors or back to workplaces; move a bill, with a seat. Each is an
+    OrganizerChoice filed in a cell of the 3x3 grid. A canvass files as
+    Organize, a base practice, so every doctrine line may campaign. No
+    practice is added: the practice list is pinned.
+
+    R9. A LAW IS A ROW. Jurisdiction, lever from a closed list, scope, value,
+    band, effective period, enacting act, and a status: pending, in force,
+    preempted (naming the row), enjoined, struck. A bill moved in N is voted
+    and news at the close of N+1 and in force in N+2 (ADR331 G15). A bill
+    whose mover holds no seat when its roll call comes (it lost its last seat
+    at the seating of N+1, or at the seating of N itself) lapses: no roll
+    call, nothing enacted, and the county administration's act
+    county_motion_lapsed/<lever>/mover_holds_no_seat says so, citing the
+    motion. Decided by the thread on 17 December 2026 under the owner's
+    delegation, as a legislature lets such a bill die.
+
+    R10. PREEMPTION AND COMPOSITION. A preemption is a row of the higher
+    level. A row is preempted while a row above it preempts its lever for
+    its scope. Two floors on one scope compose by the higher.
+
+    R11. THE LEVERS OF THE SLICE. (a) County pay floor: at each opening a
+    RateOrder for every (site, unit) row under the floor at a workplace the
+    county's account funds, and that workplace's grant raised by exactly the
+    lifted hours times the rise. Not preempted, on the design's reading of
+    MCL 123.1383. (b) Order when short: while in force it sets
+    DebtBook.protects and DebtBook::choose is not called. (c) Private pay
+    floor: passes and is preempted. Observed rows shown and not yet read by
+    the economy: Michigan's minimum wage schedule (2025 PA 1), Michigan's
+    local labour preemption, Michigan's public strike ban (MCL 423.202), the
+    federal minimum wage. Observed rows of election law, which no body of
+    the slice can write and the count reads as rules: partisan office (MCL
+    46.411), one party's ticket in a primary (MCL 168.576), one party's line
+    at one election (MCL 168.695), a new party only statewide (MCL 168.685).
+
+    R12. LEGALITY IS A TAG. The first tag, after the slice: a stoppage at a
+    workplace owned by a local or state government is unlawful (MCL 423.202),
+    and an unlawful stoppage's public record names the households that
+    stopped. It changes what the act writes and no number.
+
+    R13. WHAT WAITS. Backing another organization's candidate; the straight
+    ticket; a caucus's hold on the agenda; the county party's committee;
+    minor parties' conventions and write-in candidacies; the owners' money,
+    in a primary and in November (a fourteenth cash purpose); the
+    Executive's election; Michigan and the nation as contests, and their
+    primaries; districts with their own make-up; the emergency manager of
+    2012 PA 436; the seat's salary and drift in office; courts; land use.
+    Program 25 (ADR127 to ADR140) is not ported.
+
+    R14. NO SWITCH FOR THE SLICE. Every new rule is unread until the
+    organization declares a campaign or a row is in force. A play with
+    neither keeps its bytes: the incumbents file only against a seat another
+    organization holds (R21). No cash purpose, defines table or practice is
+    added. One pin moves: the national game's captured defines digest,
+    moved by the [county_government] table of game.toml at step 0
+    (re-pinned in 343672f) and again at step 10. Wayne's opening pins do
+    not move. Behind a switch later, each with the ADR343 re-measure: every
+    employer obeys the minimum wage rows; the incumbents move bills of their
+    own.
+
+    R15. THE NUMBER. vote_hours = 1 hour of a household group's free hours
+    for each household that votes. Designed, Amendment AO. (1) Gameplay: a
+    household with a small stake stays home, so a pledge must be worth more
+    than an hour to move anyone. (2) Realism: a vote costs time and not
+    money, and an hour is the smallest cost the time book holds; no source
+    for the time a vote takes was read, so this is the designer's claim. (3)
+    Effort: a principled figure needs each household's distance to its
+    polling place and its way of voting, which the roster does not hold.
+    Every other number is Observed, Derived or an existing Designed number
+    (contact_hours, member_contact_hours, member_contact_cost_hours, the
+    13-period year). Parties and primaries add no Designed number: a
+    primary's vote costs the same vote_hours. They add two Designed rules,
+    not numbers: a reached household signs a petition (R17), and the tie
+    rule of R18.
+
+    R16. A PARTY IS A LINE. A party is a row: number, name, standing in
+    Michigan law, the seats held on its line. It has no fund, members, hours
+    or acts, and it is not an organization: only concrete organizations act
+    (PER-269); a party that acted would need a will weighing the classes on
+    its line, which Amendment AM forbids; and the party's power the engine
+    can count is already counted, as the payroll of the body its majority
+    holds. Two parties, both nominating at the primary (MCL 168.532), named
+    by kind and never by their real names (ADR334 V5): the larger party and
+    the smaller party, by their seats at the opening. At the opening the
+    incumbents hold district 9 on the smaller party's line and the other 14
+    on the larger party's (Observed); the home district, on Detroit's east
+    side, is on the larger party's. One organization holds both lines,
+    because the owners' seats vote alike on every lever of the slice.
+
+    R17. WHO STANDS. The incumbents stand again for every seat they hold, in
+    the primary of its line, without an act: their filing is certain, and
+    their fee is named and not moved. An organization stands only by
+    filing: in one party's primary by the filing period, at 2 hours and
+    $100 (MCL 46.411; the primary is open, so in either party's); or
+    without party affiliation by the qualifying period, with a qualifying
+    petition and no fee (MCL 168.590, 168.590c). The petition needs the
+    statute's minimum of signatures, about 900: MCL 168.544f gives 900 to
+    1,500 for a district of 100,000 to 199,999 people, MCL 168.590b reads 2
+    per cent of the district's vote for governor; which governs was not
+    settled, and step 10 captures the minimum. A signature is a household
+    of the district the organization has reached in its campaign (Designed
+    rule), so the petition costs hours and no money. An organization stands
+    once for a seat in a cycle (MCL 168.695, applied to the organization
+    that names the person). The road of a new party shows as closed (MCL
+    168.685).
+
+    R18. THE PRIMARY. A primary is counted for each seat and party with two
+    slates or more; a single slate is the nominee without a count. Every
+    household of the district may vote in one primary at most (MCL
+    168.576): the one whose contest moves it most, by its largest lead under
+    R5 among that primary's slates, and it votes there by R5. The most votes
+    nominates (MCL 168.581, as Ballotpedia gives it). A tie keeps the
+    holder; where the holder does not stand, the slate that filed first,
+    then the lower organization number (Designed rule: no source was read,
+    and the count has no lot). A primary's hours are charged in its period,
+    and its result is news at N+1. The general's ballot holds each line's
+    nominee and each slate that qualified without affiliation; a line has a
+    nominee only where an organization stands on it; a single slate takes
+    the seat without a count. In the slice only one primary of a seat can
+    be contested (R21).
+
+    R19. A LINE CARRIES NO VOTES; THE STANDING VOTE IS THE BODY'S HOLDER'S.
+    This answers the design's question 3. A label changes nothing in a
+    household's books, so no vote follows a line (the line test of R6). The
+    standing vote of R5 belongs to the organization that holds the body,
+    because the county pays its households under the appropriation the
+    body's majority passes: where that organization stands on a household's
+    ballot its slate is worth what the county paid, and where it does not
+    stand no slate is one the household can count on, and it does not vote.
+    The standing vote never passes to a line. The straight-party option
+    (Mich. Const. art. II, section 4) is not counted, because the engine
+    counts no stake at the top of the ticket; this understates the line's
+    pull in November and favours the roads decided there. Ruled by the
+    owner on 17 December 2026 (the design's question 5, as recommended):
+    the standing vote goes to the body's majority holder wherever it stands
+    on the ballot, in the one function payroll_standing_vote of the count.
+
+    R20. A SEAT IN OFFICE. A line binds no vote in office: no law makes a
+    caucus bind its members, so a seat votes as its holder decides (R2), and
+    the roll call on the organization's bill is 14 to 1 on any road. A
+    campaign is declared for one cycle and ends at its general count; its
+    programme is the cycle's, so the next cycle's reach starts from the
+    organization's members, and to keep a seat the organization files
+    again. While the incumbents hold the body the payroll votes for them
+    against it (R19), so a seat is kept only by reaching the payroll again.
+    With 8 seats the organization holds the body, and the payroll's standing
+    vote is its own wherever it stands.
+
+    R21. WHAT THE OWNERS' SIDE DOES. It stands again in every seat it holds
+    (R17). At each filing period it files against every seat another
+    organization holds, in the primary of the line it held that seat on at
+    the opening, naming one of its members: an act of
+    EventActor::Organization in the one schema (ADR340), its $100 and 2
+    hours named and not moved as ADR347 names the forces' payrolls, and
+    under Amendment AN the top act of its ranking. It holds the payroll's
+    standing vote while it holds the body. In office its seats vote by class
+    and its Executive vetoes (R2). It does not canvass and pays for nothing:
+    the owners' money waits for the fourteenth cash purpose, and in life a
+    primary is where that money is spent, so the slice understates the
+    owners' reply in August. A game where the organization never wins a
+    seat sees no act of theirs and keeps every byte.
+
+    R22. THE ROADS. For a seat the incumbents hold on the larger party's
+    line: (a) the larger party's primary, filed by period 44 at 2 hours and
+    $100, decided at the primary of 47 against the incumbents and the
+    payroll; (b) the smaller party's primary, filed by 44 at the same cost,
+    decided at the general of 51 against the incumbents as the larger
+    party's nominee and the same payroll; (c) without affiliation, filed by
+    47 with a petition, decided at 51 against the same. The engine gives a
+    line no pull, so (b) is (c) at the fee's price, filed three periods
+    sooner; in life the larger party's straight-ticket voters weigh against
+    it, and the slice does not count them. No road goes round the payroll.
+
+    R23. VICTORIA 3. Studied for its mechanics only; none of its code, data,
+    text or numbers enters the repository (the design's Section L).
+    Borrowed: a fixed cycle with a season before the vote (Michigan's
+    calendar, R7); momentum shown as it moves (the count as it stands, every
+    period, exact); a law in phases, each one news (N, N+1, N+2); a stall
+    with its cause named (the 14 to 1, the veto, the row above, the county's
+    money); nested explanations (every count and roll call opens on its
+    rows); who votes as a law (Michigan's election rows); a party holding
+    more than one interest (a line two classes can stand on); momentum
+    starting over at each election (a campaign ends with its cycle).
+    Rejected: momentum as a popularity score moved by chance; political
+    strength and clout weighted by wealth; parties formed by attraction
+    scores; a party's groups in government as a bloc; legitimacy; a law's
+    chances to pass, advance or stall; menus of modifiers; a wait after a
+    failed law; leaders' popularity; approval scores; a government formed
+    apart from the count. Each is an invented score or a die, where the
+    engine has a household's own books and an exact count (Constitution
+    Article III, Amendment AM).
+
+    R24. A COUNTY RACE IS WINNABLE THROUGH COUNTY RELIEF. Ruled by the
+    Director on 19 December 2026 ("Yes, winnable"). The list of levers (R11)
+    gains (d) county relief: a row of the county's own account, on its
+    relief roll, that sets what one unit of relief pays a period (lever
+    county_relief, scope relief_roll, value relief_unit). A place writes it,
+    no row of Michigan preempts it, and two rows compose by the higher. Its
+    legal reading is Designed: Michigan's cash relief is the state's (MCL
+    400.18, 400.55(a) and (n)), a county board may appropriate for the
+    welfare services within the county at its discretion (MCL 400.70), and
+    2015 PA 105 closes wages, hours and organizing, not relief (MCL 123.1385
+    to 123.1389); so the row is read as the Commission's appropriation for
+    the county's own roll, a creative reading under the owner's word that
+    the game is not a real-life simulator (design D.2). A
+    campaign may pledge it beside the other levers, and a seat may move it.
+    The count (R5) reads it on a household's own books and nowhere else: a
+    reached household holding units would hold them at the pledged price
+    where that is higher, so it votes for the slate that pledges it when its
+    units times the rise, for 13 periods, exceed the hour a vote costs. A
+    household holding no unit gains nothing from it, and the payroll and the
+    relief roll the campaign did not reach keep the holder (R19). No curve
+    and no new number enter the count: the price is the programme's own
+    pledge, and the unit price, the going wage and vote_hours are the
+    existing figures. What makes a race winnable is reach. The relief roll
+    is about three in four of the households the county pays at the opening
+    (70,301 on relief only and 692 on both, against 24,451 on the payroll
+    only), so a campaign that pledges county relief and reaches more of its
+    district's county-paid households than it leaves unreached takes the
+    seat, and one that does not campaign is never counted and takes nothing.
+    In force, the row is read by the economy as the pay floor is: the
+    county's relief session of a period in which a row is in force pays each
+    unit at the row's price where that is higher (county_law::relief_config),
+    so the lines it announces, paid at the next opening, carry the raise, and
+    the county's money bounds them as it bounds every line. The count of that
+    period reads the same price. A law won is credited to the state (the
+    legislative route's first ruling, 17 December): the relief is paid from
+    the county's account and the households see it as the county's, which is
+    the limit of reform the strike rulings teach. The client's Campaign
+    reading offers a relief programme at twice what a unit pays now
+    (RELIEF_PLEDGE_TIMES, a Designed figure of the reading's menu only,
+    because the client has no rate editor); the engine reads any price a
+    programme pledges. Where tested: babylon-practice-contract
+    tests/government/law.rs
+    (county_relief_is_the_countys_own_lever_and_composes_by_the_higher) and
+    tests/government/election.rs
+    (a_reached_household_on_relief_votes_for_county_relief_that_pays_its_unit_more,
+    county_relief_wins_a_seat_only_where_the_campaign_reached_more_than_it_left);
+    babylon-tick material_world/county_law_tests.rs
+    (county_relief_in_force_pays_each_unit_of_the_session_at_its_price) and
+    material_world/campaign_slates_tests.rs
+    (a_campaign_of_county_relief_wins_the_home_seat_at_51_and_is_seated_at_53);
+    babylon-persistence tests/national_elections_play.rs, the measured play
+    on the game's own Wayne (implementation_status).
+  consequences: |
+    The electoral road has two counts a cycle and a choice of road for each
+    seat: the larger party's primary decides in August (period 47 in 2028),
+    the smaller party's primary and the road without affiliation in
+    November (period 51). Every road meets the same households and the same
+    standing vote of the county's payroll.
+
+    A seat is no longer kept once won. Under R19 the incumbents' filing,
+    backed by the payroll while they hold the body, contests every seat the
+    organization holds at every cycle, so a seat is kept only by organizing
+    again. With 8 seats the organization holds the body and the payroll's
+    standing vote becomes its own. Then nothing in the slice's count takes
+    the body back, because the incumbents do not canvass and the owners'
+    money waits; the county's shortfall (ADR362) lowers what the payroll is
+    paid, not whom it votes for. The state taking the county (2012 PA 436)
+    and the owners' money are the answers, and neither is built. Under the
+    other reading of question 5 a seat once won is kept, and a seat the
+    incumbents hold stays theirs.
+
+    A play with no campaign keeps its bytes. Parties add no switch, no cash
+    purpose, no practice and no defines table; they move only the national
+    game's captured defines digest (step 10), as step 0 did.
+
+    Cost: about 6 engine thread-days and 1 client day more, 17.5 and 3 in
+    all. With steps 0 to 2 built, 13.5 engine days remain against about 12
+    to 8 January. It fits only in two engine lanes and only if nothing
+    slips, and each cut now needs the Director's word.
+  alternatives_rejected:
+    - >-
+      A vote share from a curve on approval, popularity or income.
+      Constitution Article III and Amendment AM forbid it.
+    - >-
+      Seat-holders as persons. Only concrete organizations act (PER-269), and
+      the ruling is about the class holding seats, which an organization's
+      member households give.
+    - >-
+      A count for Michigan or the nation from cohort averages. No roster
+      exists there, and a rule on a group's average is forbidden.
+    - >-
+      A new practice for electoral work. The practice list's source is
+      pinned; a tenth practice moves a pin for no gain in the slice.
+    - >-
+      A wage floor read by every employer in the slice. It changes the
+      measured economy and needs a switch and a baseline ceremony.
+    - >-
+      A party as an organization or an actor with standing voters of its own
+      (option b of the design's question 3). Its will would have to weigh the
+      classes on its line, which Amendment AM forbids, and the party's power
+      the engine can count is already the payroll of the body it holds.
+    - >-
+      A line that carries votes: party loyalty, habit or the straight ticket.
+      None is a material tie the engine holds, and the Director's ruling on
+      question 1 declined a standing vote seeded from past returns.
+    - >-
+      A line that binds its seats in office. No law makes a caucus bind its
+      members, and a Designed binding fails the realism test of Amendment AO.
+    - >-
+      Victoria 3's momentum, clout, legitimacy and chances of enactment.
+      Each is an invented score or a die (Constitution Article III,
+      Amendment AM; the count has no dice).
+  lead_readings_for_the_director_to_check:
+    - >-
+      A member household with nothing at stake at the county does not vote
+      for its own organization's candidate. The one rule has no exception.
+    - >-
+      Owner households do not vote in the slice, because no lever of the
+      slice touches their books. The county's payroll votes for the holder.
+    - >-
+      The incumbents file against every seat the organization holds, at
+      every cycle. While they hold the body the payroll votes for them, so a
+      seat is kept only by reaching the payroll again (R19, R21). Once the
+      organization holds the body, nothing in the slice contests it.
+    - >-
+      The fifteen counts come out alike except for the district of the
+      neighbourhood hex, because every district has the county's make-up.
+    - >-
+      The Commission of this design governs City PD's rows, because the game
+      has one local account (ADR291, ADR301). In fact Detroit funds its
+      police.
+    - >-
+      Without the emergency manager, a county the organization holds can skip
+      its creditors for ever at the legal highest rate. This opens only with
+      10 seats.
+    - >-
+      With the opening at 2025 the first primary is at period 47 and the
+      first general count at 51, and ADR363 measured about 1,800 workers at
+      period 52. A first campaign is most likely lost, at the primary on the
+      larger party's road, and a seat is most likely first held from period
+      105. A development fixture shows seats and law in force before then.
+    - >-
+      One organization holds the owners' seats on both lines, because they
+      vote alike on every lever of the slice.
+    - >-
+      The organization may file in either party's primary. The engine gives
+      a line no pull, so the smaller party's primary is a cheap road to the
+      November count; in life the larger party's straight-ticket voters would
+      weigh against it.
+    - >-
+      A household the organization has reached in its campaign signs its
+      petition. A signature costs the canvass and nothing more.
+    - >-
+      A household takes the ballot of the primary that moves it most. In the
+      slice only one primary of a seat can be contested, so the choice
+      decides no count yet.
+    - >-
+      A campaign ends at its general count, and the next cycle's reach starts
+      again from the members.
+    - >-
+      The straight ticket is not counted. The slice understates the line's
+      pull in November, and the understatement favours the roads decided
+      there.
+  director_questions:
+    - >-
+      Ruled by the Director 2026-12-16, as recommended (a). Who votes when no
+      slate has offered them anything? (a) The households the body pays vote
+      to keep it, as R5 has it (recommended: it is a comparison on each
+      household's own books, and it gives the holder a standing vote without
+      a curve). (b) Nobody; only a household a known programme moves votes,
+      so the first slate to file wins on a handful of votes. (c) An Observed
+      standing vote seeded from past returns and from turnout by income;
+      counts of real size, but a habit rule that compares nothing, and about
+      1.5 days of data work.
+    - >-
+      Ruled by the Director 2026-12-16, as recommended (a). How are 15 seats
+      decided when no household has an address? (a) 15 district seats, each
+      an equal fifteenth of every row, where only a door canvass lands in one
+      district (recommended: it keeps Michigan's law and stays right when
+      residence data arrives). (b) One county-wide count with seats shared in
+      proportion; simpler, and not Wayne's law. (c) One county-wide count
+      where the winner takes all 15; simplest, with no stage between none and
+      all.
+    - >-
+      Ruled by the Director 2026-12-16, option (c) over the recommendation:
+      parties and primaries are in the 8 January build, and nothing else is
+      cut to make room. Does a ballot line carry votes, so that the road runs
+      through the larger party's primary? (a) Not for 8 January: one count,
+      at the general election, on the organization's own line (recommended:
+      a line's loyalty is not a material tie the engine holds, and the slice
+      is small enough to build). (b) After 8 January, parties are
+      organizations with their own standing voters, the August primary is a
+      count, and a slate may contest a line from inside. (c) Both from the
+      start; the slice then does not fit before 8 January. The design that
+      follows the ruling keeps the answer to the question itself: a line
+      carries no votes (R19), and the road runs through the larger party's
+      primary because the holder of the county stands there. A party is a
+      line, not the organization option (b) sketched (R16).
+    - >-
+      Ruled by the Director 2026-12-16, as recommended (a). In which year
+      does period 1 open? (a) 2025 (recommended: the opening's data are
+      2024's, and the first county count then falls at period 51, where the
+      measured organization can contest it). (b) 2027; the first count is at
+      period 25, against about 240 workers, and the next is at period 77.
+      (c) A Designed two-year county term, the law before the 2024 election;
+      a count every 26 periods, and a departure from the law in force.
+    - >-
+      Ruled by the owner 2026-12-17, as recommended (a). Whose is the
+      payroll's standing vote once a seat has changed hands? (a) The body's
+      holder, where it stands on the household's
+      ballot, as R19 has it (recommended: the ruled option's words are "the
+      households the body pays vote to keep it", and the county pays under
+      the appropriation the body's majority passes; it gives the incumbents'
+      filing material force, so a seat is kept by organizing at every cycle,
+      and an organization that takes the body takes the payroll with it).
+      (b) The seat's holder, as step 2 built it: a seat once won keeps the
+      payroll's vote, so the incumbents' filing cannot win it back until the
+      owners' money exists. Either is one function of the count (step 11),
+      and at the opening the two give the same count.
+  implementation_status: |
+    2026-12-19, after the Director accepted the record ("Yes, winnable"):
+    the branch was merged with origin/dev (the verdict at period 260,
+    Contact, class orientation, the card rulings, the wiring gate and the
+    decisions ledger), and county relief was built (R24): the lever, the
+    count's reading of a relief pledge, the relief session paying each unit
+    at the price in force, and the Campaign reading's relief programme.
+    Elections are live in the game loop: the county's period
+    (county_review_execution::resolve) holds the filings, the primary, the
+    general count, the seating, the roll call and the law after each
+    session, and the client's Campaign, Government and Election readings
+    show them. Measured on Wayne's opening (national_standing_electorate):
+    relief at twice the unit price wins district 1 once its doors have
+    reached 26,800 of the district's 46,768 households (2,730 votes to
+    2,726; one door fewer loses 2,727 to 2,729); reaching nobody loses to
+    6,391; reaching all wins 4,758 to 0. Measured on the game's real tick
+    (national_elections_play, smaller party's road, relief at twice the unit
+    price): with the members sent to doors from period 20 the organization
+    stopped growing (31 workers at 51), its doors reached 506 households,
+    and the general count of 51 went to the incumbents 5,759 to 58: a race
+    is won by reach, and doors taken from growth too early cost the race.
+    Two more plays declared at 39, sent the members to doors from 40 and
+    filed on the smaller party's road at 42: the members stopped at 3,367
+    workers and the doors reached 18,373 households (18,569 with the
+    workplaces' reach, 39.7 per cent of district 1). The general count of
+    51 went to the incumbents 3,369 to 1,896 with relief alone, and 3,369
+    to 2,435 with relief and a $36 county pay floor. At 51 the standing
+    vote is smaller than at the opening, so from these counts the seat
+    would turn at about 54 per cent of the district reached with relief
+    alone and about 48 per cent with the floor beside it: some 3,700 doors
+    more than the plays reached. The play's policy grows the organization
+    by ADR363 and its members' doors reach about half a household a worker
+    a period, so on this policy the first race is lost narrowly and the
+    seat waits for the 2032 count at 103, as the design's F.2 foresaw. A
+    play to 103 runs past two hours of the measuring machine and was not
+    finished: one was stopped at period 47, holding 8,493 workers with no
+    campaign. Runs: BABYLON_ELECTION_ROAD=smaller,
+    BABYLON_ELECTION_RELIEF_BPS=20000, BABYLON_ELECTION_DECLARE_FROM=39,
+    BABYLON_ELECTION_DOORS_FROM=40, BABYLON_ELECTION_FILE_FROM=42 (and
+    BABYLON_ELECTION_FLOOR_CENTS=3600); BABYLON_ELECTION_CYCLE picks a later
+    cycle. Money was exact at every close.
+
+    Two plays on the default schedule (declare at 8, doors from 41, file
+    at 42) ran to period 58 on 2026-12-19 with relief at twice the unit
+    price and a $36 county pay floor, exit 0, money exact at every close.
+    No seat was won, so no bill was moved and no roll call was held.
+    Larger party's primary at 47: 5,254 for the incumbents, 1,959 for the
+    organization, with 11,379 of 46,809 households reached. Petition's
+    general at 51: 3,465 to 2,364, with 17,796 of 46,806 reached. The
+    fourth run's $36 pledge alone took 847 and 633. The county's relief
+    session paid its 70,993 units ($3.68 million a period) to period 20
+    and nothing from 21 on. Its first-class claims passed its budget, it
+    borrowed from 22, it skipped its debt service from 33, and its rate
+    reached the 18 per cent cap at 40; it owed $1.66 billion at 58. The
+    count still values each relief household's units at the price in
+    force whether or not the session paid them, so the standing vote
+    counts relief the county does not pay, and a relief law won would pay
+    nothing while the bind holds. Whether the count reads relief as paid
+    is open for the Director. Runs: BABYLON_ELECTION_ROAD=larger or
+    petition, BABYLON_ELECTION_RELIEF_BPS=20000,
+    BABYLON_ELECTION_FLOOR_CENTS=3600, BABYLON_TICK_PERIODS=58.
+
+    Steps 0 to 6, 8 and 10 to 14 of the build plan are built on
+    claude/project-thread-20k0bz (2026-12-16 and 17, commits 77416f2 to
+    8f0b1b9): law rows and bodies, the count and the primary with the
+    standing slate, parties, lines and candidacies, the organization's
+    campaign acts (declare, file on a line or by petition, canvass,
+    members to doors, move a bill), the county's period holding the
+    filings, the primary, the general, the seating, the roll call and the
+    law, the county pay floor's rate orders, the readers (known only and
+    full), and the development fixture with ten seats. Step 7 and the
+    client's part of step 14 belong to another thread.
+
+    Step 9, fourth run 2026-12-17 after 24791d0: a person away is one
+    household's county pay (R5), so the holder's standing vote pools.
+    Two plays with a $36 pledge ran to period 58, exit 0, money exact, no
+    engine error, and no seat won, so no bill was moved. Larger road's
+    primary at 47: 5,252 for the incumbents, 847 for the organization (the
+    third run's $36 play: 9,638 to 2,355). Petition's general at 51: 3,684
+    to 633 (third run, $20: 7,596 to 45). The holder's standing vote in
+    district 1 fell by 45 to 52 per cent; reach (11,371 and 17,789 of
+    about 46,800 households) is still the limit. Wayne's opening is
+    unchanged (95,444).
+
+    Step 9, third run 2026-12-17 after 09abc1b: the count is held on the
+    game's real tick on every road, and no road wins a seat. People at work
+    away at a county-funded crew are paid with their home crew's rows (R5),
+    so AwayAtCountyCrew is gone. Every campaign road ran to period 56,
+    exit 0, money exact: primary at 47, general at 51, seating at 53. Seat
+    1 only was contested. Larger road: primary 9,638 for the incumbents,
+    0 for the organization; no general. Smaller road: the organization is
+    the smaller party's nominee unopposed; general 7,563 to 46. Petition:
+    general 7,596 to 45. No motion, roll call or law. The programme's $20
+    county pay floor is under every funded crew's rate at 47 ($20.63 to
+    $35.09), so it lifts almost nobody. Reached payroll households see no
+    gain and stay home, and the unreached keep the holder. An extra larger
+    play pledging $36 took 2,355 votes in the primary against the same
+    9,638. Membership at 56: 8,488 in the baseline, 5,196 on the larger and
+    petition roads, 8,648 on the smaller. The away rule spreads a host's
+    pay over all of a home crew's people, which can add many households to
+    the holder's standing vote; not yet measured. Wayne's opening is
+    unchanged (95,444).
+
+    Step 9, rerun 2026-12-17 after 95c62a8 and ceee9e9: still no count on
+    the game's real tick. The county's pay is fixed (the rate the period
+    paid; a crew's wages shared exactly among its people, R5), and the
+    larger and smaller roads now stop at period 47 with the count's own
+    designed refusal AwayAtCountyCrew: six of the seven crews the county
+    funds have people at work whose households the roster holds under
+    another crew (all of crews 98 and 171, 2,158 of crew 176's 15,007).
+    The rule for their county pay needs a ruling (options in the summary).
+    Periods 1 to 46 of the reruns are byte-identical to the first plays.
+
+    Step 9 was first measured, 2026-12-17, and it found that no count can be
+    taken on the game's real tick. The driver is the ignored test
+    babylon-persistence tests/national_elections_play.rs (a71b88b). It
+    plays the game's country in memory (seed 319, adjusted/tick-third),
+    growing the organization by ADR363's policy, with one play for each
+    road: none, the larger party's primary, the smaller party's primary,
+    and the petition. The organization grew to 3,216 workers on the
+    campaign roads by period 41 and to 8,488 in the baseline by 47.
+    Members at doors reached about 1,600 households of the home district
+    a period. Every road filed at period 42, and the petition held 3,322
+    signatures against 900. Every road was then refused at period 47 with
+    CountyReview(CountyPay). county_government::county_pay requires each
+    county-funded wage crew's accrued wages to divide exactly into whole,
+    equal hours per person at the crew's rate. It also reads the rate from
+    the closed state, not the rate the period paid. On the game no funded
+    crew passed in periods 2 to 5, and a crew's hours never divide equally
+    among its people (crew 17: 45,918 hours for 287 people). That refusal is
+    designed and tested, so it was not changed. The rule for an unequal
+    split needs a ruling (the options are in the summary). No primary,
+    general, seat, roll call or law was measured. The plays also found that
+    a filing never read the organization's funds on the real tick (every
+    party filing resolved FilingFeeShort). That bug was fixed test-first in
+    2366452. A play without a campaign is byte-identical to every campaign
+    play until the campaign is declared, and identical across two runs.
+    Summary and logs: the project files' elections-plays/SUMMARY.md.
+  build_plan: |
+    Section F of the design. Engine 17.5 thread-days and client 3, each step
+    test-first. Steps 0 to 2 (4 days) are built.
+    0. Capture the body's Observed terms and the calendar (0.5). Built.
+    1. Law rows and bodies, babylon-practice-contract government/ (1.5).
+       Built.
+    2. The count, government/election.rs, with the mutation test (2). Built.
+    3. The organization's acts and two public record kinds (2).
+    4. The county's period holds the government, in babylon-tick (1.5).
+    5. Moving a bill; the order when short; the county pay floor (1.5).
+    6. Readers in babylon-persistence (1).
+    7. The client's two readings and one notice, by another thread (2).
+    8. A development fixture: the organization opens with seats (0.5).
+    9. Measured 52-period plays with a campaign, one on each road, and this
+       record (1.5).
+    10. Parties, lines and candidacies: government/party.rs, a seat's line,
+        the Observed election-law rows, the qualifying period and the
+        nominees' news, game.toml; re-pins the game's defines digest (1).
+    11. The primary count and the standing slate: government/ballot.rs,
+        government/primary.rs, election.rs; the line test (1.5).
+    12. Filing on a line or without; the petition; the incumbents' filing
+        as an act of EventActor::Organization (1.5).
+    13. The county's period holds the primary; the incumbents file at the
+        filing period; a campaign ends at its general count (1).
+    14. Readers of lines, candidacies and both counts (0.5); the client's
+        part, by another thread (1).
+    Lanes: a second engine thread takes 10 and 11 now (2.5 days). The first
+    takes 3, 12, 4, 13, 5, 6, 14, 8 and 9 (11 days against about 12), and
+    needs 10 by its day 2 and 11 by its day 5. The client lane takes 7 and
+    the client's part of 14 (3 days) once step 6's types exist. It fits only
+    if nothing slips.
+    Cut first if a lane runs late, each cut needing the Director's word:
+    step 8; the road without party affiliation of step 12; the county pay
+    floor of step 5; the members' door order of step 3.
+  contract_disposition: |
+    Proposed. Additive: OrganizerChoice gains the campaign acts, both
+    filings among them; the public venue gains the campaign's record kinds,
+    the candidacy and its petition among them; a Seat gains its line;
+    babylon-practice-contract gains a government module with parties,
+    ballots and the primary; the organization's book and CountyReviewState
+    gain fields written only when they hold something, the government's
+    candidacies and nominees among them. The incumbents' filing is an act
+    of EventActor::Organization in the existing schema. laws.rs is not
+    edited. No file of PR 1231 is edited in the slice. ADR362's
+    choose_debt_order is skipped only while an order row is in force. No
+    rule of babylon-material-circuit is edited.
+  verification: |
+    Steps 0 to 2 are built and tested on the branch. Checked there: a table
+    in game.toml moved one pinned digest, the national game's captured
+    defines, re-pinned in 343672f, and Wayne's opening pins did not move;
+    every workplace the county's account funds is a workplace of the
+    roster's crews (5a1c342). Measured there: at the opening 95,444 of
+    700,591 households stand to keep the holder (24,451 on the county's
+    payroll only, 70,301 on relief only, 692 on both), 6,340 to 6,391 a
+    seat, with every group given an hour for each household; the test pins
+    no figure. Assumptions to confirm at the named steps: validate_orders
+    admits a rate order for a county-funded workplace (step 5); City PD
+    opens a case from any venue record that carries an organizer receipt
+    (step 3); parties and lines move no pin but the national game's
+    captured defines digest (step 10); the count takes a standing slate and
+    the reached slates without changing step 2's tests at the opening (step
+    11); the incumbents' filing needs no cash purpose (step 12); a
+    campaign's reach can end at its general count without moving the bytes
+    of a play with no campaign (step 13).
+  related:
+    - ADR300_amendment_am_no_imposed_functional_form
+    - ADR323_the_pay_fight
+    - ADR329_amendment_an_storms_and_dice
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted
+    - ADR334_the_world_outside_design_approved_holders_franchise_cast
+    - ADR340_events_are_the_schema_agenda_items_god_mode_pages
+    - ADR341_a_playable_country_for_v1
+    - ADR342_class_as_a_hypergraph
+    - ADR344_city_pd_detains_known_organizers
+    - ADR345_amendment_ao_designed_numbers_for_play
+    - ADR352_in_game_wiki_card_contract
+    - ADR362_a_short_county_chooses_creditors_or_city_pd
+    - ADR363_the_organization_grows_before_a_call

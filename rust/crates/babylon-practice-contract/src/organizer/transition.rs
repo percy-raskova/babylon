@@ -286,11 +286,24 @@ pub(super) fn intent_for_authorized_commitment(
             vec![],
         ),
         // A declaration is the organization working on itself. It carries no control: the node it
-        // declares is the evidence the intent names, so two declarations are two intents.
-        OrganizerChoice::DeclareDoctrine { .. } => (
+        // declares is the evidence the intent names, so two declarations are two intents. The
+        // campaign's acts on itself and on the county's body are the organization working on
+        // itself too; the act is the evidence the intent names.
+        OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => (
             PracticeId::Organize,
             PracticeTargetTag::Organization,
             target_identity(b"babylon.organizer-target.v1", config.controlled_actor_id),
+            vec![],
+        ),
+        // A canvass organizes the households of its hex: the hex is what it aims at.
+        OrganizerChoice::Canvass { site } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            target_identity(b"babylon.organizer-canvass-target.v1", site),
             vec![],
         ),
         // The organization stops what it keeps standing (control 3, as a pause), aimed at itself.
@@ -325,6 +338,11 @@ pub(super) fn intent_for_authorized_commitment(
             digests
         } else if let OrganizerChoice::DeclareDoctrine { node } = commitment.command.choice {
             vec![node]
+        } else if super::campaign::act_hours(config, commitment.command.choice).is_some() {
+            vec![super::contract::identity(
+                b"babylon.organizer-campaign-act.v1",
+                &commitment.command.choice,
+            )?]
         } else if commitment.command.choice == OrganizerChoice::Collect {
             let row = config
                 .collection
@@ -617,7 +635,7 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             Some(OrganizerOutcome::WorkplaceInvestigated)
         }
-        _ => None,
+        _ => super::campaign::issued(choice),
     }
 }
 
@@ -637,7 +655,12 @@ fn partner_for_choice(
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
-        | OrganizerChoice::DeclareDoctrine { .. } => None,
+        | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => None,
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => Some(&config.workplace_partner),
         OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
             Some(&config.neighborhood_partner)
@@ -1040,6 +1063,10 @@ pub fn resolve_organizer_practice_with_time(
             &mut receipt,
             &mut entries,
         )?;
+    } else if super::campaign::fee_short(config, choice, material_support.funds_micros) {
+        // The fee is judged before any hour is spent: a filing the account cannot cover files
+        // nothing and spends nothing.
+        receipt.outcome = OrganizerOutcome::FilingFeeShort;
     } else if let Some(issued) = single_actor_outcome(choice) {
         let intent = practice_intent_with_origin(config, opening, commitment, false)?;
         if let Some(time_use) =
@@ -1066,6 +1093,12 @@ pub fn resolve_organizer_practice_with_time(
                 OrganizerChoice::Agitate { site } => {
                     super::agitation::hold(config, &mut next, site)?;
                 }
+                OrganizerChoice::DeclareCampaign { .. }
+                | OrganizerChoice::FileCandidacy { .. }
+                | OrganizerChoice::Canvass { .. }
+                | OrganizerChoice::MoveBill { .. } => {
+                    super::campaign::resolved(config, &mut next, &receipt, &mut entries)?;
+                }
                 _ => {}
             }
         } else {
@@ -1078,6 +1111,9 @@ pub fn resolve_organizer_practice_with_time(
     } else if choice == OrganizerChoice::WithdrawStrike {
         next.strike_call = None;
         receipt.outcome = OrganizerOutcome::StrikeWithdrawn;
+    } else if let OrganizerChoice::SendMembers { to } = choice {
+        super::campaign::send_members(config, &mut next, to, facts.period)?;
+        receipt.outcome = OrganizerOutcome::MembersSent;
     } else if required > super::contract::committed_hours(config, config.controlled_actor_id)? {
         // A saved practice can lose eligibility between periods; no invented
         // resource refill or silent execution replaces missing commitments.
@@ -1165,6 +1201,38 @@ fn set_time_witness(
     Ok(())
 }
 
+/// The contact of a reinforcement, a hold or a resumed routine with the partner `partner_actor_id`:
+/// a contact product where the partner took part, and the contact uncompleted otherwise.
+fn make_contact(
+    config: &OrganizerConfig,
+    next: &mut OrganizerState,
+    receipt: &mut OrganizerReceipt,
+    partner_actor_id: u64,
+) -> Result<(), OrganizerError> {
+    if receipt.partner_response != OrganizerPartnerResponse::Participated {
+        receipt.outcome = OrganizerOutcome::ContactUncompleted;
+        return Ok(());
+    }
+    let period = next.period;
+    let receipt_id = receipt.receipt_id;
+    let product_id = super::contract::organizer_contact_product_id(
+        receipt_id,
+        config.controlled_actor_id,
+        partner_actor_id,
+        period,
+    )?;
+    receipt.contact_product_id = Some(product_id);
+    receipt.outcome = OrganizerOutcome::ContactCompleted;
+    next.contact_products.push(OrganizerContactProduct {
+        product_id,
+        receipt_id,
+        actor_id: config.controlled_actor_id,
+        partner_actor_id,
+        produced_period: period,
+    });
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "the practice executor binds one receipt to its exact state, evidence and supplied budgets"
@@ -1244,25 +1312,7 @@ fn execute_practice(
             }
         }
         OrganizerChoice::Reinforce | OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
-            if receipt.partner_response == OrganizerPartnerResponse::Participated {
-                let product_id = super::contract::organizer_contact_product_id(
-                    receipt_id,
-                    config.controlled_actor_id,
-                    partner.actor_id,
-                    period,
-                )?;
-                receipt.contact_product_id = Some(product_id);
-                receipt.outcome = OrganizerOutcome::ContactCompleted;
-                next.contact_products.push(OrganizerContactProduct {
-                    product_id,
-                    receipt_id,
-                    actor_id: config.controlled_actor_id,
-                    partner_actor_id: partner.actor_id,
-                    produced_period: period,
-                });
-            } else {
-                receipt.outcome = OrganizerOutcome::ContactUncompleted;
-            }
+            make_contact(config, next, receipt, partner.actor_id)?;
         }
         OrganizerChoice::PauseStanding
         | OrganizerChoice::Collect
@@ -1273,7 +1323,12 @@ fn execute_practice(
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
-        | OrganizerChoice::DeclareDoctrine { .. } => return Err(OrganizerError::InvalidCommitment),
+        | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => return Err(OrganizerError::InvalidCommitment),
     }
     Ok(())
 }

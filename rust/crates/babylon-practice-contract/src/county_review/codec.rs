@@ -6,6 +6,7 @@ use babylon_kernel::content_digest;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::government::{self, CountyGovernment};
 use super::roster;
 use super::session::SessionRecord;
 use super::types::{
@@ -32,6 +33,10 @@ pub struct CountyReviewState {
     pub last_facts: Option<CountyPeriodFacts>,
     /// The last session held. A period before the first session leaves it as it was.
     pub last_session: Option<SessionRecord>,
+    /// The county's government once a count has been taken (ADR364): absent, and no field written,
+    /// while the Commission stands as it opened, so a state with none keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub government: Option<CountyGovernment>,
 }
 
 /// The wire schema a state must carry: the moves schema when its roster holds people working away or
@@ -62,14 +67,15 @@ fn state_domain(schema_version: u32) -> &'static [u8] {
     }
 }
 
-/// Checks the stored state against the configuration: the schema, the roster, the facts' shape and
-/// the last session's rows, which must follow one another by key.
+/// Checks the stored state against the configuration: the schema, the roster, the facts' shape,
+/// the government, if any, and the last session's rows, which must follow one another by key.
 ///
 /// # Errors
 ///
 /// `UnsupportedSchema`, the refusals of the configuration and the roster, `FactsShape`,
-/// `StateShape` for a session with no facts, `SizeLimit` and `RosterNotCanonical` for a session
-/// with too many or unsorted rows, and `UnknownGroup` for a row outside the configuration.
+/// `GovernmentShape` for a government that is not the county's, `StateShape` for a session with no
+/// facts, `SizeLimit` and `RosterNotCanonical` for a session with too many or unsorted rows, and
+/// `UnknownGroup` for a row outside the configuration.
 pub fn validate_county_review_state(
     config: &CountyReviewConfig,
     state: &CountyReviewState,
@@ -79,6 +85,9 @@ pub fn validate_county_review_state(
     roster::validate_roster(config, &state.roster)?;
     if let Some(facts) = &state.last_facts {
         roster::check_facts_shape(config, facts)?;
+    }
+    if let Some(held) = &state.government {
+        government::validate_government(config, held)?;
     }
     let Some(session) = &state.last_session else {
         return Ok(());

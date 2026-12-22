@@ -5,16 +5,28 @@
 
 mod adjustment_receipt;
 mod agency_paid_receipt;
+#[cfg(test)]
+mod campaign_fee_tests;
+#[cfg(test)]
+mod campaign_slates_tests;
 mod city_pd;
 pub mod city_pd_detention;
 pub(crate) mod city_pd_execution;
 pub mod city_pd_stoppage;
 #[cfg(test)]
 mod county_debt_bind_tests;
+pub(crate) mod county_government;
+#[cfg(test)]
+mod county_government_tests;
+pub(crate) mod county_law;
+#[cfg(test)]
+mod county_law_tests;
 mod county_review;
 pub(crate) mod county_review_execution;
 #[cfg(test)]
 mod county_review_tests;
+#[cfg(test)]
+mod county_seats_fixture_tests;
 mod opening_receipt;
 mod order_receipt;
 pub mod state_tree_turn;
@@ -43,6 +55,7 @@ mod maintenance_receipt;
 #[cfg(test)]
 mod mechanized_tests;
 
+mod campaign_fee;
 mod doctrine_purchase;
 mod monetary_receipt;
 
@@ -97,6 +110,8 @@ pub use agency_paid_receipt::{validate_committed_nonpaid, AgencyPaidReceipt};
 pub use city_pd::{
     CityPdAttempt, CityPdRegister, CityPdRegisterError, DecodedCityPdAttemptEvidence,
 };
+pub use county_government::county_body_as_it_stands;
+pub use county_law::register_of as county_law_register;
 pub use county_review::{
     CountyGroupLabor, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };

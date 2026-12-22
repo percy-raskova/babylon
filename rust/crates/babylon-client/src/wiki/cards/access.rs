@@ -449,7 +449,7 @@ pub(crate) fn class_graph(request: &CardRequest) -> Result<&CountyClassGraph, Ca
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::class_graph::read::{self, ClassGraphKey};
+    use crate::class_graph::read::{self, ClassGraph, ClassGraphKey};
     use crate::classes::mapping::fixture;
     use crate::observer::{ObservationContext, Perspective};
     use crate::test_support::EnvVarGuard;
@@ -606,8 +606,8 @@ mod tests {
         }
     }
 
-    fn full(graph: CountyClassGraph) -> read::ClassGraph {
-        read::ClassGraph::Full(Box::new(graph))
+    fn full(graph: CountyClassGraph) -> ClassGraph {
+        ClassGraph::Full(Box::new(graph))
     }
 
     #[test]

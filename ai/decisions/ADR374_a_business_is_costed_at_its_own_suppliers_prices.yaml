@@ -43,7 +43,15 @@ ADR374_a_business_is_costed_at_its_own_suppliers_prices:
     R2. An input the business has no priced supplier of is still reckoned at
     the highest price posted. Services keep their providers' shared price.
   measured: |
-    The runs of 90 periods are under way and are entered here before merge.
+    Read with ADR373, ADR374 and ADR375 together, on the real tick, nobody
+    acting, under the three session names of ADR343. `adjusted/tick-third`
+    ran 74 periods with every region abroad alive: everyone at work 3.40
+    billion at period 1, 3.54 at 13, 3.36 at 52. `adjusted/national-tick`
+    ran 57 periods and lost Sub-Saharan Africa from period 38;
+    `adjusted/tick-read` ran 41 and lost India from period 8. What was left
+    is ADR377.
+    West Asia and North Africa, which had fallen from 42.7 to 0.7 billion
+    hours, held between 40 and 47 billion in all three.
   alternatives_rejected:
     - >-
       Pay for a machine at the price of the day it was ordered: it would hide

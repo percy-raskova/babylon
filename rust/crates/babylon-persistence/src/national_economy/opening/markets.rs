@@ -1581,8 +1581,13 @@ fn has_maker(builder: &Builder<'_>, key: &str) -> bool {
 /// into the same rows by `add_procurement`, with no opening stock of its own) goes with the old target: those
 /// inputs are bought as they are used. Schema 7 keeps every byte. It runs after `shop_offers`, because the
 /// rows and every site's stock are complete only there.
+///
+/// The adjusted economy keeps every row as it was written (ADR377). There the engine sizes a row to the labour
+/// its plan asks (`inputs_follow_labour`), by the need over the sum of the rows' maximum purchases, so the
+/// target already comes to the buffer in periods of the people at work, which is the opening stock. A target
+/// cut here to the people at work would be cut to them twice.
 fn open_at_restocking_target(builder: &mut Builder<'_>) -> Result<()> {
-    if builder.policy.trades != TradeSet::Twelve {
+    if builder.policy.trades != TradeSet::Twelve || builder.policy.economy_adjustment {
         return Ok(());
     }
     let opening = &mut builder.opening;

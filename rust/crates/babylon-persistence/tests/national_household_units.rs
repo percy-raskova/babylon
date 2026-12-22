@@ -3525,6 +3525,49 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     );
 }
 
+/// ADR377: in the adjusted economy the first restocking replaces what the first period used. The engine sizes a
+/// buyer's rows of a good to `target x need / (sum of maximum purchases)`, with `need` a period's use at the
+/// batches planned, so the target must come to the stock the buyer opens with: two periods of that use. It came
+/// to nine tenths of it abroad, and every maker's first orders fell short by a fifth.
+#[test]
+fn a_workplace_first_restocks_what_its_people_used() {
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let opening = adjusted.opening();
+    let mut rows: BTreeMap<_, (u128, u128)> = BTreeMap::new();
+    for row in &opening.policies.replenishment {
+        let entry = rows
+            .entry((row.buyer_site_id, row.good_id, row.unit_id))
+            .or_default();
+        entry.0 = entry.0.max(u128::from(row.target_stock));
+        entry.1 += u128::from(row.maximum_purchase);
+    }
+    let periods = 2_u128;
+    let mut checked = 0_u64;
+    for site in &opening.sites {
+        let [process] = site.processes.as_slice() else {
+            continue;
+        };
+        for stock in &site.opening_stock {
+            let key = (site.site_id, stock.amount.good_id, stock.amount.unit_id);
+            let Some(&(target, caps)) = rows.get(&key) else {
+                continue;
+            };
+            let held = u128::from(stock.amount.quantity);
+            if held == 0 || caps == 0 || process.planned_batches == 0 {
+                continue;
+            }
+            let output = u128::from(process.output_buffer);
+            if output > 0 && held == output {
+                continue; // its own product
+            }
+            let sized = (target * (held / periods)).div_ceil(caps);
+            assert_eq!(sized, held, "{} restocks to its opening stock", site.label);
+            checked += 1;
+        }
+    }
+    assert!(checked > 10_000, "{checked} rows read");
+}
+
 /// The money of a compiled opening: every account's cash and every reserve.
 fn compiled_money(compiled: &CompiledEconomicOpening) -> i128 {
     let CircuitAccounting::Monetary(economy) = &compiled.state.accounting else {

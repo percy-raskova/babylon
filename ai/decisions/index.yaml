@@ -56,7 +56,13 @@ meta:
   # ADR373 to ADR375 = the opening fitted to the game's own world, costs at one's
   # own suppliers' prices, the public token price first (mainline, above ADR372).
   # ADR376 = the local fulfillment limit (written on a lane branch as ADR372).
+  # ADR377 = the first reorder is what was used (mainline).
 decisions:
+  ADR377_a_workplace_first_reorders_what_it_used:
+    title: In the adjusted economy a workplace opens at its restocking target, so its first order is what it used, and a target is cut to the people at work once and not twice
+    status: accepted
+    date: '2026-12-22'
+    file: ADR377_a_workplace_first_reorders_what_it_used.yaml
   ADR376_local_fulfillments_and_the_public_money_loop:
     title: The local fulfillment family holds every household need and want hand-over; closing the public money loop (grants sized to a shortfall, the rest to household support, payouts without a period cap) was built and measured, does not stop the quiet country's slide, and is not adopted
     status: accepted

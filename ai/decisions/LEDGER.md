@@ -168,6 +168,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR377](ADR377_a_workplace_first_reorders_what_it_used.yaml) | 2026-12-22 | accepted | In the adjusted economy a workplace opens at its restocking target, so its first order is what it used, and a target is cut to the people at work once and not twice |  |
 | [ADR376](ADR376_local_fulfillments_and_the_public_money_loop.yaml) | 2026-12-18 | accepted | The local fulfillment family holds every household need and want hand-over; closing the public money loop (grants sized to a shortfall, the rest to household support, payouts without a period cap) was built and measured, does not stop the… |  |
 | [ADR375](ADR375_a_public_services_token_price_is_paid_first.yaml) | 2026-12-22 | accepted | A household pays the token price of a public service before the services that clear by price, so that no one is refused a school or a clinic because the rent came first |  |
 | [ADR374](ADR374_a_business_is_costed_at_its_own_suppliers_prices.yaml) | 2026-12-22 | accepted | What a batch costs a business is reckoned at what its own suppliers ask, and not at the dearest price anyone posts anywhere |  |

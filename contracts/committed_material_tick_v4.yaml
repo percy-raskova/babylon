@@ -598,7 +598,11 @@ receipts:
     - Procurement has distinct parties; checked on-hand plus outstanding inbound determines stock position.
     - Desired procurement cannot exceed target minus position; admitted cannot exceed desired.
     - Checked dispatch plus unshipped plus buffer determines target output; closing stock reduces wanted output.
-    - Planned batches are zero exactly when wanted output is zero and cannot exceed wanted units.
+    - >-
+      A plan is never more than dispatch plus unshipped plus what closing stock lacks of the buffer, and never
+      nothing where the target is above closing stock. A maker that closes its gap in parts (ADR379) plans between
+      the two; the receipt does not say which rule planned it.
+    - Planned batches cannot be zero while the whole gap wants output, and cannot exceed the most a plan may want.
     - Exact batches need the absent positive output-per-batch coefficient; a standalone row cannot prove it.
     - Old and next prices are positive; fixed or hold decisions retain the same price.
     - Unserved-demand decisions require unserved quantity and cannot reduce price; ceilings can retain it.

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use super::{
     CompanyDistributionReceipt, DistributionReceipt, PublicAllocation, PublicBudget,
-    PublicSpendingRule, Result, TaxReceipt,
+    PublicSpendingRule, PublicTransferTreatment, Result, TaxReceipt,
 };
 use crate::{AccountId, MaterialCatalog, MaterialCircuitError, PublicAccountId};
 use babylon_kernel::currency::Currency;
@@ -121,6 +121,84 @@ pub(super) fn offers(budget: Currency, rows: &[PublicAllocation]) -> Result<Vec<
         .collect())
 }
 
+/// Whether the catalog's market policy sizes operating grants to their recipients' shortfalls (ADR381).
+pub(crate) fn covers_shortfalls(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.public_grants_cover_shortfalls)
+}
+
+/// What a provider's cash lacks of what it keeps (ADR381): the floor under which it pays its owners nothing and
+/// its need of a period, less its cash, never under nothing.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn shortfall(kept: Currency, cash: Currency) -> Result<Currency> {
+    Ok(super::sub(kept, cash)?.max(super::zero()))
+}
+
+/// One row's offer and what its receipt asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RowOffer {
+    pub offer: Currency,
+    pub requested: Currency,
+}
+
+/// What a budget offers each row of one account, in the rows' order, and what each row's receipt asks for
+/// (PER-380): each row its share of the budget (`offers`), asking for its standing amount or the offer where
+/// that is more.
+///
+/// Where `caps` holds a cap for a row (ADR381, an operating grant's recipient's shortfall), the row is offered
+/// no more than its cap and asks for no more. Where `pass_on` is set, what the capped rows leave is offered to
+/// the account's household support rows, each its share by their amounts, and each of them asks for at least
+/// what it is offered; without such rows, or without `pass_on`, it is offered to no row.
+///
+/// # Errors
+/// As `offers`; `FinancialInvariant` when `caps` is not one entry a row.
+pub(super) fn row_offers(
+    budget: Currency,
+    rows: &[PublicAllocation],
+    caps: Option<&[Option<Currency>]>,
+    pass_on: bool,
+) -> Result<Vec<RowOffer>> {
+    let mut sized: Vec<RowOffer> = offers(budget, rows)?
+        .into_iter()
+        .zip(rows)
+        .map(|(offer, r)| RowOffer {
+            offer,
+            requested: r.amount_per_period.max(offer),
+        })
+        .collect();
+    let Some(caps) = caps else {
+        return Ok(sized);
+    };
+    if caps.len() != rows.len() {
+        return Err(MaterialCircuitError::FinancialInvariant);
+    }
+    let mut left = super::zero();
+    for (row, cap) in sized.iter_mut().zip(caps) {
+        if let Some(cap) = cap {
+            left = super::add(left, super::sub(row.offer, row.offer.min(*cap))?)?;
+            row.offer = row.offer.min(*cap);
+            row.requested = row.requested.min(*cap);
+        }
+    }
+    let support: Vec<usize> = (0..rows.len())
+        .filter(|&i| rows[i].treatment == PublicTransferTreatment::HouseholdIncomeSupport)
+        .collect();
+    if !pass_on || support.is_empty() || left <= super::zero() {
+        return Ok(sized);
+    }
+    let support_rows: Vec<PublicAllocation> = support.iter().map(|&i| rows[i].clone()).collect();
+    for (&i, extra) in support.iter().zip(offers(left, &support_rows)?) {
+        let row = &mut sized[i];
+        row.offer = super::add(row.offer, extra)?;
+        row.requested = row.requested.max(row.offer);
+    }
+    Ok(sized)
+}
+
 /// What each public account received in the period the receipts close: the taxes collected for it, and what
 /// the workplaces and the companies it owns paid it. An account that received nothing has no entry.
 ///
@@ -170,7 +248,10 @@ pub(super) fn write_budgets(
 
 #[cfg(test)]
 mod tests {
-    use super::{idle_cash_budget, offers, received, standing, write_budgets};
+    use super::{
+        idle_cash_budget, offers, received, row_offers, shortfall, standing, write_budgets,
+        RowOffer,
+    };
     use crate::{
         AccountId, CompanyDistributionReceipt, CompanyId, DistributionReceipt,
         FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId, PublicAllocation,
@@ -276,6 +357,72 @@ mod tests {
         let rows = [row(300), row(100)];
         assert_eq!(micros(&offers(money(0), &rows).expect("offers")), [0, 0]);
         assert_eq!(micros(&offers(money(7), &[]).expect("offers")), [0_i128; 0]);
+    }
+
+    fn support(amount: i128) -> PublicAllocation {
+        PublicAllocation {
+            recipient: AccountId::Household(FinalDemandPrincipalId::from_bytes([4; 32])),
+            treatment: PublicTransferTreatment::HouseholdIncomeSupport,
+            priority: 1,
+            ..row(amount)
+        }
+    }
+
+    fn sized(offered: &[RowOffer]) -> Vec<(i128, i128)> {
+        offered
+            .iter()
+            .map(|o| (o.offer.micro_units(), o.requested.micro_units()))
+            .collect()
+    }
+
+    #[test]
+    fn without_caps_each_row_asks_its_amount_or_its_offer() {
+        let rows = [row(300), support(100)];
+        let offered = row_offers(money(800), &rows, None, true).expect("offers");
+        assert_eq!(sized(&offered), [(600, 600), (200, 200)]);
+        let offered = row_offers(money(200), &rows, None, true).expect("offers");
+        assert_eq!(sized(&offered), [(150, 300), (50, 100)]);
+    }
+
+    #[test]
+    fn a_grant_is_capped_at_its_shortfall_and_the_rest_goes_to_household_support() {
+        // 1,000 offered 600 / 200 / 200; the first grant lacks 100, the second nothing.
+        let rows = [row(300), row(100), support(60), support(40)];
+        let caps = [Some(money(100)), Some(money(0)), None, None];
+        let offered = row_offers(money(1_000), &rows, Some(&caps), true).expect("offers");
+        // 600 - 100 + 200 left: 700, dealt 60:40 to the support rows on top of their 120 and 80.
+        assert_eq!(
+            sized(&offered),
+            [(100, 100), (0, 0), (540, 540), (360, 360)]
+        );
+        let total: i128 = offered.iter().map(|o| o.offer.micro_units()).sum();
+        assert_eq!(total, 1_000, "the budget is offered whole");
+    }
+
+    #[test]
+    fn a_book_or_an_account_without_support_keeps_what_the_grants_leave() {
+        let rows = [row(300), support(100)];
+        let caps = [Some(money(50)), None];
+        let kept = row_offers(money(400), &rows, Some(&caps), false).expect("offers");
+        assert_eq!(sized(&kept), [(50, 50), (100, 100)]);
+        let only =
+            row_offers(money(300), &[row(300)], Some(&[Some(money(50))]), true).expect("offers");
+        assert_eq!(sized(&only), [(50, 50)]);
+    }
+
+    #[test]
+    fn a_shortfall_is_what_the_cash_lacks_of_the_floor() {
+        assert_eq!(shortfall(money(100), money(30)), Ok(money(70)));
+        assert_eq!(shortfall(money(100), money(130)), Ok(money(0)));
+        assert_eq!(shortfall(money(0), money(0)), Ok(money(0)));
+    }
+
+    #[test]
+    fn caps_are_one_a_row() {
+        assert_eq!(
+            row_offers(money(10), &[row(1), row(1)], Some(&[None]), true),
+            Err(MaterialCircuitError::FinancialInvariant)
+        );
     }
 
     #[test]

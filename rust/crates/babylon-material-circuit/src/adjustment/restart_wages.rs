@@ -4,7 +4,8 @@
 //! the wages of the hours its plan asks for the next period that its inputs on hand can use, less the cash it
 //! holds. The owner pays it out of what is left of its spare after the restart, or puts in nothing when that does
 //! not cover it. The money is capital, as the restart's is: it is never paid back, never earnings, and gives the
-//! owner no claim beyond the ownership it holds.
+//! owner no claim beyond the ownership it holds. Where owners restart in part (ADR380), an owner whose spare does
+//! not cover the wages but covers those of one batch puts in what is left of its spare.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -33,6 +34,9 @@ struct Ask {
     a_batch: i128,
     /// The wages less the cash it holds.
     money: i128,
+    /// The least its owner may put in: the money, or the wages of one batch less the cash where owners restart in
+    /// part.
+    least: i128,
     /// The units its buyers could pay for at its quote and were not sold.
     turned: u64,
 }
@@ -117,6 +121,7 @@ fn asks(
         |row| row.process_id,
         |row| (row.unit_id, row.quantity_per_batch),
     );
+    let in_part = restart::in_part(catalog);
     let mut asks = Vec::new();
     for &site in sites.difference(tested) {
         let Some(&process) = tables.plant.process_at.get(&site) else {
@@ -154,6 +159,11 @@ fn asks(
                 site,
                 a_batch,
                 money,
+                least: if in_part {
+                    restart::least_to_put_in(money, a_batch, cash)
+                } else {
+                    money
+                },
                 turned,
             });
         }
@@ -179,24 +189,13 @@ pub(super) fn put_in_wages(
     for ask in asks {
         let owner = tables.holder_of(ask.site);
         let left = owner.and_then(|owner| spares.get_mut(&owner));
-        let paid = match left {
-            Some(left) if *left >= ask.money => {
-                *left -= ask.money;
-                true
-            }
-            _ => false,
-        };
-        if let (true, Some(owner)) = (paid, owner) {
+        let paid = left.map_or(0, |left| restart::paid_out_of(left, ask.money, ask.least));
+        if let (true, Some(owner)) = (paid > 0, owner) {
             let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
                 return Err(MaterialCircuitError::MonetaryInvariant);
             };
-            let transfer = restart::put_in(
-                &mut economy.book,
-                &mut economy.costs,
-                owner,
-                ask.site,
-                ask.money,
-            )?;
+            let transfer =
+                restart::put_in(&mut economy.book, &mut economy.costs, owner, ask.site, paid)?;
             transition.money_transfers.push(transfer);
             moved = true;
         }
@@ -208,7 +207,7 @@ pub(super) fn put_in_wages(
                 test: RestartTest::WithoutCash,
                 inputs_short: false,
                 owner,
-                money: Currency::from_micro_units(if paid { ask.money } else { 0 }),
+                money: Currency::from_micro_units(paid),
                 batch_cost: Currency::from_micro_units(ask.a_batch),
                 turned: ask.turned,
             }));

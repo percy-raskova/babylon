@@ -1,0 +1,60 @@
+ADR379_makers_close_their_gap_a_part_a_period:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a maker brings its stock to its buffer over four periods and not in one, so a small change in sales no longer swings a whole trade between full work and none
+  issue: PER-370
+  evidence_class: Designed (the four periods)
+  authority:
+    - >-
+      ADR343 G1 (Director, 2026-12-05): no period falls more than 6 in a
+      hundred, no year more than 15, and "A slump is fine, a one-way slide
+      is not."
+    - >-
+      ADR343 criterion 6: the periphery, and every region, survives.
+    - >-
+      Marx, *Capital* II, ch. 6: a stock is a condition of the flow of
+      goods. Nothing there says that it is made good within one turnover.
+  context: |
+    A maker planned what its buyers took and waited for, plus its whole
+    buffer, less its whole stock. A buffer is about a period of sales, so a
+    maker that sold a tenth more than it made planned a fifth more, and its
+    suppliers a further fifth on that; when the stock had come back it
+    planned a fifth less. In the European Union, under the name
+    `adjusted/tick-third`, the materials makers ended by making everything in
+    one period and almost nothing in the next. The mines that feed them
+    paid full crews in the empty periods, ran out of money at period 62 and
+    stopped, and the region stopped with them.
+  decision: |
+    R1. In the adjusted economy (`makers_close_the_gap_in_parts`) a maker of
+    a stored good plans what its buyers took and wait for, and one part in
+    four of what its stock lacks of its buffer, rounded up. Where the stock
+    stands above the buffer it plans one part in four of the excess less,
+    rounded down, and never under nothing. Services keep no stock and are
+    not touched.
+
+    R2. The plan's receipt does not say which rule planned it, so its check
+    holds the plan between the two: never more than what was taken, waits and
+    is lacking, and never nothing where the old rule would plan something.
+  measured: |
+    MEASURED379
+  alternatives_rejected:
+    - >-
+      A larger buffer: it makes the swing larger, because the plan answers
+      the whole gap.
+    - >-
+      A plan on the mean sales of several periods: it needs a memory of
+      sales in the state. A part of the gap gives the same calm from what the
+      state holds.
+  consequences: |
+    A trade hit by a sudden shortage takes some periods to fill its shelves
+    again. Its buyers' waiting orders are still planned whole. Catalogs that
+    do not set the flag keep every byte.
+  verification:
+    - recurring/firms.rs a_maker_closes_its_gap_a_part_a_period and stock_reaches_its_buffer_without_passing_it
+    - recurring_receipt.rs a_plan_stands_between_the_whole_gap_and_a_part_of_it
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR377_a_workplace_first_reorders_what_it_used
+    - ADR378_the_regions_abroad_trade_with_each_other_when_short
+    - ADR380_an_owner_restarts_the_part_it_can_pay

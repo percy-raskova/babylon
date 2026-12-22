@@ -1,0 +1,63 @@
+ADR380_an_owner_restarts_the_part_it_can_pay:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy an owner whose spare money covers a batch, but not everything a stopped or penniless workplace could sell, runs it at the size the money pays for
+  issue: PER-370
+  evidence_class: Derived (A17, A19); one batch as the least is the unit the rule already tests
+  authority:
+    - >-
+      ADR314 A17: "A SHUT WORKPLACE STAYS ON THE MAP and comes back through
+      a buyer, a public body or its workers."
+    - >-
+      ADR314 A19: "CAPITAL GOES WHERE PROFIT IS, in rank order under a
+      budget."
+    - >-
+      ADR319: "Slumps end, scars stay."
+  context: |
+    A workplace that stood still for three periods is tested: would its
+    buyers pay for what they were turned away from, can its inputs be had,
+    and does its owner's spare money cover the plan? The plan was everything
+    that was turned away, up to the whole workplace, for two periods. A
+    region abroad has one workplace a trade, so its owner had to find the
+    money for a continent's mines at once or leave them shut.
+
+    The rule for a workplace without cash (`owners_put_in_wages`) was all or
+    nothing in the same way. Under `adjusted/tick-third` the European
+    Union's mines ran out of money at period 62 with buyers turned away.
+    Their owner had 2.8 thousand million dollars to spare, which was not a
+    whole period's wages, so it put in nothing at periods 62 and 63. By 64
+    the mines' own inputs were gone and the region had stopped.
+  decision: |
+    R1. In the adjusted economy (`owners_restart_in_part`) an owner whose
+    spare does not cover the whole money puts in what is left of its spare,
+    if that covers one batch of the workplace's cheapest open line for the
+    same periods. The workplaces are asked in the same order, best earning on
+    its money first, and each takes what it can before the next.
+
+    R2. An owner asked for the wages of a workplace without cash does the
+    same, down to the wages of one batch less the cash held.
+
+    R3. The restart's receipt names the money put in, as before. The test,
+    the owner's floor and the rank do not change.
+  measured: |
+    MEASURED380
+  alternatives_rejected:
+    - >-
+      Restart each workplace at one batch and let it grow from its earnings:
+      a region's trade would take years to come back while its owner's money
+      lies idle.
+    - >-
+      Split a region's trade into several workplaces: ADR334 replaces the
+      regions with traders, and nothing larger is built on them before that.
+  consequences: |
+    A shut trade comes back small and grows from what it sells. The same rule
+    reopens a county's workplace whose owner is short. Catalogs that do not
+    set the flag keep every byte.
+  verification:
+    - adjustment/restart.rs an_owner_restarts_the_part_its_spare_covers, an_owner_pays_the_money_or_what_is_left_or_nothing and the_least_an_owner_puts_in_is_one_batch_s_outlay_less_the_cash_held
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR318_who_carries_a_losing_workplace
+    - ADR319_a_shock_is_not_a_failure
+    - ADR379_makers_close_their_gap_a_part_a_period

@@ -1,0 +1,60 @@
+ADR382_a_workplace_saves_only_what_a_machine_still_lacks:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a workplace sets aside for machines only what they still lack beyond the money it has saved, and pays its owners the rest
+  issue: PER-370
+  evidence_class: Derived (PER-370, accumulation)
+  authority:
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "A slump is fine, a one-way slide
+      is not."
+    - >-
+      ADR314 A19: "CAPITAL GOES WHERE PROFIT IS, in rank order under a
+      budget."
+    - >-
+      The rule of the equipment fund (PER-370): "A workplace whose plan asks
+      for no more machines sets nothing aside", and funds too small for a
+      machine "add up until they reach one".
+  context: |
+    A workplace that turns buyers away wants more machines, and keeps the
+    price of them back from its owners before it pays them. It did so again
+    in every period in which it still wanted them, whatever it had kept
+    before. It may go on wanting them for a long time: the company that
+    owns it weighs its workplaces together and expands in about one period
+    in five, and a maker may have no machine to send. Under
+    `adjusted/tick-third` at period 19 one leisure workplace held 8.4
+    (thousand million dollars) above its floor and a period's costs, wanted
+    machines for 1.4, and kept back all of that period's 0.55. What is kept
+    is never paid out later, so the money left the country's circulation
+    for good. With ADR379 to ADR381 the private workplaces' cash rose from
+    1,931 at period 2 to 2,400 at period 18.
+  decision: |
+    R1. (`equipment_fund_counts_savings`) What a workplace's machines still
+    lack is their price less the cash it held above its equipment floor and
+    its need of a period before this period's income came in. The fund is
+    the least of the period's net income, that figure and the cash above
+    the floor. The owners are paid of the rest, as before.
+
+    R2. When and where a company expands does not change.
+  measured: |
+    MEASURED382
+  alternatives_rejected:
+    - >-
+      Make a company expand at every workplace that is full: how a company
+      weighs its workplaces is the captured policy of an actor in the game,
+      and the money would leave circulation all the same where no maker has
+      a machine.
+    - >-
+      Pay out what was saved before: a workplace would lose the money of a
+      machine it is about to buy, and it is not needed to stop the leak.
+  consequences: |
+    Owners are paid more in a boom. They live and spend in the counties, or
+    abroad. Catalogs that do not set the flag keep every byte.
+  verification:
+    - equipment/fund.rs a_workplace_saves_only_what_its_machines_still_lack
+    - catalog.rs a_fund_that_counts_savings_writes_version_forty_seven
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR381_a_grant_covers_what_a_public_workplace_needs

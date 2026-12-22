@@ -168,6 +168,10 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR382](ADR382_a_workplace_saves_only_what_a_machine_still_lacks.yaml) | 2026-12-22 | accepted | In the adjusted economy a workplace sets aside for machines only what they still lack beyond the money it has saved, and pays its owners the rest |  |
+| [ADR381](ADR381_a_grant_covers_what_a_public_workplace_needs.yaml) | 2026-12-22 | accepted | In the adjusted economy a public workplace is granted what it needs and no more, what is left of a public budget goes to the people out of work, and no workplace holds back earnings above a cap, so public money stops piling up |  |
+| [ADR380](ADR380_an_owner_restarts_the_part_it_can_pay.yaml) | 2026-12-22 | accepted | In the adjusted economy an owner whose spare money covers a batch, but not everything a stopped or penniless workplace could sell, runs it at the size the money pays for |  |
+| [ADR379](ADR379_makers_close_their_gap_a_part_a_period.yaml) | 2026-12-22 | accepted | In the adjusted economy a maker brings its stock to its buffer over four periods and not in one, so a small change in sales no longer swings a whole trade between full work and none |  |
 | [ADR378](ADR378_the_regions_abroad_trade_with_each_other_when_short.yaml) | 2026-12-22 | accepted | In the adjusted economy a buyer abroad can order what its own region cannot sell it from the makers of every other region, and not only from the small counties it was dealt |  |
 | [ADR377](ADR377_a_workplace_first_reorders_what_it_used.yaml) | 2026-12-22 | accepted | In the adjusted economy a workplace opens at its restocking target, so its first order is what it used, and a target is cut to the people at work once and not twice |  |
 | [ADR376](ADR376_local_fulfillments_and_the_public_money_loop.yaml) | 2026-12-18 | accepted | The local fulfillment family holds every household need and want hand-over; closing the public money loop (grants sized to a shortfall, the rest to household support, payouts without a period cap) was built and measured, does not stop the… |  |

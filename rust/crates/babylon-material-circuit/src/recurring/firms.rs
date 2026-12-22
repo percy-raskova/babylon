@@ -885,6 +885,20 @@ fn unshipped_quantities(
     Ok(unshipped)
 }
 
+/// The periods over which a maker brings its stock to its buffer (ADR379): Designed.
+const GAP_PARTS: u64 = 4;
+
+/// What a maker plans to make: what its buyers took and wait for, and one part in `GAP_PARTS` of what its stock
+/// lacks of its buffer, rounded up, or less one part of what its stock holds beyond it, rounded down. A stock
+/// above the buffer is let down as slowly as one below it is built up.
+fn closed_in_parts(flow: u64, buffer: u64, stock: u64) -> u64 {
+    if stock > buffer {
+        flow.saturating_sub((stock - buffer) / GAP_PARTS)
+    } else {
+        flow.saturating_add((buffer - stock).div_ceil(GAP_PARTS))
+    }
+}
+
 pub(crate) fn plan_production(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
@@ -936,6 +950,10 @@ pub(crate) fn plan_production(
     let Some(recurring) = &mut economy.recurring else {
         return Ok(Vec::new());
     };
+    let in_parts = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|rule| rule.makers_close_the_gap_in_parts);
     let mut receipts = Vec::new();
     for policy in &mut recurring.production {
         let output = catalog
@@ -958,7 +976,11 @@ pub(crate) fn plan_production(
             .checked_add(waiting)
             .and_then(|value| value.checked_add(policy.output_buffer))
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        let wanted = target.saturating_sub(stock);
+        let wanted = if in_parts {
+            closed_in_parts(sent.saturating_add(waiting), policy.output_buffer, stock)
+        } else {
+            target.saturating_sub(stock)
+        };
         // Checked ceil division: a partial batch is not a production operation.
         policy.planned_batches =
             wanted / output.quantity_per_batch + u64::from(wanted % output.quantity_per_batch != 0);
@@ -1282,4 +1304,35 @@ pub(crate) fn retire_resolved_purchases(
     }
     state.final_demand_orders = retained;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::closed_in_parts;
+
+    #[test]
+    fn a_maker_closes_its_gap_a_part_a_period() {
+        // Sold 100 with a buffer of 40. Empty shelves ask for 10 more, not 40, and a part is rounded up.
+        assert_eq!(closed_in_parts(100, 40, 0), 110);
+        assert_eq!(closed_in_parts(100, 40, 39), 101);
+        assert_eq!(closed_in_parts(100, 40, 40), 100);
+        // Stock beyond the buffer is let down as slowly, a part rounded down.
+        assert_eq!(closed_in_parts(100, 40, 80), 90);
+        assert_eq!(closed_in_parts(100, 40, 43), 100);
+        // Nothing sold and stock beyond the buffer plans nothing; nothing sold and too little refills the shelf.
+        assert_eq!(closed_in_parts(0, 40, 80), 0);
+        assert_eq!(closed_in_parts(0, 40, 0), 10);
+        assert_eq!(closed_in_parts(u64::MAX, 40, 0), u64::MAX);
+    }
+
+    #[test]
+    fn stock_reaches_its_buffer_without_passing_it() {
+        let (flow, buffer) = (100, 40);
+        let mut stock = 0;
+        for _ in 0..40 {
+            stock = stock + closed_in_parts(flow, buffer, stock) - flow;
+            assert!(stock <= buffer);
+        }
+        assert_eq!(stock, buffer);
+    }
 }

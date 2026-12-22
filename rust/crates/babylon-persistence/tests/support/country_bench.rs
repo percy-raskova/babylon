@@ -237,8 +237,18 @@ impl Parts {
     pub const WORKPLACES_FIRST: Self = Self(2_097_152);
     /// Employers move pay by a step (ADR323 PF4, PER-385, asked as "23").
     pub const EMPLOYERS_MOVE_PAY: Self = Self(4_194_304);
+    /// Part 24, makers close the gap to their buffer in parts (ADR379).
+    pub const GAP_IN_PARTS: Self = Self(8_388_608);
+    /// Part 25, owners restart at the size they can pay (ADR380).
+    pub const RESTART_IN_PART: Self = Self(16_777_216);
+    /// Part 26, grants cover what a public workplace needs (ADR381 R1 and R2).
+    pub const GRANTS_COVER_NEEDS: Self = Self(33_554_432);
+    /// Part 27, owners are paid with no period cap (ADR381 R3).
+    pub const NO_PAYOUT_CAP: Self = Self(67_108_864);
+    /// Part 28, the equipment fund counts what was saved (ADR382).
+    pub const FUND_COUNTS_SAVINGS: Self = Self(134_217_728);
     /// The rules after the twelfth, each with the suffix it adds to a set's name.
-    const LATEST: [(Self, &'static str); 11] = [
+    const LATEST: [(Self, &'static str); 16] = [
         (Self::RESTART_SUPPLIERS, "-every-supplier"),
         (Self::RESTART_UNOFFERED, "-unoffered-free"),
         (Self::OWNER_WAGES, "-owner-wages"),
@@ -250,6 +260,11 @@ impl Parts {
         (Self::HOURS_WORKED, "-hours-worked"),
         (Self::WORKPLACES_FIRST, "-workplaces-first"),
         (Self::EMPLOYERS_MOVE_PAY, "-employers-move-pay"),
+        (Self::GAP_IN_PARTS, "-gap-in-parts"),
+        (Self::RESTART_IN_PART, "-restart-in-part"),
+        (Self::GRANTS_COVER_NEEDS, "-grants-cover-needs"),
+        (Self::NO_PAYOUT_CAP, "-no-payout-cap"),
+        (Self::FUND_COUNTS_SAVINGS, "-fund-counts-savings"),
     ];
 
     /// Both sets of rules.

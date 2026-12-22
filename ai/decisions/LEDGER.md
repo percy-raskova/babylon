@@ -187,6 +187,8 @@ see how much.
 | [ADR362](ADR362_a_short_county_chooses_creditors_or_city_pd.yaml) | 2026-12-14 | accepted | A county that cannot pay its rows borrows the idle cash of its own businesses; when it can borrow no more it chooses whether its creditors or City PD's force are paid first, and each payment it skips raises the rate it pays |  |
 | [ADR361](ADR361_oppositions_read_from_measured_sides.yaml) | 2026-12-14 | proposed | The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule |  |
 | [ADR360](ADR360_organize_at_a_county_workplace.yaml) | 2026-12-13 | proposed | The organizer may organize at any waged workplace of its county; its contact there invites slices of the workplace's household groups, so the organization can grow members where a call could win |  |
+| [ADR354](ADR354_live_wiki_kinds.yaml) | 2026-12-15 | accepted | Agency, stoppage and class are live wiki kinds that the Archive never stores |  |
+| [ADR353](ADR353_nested_tooltips_and_page_templates.yaml) | 2026-12-14 | accepted | Nested tooltips read the client's known view; wiki pages place their cards in baseline text |  |
 | [ADR352](ADR352_in_game_wiki_card_contract.yaml) | 2026-11-28 | accepted | The in-game wiki extends Archive pages with typed composed cards |  |
 | [ADR351](ADR351_campaign_workspace_in_database.yaml) | 2026-11-29 | accepted | Save the player's campaign workspace in the database |  |
 | [ADR350](ADR350_client_interface_architecture.yaml) | 2026-11-29 | accepted | The Bevy client follows one interface architecture with a state tree, theme, kit and gate |  |

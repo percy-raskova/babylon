@@ -170,7 +170,10 @@ partly reinvested: s = s_consumed + s_accumulated, where
 s_accumulated = delta_c + delta_v. The accumulation rate determines
 the growth trajectory.
 
-Babylon adds **Department III** (reproductive labor) to the schema.
+Babylon adds **Department III** (reproductive labor) to the schema. This
+is Babylon's own category, drawn from Fortunati and Federici, not Marx's;
+it belonged to the retired Python engine and is not in the live game (see
+:doc:`/concepts/reproductive-labor`).
 The extended reproduction check compares total labor power demand
 (sum of all departments' v) against Department III's reproduction
 capacity (III's c + v + s). When demand exceeds capacity, the system

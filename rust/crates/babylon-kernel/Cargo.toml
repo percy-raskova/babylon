@@ -1,6 +1,6 @@
 [package]
 name = "babylon-kernel"
-description = "Program 27 kernel: scalars, Currency, ContentDigest, sim clock, event bus, RNG service"
+description = "Program 27 kernel: scalars, Currency, ContentDigest, sim clock, RNG service"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

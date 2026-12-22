@@ -284,7 +284,7 @@ def hand_written(**more: Any) -> u.Written:
         "recipes": recipes,
         "machine_price_micros": 1_000_000,
         "workers_per_machine": {},
-        "machine_life_periods": 100,
+        "machine_lives": dict.fromkeys(recipes, 100),
         "wage_tax_bps": 2000,
         "operating_income_tax_bps": 2000,
         "fund_share_bps": 0,
@@ -963,7 +963,10 @@ def test_the_fund_closes_with_its_grants(committed: Any) -> None:
     wear = sum(
         (
             F(
-                -(-(place.public_machines * w.machine_price_micros) // w.machine_life_periods),
+                -(
+                    -(place.public_machines * w.machine_price_micros)
+                    // w.machine_lives[r.TWELVE.public_trade or ""]
+                ),
                 s.MICROS,
             )
             for place in census.places

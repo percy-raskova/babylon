@@ -434,8 +434,8 @@ fn equipment_sums(
         };
         // Rounded down to the thousandth of a unit, a row at a time.
         sums[index].worn_milli +=
-            u128::from(row.used_batches) * 1_000 / u128::from(instrument.life.max(1));
-        sums[index].worn_cost += row.carried_to_output.micro_units();
+            u128::from(row.aged_batches) * 1_000 / u128::from(instrument.life.max(1));
+        sums[index].worn_cost += row.transferred.micro_units();
     }
     let still: BTreeSet<EquipmentCohortId> = cohorts(after).into_keys().collect();
     for (id, cohort) in &open.cohorts {

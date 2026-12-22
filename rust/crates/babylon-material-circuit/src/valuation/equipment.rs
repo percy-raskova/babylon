@@ -1,4 +1,5 @@
 //! Instrument cost follows finite productive use; installation remains an asset.
+use super::close::ActiveCosts;
 use super::CostClose;
 use super::HistoricalCostBook;
 use super::Result;
@@ -9,8 +10,45 @@ use crate::{
 };
 use crate::{CompanyBasisAsset, CompanyBasisMovement};
 use babylon_kernel::currency::Currency;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Where a cohort's period of age goes: into its process's output, or to the unused service expense.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CohortUse {
+    Running,
+    Idle,
+}
+
+/// A process's period of age: the batches its cohorts aged by and the carrying cost they moved.
+struct Aged {
+    batches: u64,
+    cost: Currency,
+}
+
+/// Books a process's period of age on its site's income statement: capitalized into the output for a running
+/// process, the unused service expense for an idle one.
+fn book_age(active: &mut ActiveCosts, site: SiteId, use_: CohortUse, cost: Currency) -> Result<()> {
+    let statement = active.statement(AccountId::Site(site))?;
+    match use_ {
+        CohortUse::Running => {
+            statement.equipment_wear_capitalized =
+                super::add(statement.equipment_wear_capitalized, cost)?;
+        }
+        CohortUse::Idle => {
+            statement.unused_service_expense = super::add(statement.unused_service_expense, cost)?;
+        }
+    }
+    Ok(())
+}
+
 impl CostClose {
+    /// Ages a process's usable cohorts by one period at its production (ADR371). Their carrying cost moves into
+    /// the output where the process produced batches, and to the site's unused service expense where it produced
+    /// none. Returns the cost moved into the output.
+    ///
+    /// # Errors
+    /// `EquipmentInvariant` for batches past the cohorts' age or a process aged twice in a period;
+    /// `ValuationInvariant` for a cohort without its carrying row; `Arithmetic` on overflow.
     pub(crate) fn wear(
         &mut self,
         catalog: &MaterialCatalog,
@@ -18,40 +56,90 @@ impl CostClose {
         process: ProcessId,
         batches: u64,
     ) -> Result<Currency> {
-        let period = state.period;
-        let Some(content) = catalog.equipment_content() else {
-            return Ok(super::zero());
-        };
-        if batches == 0 {
+        if catalog.equipment_content().is_none() {
             return Ok(super::zero());
         }
+        let use_ = if batches == 0 {
+            CohortUse::Idle
+        } else {
+            CohortUse::Running
+        };
+        let aged = self.age(catalog, state, process, use_)?;
+        if aged.batches < batches {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
+        Ok(match use_ {
+            CohortUse::Running => aged.cost,
+            CohortUse::Idle => super::zero(),
+        })
+    }
+
+    /// Ages every process with installed cohorts that production did not reach this period (ADR371): idle
+    /// machines wear out with age as running ones do, and their carrying cost is the unused service expense.
+    ///
+    /// # Errors
+    /// As `wear`.
+    pub(crate) fn age_idle(
+        &mut self,
+        catalog: &MaterialCatalog,
+        state: &mut MaterialCircuitState,
+    ) -> Result<()> {
+        if catalog.equipment_content().is_none() {
+            return Ok(());
+        }
+        let idle: BTreeSet<ProcessId> = crate::equipment::position(state)
+            .cohorts
+            .iter()
+            .map(|c| c.process_id)
+            .filter(|p| !self.aged.contains(p))
+            .collect();
+        for process in idle {
+            self.age(catalog, state, process, CohortUse::Idle)?;
+        }
+        Ok(())
+    }
+
+    /// One period of age of a process's usable cohorts, in cohort order: each moves its age's share of its
+    /// carrying cost, exactly proportional to its service, and the whole remainder at its last period.
+    fn age(
+        &mut self,
+        catalog: &MaterialCatalog,
+        state: &mut MaterialCircuitState,
+        process: ProcessId,
+        use_: CohortUse,
+    ) -> Result<Aged> {
+        if !self.aged.insert(process) {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
+        let period = state.period;
+        let content = catalog
+            .equipment_content()
+            .ok_or(MaterialCircuitError::EquipmentInvariant)?;
         let (binding, definition) = content.definition(process)?;
         let site = binding.site_id;
-        // Each cohort's batches of the period at the process's step, the process rounded once (PER-388).
-        let shares = {
-            let position = crate::equipment::position(state);
-            let cohorts =
-                &position.cohorts[crate::equipment::cohorts_for(&position.cohorts, process)];
-            crate::technique::rate(catalog, position, process, definition)?
-                .shares(&crate::technique::usable(cohorts, period))?
-        };
+        let rate = crate::technique::rate(
+            catalog,
+            crate::equipment::position(state),
+            process,
+            definition,
+        )?;
         let active = self
             .active
             .as_mut()
             .ok_or(MaterialCircuitError::EquipmentInvariant)?;
-        let mut remaining = batches;
-        let mut total = super::zero();
+        let mut aged = Aged {
+            batches: 0,
+            cost: super::zero(),
+        };
         let position = crate::equipment::position_mut(state);
         let range = crate::equipment::cohorts_for(&position.cohorts, process);
-        for (cohort, share) in position.cohorts[range].iter_mut().zip(shares) {
-            if remaining == 0 {
-                break;
-            }
+        for cohort in &mut position.cohorts[range] {
             if cohort.usable_from_period > period {
                 continue;
             }
-            let used = remaining.min(share);
-            if used == 0 {
+            let opening_service = cohort.remaining_service_batches;
+            let age = rate.age(cohort.units, opening_service)?;
+            if age == 0 {
                 continue;
             }
             let key = EquipmentAssetId::Installed(cohort.id);
@@ -63,46 +151,47 @@ impl CostClose {
             if owner != site {
                 return Err(MaterialCircuitError::ValuationInvariant);
             }
-            let taken = super::portion(opening, cohort.remaining_service_batches, used)?;
+            let taken = super::portion(opening, opening_service, age)?;
             let retained = super::sub(opening, taken)?;
             let row = EquipmentWearReceipt {
                 period,
                 cohort_id: cohort.id,
                 process_id: process,
                 site_id: site,
-                opening_service_batches: cohort.remaining_service_batches,
-                used_batches: used,
-                remaining_service_batches: cohort.remaining_service_batches - used,
+                opening_service_batches: opening_service,
+                aged_batches: age,
+                remaining_service_batches: opening_service - age,
                 opening_carrying: opening,
-                carried_to_output: taken,
+                transferred: taken,
                 closing_carrying: retained,
             };
             active.transfer(&CompanyBasisMovement {
                 source: CompanyBasisAsset::Equipment(site, cohort.id),
-                destination: Some(CompanyBasisAsset::Process(site, process)),
+                destination: match use_ {
+                    CohortUse::Running => Some(CompanyBasisAsset::Process(site, process)),
+                    CohortUse::Idle => None,
+                },
                 sale: None,
-                available: cohort.remaining_service_batches,
-                quantity: used,
+                available: opening_service,
+                quantity: age,
                 opening,
             })?;
             row.validate()?;
             self.wear_receipts.push(row);
-            cohort.remaining_service_batches -= used;
-            remaining -= used;
+            cohort.remaining_service_batches -= age;
             if cohort.remaining_service_batches == 0 {
                 active.book.equipment.remove(&key);
             } else {
                 active.book.equipment.insert(key, (site, retained));
             }
-            total = super::add(total, taken)?;
+            aged.batches = aged
+                .batches
+                .checked_add(age)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            aged.cost = super::add(aged.cost, taken)?;
         }
-        if remaining != 0 {
-            return Err(MaterialCircuitError::EquipmentInvariant);
-        }
-        let statement = active.statement(AccountId::Site(site))?;
-        statement.equipment_wear_capitalized =
-            super::add(statement.equipment_wear_capitalized, total)?;
-        Ok(total)
+        book_age(active, site, use_, aged.cost)?;
+        Ok(aged)
     }
     pub(crate) fn installation_start(
         &mut self,

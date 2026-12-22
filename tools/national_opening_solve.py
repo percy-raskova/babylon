@@ -496,7 +496,8 @@ def solve_prices(
 ) -> Prices:
     """The price solve with its wear floors (decisions 4 and 5)."""
     private = _private(economy)
-    nm = sum(q.machines.get(t, 0) for t in economy.trades)
+    weights = wear_weights(q, settings, economy)
+    nw = sum(weights.values(), _ZERO)
     floored: frozenset[str] = frozenset()
     phi: dict[str, Fraction] = {}
     e = _ZERO
@@ -511,9 +512,9 @@ def solve_prices(
         new_floored = set(floored)
         need: dict[str, Fraction] = {}
         for j in private:
-            if q.machines.get(j, 0) == 0 or nm == 0:
+            if j not in weights or nw == 0:
                 continue
-            wear = equipment * q.machines[j] / nm
+            wear = equipment * weights[j] / nw
             cost = q.wage[j] * q.hours_per_dollar[j] + sum(
                 (q.coefficients.get(i, {}).get(j, _ZERO) * p[i] for i in private), _ZERO
             )
@@ -752,32 +753,41 @@ def _account_cost(
     return (count.persons * person_cost + count.households * household_cost) / count.persons + fee
 
 
-def machines_in_use(q: Quantities, settings: Settings) -> Fraction:
-    """`NU`, the sum over the trades with machines of `hours[j] / (work hours a person x workers
-    a machine[j])`: the machines the people at work wear (decision 2). Exact."""
-    return sum(
-        (
-            Fraction(q.hours[trade], settings.work_hours_per_person * workers)
-            for trade, workers in sorted(settings.workers_per_machine.items())
-            if trade in q.hours
-        ),
-        _ZERO,
-    )
+def wear_weights(
+    q: Quantities, settings: Settings, economy: Economy = TWELVE
+) -> dict[str, Fraction]:
+    """Each trade's machines that wear out a period (ADR371): its machines over its life in periods,
+    for every trade with machines. Every machine ages, run or idle. A trade with machines and no life
+    is `machine_lives: <trade>`. Exact."""
+    weights: dict[str, Fraction] = {}
+    for trade in economy.trades:
+        machines = q.machines.get(trade, 0)
+        if machines == 0:
+            continue
+        life = settings.machine_lives.get(trade)
+        if life is None:
+            raise _fail("machine_lives", trade)
+        weights[trade] = Fraction(machines, life)
+    return weights
+
+
+def machines_worn(q: Quantities, settings: Settings, economy: Economy = TWELVE) -> Fraction:
+    """`NW`, the machines that wear out a period: the sum of `wear_weights` (ADR371). Exact."""
+    return sum(wear_weights(q, settings, economy).values(), _ZERO)
 
 
 def grant_wear(
     equipment: Fraction, q: Quantities, settings: Settings, economy: Economy = TWELVE
 ) -> Fraction:
-    """The public trade's wear in the grant, the compiler's own: `equipment x machines[public]
-    / NU`, `NU` the machines in use (decision 8). Public machines with `NU` of 0: `machines_empty`."""
+    """The public trade's wear in the grant, the compiler's own: `equipment x (machines[public] /
+    life[public]) / NW`, `NW` the machines that wear out a period (decision 8, ADR371): every one of
+    its machines ages, run or idle, so `NW` is above 0 wherever the public trade has machines."""
     pub = economy.public_trade
     machines = q.machines.get(pub, 0) if pub is not None else 0
-    if machines == 0:
+    if pub is None or machines == 0:
         return _ZERO
-    in_use = machines_in_use(q, settings)
-    if in_use == 0:
-        raise _fail("machines_empty")
-    return equipment * machines / in_use
+    weights = wear_weights(q, settings, economy)
+    return equipment * weights[pub] / sum(weights.values(), _ZERO)
 
 
 def public_owned_by_trade(
@@ -857,12 +867,10 @@ def opening(
             )
         except ReferenceBuildError:
             raise _fail("import_coverage", product) from None
-    nm = sum(q.machines.get(t, 0) for t in economy.trades)
-    wear = {
-        t: prices.equipment * q.machines[t] / nm
-        for t in economy.trades
-        if nm > 0 and q.machines.get(t, 0) > 0
-    }
+    # Each trade's wear a period: its share of the machines that wear out (ADR371).
+    weights = wear_weights(q, settings, economy)
+    nw = sum(weights.values(), _ZERO)
+    wear = {t: prices.equipment * w / nw for t, w in weights.items() if nw > 0}
     # What buyers save abroad (decision 7): dealt over the buying trades by `import_buyers`.
     shop = economy.shop_trade
     saving: dict[str, Fraction] = {}
@@ -917,8 +925,8 @@ def opening(
     pub = economy.public_trade
     gwear = grant_wear(prices.equipment, q, settings, economy)
     if pub is not None:
-        # The provider is paid the wear of all its machines, wears those in use, and returns the
-        # difference to its owner as operating income.
+        # The provider is paid the wear of all its machines and, as every machine ages run or idle
+        # (ADR371), wears all of them: what is left goes to its owner as operating income.
         value = gwear - wear.get(pub, _ZERO)
         if value < 0:
             raise _fail("negative_operating_income", pub)

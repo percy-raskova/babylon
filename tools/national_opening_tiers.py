@@ -1120,7 +1120,7 @@ def place_bodies(
             row = place.trades[pub]
             # Rounding rule: a public provider's wear a period, up to a micro (Task 4).
             wear = _ceil(
-                Fraction(place.public_machines * w.machine_price_micros, w.machine_life_periods)
+                Fraction(place.public_machines * w.machine_price_micros, w.machine_lives[pub])
             )
             grant = (
                 Fraction(row.payroll_micros, MICROS)

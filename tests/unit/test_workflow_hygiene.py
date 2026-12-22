@@ -74,7 +74,7 @@ _V3_1_BLOB = "a265b85120ed2a90be40c72e63ee5bf27fc6e703"
 _V3_2_COMMIT = "cbfc67921283ccb6e00c4b0278288a232281440a"
 _V3_2_BLOB = "e905e90d66bddc6e4eca36a3896428f5ce63de5b"
 _CONSTITUTION_FETCH_STEP = "Fetch pinned Constitution predecessors (bounded)"
-_MISE_ACTION = "jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c"
+_MISE_ACTION = "jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195"
 _PY313_SYNC = "uv sync --frozen --python 3.13"
 _ACTION_USES_LINE = re.compile(
     r"^\s*(?:-\s+)?uses:\s+(?P<reference>[^\s#]+)(?:\s+#\s*(?P<tag>\S+))?\s*$"
@@ -937,7 +937,10 @@ printf '%s\\n' "$1" >> "$SLEEP_CALLS"
             }
         ]
         cargo = _dependabot_update(config, "cargo")
-        assert cargo["ignore"] == [{"dependency-name": "rodio", "versions": [">=0.23"]}]
+        assert cargo["ignore"] == [
+            {"dependency-name": "rodio", "versions": [">=0.23"]},
+            {"dependency-name": "unicode-normalization", "versions": [">=0.1.26"]},
+        ]
 
     def test_config_does_not_request_nonexistent_rust_label(self) -> None:
         """Cargo PR creation must not fail because the removed label is absent."""

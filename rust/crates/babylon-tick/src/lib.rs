@@ -30,6 +30,7 @@ pub mod choice_receipt;
 pub mod city_pd_period_events;
 #[cfg(test)]
 mod city_pd_period_events_tests;
+pub mod class_orientation;
 pub mod class_reading;
 pub mod class_wage_hours;
 pub mod company_graph;

@@ -177,6 +177,7 @@ impl Driver {
             runtime_session::run_runtime_session(
                 &config,
                 Path::new("/dev/null"),
+                None,
                 BufReader::new(source),
                 &mut output,
             )
@@ -267,6 +268,7 @@ impl Driver {
                 | RuntimeSessionResponse::OrganizerAccepted { request_id, .. }
                 | RuntimeSessionResponse::OrganizerWithdrawn { request_id, .. }
                 | RuntimeSessionResponse::Committed { request_id, .. }
+                | RuntimeSessionResponse::Continued { request_id, .. }
                 | RuntimeSessionResponse::AdvanceProgress { request_id, .. }
                 | RuntimeSessionResponse::Stopped { request_id, .. } => *request_id,
                 RuntimeSessionResponse::Hello { .. } => panic!("a second Hello: {response:?}"),

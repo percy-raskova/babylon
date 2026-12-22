@@ -77,13 +77,36 @@ pub enum DecisionKind {
     StateTreeDecision,
     /// What the county decided from: its choice of order when short, or its payment in that order (ADR362).
     CountyDebtDecision,
+    /// A detention decision of the state force or the federal force, with the ranking it decided
+    /// from (ADR347 C.8): City PD's detention body with the force.
+    ForceDecision,
+    /// The count of a county election (ADR364): the households' votes, seat by seat, which the
+    /// county's count and its seating of the winners both cite.
+    CountyElection,
+    /// The incumbents' filing against the seats another organization holds (ADR364 R21): the
+    /// candidacies they filed in the period, which each of their filing acts cites.
+    CountyFiling,
+    /// A roll call of the county's body (ADR364): each seat's vote on a bill and the Executive's
+    /// veto, which the roll call's events cite.
+    CountyRollCall,
+    /// A row of the county's law in its first period, in force or void, which its event cites.
+    CountyLaw,
+    /// A motion of the county's body that lapsed without a roll call, its mover holding no seat
+    /// (ADR364, design D.3), which the lapse's event cites.
+    CountyMotionLapsed,
 }
 
 impl DecisionKind {
     /// Every kind, in stored-word order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 12] = [
         Self::CityPdDecision,
         Self::CountyDebtDecision,
+        Self::CountyElection,
+        Self::CountyFiling,
+        Self::CountyLaw,
+        Self::CountyMotionLapsed,
+        Self::CountyRollCall,
+        Self::ForceDecision,
         Self::OrganizationMembership,
         Self::OrganizerCommitment,
         Self::OrganizerStandingWork,
@@ -100,6 +123,12 @@ impl DecisionKind {
             Self::CityPdDecision => "city_pd_decision",
             Self::StateTreeDecision => "state_tree_decision",
             Self::CountyDebtDecision => "county_debt_decision",
+            Self::ForceDecision => "force_decision",
+            Self::CountyElection => "county_election",
+            Self::CountyFiling => "county_filing",
+            Self::CountyRollCall => "county_roll_call",
+            Self::CountyLaw => "county_law",
+            Self::CountyMotionLapsed => "county_motion_lapsed",
         }
     }
 }

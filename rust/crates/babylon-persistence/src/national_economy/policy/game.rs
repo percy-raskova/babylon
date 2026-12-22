@@ -5,6 +5,7 @@ use crate::national_economy::grain::NationalGrainPolicy;
 
 use super::admission;
 use babylon_practice_contract::OrganizerSharingBasis;
+use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
@@ -54,8 +55,13 @@ pub struct NationalGamePolicy {
     pub household_support_claimant: Option<GameHouseholdSupportClaimant>,
     /// Required from policy schema 7; names the City PD's books, not its engine lines.
     pub city_pd: Option<GameCityPdPolicy>,
+    /// The forces above City PD (ADR347 B.1), each where the content authors it.
+    pub forces: GameForces,
     /// Required from policy schema 7; the county review's session terms and its three names.
     pub county_review: Option<GameCountyReviewPolicy>,
+    /// The county's government (`[county_government]`, ADR364): the Wayne County Commission's Observed terms and
+    /// its election calendar. Admitted under schema 8 only; `None` when absent, and the feature is off.
+    pub county_government: Option<GameCountyGovernmentPolicy>,
     pub organizer: GameOrganizerPolicy,
     pub financial: GameFinancialPolicy,
     pub households: GameHouseholdPolicy,
@@ -580,10 +586,11 @@ pub enum GameMachines {
         service_batches_per_unit: u64,
         opening_remaining_service_bps: [u16; 4],
     },
-    /// Schema 8: workers per machine by trade, one life for all.
+    /// Schema 8: workers per machine by trade, and each trade's machine life in periods: its IRS class life
+    /// (ADR371).
     Workers {
         workers_per_machine: BTreeMap<EconomicFunction, u64>,
-        life_periods: u64,
+        life_periods: BTreeMap<EconomicFunction, u64>,
     },
 }
 
@@ -776,6 +783,30 @@ pub struct GameCityPdPolicy {
     pub detention: Option<GameDetentionPolicy>,
 }
 
+/// The forces above City PD that the content authors (ADR347 B.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameForces {
+    /// `[state_police]`: the Michigan State Police.
+    pub state_police: Option<GameForcePolicy>,
+    /// `[federal_force]`: the federal force.
+    pub federal_force: Option<GameForcePolicy>,
+}
+
+/// A force above City PD (ADR347 B.1): its sourced positions and its detention terms. The wage
+/// and the payroll are worked out from the opening, never written here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameForcePolicy {
+    /// The state force's Observed positions, or the national positions of which the federal
+    /// force takes Michigan's share of persons.
+    pub positions: u64,
+    pub positions_source: String,
+    /// The force's paid hours one detention takes, priced at the force's hourly wage.
+    pub detention_hours: u64,
+    /// The periods of a detained member's hours that support pays for; None where the force
+    /// allows no support.
+    pub detention_support_periods: Option<u64>,
+}
+
 /// Designed terms of City PD's detention act (ADR344 R1, PER-385), which the Director approved by
 /// card on 2026-12-10 07:27Z. The money is worked out from the wages and never written here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -799,6 +830,25 @@ pub struct GameCountyReviewPolicy {
     pub administration_label: String,
     pub claimants_body_label: String,
     pub aid_body_label: String,
+}
+
+/// The county's government (`[county_government]`, ADR364; elections and government design, F.3 step 0): one
+/// body, the county's legislature, and when it is elected. Each number is Observed and names its source in the
+/// table; the calendar's periods are Derived from them and the Designed opening.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameCountyGovernmentPolicy {
+    /// The county the body governs: the county review's, whose roster is counted.
+    pub county: CountyGeoid,
+    /// The body's seats and the share that overrides the executive's veto.
+    pub terms: BodyTerms,
+    /// When the body is elected: every term after the last election before the game.
+    pub calendar: CountyElectionCalendar,
+    /// What a candidate pays to file, not refunded.
+    pub filing_fee: Currency,
+    /// The body's parties, its lines as the game opens and the signatures a qualifying petition needs
+    /// (design B.9.1, B.9.2, F.3 step 10). `None` when the table writes none: then no seat has a line and no
+    /// primary is held.
+    pub parties: Option<PartyTerms>,
 }
 
 /// Captured Designed gift terms; ordinary market prices remain independent.
@@ -911,6 +961,11 @@ pub struct GameAgitationPolicy {
     pub neighbourhood_cell: String,
     /// The organizer hours one act of agitation costs.
     pub agitation_hours: u64,
+    /// The district of the county's body the neighbourhood hex votes in, numbered from 1 (ADR364 R4): where a
+    /// canvass and the members' doors land. Written only in a game whose county holds elections, and read only
+    /// with its `[county_government]`.
+    #[serde(default)]
+    pub neighbourhood_district: Option<u16>,
 }
 
 impl GameAgitationPolicy {

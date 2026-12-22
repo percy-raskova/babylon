@@ -12,18 +12,18 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    Detention, MemberSlice, MembershipDecision, OrganizationDetentions, OrganizationMemberId,
-    OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace, OrganizerChoice,
-    OrganizerConfig, OrganizerCountyWorkplace, OrganizerInquiry, OrganizerMemberContactHours,
-    OrganizerOrganizingDemand, OrganizerPeriodJournal, OrganizerState, OrganizerStrikeTerms,
-    ResolvedOrganizerPeriod,
+    Detention, ForceKind, MemberSlice, MembershipDecision, OrganizationDetentions,
+    OrganizationMemberId, OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace,
+    OrganizerChoice, OrganizerConfig, OrganizerCountyWorkplace, OrganizerInquiry,
+    OrganizerMemberContactHours, OrganizerOrganizingDemand, OrganizerPeriodJournal, OrganizerState,
+    OrganizerStrikeTerms, ResolvedOrganizerPeriod,
 };
 
 use super::slices::{HOURS_PER_WORKER, LARGE, PAY_A_HOUSEHOLD, SMALL};
 use super::{agitation, organization, slices, support};
 
 /// The county workplace the organization investigates and organizes at.
-const THERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
+pub(super) const THERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
     site_id: [0x33; 32],
     unit_id: [0x34; 32],
 };
@@ -32,7 +32,7 @@ const THERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
 const STEP_MICROS: i128 = 500_000;
 
 /// The groups paid a wage at `THERE`: five thousand workers and a thousand.
-const POOLS: [OrganizationPoolFacts; 2] = [
+pub(super) const POOLS: [OrganizationPoolFacts; 2] = [
     OrganizationPoolFacts {
         household: LARGE,
         site_id: THERE.site_id,
@@ -51,7 +51,7 @@ const POOLS: [OrganizationPoolFacts; 2] = [
 
 /// The agitating dues campaign with `THERE` on its county list, whose member households give
 /// `contact_hours` a period, two hours reaching one household.
-fn config(contact_hours: u64) -> OrganizerConfig {
+pub(super) fn config(contact_hours: u64) -> OrganizerConfig {
     let mut config = slices::config();
     config.county_workplaces = vec![OrganizerCountyWorkplace {
         workplace: THERE,
@@ -172,7 +172,7 @@ fn decisions(resolved: &ResolvedOrganizerPeriod) -> Vec<([u8; 32], MembershipDec
 }
 
 /// The facts of the two slices invited in period 4, at work, each with `free` hours for contacts.
-fn both(free: u64) -> [OrganizationSliceFacts; 2] {
+pub(super) fn both(free: u64) -> [OrganizationSliceFacts; 2] {
     [
         at_work(LARGE, &slice_there(5, 4), free),
         at_work(SMALL, &slice_there(1, 4), free),
@@ -375,7 +375,9 @@ fn contacts(resolved: &ResolvedOrganizerPeriod) -> Vec<(u64, Vec<OrganizerMember
 
 /// Periods 1 to 5 of a campaign whose member households give an hour a period: the two slices
 /// invited in period 4 join in period 5.
-fn joined(config: &OrganizerConfig) -> (ResolvedOrganizerPeriod, OrganizerPeriodJournal) {
+pub(super) fn joined(
+    config: &OrganizerConfig,
+) -> (ResolvedOrganizerPeriod, OrganizerPeriodJournal) {
     let (four, mut journal) = organized(config, true);
     let five = period(
         config,
@@ -551,6 +553,7 @@ fn a_held_slice_gives_no_contact_hours() {
         from_period: 6,
         periods: 2,
         supported_at: None,
+        force: None,
     }];
     let accepted = slices::choose(&config, &five.state, OrganizerChoice::PauseStanding);
     let resources = organization::resources(&config, 6);
@@ -583,6 +586,7 @@ fn a_held_slice_gives_no_contact_hours() {
         &OrganizationDetentions {
             in_force: &held,
             support_hourly_micros: 0,
+            state_support_hourly_micros: None,
             support_funds_micros: 0,
         },
         &[],
@@ -590,4 +594,101 @@ fn a_held_slice_gives_no_contact_hours() {
     .expect("the organization's period resolves");
     assert_eq!(contacts(&six), vec![]);
     assert_eq!(slices::invitations(&six), vec![]);
+}
+
+/// The organization's period 6 of the joined campaign with the large slice held from period 6
+/// by `force`, City PD's support at `city_hourly` and the state force's at `state_hourly`.
+fn with_the_large_slice_held(
+    force: Option<ForceKind>,
+    city_hourly: i128,
+    state_hourly: Option<i128>,
+) -> (OrganizerState, ResolvedOrganizerPeriod) {
+    let config = config(1);
+    let (five, journal) = joined(&config);
+    let held = [Detention {
+        participant_id: member(LARGE, &slice_there(5, 4)).to_bytes(),
+        organization_id: organization::ORGANIZATION,
+        from_period: 6,
+        periods: 2,
+        supported_at: None,
+        force,
+    }];
+    let accepted = slices::choose(&config, &five.state, OrganizerChoice::PauseStanding);
+    let resources = organization::resources(&config, 6);
+    let practice = practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &five.state,
+        &support::facts(6, 160),
+        Some(&accepted),
+        &resources,
+        practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+            funds_micros: 0,
+        },
+    )
+    .expect("the practice of the period resolves");
+    let six = practice_contract::resolve_organization_period(
+        &config,
+        &five.state,
+        &journal,
+        Some(&accepted),
+        practice,
+        &resources,
+        &[],
+        &OrganizationWorkplace {
+            pools: &POOLS,
+            slices: &both(40),
+            strike_pay: &[],
+        },
+        &OrganizationDetentions {
+            in_force: &held,
+            support_hourly_micros: city_hourly,
+            state_support_hourly_micros: state_hourly,
+            support_funds_micros: 0,
+        },
+        &[],
+    )
+    .expect("the organization's period resolves");
+    (five.state, six)
+}
+
+/// A held slice is bailed per household (the Director's ruling of 2026-12-16): each of its five
+/// households at the hours a household that joins whole gives, at the going wage of the force
+/// that holds it, as a whole member's bail is its own hours at that wage. A federal detention
+/// still allows none.
+#[test]
+fn a_held_slice_is_bailed_at_each_of_its_households_hours() {
+    let city = 5_000_000;
+    let state = 7_000_000;
+    let (opening, _) = with_the_large_slice_held(None, city, Some(state));
+    let cap = opening
+        .organization
+        .as_ref()
+        .expect("the book")
+        .roster
+        .hours_cap();
+    assert!(cap > 0, "a household that joins whole gives hours");
+    let price = |force| -> i128 {
+        let (_, six) = with_the_large_slice_held(force, city, Some(state));
+        let book = six.state.organization.as_ref().expect("the book");
+        let [item] = book.detentions.as_slice() else {
+            panic!("the slice's detention comes to the next meeting");
+        };
+        assert_eq!(item.meeting_period, 7);
+        assert_eq!(contacts(&six), vec![], "the held slice makes no contact");
+        item.support_micros
+    };
+    let hours = i128::from(5 * cap);
+    assert_eq!(
+        price(None),
+        city * hours,
+        "City PD's price on each household"
+    );
+    assert_eq!(
+        price(Some(ForceKind::StatePolice)),
+        state * hours,
+        "the state force's own price on each household"
+    );
+    assert_eq!(price(Some(ForceKind::Federal)), 0, "no federal bail");
 }

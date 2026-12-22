@@ -50,10 +50,10 @@ use super::{
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
     DetentionAgendaItem, DetentionAnswer, EventActor, EventCause, EventCost, EventId, EventKind,
-    GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice, MeetingObservations,
+    ForceKind, GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice, MeetingObservations,
     MeetingSitting, MeetingTerms, MemberRole, MemberSlice, MembershipBenefit, MembershipChange,
-    MembershipDecision, OrganizationDues, OrganizationMemberId, OrganizationRoster,
-    ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
+    MembershipDecision, OrganizationDues, OrganizationMember, OrganizationMemberId,
+    OrganizationRoster, ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
 /// The effect the sitting act writes.
@@ -140,15 +140,19 @@ impl OrganizationWorkplace<'_> {
     }
 }
 
-/// What City PD's detentions put before one period of the organization (ADR344 R1 and R2).
+/// What the forces' detentions put before one period of the organization (ADR344 R1 and R2,
+/// ADR347 C.7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OrganizationDetentions<'a> {
     /// Every detention of one of the organization's members that City PD's register shows for
-    /// this period, the one that begins in it included.
+    /// this period, by any force, those that begin in it included.
     pub in_force: &'a [Detention],
-    /// The Designed price of support for a detention that begins this period, in micros for
-    /// each hour a period the detained member can give the organization.
+    /// The Designed price of support for a detention City PD begins this period, in micros for
+    /// each hour a period the detained member can give the organization: City PD's own terms.
     pub support_hourly_micros: i128,
+    /// The same price in the state force's own terms, for a detention it begins this period
+    /// (ADR347 C.7); None where the campaign carries no state force that detains.
+    pub state_support_hourly_micros: Option<i128>,
     /// The money the organization's account can pay this period, in micros: the same figure the
     /// period's practice was given (`OrganizerMaterialSupport::funds_micros`). Support pays from
     /// what the period's doctrine declaration left of it.
@@ -162,8 +166,29 @@ impl OrganizationDetentions<'_> {
         Self {
             in_force: &[],
             support_hourly_micros: 0,
+            state_support_hourly_micros: None,
             support_funds_micros: 0,
         }
+    }
+
+    /// The price of support for each hour a period a member `force` detains can give, from
+    /// that force's own terms (ADR347 C.7); None for a force that allows no support.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OrganizerError::InvalidState`] for a force that allows support in a campaign
+    /// that carries no terms of its own for it, so no force's detention is priced from
+    /// another's terms.
+    fn support_hourly_of(&self, force: ForceKind) -> Result<Option<i128>, OrganizerError> {
+        if !force.allows_support() {
+            return Ok(None);
+        }
+        let own = match force {
+            ForceKind::CityPd => Some(self.support_hourly_micros),
+            ForceKind::StatePolice => self.state_support_hourly_micros,
+            ForceKind::Federal => None,
+        };
+        own.map(Some).ok_or(OrganizerError::InvalidState)
     }
 }
 
@@ -234,7 +259,8 @@ fn name_public_contacts(
 /// detentions as the answers left them.
 ///
 /// A detention the accepted order names is paid support while the organization's money lasts,
-/// in member order; every other one is absorbed. A shortage of money never refuses the period.
+/// in member order, where the force that holds the member allows support; every other one is
+/// absorbed. A shortage of money never refuses the period.
 fn answer_detentions(
     due: &[DetentionAgendaItem],
     ordered: &BTreeSet<OrganizationMemberId>,
@@ -252,6 +278,11 @@ fn answer_detentions(
             (
                 DetentionAnswer::Absorb,
                 OrganizerDetentionAnswerBasis::NotOrdered,
+            )
+        } else if !held.force_kind().allows_support() {
+            (
+                DetentionAnswer::Absorb,
+                OrganizerDetentionAnswerBasis::NoSupport,
             )
         } else if !holds {
             (
@@ -283,6 +314,24 @@ fn answer_detentions(
         });
     }
     Ok((rows, answered))
+}
+
+/// The hours a period whose price buys back a detained member: a whole household's own
+/// available hours, and for a slice each of its households' hours (the Director's ruling of
+/// 2026-12-16). A slice gives the organization no practice hours of its own (ADR348 R7), so each
+/// of its households is priced at the hours a household that joins whole gives, `hours_cap`, the
+/// same rule a whole member's bail uses. A participant who has left the roster gives no hours.
+fn bail_hours(member: Option<&OrganizationMember>, hours_cap: u64) -> Result<u64, OrganizerError> {
+    match member {
+        None => Ok(0),
+        Some(member) => match member.slice {
+            None => Ok(member.available_hours),
+            Some(slice) => slice
+                .households
+                .checked_mul(hours_cap)
+                .ok_or(OrganizerError::Arithmetic),
+        },
+    }
 }
 
 /// The organization's act of sitting: the meeting of `period`, decided by `decision_digest`.
@@ -839,6 +888,8 @@ struct WorkplaceReach<'a> {
     offers: &'a ContactOffers,
     /// The hours of members' contact that reach one household.
     contact_cost_hours: u64,
+    /// Whether the campaign sends the members' hours to doors rather than to their workplaces.
+    at_doors: bool,
     sitting: EventId,
 }
 
@@ -888,10 +939,18 @@ fn reach_the_workplaces(
             }
         }
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
-        let contacts = members_contacts_at(reach, place, receipt, free_total - spent)?;
+        // At doors the members' hours reach households of the home district, not of their
+        // workplace: no workplace's count limits them and they invite nobody there.
+        let left_to_reach = if reach.at_doors {
+            u64::MAX
+        } else {
+            free_total - spent
+        };
+        let contacts = members_contacts_at(reach, place, receipt, left_to_reach)?;
         let reached = spent
             + contacts
                 .as_ref()
+                .filter(|contacts| !contacts.at_doors)
                 .map_or(0, |contacts| contacts.households_reached);
         made.extend(contacts);
         if reached == 0 {
@@ -1003,6 +1062,7 @@ fn members_contacts_at(
         receipt_id,
         hours,
         households_reached: contacts,
+        at_doors: reach.at_doors,
     }))
 }
 
@@ -1554,6 +1614,7 @@ pub fn resolve_organization_period(
         detentions
             .support_funds_micros
             .checked_sub(super::doctrine::owed_micros(&journal))
+            .and_then(|funds| funds.checked_sub(super::campaign::owed_micros(&journal)))
             .ok_or(OrganizerError::Arithmetic)?,
         period,
     )?;
@@ -1588,13 +1649,14 @@ pub fn resolve_organization_period(
             next_detentions.push(DetentionAgendaItem {
                 detention: *row,
                 meeting_period: period.checked_add(1).ok_or(OrganizerError::Arithmetic)?,
-                // Support buys back the hours the member can give in one period.
-                support_micros: detentions
-                    .support_hourly_micros
-                    .checked_mul(i128::from(
-                        member.map_or(0, |member| member.available_hours),
-                    ))
-                    .ok_or(OrganizerError::Arithmetic)?,
+                // Support buys back the hours the member can give in one period, at the price
+                // of the force that holds them; a federal detention allows none (ADR347 C.7).
+                support_micros: match detentions.support_hourly_of(row.force_kind())? {
+                    Some(hourly) => hourly
+                        .checked_mul(i128::from(bail_hours(member, book.roster.hours_cap())?))
+                        .ok_or(OrganizerError::Arithmetic)?,
+                    None => 0,
+                },
             });
             // A slice gives the organization no practice hours, so it carries no tie to go cold.
             if let Some(member) = member.filter(|member| member.slice.is_none()) {
@@ -1725,10 +1787,12 @@ pub fn resolve_organization_period(
             pools: workplace.pools,
             offers: &offers,
             contact_cost_hours: terms.member_contact_cost_hours,
+            at_doors: super::campaign::members_at_doors(config, &state),
             sitting,
         },
         &mut state,
     )?;
+    super::campaign::record_member_contacts(config, &mut state, &member_contacts)?;
     let mut invitations: Vec<_> = reached
         .into_iter()
         .map(|(household, reached_by)| OrganizationInvitation {

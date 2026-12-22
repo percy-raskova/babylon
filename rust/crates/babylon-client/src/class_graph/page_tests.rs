@@ -18,7 +18,7 @@ use bevy::prelude::*;
 use uuid::Uuid;
 
 use super::read::support as reading;
-use super::read::{Answer, ClassGraphKey, ClassGraphReading, Source};
+use super::read::{Answer, ClassGraph, ClassGraphKey, ClassGraphReading, Source};
 use crate::classes::mapping::fixture;
 use crate::classes::{self, ClassesCommand};
 use crate::navigation::{support, MapRail, NavigationSnapshot, Perspective, Place};
@@ -146,6 +146,10 @@ fn cards_zone(app: &mut App) -> String {
     shown
 }
 
+fn full_wayne() -> ClassGraph {
+    ClassGraph::Full(Box::new(fixture::wayne_graph()))
+}
+
 static HELD_GRAPH_READS: AtomicUsize = AtomicUsize::new(0);
 
 #[expect(
@@ -154,7 +158,7 @@ static HELD_GRAPH_READS: AtomicUsize = AtomicUsize::new(0);
 )]
 fn held_graph_source(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
     HELD_GRAPH_READS.fetch_add(1, Ordering::SeqCst);
-    Ok(fixture::wayne_graph())
+    Ok(full_wayne())
 }
 
 #[test]
@@ -210,7 +214,7 @@ fn slow_graph_source(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Ans
     let started = Instant::now();
     while started.elapsed() < PATIENCE {
         if PAGE_GRAPH_RELEASED.load(Ordering::SeqCst) {
-            return Ok(fixture::wayne_graph());
+            return Ok(full_wayne());
         }
         thread::sleep(Duration::from_millis(1));
     }
@@ -271,7 +275,7 @@ fn a_class_page_the_client_holds_no_graph_of_shows_its_text_at_once_and_is_read_
     reason = "the function stands in for the read, which can refuse"
 )]
 fn wayne_graph_source(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-    Ok(fixture::wayne_graph())
+    Ok(full_wayne())
 }
 
 #[test]

@@ -6,7 +6,12 @@
 mod agitation;
 pub use agitation::*;
 
+mod engagement;
+pub use engagement::*;
+
 mod aid;
+mod campaign;
+pub use campaign::*;
 mod doctrine;
 pub use doctrine::*;
 mod hearing;
@@ -51,17 +56,18 @@ mod types;
 pub use types::{
     OrganizerAgreement, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
     OrganizerCommitment, OrganizerConfig, OrganizerContactProduct, OrganizerContribution,
-    OrganizerCountyWorkplace, OrganizerDuesTerms, OrganizerError, OrganizerHouseholdBinding,
-    OrganizerInquiry, OrganizerInvestigatedWorkplace, OrganizerLearnedAuthority,
-    OrganizerMaterialSupport, OrganizerObservation, OrganizerOutcome, OrganizerParticipant,
-    OrganizerPartner, OrganizerPartnerPolicy, OrganizerPartnerResponse, OrganizerPauseReason,
-    OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerPeriodTimeWitness,
-    OrganizerPosition, OrganizerPreview, OrganizerReceipt, OrganizerRefusal, OrganizerReport,
-    OrganizerReviewConfig, OrganizerStandingWork, OrganizerState, OrganizerStrikeAskForecast,
-    OrganizerStrikeCall, OrganizerStrikeDeciderForecast, OrganizerStrikeForecast,
-    OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeFundFlows,
-    OrganizerStrikeNotice, OrganizerStrikePay, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode, OrganizerTimeUse, OrganizerView, OrganizerWorkplaceFacts,
-    ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS, ORGANIZER_RECENT_OBSERVATIONS,
-    ORGANIZER_RECENT_RECEIPTS, ORGANIZER_SCHEMA_VERSION,
+    OrganizerCountyWorkplace, OrganizerDuesTerms, OrganizerEngagement, OrganizerError,
+    OrganizerHouseholdBinding, OrganizerInquiry, OrganizerInvestigatedWorkplace,
+    OrganizerLearnedAuthority, OrganizerMaterialSupport, OrganizerObservation, OrganizerOutcome,
+    OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy, OrganizerPartnerResponse,
+    OrganizerPauseReason, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
+    OrganizerPeriodTimeWitness, OrganizerPosition, OrganizerPreview, OrganizerReceipt,
+    OrganizerRefusal, OrganizerReport, OrganizerReviewConfig, OrganizerStandingWork,
+    OrganizerState, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikeFund,
+    OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice, OrganizerStrikePay,
+    OrganizerStrikePeriodForecast, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    OrganizerTimeUse, OrganizerView, OrganizerWorkplaceFacts, ResolvedOrganizerPeriod,
+    ORGANIZER_MAX_ASKED_STEPS, ORGANIZER_RECENT_OBSERVATIONS, ORGANIZER_RECENT_RECEIPTS,
+    ORGANIZER_SCHEMA_VERSION,
 };

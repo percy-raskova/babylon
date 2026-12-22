@@ -13,7 +13,7 @@ use crate::runtime_session::RuntimeSessionErrorCode;
 ///
 /// # Errors
 /// `StorageRefused` for a sum that leaves its range.
-pub(super) fn ledger(
+pub(crate) fn ledger(
     catalog: &MaterialCatalog,
     register: &MaterialWorldRegister,
     config: &CountyReviewConfig,

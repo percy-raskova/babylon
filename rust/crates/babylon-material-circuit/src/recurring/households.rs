@@ -3,15 +3,17 @@
 use super::{HouseholdConsumptionReceipt, HouseholdDemandReceipt, RecurringEconomy, Result};
 use crate::clearing::{self, LadderBid, MarketMoment, MarketTable, Offer};
 use crate::custom::{carry, purse, Dealing, SharedCustom};
+use crate::inventory::{self, InventoryLedger};
 use crate::tiers::{HouseholdLists, ListRung};
 use crate::transition::outbound::HandOver;
 use crate::valuation::CostClose;
 use crate::MaterialCatalog;
 use crate::{
     AccountId, CircuitAccounting, FinalDemandOrder, FinalDemandPrincipalId, GoodId,
-    LocalRetailFulfillmentReceipt, MarketBid, MaterialCircuitError, MaterialCircuitState,
-    MerchantHandlingReceipt, MonetaryBook, MonetaryCircuit, MoneyTransferReceipt, OrderId,
-    OutboundOrderId, PurchaseEscrow, SiteId, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
+    LocalRetailFulfillmentReceipt, MarketBid, MarketClearingPolicy, MaterialCircuitError,
+    MaterialCircuitState, MerchantHandlingReceipt, MonetaryBook, MonetaryCircuit,
+    MoneyTransferReceipt, OrderId, OutboundOrderId, PurchaseEscrow, SiteId, UnitId,
+    MAX_MATERIAL_CIRCUIT_ROWS,
 };
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
@@ -387,26 +389,9 @@ pub(crate) fn sell_household_goods(
     let stocked = intents.len();
     intents.extend(bare_want_intents(catalog, state, rows, &intents)?);
     register_asks(custom, &intents, lists)?;
-    let mut by_market: BTreeMap<MarketKey, Vec<usize>> = BTreeMap::new();
-    for (index, intent) in intents.iter().enumerate() {
-        let place = policy
-            .place(intent.good_id, intent.unit_id)
-            .unwrap_or(usize::MAX);
-        by_market
-            .entry((
-                place,
-                intent.retailer_site_id,
-                intent.good_id,
-                intent.unit_id,
-            ))
-            .or_default()
-            .push(index);
-    }
-    let mut walk: Vec<(MarketKey, Vec<usize>)> = by_market.into_iter().collect();
-    for (_, members) in &mut walk {
-        members.sort_by_key(|&index| intents[index].order_id);
-    }
+    let walk = markets_in_order(policy, &intents);
     let mut offer = Offer::new(catalog, state)?;
+    let stock_at = stock_positions(rows);
     let mut paid = vec![(Currency::from_micro_units(0), 0_u64); intents.len()];
     let mut selling = Selling {
         offer: &mut offer,
@@ -416,6 +401,8 @@ pub(crate) fn sell_household_goods(
         lists,
         custom,
         need_budget: clearing::budget::asked_for(catalog),
+        inventory: inventory::take_inventory(state),
+        stock_at,
     };
     let mut at = 0;
     while at < walk.len() {
@@ -429,6 +416,7 @@ pub(crate) fn sell_household_goods(
         )?;
         at = end;
     }
+    inventory::publish_inventory(state, selling.inventory);
     sale.demand = intents
         .iter()
         .take(stocked)
@@ -462,6 +450,33 @@ pub(crate) fn sell_household_goods(
 
 /// A goods market: its place in the order of paying, its seller, and the product.
 type MarketKey = (usize, SiteId, GoodId, UnitId);
+
+/// The goods markets the asks fall in, in the order in which they sell, each with its asks by order identity.
+fn markets_in_order(
+    policy: &MarketClearingPolicy,
+    intents: &[Intent],
+) -> Vec<(MarketKey, Vec<usize>)> {
+    let mut by_market: BTreeMap<MarketKey, Vec<usize>> = BTreeMap::new();
+    for (index, intent) in intents.iter().enumerate() {
+        let place = policy
+            .place(intent.good_id, intent.unit_id)
+            .unwrap_or(usize::MAX);
+        by_market
+            .entry((
+                place,
+                intent.retailer_site_id,
+                intent.good_id,
+                intent.unit_id,
+            ))
+            .or_default()
+            .push(index);
+    }
+    let mut walk: Vec<(MarketKey, Vec<usize>)> = by_market.into_iter().collect();
+    for (_, members) in &mut walk {
+        members.sort_by_key(|&index| intents[index].order_id);
+    }
+    walk
+}
 
 /// The end of the run of markets that starts at `at`: the markets of one product, which sit side by side
 /// (the key leads with the product's place). A product left out of the order of paying has no run to speak of.
@@ -751,6 +766,22 @@ struct Selling<'a, 'c> {
     custom: &'a mut SharedCustom,
     /// Whether a bid for a need spends at most the posted cost of what it asks (PER-378).
     need_budget: bool,
+    /// The state's stocks while the moment's markets sell, taken once and published after the last sale:
+    /// turning them into a ledger and back for every market is a square.
+    inventory: InventoryLedger,
+    /// Where each household's stock row stands. Selling changes the rows' quantities, never their order.
+    stock_at: BTreeMap<HouseholdKey, usize>,
+}
+
+/// Where each household stock row stands, the first of its key.
+fn stock_positions(rows: &RecurringEconomy) -> BTreeMap<HouseholdKey, usize> {
+    let mut stock_at = BTreeMap::new();
+    for (at, row) in rows.household_stocks.iter().enumerate() {
+        stock_at
+            .entry((row.principal_id, row.good_id, row.unit_id))
+            .or_insert(at);
+    }
+    stock_at
 }
 
 /// What a household's bid at one seller can spend: its cash, or for a product with several sellers the
@@ -1193,31 +1224,13 @@ fn complete_purchases(
         handed_over.push((sale.order_id, sale.quantity));
     }
     state.final_demand_orders.sort_by_key(|row| row.order_id);
-    let mut inventory = crate::inventory::take_inventory(state);
     let handed = crate::transition::outbound::hand_over_household_goods(
         catalog,
         state,
-        &mut inventory,
+        &mut selling.inventory,
         &handed_over,
         selling.costs,
-    );
-    crate::inventory::publish_inventory(state, inventory);
-    let handed = handed?;
-    // Each stock row by its key, found once: the sales and the stock rows are both a row for every
-    // account, so a scan of the stocks for every sale is a square.
-    let mut stock_at = BTreeMap::new();
-    for (at, row) in economy_mut(state)?
-        .recurring
-        .as_ref()
-        .ok_or(MaterialCircuitError::FinalDemandInvariant)?
-        .household_stocks
-        .iter()
-        .enumerate()
-    {
-        stock_at
-            .entry((row.principal_id, row.good_id, row.unit_id))
-            .or_insert(at);
-    }
+    )?;
     for sale in sales {
         let id = OutboundOrderId::LocalFinalDemand(sale.order_id);
         let economy = economy_mut(state)?;
@@ -1226,7 +1239,8 @@ fn complete_purchases(
                 .recurring
                 .as_mut()
                 .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
-            let at = stock_at
+            let at = selling
+                .stock_at
                 .get(&(sale.principal_id, sale.good_id, sale.unit_id))
                 .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
             let stock = &mut rows.household_stocks[*at];

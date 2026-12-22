@@ -5,8 +5,9 @@
 //! chosen". Its resolution drew the detention's length, and the body stores the odds of that
 //! draw, so the page shows "Odds" after the ranking (ADR340 D4). The State's decision to adopt
 //! a tree node stores the threat it perceived and the threat it remembers, so the page shows
-//! "Formula". Any other body keeps the generic list of its fields, and so does a body that
-//! does not parse as either.
+//! "Formula". The county's government bodies (a count, the incumbents' filing, a roll call, a
+//! row of law and a lapsed motion) open on their rows (`county_government_panel`). Any other body
+//! keeps the generic list of its fields, and so does a body that does not parse.
 //!
 //! The event page asks for a panel in god mode only, so odds never show outside it.
 //!
@@ -16,7 +17,8 @@ use crate::human_numbers;
 use babylon_persistence::runtime_session::OrganizationMemberId;
 use babylon_practice_contract::{
     CityPdDecision, DecisionKind, DetentionDecisionBody, DrawOdds, EventCost, EventDecision,
-    PendingDetention, PerceivedThreat, DETENTION_LENGTH_SLOT, DETENTION_WATCH_PERIODS,
+    ForceDecisionBody, PendingDetention, PerceivedThreat, DETENTION_LENGTH_SLOT,
+    DETENTION_WATCH_PERIODS,
 };
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -35,12 +37,27 @@ pub(super) fn panel(decision: &EventDecision) -> Option<String> {
                     Some(text)
                 })
         }
+        // A state or federal force's detention body is City PD's with the force (ADR347 C.8).
+        DecisionKind::ForceDecision => {
+            serde_json::from_slice::<ForceDecisionBody>(&decision.body_json)
+                .ok()
+                .and_then(|body| {
+                    let mut text = who_was_chosen(&body.pending())?;
+                    text.push_str(&odds(&body.odds));
+                    Some(text)
+                })
+        }
         DecisionKind::StateTreeDecision => {
             serde_json::from_slice::<StateTreeBody>(&decision.body_json)
                 .ok()
                 .map(|body| formula(&body))
         }
         DecisionKind::CountyDebtDecision => super::county_debt_panel::panel(decision),
+        DecisionKind::CountyElection
+        | DecisionKind::CountyFiling
+        | DecisionKind::CountyRollCall
+        | DecisionKind::CountyLaw
+        | DecisionKind::CountyMotionLapsed => super::county_government_panel::panel(decision),
         DecisionKind::OrganizationMembership
         | DecisionKind::OrganizerCommitment
         | DecisionKind::OrganizerStandingWork => None,

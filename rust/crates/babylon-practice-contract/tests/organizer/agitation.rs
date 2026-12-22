@@ -197,6 +197,7 @@ fn campaigns_without_agitation() -> Vec<(OrganizerConfig, OrganizerState)> {
                     asked_steps: 2,
                     called_period: 0,
                     workplace: None,
+                    line: None,
                 });
             }
             (config, state)
@@ -261,7 +262,7 @@ fn between() -> H3CellId {
 }
 
 /// The neighbourhood's hex, three steps from the workplace: no hex is in both rings.
-fn neighbourhood() -> H3CellId {
+pub(crate) fn neighbourhood() -> H3CellId {
     let workplace = cell(HEXAGON);
     let near_workplace = second_ring(workplace);
     second_ring(between())

@@ -32,6 +32,7 @@ fn organizer() -> OrganizerConfig {
     };
     OrganizerConfig {
         doctrine: None,
+        election: None,
         agitation: None,
         dues: None,
         organization: None,

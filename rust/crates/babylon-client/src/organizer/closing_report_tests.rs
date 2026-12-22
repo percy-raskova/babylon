@@ -7,9 +7,12 @@ use super::super::closing_report::{self, HeadLine};
 use super::super::{OrganizerClient, OrganizerInspector};
 use super::tests;
 use super::{ActionButton, OrganizerAction, TextPart};
+use crate::class_graph::read::{self as class_read, ClassGraph, ClassGraphReading};
+use crate::classes::mapping::{self, fixture};
 use crate::navigation::support;
-use crate::observer::{ObserverSession, SessionPhase};
+use crate::observer::{Continuation, ObserverSession, SessionPhase};
 use babylon_kernel::clock::CampaignDuration;
+use babylon_persistence::observer_reader::ClassOrientation;
 use babylon_persistence::runtime_session::{
     OrganizerAgreement, OrganizerCollectionPreview, OrganizerGiftConsent, OrganizerMeetingNotice,
     OrganizerStrikeCall, OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeNotice,
@@ -48,6 +51,7 @@ fn report(app: &App) -> String {
     closing_report::reading(
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
+        app.world().get_resource::<ClassGraphReading>(),
     )
 }
 
@@ -120,6 +124,100 @@ fn the_closing_report_opens_itself_once_and_the_board_reopens_it() {
     );
 }
 
+fn keep_playing_display(app: &mut App) -> Display {
+    let world = app.world_mut();
+    world
+        .query::<(&ActionButton, &Node)>()
+        .iter(world)
+        .find_map(|(button, node)| {
+            (button.0 == OrganizerAction::KeepPlaying).then_some(node.display)
+        })
+        .expect("the board has the keep playing button")
+}
+
+/// ADR370: the verdict offers Keep playing beside the closing report, and the report says the
+/// verdict stands whatever comes after it.
+#[test]
+fn the_verdict_offers_keep_playing_beside_the_report() {
+    let mut app = complete();
+    assert!(app
+        .world()
+        .resource::<ObserverSession>()
+        .keep_playing_offered());
+    let report = report(&app);
+    assert!(
+        report.ends_with("The verdict stands whatever comes after it. Close this report and choose Keep playing to play on past period 3, or read our practice receipts and reports, or start another campaign from Menu."),
+        "{report}"
+    );
+    assert!(!report.contains("No later period runs"), "{report}");
+    assert_eq!(
+        keep_playing_display(&mut app),
+        Display::None,
+        "the open reading hides the board's controls"
+    );
+    act(&mut app, OrganizerAction::CloseInspector);
+    app.update();
+    assert_eq!(keep_playing_display(&mut app), Display::Flex);
+    assert_eq!(report_button_display(&mut app), Display::Flex);
+}
+
+/// ADR370: once play went on past the verdict, the report stays on the board and does not open
+/// by itself again; it keeps the verdict at the verdict period and says that play went on.
+#[test]
+fn after_keep_playing_the_report_stays_on_the_board_and_keeps_the_verdict() {
+    let mut app = complete();
+    act(&mut app, OrganizerAction::CloseInspector);
+    app.update();
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.continuation = Continuation::KeptPlaying;
+        session.phase = SessionPhase::Ready;
+    }
+    app.update();
+    app.update();
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Closed,
+        "the report does not reopen by itself once play went on"
+    );
+    assert_eq!(report_button_display(&mut app), Display::Flex);
+    assert_eq!(keep_playing_display(&mut app), Display::None);
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.durable_tick = 5;
+        session.viewed_tick = 5;
+    }
+    assert!(closing_report::has_entry(
+        app.world().resource::<ObserverSession>()
+    ));
+    let report = report(&app);
+    assert!(
+        report.starts_with(
+            "THE VERDICT · THE LONG CONTAINMENT\nAfter 3 periods Wayne County settled into none of the four ends, and the order held.\n"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains("Where the county's persons survive at period 3 · not known here. Play went on past the verdict, and the record keeps the class reading of the last two periods only."),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "World hash at period 5 · {}",
+            crate::dossier::hex_bytes([5; 32])
+        )),
+        "{report}"
+    );
+    assert!(
+        report.ends_with("Play went on after the verdict, to period 5. The verdict at period 3 stays the verdict."),
+        "{report}"
+    );
+    assert_eq!(
+        closing_report::masthead(app.world().resource::<ObserverSession>()),
+        "The verdict at period 3 · play went on to period 5"
+    );
+}
+
 #[test]
 fn a_campaign_that_still_runs_has_no_closing_report() {
     let mut app = running();
@@ -180,6 +278,7 @@ fn the_report_gives_what_the_last_reading_holds() {
                 asked_steps: 2,
                 called_period: 2,
                 workplace: None,
+                line: None,
             }),
             pay: Some(OrganizerStrikePay {
                 rate_micros_per_hour: 25_000_000,
@@ -231,7 +330,7 @@ fn the_report_gives_what_the_last_reading_holds() {
         "THE STATE",
         "City PD · 1 public check-in at Fixture workplace through period 3",
         "THE WORLD",
-        &format!("World hash · {}", crate::dossier::hex_bytes([5; 32])),
+        &format!("World hash at period 3 · {}", crate::dossier::hex_bytes([5; 32])),
     ] {
         assert!(
             report.lines().any(|found| found == line),
@@ -402,4 +501,81 @@ fn a_complete_campaign_shows_its_end_in_place_of_choices() {
 /// The strike fund reading's tests. They sit here because the scene fixture is private to the
 /// organizer's interface module, and `ui.rs` is at its size limit and takes no new line.
 #[path = "strike_fund_tests.rs"]
-mod strike_fund_tests;
+pub(crate) mod strike_fund_tests;
+
+/// The report with `graph` read for the final period, as the class read leaves it.
+fn report_with(app: &App, graph: ClassGraph) -> String {
+    let session = app.world().resource::<ObserverSession>();
+    closing_report::reading(
+        app.world().resource::<OrganizerClient>(),
+        session,
+        Some(&class_read::support::holding(session, graph)),
+    )
+}
+
+#[test]
+fn the_report_opens_on_the_verdict_of_the_long_containment() {
+    let app = complete();
+    let report = report(&app);
+    assert!(
+        report.starts_with(
+            "THE VERDICT · THE LONG CONTAINMENT\nAfter 3 periods Wayne County settled into none of the four ends, and the order held.\n"
+        ),
+        "{report}"
+    );
+    assert!(
+        report.contains("No other end can be reached in this build."),
+        "{report}"
+    );
+    assert!(
+        report.contains(&format!(
+            "Where the county's persons survive · {}",
+            class_read::NOT_READ
+        )),
+        "{report}"
+    );
+}
+
+#[test]
+fn the_verdict_counts_where_the_county_survives_in_the_full_view() {
+    let app = complete();
+    let mut graph = fixture::wayne_graph();
+    for class in &mut graph.classes {
+        class.orientation = ClassOrientation::default();
+    }
+    graph.classes[0].orientation = ClassOrientation {
+        liberal: 900,
+        revolutionary: 40,
+        stranded: 10,
+        ..ClassOrientation::default()
+    };
+    graph.classes[1].orientation = ClassOrientation {
+        fascist: 50,
+        ..ClassOrientation::default()
+    };
+    let report = report_with(&app, ClassGraph::Full(Box::new(graph.clone())));
+    let first = mapping::class_name(graph.classes[0].relation);
+    let second = mapping::class_name(graph.classes[1].relation);
+    for line in [
+        "Where the county's persons survive at period 3 · 900 liberal · 50 fascist · 40 revolutionary · 10 stranded",
+        "The order holds 950 of the 1,000 persons the orientation read.",
+        &format!("{first} · 900 liberal · 40 revolutionary · 10 stranded"),
+        &format!("{second} · 50 fascist"),
+    ] {
+        assert!(
+            report.lines().any(|found| found == line),
+            "missing line {line:?} in:\n{report}"
+        );
+    }
+}
+
+#[test]
+fn the_known_only_view_withholds_where_the_county_survives() {
+    let app = complete();
+    let report = report_with(&app, ClassGraph::Public(fixture::wayne_public()));
+    assert!(
+        report.contains("Where the county's persons survive · not known in the known-only view."),
+        "{report}"
+    );
+    assert!(!report.contains("liberal"), "{report}");
+}

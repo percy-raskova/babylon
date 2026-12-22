@@ -22,15 +22,20 @@ use babylon_material_circuit::{CompanyConditionOrder, CompanyPortfolioPolicy};
 
 use super::GameOrganizerPolicy;
 use super::{
-    GameAidPolicy, GameCityPdPolicy, GameCountyReviewPolicy, GameDetentionPolicy,
-    GameHouseholdSupportClaimant,
+    GameAidPolicy, GameCityPdPolicy, GameCountyGovernmentPolicy, GameCountyReviewPolicy,
+    GameDetentionPolicy, GameForcePolicy, GameForces, GameHouseholdSupportClaimant,
 };
 use crate::national_economy::companies::{
     CompanyCaptureError, CompanyPolicy, ExperimentalPopulation,
 };
 use babylon_kernel::content_digest;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
     CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId, MEMBER_DUES_BPS,
+};
+use babylon_practice_contract::{
+    BodyTerms, CountyElectionCalendar, GovernmentError, Nomination, Party, PartyLine, PartyTerms,
+    VoteShare, GOVERNMENT_OPENING,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,7 +67,10 @@ struct RawPolicy {
     aid: GameAidPolicy,
     household_support_claimant: Option<RawHouseholdSupportClaimant>,
     city_pd: Option<RawCityPd>,
+    state_police: Option<RawForce>,
+    federal_force: Option<RawForce>,
     county_review: Option<RawCountyReview>,
+    county_government: Option<RawCountyGovernment>,
     organizer: GameOrganizerPolicy,
     markets: RawMarkets,
     equipment: RawEquipment,
@@ -108,6 +116,88 @@ impl RawHouseholdSupportClaimant {
             households: self.households,
             reserve_persons: self.reserve_persons,
         })
+    }
+}
+
+/// One raw shape for the forces above City PD (ADR347 B.1): `[state_police]` authors Observed
+/// positions and support, `[federal_force]` the national positions it takes Michigan's share
+/// of and no support.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawForce {
+    evidence_class: String,
+    positions: Option<u64>,
+    positions_source: Option<String>,
+    national_positions: Option<u64>,
+    national_positions_source: Option<String>,
+    detention_hours: u64,
+    detention_support_periods: Option<u64>,
+}
+
+impl RawForce {
+    fn admit_both(state: Option<Self>, federal: Option<Self>) -> Result<GameForces, Error> {
+        Ok(GameForces {
+            state_police: state.map(Self::admit_state_police).transpose()?,
+            federal_force: federal.map(Self::admit_federal).transpose()?,
+        })
+    }
+
+    fn admit_state_police(self) -> Result<GameForcePolicy, Error> {
+        if self.evidence_class != "Observed" {
+            return Err(Error::Evidence);
+        }
+        match self {
+            Self {
+                positions: Some(positions),
+                positions_source: Some(positions_source),
+                national_positions: None,
+                national_positions_source: None,
+                detention_hours,
+                detention_support_periods: Some(support),
+                ..
+            } if positions > 0
+                && !positions_source.trim().is_empty()
+                && detention_hours > 0
+                && support > 0 =>
+            {
+                Ok(GameForcePolicy {
+                    positions,
+                    positions_source,
+                    detention_hours,
+                    detention_support_periods: Some(support),
+                })
+            }
+            _ => Err(Error::Profile(
+                "state police positions, source, detention hours or support".into(),
+            )),
+        }
+    }
+
+    fn admit_federal(self) -> Result<GameForcePolicy, Error> {
+        if self.evidence_class != "Derived" {
+            return Err(Error::Evidence);
+        }
+        match self {
+            Self {
+                positions: None,
+                positions_source: None,
+                national_positions: Some(positions),
+                national_positions_source: Some(positions_source),
+                detention_hours,
+                detention_support_periods: None,
+                ..
+            } if positions > 0 && !positions_source.trim().is_empty() && detention_hours > 0 => {
+                Ok(GameForcePolicy {
+                    positions,
+                    positions_source,
+                    detention_hours,
+                    detention_support_periods: None,
+                })
+            }
+            _ => Err(Error::Profile(
+                "federal force national positions, source or detention hours".into(),
+            )),
+        }
     }
 }
 
@@ -201,6 +291,137 @@ impl RawCountyReview {
             aid_body_label: self.aid_body_label,
         })
     }
+}
+
+/// The `[county_government]` table as written (ADR364): the Wayne County Commission's Observed terms, each with
+/// its source.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCountyGovernment {
+    evidence_class: String,
+    county: String,
+    seats: u16,
+    seats_source: String,
+    veto_override_numerator: u16,
+    veto_override_denominator: u16,
+    veto_override_source: String,
+    term_years: u16,
+    last_election_year: u16,
+    term_source: String,
+    /// Whole dollars.
+    filing_fee_usd: u64,
+    filing_fee_source: String,
+    /// Each party's line and how it nominates (MCL 168.532).
+    parties: Option<BTreeMap<String, String>>,
+    parties_source: Option<String>,
+    /// The line of each seat as the game opens, by seat number from 1.
+    opening_lines: Option<Vec<String>>,
+    opening_lines_source: Option<String>,
+    qualifying_petition_signatures: Option<u64>,
+    qualifying_petition_source: Option<String>,
+}
+
+/// The body's parties as written: all six keys, or none. Absent, no seat has a line and no primary is held
+/// (design F.3 step 10). A line off the list, or of a party the table does not write, is refused by name.
+fn county_parties(raw: &RawCountyGovernment) -> Result<Option<PartyTerms>, Error> {
+    let parties_error = || Error::Profile("county government parties".into());
+    let line_error = |_: GovernmentError| Error::Profile("county government line".into());
+    let written = (
+        &raw.parties,
+        &raw.parties_source,
+        &raw.opening_lines,
+        &raw.opening_lines_source,
+        raw.qualifying_petition_signatures,
+        &raw.qualifying_petition_source,
+    );
+    let (parties, opening_lines, signatures, sources) = match written {
+        (None, None, None, None, None, None) => return Ok(None),
+        (Some(parties), Some(a), Some(lines), Some(b), Some(signatures), Some(c)) => {
+            (parties, lines, signatures, [a, b, c])
+        }
+        _ => return Err(parties_error()),
+    };
+    if sources.into_iter().any(|source| source.trim().is_empty()) {
+        return Err(parties_error());
+    }
+    let mut admitted = Vec::with_capacity(parties.len());
+    for (line, nominates) in parties {
+        admitted.push(Party {
+            line: line.parse::<PartyLine>().map_err(line_error)?,
+            nominates: nominates
+                .parse::<Nomination>()
+                .map_err(|_| parties_error())?,
+        });
+    }
+    admitted.sort_by_key(|party| party.line);
+    let lines = opening_lines
+        .iter()
+        .map(|line| line.parse::<PartyLine>().map_err(line_error))
+        .collect::<Result<Vec<_>, _>>()?;
+    if lines.len() != usize::from(raw.seats) {
+        return Err(parties_error());
+    }
+    match PartyTerms::new(admitted, lines, signatures) {
+        Ok(terms) => Ok(Some(terms)),
+        Err(GovernmentError::LineNotListed) => Err(line_error(GovernmentError::LineNotListed)),
+        Err(_) => Err(parties_error()),
+    }
+}
+
+/// The `[county_government]` table admitted: under schema 8 only, for the county review's own county, and only
+/// where the body's terms and its calendar hold. Absent, the game has no county government.
+fn county_government(
+    raw: Option<RawCountyGovernment>,
+    schema_version: u16,
+    county_review: Option<&GameCountyReviewPolicy>,
+) -> Result<Option<GameCountyGovernmentPolicy>, Error> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if schema_version != 8 {
+        return Err(Error::Profile("county_government".into()));
+    }
+    let terms_error = || Error::Profile("county government terms".into());
+    if raw.evidence_class != "Observed"
+        || [
+            &raw.seats_source,
+            &raw.veto_override_source,
+            &raw.term_source,
+            &raw.filing_fee_source,
+        ]
+        .into_iter()
+        .any(|source| source.trim().is_empty())
+        || raw.filing_fee_usd == 0
+    {
+        return Err(terms_error());
+    }
+    let county = CountyGeoid::try_from(raw.county.as_str()).map_err(|_| Error::Location)?;
+    if county_review.map(|review| review.county) != Some(county) {
+        return Err(Error::Location);
+    }
+    let terms = BodyTerms {
+        seats: raw.seats,
+        veto_override: VoteShare {
+            numerator: raw.veto_override_numerator,
+            denominator: raw.veto_override_denominator,
+        },
+    };
+    terms.validate().map_err(|_| terms_error())?;
+    let parties = county_parties(&raw)?;
+    let calendar =
+        CountyElectionCalendar::new(GOVERNMENT_OPENING, raw.last_election_year, raw.term_years)
+            .map_err(|_| terms_error())?;
+    let filing_fee = i128::from(raw.filing_fee_usd)
+        .checked_mul(1_000_000)
+        .map(Currency::from_micro_units)
+        .ok_or(Error::Arithmetic)?;
+    Ok(Some(GameCountyGovernmentPolicy {
+        county,
+        terms,
+        calendar,
+        filing_fee,
+        parties,
+    }))
 }
 
 #[derive(Deserialize)]
@@ -677,8 +898,22 @@ struct RawEquipment {
     expansion_earnings_fraction_bps: u16,
     opening_remaining_service_bps: Option<[u16; 4]>,
     workers_per_machine: Option<BTreeMap<String, u64>>,
-    machine_life_periods: Option<u64>,
+    life_periods_per_year: Option<u64>,
+    class_lives: Option<BTreeMap<String, RawClassLife>>,
 }
+
+/// A trade's machine life (ADR371): an asset class of Rev. Proc. 87-56 and its class life in whole years.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawClassLife {
+    asset_class: String,
+    class_life_years: u64,
+}
+
+/// The longest class life admitted, in years: Rev. Proc. 87-56's longest class lives are 50 years.
+const LONGEST_CLASS_LIFE_YEARS: u64 = 50;
+/// The four-week periods of a year (ADR257): 13.
+const PERIODS_PER_YEAR: u64 = 13;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -724,7 +959,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let trades = trade_set(raw.schema_version);
     let wages = wages(&raw, trades)?;
     let grain = grain(&raw.grain)?;
-    let county_review_terms = review_and_aid(&mut raw)?;
+    let (county_review, county_government) = county_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
@@ -755,9 +990,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &crossing_services,
     )?;
     let equipment = equipment(raw.equipment, &commodities, trades)?;
-    let source_digest = content_digest::sha256_of(source.as_bytes());
-    let grain_identity_policy_digest =
-        grain_identity_digest(raw.companies.as_ref(), source_digest)?;
+    let (source_digest, grain_identity_policy_digest) =
+        source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies, raw.schema_version)?,
         grain,
@@ -776,20 +1010,19 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         missing_peer_weight_per_establishment: raw.missing_peer_weight_per_establishment,
         household_enterprise_function: EconomicFunction::HouseholdServices,
         aid: raw.aid,
-        household_support_claimant: raw
-            .household_support_claimant
-            .map(RawHouseholdSupportClaimant::admit)
-            .transpose()?,
-        city_pd: raw.city_pd.map(RawCityPd::admit).transpose()?,
-        county_review: county_review_terms,
+        household_support_claimant: admit_optional(
+            raw.household_support_claimant,
+            RawHouseholdSupportClaimant::admit,
+        )?,
+        city_pd: admit_optional(raw.city_pd, RawCityPd::admit)?,
+        forces: RawForce::admit_both(raw.state_police, raw.federal_force)?,
+        county_review,
+        county_government,
         organizer: raw.organizer,
         financial,
         households,
         household_time,
-        household_lifecycle: raw
-            .household_lifecycle
-            .map(RawHouseholdLifecycle::admit)
-            .transpose()?,
+        household_lifecycle: admit_optional(raw.household_lifecycle, RawHouseholdLifecycle::admit)?,
         markets,
         equipment,
         commodities,
@@ -818,6 +1051,14 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         counterparts,
         dependency,
     })
+}
+
+/// Admits an optional table: absent stays absent, present must admit.
+fn admit_optional<R, T>(
+    raw: Option<R>,
+    admit: impl FnOnce(R) -> Result<T, Error>,
+) -> Result<Option<T>, Error> {
+    raw.map(admit).transpose()
 }
 
 /// K1: the crossing services, admitted before the shares that name them.
@@ -920,11 +1161,49 @@ fn county_review(
 /// The review's county and its two body labels repeat the hearing's and the local partner's; the
 /// capture reads the names from those, so a table that disagrees with them is refused here.
 /// The organizer's, the county review's and the aid's terms checked; the county review's admitted.
-fn review_and_aid(raw: &mut RawPolicy) -> Result<Option<GameCountyReviewPolicy>, Error> {
+/// The county review's terms and the county's government, which counts the review's roster; the organizer's and
+/// the aid's terms checked on the way.
+fn county_and_aid(
+    raw: &mut RawPolicy,
+) -> Result<
+    (
+        Option<GameCountyReviewPolicy>,
+        Option<GameCountyGovernmentPolicy>,
+    ),
+    Error,
+> {
     validate_organizer(&raw.organizer)?;
     let terms = county_review(raw.county_review.take(), &raw.organizer)?;
     validate_aid(&raw.aid)?;
-    Ok(terms)
+    let government = county_government(
+        raw.county_government.take(),
+        raw.schema_version,
+        terms.as_ref(),
+    )?;
+    // The neighbourhood's district is one of the body's seats (ADR364 R4).
+    let district = raw
+        .organizer
+        .agitation
+        .as_ref()
+        .and_then(|agitation| agitation.neighbourhood_district);
+    if let (Some(district), Some(government)) = (district, &government) {
+        if !(1..=government.terms.seats).contains(&district) {
+            return Err(Error::Profile("agitation terms".into()));
+        }
+    }
+    Ok((terms, government))
+}
+
+/// The digest of the policy's text, and the digest its geographic identity is kept under.
+fn source_digests(
+    source: &str,
+    companies: Option<&RawCompanies>,
+) -> Result<([u8; 32], [u8; 32]), Error> {
+    let source_digest = content_digest::sha256_of(source.as_bytes());
+    Ok((
+        source_digest,
+        grain_identity_digest(companies, source_digest)?,
+    ))
 }
 
 fn validate_county_review(
@@ -962,6 +1241,7 @@ fn validate_organizer(organizer: &GameOrganizerPolicy) -> Result<(), Error> {
         terms.evidence_class != "Designed"
             || terms.cells().is_none()
             || !(1..=organizer.contributor_hours_cap).contains(&terms.agitation_hours)
+            || terms.neighbourhood_district == Some(0)
     }) {
         return Err(Error::Profile("agitation terms".into()));
     }
@@ -1084,7 +1364,8 @@ fn equipment(
     })
 }
 
-/// The machines' keys of the scenario's schema: three batch keys, or workers a machine and a life.
+/// The machines' keys of the scenario's schema: three batch keys, or workers a machine and each trade's class
+/// life.
 fn machines(raw: &RawEquipment, trades: TradeSet) -> Result<GameMachines, Error> {
     let fail = || Error::Profile("equipment policy".to_owned());
     match (
@@ -1093,9 +1374,11 @@ fn machines(raw: &RawEquipment, trades: TradeSet) -> Result<GameMachines, Error>
         raw.service_batches_per_unit,
         raw.opening_remaining_service_bps,
         &raw.workers_per_machine,
-        raw.machine_life_periods,
+        &raw.class_lives,
     ) {
-        (TradeSet::Ten, Some(batches), Some(service), Some(remaining), None, None) => {
+        (TradeSet::Ten, Some(batches), Some(service), Some(remaining), None, None)
+            if raw.life_periods_per_year.is_none() =>
+        {
             if batches == 0 || service == 0 || remaining.iter().any(|n| !(1..=10_000).contains(n)) {
                 return Err(fail());
             }
@@ -1105,32 +1388,68 @@ fn machines(raw: &RawEquipment, trades: TradeSet) -> Result<GameMachines, Error>
                 opening_remaining_service_bps: remaining,
             })
         }
-        (TradeSet::Twelve, None, None, None, Some(rows), Some(life)) => {
-            let fail = || Error::Profile("workers_per_machine".to_owned());
-            if !(1..=10_000).contains(&life) {
-                return Err(Error::Profile("machine_life_periods".to_owned()));
-            }
-            let mut workers = BTreeMap::new();
-            for (key, count) in rows {
-                let function = trades
-                    .from_source_key(key)
-                    .filter(|f| *f != EconomicFunction::DistributionTransport)
-                    .ok_or_else(fail)?;
-                if *count == 0 {
-                    return Err(fail());
-                }
-                workers.insert(function, *count);
-            }
-            if workers.len() + 1 != trades.functions().len() {
-                return Err(fail());
+        (TradeSet::Twelve, None, None, None, Some(rows), Some(lives)) => {
+            let workers_per_machine = workers(rows, trades)?;
+            let life_periods = class_lives(lives, raw.life_periods_per_year, trades)?;
+            if !life_periods.keys().eq(workers_per_machine.keys()) {
+                return Err(Error::Profile("class_lives".to_owned()));
             }
             Ok(GameMachines::Workers {
-                workers_per_machine: workers,
-                life_periods: life,
+                workers_per_machine,
+                life_periods,
             })
         }
         _ => Err(Error::Shape),
     }
+}
+
+/// Workers a machine, by every trade but distribution.
+fn workers(
+    rows: &BTreeMap<String, u64>,
+    trades: TradeSet,
+) -> Result<BTreeMap<EconomicFunction, u64>, Error> {
+    let fail = || Error::Profile("workers_per_machine".to_owned());
+    let mut workers = BTreeMap::new();
+    for (key, count) in rows {
+        let function = trades
+            .from_source_key(key)
+            .filter(|f| *f != EconomicFunction::DistributionTransport)
+            .ok_or_else(fail)?;
+        if *count == 0 {
+            return Err(fail());
+        }
+        workers.insert(function, *count);
+    }
+    if workers.len() + 1 != trades.functions().len() {
+        return Err(fail());
+    }
+    Ok(workers)
+}
+
+/// Each trade's machine life in periods (ADR371): its class life in years, from 1 to 50, times the 13 periods of a
+/// year, which the scenario states. An asset class reads as digits, a point and digits, such as `57.0`.
+fn class_lives(
+    rows: &BTreeMap<String, RawClassLife>,
+    per_year: Option<u64>,
+    trades: TradeSet,
+) -> Result<BTreeMap<EconomicFunction, u64>, Error> {
+    let fail = || Error::Profile("class_lives".to_owned());
+    if per_year != Some(PERIODS_PER_YEAR) {
+        return Err(Error::Profile("life_periods_per_year".to_owned()));
+    }
+    let mut lives = BTreeMap::new();
+    for (key, row) in rows {
+        let function = trades.from_source_key(key).ok_or_else(fail)?;
+        let class = row.asset_class.split_once('.');
+        let numeric = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !class.is_some_and(|(whole, part)| numeric(whole) && numeric(part))
+            || !(1..=LONGEST_CLASS_LIFE_YEARS).contains(&row.class_life_years)
+        {
+            return Err(fail());
+        }
+        lives.insert(function, row.class_life_years * PERIODS_PER_YEAR);
+    }
+    Ok(lives)
 }
 
 fn financial(raw: RawFinancial) -> Result<GameFinancialPolicy, Error> {

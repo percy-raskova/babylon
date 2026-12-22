@@ -413,7 +413,7 @@ pub(crate) fn class_reading(
     };
     Some(match reading.result_of(&page)? {
         Ok(graph) => ClassReading::Graph(Box::new(graph.clone())),
-        Err(refusal) => unread_class(*refusal),
+        Err(refusal) => unread_class(refusal),
     })
 }
 
@@ -606,9 +606,13 @@ mod tests {
         }
     }
 
+    fn full(graph: CountyClassGraph) -> read::ClassGraph {
+        read::ClassGraph::Full(Box::new(graph))
+    }
+
     #[test]
     fn a_class_page_takes_the_graph_the_client_holds_of_its_own_observation() {
-        let held = ClassGraphReading::of(key_of_the_request(), Ok(fixture::wayne_graph()));
+        let held = ClassGraphReading::of(key_of_the_request(), Ok(full(fixture::wayne_graph())));
         assert_eq!(
             class_reading(
                 &class_request(ObserverVisibility::FullObserver),
@@ -643,7 +647,7 @@ mod tests {
         for (what, change) in changes {
             let mut key = key_of_the_request();
             change(&mut key);
-            let held = ClassGraphReading::of(key, Ok(fixture::wayne_graph()));
+            let held = ClassGraphReading::of(key, Ok(full(fixture::wayne_graph())));
             assert_eq!(
                 class_reading(
                     &class_request(ObserverVisibility::FullObserver),
@@ -658,7 +662,7 @@ mod tests {
     #[test]
     fn a_known_only_page_and_a_page_of_another_kind_never_take_the_graph() {
         // The client holds the full view's graph of the very same campaign and period.
-        let held = ClassGraphReading::of(key_of_the_request(), Ok(fixture::wayne_graph()));
+        let held = ClassGraphReading::of(key_of_the_request(), Ok(full(fixture::wayne_graph())));
         assert_eq!(
             class_reading(
                 &class_request(ObserverVisibility::KnownPreview),

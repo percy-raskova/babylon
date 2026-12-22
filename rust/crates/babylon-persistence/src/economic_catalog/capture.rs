@@ -2,6 +2,7 @@
 use super::preset::NationalGraph;
 use crate::national_economy::grain::NationalGenerationWitness;
 
+use super::mods::ModRules;
 use super::national::NationalSources;
 use super::{
     codec, CatalogGeography, EconomicCatalogError, EconomicCatalogInput, EconomicOpening,
@@ -184,6 +185,29 @@ impl CapturedEconomicCatalog {
         campaign: CampaignId,
         opponent: NationalOpponent,
     ) -> Result<Self> {
+        Self::capture_national(input, campaign, opponent, &ModRules::none())
+    }
+
+    /// Capture a playable national campaign whose rule pack adds a modder's rules after the
+    /// shipped ones. The captured catalog holds the composed bytes, so reopening and replay run
+    /// these rules whatever the mods folder holds later.
+    /// # Errors
+    /// As [`Self::capture_national_campaign`], and [`EconomicCatalogError::RulePack`] when an added
+    /// rule invokes a native operation or the BSL checker or governance tables refuse it.
+    pub fn capture_national_campaign_with_mods(
+        input: EconomicCatalogInput,
+        campaign: CampaignId,
+        mods: &ModRules,
+    ) -> Result<Self> {
+        Self::capture_national(input, campaign, NationalOpponent::CityPd, mods)
+    }
+
+    fn capture_national(
+        input: EconomicCatalogInput,
+        campaign: CampaignId,
+        opponent: NationalOpponent,
+        mods: &ModRules,
+    ) -> Result<Self> {
         if input.organizer.is_some() || input.city_pd.is_some() || input.county_review.is_some() {
             return Err(EconomicCatalogError::Identity);
         }
@@ -200,7 +224,7 @@ impl CapturedEconomicCatalog {
             .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
         catalog.input.sources[index] = SourceArtifact::capture(
             SourceArtifactKind::Rules,
-            super::preset::national_organizer_rules(graph),
+            super::preset::national_organizer_rules(graph, national.class_theory()),
         );
         let source_basis =
             content_digest::sha256_of(&codec::encode(&catalog.input, catalog.compiler)?);
@@ -228,15 +252,34 @@ impl CapturedEconomicCatalog {
                 &catalog.opening,
                 national,
             )?;
+            let election =
+                crate::national_economy::organizer::election_terms(&catalog.input, &county.config)?;
             if let Some(organizer) = &mut catalog.input.organizer {
                 organizer.review = Some(organizer_review(&county.config)?);
+                organizer.election = election;
             }
             catalog.input.county_review = Some(county.config.clone());
             catalog.county_review = Some(county);
             catalog.input.sources[index] = SourceArtifact::capture(
                 SourceArtifactKind::Rules,
-                super::preset::national_county_review_rules(graph),
+                super::preset::national_county_review_rules(graph, national.class_theory()),
             );
+        }
+        if !mods.is_empty() {
+            let pack = mods.compose(catalog.input.sources[index].bytes());
+            catalog.input.sources[index] = SourceArtifact::capture(SourceArtifactKind::Rules, pack);
+            super::national::admit_rule_pack(&catalog.input, graph, national.class_theory())
+                .map_err(|error| match error {
+                    EconomicCatalogError::RulePack(mut refusal) => {
+                        refusal.mod_file = refusal
+                            .rule_id
+                            .as_deref()
+                            .and_then(|rule_id| mods.file_of(rule_id))
+                            .map(str::to_owned);
+                        EconomicCatalogError::RulePack(refusal)
+                    }
+                    other => other,
+                })?;
         }
         catalog.bytes = codec::encode(&catalog.input, catalog.compiler)?;
         catalog.digest = content_digest::sha256_of(&catalog.bytes);
@@ -373,6 +416,7 @@ impl CapturedEconomicCatalog {
             scenario_id: &self.input.scenario_id,
             preset_id: &self.input.preset_id,
             duration: self.input.duration,
+            continued: false,
             source_digest: self.digest,
             opening: &self.opening,
             sources: match &self.sources {
@@ -415,7 +459,7 @@ fn check_organizer(
         .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
     *rules = SourceArtifact::capture(
         SourceArtifactKind::Rules,
-        super::preset::national_organizer_rules(graph),
+        super::preset::national_organizer_rules(graph, national.class_theory()),
     );
     let source_basis = content_digest::sha256_of(&codec::encode(&source_only, compiler)?);
     let expected_config = crate::national_economy::organizer::assemble(
@@ -427,13 +471,20 @@ fn check_organizer(
         input,
     )?;
     // The strike terms stay as the policy derives them: a campaign that weighs the pay fight holds
-    // them, and its stored bytes must reopen.
+    // them, and its stored bytes must reopen. The county review and the election terms are the
+    // county's, derived where the campaign has its review.
     let expected_config = OrganizerConfig {
         review: input
             .county_review
             .as_ref()
             .map(organizer_review)
             .transpose()?,
+        election: input
+            .county_review
+            .as_ref()
+            .map(|county| crate::national_economy::organizer::election_terms(input, county))
+            .transpose()?
+            .flatten(),
         ..expected_config
     };
     if *config == expected_config {
@@ -850,7 +901,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "2854d2cd7152d16eda2b88af54ab78b698f89bb43c4510ca6af6284963ffbedd"
+            "c05a021eda84a041029fddfdb4089df36ea3087df00bfaa29162ae3a0b3ece41"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

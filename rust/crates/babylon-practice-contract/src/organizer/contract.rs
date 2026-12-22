@@ -208,6 +208,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     super::strike_workplace::validate_county_workplaces(config)?;
     super::organization::validate_terms(config)?;
     super::agitation::validate_terms(config)?;
+    super::campaign::validate_terms(config)?;
     super::aid::validate_aid_bindings(config)?;
     super::collection::validate_collection_config(config)?;
     if config
@@ -497,6 +498,7 @@ fn validate_period_rows(
     super::hearing::validate_entries(config, entries)?;
     super::organization::validate_meeting_receipt(config, entries)?;
     super::doctrine::validate_receipt(config, entries)?;
+    super::campaign::validate_entries(config, entries)?;
     super::aid::validate_period_allocations(config, entries)?;
     Ok(())
 }
@@ -637,6 +639,7 @@ pub fn validate_organizer_pair(
     super::organization::validate_book_pair(config, state)?;
     super::agitation::validate_book_pair(config, state)?;
     super::doctrine::validate_book_pair(config, state)?;
+    super::campaign::validate_book_pair(config, state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -832,17 +835,7 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
             receipt.outcome,
             OrganizerOutcome::CollectionCompleted | OrganizerOutcome::CollectionRefused
         ) && receipt.choice != OrganizerChoice::Collect)
-        || (receipt.outcome == OrganizerOutcome::HearingInvitationIssued
-            && !matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)))
-        || (receipt.outcome == OrganizerOutcome::ReviewContactMade
-            && !matches!(receipt.choice, OrganizerChoice::ReviewContact(_)))
-        || (receipt.outcome == OrganizerOutcome::StrikeCalled
-            && !matches!(receipt.choice, OrganizerChoice::CallStrike { .. }))
-        || (receipt.outcome == OrganizerOutcome::StrikeWithdrawn
-            && receipt.choice != OrganizerChoice::WithdrawStrike)
-        || (receipt.outcome == OrganizerOutcome::AgitationHeld
-            && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
-        || super::doctrine::outcome_without_declaration(receipt)
+        || outcome_without_its_act(receipt)
         || receipt.actor_id == 0
         || receipt.period == 0
         || own_hours != receipt.hours_spent
@@ -901,6 +894,25 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
         return Err(OrganizerError::InvalidState);
     }
     Ok(())
+}
+
+/// Whether the receipt names an outcome that only another act gives: a hearing invitation, a
+/// review contact, a call, a withdrawal, an agitation, an engagement, a declaration of doctrine or
+/// an act of the campaign.
+fn outcome_without_its_act(receipt: &OrganizerReceipt) -> bool {
+    (receipt.outcome == OrganizerOutcome::HearingInvitationIssued
+        && !matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)))
+        || (receipt.outcome == OrganizerOutcome::ReviewContactMade
+            && !matches!(receipt.choice, OrganizerChoice::ReviewContact(_)))
+        || (receipt.outcome == OrganizerOutcome::StrikeCalled
+            && !matches!(receipt.choice, OrganizerChoice::CallStrike { .. }))
+        || (receipt.outcome == OrganizerOutcome::StrikeWithdrawn
+            && receipt.choice != OrganizerChoice::WithdrawStrike)
+        || (receipt.outcome == OrganizerOutcome::AgitationHeld
+            && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
+        || super::engagement::outcome_without_engagement(receipt)
+        || super::doctrine::outcome_without_declaration(receipt)
+        || super::campaign::outcome_without_act(receipt)
 }
 
 /// Encode a validated receipt in its canonical domain-framed form.
@@ -983,6 +995,8 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         organization: super::organization::opening_book(config)?,
         agitation: super::agitation::opening_book(config),
         doctrine: super::doctrine::opening_book(config),
+        election: super::campaign::opening_book(config),
+        engagement: None,
     })
 }
 
@@ -1380,12 +1394,21 @@ pub(super) fn required_hours(
             .hearing
             .as_ref()
             .map_or(0, |hearing| hearing.attendance_hours),
-        OrganizerChoice::Agitate { .. } => config
+        // An engagement costs the organizer what an act of agitation does: both are acts at a hex of
+        // the county's street (Contact).
+        OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => config
             .agitation
             .as_ref()
             .map_or(0, |terms| terms.agitation_hours),
         OrganizerChoice::DeclareDoctrine { .. } => {
             super::doctrine::declaration_hours(config, state, choice)
+        }
+        OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => {
+            super::campaign::act_hours(config, choice).unwrap_or(0)
         }
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
@@ -1410,8 +1433,11 @@ fn choice_refusal(
         .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
         .or_else(|| super::doctrine::refusal(config, state, command.choice))
         .or_else(|| strike_refusal(config, state, command.choice))
+        .or_else(|| contract_refusal(config, state, command.choice, resolves_period))
         .or_else(|| super::strike_workplace::county_refusal(config, state, command.choice))
         .or_else(|| super::agitation::refusal(config, command.choice))
+        .or_else(|| super::campaign::refusal(config, state, command.choice, resolves_period))
+        .or_else(|| super::engagement::refusal(config, state, command.choice))
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
@@ -1444,6 +1470,24 @@ fn strike_refusal(
         }
         _ => None,
     }
+}
+
+/// The refusal of a call at a workplace a contract the organization won covers in the period the
+/// call resolves (PF11, ADR323 F6): until the contract's last period the organization calls no
+/// stoppage there, and so pays no strike pay there. It may call once the contract has ended.
+fn contract_refusal(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+    resolves_period: u64,
+) -> Option<OrganizerRefusal> {
+    let OrganizerChoice::CallStrike { workplace, .. } = choice else {
+        return None;
+    };
+    let terms = super::strike_workplace::workplace_of(config, workplace)?;
+    let book = state.organization.as_ref()?;
+    super::organization::contract_covering(book, terms, resolves_period)
+        .map(|_| OrganizerRefusal::StrikeUnderContract)
 }
 
 /// Whether the configured hearing meets in the period this command resolves.
@@ -1488,7 +1532,12 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
             | OrganizerChoice::ReviewContact(_)
             | OrganizerChoice::CallStrike { .. }
             | OrganizerChoice::Agitate { .. }
+            | OrganizerChoice::Engage(_)
             | OrganizerChoice::DeclareDoctrine { .. }
+            | OrganizerChoice::DeclareCampaign { .. }
+            | OrganizerChoice::FileCandidacy { .. }
+            | OrganizerChoice::Canvass { .. }
+            | OrganizerChoice::MoveBill { .. }
             | OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Reinforce
             | OrganizerChoice::OrganizeAt { .. }

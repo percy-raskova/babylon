@@ -195,9 +195,13 @@ pub(super) enum PossibleBenefit {
     /// The households ready to act with us at a workplace of the county are invited (ADR360 R3).
     CountyContact,
     Agitation,
+    /// A duel with the State at the street, fought card by card (Contact).
+    Engagement,
     Doctrine,
     /// A declaration whose hours next period would study the node, not complete it.
     DoctrineStudy,
+    /// An act of the organization's campaign for the county's body (ADR364).
+    Campaign,
     PauseRoutine,
     NoPractice,
 }
@@ -335,7 +339,13 @@ fn captured_parties<'a>(
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
-        | OrganizerChoice::DeclareDoctrine { .. } => (None, None),
+        | OrganizerChoice::Engage(_)
+        | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => (None, None),
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => (
             Some(NamedSubject {
                 subject: OrganizerSubject::Workplace(view.workplace_id),
@@ -402,10 +412,16 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
         OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
         OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
+        OrganizerChoice::Engage(_) => PossibleBenefit::Engagement,
         OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::studies(view, choice) => {
             PossibleBenefit::DoctrineStudy
         }
         OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
+        OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => PossibleBenefit::Campaign,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     }
@@ -427,11 +443,16 @@ fn practice<'a>(
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::CallStrike { .. } => Some(view.contact_hours),
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::MoveBill { .. } => Some(view.contact_hours),
         OrganizerChoice::Hold if view.standing.authorized => Some(view.contact_hours),
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
-        | OrganizerChoice::WithdrawStrike => Some(0),
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::SendMembers { .. } => Some(0),
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map(|hearing| hearing.attendance_hours)
         }
@@ -440,7 +461,9 @@ fn practice<'a>(
             aid.map(|terms| terms.coordination_hours)
         }
         // A campaign without agitation terms states no hours for the act.
-        OrganizerChoice::Agitate { .. } => view.agitation.map(|notice| notice.agitation_hours),
+        OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => {
+            view.agitation.map(|notice| notice.agitation_hours)
+        }
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::declaration_hours(view, choice),
     };
     let routine = match choice {
@@ -607,6 +630,7 @@ fn availability(
         .or_else(|| super::organize_sites::refusal(view, choice))
         .or_else(|| agitation_refusal(view, choice))
         .or_else(|| super::doctrine::refusal(view, choice))
+        .or_else(|| super::campaign::refusal(client, view, choice))
     {
         return ChoiceAvailability::Refused(refusal);
     }
@@ -621,6 +645,14 @@ fn availability(
                     }
                 }
             });
+    }
+    if let OrganizerChoice::Engage(engagement) = choice {
+        // An engagement is dealt by the snapshot; a hand sealed against another deal is refused.
+        if client.engagement.as_ref().is_none_or(|offer| {
+            offer.deck_digest != engagement.deck || offer.site != engagement.site
+        }) {
+            return ChoiceAvailability::Refused(OrganizerRefusal::EngagementUnavailable);
+        }
     }
     if matches!(choice, OrganizerChoice::InviteToHearing(_)) && !client.choice_available(choice) {
         return ChoiceAvailability::Refused(OrganizerRefusal::HearingUnavailable);
@@ -1598,6 +1630,7 @@ mod tests {
                 asked_steps: 1,
                 called_period: 1,
                 workplace: None,
+                line: None,
             }),
             pay: None,
             fund: None,

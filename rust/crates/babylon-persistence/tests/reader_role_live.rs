@@ -1777,6 +1777,7 @@ fn assert_material_stdio_advance(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../content/scenarios/michigan/defines.toml"
         )),
+        None,
         Cursor::new(input),
         &mut output,
     )
@@ -1826,6 +1827,9 @@ fn assert_material_stdio_advance(
             | RuntimeSessionResponse::OrganizerWithdrawn { .. }
             | RuntimeSessionResponse::OrganizerStatus { .. } => {
                 panic!("observer-only requests returned an unsolicited organizer response");
+            }
+            RuntimeSessionResponse::Continued { .. } => {
+                panic!("no request asked to keep playing past the verdict period");
             }
             RuntimeSessionResponse::Hello { .. }
             | RuntimeSessionResponse::Switching { .. }

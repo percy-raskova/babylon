@@ -11,10 +11,15 @@ use super::phase_order;
 use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
+use crate::material_world::organization_meeting::PeriodDetentions;
+use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerOutcome;
+use babylon_practice_contract::OrganizerPeriodJournal;
+use babylon_practice_contract::OrganizerPeriodJournalEntries;
+use babylon_practice_contract::OrganizerState;
 
 use babylon_bsl::bindings::BindingVocabulary;
 
@@ -61,7 +66,7 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_graph::working_copy::DetachedCopy;
 
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId, RngSeedContext};
-use babylon_material_circuit::MaterialCatalog;
+use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState};
 
 use std::collections::{HashMap, HashSet};
 
@@ -296,7 +301,7 @@ pub enum PrepareError {
     /// `load_scenario_with_prelude`).
     Scenario(ScenarioError),
     /// One `(rule …)` form was rejected. `rule_id` is `None` for a
-    /// composition-level [`split_content`] failure (a malformed content
+    /// composition-level [`split_content`](rule_pipeline::split_content) failure (a malformed content
     /// source or duplicate rule id) raised before any individual rule's own
     /// id is in scope; `Some` for a specific rule's own load rejection.
     Rule {
@@ -758,7 +763,7 @@ pub(crate) fn prepare_error_source_id(
 /// report of a content set's problems, not just its first one.
 ///
 /// Continuation discipline, staged:
-/// - each element of `rule_sources` is [`split_content`] independently — one
+/// - each element of `rule_sources` is [`split_content`](rule_pipeline::split_content) independently — one
 ///   malformed source cannot hide the forms a SIBLING source parses
 ///   cleanly, so a failure here is recorded and the NEXT source still gets
 ///   its own chance;
@@ -2095,11 +2100,12 @@ where
 }
 
 /// Runs the county's period on the material candidate, which must carry the captured county
-/// administration.
+/// administration, under the county's government terms where the campaign captured them.
 fn run_county_review<C>(
     identity: &ExecutionIdentity<'_, C>,
     candidate: Option<&mut PreparedMaterialWorld>,
     catalog: Option<&MaterialCatalog>,
+    government: Option<&CountyGovernmentTerms>,
 ) -> Result<(), TickTransactionError> {
     let candidate = candidate.ok_or_else(|| {
         transaction_error(
@@ -2123,8 +2129,46 @@ fn run_county_review<C>(
         candidate,
         catalog,
         identity.stable_resolver(),
+        government,
     )
     .map_err(|error| transaction_error(identity, format!("County review refused: {error}")))
+}
+
+/// Fight the engagement the period's organizer act opened, when it opened one (Contact): replay
+/// the sealed duel on the decks `opening` and City PD's opening register deal, post what it left
+/// to `next`, and keep the fight on the period's journal entry, where City PD's period reads the
+/// members it captured.
+fn fight_engagement(
+    candidate: &crate::material_world::PreparedMaterialWorld,
+    rng: babylon_kernel::replay::RngSeedContext<'_>,
+    config: &babylon_practice_contract::OrganizerConfig,
+    opening: &OrganizerState,
+    detentions: &PeriodDetentions,
+    next: &mut OrganizerState,
+    journal: &mut OrganizerPeriodJournal,
+) -> Result<(), String> {
+    let Some(entry) = journal.periods.last_mut() else {
+        return Ok(());
+    };
+    let Some(engagement) = entry
+        .receipts
+        .iter()
+        .find_map(|receipt| match receipt.choice {
+            OrganizerChoice::Engage(engagement) if receipt.outcome == OrganizerOutcome::Engaged => {
+                Some(engagement)
+            }
+            _ => None,
+        })
+    else {
+        return Ok(());
+    };
+    let record = candidate
+        .organizer_engagement(rng, config, opening, detentions, &engagement)
+        .map_err(|error| format!("engagement refused: {error}"))?;
+    babylon_practice_contract::apply_engagement(config, next, &record)
+        .map_err(|error| format!("engagement refused: {error}"))?;
+    entry.engagement = Some(record);
+    Ok(())
 }
 
 /// The organizer's acts the public venue publishes.
@@ -2135,6 +2179,10 @@ enum PublicAct {
     StrikeCall,
     /// A contact made at another workplace of the county (ADR360 R8).
     WorkplaceContact,
+    /// A candidacy filed for a seat of the county's body (elections and government design C.2).
+    Candidacy,
+    /// A canvass of the neighbourhood's doors.
+    Canvass,
 }
 
 impl PublicAct {
@@ -2153,6 +2201,10 @@ impl PublicAct {
                 Self::WorkplaceContact,
                 OrganizerOutcome::WorkplaceContactMade,
             )),
+            OrganizerChoice::FileCandidacy { .. } => {
+                Some((Self::Candidacy, OrganizerOutcome::CandidacyFiled))
+            }
+            OrganizerChoice::Canvass { .. } => Some((Self::Canvass, OrganizerOutcome::CanvassMade)),
             OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Collect
             | OrganizerChoice::LocalAid
@@ -2163,7 +2215,13 @@ impl PublicAct {
             | OrganizerChoice::InviteToHearing(_)
             | OrganizerChoice::ReviewContact(_)
             | OrganizerChoice::WithdrawStrike
-            | OrganizerChoice::DeclareDoctrine { .. } => None,
+            | OrganizerChoice::DeclareDoctrine { .. }
+            | OrganizerChoice::DeclareCampaign { .. }
+            | OrganizerChoice::SendMembers { .. }
+            | OrganizerChoice::MoveBill { .. }
+            // An engagement is fought, not published: City PD learns of it from the captives it
+            // takes, not from the venue.
+            | OrganizerChoice::Engage(_) => None,
         }
     }
 
@@ -2173,6 +2231,64 @@ impl PublicAct {
             Self::Agitation => "agitation",
             Self::StrikeCall => "strike call",
             Self::WorkplaceContact => "workplace contact",
+            Self::Candidacy => "candidacy",
+            Self::Canvass => "canvass",
+        }
+    }
+
+    /// The proof that admits the record of this act, published from the period just closed.
+    const fn proof<'a>(
+        self,
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    ) -> crate::public_venue::PublicVenueSourceProof<'a> {
+        use crate::public_venue::PublicVenueSourceProof;
+        match self {
+            Self::Contact => PublicVenueSourceProof::Contact {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::Agitation => PublicVenueSourceProof::Agitation {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::StrikeCall => PublicVenueSourceProof::StrikeCall {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::WorkplaceContact => PublicVenueSourceProof::WorkplaceContact {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::Candidacy => PublicVenueSourceProof::Candidacy {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
+            Self::Canvass => PublicVenueSourceProof::Canvass {
+                config,
+                commitment,
+                organizer,
+                entries,
+                closed,
+            },
         }
     }
 }
@@ -2180,10 +2296,11 @@ impl PublicAct {
 /// Publish at the public venue the act `commitment` completed in the period just sealed, and
 /// admit the record as a source City PD may read from the next period on.
 ///
-/// The venue publishes a completed workplace contact, a held agitation, a called strike and a
-/// contact made at another workplace of the county (ADR360 R8): each is public from the period it
-/// happens, whatever the State holds (ADR344 R4). Every other act, and one of these that did not
-/// happen, leaves the venue as it was.
+/// The venue publishes a completed workplace contact, a held agitation, a called strike, a
+/// contact made at another workplace of the county (ADR360 R8), a filed candidacy and a canvass
+/// (elections and government design C.2): each is public from the period it happens, whatever the
+/// State holds (ADR344 R4). Every other act, and one of these that did not happen, leaves the
+/// venue as it was.
 fn publish_organizer_act(
     candidate: &mut PreparedMaterialWorld,
     catalog: &MaterialCatalog,
@@ -2191,7 +2308,6 @@ fn publish_organizer_act(
     commitment: &OrganizerCommitment,
     resolver: &StableElementResolver,
 ) -> Result<(), String> {
-    use crate::public_venue::PublicVenueSourceProof;
     let Some((act, published)) = PublicAct::of(commitment.command.choice) else {
         return Ok(());
     };
@@ -2219,6 +2335,8 @@ fn publish_organizer_act(
         PublicAct::Agitation => crate::public_venue::publish_public_agitation,
         PublicAct::StrikeCall => crate::public_venue::publish_public_strike_call,
         PublicAct::WorkplaceContact => crate::public_venue::publish_public_workplace_contact,
+        PublicAct::Candidacy => crate::public_venue::publish_public_candidacy,
+        PublicAct::Canvass => crate::public_venue::publish_public_canvass,
     };
     let record = publish(
         &history.policy,
@@ -2246,36 +2364,7 @@ fn publish_organizer_act(
         .and_then(|journal| journal.latest())
         .ok_or_else(|| "public venue lacks organizer evidence".to_owned())?;
     let closed = register.state();
-    let proof = match act {
-        PublicAct::Contact => PublicVenueSourceProof::Contact {
-            config,
-            commitment,
-            organizer,
-            entries,
-            closed,
-        },
-        PublicAct::Agitation => PublicVenueSourceProof::Agitation {
-            config,
-            commitment,
-            organizer,
-            entries,
-            closed,
-        },
-        PublicAct::StrikeCall => PublicVenueSourceProof::StrikeCall {
-            config,
-            commitment,
-            organizer,
-            entries,
-            closed,
-        },
-        PublicAct::WorkplaceContact => PublicVenueSourceProof::WorkplaceContact {
-            config,
-            commitment,
-            organizer,
-            entries,
-            closed,
-        },
-    };
+    let proof = act.proof(config, commitment, organizer, entries, closed);
     let token = crate::public_venue::admit_public_venue_source(
         register
             .public_venue()
@@ -2381,8 +2470,22 @@ where
     let mut committed_events = Vec::new();
     let mut choice_by_sample_subject = HashMap::new();
     let mut material = None;
+    // The household pools standing with the movement as this tick's material period closed, kept
+    // for the next period's Contact fights (ADR368), and those who would inform for City PD
+    // (ADR369).
+    let mut sanctuary = Vec::new();
+    let mut informants = Vec::new();
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
+    // The material cycle takes the inputs; the county's period after it still reads the
+    // Commission's terms (ADR364).
+    let county_government = material_base
+        .as_ref()
+        .and_then(|inputs| inputs.county_government);
     let opening_venue_sources = material_base.as_ref().map(|inputs| inputs.venue_sources);
+    // Read before the material cycle takes the inputs: City PD rolls after it.
+    let city_pd_odds = material_base
+        .as_ref()
+        .and_then(|inputs| inputs.city_pd_odds);
     let organizer_opening = material_base.as_ref().and_then(|inputs| {
         inputs
             .opening
@@ -2443,6 +2546,8 @@ where
             committed_events.extend_from_slice(close.staffing.committed_events());
             audit_receipts.extend(close.company_writes);
             audit_receipts.extend(close.class_writes);
+            sanctuary = close.sanctuary;
+            informants = close.informants;
             material = Some(close.world);
             per_rule_considered.push((id.clone(), 1));
             per_rule_fired.push((id.clone(), 1));
@@ -2527,12 +2632,13 @@ where
                         // and holds a retail business in the organization's county for the price to
                         // pay. Worlds without the pay fight carry no organization payment, so there
                         // the figure is 0 and every such declaration resolves `DoctrineFundsShort`.
+                        // A filing reads the same cash where the county's account can take its fee.
                         // Order within the period: last period's bail, purchase and strike pay were
                         // paid at this opening, before the close; the declaration spends first; the
                         // meeting's bail pays from what it left; the weighing after the tick reserves
                         // both before strike pay, so together they never pass the cash.
                         let funds_micros = candidate
-                            .organizer_doctrine_funds(
+                            .organizer_act_funds(
                                 organizer_catalog.ok_or_else(|| {
                                     transaction_error(
                                         identity,
@@ -2541,6 +2647,7 @@ where
                                     )
                                 })?,
                                 config,
+                                commitment.map(|accepted| accepted.command.choice),
                             )
                             .map_err(|error| {
                                 transaction_error(
@@ -2610,7 +2717,29 @@ where
                                 format!("organizer journal refused: {error}"),
                             )
                         })?;
-                    let next = next.state;
+                    let mut next = next.state;
+                    // The engagement the period's act opened, fought and posted back (Contact).
+                    fight_engagement(
+                        candidate,
+                        identity.rng_seed(),
+                        config,
+                        opening,
+                        &detentions,
+                        &mut next,
+                        &mut journal,
+                    )
+                    .map_err(|message| transaction_error(identity, message))?;
+                    // The household pools the next period's fights are dealt: those of the
+                    // county the organization fights in (ADR368 and ADR369 as amended 2026-12-18).
+                    let county = candidate.organizer_engagement_county(config);
+                    babylon_practice_contract::keep_engagement_sanctuary(
+                        &mut next, &sanctuary, county,
+                    );
+                    babylon_practice_contract::keep_engagement_informants(
+                        &mut next,
+                        &informants,
+                        county,
+                    );
                     let catalog = organizer_catalog.ok_or_else(|| {
                         transaction_error(
                             identity,
@@ -2703,6 +2832,7 @@ where
                     )
                 })?,
                 identity.rng_seed(),
+                city_pd_odds,
             )
             .map_err(|error| {
                 transaction_error(identity, format!("City PD observation refused: {error}"))
@@ -2735,7 +2865,12 @@ where
                         format!("county review invocation {id} exhausted its fuel budget"),
                     )
                 })?;
-            run_county_review(identity, material.as_mut(), organizer_catalog)?;
+            run_county_review(
+                identity,
+                material.as_mut(),
+                organizer_catalog,
+                county_government,
+            )?;
             audit_receipts.push(AuditReceipt {
                 rule_id: id.clone(),
                 role: loaded.contract.role,

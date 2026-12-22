@@ -5,6 +5,7 @@ use super::storage_witness::WitnessStart;
 use crate::history_checkpoint;
 use crate::history_checkpoint::HistoryCheckpoint;
 use crate::material_storage::MaterialProvenance;
+use crate::material_storage::PeriodPackages;
 
 use crate::production_projection::diagnostics::{self, Stage};
 
@@ -18,6 +19,7 @@ use postgres::{Config, GenericClient};
 use std::ops::Deref;
 use std::sync::Arc;
 
+use crate::economic_catalog::EconomicProjectionView;
 use crate::economic_content;
 use crate::economic_content::{
     EconomicContentAdmission, EconomicContentHandle, EconomicContentRef,
@@ -90,6 +92,22 @@ pub(crate) struct MaterialHeader {
     pub(crate) admission: Option<EconomicContentHandle>,
 }
 
+/// Whether the player chose to keep playing past the campaign's final period (ADR370).
+fn header_continued(
+    transaction: &mut impl GenericClient,
+    campaign: CampaignId,
+) -> Result<bool, ObserverEconomyError> {
+    transaction
+        .query_opt(
+            "SELECT continued FROM public.v_material_campaign_identity_v2 WHERE campaign_id=$1",
+            &[campaign.as_uuid()],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?
+        .ok_or(ObserverEconomyError::CampaignAbsent)?
+        .try_get(0)
+        .map_err(|_| ObserverEconomyError::InvalidProjection)
+}
+
 pub(crate) fn read_material_header(
     transaction: &mut impl GenericClient,
     campaign: CampaignId,
@@ -97,7 +115,7 @@ pub(crate) fn read_material_header(
     visibility: ObserverVisibility,
     cached: Option<&EconomicContentHandle>,
 ) -> Result<Option<MaterialHeader>, ObserverEconomyError> {
-    let header = transaction.query_opt("SELECT campaign_id, preset_id, duration_kind, final_period, content_sha256, foundation_sha256 FROM public.v_material_campaign_identity_v2 WHERE campaign_id=$1", &[campaign.as_uuid()]).map_err(|_| ObserverEconomyError::Database)?;
+    let header = transaction.query_opt("SELECT campaign_id, preset_id, duration_kind, final_period, content_sha256, foundation_sha256, continued FROM public.v_material_campaign_identity_v2 WHERE campaign_id=$1", &[campaign.as_uuid()]).map_err(|_| ObserverEconomyError::Database)?;
     let Some(header) = header else {
         return Ok(None);
     };
@@ -115,9 +133,13 @@ pub(crate) fn read_material_header(
     let foundation_digest: Vec<u8> = header
         .try_get("foundation_sha256")
         .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+    let continued: bool = header
+        .try_get("continued")
+        .map_err(|_| ObserverEconomyError::InvalidProjection)?;
     economic_content::validate_economic_header(
         &preset_id,
         duration,
+        continued,
         &content,
         &foundation_digest,
         tick,
@@ -141,7 +163,7 @@ pub(crate) fn read_material_header(
         .map_err(|_| ObserverEconomyError::ScenarioMismatch)?;
         if let Some(cached) = cached {
             cached
-                .validate_header(duration, &content, &foundation_digest, tick)
+                .validate_header(duration, continued, &content, &foundation_digest, tick)
                 .map_err(|_| ObserverEconomyError::ScenarioMismatch)?;
             if cached.preset_id() != preset_id {
                 return Err(ObserverEconomyError::ScenarioMismatch);
@@ -162,7 +184,7 @@ pub(crate) fn read_material_header(
                 return Err(ObserverEconomyError::ScenarioMismatch);
             }
             admitted
-                .validate_header(duration, &content, &foundation_digest, tick)
+                .validate_header(duration, continued, &content, &foundation_digest, tick)
                 .map_err(|_| ObserverEconomyError::ScenarioMismatch)?;
             Some(EconomicContentHandle::new(admitted))
         }
@@ -610,10 +632,12 @@ impl MaterialHistory {
                 resolver: Some(expected.stable_resolver()),
             },
             index,
-            &register_storage_bytes,
-            receipts
-                .as_deref()
-                .ok_or(ObserverEconomyError::InvalidProjection)?,
+            PeriodPackages::stored_form(
+                &register_storage_bytes,
+                receipts
+                    .as_deref()
+                    .ok_or(ObserverEconomyError::InvalidProjection)?,
+            ),
             &lookup.lookup,
             lookup.chain,
         )
@@ -728,10 +752,12 @@ impl MaterialHistory {
                 resolver: Some(expected.stable_resolver()),
             },
             index,
-            &register_storage_bytes,
-            receipts
-                .as_deref()
-                .ok_or(ObserverEconomyError::InvalidProjection)?,
+            PeriodPackages::stored_form(
+                &register_storage_bytes,
+                receipts
+                    .as_deref()
+                    .ok_or(ObserverEconomyError::InvalidProjection)?,
+            ),
             &lookup.lookup,
             lookup.chain,
         )
@@ -1147,7 +1173,10 @@ pub(crate) fn material_observation(
     drop(staffing_timing);
     let projection_timing = Timing::start(Stage::CurrentProjection, tick);
     let mut production = production_projection::project_economic_current(
-        expected.view(),
+        EconomicProjectionView {
+            continued: header_continued(transaction, campaign)?,
+            ..expected.view()
+        },
         expected.material_catalog(),
         history.register(expected),
         history.opening(expected),
@@ -1481,7 +1510,10 @@ pub(crate) fn committed_observation(
     drop(staffing_timing);
     let projection_timing = Timing::start(Stage::CurrentProjection, tick);
     let mut production = production_projection::project_economic_current(
-        expected.view(),
+        EconomicProjectionView {
+            continued: header_continued(transaction, campaign)?,
+            ..expected.view()
+        },
         expected.material_catalog(),
         history.register(expected),
         history.opening(expected),

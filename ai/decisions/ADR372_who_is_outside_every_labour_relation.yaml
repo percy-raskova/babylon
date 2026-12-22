@@ -1,0 +1,67 @@
+ADR372_who_is_outside_every_labour_relation:
+  status: accepted
+  date: '2026-12-22'
+  title: The lumpen count takes out adults whom housework, study, illness, disability or retirement keeps outside the labour force; what remains is 6.4% of the working-age adults outside work and the job search, from the BLS count of 2022
+  evidence_class: Observed
+  authority:
+    - >-
+      Director, 2026-12-04 (ADR342): "the lumpen are a separate class, defined
+      both in the bottom 50% (there are no lumpen in the top 10% for example)
+      as well as by their exclusion from traditional labor relationships and
+      the labor market".
+    - >-
+      The theory audit of 2026-12-17, finding C7, whose fix the coordinator
+      sent to the build on 2026-12-18 and told the Director of that day as
+      its own reading of the Director's rulings, which the Director may
+      overrule. The Director has not objected.
+  context: |
+    ADR342 read as excluded every working-age adult outside both work and the
+    job search. That was the coordinator's decision under delegation, not the
+    Director's ruling. It counted homemakers, students, disabled adults and
+    the early retired as lumpen.
+
+    It clashed with two things the record already held. ADR342's own source,
+    Capital I chapter 25, puts those unable to work in pauperism, apart from
+    the lumpen. And the Director's Department III makes housework
+    reproductive labour, which is a labour relation. MIM's count in Under
+    Lock and Key 51 takes the same groups out and lands near 4%.
+  decision: |
+    The excluded are the working-age adults outside work and the job search
+    whom none of these keeps there: housework, study, illness or disability,
+    or retirement. The engine does not hold those reasons for each household,
+    so the reading takes the nation's share: 640 in 10,000.
+
+    Source: BLS, "Why did labor force nonparticipation increase from 1999 to
+    2022?", Monthly Labor Review, 2024, table 2 (Annual Social and Economic
+    Supplement of the Current Population Survey, 2022). Ages 20 to 64: 39,394
+    thousand outside the labour force, of whom 2,521 thousand gave other
+    reasons, those who could not find work among them. 2,521 / 39,394 is
+    6.4%.
+
+    The rest of ADR342's derivation stands: a group's excluded are
+    apportioned over its households by the bottom 50%, and the top tenth
+    holds none.
+  consequences: |
+    The lumpen count falls to about a sixteenth of what it was. The share is
+    one national figure, so a place's lumpen differ from another's only by
+    how many adults stand outside the labour force and in the bottom half.
+    The survey leaves out people in prisons and jails; the reading does not
+    count them apart.
+  alternatives_rejected:
+    - >-
+      Keep every adult outside the labour force: it calls homemakers,
+      students and disabled people lumpen.
+    - >-
+      A share by place or by sex: the engine's households carry neither the
+      reasons nor the sex of their adults.
+  verification:
+    - >-
+      class_reading_tests:
+      the_lumpen_are_the_bottom_half_s_adults_outside_every_labour_relation,
+      the_lumpen_are_read_fresh_each_period and
+      a_group_straddling_two_bands_is_apportioned_by_its_band_households.
+  amends:
+    - ADR342, the LUMPEN paragraph of its derivation: who is excluded.
+  related:
+    - ADR342_class_as_a_hypergraph
+    - ADR305

@@ -8,10 +8,10 @@ use babylon_practice_contract::{
     OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineTerms,
     OrganizerError, OrganizerHearingMandate, OrganizerHearingOffer, OrganizerOutcome,
     OrganizerPeriodJournal, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
-    OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
-    BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM, DOCTRINE_ADOPTION_CELL,
-    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, SERVE_THE_PEOPLE,
-    SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
+    OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod, StrikeLine, TreeKind,
+    TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
+    DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
+    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
 };
 use serde_json::Value;
 
@@ -359,20 +359,24 @@ fn a_node_the_account_can_pay_is_declared_and_owes_its_exact_price() {
     );
     babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
         .expect("the period's evidence is valid");
-    let payment = resolved.journal.doctrine_payment.as_ref();
-    let act = |payment| {
-        babylon_practice_contract::organizer_receipt_events(receipt, payment, [7; 32], 0)
+    let act = |entries| {
+        babylon_practice_contract::organizer_receipt_events(receipt, entries, [7; 32], 0)
             .expect("the receipt's events")
             .act
             .cost
     };
+    let paid = act(Some(&resolved.journal));
     assert_eq!(
-        (act(payment).hours, act(payment).money_micros),
+        (paid.hours, paid.money_micros),
         (8, SERVE_THE_PEOPLE_PRICE),
         "the adoption act shows the price the declaration paid"
     );
-    let mut other = payment.cloned().expect("the payment");
-    other.receipt_id = [1; 32];
+    let mut other = resolved.journal.clone();
+    other
+        .doctrine_payment
+        .as_mut()
+        .expect("the payment")
+        .receipt_id = [1; 32];
     assert_eq!(
         act(Some(&other)).money_micros,
         0,
@@ -802,6 +806,70 @@ fn the_declared_line_opens_agitation_and_the_strike() {
         PracticeId::Strike,
         PracticeTargetTag::LaborProcess
     ));
+}
+
+/// The Director's ruling of 2026-12-17 on trade-union strikes: a strike's line is the root that
+/// opened it, stamped on the call as it is put (workplace committees, the trade-union line; the
+/// labour aristocracy thesis, the anti-imperialist line). Mass-line nodes held beside a root do
+/// not change it, and a campaign that does not play the tree calls under no line.
+#[test]
+fn a_call_is_stamped_with_the_line_that_opened_the_strike() {
+    // The strike campaign without agitation, so a call needs no readiness.
+    let mut config = aid::captured_collection();
+    config.strike = Some(OrganizerStrikeTerms {
+        site_id: [21; 32],
+        unit_id: [22; 32],
+    });
+    config.doctrine = Some(OrganizerDoctrineTerms {});
+    babylon_practice_contract::validate_organizer_config(&config)
+        .expect("the doctrine terms are valid");
+    let call = OrganizerChoice::CallStrike {
+        asked_steps: 1,
+        workplace: None,
+    };
+    for (roots, line) in [
+        (&[WORKPLACE_COMMITTEES][..], StrikeLine::TradeUnion),
+        (
+            &[LABOUR_ARISTOCRACY_THESIS][..],
+            StrikeLine::AntiImperialist,
+        ),
+        (
+            &[
+                SOCIAL_INVESTIGATION,
+                FROM_THE_MASSES_TO_THE_MASSES,
+                LABOUR_ARISTOCRACY_THESIS,
+            ][..],
+            StrikeLine::AntiImperialist,
+        ),
+    ] {
+        let state = declared(&config, roots);
+        assert_eq!(book(&state).strike_line(), Some(line), "{roots:?}");
+        let resolved = agitation::resolve(&config, &state, Some(call), BODY_HOURS);
+        assert_eq!(
+            resolved.journal.receipts[0].outcome,
+            OrganizerOutcome::StrikeCalled,
+            "{roots:?} opens the strike"
+        );
+        let stamped = resolved.state.strike_call.expect("the call stands");
+        assert_eq!(stamped.line, Some(line), "{roots:?}");
+    }
+    let mass_line = declared(
+        &config,
+        &[SOCIAL_INVESTIGATION, FROM_THE_MASSES_TO_THE_MASSES],
+    );
+    assert_eq!(
+        book(&mass_line).strike_line(),
+        None,
+        "the mass line opens no strike"
+    );
+    // A campaign that does not play the tree is not gated, and its call carries no line.
+    let mut without = config.clone();
+    without.doctrine = None;
+    let state = agitation::at_period(&without, 3);
+    assert_eq!(state.doctrine, None);
+    let resolved = agitation::resolve(&without, &state, Some(call), BODY_HOURS);
+    let stamped = resolved.state.strike_call.expect("the call stands");
+    assert_eq!(stamped.line, None);
 }
 
 #[test]

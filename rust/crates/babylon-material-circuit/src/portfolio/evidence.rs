@@ -179,7 +179,7 @@ fn observe_processes(
     for r in &close.equipment_wear {
         let n = wear.entry((r.site_id, r.process_id)).or_insert(0_u64);
         *n = n
-            .checked_add(r.used_batches)
+            .checked_add(r.aged_batches)
             .ok_or(MaterialCircuitError::Arithmetic)?;
     }
     let mut processes = BTreeMap::<_, Vec<_>>::new();

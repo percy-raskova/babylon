@@ -603,6 +603,7 @@ fn report_knowing_every_page() -> App {
             asked_steps: 2,
             called_period: 3,
             workplace: None,
+            line: None,
         }),
         pay: None,
         fund: None,

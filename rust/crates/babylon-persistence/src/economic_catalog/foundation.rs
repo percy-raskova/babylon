@@ -8,9 +8,12 @@ use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::PayFightWeighings;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::CityPdCaseStatus;
+use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::PublicVenueHistory;
-use babylon_practice_contract::{CityPdConfig, DetentionTerms};
-use babylon_tick::material_world::{CityPdRegister, CountyReviewRegister, PayFightRegister};
+use babylon_practice_contract::{CityPdConfig, DetentionTerms, StateForces};
+use babylon_tick::material_world::{
+    CityPdRegister, ClassHoursRegister, CountyReviewRegister, PayFightRegister,
+};
 
 use crate::national_economy::NationalGamePolicy;
 
@@ -184,6 +187,34 @@ impl CapturedEconomicCatalog {
         .map(Some)
         .map_err(|_| EconomicCatalogError::Foundation)
     }
+    /// The state and federal forces the captured national policy authors (ADR347 B.1, E.2),
+    /// recomputed from the defines and the opening each time the campaign is admitted and never
+    /// stored. A campaign without City PD carries neither force.
+    /// # Errors
+    /// Refuses a force whose payroll site, wage or detention terms the opening does not hold.
+    pub(crate) fn state_forces(&self) -> Result<StateForces, EconomicCatalogError> {
+        if self.input.city_pd.is_none() {
+            return Ok(StateForces::default());
+        }
+        let Some(policy) = self
+            .input
+            .sources
+            .iter()
+            .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
+        else {
+            return Ok(StateForces::default());
+        };
+        crate::national_economy::forces::assemble(
+            &policy,
+            &self.opening,
+            self.input
+                .county_review
+                .as_ref()
+                .map(|review| review.going_wage_micros),
+        )
+    }
+
     /// The county review's section as the campaign opens: its captured configuration and the
     /// roster it was captured with.
     pub(crate) fn initial_county_review(
@@ -200,13 +231,61 @@ impl CapturedEconomicCatalog {
     /// The pay fight's section as the campaign opens (ADR323): an empty book and no orders, exactly where the
     /// captured national policy switches the weighings on; absent otherwise, so such a world keeps its bytes.
     pub(crate) fn initial_pay_fight(&self) -> Option<PayFightRegister> {
-        let policy = self
-            .input
+        let policy = self.game_policy()?;
+        (policy.pay_fight_weighings == PayFightWeighings::On).then(PayFightRegister::opening)
+    }
+
+    /// The county's government as the campaign opens (ADR364; elections and government design,
+    /// F.3 steps 4 and 13): the Commission's terms, its calendar, its filing fee, its parties and
+    /// the lines its seats open on, and the incumbents who hold every seat,
+    /// exactly where the captured national policy has a `[county_government]` table and the world
+    /// opens with the county's section. The terms are held beside the register, never in its
+    /// bytes, so a world without them keeps its bytes.
+    /// # Errors
+    /// Refuses a table for another county than the county review's.
+    pub(crate) fn initial_county_government(
+        &self,
+    ) -> Result<Option<CountyGovernmentTerms>, EconomicCatalogError> {
+        let (Some(opening), Some(policy)) = (self.county_review_opening(), self.game_policy())
+        else {
+            return Ok(None);
+        };
+        crate::national_economy::county_review::county_government_terms(
+            &policy,
+            opening.config.county,
+        )
+    }
+
+    fn game_policy(&self) -> Option<NationalGamePolicy> {
+        self.input
             .sources
             .iter()
             .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
-            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())?;
-        (policy.pay_fight_weighings == PayFightWeighings::On).then(PayFightRegister::opening)
+            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
+    }
+
+    /// The class layer's ledger as the campaign opens (PER-412): the opening's stock valued at its recipe hours
+    /// and every household's money of no recorded kind, exactly where the captured national policy seeds the
+    /// class hypergraph (`[class_hypergraph]`), the one setting that also gives the graph its `CLASS`
+    /// hyperedges; absent otherwise, so such a world keeps its bytes. Each close refuses a graph and a register
+    /// that disagree.
+    ///
+    /// # Errors
+    /// `Foundation` when the opening's recipes do not solve or its stock does not value.
+    pub(crate) fn initial_class_hours(
+        &self,
+        catalog: &MaterialCatalog,
+        state: &MaterialCircuitState,
+    ) -> Result<Option<ClassHoursRegister>, EconomicCatalogError> {
+        let CapturedSources::National(sources) = &self.sources else {
+            return Ok(None);
+        };
+        if !sources.class_hypergraph {
+            return Ok(None);
+        }
+        ClassHoursRegister::open(catalog, state)
+            .map(Some)
+            .map_err(|_| EconomicCatalogError::Foundation)
     }
 
     /// Derive the one immutable definition set and opening its sources authorize.

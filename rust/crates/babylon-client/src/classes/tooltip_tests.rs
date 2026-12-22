@@ -21,7 +21,7 @@ use bevy::time::TimeUpdateStrategy;
 
 use super::Tip;
 use crate::class_graph::read::support as reading;
-use crate::class_graph::read::{Answer, ClassGraphKey};
+use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey};
 use crate::classes::mapping::{self, fixture, ClassScene};
 use crate::classes::support;
 use crate::navigation::{
@@ -376,6 +376,26 @@ fn only_a_class_has_a_page() {
     );
 }
 
+#[test]
+fn a_class_of_the_public_reading_shows_its_ties_and_no_page() {
+    let scene = ClassScene::of_public(&fixture::wayne_public());
+    for node in &scene.nodes {
+        let tip = Tip::Node(node.id.clone());
+        let composed = super::compose(&tip, Some(&scene));
+        assert_eq!(composed.heading, node.name);
+        assert_eq!(tip.page(Some(&scene)), None, "{} opens no page", node.name);
+        let text = shown(&composed).join("\n");
+        assert!(!text.contains("wiki page"), "{text}");
+        assert!(
+            links(&composed)
+                .iter()
+                .all(|key| matches!(Tip::from_key(key), Some(Tip::Node(_)))),
+            "{text}"
+        );
+    }
+    assert_eq!(Tip::Page(ARISTOCRACY).page(Some(&scene)), None);
+}
+
 // ---- The workspace under its own plugins, with Bevy's own pointer pipeline ----
 
 #[expect(
@@ -383,7 +403,7 @@ fn only_a_class_has_a_page() {
     reason = "the function stands in for the read, which can refuse"
 )]
 fn wayne(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
-    Ok(fixture::wayne_graph())
+    Ok(ClassGraph::Full(Box::new(fixture::wayne_graph())))
 }
 
 /// Every wiki page asked for, copied in the frame that asked.

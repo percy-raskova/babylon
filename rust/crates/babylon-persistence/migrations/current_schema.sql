@@ -1013,6 +1013,62 @@ CREATE TRIGGER material_tick_marker_v3 BEFORE INSERT ON babylon_state.tick_commi
 REVOKE ALL ON FUNCTION babylon_state.require_material_tick_v3() FROM PUBLIC;
 REVOKE ALL ON babylon_state.material_campaign_foundation_v3, babylon_state.material_tick_v3 FROM PUBLIC;
 
+-- The player's durable choice to keep playing past a finite campaign's final period, which
+-- stays its verdict period (ADR370). One row per campaign, written once and never changed.
+-- The foundation and its digest stay as captured; later periods are refused without the row.
+CREATE TABLE babylon_state.material_campaign_continuation_v1 (
+    campaign_id uuid PRIMARY KEY REFERENCES babylon_state.material_campaign_foundation_v3(campaign_id),
+    verdict_period bigint NOT NULL CHECK (verdict_period > 0)
+);
+CREATE FUNCTION babylon_state.require_material_continuation_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM babylon_state.material_campaign_foundation_v3 f
+        WHERE f.campaign_id = NEW.campaign_id AND f.duration_kind = 'finite'
+          AND f.final_period = NEW.verdict_period
+    ) THEN
+        RAISE EXCEPTION 'material continuation needs the finite campaign''s final period';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM babylon_state.tick_commit t
+        WHERE t.campaign_id = NEW.campaign_id AND t.resolve_tick = NEW.verdict_period
+    ) THEN
+        RAISE EXCEPTION 'material continuation before the verdict period committed';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER material_continuation_v1 BEFORE INSERT ON babylon_state.material_campaign_continuation_v1
+FOR EACH ROW EXECUTE FUNCTION babylon_state.require_material_continuation_v1();
+CREATE FUNCTION babylon_state.material_continuation_immutable_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'material_continuation_append_only';
+END $$;
+CREATE TRIGGER material_continuation_immutable_v1 BEFORE UPDATE OR DELETE ON babylon_state.material_campaign_continuation_v1
+FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.material_continuation_immutable_v1();
+CREATE FUNCTION babylon_state.require_material_horizon_v1() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM babylon_state.material_campaign_foundation_v3 f
+        WHERE f.campaign_id = NEW.campaign_id AND f.duration_kind = 'finite'
+          AND NEW.resolve_tick > f.final_period
+    ) AND NOT EXISTS (
+        SELECT 1 FROM babylon_state.material_campaign_continuation_v1 c
+        WHERE c.campaign_id = NEW.campaign_id
+    ) THEN
+        RAISE EXCEPTION 'material tick past the final period without a continuation';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER material_tick_horizon_v1 BEFORE INSERT ON babylon_state.material_tick_v3
+FOR EACH ROW EXECUTE FUNCTION babylon_state.require_material_horizon_v1();
+REVOKE ALL ON FUNCTION babylon_state.require_material_continuation_v1(),
+    babylon_state.material_continuation_immutable_v1(),
+    babylon_state.require_material_horizon_v1() FROM PUBLIC;
+REVOKE ALL ON babylon_state.material_campaign_continuation_v1 FROM PUBLIC;
+
 -- The observer's order history after one committed period (history_checkpoint.rs). The
 -- period's committed material envelope binds the SHA-256 of these bytes as its family 9, so the
 -- row is optional: a period stored without one keeps an envelope without that family.
@@ -1406,6 +1462,37 @@ BEGIN
 END $$;
 CREATE CONSTRAINT TRIGGER graph_component_marker_complete_v1 AFTER INSERT ON babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_component_marker_complete_v1();
 REVOKE ALL ON FUNCTION babylon_state.graph_keyframe_delete_guard_v1(),babylon_state.graph_component_marker_complete_v1() FROM PUBLIC;
+-- committed_material_tick_v4 (PER-412): a register with the class layer's ledger stores the ledger's
+-- frame by reference in every period (state storage section 80: the frame's length and SHA-256, which
+-- the period's envelope binds through the register's stored form). Only the tail and the period before
+-- it keep the frame itself, as one zstd keyframe. Committing period T deletes the keyframes older than
+-- T-1 in the marker's transaction. A world without the ledger stores no row here.
+CREATE TABLE babylon_state.class_hours_keyframe_v1 (
+    campaign_id uuid NOT NULL,
+    resolve_tick bigint NOT NULL CHECK (resolve_tick >= 1),
+    codec smallint NOT NULL CHECK (codec = 1),
+    decoded_length bigint NOT NULL CHECK (decoded_length BETWEEN 1 AND 1000000000),
+    decoded_sha256 bytea NOT NULL CHECK (octet_length(decoded_sha256) = 32),
+    frame bytea NOT NULL CHECK (octet_length(frame) BETWEEN 1 AND 1003922634),
+    PRIMARY KEY (campaign_id, resolve_tick),
+    FOREIGN KEY (campaign_id, resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id, resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+-- The frame is already compressed: store it out of line without a second compression.
+ALTER TABLE babylon_state.class_hours_keyframe_v1 ALTER COLUMN frame SET STORAGE EXTERNAL;
+REVOKE ALL ON babylon_state.class_hours_keyframe_v1 FROM PUBLIC;
+CREATE TRIGGER class_hours_keyframe_insert_guard_v1 AFTER INSERT ON babylon_state.class_hours_keyframe_v1 REFERENCING NEW TABLE AS graph_new_rows FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_chunk_insert_guard_v1();
+CREATE TRIGGER class_hours_keyframe_immutable_v1 BEFORE UPDATE ON babylon_state.class_hours_keyframe_v1 FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_lookup_immutable_v1();
+-- A ledger keyframe may be deleted only once a later period is committed: the committed tail, and any
+-- period not yet committed, keep theirs.
+CREATE FUNCTION babylon_state.class_hours_keyframe_delete_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF OLD.resolve_tick >= coalesce((SELECT max(resolve_tick) FROM babylon_state.tick_commit WHERE campaign_id=OLD.campaign_id),0) THEN
+  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='class_hours_keyframe_tail_delete';
+ END IF;
+ RETURN OLD;
+END $$;
+CREATE TRIGGER class_hours_keyframe_delete_guard_v1 BEFORE DELETE ON babylon_state.class_hours_keyframe_v1 FOR EACH ROW EXECUTE FUNCTION babylon_state.class_hours_keyframe_delete_guard_v1();
+REVOKE ALL ON FUNCTION babylon_state.class_hours_keyframe_delete_guard_v1() FROM PUBLIC;
 CREATE FUNCTION babylon_state.graph_lookup_insert_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
 DECLARE a RECORD;
 BEGIN

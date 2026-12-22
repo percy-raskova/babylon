@@ -149,7 +149,10 @@ mod tests {
     fn the_status_line_names_each_case_in_the_agreed_words() {
         for (model, reading, line) in [
             (
-                DecisionModelSettings::default(),
+                DecisionModelSettings {
+                    enabled: false,
+                    device: ModelDevice::Gpu,
+                },
                 status(ModelDevice::Gpu, Running::Gpu, ""),
                 "Off; City PD uses its rotation rule",
             ),

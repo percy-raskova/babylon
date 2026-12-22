@@ -362,9 +362,12 @@ pub(super) const BILLS_SECTION: u16 = 76;
 pub(super) const TECHNIQUES: u16 = 77;
 /// The rows of the industries' frontiers (PER-388), right after the techniques' rows wherever those are.
 pub(super) const FRONTIERS: u16 = 78;
-/// The highest section a stored state names: the public debt books (ADR362), kept whole after the rows of the
-/// frontiers in a state of version 35 to 46.
-pub(super) const LAST_SECTION: u16 = super::debt::SECTION;
+/// The class layer's ledger frame, which ends a register of version 11 after section 73's frames. A period
+/// stores it by reference: its length and SHA-256 only, the frame itself kept beside the tail (PER-412). It takes
+/// the number after the public debt books (ADR362, section 79).
+pub(super) const CLASS_HOURS_SECTION: u16 = 80;
+/// The highest section a stored state names: the class layer's ledger frame, after the public debt books.
+pub(super) const LAST_SECTION: u16 = CLASS_HOURS_SECTION;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

@@ -28,3 +28,11 @@
 # it named is now met: uv.lock carries ansible-core 2.21.2 (stable, >= the
 # 2.20.7 fix line), so the vulnerability is fixed upstream in the locked
 # environment and the entry is removed rather than renewed.
+#
+# 2026-12-22 — ONE ENTRY. CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) was published
+# against Pillow 13.0.0, the newest release, with no fixed version to take.
+
+[[ignore]]
+id = "CVE-2026-137940"
+reason = "pillow 13.0.0 is the newest release and the advisory lists no fixed version. The fault is a crash (SIGFPE) when ImageMath divides or takes a modulo of INT32_MIN by -1. Nothing in this repository imports ImageMath; Pillow only reads and writes the client's own PNG captures and test assets in operator tools and tests, never in the game. Remove when a fixed Pillow is locked."
+expires = "2027-01-22"

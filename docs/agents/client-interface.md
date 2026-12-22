@@ -299,7 +299,7 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       ├─ Organizer
-      │  └─ OrganizerInspector  Closed · the eighteen readings · History; built at stage 3
+      │  └─ OrganizerInspector  Closed · the twenty-three readings · History; built at stage 3
       └─ Classes                the class hypergraph of one county (ADR342)
          └─ ClassesRail         Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
@@ -462,6 +462,34 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   line order and names a node only when the organizer view says City PD has used it on the
   organization. The client receives no holding of the State, so the full view keeps that rule
   and says so (UI-09). Its word in the control protocol is `"Doctrine"`.
+- **The campaign** (ADR364, elections and government design G.3) is the reading
+  `OrganizerInspector::Campaign`. The board's "Campaign" button opens it at the live period of a
+  game that holds the county's government. It answers "Which road do we take for each seat, whom
+  must we reach before its count, and what does it cost us?": each seat with its holder and line,
+  the cycle's dates with the periods left to each, our hours and fund, our programme, filings,
+  door order and reach, a petition's signatures against the statute's minimum, the roads and the
+  closed road of a new party, and each count the page holds, opened on its rows. Its controls
+  draft the campaign's acts (declare, file for a seat on each road, canvass, send the members to
+  doors or back to work); a control the contract would refuse says so by the refusal's name. The
+  known page comes on the organizer's snapshot; in god mode the full view reads
+  `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
+  does not hold is stated as not held, by name (UI-07). Its word in the control protocol is
+  `"Campaign"`.
+- **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
+  board's "Government" button opens it. It answers "Who holds the county, what law is in force
+  over us, and what can our seats do this period?": each seat, each row of law by government
+  with its status and, for a preempted row, the row that voids it, Michigan's election law with
+  its sources, the closed roads with their reasons, the motion, the roll call seat by seat, the
+  lapses, and the county's ledger, which a seat opens. Its controls move a bill of our programme.
+  Its word in the control protocol is `"Government"`.
+- **The election notice** (ADR364, design G.3) is the reading `OrganizerInspector::Election`. A
+  count that is news in the live period, the primary's or the general's, pauses play and opens it
+  once, as a detention does; the board's "Election notice" button reopens it while a count is
+  news. It answers "What did the count say, and why?": each seat's count by row (kept, switched,
+  without an hour, stayed home, never reached) and, after a primary, each line's nominee. It has
+  no action. A god-mode event page opens the county's decision bodies (a count, the incumbents'
+  filing, a roll call, a row of law, a lapsed bill) on their rows
+  (`organizer/county_government_panel.rs`). Its word in the control protocol is `"Election"`.
 - **The agitation readiness lens** (PER-403) is the value `MapLens::Readiness` of the World
   map's lens, in `map_readiness.rs`. The key `8` and the lens picker's "Readiness [8]" control
   choose it, and an organizer campaign reaches it on the World map in either view. It answers
@@ -475,23 +503,40 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   kernel, projected to the atlas's EPSG:5070.
 - **The classes** (ADR342) are the workspace `Workspace::Classes`, for the class hypergraph
   of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
-  `Navigate::Show`, and the G key sends that command while the world takes input. No campaign
-  opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
-  class values show only in the full view. The known-only view reaches the workspace, and the
-  feedback line and the scene name the refusal (UI-09). Its word in the control protocol's
-  `primary_view` is `"Classes"`.
+  `Navigate::Show`, and the G key sends that command while the world takes input. The
+  shell's button "Classes [G]" (`classes::OPEN_LABEL`) asks for it too, by pointer or from the
+  keyboard: it sends `ObserverCommand::Classes` through the shell's own button handlers, and
+  the plugin's `navigate` admits that as `Open`. The button sits in the organizer workspace's
+  masthead and in the top bar of the map, the production view and the classes workspace, and
+  its words are the hint for the key. No campaign opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
+  full view shows every company. The known-only view shows the county's public statistics:
+  the totals of each class (not where its persons survive, ADR366, which no public statistic counts), the workforce groups, and every owner as one node with no company
+  named. Its word in the control protocol's `primary_view` is `"Classes"`.
   The read is `src/class_graph/read.rs`. The resource `ClassGraphReading` holds the key of
-  one committed observation of the county, and the graph or the named refusal. The read runs
-  only in the workspace and in the full view, and the reading empties when either ends.
+  one committed observation of the county, and the graph or the named refusal. The view
+  decides the reading: the full view reads `county_class_graph_for_frame`, and the known-only
+  view reads `county_public_class_graph_for_frame`, which sums the stored graph in persistence
+  and returns no company. A sum over fewer than two units (`PUBLIC_UNITS`) is one unit's own
+  figure, so the public reading withholds it and counts what it withheld. A reading that
+  answers another view than its key is refused and never held. The read runs only in the
+  workspace, and the reading empties when the workspace ends and turns with the view.
   The scene is `src/classes/`. `mapping.rs` turns a reading into nodes and hyperedges: a node
   for each class that holds a household, each workforce group and each owner, and a hyperedge
   that joins a group or an owner to the classes that share households with it. Households
   decide whether a class is present, not persons: the ownership and the public revenue hold
   money and no person. A class with no household has no node, and one line of the overlay
   names it. An owner shows the label of its company from the roster of the foundation, or the
-  name of its graph node where the roster does not hold it. `ClassesPlugin` installs the Rapier layout of
+  name of its graph node where the roster does not hold it. One line of the overlay
+  (`SceneNote`) reads the arrows, what the public reading withheld, and the classes with no
+  household. `ClassesPlugin` installs the Rapier layout of
   `src/class_layout.rs`, and `scene.rs` draws each part where the layout puts it, on render
-  layer 3 with a camera of its own. The camera is active only in the workspace, and it takes
+  layer 3 with a camera of its own. The scene draws the flows of ADR322's bridge as unlit
+  arrows with cone heads, apart from the lit hyperedge rods: from each class with hours, an
+  arrow of the hours it worked into the county's production (a pale mark at the centre of the
+  workforce groups), and an arrow of the hours it commanded back through wages. One scale
+  covers all of them, and each class's label reads both numbers. No arrow joins one class to
+  another. A thin gold arrow carries each owner's distributions out of production; it is
+  money, so its width measures nothing, and the scene's note says so. The camera is active only in the workspace, and it takes
   the pointer and the keys as the map's camera does (`src/orbit.rs`). The parts stay spawned
   and hide by state (UI-04). An equal reading is not laid out again. `labels.rs` is a kit
   surface that leaves with the workspace. It puts a kit text at each node. While no graph is

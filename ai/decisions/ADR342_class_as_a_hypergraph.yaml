@@ -93,7 +93,9 @@ ADR342_class_as_a_hypergraph:
       (ADR305), carried from the County Review roster to every place. The
       band stays a position, not a class (ADR305): it only bounds who can
       read LUMPEN. Excluded means working-age adults outside both work and
-      the job search (the coordinator's decision under delegation).
+      the job search (the coordinator's decision under delegation;
+      amended by ADR372, which takes out those whom housework, study,
+      illness, disability or retirement keeps there).
       Pensioners stay in PUBLIC_REVENUE, and children are not classed on
       their own: Capital keeps orphans, the aged and those unable to work in
       pauperism, apart from the lumpen.

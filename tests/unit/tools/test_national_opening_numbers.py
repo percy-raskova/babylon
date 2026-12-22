@@ -32,9 +32,10 @@ F = Fraction
 # while the fixture stood beside it (each test then compared the two directly). The hand-made
 # digest has moved since: a county relief session takes one hour, not two (PER-371); the
 # organizer section took its doctrine terms (PER-403); and a member's dues are the pay fight's
-# share of its pay, not a flat figure of the organizer section (ADR348 R5).
+# share of its pay, not a flat figure of the organizer section (ADR348 R5); and the organizer's
+# neighbourhood names the county commission district it votes in (ADR364 R4).
 FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
-HAND_MADE_SHA256 = "4de4f500ba710863c96efc32b3f92840c5c34cb1f89467559313aab7bafb1bb4"
+HAND_MADE_SHA256 = "c0a9fa1e24d448bc8d740af4872b560fb84449f32cf87614781f4e86ad644946"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 
@@ -97,7 +98,7 @@ def hand_written(*, rate: int = 1500, fund: int = 800, wage_rate: int | None = N
         recipes=recipes,
         machine_price_micros=800_000_000,
         workers_per_machine=dict.fromkeys(RECIPES, 4),
-        machine_life_periods=100,
+        machine_lives=dict.fromkeys(RECIPES, 100),
         wage_tax_bps=rate if wage_rate is None else wage_rate,
         operating_income_tax_bps=rate,
         fund_share_bps=fund,
@@ -408,7 +409,11 @@ def test_render_writes_the_keys_of_the_rulings() -> None:
     assert financial["wage_tax_bps"] == financial["operating_income_tax_bps"] == 1500
     assert financial["private_distribution_bps"] == 10_000
     assert document["household_time"]["unmet_hours_per_unit"] == {"food": 1}
-    assert document["equipment"]["machine_life_periods"] == 100
+    assert "machine_life_periods" not in document["equipment"]
+    lives = document["equipment"]["class_lives"]
+    assert document["equipment"]["life_periods_per_year"] == 13
+    assert lives.keys() == document["equipment"]["workers_per_machine"].keys()
+    assert lives["food"] == {"asset_class": "20.4", "class_life_years": 12}
     assert len(document["equipment"]["workers_per_machine"]) == 11
     assert [n["good"] for n in document["household_needs"]] == [g for g, _ in mk.NEED_ROWS]
     assert [n["units_per_basis"] for n in document["household_needs"]] == [28] * 5 + [1]

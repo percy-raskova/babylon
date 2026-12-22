@@ -1,10 +1,11 @@
-//! Machines ordered ahead (PER-370): a purchase decision counts the machines whose service the plan uses up
-//! within the next two periods as not held.
+//! Machines ordered ahead (PER-370): a purchase decision counts the machines that age out within the next two
+//! periods as not held. Every machine ages by its nameplate each period, run or idle (ADR371).
 
 use super::support::{Rules, World};
 
-/// Two machines held of two wanted, with `service_left` batches of service between them, a plan of four
-/// batches a period, and cash for one machine at a time.
+/// Two machines held of two wanted, with `service_left` batches of service between them, aging four batches a
+/// period (two machines at two batches each), a plan of four batches a period, and cash for one machine at a
+/// time.
 fn wearing(service_left: u64, ahead: Ahead) -> World {
     let mut world = World::new(40);
     world.installed = 2;
@@ -34,15 +35,16 @@ fn replacement_asked(world: &World) -> (u64, u64) {
 
 #[test]
 fn machines_whose_service_ends_within_two_periods_are_ordered_before_they_end() {
-    // Four batches a period wear the two machines' last eight batches in the next two periods.
-    let (requested, admitted) = replacement_asked(&wearing(8, Ahead::Asked));
+    // The world has no labor, so the machines stand idle; they still age four batches this period and four in
+    // each of the next two, so twelve batches end within the two periods ahead.
+    let (requested, admitted) = replacement_asked(&wearing(12, Ahead::Asked));
     assert_eq!(requested, 1, "one machine a period, the policy's most");
     assert_eq!(admitted, 1);
 }
 
 #[test]
 fn machines_that_outlast_the_two_periods_are_held() {
-    let (requested, admitted) = replacement_asked(&wearing(9, Ahead::Asked));
+    let (requested, admitted) = replacement_asked(&wearing(13, Ahead::Asked));
     assert_eq!((requested, admitted), (0, 0));
 }
 

@@ -194,7 +194,11 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         return terms;
     }
     let parties = match (choice.target, choice.partner, &choice.contact) {
-        _ if choice.benefit == PossibleBenefit::Agitation => {
+        _ if matches!(
+            choice.benefit,
+            PossibleBenefit::Agitation | PossibleBenefit::Engagement
+        ) =>
+        {
             "No named party; the act addresses a hex".into()
         }
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
@@ -283,6 +287,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "Each household there decides whether to stop; the owners give way once a stoppage costs them more than a year of what is asked.".into()
         }
         PossibleBenefit::StrikeWithdrawal => "The call ends; whoever stopped goes back.".into(),
+        PossibleBenefit::Campaign => {
+            "The households our campaign reaches know the programme when the county counts.".into()
+        }
         PossibleBenefit::WorkplaceInvestigation => {
             "What a call there would cost the employer and the strikers becomes known to us.".into()
         }
@@ -298,6 +305,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "{}. It rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.",
             readiness(view, choice.choice)
         ),
+        PossibleBenefit::Engagement => {
+            "Captured materiel joins our deck; members lost are killed or held, and the State's reserve stays out for a while.".into()
+        }
         PossibleBenefit::PauseRoutine => "Paused until explicitly resumed.".into(),
         PossibleBenefit::NoPractice => "No neighborhood practice will run.".into(),
     }
@@ -603,6 +613,16 @@ pub(super) fn unavailable_message(
         OrganizerAction::Advance => {
             if let ControlAvailability::Disabled(reason) =
                 crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
+            {
+                return reason;
+            }
+        }
+        OrganizerAction::KeepPlaying => {
+            if let ControlAvailability::Disabled(reason) =
+                crate::observer_controls::campaign_availability(
+                    ObserverCommand::KeepPlaying,
+                    session,
+                )
             {
                 return reason;
             }

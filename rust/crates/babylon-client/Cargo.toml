@@ -43,7 +43,7 @@ babylon-interface = { path = "../babylon-interface" }
 babylon-persistence = { path = "../babylon-persistence" }
 # Wiki page templates: baseline text with cards placed in it (PER-413). The same pinned
 # version and features as babylon-persistence, so the lock holds one copy.
-minijinja = { version = "=3.0.4", default-features = false, features = ["builtins", "serde"] }
+minijinja = { version = "=3.1.0", default-features = false, features = ["builtins", "serde"] }
 # The organizer workspace names each choice's practice and 3x3 cell from the
 # contract's own filing (ADR341), never from a second mapping in the client.
 babylon-practice-contract = { path = "../babylon-practice-contract" }
@@ -57,7 +57,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 # The player's settings file (PER-414), at the version babylon-persistence pins.
-toml = "=1.1.8"
+toml = "=1.2.0"
 uuid = "1.24"
 # Client logging estate (Director directive 2026-07-28 for location +
 # rotation; Director-approved switch 2026-08-11, #503 item 7): the file
@@ -84,7 +84,7 @@ babylon-bsl = { path = "../babylon-bsl" }
 # schemas, and drives the built binary against a confined login — the same
 # harness shape as babylon-persistence's reader_role_live, self-contained
 # per crate.
-postgres = { version = "=0.19.14", features = ["with-uuid-1"] }
+postgres = { version = "=0.19.15", features = ["with-uuid-1"] }
 # The wiki's font test reads each shipped face's character map, so a page text with a character
 # its face lacks fails a test and not a player's eyes. The version the lock already holds.
 ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] }

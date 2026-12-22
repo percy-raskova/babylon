@@ -166,6 +166,7 @@ fn masthead(root: &mut ChildSpawnerCommands) {
             super::processing_feedback::spawn(row);
             crate::production::button(row, "World", ProductionCommand::Map);
             crate::production::button(row, "Evidence", ProductionCommand::Open);
+            crate::observer_ui::button(row, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
             ui::button(row, "Archive", OrganizerAction::ArchiveSelection);
             crate::observer_ui::button(
                 row,
@@ -416,6 +417,13 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
         OrganizerAction::Inspect(OrganizerInspector::ClosingReport),
     );
     bar.commands().entity(report).insert(PaperAction);
+    // Beside the report: at the verdict period the player may choose to play on (ADR370).
+    let keep = ui::button(
+        bar,
+        super::closing_report::KEEP_PLAYING,
+        OrganizerAction::KeepPlaying,
+    );
+    bar.commands().entity(keep).insert(PaperAction);
     let review = ui::button(bar, "Review choice", OrganizerAction::Review);
     bar.commands()
         .entity(review)
@@ -541,9 +549,21 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
         );
         ui::button(
             panel,
+            super::contact::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::Contact),
+        );
+        ui::button(
+            panel,
             super::detention::TITLE,
             OrganizerAction::Inspect(OrganizerInspector::Detention),
         );
+        for (label, reading) in [
+            (super::campaign::TITLE, OrganizerInspector::Campaign),
+            (super::government::TITLE, OrganizerInspector::Government),
+            (super::election_notice::TITLE, OrganizerInspector::Election),
+        ] {
+            ui::button(panel, label, OrganizerAction::Inspect(reading));
+        }
         panel.spawn(ui::row()).with_children(|views| {
             for (label, inspector) in [
                 ("County ledger", OrganizerInspector::CountyLedger),
@@ -941,6 +961,9 @@ pub(super) fn install(app: &mut App) {
     super::processing_feedback::install(app);
     super::strike_sites::install(app);
     super::organize_sites::install(app);
+    super::campaign::install(app);
+    super::government::install(app);
+    super::government_read::install(app);
     app.add_systems(
         Update,
         (

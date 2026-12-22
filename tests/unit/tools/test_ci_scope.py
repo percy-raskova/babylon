@@ -37,7 +37,7 @@ def test_main_qualification_always_selects_every_lane() -> None:
     assert scope([], full=True) == dict.fromkeys(("full", "rust", "python", "postgres"), True)
 
 
-@pytest.mark.parametrize("event_name", ["pull_request", "workflow_dispatch"])
+@pytest.mark.parametrize("event_name", ["pull_request", "workflow_dispatch", "schedule"])
 def test_release_events_emit_the_complete_database_matrix(tmp_path: Path, event_name: str) -> None:
     event = tmp_path / "event.json"
     event.write_text(json.dumps({"pull_request": {"base": {"ref": "main"}}}))
@@ -98,6 +98,21 @@ def test_dev_native_changes_keep_the_fast_database_smoke(
     assert json.loads(emitted["pg-matrix"])["focus"] == ["runtime_smoke"]
 
 
+def test_a_live_database_test_that_changes_runs_its_own_shard() -> None:
+    persistence = "rust/crates/babylon-persistence"
+    assert ci_scope.live_shards(
+        [
+            f"{persistence}/tests/observer_material_live/organizer.rs",
+            f"{persistence}/src/runtime.rs",
+            f"{persistence}/src/archive_revision/worker/live_tests/revisions.rs",
+        ]
+    ) == ["runtime", "archive", "organizer"]
+    assert ci_scope.live_shards([f"{persistence}/src/archive_revision/worker.rs"]) == []
+    root = Path(__file__).resolve().parents[3]
+    for source in ci_scope.LIVE_TEST_SHARDS:
+        assert list(root.glob(f"{source.rstrip('/')}*")), source
+
+
 def test_weekly_database_matrix_admits_focused_dispatch_and_session_smoke() -> None:
     root = Path(__file__).resolve().parents[3]
     workflow = yaml.safe_load((root / ".github/workflows/weekly-pg-integration.yml").read_text())
@@ -135,10 +150,10 @@ def test_weekly_database_matrix_admits_focused_dispatch_and_session_smoke() -> N
         "city_pd_nonwitness",
     ]
     job = workflow["jobs"]["runtime-contracts"]
-    assert job["timeout-minutes"] == 95
+    assert job["timeout-minutes"] == 105
     assert job["strategy"]["max-parallel"] == 4
     step = next(step for step in job["steps"] if step.get("run") == "tools/run_rust_postgres.sh")
-    assert step["timeout-minutes"] == 85
+    assert step["timeout-minutes"] == 95
     runner = (root / "tools/run_rust_postgres.sh").read_text()
     phase_limits = {
         name: int(seconds)
@@ -200,6 +215,7 @@ def test_failed_or_missing_selected_job_cannot_pass(outcome: str) -> None:
             "ceremony-gate",
             "gitleaks",
             "trivy-config",
+            "rust-lint",
             "rust-gate",
             "test-unit",
             "security",
@@ -221,12 +237,61 @@ def test_only_explicitly_unselected_jobs_may_skip() -> None:
         ["scope", "fast-gate", "ceremony-gate", "gitleaks", "trivy-config"], "success"
     )
     results.update(
-        dict.fromkeys(["rust-gate", "test-unit", "security", "pg-integration-shards"], "skipped")
+        dict.fromkeys(
+            ["rust-lint", "rust-gate", "test-unit", "security", "pg-integration-shards"], "skipped"
+        )
     )
     verify_results(plan, results)
     results["fast-gate"] = "skipped"
     with pytest.raises(ValueError, match="fast-gate"):
         verify_results(plan, results)
+
+
+@pytest.mark.parametrize("outcome", ["failure", "cancelled", "skipped", "missing"])
+def test_rust_lint_is_required_whenever_rust_is_selected(outcome: str) -> None:
+    """The fail-fast lint job carries rustfmt, Clippy and the BSL sentinels."""
+    plan = scope(["rust/crates/babylon-tick/src/lib.rs"], full=False)
+    results = dict.fromkeys(
+        [
+            "scope",
+            "fast-gate",
+            "ceremony-gate",
+            "gitleaks",
+            "trivy-config",
+            "rust-lint",
+            "rust-gate",
+            "pg-integration-shards",
+        ],
+        "success",
+    )
+    results.update(dict.fromkeys(["test-unit", "security"], "skipped"))
+    verify_results(plan, results)
+    if outcome == "missing":
+        results.pop("rust-lint")
+    else:
+        results["rust-lint"] = outcome
+    with pytest.raises(ValueError, match="rust-lint"):
+        verify_results(plan, results)
+
+
+def test_nightly_caller_runs_the_complete_ci_workflow() -> None:
+    """The nightly lane reuses ci.yml, whose scope treats its schedule event as full."""
+    root = Path(__file__).resolve().parents[3]
+    ci = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
+    nightly = yaml.safe_load((root / ".github/workflows/nightly-full-suite.yml").read_text())
+    assert "workflow_call" in ci[True]
+    assert set(nightly[True]) == {"schedule", "workflow_dispatch"}
+    assert nightly["permissions"] == {}
+    assert nightly["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml"
+    assert nightly["jobs"]["ci"]["permissions"] == {"contents": "read"}
+    report = nightly["jobs"]["report"]
+    assert report["needs"] == "ci"
+    assert report["if"] == "always() && github.ref == 'refs/heads/dev'"
+    assert report["permissions"] == {"actions": "read", "contents": "read", "issues": "write"}
+    assert report["steps"][-1]["env"]["SUITE_RESULT"] == "${{ needs.ci.result }}"
+    assert report["steps"][-1]["run"] == "python3 tools/nightly_suite_issue.py"
+    # The caller's group must differ from ci.yml's own, or the two runs deadlock.
+    assert nightly["concurrency"]["group"] != ci["concurrency"]["group"]
 
 
 @pytest.mark.parametrize("outcome", ["success", "failure", "cancelled", "skipped"])
@@ -239,6 +304,7 @@ def test_unrecognized_job_receipt_cannot_bypass_the_gate(outcome: str) -> None:
             "ceremony-gate",
             "gitleaks",
             "trivy-config",
+            "rust-lint",
             "rust-gate",
             "test-unit",
             "security",
@@ -249,3 +315,11 @@ def test_unrecognized_job_receipt_cannot_bypass_the_gate(outcome: str) -> None:
     results["additional-contract"] = outcome
     with pytest.raises(ValueError, match="unexpected job receipts: additional-contract"):
         verify_results(plan, results)
+
+
+@pytest.mark.parametrize(
+    "path", ["tools/rust_test_report.py", "tests/unit/tools/test_rust_test_report.py"]
+)
+def test_the_rust_test_selection_runs_the_rust_tests_it_selects(path: str) -> None:
+    plan = scope([path], full=False)
+    assert plan["rust"] and plan["python"]

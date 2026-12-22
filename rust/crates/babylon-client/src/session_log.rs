@@ -117,6 +117,7 @@ fn observer_command_name(command: ObserverCommand) -> &'static str {
         }
         ObserverCommand::ReopenCampaign => "reopen_campaign",
         ObserverCommand::Quit => "quit",
+        ObserverCommand::KeepPlaying => "keep_playing",
         ObserverCommand::UiScale => "ui_scale",
         ObserverCommand::ReducedMotion => "reduced_motion",
         ObserverCommand::MusicVolume => "music_volume",
@@ -131,6 +132,7 @@ fn observer_command_name(command: ObserverCommand) -> &'static str {
         ObserverCommand::Money => "money_flows",
         ObserverCommand::Relationships => "relationships",
         ObserverCommand::Readiness => "readiness_lens",
+        ObserverCommand::Classes => "classes_open",
         ObserverCommand::NetworkSector(_) => "network_sector",
         ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork) => "economy_network",
         ObserverCommand::RoadLayer(RoadLayer::SelectedPaths) => "selected_paths_layer",

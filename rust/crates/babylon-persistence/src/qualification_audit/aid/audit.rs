@@ -95,7 +95,10 @@ impl Accepted {
             || admission.available_hours != before.view.available_hours
             || admission.refusal.is_some()
             || admission.replaces_standing_work != before.view.standing.authorized
-            || !before.duration.contains(commitment.resolves_period)
+            || !before
+                .duration
+                .horizon(before.continued)
+                .contains(commitment.resolves_period)
             || before.pending_aid.iter().any(|r| r.kind == kind)
         {
             return Err(Refusal::Admission);
@@ -301,17 +304,25 @@ pub struct Boundary {
 /// A compact comparison disclosure from a register already authenticated by the
 /// full observer. This is not an original protocol offer or command witness.
 /// # Errors
-/// Refuses unavailable organizer state or an invalid captured campaign duration.
+/// Refuses unavailable organizer state or a period outside the campaign's horizon: its captured
+/// duration, or no designed stop once the player chose to keep playing past it (ADR370).
 pub fn material_disclosure(
     catalog: &MaterialCatalog,
     register: &MaterialWorldRegister,
     duration: CampaignDuration,
+    continued: bool,
 ) -> Result<OrganizerSnapshot> {
-    if !duration.contains(register.completed_tick()) {
+    if !duration
+        .horizon(continued)
+        .contains(register.completed_tick())
+    {
         return Err(Refusal::Period);
     }
-    crate::organizer_runtime::captured_organizer_snapshot(catalog, register, None, duration)
-        .map_err(|_| Refusal::Capture)
+    let mut snapshot =
+        crate::organizer_runtime::captured_organizer_snapshot(catalog, register, None, duration)
+            .map_err(|_| Refusal::Capture)?;
+    snapshot.continued = continued;
+    Ok(snapshot)
 }
 
 /// Put on a disclosure made from `register` what its strike fund took and paid in the period that closed,

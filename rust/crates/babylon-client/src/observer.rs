@@ -8,4 +8,4 @@ mod lifecycle;
 mod session;
 
 pub use crate::navigation::Perspective;
-pub use session::{ObservationContext, ObserverSession, SessionPhase};
+pub use session::{Continuation, ObservationContext, ObserverSession, SessionPhase};

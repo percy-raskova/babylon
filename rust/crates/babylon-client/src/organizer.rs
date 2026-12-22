@@ -31,12 +31,19 @@ mod scene;
 mod tooltip;
 
 mod board;
+mod campaign;
 mod closing_report;
+mod contact;
 mod county_debt_ledger;
 mod county_debt_panel;
+mod county_government_panel;
 mod decision_panel;
 mod detention;
 mod doctrine;
+mod election_notice;
+mod government;
+mod government_read;
+mod government_words;
 mod organize_sites;
 mod organizing_demand;
 pub(crate) mod processing_feedback;
@@ -514,6 +521,8 @@ pub(crate) mod tests {
         view.organization_label = "Updated collective".into();
         let snapshot = OrganizerSnapshot {
             county_review: None,
+            government: None,
+            engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
             collection: None,
@@ -525,6 +534,7 @@ pub(crate) mod tests {
             view,
             pending: None,
             duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
+            continued: false,
         };
         (client, session, request, snapshot)
     }
@@ -1034,6 +1044,8 @@ pub(crate) mod tests {
                 request_id,
                 OrganizerSnapshot {
                     county_review: None,
+                    government: None,
+                    engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
                     collection: None,
@@ -1045,6 +1057,7 @@ pub(crate) mod tests {
                     view: client.view.clone().expect("the fixture value clones"),
                     pending: Some(accepted.clone()),
                     duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 16 },
+                    continued: false,
                 },
                 &mut session,
             )
@@ -1164,6 +1177,8 @@ pub(crate) mod tests {
                     request_id,
                     OrganizerSnapshot {
                         county_review: None,
+                        government: None,
+                        engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),
                         collection: None,
@@ -1177,6 +1192,7 @@ pub(crate) mod tests {
                         duration: babylon_kernel::clock::CampaignDuration::Finite {
                             final_period: 3,
                         },
+                        continued: false,
                     },
                     &mut session,
                 )

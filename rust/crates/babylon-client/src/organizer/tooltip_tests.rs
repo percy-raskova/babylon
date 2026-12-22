@@ -127,6 +127,7 @@ fn city_pd_and_the_stoppage_appear_once_the_view_holds_them() {
             asked_steps: 2,
             called_period: 3,
             workplace: None,
+            line: None,
         }),
         pay: None,
         fund: None,
@@ -179,6 +180,7 @@ fn a_call_elsewhere_names_that_place_and_links_no_workplace_of_ours() {
                 site_id: [0xab; 32],
                 unit_id: [1; 32],
             }),
+            line: None,
         }),
         pay: Some(OrganizerStrikePay {
             rate_micros_per_hour: 20_000_000,
@@ -219,6 +221,7 @@ fn own_call() -> OrganizerStrikeNotice {
             asked_steps: 2,
             called_period: 3,
             workplace: None,
+            line: None,
         }),
         pay: None,
         fund: None,

@@ -173,7 +173,21 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
         DecisionKind::OrganizerStandingWork => "standing work that no order of the period named",
         DecisionKind::CityPdDecision => "City PD's decision on whom to visit, watch or detain",
         DecisionKind::StateTreeDecision => "the State's decision on its next tree node",
+        DecisionKind::ForceDecision => {
+            "the state or federal force's decision on whom to watch or detain"
+        }
         DecisionKind::CountyDebtDecision => "the county's decision on its order when short",
+        DecisionKind::CountyElection => {
+            "the households' votes in the county's election, seat by seat"
+        }
+        DecisionKind::CountyFiling => {
+            "the incumbents' filing against the seats another organization holds"
+        }
+        DecisionKind::CountyRollCall => "the county body's vote on a bill, seat by seat",
+        DecisionKind::CountyLaw => "a row of the county's law in its first period",
+        DecisionKind::CountyMotionLapsed => {
+            "a bill that lapsed without a roll call, its mover holding no seat"
+        }
     }
 }
 

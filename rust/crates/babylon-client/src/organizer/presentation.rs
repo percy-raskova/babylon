@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 use super::evidence::EvidenceMode;
 use super::workspace::{DispatchPractice, PeriodDispatch};
 use super::{OrganizerClient, OrganizerInspector};
+use crate::class_graph::read::ClassGraphReading;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 
@@ -34,6 +35,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         super::workspace::AGITATE_AT_WORKPLACE => "Agitate at the workplace",
         super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighbourhood",
         OrganizerChoice::Agitate { .. } => "Agitate at a hex",
+        OrganizerChoice::Engage(_) => "Meet the State in the street",
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::LocalAid => "Organize local aid",
         OrganizerChoice::RemoteAid => "Organize remote solidarity",
@@ -49,6 +51,11 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::CallStrike { .. } => "Call a stoppage",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
+        OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign",
+        OrganizerChoice::FileCandidacy { .. } => "File for a seat",
+        OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood",
+        OrganizerChoice::SendMembers { .. } => "Send the members' hours",
+        OrganizerChoice::MoveBill { .. } => "Move a bill",
     }
 }
 
@@ -98,9 +105,25 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         OrganizerChoice::Agitate { .. } => {
             "Talk it up on the street; readiness rises here and next door, and fades if left alone."
         }
+        OrganizerChoice::Engage(_) => {
+            "Fight a duel at the street with the cards we have loaded; the State plays its own, at recorded odds."
+        }
         OrganizerChoice::DeclareDoctrine { .. } => {
             "Declare a line, or study it over periods: it changes which acts we have, and takes upkeep each period."
         }
+        OrganizerChoice::DeclareCampaign { .. } => {
+            "Declare a campaign for the county's Commission and the bills we pledge."
+        }
+        OrganizerChoice::FileCandidacy { .. } => {
+            "Name a member for a seat; the county clerk takes the $100 fee from our account."
+        }
+        OrganizerChoice::Canvass { .. } => {
+            "Knock on the neighbourhood's doors; the readiness agitation left there reaches more."
+        }
+        OrganizerChoice::SendMembers { .. } => {
+            "Send the members' contact hours to doors in our district, or back to their workplaces."
+        }
+        OrganizerChoice::MoveBill { .. } => "Move a bill from our seat for the body's vote.",
         OrganizerChoice::Collect => "Pass the hat; household needs and consent come first.",
         OrganizerChoice::LocalAid => "Put food toward a nearby household's needs.",
         OrganizerChoice::RemoteAid => {
@@ -173,6 +196,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "No member works there: a call goes only where we have members."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
+        OrganizerRefusal::StrikeUnderContract => {
+            "Our contract covers that workplace: no call there until its last period has passed."
+        }
         OrganizerRefusal::OrganizeAtUnavailable => {
             "This campaign keeps no workplaces of the county besides our own; there is nowhere else to organize."
         }
@@ -181,6 +207,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         }
         OrganizerRefusal::AgitationUnavailable => {
             "No agitation here: this campaign has no streets to agitate."
+        }
+        OrganizerRefusal::EngagementUnavailable => {
+            "No engagement: the hand no longer matches what the organization holds, or there is no street to fight at."
         }
         OrganizerRefusal::ReadinessShort => {
             "Not ready: the workplace needs more agitation before this call."
@@ -199,6 +228,21 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::DoctrineLineMissing => {
             "Our declared line does not open this act. Declare a node that opens it first."
         }
+        OrganizerRefusal::CampaignUnavailable => {
+            "No election is left to run in: the county holds none in this campaign."
+        }
+        OrganizerRefusal::NoCampaign => "We have declared no campaign that stands.",
+        OrganizerRefusal::CampaignStanding => "Our campaign stands until its count.",
+        OrganizerRefusal::PastFilingPeriod => "Filing for this election has closed.",
+        OrganizerRefusal::PetitionShort => {
+            "Our petition is short: we have reached too few households of the district."
+        }
+        OrganizerRefusal::FilingFeeUncovered => {
+            "We have no account of our own to pay the filing fee from."
+        }
+        OrganizerRefusal::NoMemberToName => "No member of ours to name for this.",
+        OrganizerRefusal::CandidacyStands => "We already stand a candidate for this seat.",
+        OrganizerRefusal::NoSeat => "We hold no seat to move a bill from.",
     }
 }
 
@@ -423,7 +467,11 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
-        | OrganizerChoice::CallStrike { .. } => view.contact_hours,
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::MoveBill { .. } => view.contact_hours,
         OrganizerChoice::Hold if view.standing.authorized => view.contact_hours,
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             let kind = if choice == OrganizerChoice::LocalAid {
@@ -436,7 +484,7 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
                 .find(|option| option.kind == kind)
                 .map_or(0, |option| option.coordination_hours)
         }
-        OrganizerChoice::Agitate { .. } => {
+        OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => {
             view.agitation.map_or(0, |notice| notice.agitation_hours)
         }
         OrganizerChoice::DeclareDoctrine { .. } => {
@@ -446,7 +494,8 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         OrganizerChoice::Collect
         | OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
-        | OrganizerChoice::WithdrawStrike => 0,
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::SendMembers { .. } => 0,
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
         }
@@ -931,7 +980,10 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             format!("{hours} organizer-hours\nTarget: {} · the households paid there\nThose ready to act with us, as readiness stands at our workplace, are invited to join; once members work there, a call may be put there{disclosure}\n{displacement}\nResolves period {resolves}", super::organize_sites::workplace_name(view, workplace))
         }
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nResolves period {resolves}", agitation(view, site, &hours)),
+        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nResolves period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nResolves period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
+        OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nResolves period {resolves}"),
+        OrganizerChoice::SendMembers { .. } => format!("A standing order; no organizer-hours\nResolves period {resolves}"),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
                 "Attempt the saved contact practice\nYour routine stays authorized"
@@ -1026,10 +1078,17 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::StrikeCalled
         | OrganizerOutcome::StrikeWithdrawn
         | OrganizerOutcome::AgitationHeld
+        | OrganizerOutcome::Engaged
         | OrganizerOutcome::DoctrineDeclared
         | OrganizerOutcome::DoctrineStudied
         | OrganizerOutcome::DoctrineNotDeclared
         | OrganizerOutcome::DoctrineFundsShort
+        | OrganizerOutcome::CampaignDeclared
+        | OrganizerOutcome::CandidacyFiled
+        | OrganizerOutcome::FilingFeeShort
+        | OrganizerOutcome::CanvassMade
+        | OrganizerOutcome::MembersSent
+        | OrganizerOutcome::BillMoved
         | OrganizerOutcome::NoAuthorizedPractice => 4,
     }
 }
@@ -1068,10 +1127,17 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::StrikeCalled
             | OrganizerOutcome::StrikeWithdrawn
             | OrganizerOutcome::AgitationHeld
+            | OrganizerOutcome::Engaged
             | OrganizerOutcome::DoctrineDeclared
             | OrganizerOutcome::DoctrineStudied
             | OrganizerOutcome::DoctrineNotDeclared
             | OrganizerOutcome::DoctrineFundsShort
+            | OrganizerOutcome::CampaignDeclared
+            | OrganizerOutcome::CandidacyFiled
+            | OrganizerOutcome::FilingFeeShort
+            | OrganizerOutcome::CanvassMade
+            | OrganizerOutcome::MembersSent
+            | OrganizerOutcome::BillMoved
             | OrganizerOutcome::NoAuthorizedPractice => "Resolution",
         };
         let _ = write!(text, "\n{stage} · {}", outcome(receipt.outcome));
@@ -1348,10 +1414,16 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
         .map_or_else(
             || "CAMPAIGN COMPLETE\nNo later period runs.".to_owned(),
             |last| {
-                format!(
-                    "CAMPAIGN COMPLETE · ENDED AFTER PERIOD {last}\nThe campaign ran its {last} periods. No period {} runs.",
-                    last.saturating_add(1)
-                )
+                let next = last.saturating_add(1);
+                if session.keep_playing_offered() {
+                    format!(
+                        "CAMPAIGN COMPLETE · ENDED AFTER PERIOD {last}\nThe campaign ran its {last} periods, and the verdict is in. Period {next} runs only if you choose Keep playing."
+                    )
+                } else {
+                    format!(
+                        "CAMPAIGN COMPLETE · ENDED AFTER PERIOD {last}\nThe campaign ran its {last} periods. No period {next} runs."
+                    )
+                }
             },
         );
     let _ = write!(
@@ -1516,7 +1588,12 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::Engage(_)
         | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::MoveBill { .. }
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
@@ -1531,9 +1608,16 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::Engage(_)
         | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::MoveBill { .. }
         | OrganizerChoice::CallStrike { .. } => "The neighborhood routine remains paused.",
-        OrganizerChoice::WithdrawStrike => "Keeps the saved routine as it stands.",
+        OrganizerChoice::WithdrawStrike | OrganizerChoice::SendMembers { .. } => {
+            "Keeps the saved routine as it stands."
+        }
         OrganizerChoice::PauseStanding => {
             "Pauses the saved routine until you explicitly resume it."
         }
@@ -1685,6 +1769,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Workplace investigated; what a call there would cost is known to us"
         }
         OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
+        OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",
         OrganizerOutcome::DoctrineDeclared => "Declared: we hold the node from this period",
         OrganizerOutcome::DoctrineStudied => {
             "Studied: the hours went toward the node and are kept; we do not hold it yet"
@@ -1695,6 +1780,14 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::DoctrineFundsShort => {
             "Not declared: our account could not pay the node's price this period; the hours studied are kept"
         }
+        OrganizerOutcome::CampaignDeclared => "Campaign declared: our programme is pledged",
+        OrganizerOutcome::CandidacyFiled => "Filed: our member stands for the seat; the fee is owed",
+        OrganizerOutcome::FilingFeeShort => {
+            "Not filed: our account could not pay the fee this period; nothing was spent"
+        }
+        OrganizerOutcome::CanvassMade => "Canvassed: the doors of our district know the programme",
+        OrganizerOutcome::MembersSent => "The members' contact hours go where we sent them",
+        OrganizerOutcome::BillMoved => "Moved: the bill goes to the body's vote",
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     }
 }
@@ -1797,6 +1890,10 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
+        OrganizerInspector::Campaign => super::campaign::TITLE,
+        OrganizerInspector::Government => super::government::TITLE,
+        OrganizerInspector::Election => super::election_notice::TITLE,
+        OrganizerInspector::Contact => super::contact::TITLE,
         OrganizerInspector::Practices => "All practices",
         OrganizerInspector::Review => "Review the ruling",
         OrganizerInspector::Notes => "Personal notes",
@@ -1988,6 +2085,7 @@ pub(super) fn inspector_text(
     open: OrganizerInspector,
     session: &ObserverSession,
     (view_shown, god_mode): (Perspective, GodMode),
+    classes: Option<&ClassGraphReading>,
 ) -> (String, String) {
     let (inspector_title, mut inspector_body) = inspector(client, open, session.viewed_tick);
     if open == OrganizerInspector::Meeting {
@@ -1997,7 +2095,7 @@ pub(super) fn inspector_text(
         inspector_body = super::events::reading(client, session, god_mode);
     }
     if open == OrganizerInspector::ClosingReport {
-        inspector_body = super::closing_report::reading(client, session);
+        inspector_body = super::closing_report::reading(client, session, classes);
     }
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);
@@ -2013,6 +2111,18 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Doctrine {
         inspector_body = super::doctrine::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Campaign {
+        inspector_body = super::campaign::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Government {
+        inspector_body = super::government::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Election {
+        inspector_body = super::election_notice::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Contact {
+        inspector_body = super::contact::reading(client, session);
     }
     if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;

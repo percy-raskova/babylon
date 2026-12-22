@@ -515,8 +515,9 @@ fn report_text(observation: &OrganizerObservation) -> String {
         observation.observed_period, observation.acquired_period
     )
 }
-fn receipt_text(receipt: &OrganizerReceipt) -> String {
-    let practice = match receipt.choice {
+/// What the receipt's practice was, in words.
+const fn practice_text(choice: OrganizerChoice) -> &'static str {
+    match choice {
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::InviteToHearing(_) => "Invite a delegation to the county relief hearing",
         OrganizerChoice::ReviewContact(_) => "County review contact",
@@ -536,7 +537,17 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
         OrganizerChoice::Agitate { .. } => "Agitate among the class",
         OrganizerChoice::DeclareDoctrine { .. } => "Declare a doctrine node",
-    };
+        OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign for the county's body",
+        OrganizerChoice::FileCandidacy { .. } => "File a member for a seat of the county's body",
+        OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood's doors",
+        OrganizerChoice::SendMembers { .. } => "Send the members' contact hours",
+        OrganizerChoice::MoveBill { .. } => "Move a bill from the organization's seat",
+        OrganizerChoice::Engage(_) => "Meet the State in the street",
+    }
+}
+
+fn receipt_text(receipt: &OrganizerReceipt) -> String {
+    let practice = practice_text(receipt.choice);
     let outcome = match receipt.outcome {
         OrganizerOutcome::CollectionCompleted => {
             "Voluntary contribution collected; funds available for later aid"
@@ -579,6 +590,17 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::WorkplaceInvestigated => {
             "The workplace was investigated; the forecast of a call there is known"
         }
+        OrganizerOutcome::CampaignDeclared => "The campaign and its programme were declared",
+        OrganizerOutcome::CandidacyFiled => {
+            "The candidacy was filed; the fee is owed to the county"
+        }
+        OrganizerOutcome::FilingFeeShort => {
+            "Nothing was filed; the organization's account could not pay the fee"
+        }
+        OrganizerOutcome::CanvassMade => "The neighbourhood was canvassed",
+        OrganizerOutcome::MembersSent => "The members' contact hours go where the order sends them",
+        OrganizerOutcome::BillMoved => "The bill was moved for the body's vote",
+        OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",
     };
     let response = match receipt.partner_response {
         OrganizerPartnerResponse::Participated => "participated",

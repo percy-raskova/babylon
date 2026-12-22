@@ -15,6 +15,7 @@
 
 use bsl_lint::finding::Severity;
 use bsl_lint::repo::Repo;
+use bsl_lint::wiring;
 use bsl_lint::{Check, CHECKS};
 use std::process::ExitCode;
 
@@ -25,6 +26,7 @@ fn main() -> ExitCode {
             print_usage();
             ExitCode::from(2)
         }
+        Some("--wiring-report") => print_wiring_report(&args[1..]),
         Some("--list") => {
             print_registry();
             ExitCode::from(0)
@@ -49,7 +51,23 @@ fn main() -> ExitCode {
 }
 
 fn print_usage() {
-    eprintln!("usage: bsl-lint <check|all|--list> [paths...]");
+    eprintln!("usage: bsl-lint <check|all|--list|--wiring-report> [paths...]");
+}
+
+/// Print `rust/wiring.toml` as Markdown grouped by status. The report
+/// never gates: exit 0 when it renders, 2 when the tree cannot be read.
+fn print_wiring_report(paths: &[String]) -> ExitCode {
+    let report = Repo::discover().and_then(|repo| wiring::markdown_report(&repo, paths));
+    match report {
+        Ok(markdown) => {
+            print!("{markdown}");
+            ExitCode::from(0)
+        }
+        Err(error) => {
+            eprintln!("bsl-lint: wiring report: {error}");
+            ExitCode::from(2)
+        }
+    }
 }
 
 fn print_registry() {

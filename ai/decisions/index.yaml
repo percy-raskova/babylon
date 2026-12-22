@@ -1,6 +1,6 @@
 meta:
-  version: 1.130.0
-  updated: '2026-12-14'
+  version: 1.136.0
+  updated: '2026-12-19'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -36,11 +36,72 @@ meta:
   # 2026-12-15; ADR355-359 stay free.
   # ADR360 = organize at a county workplace (mainline, next free slot above
   # the client interface block; ADR347 is taken on a lane branch).
+  # ADR361 = oppositions read from measured sides (PER-408; minted on a lane
+  # branch 2026-12-14 with ADR339's revision R1).
   # ADR362 = a short county chooses creditors or City PD (mainline, next free
   # slot above ADR361, which is taken on a lane branch).
   # ADR363 = the organization grows before a call (mainline, next free slot
   # above ADR362).
+  # ADR364 = seats, laws and the county election (mainline, next free slot
+  # above ADR363; ADR347, ADR353 and ADR361 are taken on lane branches).
+  # ADR365 = class bodies and the fundamental theorem in hours (lane
+  # claude/class-consciousness; ADR364 is taken on the election lane).
+  # ADR366 = class orientation (ADR364 elections and ADR365 class bodies are on open
+  # branches).
+  # ADR367 = the nationalism guard and the fascist offer (mainline, next free slot
+  # above ADR366).
+  # ADR368 = Contact's sanctuary cards (mainline, next free slot above ADR367).
+  # ADR369 = City PD's informants (mainline, next free slot above ADR368).
+  # ADR371 = machines age by IRS class life, run or idle (mainline; ADR370 is
+  # taken on an open branch).
+  # ADR370 = Keep playing past the verdict (mainline, next free slot above ADR369).
+  # ADR372 = who is outside every labour relation (mainline, next free slot above ADR371).
 decisions:
+  ADR372_who_is_outside_every_labour_relation:
+    title: The lumpen count takes out adults whom housework, study, illness, disability or retirement keeps outside the labour force; what remains is 6.4% of the working-age adults outside work and the job search, from the BLS count of 2022
+    status: accepted
+    date: '2026-12-22'
+    file: ADR372_who_is_outside_every_labour_relation.yaml
+  ADR371_machines_age_by_irs_class_life_run_or_idle:
+    title: Every installed machine ages one period each period, run or idle, over its trade's IRS class life (Rev. Proc. 87-56) at 13 periods a year; its value moves straight-line over that life and it retires at the end of it
+    status: accepted
+    date: '2026-12-18'
+    file: ADR371_machines_age_by_irs_class_life_run_or_idle.yaml
+  ADR370_keep_playing_past_the_verdict:
+    title: Period 260 is the campaign's verdict, not the end of play; the closing report offers Keep playing, the choice is recorded once in the campaign's own history, periods 261 and later run normally, and the verdict at 260 stays the verdict
+    status: accepted
+    date: '2026-12-18'
+    file: ADR370_keep_playing_past_the_verdict.yaml
+  ADR369_city_pd_runs_informants_from_fascist_and_liberal_households:
+    title: City PD's informant act is node 4 of the State's tree; while the State holds it, City PD's Contact deck carries one Informant card for each of the few household pools with the most persons who would inform, every person at the fascist corner and half of those at the liberal corner
+    status: accepted
+    date: '2026-12-18'
+    file: ADR369_city_pd_runs_informants_from_fascist_and_liberal_households.yaml
+  ADR368_sanctuary_cards_from_households_standing_with_the_movement:
+    title: Contact's household cards start with Sanctuary, one card for each household pool whose persons stand at the revolutionary corner, read as the last period closed; informant cards wait on the State tree's informant ruling
+    status: accepted
+    date: '2026-12-18'
+    file: ADR368_sanctuary_cards_from_households_standing_with_the_movement.yaml
+  ADR367_the_nationalism_guard_and_the_fascist_offer:
+    title: The nationalism guard counts national liberation by what a movement does to the oppressor, not by who does it; the fascist offer is a public program that pays the Settler nation and the repression payroll
+    status: accepted
+    date: '2026-12-17'
+    file: ADR367_the_nationalism_guard_and_the_fascist_offer.yaml
+  ADR366_class_orientation_from_what_each_household_survives_on:
+    title: Each period every household lands liberal, revolutionary, fascist or stranded by whether going along or the movement keeps it, read from the period's own money; a Contact fight the State failed proves the movement's provision, and the order's hold is a count of persons
+    status: accepted
+    date: '2026-12-17'
+    file: ADR366_class_orientation_from_what_each_household_survives_on.yaml
+  ADR365_class_bodies_and_the_fundamental_theorem_in_hours:
+    title: Each class of ADR342 gets its own node that the theory rules read, and the fundamental theorem runs live on it in hours
+    status: proposed
+    date: '2026-12-17'
+    file: ADR365_class_bodies_and_the_fundamental_theorem_in_hours.yaml
+  ADR364_seats_laws_and_the_county_election:
+    title: A seat is held by an organization and a body pursues what the class holding its majority takes; a county election is counted household by household from what each known slate would leave in a household's own books; a law is a row won by a roll call, void where a row above it forbids it
+    status: accepted
+    date: '2026-12-16'
+    file: ADR364_seats_laws_and_the_county_election.yaml
   ADR363_the_organization_grows_before_a_call:
     title: The organization grows before a call; an organizing demand counts as what joining brings, members give contact hours at their own workplace, and the helpers of an owner-run business may strike while its owner cannot be struck
     status: accepted
@@ -51,6 +112,11 @@ decisions:
     status: accepted
     date: '2026-12-14'
     file: ADR362_a_short_county_chooses_creditors_or_city_pd.yaml
+  ADR361_oppositions_read_from_measured_sides:
+    title: The game's contradictions are oppositions read each period from two measured sides, and the principal one is ranked by a declared rule
+    status: proposed
+    date: '2026-12-14'
+    file: ADR361_oppositions_read_from_measured_sides.yaml
   ADR360_organize_at_a_county_workplace:
     title: The organizer may organize at any waged workplace of its county; its contact there invites slices of the workplace's household groups, so the organization can grow members where a call could win
     status: proposed
@@ -66,6 +132,11 @@ decisions:
     status: proposed
     date: '2026-12-12'
     file: ADR348_an_invitation_reaches_a_slice_of_a_pool.yaml
+  ADR347_state_and_federal_forces_escalate:
+    title: A state force and a federal force join City PD through State tree nodes 5 and 6, and god mode shows tier pages from county to nation
+    status: accepted
+    date: '2026-12-12'
+    file: ADR347_state_and_federal_forces_escalate.yaml
   ADR346_observer_history_checkpoints:
     title: Each committed period stores the observer's folded order history, bound into its envelope, so a cold read starts from it
     status: accepted

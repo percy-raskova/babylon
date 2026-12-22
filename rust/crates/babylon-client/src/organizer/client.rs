@@ -1,11 +1,14 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::amount_editor::AmountEdits;
+use super::contact::ContactTable;
 use super::county::Standing;
 use super::developments::Developments;
 use super::events::EventsRead;
+use super::government_read::GovernmentRead;
 use super::scene::{OrganizerScene, OrganizerSceneMode, OrganizerSubject};
 use super::{county, draft, evidence, presentation, ui};
+use babylon_persistence::national_economy::government::CountyGovernmentPage;
 use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
@@ -13,9 +16,10 @@ use babylon_persistence::runtime_session::{
     CityPdEncounter, CountyReviewProjection, OrganizerAidPending, OrganizerAidResolution,
     OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
-    OrganizerCommitment, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
-    OrganizerSnapshot, OrganizerView, RuntimeSessionRequest, RuntimeSessionScope,
-    CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
+    OrganizerCommitment, OrganizerEngagementOffer, OrganizerKnownAidPartner,
+    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerSnapshot, OrganizerView,
+    RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
@@ -123,7 +127,10 @@ fn pending_matches(snapshot: &OrganizerSnapshot, session: &ObserverSession) -> b
             || pending.command.resource_digest != snapshot.view.resource_digest
             || pending.command.expected_period != snapshot.view.period
             || snapshot.view.period.checked_add(1) != Some(pending.resolves_period)
-            || !snapshot.duration.contains(pending.resolves_period)
+            || !snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .contains(pending.resolves_period)
     })
 }
 
@@ -272,6 +279,10 @@ pub(crate) struct OrganizerClient {
     pub(super) county_review: Option<CountyReviewProjection>,
     /// The roster's page, reset when the roster's period changes.
     pub(super) roster_page: usize,
+    /// The engagement the live period deals (Contact), absent where none is dealt.
+    pub(super) engagement: Option<OrganizerEngagementOffer>,
+    /// The card table the player is loading or playing for that engagement.
+    pub(super) contact: ContactTable,
     pub city_pd_encounters: Vec<CityPdEncounter>,
     pub scene_mode: OrganizerSceneMode,
     pub selected_subject: Option<OrganizerSubject>,
@@ -292,6 +303,11 @@ pub(crate) struct OrganizerClient {
     pub(super) evidence: EvidenceInspection,
     /// The read of the viewed period's events, for the Events reading.
     pub(super) events: EventsRead,
+    /// The county's government as the organization knows it at the viewed period (ADR364),
+    /// absent for a game that holds none.
+    pub(super) government: Option<CountyGovernmentPage>,
+    /// God mode's full read of the county's government, for the readings of the government.
+    pub(super) government_read: GovernmentRead,
 }
 
 impl OrganizerClient {
@@ -731,7 +747,11 @@ impl OrganizerClient {
             || context.world_hash != session.world_hash
             || context.foundation_digest != session.foundation_digest
             || snapshot.view.period != context.durable_tick
-            || !snapshot.duration.contains(snapshot.view.period)
+            || !snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .contains(snapshot.view.period)
+            || snapshot.continued != session.continued()
             || self.campaign != Some(*session.campaign.as_uuid())
         {
             return Err(
@@ -796,12 +816,23 @@ impl OrganizerClient {
         }
         self.clear_review();
         session.duration = Some(snapshot.duration);
-        if session.phase == SessionPhase::Ready && snapshot.duration.complete(session.viewed_tick) {
+        if session.phase == SessionPhase::Ready
+            && snapshot
+                .duration
+                .horizon(snapshot.continued)
+                .complete(session.viewed_tick)
+        {
             session.complete();
         }
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);
         let new_detention = context.observation.tick == context.durable_tick
             && super::detention::is_new(self.view.as_ref(), &snapshot.view, context.durable_tick);
+        let count_news = context.observation.tick == context.durable_tick
+            && super::election_notice::is_new(
+                self.government.as_ref(),
+                snapshot.government.as_ref(),
+                context.durable_tick,
+            );
         let hearing_notice = (context.observation.tick == context.durable_tick)
             .then(|| self.period_notice(&snapshot))
             .flatten();
@@ -815,6 +846,11 @@ impl OrganizerClient {
             None
         };
         self.install_county(snapshot.county_review);
+        self.government = snapshot.government;
+        if context.observation.tick == context.durable_tick {
+            self.contact.follow(snapshot.engagement.as_ref());
+            self.engagement = snapshot.engagement;
+        }
         self.collection = snapshot.collection;
         self.city_pd_encounters = snapshot.city_pd_encounters;
         self.collection_resolutions = snapshot.collection_resolutions;
@@ -843,6 +879,10 @@ impl OrganizerClient {
                     session.durable_tick
                 );
             }
+        } else if count_news {
+            // A count that is news is the notice the organizer reads next (design G.3).
+            session.pause_playback();
+            self.message = super::election_notice::pause_message(session.durable_tick);
         } else if let Some(hearing_notice) = hearing_notice {
             session.pause_playback();
             self.message = hearing_notice;

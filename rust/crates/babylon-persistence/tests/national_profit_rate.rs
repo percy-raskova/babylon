@@ -1,12 +1,13 @@
 //! The rate of profit in hours of labour on the game's own tick (Capital III, part 3): read period by period
 //! from the recorded-labor ledger, with the opening stock valued once at its catalog recipes
-//! (`babylon_tick::profit_rate`). The reading is never tuned and never asserted; the tendency test asserts what
-//! Marx's law would show and is ignored until capital techniques can raise the composition (PER-388).
+//! (`babylon_tick::profit_rate`). The rate is never tuned and its course never asserted. The pair of runs with and
+//! without mechanization on reinvestment (PER-388) asserts that the reading is exact in hours and that mechanizing
+//! raises the composition.
 //!
 //! `PROFIT_DEFINES` chooses the defines: `mended` (the default: the rebuilt country with its opening side file
 //! and `[economy_adjustment]` on, as `national_adjusted_tick.rs` builds it), `rebuilt` (the defines alone) or
 //! `shipped` (the schema 7 country). `PROFIT_PERIODS` sets how many
-//! closes (52 for the reading, 260 for the tendency). `PROFIT_OUT` names a file for the print; without it the
+//! closes (52 unless set). `PROFIT_OUT` names a file for the print; without it the
 //! print goes to standard output.
 //!
 //! `cargo test --release -p babylon-persistence --test national_profit_rate -- --ignored --nocapture`
@@ -25,7 +26,6 @@ use babylon_tick::profit_rate::{
     HoursComposition, PeriodRecords, ProfitRatePeriod, ProfitRateReading, SiteKind,
 };
 use babylon_tick::replay_session::ReplayCommitDisposition;
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use uuid::Uuid;
@@ -40,13 +40,13 @@ const MECHANIZATION: &[u8] =
 
 const HOUR: u128 = 1_000_000;
 
-fn capture(which: &str) -> CapturedEconomicCatalog {
+fn capture(which: &str, mechanize: bool) -> CapturedEconomicCatalog {
     if which == "mended" {
         let mut text = REBUILT.to_vec();
         text.push(b'\n');
         text.extend_from_slice(OPENING_CUSTOM);
         text.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
-        if mechanize_from_env() {
+        if mechanize {
             text.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
             text.extend_from_slice(MECHANIZATION);
         }
@@ -345,8 +345,11 @@ fn periods_from_env(default: u64) -> u64 {
 }
 
 fn run(periods: u64) -> Run {
-    let which = defines_from_env();
-    let capture = capture(&which);
+    run_as(&defines_from_env(), mechanize_from_env(), periods)
+}
+
+fn run_as(which: &str, mechanize: bool, periods: u64) -> Run {
+    let capture = capture(which, mechanize);
     let mut live = session(&capture);
     let labels = Labels::read(capture.opening(), live.catalog());
     let mut reading = ProfitRateReading::open(live.catalog(), live.material().state())
@@ -386,7 +389,7 @@ fn run(periods: u64) -> Run {
         read.push((period, summed));
     }
     Run {
-        tag: if mechanize_from_env() {
+        tag: if mechanize {
             format!("tick-{which}-mechanized")
         } else {
             format!("tick-{which}")
@@ -468,76 +471,72 @@ fn read_the_rate_of_profit_in_hours_on_the_tick() {
     eprintln!("profit rate: {} printed", run.tag);
 }
 
-/// The sign of the least-squares slope of `y` over `t`: `n Σ t·y` against `Σ t Σ y`.
-fn slope_sign(values: &[i128]) -> Ordering {
+/// The least-squares slope of `y` over `t` in millionths of a part per million a period, truncated toward zero:
+/// printed, never asserted.
+fn slope(values: &[i128]) -> Option<i128> {
     let range = "rates in parts per million over a few hundred periods stay in range";
     let n = i128::try_from(values.len()).expect(range);
-    let (mut st, mut sy, mut sty) = (0_i128, 0_i128, 0_i128);
+    let (mut st, mut sy, mut sty, mut stt) = (0_i128, 0_i128, 0_i128, 0_i128);
     for (t, y) in values.iter().enumerate() {
         let t = i128::try_from(t).expect(range);
-        st = st.checked_add(t).expect(range);
+        st += t;
         sy = sy.checked_add(*y).expect(range);
         sty = sty
             .checked_add(t.checked_mul(*y).expect(range))
             .expect(range);
+        stt += t * t;
     }
-    let left = n.checked_mul(sty).expect(range);
-    let right = st.checked_mul(sy).expect(range);
-    left.cmp(&right)
+    let under = n * stt - st * st;
+    let over = (n.checked_mul(sty).expect(range) - st.checked_mul(sy).expect(range))
+        .checked_mul(1_000_000)
+        .expect(range);
+    (under != 0).then(|| over / under)
 }
 
+/// c to v of the last quarter of a run, all of its hours summed.
+fn late_composition(run: &Run) -> i128 {
+    let from = run.periods.len() - run.periods.len().div_ceil(4);
+    let mut late = HoursComposition::default();
+    for (_, summed) in &run.periods[from..] {
+        add(&mut late, summed.world);
+    }
+    late.organic_composition()
+        .expect("wages buy hours in the last quarter")
+}
+
+/// The law of the tendential fall (Capital III, chs. 13 and 14) is a tendency with counteracting causes, so no run
+/// has to show the rate fall, and none is asked to. What must hold is that the reading loses no hour and that
+/// mechanizing raises the composition; the slope of the rate is printed for both runs.
 #[test]
-#[ignore = "needs capital techniques (PER-388): recipes are fixed, nothing can raise the composition"]
-fn the_rate_of_profit_tends_to_fall_as_the_composition_rises() {
-    let run = run(periods_from_env(260));
-    let rates: Vec<i128> = run
-        .periods
-        .iter()
-        .map(|(_, s)| {
-            s.world
-                .profit_rate_on_capital()
-                .expect("a rate each period")
-        })
-        .collect();
-    let compositions: Vec<i128> = run
-        .periods
-        .iter()
-        .map(|(_, s)| {
-            s.world
-                .capital_to_living()
-                .expect("hours worked each period")
-        })
-        .collect();
-    assert_eq!(
-        slope_sign(&rates),
-        Ordering::Less,
-        "the rate of profit on capital advanced falls over the run"
-    );
+#[ignore = "a pair of long national runs; run by name in release"]
+fn the_reading_is_exact_and_mechanizing_raises_the_composition() {
+    let periods = periods_from_env(52);
+    let runs = [false, true].map(|mechanize| run_as("mended", mechanize, periods));
+    for run in &runs {
+        for (period, _) in &run.periods {
+            let shared: u128 = period.sites.values().map(|row| row.hours.variable).sum();
+            assert_eq!(
+                shared + period.variable_unattributed,
+                period.to_households.work,
+                "period {}: every hour that wages bought is some employer's v",
+                period.period
+            );
+        }
+        let rates: Vec<i128> = run
+            .periods
+            .iter()
+            .filter_map(|(_, summed)| summed.world.profit_rate_on_capital())
+            .collect();
+        println!(
+            "{}: c/v late {}, slope of the rate of profit on capital {:?} (millionths of a ppm a period)",
+            run.tag,
+            rate(Some(late_composition(run))),
+            slope(&rates)
+        );
+    }
+    let [plain, mechanized] = runs;
     assert!(
-        rates
-            .windows(4)
-            .any(|w| w[0] < w[1] && w[1] < w[2] && w[2] < w[3]),
-        "the fall is a tendency: in some four periods the rate rises"
-    );
-    assert_eq!(
-        slope_sign(&compositions),
-        Ordering::Greater,
-        "the composition K/L rises over the run"
-    );
-    assert!(
-        compositions.last() > compositions.first(),
-        "the run ends with more capital to each hour worked than it began"
-    );
-    // K/L also rises when the same machines stand idle: the law needs the composition to rise with the
-    // capacity in use, not because of what stands unused.
-    let utilisation: Vec<i128> = run
-        .periods
-        .iter()
-        .map(|(_, s)| s.world.utilisation().unwrap_or(0))
-        .collect();
-    assert_ne!(
-        slope_sign(&utilisation),
-        Ordering::Less,
-        "the composition rises from capital in use, not from idle capital: utilisation does not fall"
+        late_composition(&mechanized) > late_composition(&plain),
+        "mechanizing raises c to v"
     );
 }

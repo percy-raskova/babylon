@@ -401,5 +401,17 @@ mod doctrine_tests;
 #[path = "strike_sites_tests.rs"]
 mod strike_sites_tests;
 
+#[path = "contact_tests.rs"]
+mod contact_tests;
+
 #[path = "organize_sites_tests.rs"]
 mod organize_sites_tests;
+
+#[path = "campaign_tests.rs"]
+pub(crate) mod campaign_tests;
+
+#[path = "government_tests.rs"]
+mod government_tests;
+
+#[path = "election_notice_tests.rs"]
+mod election_notice_tests;

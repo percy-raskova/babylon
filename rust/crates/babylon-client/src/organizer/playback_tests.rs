@@ -352,12 +352,15 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
         };
         let snapshot = OrganizerSnapshot {
             county_review: None,
+            government: None,
+            engagement: None,
             view: row.view,
             collection_resolutions: row.collection_resolutions,
             aid_resolutions: row.aid_resolutions,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope,
             duration: opening.duration,
+            continued: false,
             pending: None,
             collection: None,
             aid: vec![],

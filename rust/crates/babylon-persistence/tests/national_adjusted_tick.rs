@@ -240,6 +240,27 @@ fn away(live: &MaterialReplaySession<HypergraphStore>) -> (u64, u64, usize) {
     })
 }
 
+/// The period's machine aging (ADR371): its wear rows, those of processes that made nothing, and the cohorts
+/// whose service ended, which retire at the close.
+fn aging(receipts: &MaterialTickReceipts) -> (usize, usize, usize) {
+    let made: BTreeSet<(SiteId, ProcessId)> = receipts
+        .production
+        .iter()
+        .filter(|row| row.produced_batches > 0)
+        .map(|row| (row.site_id, row.process_id))
+        .collect();
+    let wear = &receipts.equipment_wear;
+    let idle = wear
+        .iter()
+        .filter(|row| !made.contains(&(row.site_id, row.process_id)))
+        .count();
+    let retired = wear
+        .iter()
+        .filter(|row| row.remaining_service_batches == 0)
+        .count();
+    (wear.len(), idle, retired)
+}
+
 /// The rows that grow with the length of a run, against the limits they are written under.
 fn rows_line(
     period: u64,
@@ -248,8 +269,9 @@ fn rows_line(
     away_rows: usize,
 ) -> String {
     let state = live.material().state();
+    let (aged, idle, retired) = aging(receipts);
     format!(
-        "TICK-ROWS {period}: installed cohorts {} of {MAX_INSTALLED_EQUIPMENT_COHORTS}, installations in work {}, away rows {away_rows}, adjustments {} of 262144; receipt rows: installation {}, investment {}, dispatches {}, arrivals {}, deliveries {}, realizations {}, local fulfilments {} of 65536, local transfers {}, markets {}, wants {}, staffing members {}, transfers {}; memory {}",
+        "TICK-ROWS {period}: installed cohorts {} of {MAX_INSTALLED_EQUIPMENT_COHORTS}, aged {aged} ({idle} idle), retired {retired}, installations in work {}, away rows {away_rows}, adjustments {} of 262144; receipt rows: installation {}, investment {}, dispatches {}, arrivals {}, deliveries {}, realizations {}, local fulfilments {} of 65536, local transfers {}, markets {}, wants {}, staffing members {}, transfers {}; memory {}",
         state.capacity_reservations.equipment.cohorts.len(),
         state.capacity_reservations.equipment.pending.len(),
         receipts.adjustments.len(),
@@ -351,6 +373,15 @@ fn close(
 fn the_adjusted_country_runs_its_periods_on_the_tick() {
     let started = Instant::now();
     let (mut live, domestic) = session_and_domestic_sites(PLAIN_SESSION);
+    // A run longer than the campaign plays on past its final period, as the player may (ADR370).
+    if live
+        .duration()
+        .final_period()
+        .is_some_and(|last| periods() > last)
+    {
+        live.continue_past_final_period()
+            .expect("a finite campaign plays on past its final period");
+    }
     let products = Products::of(live.catalog(), domestic);
     let opening_money = money(live.material().state());
     let (mut before, reserve) = people(&live);
@@ -643,6 +674,7 @@ fn the_adjusted_country_s_periods_are_stored_and_read_back() {
             &stored.receipt_storage_bytes,
             &stored.lookup,
             stored.lookup_chain,
+            None,
         )
         .unwrap_or_else(|error| panic!("period {period} is not read back: {error:?}"));
         println!("STORED {period}: read back in {:?}", started.elapsed());

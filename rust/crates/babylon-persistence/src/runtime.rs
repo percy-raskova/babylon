@@ -59,6 +59,7 @@ mod live_tests {
     use babylon_tick::material_world::MaterialWorldRegister;
     use postgres::Client;
     use postgres::{Config, NoTls};
+    use std::collections::BTreeSet;
     use std::str::FromStr;
     use uuid::Uuid;
     const DSN_ENV: &str = "BABYLON_POSTGRES_TEST_DSN";
@@ -111,6 +112,7 @@ mod live_tests {
             row.get::<_, &[u8]>(1),
             &lookup.lookup,
             lookup.chain,
+            None,
         )
         .expect("the committed canonical bytes decode");
         let original_digest = content_digest::sha256_of(&receipts);
@@ -148,6 +150,7 @@ mod live_tests {
                 &encoded.receipt_storage_bytes,
                 &encoded.lookup,
                 encoded.lookup_chain,
+                None,
             )
             .expect("the committed canonical bytes decode")
             .1,
@@ -156,27 +159,67 @@ mod live_tests {
         encoded.receipt_storage_bytes
     }
 
-    fn publication_statistics(client: &mut Client) -> Vec<(String, String, String)> {
-        client
-            .query(
-                "SELECT relation.relname,attribute.attname,statistics.xmin::text \
-                 FROM pg_catalog.pg_statistic AS statistics \
-                 JOIN pg_catalog.pg_class AS relation ON relation.oid=statistics.starelid \
-                 JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace \
-                 JOIN pg_catalog.pg_attribute AS attribute \
-                   ON attribute.attrelid=relation.oid AND attribute.attnum=statistics.staattnum \
-                 WHERE namespace.nspname='babylon_state' AND relation.relname IN (\
-                 'event_field_chunk_v1','event_parent_chunk_v1','event_text_lookup_v1',\
-                 'event_key_lookup_v1','graph_string_lookup_v1','tick_choice_receipt_v1',\
-                 'tick_commit','graph_node_chunk_v1','graph_node_f64_chunk_v1',\
-                 'graph_node_vector_v1','graph_node_lookup_v1') \
-                 ORDER BY relation.relname,attribute.attname",
-                &[],
-            )
-            .expect("publication statistics are visible in the owned database")
-            .iter()
-            .map(|row| (row.get(0), row.get(1), row.get(2)))
-            .collect()
+    /// The planner statistics of the published tables: relation, column, the transaction that wrote the row.
+    /// The server's own analyzer wakes every minute and may sample a table too. It reports a table
+    /// before its sample commits, so a table it has reported is known here, and its rows are not
+    /// the publication's to answer for.
+    struct PublicationStatistics {
+        rows: Vec<(String, String, String)>,
+        server_sampled: BTreeSet<String>,
+    }
+
+    impl PublicationStatistics {
+        fn read(client: &mut Client) -> Self {
+            let mut read = Self {
+                rows: Vec::new(),
+                server_sampled: BTreeSet::new(),
+            };
+            for row in client
+                .query(
+                    "SELECT relation.relname,attribute.attname,statistics.xmin::text,\
+                     pg_catalog.pg_stat_get_last_autoanalyze_time(relation.oid) IS NOT NULL \
+                     FROM pg_catalog.pg_statistic AS statistics \
+                     JOIN pg_catalog.pg_class AS relation ON relation.oid=statistics.starelid \
+                     JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid=relation.relnamespace \
+                     JOIN pg_catalog.pg_attribute AS attribute \
+                       ON attribute.attrelid=relation.oid AND attribute.attnum=statistics.staattnum \
+                     WHERE namespace.nspname='babylon_state' AND relation.relname IN (\
+                     'event_field_chunk_v1','event_parent_chunk_v1','event_text_lookup_v1',\
+                     'event_key_lookup_v1','graph_string_lookup_v1','tick_choice_receipt_v1',\
+                     'tick_commit','graph_node_chunk_v1','graph_node_f64_chunk_v1',\
+                     'graph_node_vector_v1','graph_node_lookup_v1') \
+                     ORDER BY relation.relname,attribute.attname",
+                    &[],
+                )
+                .expect("publication statistics are visible in the owned database")
+            {
+                let relation: String = row.get(0);
+                if row.get(3) {
+                    read.server_sampled.insert(relation.clone());
+                }
+                read.rows.push((relation, row.get(1), row.get(2)));
+            }
+            read
+        }
+
+        /// The rows of every table that neither reading saw the server sample.
+        fn published<'a>(&'a self, other: &Self) -> Vec<&'a (String, String, String)> {
+            self.rows
+                .iter()
+                .filter(|(relation, _, _)| {
+                    !self.server_sampled.contains(relation)
+                        && !other.server_sampled.contains(relation)
+                })
+                .collect()
+        }
+
+        fn none_published(&self) -> bool {
+            self.published(self).is_empty()
+        }
+
+        fn same_publication(&self, first: &Self) -> bool {
+            self.published(first) == first.published(self)
+        }
     }
 
     fn assert_first_publication_statistics(rows: &[(String, String, String)]) {
@@ -229,7 +272,7 @@ mod live_tests {
             .connect(NoTls)
             .expect("the test database accepts the connection");
         assert!(
-            publication_statistics(&mut owner).is_empty(),
+            PublicationStatistics::read(&mut owner).none_published(),
             "cold tables have no statistics"
         );
         let before = runtime.session().material().canonical_bytes().to_vec();
@@ -246,7 +289,7 @@ mod live_tests {
         assert!(runtime.diagnostic_receipt().is_none());
         assert_eq!(sink.events.len(), 0);
         assert!(
-            publication_statistics(&mut owner).is_empty(),
+            PublicationStatistics::read(&mut owner).none_published(),
             "failed publication rolls back statistics"
         );
         let count: i64 = owner
@@ -261,8 +304,8 @@ mod live_tests {
         runtime
             .advance_and_commit(&mut sink, &actions)
             .expect("the prepared tick advances and commits");
-        let first_statistics = publication_statistics(&mut owner);
-        assert_first_publication_statistics(&first_statistics);
+        let first_statistics = PublicationStatistics::read(&mut owner);
+        assert_first_publication_statistics(&first_statistics.rows);
         let mut stale = DurableMaterialRuntime::open(&config, campaign, digest)
             .expect("the fixture opens the authored source");
         let actions = OrderedPracticeActionBatch::empty(
@@ -281,9 +324,8 @@ mod live_tests {
                 .commit_disposition(),
             ReplayCommitDisposition::ReconciledAfterAmbiguousCommit
         );
-        assert_eq!(
-            publication_statistics(&mut owner),
-            first_statistics,
+        assert!(
+            PublicationStatistics::read(&mut owner).same_publication(&first_statistics),
             "second publication and acknowledgement recovery do not refresh statistics"
         );
         let reopened = DurableMaterialRuntime::open(&config, campaign, digest)
@@ -322,9 +364,8 @@ mod live_tests {
                 .expect("the prepared tick advances and commits"),
             identity
         );
-        assert_eq!(
-            publication_statistics(&mut owner),
-            first_statistics,
+        assert!(
+            PublicationStatistics::read(&mut owner).same_publication(&first_statistics),
             "reopening and stale-command reconciliation preserve the first refresh"
         );
         drop(owner);

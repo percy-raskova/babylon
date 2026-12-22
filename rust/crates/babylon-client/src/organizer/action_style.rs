@@ -12,7 +12,12 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::Engage(_)
         | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::Canvass { .. }
+        | OrganizerChoice::MoveBill { .. }
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. } => resource_hud::VIOLET,
@@ -22,7 +27,8 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding
-        | OrganizerChoice::WithdrawStrike => theme::GRAY,
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::SendMembers { .. } => theme::GRAY,
     }
 }
 
@@ -30,7 +36,7 @@ pub(super) fn accent(action: OrganizerAction) -> Color {
     match action {
         OrganizerAction::Choose(selected) => choice(selected),
         OrganizerAction::Confirm | OrganizerAction::Review => resource_hud::GREEN,
-        OrganizerAction::Advance => resource_hud::GOLD,
+        OrganizerAction::Advance | OrganizerAction::KeepPlaying => resource_hud::GOLD,
         _ => theme::GRAY,
     }
 }

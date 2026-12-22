@@ -546,6 +546,11 @@ pub fn mean_kinetic_energy(velocities: impl IntoIterator<Item = Vec3>) -> f32 {
     energy / bodies
 }
 
+/// The systems of a frame that take a new graph and run its steps. What gives the layout its
+/// graph runs before; what reads [`LayoutPositions`] in the same frame runs after.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LayoutFrame;
+
 /// The schedule that runs one step of the layout. Rapier's systems live in it.
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LayoutStep;
@@ -567,11 +572,6 @@ struct NodeBody {
 struct HubBody {
     id: String,
 }
-
-/// The systems that rebuild the layout and settle it each frame. A system that draws
-/// [`LayoutPositions`] orders itself after this set, or it may draw last frame's positions.
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct LayoutSystems;
 
 /// Lays the [`LayoutGraph`] resource out with Rapier and writes [`LayoutPositions`].
 ///
@@ -617,7 +617,7 @@ impl Plugin for HypergraphLayoutPlugin {
                     record_step.after(PhysicsSet::Writeback),
                 ),
             )
-            .add_systems(Update, (rebuild, settle).chain().in_set(LayoutSystems))
+            .add_systems(Update, (rebuild, settle).chain().in_set(LayoutFrame))
             .add_systems(FixedUpdate, stay_live);
     }
 }

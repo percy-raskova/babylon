@@ -59,6 +59,10 @@ impl std::error::Error for RuntimeSessionErrorCode {}
 
 pub(crate) trait SessionBackend {
     fn duration(&self) -> CampaignDuration;
+    /// Whether the player chose to keep playing past the final period (ADR370).
+    fn continued(&self) -> bool {
+        false
+    }
     fn tail(&self) -> RuntimeSessionTail;
     fn has_organizer(&self) -> bool {
         false
@@ -89,6 +93,13 @@ pub(crate) trait SessionBackend {
         expected: &RuntimeSessionTail,
         progress: &mut dyn FnMut(RuntimeAdvanceStage),
     ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode>;
+    /// Record durably that play goes on past the final period, whose tail is `expected`.
+    fn continue_campaign(
+        &mut self,
+        _expected: &RuntimeSessionTail,
+    ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
+        Err(RuntimeSessionErrorCode::InvalidRequest)
+    }
 }
 
 pub(crate) fn emit(
@@ -107,20 +118,22 @@ pub(crate) fn emit(
         .map_err(|_| RuntimeSessionErrorCode::PipeFailure)
 }
 
-/// Run one lifecycle service; no campaign is admitted before the first Switch.
+/// Run one lifecycle service; no campaign is admitted before the first Switch. A new national game
+/// adds the rules of `mods_path`'s `.bsl` files after the shipped rules; Open runs the captured pack.
 /// # Errors
 /// Refuses broken framing/pipes and fatal worker teardown. Target admission
 /// failures are scoped protocol responses and permit another explicit Switch.
 pub fn run_runtime_session(
     config: &Config,
     defines_path: &Path,
+    mods_path: Option<&Path>,
     input: impl BufRead + Send + 'static,
     output: &mut impl Write,
 ) -> Result<(), RuntimeSessionErrorCode> {
     coordinator::serve(
         input,
         output,
-        |target| backend::open(config, target, defines_path),
+        |target| backend::open(config, target, defines_path, mods_path),
         |campaign, events| {
             ArchiveDriver::start(config, campaign, events)
                 .map_err(|_| RuntimeSessionErrorCode::ArchiveRefused)
@@ -134,10 +147,12 @@ pub fn run_runtime_session(
 pub fn run_runtime_session_stdio(
     config: &Config,
     defines_path: &Path,
+    mods_path: Option<&Path>,
 ) -> Result<(), RuntimeSessionErrorCode> {
     run_runtime_session(
         config,
         defines_path,
+        mods_path,
         BufReader::new(std::io::stdin()),
         &mut std::io::stdout().lock(),
     )

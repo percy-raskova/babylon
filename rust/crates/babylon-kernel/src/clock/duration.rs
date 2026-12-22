@@ -54,6 +54,16 @@ impl CampaignDuration {
     pub const fn complete(self, period: u64) -> bool {
         matches!(self, Self::Finite { final_period } if period >= final_period)
     }
+    /// The horizon play runs to. A finite campaign the player chose to keep playing past its
+    /// final period runs on without a designed stop; its final period stays the verdict
+    /// period. Every other duration is its own horizon.
+    #[must_use]
+    pub const fn horizon(self, continued: bool) -> Self {
+        match self {
+            Self::Finite { .. } if continued => Self::Continuous,
+            _ => self,
+        }
+    }
     #[must_use]
     pub const fn can_advance(self, completed: u64) -> bool {
         match completed.checked_add(1) {
@@ -113,6 +123,23 @@ mod tests {
         assert!(!finite.can_advance(16));
         assert!(finite.complete(16));
         assert!(!finite.contains(17));
+    }
+    #[test]
+    fn a_continued_finite_campaign_runs_past_its_final_period() {
+        let finite = CampaignDuration::Finite { final_period: 260 };
+        assert_eq!(finite.horizon(false), finite);
+        assert_eq!(finite.horizon(true), CampaignDuration::Continuous);
+        assert!(!finite.horizon(false).can_advance(260));
+        assert!(finite.horizon(true).can_advance(260));
+        assert!(finite.horizon(true).contains(261));
+        assert!(!finite.horizon(true).complete(260));
+        assert_eq!(finite.final_period(), Some(260), "the verdict period stays");
+        for continued in [false, true] {
+            assert_eq!(
+                CampaignDuration::Continuous.horizon(continued),
+                CampaignDuration::Continuous
+            );
+        }
     }
     #[test]
     fn duration_encoding_refuses_noncanonical_padding_and_invalid_endpoints() {

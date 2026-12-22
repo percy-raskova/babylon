@@ -1,13 +1,14 @@
 //! Tooltips over the scene of the class hypergraph (PER-413): one for each node, and the way
 //! from a class to its wiki page.
 //!
-//! A tooltip reads only the scene the workspace already holds, so it opens at once. The scene
-//! is a full-view reading, and a tooltip reads it only while the workspace draws it
-//! ([`Drawn`]): in the known-only view, and while words stand in the graph's place, a box
-//! that is still open says that the reading holds no such node and shows no value (UI-09). A
-//! class lists the workforce groups and the owners that share household groups with it, and
-//! links its wiki page. A group or an owner lists its classes, and each class there links the
-//! class's own tooltip and page.
+//! A tooltip reads only the scene the workspace already holds, so it opens at once, and it
+//! reads it only while the workspace draws it ([`Drawn`]): while words stand in the graph's
+//! place, a box that is still open says that the reading holds no such node and shows no
+//! value. In the known-only view the scene is the county's public statistics, so a tooltip
+//! there shows those and no more (UI-09). A class lists the workforce groups and the owners
+//! that share household groups with it. In the full view it also links its wiki page, which is
+//! a page of that view alone. A group or an owner lists its classes, and each class there
+//! links the class's own tooltip.
 //!
 //! A box must fit the window, and the kit does not limit its height. So a tooltip lists the
 //! [`STRONGEST`] ties, the strongest first, and one line says how many more there are and where
@@ -69,12 +70,22 @@ impl Tip {
 
     /// The class whose wiki page a click on this tip's link opens: the page link itself, or
     /// the node of a class. A workforce group and an owner have no page.
+    /// The known-only view has no class page, so nothing there opens one.
     pub(crate) fn page(&self, scene: Option<&ClassScene>) -> Option<ClassRelation> {
+        if scene.is_some_and(|scene| !has_pages(scene)) {
+            return None;
+        }
         match self {
             Self::Page(relation) => Some(*relation),
             Self::Node(id) => scene?.nodes.iter().find(|node| &node.id == id)?.class,
         }
     }
+}
+
+/// Whether the classes of the scene have wiki pages: those of the full view do. The
+/// known-only view maps the public reading, which names what it withholds.
+fn has_pages(scene: &ClassScene) -> bool {
+    scene.withheld.is_none()
 }
 
 fn words(text: impl Into<String>) -> Span {
@@ -166,14 +177,17 @@ pub(crate) fn compose(tip: &Tip, scene: Option<&ClassScene>) -> Composed {
 }
 
 fn node_tip(scene: &ClassScene, node: &SceneNode) -> Composed {
-    let mut lines = vec![vec![words(node.measure.clone())]];
+    // A class's measure takes a second line once the orientation has read its households.
+    let mut lines: Vec<Vec<Span>> = node.measure.lines().map(|line| vec![words(line)]).collect();
     match node.class {
         Some(relation) => {
             class_lines(&mut lines, scene, node);
-            lines.push(vec![
-                words("Its record: "),
-                link(&Tip::Page(relation), "the wiki page"),
-            ]);
+            if has_pages(scene) {
+                lines.push(vec![
+                    words("Its record: "),
+                    link(&Tip::Page(relation), "the wiki page"),
+                ]);
+            }
         }
         None => anchor_lines(&mut lines, scene, node),
     }
@@ -212,9 +226,11 @@ fn class_lines(lines: &mut Vec<Vec<Span>>, scene: &ClassScene, class: &SceneNode
         ]);
     }
     if more > 0 {
-        lines.push(vec![words(format!(
-            "And {more} more ties. The wiki page lists every one."
-        ))]);
+        lines.push(vec![words(if has_pages(scene) {
+            format!("And {more} more ties. The wiki page lists every one.")
+        } else {
+            format!("And {more} more ties.")
+        })]);
     }
 }
 
@@ -254,9 +270,11 @@ fn anchor_lines(lines: &mut Vec<Vec<Span>>, scene: &ClassScene, anchor: &SceneNo
         ]);
     }
     if more > 0 {
-        lines.push(vec![words(format!(
-            "And {more} more classes. Each class's wiki page lists its own ties."
-        ))]);
+        lines.push(vec![words(if has_pages(scene) {
+            format!("And {more} more classes. Each class's wiki page lists its own ties.")
+        } else {
+            format!("And {more} more classes.")
+        })]);
     }
 }
 
@@ -270,11 +288,11 @@ struct Drawn<'w> {
 
 impl Drawn<'_> {
     /// The scene on screen; `None` outside the workspace and while words stand in the
-    /// graph's place, as in the known-only view. The model keeps the scene of the last
-    /// reading it drew, so a tooltip asks here.
+    /// graph's place, as they do while the view changes. The model keeps the scene of the
+    /// last reading it drew, so a tooltip asks here.
     fn scene(&self) -> Option<&ClassScene> {
         if self.position.workspace() != Some(Workspace::Classes)
-            || scene::words(self.position.perspective(), &self.reading, &self.model).is_some()
+            || scene::words(&self.reading, &self.model).is_some()
         {
             return None;
         }
@@ -282,8 +300,9 @@ impl Drawn<'_> {
     }
 }
 
-/// Closes every box when the workspace stops drawing the scene, so no box of the full-view
-/// reading stays open in the known-only view while the pointer rests in it (UI-09).
+/// Closes every box when the workspace stops drawing the scene. A change of the view turns the
+/// reading away first, so no box of the full-view reading stays open in the known-only view
+/// while the pointer rests in it (UI-09).
 fn close_with_the_scene(
     mut commands: Commands,
     drawn: Drawn,

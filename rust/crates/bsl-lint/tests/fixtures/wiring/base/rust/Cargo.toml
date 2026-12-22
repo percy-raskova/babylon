@@ -1,0 +1,7 @@
+[workspace]
+members = [
+    "crates/babylon-persistence",
+    "crates/babylon-client",
+    "crates/core",
+    "crates/orphan",
+]

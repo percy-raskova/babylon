@@ -709,7 +709,7 @@ impl PlayInterlock {
             && session.viewed_tick == session.durable_tick
             && !session.quit_requested
             && session
-                .duration
+                .horizon()
                 .is_none_or(|d| d.can_advance(session.durable_tick))
     }
 
@@ -4772,6 +4772,8 @@ mod tests {
             .id;
         let fresh = babylon_persistence::runtime_session::OrganizerSnapshot {
             county_review: None,
+            government: None,
+            engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),
             view: client.view.clone().expect("the fixture value clones"),
@@ -4779,6 +4781,7 @@ mod tests {
             duration: session
                 .duration
                 .expect("the fixture session records its duration"),
+            continued: false,
             aid: client.aid.clone(),
             pending_aid: client.pending_aid.clone(),
             aid_resolutions: client.aid_resolutions.clone(),

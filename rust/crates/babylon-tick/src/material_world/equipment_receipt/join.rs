@@ -5,9 +5,9 @@ use super::InstallationReceipt;
 use super::InvestmentReceipt;
 use super::MaterialWorldError;
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, DeliveryPaymentReceipt, IncomeReceipt, MemberLaborUseReceipt,
-    MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId,
-    ProductionReceipt, SiteId, EQUIPMENT_ADVANCE_PARTS,
+    AccountId, AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt, IncomeReceipt,
+    MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderId,
+    OutboundOrderId, ProductionReceipt, SiteId, EQUIPMENT_ADVANCE_PARTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -66,35 +66,53 @@ pub(crate) fn validate_installation(
     }
     Ok(())
 }
+/// Every cohort's period of age (ADR371): a process that produced moves its rows' cost into its output, its
+/// cohorts aging by no fewer batches than it produced, and the site books that cost as wear carried into output; a process that produced
+/// nothing moves its rows' cost to the site's unused service expense, which holds at least that.
 pub(crate) fn validate_wear(
     rows: &[EquipmentWearReceipt],
     production: &[ProductionReceipt],
     income: &[IncomeReceipt],
 ) -> Result<()> {
-    let mut used = BTreeMap::new();
-    let mut cost = Work::new();
     let production: BTreeMap<_, _> = production
         .iter()
         .map(|r| ((r.site_id, r.process_id), r.produced_batches))
         .collect();
+    let mut aged = BTreeMap::new();
+    let mut running = Work::new();
+    let mut idle = Work::new();
     for row in rows {
-        let n = used.entry((row.site_id, row.process_id)).or_insert(0_u64);
+        let key = (row.site_id, row.process_id);
+        let n = aged.entry(key).or_insert(0_u64);
         *n = n
-            .checked_add(row.used_batches)
+            .checked_add(row.aged_batches)
             .ok_or(MaterialWorldError::Wire)?;
-        add(&mut cost, row.site_id, 0, row.carried_to_output)?;
+        let book = if production.get(&key).copied().unwrap_or(0) > 0 {
+            &mut running
+        } else {
+            &mut idle
+        };
+        add(book, row.site_id, 0, row.transferred)?;
     }
-    if used.iter().any(|(k, v)| production.get(k) != Some(v)) {
+    if aged
+        .iter()
+        .any(|(k, &age)| production.get(k).copied().unwrap_or(0) > age)
+    {
         return Err(MaterialWorldError::Wire);
     }
+    let zero = Currency::from_micro_units(0);
     for row in income {
-        let actual = if let AccountId::Site(site) = row.account {
-            cost.get(&site)
-                .map_or(Currency::from_micro_units(0), |r| r.1)
+        let (worn, unused) = if let AccountId::Site(site) = row.account {
+            (
+                running.get(&site).map_or(zero, |r| r.1),
+                idle.get(&site).map_or(zero, |r| r.1),
+            )
         } else {
-            Currency::from_micro_units(0)
+            (zero, zero)
         };
-        if row.statement.equipment_wear_capitalized != actual {
+        if row.statement.equipment_wear_capitalized != worn
+            || row.statement.unused_service_expense < unused
+        {
             return Err(MaterialWorldError::Wire);
         }
     }
@@ -214,10 +232,14 @@ pub(crate) fn with_returns(
             Err(MaterialWorldError::Wire)
         };
     };
+    let return_id = |r: &AdvanceReturnReceipt| {
+        OutboundOrderId::Delivery(babylon_material_circuit::equipment_advance_return_order_id(
+            r.order_id, r.period,
+        ))
+    };
+    let of_order = money_of(&returns.clone().map(return_id).collect(), money);
     for r in returns {
-        let id = OutboundOrderId::Delivery(
-            babylon_material_circuit::equipment_advance_return_order_id(r.order_id, r.period),
-        );
+        let id = return_id(r);
         let expected = r
             .advance_per_unit
             .micro_units()
@@ -225,7 +247,7 @@ pub(crate) fn with_returns(
             .ok_or(MaterialWorldError::Arithmetic)?;
         let reserve = MoneyLocation::PurchaseReserve(id);
         let (mut reserved, mut settled) = (0_i128, 0_i128);
-        for m in money {
+        for m in of_order.get(&id).into_iter().flatten() {
             let (sum, from, to) = match m.purpose {
                 MoneyTransferPurpose::PurchaseReservation(of) if of == id => (
                     &mut reserved,
@@ -257,6 +279,30 @@ pub(crate) fn with_returns(
     Ok(Some(explained))
 }
 
+/// The money rows that move under these principals, by principal, each in the order of the period's rows: read
+/// once, since the equipment rows and the money rows are both many.
+fn money_of<'a>(
+    principals: &BTreeSet<OutboundOrderId>,
+    money: &'a [MoneyTransferReceipt],
+) -> BTreeMap<OutboundOrderId, Vec<&'a MoneyTransferReceipt>> {
+    let mut of_order: BTreeMap<OutboundOrderId, Vec<&MoneyTransferReceipt>> = BTreeMap::new();
+    if principals.is_empty() {
+        return of_order;
+    }
+    for row in money {
+        let (MoneyTransferPurpose::PurchaseReservation(id)
+        | MoneyTransferPurpose::PurchaseRefund(id)
+        | MoneyTransferPurpose::DeliverySettlement(id)) = row.purpose
+        else {
+            continue;
+        };
+        if principals.contains(&id) {
+            of_order.entry(id).or_default().push(row);
+        }
+    }
+    of_order
+}
+
 /// The fundings of equipment paid at delivery, by order. A row's money is exact: its buyer reserved its
 /// funded units at its price under the order's own principal, in as many postings as the close made, and
 /// the money of the units not sent went back to the buyer. More may go back in the same close only as whole
@@ -271,10 +317,18 @@ fn fundings<'a>(
     payment: EquipmentPayment,
 ) -> Result<BTreeMap<OrderId, &'a DeliveryPaymentReceipt>> {
     let mut funded = BTreeMap::new();
-    for row in rows {
-        let AdjustmentReceipt::DeliveryPayment(r) = row else {
-            continue;
-        };
+    let payments = rows.iter().filter_map(|row| match row {
+        AdjustmentReceipt::DeliveryPayment(r) => Some(r),
+        _ => None,
+    });
+    let of_order = money_of(
+        &payments
+            .clone()
+            .map(|r| OutboundOrderId::Delivery(r.order_id))
+            .collect(),
+        money,
+    );
+    for r in payments {
         if payment == EquipmentPayment::AtOrder || funded.insert(r.order_id, r).is_some() {
             return Err(MaterialWorldError::Wire);
         }
@@ -282,7 +336,7 @@ fn fundings<'a>(
         let reserve = MoneyLocation::PurchaseReserve(id);
         let buyer = MoneyLocation::Cash(AccountId::Site(r.buyer_site_id));
         let (mut reserved, mut refunded) = (0_i128, 0_i128);
-        for m in money {
+        for m in of_order.get(&id).into_iter().flatten() {
             let (sum, from, to) = match m.purpose {
                 MoneyTransferPurpose::PurchaseReservation(of) if of == id => {
                     (&mut reserved, buyer, reserve)

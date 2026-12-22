@@ -4,6 +4,7 @@ use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::H3CellId;
 use babylon_material_circuit::WantTier;
 use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage};
+use babylon_persistence::economic_catalog::SourceArtifactKind;
 use babylon_persistence::national_economy;
 use babylon_persistence::national_economy::{
     GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GameMechanization, GamePlaceGrant,
@@ -431,10 +432,13 @@ fn city_pd_terms_are_designed_sourced_and_required_from_schema_7() {
             babylon_practice_contract::RECOMMENDED_SUPPORT_PERIODS
         )
     );
-    // A policy that authors neither parses and plays no detention; one alone is refused.
-    let neither = SOURCE
-        .replace("detention_hours = 8\n", "")
-        .replace("detention_support_periods = 1\n", "");
+    // A policy that authors neither parses and plays no detention; one alone is refused. City
+    // PD's terms come first; the forces above it (ADR347) author their own.
+    let neither = SOURCE.replacen("detention_hours = 8\n", "", 1).replacen(
+        "detention_support_periods = 1\n",
+        "",
+        1,
+    );
     assert_ne!(neither, SOURCE);
     assert_eq!(
         NationalGamePolicy::parse(&neither)
@@ -573,8 +577,8 @@ fn without_wants(text: &str) -> String {
     }
     replace_once(
         &out,
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 38\nhandling_hours = 5\nhandling_units = 52\n",
-        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 38\n",
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\nhandling_hours = 2\nhandling_units = 21\n",
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\n",
     )
 }
 
@@ -739,7 +743,7 @@ fn schema_8_needs_all_its_keys() {
         "work_hours_per_person = 160\ndefault_wage_micros_per_hour = 24000000\n",
     ));
     shape_or_profile(&TWELVE.replace(
-        "function_weights_bps = [1498, 339, 675, 279, 1910, 71, 52, 226, 3821, 10, 434, 685]",
+        "function_weights_bps = [1504, 320, 674, 280, 1922, 70, 52, 232, 3815, 10, 436, 685]",
         "function_weights_bps = [1200, 300, 1000, 1200, 800, 1800, 800, 2000, 600, 300]",
     ));
     // A schema 7 wage key under schema 8 is a shape fault, not a profile fault.
@@ -832,51 +836,51 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
     let pinned: [(ForeignCounterpart, [u16; 12]); 12] = [
         (
             ForeignCounterpart::Canada,
-            [1498, 339, 675, 279, 1910, 71, 52, 226, 3821, 10, 434, 685],
+            [1504, 320, 674, 280, 1922, 70, 52, 232, 3815, 10, 436, 685],
         ),
         (
             ForeignCounterpart::Mexico,
-            [1607, 292, 670, 239, 1910, 70, 50, 226, 3828, 9, 414, 685],
+            [1608, 275, 670, 239, 1922, 70, 50, 231, 3827, 9, 414, 685],
         ),
         (
             ForeignCounterpart::China,
-            [1621, 271, 670, 219, 1910, 70, 49, 223, 3875, 9, 398, 685],
+            [1622, 256, 669, 220, 1922, 69, 49, 227, 3874, 9, 398, 685],
         ),
         (
             ForeignCounterpart::Russia,
-            [1601, 291, 671, 237, 1910, 70, 50, 225, 3839, 9, 412, 685],
+            [1603, 275, 669, 238, 1922, 70, 50, 229, 3838, 9, 412, 685],
         ),
         (
             ForeignCounterpart::India,
-            [1621, 272, 669, 220, 1910, 70, 49, 223, 3873, 9, 399, 685],
+            [1622, 256, 669, 220, 1922, 69, 49, 228, 3872, 9, 399, 685],
         ),
         (
             ForeignCounterpart::Japan,
-            [1576, 292, 671, 240, 1910, 70, 49, 224, 3864, 10, 409, 685],
+            [1579, 276, 670, 241, 1922, 70, 49, 229, 3861, 9, 409, 685],
         ),
         (
             ForeignCounterpart::EuropeanUnion,
-            [1611, 275, 670, 223, 1910, 70, 49, 223, 3875, 9, 400, 685],
+            [1612, 260, 669, 224, 1922, 69, 49, 227, 3874, 9, 400, 685],
         ),
         (
             ForeignCounterpart::RemainingEurope,
-            [1598, 290, 671, 235, 1910, 70, 49, 224, 3849, 9, 410, 685],
+            [1599, 274, 669, 236, 1922, 70, 49, 229, 3848, 9, 410, 685],
         ),
         (
             ForeignCounterpart::LatinAmericaCaribbean,
-            [1619, 275, 670, 222, 1910, 70, 50, 223, 3867, 9, 400, 685],
+            [1620, 259, 669, 223, 1922, 69, 49, 228, 3866, 9, 401, 685],
         ),
         (
             ForeignCounterpart::WestAsiaNorthAfrica,
-            [1619, 274, 670, 222, 1910, 70, 49, 223, 3869, 9, 400, 685],
+            [1620, 258, 669, 222, 1922, 69, 49, 228, 3868, 9, 401, 685],
         ),
         (
             ForeignCounterpart::SubSaharanAfrica,
-            [1621, 272, 670, 221, 1910, 70, 49, 223, 3871, 9, 399, 685],
+            [1622, 256, 669, 221, 1922, 69, 49, 228, 3870, 9, 400, 685],
         ),
         (
             ForeignCounterpart::RemainingAsiaPacific,
-            [1621, 271, 670, 220, 1910, 70, 49, 223, 3874, 9, 398, 685],
+            [1621, 256, 668, 220, 1922, 69, 49, 228, 3874, 9, 399, 685],
         ),
     ];
     for (counterpart, weights) in pinned {
@@ -887,13 +891,13 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
     }
     assert_eq!(
         policy.dependency.profile.function_weights_bps,
-        [1623, 269, 669, 218, 1910, 70, 49, 223, 3878, 9, 397, 685]
+        [1623, 254, 668, 219, 1922, 69, 49, 227, 3878, 9, 397, 685]
     );
 }
 
 #[test]
 fn consumer_goods_must_be_a_storable_good_and_leisure_a_period_service() {
-    let goods = "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 38\nhandling_hours = 5\nhandling_units = 52\nkind = \"storable\"\n";
+    let goods = "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 36\nhandling_hours = 2\nhandling_units = 21\nkind = \"storable\"\n";
     let as_service = replace_once(
         TWELVE,
         goods,
@@ -927,11 +931,11 @@ fn the_rebuilt_scenario_takes_the_fund_and_the_programs() {
     let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 scenario");
     assert_eq!(policy.household_wants.len(), 15);
     let fund = policy.fund.as_ref().expect("a fund");
-    assert_eq!(fund.wage_tax_share_bps, 2_666);
-    assert_eq!(fund.operating_income_tax_share_bps, 2_666);
+    assert_eq!(fund.wage_tax_share_bps, 2_661);
+    assert_eq!(fund.operating_income_tax_share_bps, 2_661);
     assert_eq!(fund.reserve_periods, 2);
     assert_eq!(fund.share_by_part.len(), 316);
-    assert_eq!(fund.share_by_part["01073/above"], 4_342);
+    assert_eq!(fund.share_by_part["01073/above"], 4_357);
     let keys: Vec<_> = policy.programs.iter().map(|p| p.key.as_str()).collect();
     assert_eq!(keys, ["laid_off", "no_earner", "residence"]);
     assert!(policy.programs.iter().all(|p| p.rank == 0));
@@ -998,10 +1002,10 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
             .collect::<Vec<_>>(),
         [
             ("business_services", 347),
-            ("consumer_goods", 4_638),
+            ("consumer_goods", 4_626),
             ("equipment", 2_960),
-            ("food", 1_194),
-            ("materials", 2_550),
+            ("food", 1_190),
+            ("materials", 2_538),
             ("resources", 2_753),
         ]
     );
@@ -1013,12 +1017,12 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
             .map(|(k, v)| (k.as_str(), *v))
             .collect::<Vec<_>>(),
         [
-            ("business_services", 1_597),
-            ("consumer_goods", 808),
+            ("business_services", 1_552),
+            ("consumer_goods", 785),
             ("equipment", 0),
-            ("food", 799),
-            ("materials", 1_224),
-            ("resources", 1_772),
+            ("food", 758),
+            ("materials", 1_184),
+            ("resources", 1_788),
         ]
     );
     assert!(policy
@@ -1040,7 +1044,11 @@ fn the_rebuilt_scenario_takes_the_machines_and_the_handling() {
         panic!("schema 8 machines are by workers");
     };
     assert_eq!(workers_per_machine.len(), 11);
-    assert_eq!(*life_periods, 100);
+    // Each trade's class life (ADR371) at 13 periods a year: food's 12 years, energy's 28.
+    assert!(life_periods.keys().eq(workers_per_machine.keys()));
+    assert_eq!(life_periods[&EconomicFunction::Food], 156);
+    assert_eq!(life_periods[&EconomicFunction::EnergyUtilities], 364);
+    assert_eq!(life_periods[&EconomicFunction::ConstructionHousing], 78);
     assert_eq!(workers_per_machine[&EconomicFunction::Food], 4);
     assert_eq!(
         workers_per_machine[&EconomicFunction::HouseholdServices],
@@ -1051,29 +1059,26 @@ fn the_rebuilt_scenario_takes_the_machines_and_the_handling() {
         // The goods a need or a want names take a handling row; its figures follow the builder.
         let expected = match key.as_str() {
             "food" | "consumer_goods" => Some(GameHandling {
-                hours: 5,
-                units: 52,
+                hours: 2,
+                units: 21,
             }),
-            "materials" => Some(GameHandling {
-                hours: 7,
-                units: 32,
-            }),
+            "materials" => Some(GameHandling { hours: 2, units: 9 }),
             _ => None,
         };
         assert_eq!(commodity.handling, expected, "{key}");
     }
     // Every recipe carries the margin the builder observed, but public provision, which has none.
     let margins = [
-        (EconomicFunction::Food, 2_476),
-        (EconomicFunction::Extraction, 888),
-        (EconomicFunction::EnergyUtilities, 2_819),
-        (EconomicFunction::Manufacturing, 2_061),
-        (EconomicFunction::CapitalGoods, 1_764),
-        (EconomicFunction::ConstructionHousing, 4_228),
-        (EconomicFunction::HouseholdServices, 342),
-        (EconomicFunction::BusinessServices, 2_237),
-        (EconomicFunction::ConsumerGoods, 2_048),
-        (EconomicFunction::LeisureHospitality, 495),
+        (EconomicFunction::Food, 1_756),
+        (EconomicFunction::Extraction, 752),
+        (EconomicFunction::EnergyUtilities, 3_102),
+        (EconomicFunction::Manufacturing, 1_455),
+        (EconomicFunction::CapitalGoods, 1_503),
+        (EconomicFunction::ConstructionHousing, 4_652),
+        (EconomicFunction::HouseholdServices, 322),
+        (EconomicFunction::BusinessServices, 2_462),
+        (EconomicFunction::ConsumerGoods, 1_460),
+        (EconomicFunction::LeisureHospitality, 467),
     ];
     for (function, margin) in margins {
         assert_eq!(
@@ -1129,7 +1134,7 @@ fn builder_keys_are_refused_under_schema_7() {
         at("[commodity.food]\n", "handling_hours = 1\nhandling_units = 1\n"),
         at("[process.food]\n", "margin_bps = 10\n"),
         at("[equipment]\n", "workers_per_machine = { food = 4 }\n"),
-        at("[equipment]\n", "machine_life_periods = 100\n"),
+        at("[equipment]\n", "life_periods_per_year = 13\n"),
         at("[counterpart.\"canada\"]\n", "export_bps = { food = 1 }\n"),
         format!("{SOURCE}\n[grain.basis]\nfood_labor_hours_per_batch = 16\nfood_output_units_per_batch = 16\nfood_units_per_person = 1\nfood_grams_per_unit = 14000\n"),
         format!("{SOURCE}\n[fund]\nevidence_class = \"Designed\"\nwage_tax_share_bps = 0\noperating_income_tax_share_bps = 0\nreserve_periods = 2\n"),
@@ -1175,7 +1180,16 @@ fn schema_8_needs_the_builder_keys() {
     let no_import = remove_between(TWELVE, "import_bps = {", "}\n");
     let no_export = remove_between(TWELVE, "export_bps = {", "}\n");
     let no_workers = remove_between(TWELVE, "workers_per_machine = {", "}\n");
-    let no_life = TWELVE.replace("machine_life_periods = 100\n", "");
+    let no_life = remove_between(
+        TWELVE,
+        "[equipment.class_lives]\n",
+        "public_provisioning = { asset_class = \"00.11\", class_life_years = 10 }\n",
+    );
+    let old_life = TWELVE.replacen(
+        "[equipment]\n",
+        "[equipment]\nmachine_life_periods = 100\n",
+        1,
+    );
     let old_handling = TWELVE.replacen(
         "missing_peer_weight_per_establishment",
         "handling_hours_per_unit = 1\nmissing_peer_weight_per_establishment",
@@ -1191,8 +1205,8 @@ fn schema_8_needs_the_builder_keys() {
         "[equipment]\nbatches_per_unit_per_period = 40\n",
         1,
     );
-    let no_handling = TWELVE.replacen("handling_hours = 5\nhandling_units = 52\n", "", 1);
-    let no_margin = TWELVE.replacen("margin_bps = 2476\n", "", 1);
+    let no_handling = TWELVE.replacen("handling_hours = 2\nhandling_units = 21\n", "", 1);
+    let no_margin = TWELVE.replacen("margin_bps = 1756\n", "", 1);
     for changed in [
         no_fund,
         no_programs,
@@ -1210,6 +1224,18 @@ fn schema_8_needs_the_builder_keys() {
     ] {
         expect_error(&changed, NationalGamePolicyError::Shape);
     }
+    // The one life of every trade before ADR371 is no key of either schema.
+    expect_error(&old_life, NationalGamePolicyError::Syntax);
+    let old_seven = SOURCE.replacen(
+        "[equipment]\n",
+        "[equipment]\nmachine_life_periods = 100\n",
+        1,
+    );
+    assert_ne!(old_seven, SOURCE);
+    assert_eq!(
+        NationalGamePolicy::parse(&old_seven),
+        Err(NationalGamePolicyError::Syntax)
+    );
 }
 
 fn profile(name: &str) -> NationalGamePolicyError {
@@ -1222,15 +1248,20 @@ fn bad_builder_values_are_refused() {
     let no_earner_with =
         |old: &str, new: &str| replace_once(TWELVE, no_earner, &no_earner.replace(old, new));
     let cases: Vec<(String, NationalGamePolicyError)> = vec![
-        (TWELVE.replacen("handling_hours = 5", "handling_hours = 0", 1), profile("handling")),
-        (TWELVE.replacen("handling_units = 52", "handling_units = 0", 1), profile("handling")),
+        (TWELVE.replacen("handling_hours = 2", "handling_hours = 0", 1), profile("handling")),
+        (TWELVE.replacen("handling_units = 21", "handling_units = 0", 1), profile("handling")),
         (TWELVE.replacen("import_bps = { business_services = 347", "import_bps = { business_services = 10001", 1), profile("import_bps")),
-        (TWELVE.replacen("export_bps = { business_services = 1597", "export_bps = { business_services = 10001", 1), profile("export_bps")),
-        (TWELVE.replacen("margin_bps = 2476", "margin_bps = 100001", 1), profile("margin_bps")),
+        (TWELVE.replacen("export_bps = { business_services = 1552", "export_bps = { business_services = 10001", 1), profile("export_bps")),
+        (TWELVE.replacen("margin_bps = 1756", "margin_bps = 100001", 1), profile("margin_bps")),
         (TWELVE.replacen("food = 4,", "food = 0,", 1), profile("workers_per_machine")),
-        (TWELVE.replace("machine_life_periods = 100", "machine_life_periods = 0"), profile("machine_life_periods")),
-        (TWELVE.replace("machine_life_periods = 100", "machine_life_periods = 10001"), profile("machine_life_periods")),
-        (TWELVE.replace("wage_tax_share_bps = 2666", "wage_tax_share_bps = 10001"), profile("fund")),
+        (TWELVE.replacen("life_periods_per_year = 13\n", "", 1), profile("life_periods_per_year")),
+        (TWELVE.replacen("life_periods_per_year = 13", "life_periods_per_year = 12", 1), profile("life_periods_per_year")),
+        (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }", "food = { asset_class = \"20.4\", class_life_years = 0 }", 1), profile("class_lives")),
+        (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }", "food = { asset_class = \"20.4\", class_life_years = 51 }", 1), profile("class_lives")),
+        (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }", "food = { asset_class = \"food\", class_life_years = 12 }", 1), profile("class_lives")),
+        (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }\n", "", 1), profile("class_lives")),
+        (TWELVE.replacen("food = { asset_class = \"20.4\", class_life_years = 12 }", "food = { asset_class = \"20.4\", class_life_years = 12 }\ndistribution_transport = { asset_class = \"40.0\", class_life_years = 7 }", 1), profile("class_lives")),
+        (TWELVE.replace("wage_tax_share_bps = 2661", "wage_tax_share_bps = 10001"), profile("fund")),
         (TWELVE.replace("reserve_periods = 2", "reserve_periods = 0"), profile("fund")),
         (TWELVE.replace("reserve_periods = 2", "reserve_periods = 17"), profile("fund")),
         (TWELVE.replace("key = \"no_earner\"", "key = \"other\""), profile("program")),
@@ -1262,7 +1293,7 @@ fn bad_builder_values_are_refused() {
         (TWELVE.replace("food_grams_per_unit = 14000", "food_grams_per_unit = 0"), profile("grain basis")),
         (TWELVE.replace("food_output_units_per_batch = 16", "food_output_units_per_batch = 0"), profile("grain basis")),
         (TWELVE.replace("food_units_per_person = 1", "food_units_per_person = 0"), profile("grain basis")),
-        (TWELVE.replace("operating_income_tax_share_bps = 2666", "operating_income_tax_share_bps = 10001"), profile("fund")),
+        (TWELVE.replace("operating_income_tax_share_bps = 2661", "operating_income_tax_share_bps = 10001"), profile("fund")),
         (TWELVE.replacen("food = 4, ", "", 1), profile("workers_per_machine")),
     ];
     for (index, (changed, expected)) in cases.into_iter().enumerate() {
@@ -1439,7 +1470,7 @@ fn a_crossing_service_has_its_shares() {
     let canada = &policy.counterparts[&ForeignCounterpart::Canada];
     let export = canada.export_bps.as_ref().expect("export shares");
     assert_eq!(export.len(), 6);
-    assert_eq!(export["business_services"], 1_597);
+    assert_eq!(export["business_services"], 1_552);
 
     let ok = with_crossing("[\"business_services\"]");
     expect_error_on(
@@ -1452,7 +1483,7 @@ fn a_crossing_service_has_its_shares() {
     );
     expect_error_on(
         &ok.replacen(
-            "export_bps = { business_services = 1597, ",
+            "export_bps = { business_services = 1552, ",
             "export_bps = { ",
             1,
         ),
@@ -2169,4 +2200,403 @@ fn agitation_terms_are_designed_two_hexes_of_detroit_and_absent_from_an_earlier_
             "{to} is refused"
         );
     }
+}
+
+/// The game's defines as the game captures them: the rebuilt country's defines, its side files and
+/// `game.toml`.
+fn game_defines() -> String {
+    let input = babylon_persistence::economic_catalog::national_game_catalog_input();
+    let source = input
+        .sources
+        .iter()
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+        .expect("the game's defines");
+    std::str::from_utf8(source.bytes())
+        .expect("policy text")
+        .to_owned()
+}
+
+/// The `[county_government]` table of `game.toml`, from its header to the end of its block.
+fn county_government_table() -> String {
+    const GAME: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/scenarios/national-rebuilt/game.toml"
+    ));
+    let from = GAME
+        .find("[county_government]\n")
+        .expect("game.toml writes the county's government");
+    let block = &GAME[from..];
+    let end = block.find("\n\n").map_or(block.len(), |end| end + 1);
+    block[..end].to_owned()
+}
+
+/// Elections and government design, F.3 step 0: the game captures the Wayne County Commission's
+/// Observed terms; a text without the table has no county government, and the feature is off.
+#[test]
+fn the_county_government_is_off_unless_the_defines_write_it() {
+    for shipped in [SOURCE, TWELVE] {
+        assert_eq!(
+            NationalGamePolicy::parse(shipped)
+                .expect("national policy")
+                .county_government,
+            None,
+            "a text without the table has no county government"
+        );
+    }
+    let game = NationalGamePolicy::parse(&game_defines()).expect("the game's policy");
+    let government = game
+        .county_government
+        .expect("the game captures the county's government");
+    assert_eq!(government.county.as_str(), "26163");
+    assert_eq!(
+        Some(government.county),
+        game.county_review.as_ref().map(|review| review.county),
+        "the body counts the county review's roster"
+    );
+    assert_eq!(
+        government.terms,
+        babylon_practice_contract::wayne_county_commission_terms(),
+        "15 seats (Charter 3.111), overridden by two thirds (Charter 3.115(5))"
+    );
+    assert_eq!(
+        government.calendar.term_years(),
+        4,
+        "2021 PA 121, MCL 46.410"
+    );
+    assert_eq!(government.calendar.last_election_year(), 2024);
+    assert_eq!(
+        government.filing_fee,
+        Currency::from_micro_units(100_000_000),
+        "MCL 46.411"
+    );
+}
+
+/// Design B.7, with the August primary of the owner's ruling: filing closes, the primary, the
+/// November count and the seating of the five cycles of a 260-period game.
+#[test]
+fn the_county_calendar_holds_five_cycles_with_their_primaries() {
+    let government = NationalGamePolicy::parse(&game_defines())
+        .expect("the game's policy")
+        .county_government
+        .expect("the county's government");
+    let cycles = government
+        .calendar
+        .cycles_through(babylon_persistence::economic_catalog::NATIONAL_GAME_FINAL_PERIOD)
+        .expect("the calendar");
+    let periods: Vec<(u16, u64, u64, u64, u64)> = cycles
+        .iter()
+        .map(|cycle| {
+            (
+                cycle.election_year,
+                cycle.filing_closes,
+                cycle.primary,
+                cycle.count,
+                cycle.seated,
+            )
+        })
+        .collect();
+    assert_eq!(
+        periods,
+        vec![
+            (2028, 44, 47, 51, 53),
+            (2032, 96, 99, 103, 105),
+            (2036, 148, 152, 155, 157),
+            (2040, 200, 204, 207, 209),
+            (2044, 252, 256, 259, 261),
+        ]
+    );
+}
+
+#[test]
+fn the_county_government_table_is_refused_when_wrong() {
+    let table = county_government_table();
+    let with = |table: &str| format!("{TWELVE}\n{table}");
+    assert!(
+        NationalGamePolicy::parse(&with(&table)).is_ok(),
+        "the table parses on the rebuilt country's defines"
+    );
+    let county_terms = NationalGamePolicyError::Profile("county government terms".to_owned());
+    for (old, new) in [
+        ("seats = 15\n", "seats = 0\n"),
+        (
+            "veto_override_numerator = 2\n",
+            "veto_override_numerator = 4\n",
+        ),
+        ("term_years = 4\n", "term_years = 0\n"),
+        ("last_election_year = 2024\n", "last_election_year = 2020\n"),
+        ("filing_fee_usd = 100\n", "filing_fee_usd = 0\n"),
+        (
+            "evidence_class = \"Observed\"\n",
+            "evidence_class = \"Designed\"\n",
+        ),
+    ] {
+        expect_error_on(&with(&replace_once(&table, old, new)), county_terms.clone());
+    }
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            "county = \"26163\"\n",
+            "county = \"26125\"\n",
+        )),
+        NationalGamePolicyError::Location,
+    );
+    let source_line = table
+        .lines()
+        .find(|line| line.starts_with("seats_source = "))
+        .expect("the seats name their source")
+        .to_owned();
+    expect_error_on(
+        &with(&replace_once(&table, &source_line, "seats_source = \" \"")),
+        county_terms.clone(),
+    );
+    assert!(
+        NationalGamePolicy::parse(&with(&format!("{table}districts = 15\n"))).is_err(),
+        "an unknown key refuses"
+    );
+    expect_error_on(
+        &format!("{SOURCE}\n{table}"),
+        NationalGamePolicyError::Profile("county_government".to_owned()),
+    );
+}
+
+/// The keys of `[county_government]` that give the body its parties (design F.3 step 10).
+const PARTY_KEYS: [&str; 6] = [
+    "parties = ",
+    "parties_source = ",
+    "opening_lines = ",
+    "opening_lines_source = ",
+    "qualifying_petition_signatures = ",
+    "qualifying_petition_source = ",
+];
+
+/// The `[county_government]` table without the lines that start with any of `keys`.
+fn without_keys(table: &str, keys: &[&str]) -> String {
+    table
+        .lines()
+        .filter(|line| !keys.iter().any(|key| line.starts_with(key)))
+        .flat_map(|line| [line, "\n"])
+        .collect()
+}
+
+/// Elections and government design, B.9.1, B.9.2 and F.3 step 10: the game reads the Commission's
+/// parties, its lines as the game opens, and the qualifying petition's signatures; absent them no
+/// seat has a line and no primary is held.
+#[test]
+fn the_county_government_reads_its_parties_and_lines() {
+    let government = NationalGamePolicy::parse(&game_defines())
+        .expect("the game's policy")
+        .county_government
+        .expect("the county's government");
+    let parties = government.parties.expect("the game's parties");
+    assert_eq!(
+        parties.parties(),
+        babylon_practice_contract::michigan_parties().as_slice(),
+        "MCL 168.532: both parties nominate at the August primary"
+    );
+    assert_eq!(
+        parties.opening_lines(),
+        babylon_practice_contract::wayne_county_commission_opening_lines().as_slice(),
+        "district 9 on the smaller party's line, the other 14 on the larger party's"
+    );
+    assert_eq!(
+        parties.opening_lines()[8],
+        babylon_practice_contract::PartyLine::SmallerParty
+    );
+    assert_eq!(
+        parties.qualifying_petition_signatures(),
+        babylon_practice_contract::MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+        "MCL 168.544f: the statute's minimum"
+    );
+    let table = county_government_table();
+    let with = |table: &str| format!("{TWELVE}\n{table}");
+    let lineless = NationalGamePolicy::parse(&with(&without_keys(&table, &PARTY_KEYS)))
+        .expect("a body without parties")
+        .county_government
+        .expect("the county's government");
+    assert_eq!(
+        lineless.parties, None,
+        "absent the parties no seat has a line and no primary is held"
+    );
+    assert_eq!(lineless.terms, government.terms);
+    assert_eq!(lineless.calendar, government.calendar);
+}
+
+#[test]
+fn the_county_governments_parties_are_refused_when_wrong() {
+    let table = county_government_table();
+    let with = |table: &str| format!("{TWELVE}\n{table}");
+    let parties_error = NationalGamePolicyError::Profile("county government parties".to_owned());
+    for key in PARTY_KEYS {
+        expect_error_on(&with(&without_keys(&table, &[key])), parties_error.clone());
+    }
+    let opening_lines = table
+        .lines()
+        .find(|line| line.starts_with("opening_lines = "))
+        .expect("the table writes the opening's lines")
+        .to_owned();
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &opening_lines,
+            &opening_lines.replacen("\"smaller_party\"", "\"green_party\"", 1),
+        )),
+        NationalGamePolicyError::Profile("county government line".to_owned()),
+    );
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &opening_lines,
+            &opening_lines.replacen("\"larger_party\", ", "", 1),
+        )),
+        parties_error.clone(),
+    );
+    let parties = table
+        .lines()
+        .find(|line| line.starts_with("parties = "))
+        .expect("the table writes its parties")
+        .to_owned();
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &parties,
+            &parties.replacen("smaller_party", "green_party", 1),
+        )),
+        NationalGamePolicyError::Profile("county government line".to_owned()),
+    );
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &parties,
+            &parties.replacen("\"primary\"", "\"lot\"", 1),
+        )),
+        parties_error.clone(),
+    );
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            "qualifying_petition_signatures = 900\n",
+            "qualifying_petition_signatures = 0\n",
+        )),
+        parties_error.clone(),
+    );
+    let source = table
+        .lines()
+        .find(|line| line.starts_with("opening_lines_source = "))
+        .expect("the lines name their source")
+        .to_owned();
+    expect_error_on(
+        &with(&replace_once(
+            &table,
+            &source,
+            "opening_lines_source = \" \"",
+        )),
+        parties_error,
+    );
+}
+
+#[test]
+fn the_state_and_federal_forces_are_sourced_and_optional() {
+    let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped national policy");
+    let state = policy
+        .forces
+        .state_police
+        .expect("the shipped policy authors the state force");
+    assert_eq!(state.positions, 3_856, "Observed: the MSP's FY2024-25 FTE");
+    assert!(state.positions_source.contains("House Fiscal Agency"));
+    assert_eq!(
+        (state.detention_hours, state.detention_support_periods),
+        (8, Some(1))
+    );
+    let federal = policy
+        .forces
+        .federal_force
+        .expect("the shipped policy authors the federal force");
+    assert_eq!(
+        federal.positions, 37_083,
+        "the FBI's FY2025 national positions"
+    );
+    assert!(federal
+        .positions_source
+        .contains("Federal Bureau of Investigation"));
+    assert_eq!(
+        (federal.detention_hours, federal.detention_support_periods),
+        (8, None),
+        "the federal force allows no support"
+    );
+    // A policy without the tables carries neither force.
+    let start = SOURCE
+        .find("\n[state_police]\n")
+        .expect("the shipped policy holds [state_police]");
+    let end = SOURCE
+        .find("\n[county_review]\n")
+        .expect("the county review follows the forces");
+    let without = format!("{}{}", &SOURCE[..start], &SOURCE[end..]);
+    let bare = NationalGamePolicy::parse(&without).expect("the forces are optional");
+    assert_eq!(bare.forces, national_economy::GameForces::default());
+    for changed in [
+        SOURCE.replace("positions = 3856", "positions = 0"),
+        SOURCE.replace("national_positions = 37083", "national_positions = 0"),
+        SOURCE.replace(
+            "[state_police]\nevidence_class = \"Observed\"",
+            "[state_police]\nevidence_class = \"Designed\"",
+        ),
+        SOURCE.replace(
+            "[federal_force]\nevidence_class = \"Derived\"",
+            "[federal_force]\nevidence_class = \"Observed\"",
+        ),
+        SOURCE.replace(
+            "national_positions_source = \"Federal",
+            "national_positions_source = \"\"\n# Federal",
+        ),
+        SOURCE.replace(
+            "[federal_force]\n",
+            "[federal_force]\ndetention_support_periods = 1\n",
+        ),
+        SOURCE.replace(
+            "[state_police]\n",
+            "[state_police]\nnational_positions = 1\nnational_positions_source = \"x\"\n",
+        ),
+    ] {
+        assert_ne!(changed, SOURCE, "the mutation must change the input");
+        assert!(NationalGamePolicy::parse(&changed).is_err());
+    }
+}
+
+/// ADR364 R4: the game's organizer writes the Commission district its neighbourhood votes in, where a
+/// canvass and the members' doors land. With the county's government it must be one of the body's
+/// seats; the shipped world writes none.
+#[test]
+fn the_neighbourhoods_district_is_one_of_the_commissions_seats() {
+    let district = |text: &str| {
+        NationalGamePolicy::parse(text).map(|policy| {
+            policy
+                .organizer
+                .agitation
+                .and_then(|terms| terms.neighbourhood_district)
+        })
+    };
+    assert_eq!(district(&game_defines()), Ok(Some(1)));
+    assert_eq!(
+        district(SOURCE),
+        Ok(None),
+        "the shipped world writes no district"
+    );
+    let written = "neighbourhood_district = 1\n";
+    for wrong in [
+        "neighbourhood_district = 0\n",
+        "neighbourhood_district = 16\n",
+    ] {
+        assert_eq!(
+            district(&replace_once(&game_defines(), written, wrong)),
+            Err(NationalGamePolicyError::Profile(
+                "agitation terms".to_owned()
+            )),
+            "{wrong}"
+        );
+    }
+    assert_eq!(
+        district(&replace_once(&game_defines(), written, "")),
+        Ok(None),
+        "a game may write no district: its organizer then does not campaign"
+    );
 }

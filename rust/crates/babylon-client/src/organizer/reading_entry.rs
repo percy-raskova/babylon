@@ -3,8 +3,8 @@
 //! for all of them. It also says which readings stay open over a period of the past.
 use super::ui::OrganizerAction;
 use super::{
-    closing_report, detention, doctrine, organize_sites, strike_fund, strike_sites,
-    OrganizerClient, OrganizerInspector,
+    campaign, closing_report, contact, detention, doctrine, election_notice, government,
+    organize_sites, strike_fund, strike_sites, OrganizerClient, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
 
@@ -20,6 +20,10 @@ pub(super) fn control_visible(
         .or_else(|| strike_sites::control_visible(action, client, session, open))
         .or_else(|| organize_sites::control_visible(action, client, session, open))
         .or_else(|| detention::control_visible(action, client, session, open))
+        .or_else(|| campaign::control_visible(action, client, session, open))
+        .or_else(|| government::control_visible(action, client, session, open))
+        .or_else(|| election_notice::control_visible(action, client, session, open))
+        .or_else(|| contact::control_visible(action, client, session, open))
 }
 
 /// Whether `reading` has something to read now, or `None` for a reading that is not one of these.
@@ -35,6 +39,10 @@ pub(super) fn has_entry(
         OrganizerInspector::OrganizeSites => Some(organize_sites::has_entry(client, session)),
         OrganizerInspector::Detention => Some(detention::has_entry(client, session)),
         OrganizerInspector::Doctrine => Some(doctrine::has_entry(client, session)),
+        OrganizerInspector::Campaign => Some(campaign::has_entry(client, session)),
+        OrganizerInspector::Government => Some(government::has_entry(client, session)),
+        OrganizerInspector::Election => Some(election_notice::has_entry(client, session)),
+        OrganizerInspector::Contact => Some(contact::has_entry(client, session)),
         _ => None,
     }
 }
@@ -51,6 +59,10 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::StrikeSites
                 | OrganizerInspector::OrganizeSites
                 | OrganizerInspector::Detention
+                | OrganizerInspector::Campaign
+                | OrganizerInspector::Government
+                | OrganizerInspector::Election
+                | OrganizerInspector::Contact
         )
     )
 }
@@ -65,7 +77,10 @@ pub(super) const fn closes_on_choice(reading: OrganizerInspector) -> bool {
             | OrganizerInspector::Doctrine
             | OrganizerInspector::StrikeSites
             | OrganizerInspector::OrganizeSites
+            | OrganizerInspector::Campaign
+            | OrganizerInspector::Government
             | OrganizerInspector::CountyRoster
+            | OrganizerInspector::Contact
     )
 }
 
@@ -83,5 +98,7 @@ pub(super) fn in_history(reading: OrganizerInspector) -> bool {
             | OrganizerInspector::CountySession
             | OrganizerInspector::FoodRun
             | OrganizerInspector::ClosingReport
+            | OrganizerInspector::Government
+            | OrganizerInspector::Election
     )
 }

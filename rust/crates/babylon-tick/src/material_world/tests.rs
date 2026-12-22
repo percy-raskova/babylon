@@ -480,7 +480,15 @@ fn a_refused_successor_leaves_the_published_register_unchanged() {
         .expect("the successor period closes once");
     assert_eq!(
         published
-            .prepare_transition(&catalog, advanced, None, &[], None)
+            .prepare_transition(
+                &catalog,
+                advanced,
+                None,
+                &[],
+                &babylon_practice_contract::StateForces::default(),
+                None,
+                None,
+            )
             .err(),
         Some(MaterialWorldError::PeriodMismatch)
     );

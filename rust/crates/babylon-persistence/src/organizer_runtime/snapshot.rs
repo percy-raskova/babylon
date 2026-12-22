@@ -31,11 +31,13 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerCollectionResolution;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerPeriodJournal;
-use babylon_tick::material_world::MaterialTickReceipts;
+use babylon_practice_contract::{EngagementCard, EngagementStateSide};
+use babylon_tick::material_world::{EngagementOffer, MaterialTickReceipts};
 use postgres::Row;
 use std::collections::BTreeSet;
 
 use super::strike_fund::ClosedFundReceipts;
+use crate::national_economy::government::CountyGovernmentPage;
 
 /// The portion of the controlled body's incidence authorized for this view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,7 +107,12 @@ pub struct OrganizerSnapshot {
     pub body_scope: OrganizerBodyScope,
     pub city_pd_encounters: Vec<CityPdEncounter>,
     pub pending: Option<OrganizerCommitment>,
+    /// The captured duration: a finite campaign's final period is its verdict period.
     pub duration: CampaignDuration,
+    /// The player chose to keep playing past the final period (ADR370). Absent on the wire
+    /// while false, so a snapshot of a campaign still within its duration keeps its bytes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
     pub aid: Vec<OrganizerMaterialAidPreview>,
     pub pending_aid: Vec<OrganizerAidPending>,
     pub aid_resolutions: Vec<OrganizerAidResolution>,
@@ -115,6 +122,42 @@ pub struct OrganizerSnapshot {
     /// The county review as the player sees it. Absent for a campaign with no county review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub county_review: Option<CountyReviewProjection>,
+    /// The county's government as the organization knows it (ADR364, design G.3). Absent for a
+    /// campaign whose game holds no county government.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub government: Option<CountyGovernmentPage>,
+    /// The engagement the next period would deal at the organization's workplace (Contact).
+    /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
+    /// alone, which has no replay identity to key the dice with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engagement: Option<OrganizerEngagementOffer>,
+}
+
+/// What an engagement at one site would be dealt in the next period (Contact): the movement's
+/// deck the player loads a hand from, the State's side of the county, and the dice key, so the
+/// table can play the duel out before the command is sealed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerEngagementOffer {
+    pub period: u64,
+    pub site: u64,
+    pub deck: Vec<EngagementCard>,
+    pub deck_digest: [u8; 32],
+    pub state: EngagementStateSide,
+    pub key: [u8; 32],
+}
+
+impl From<EngagementOffer> for OrganizerEngagementOffer {
+    fn from(offer: EngagementOffer) -> Self {
+        Self {
+            period: offer.period,
+            site: offer.site,
+            deck: offer.deck,
+            deck_digest: offer.deck_digest,
+            state: offer.state,
+            key: offer.key,
+        }
+    }
 }
 
 fn disclose_partner_counties(
@@ -331,9 +374,12 @@ pub(crate) fn captured_organizer_snapshot(
         collection: collection_preview::projection(register.state(), config, state.period)?,
         collection_resolutions: collection_history(journal, &view),
         county_review: super::county_review::projection(catalog, register, journal)?,
+        government: None,
+        engagement: None,
         view,
         pending,
         duration,
+        continued: false,
     })
 }
 
@@ -659,6 +705,36 @@ impl DurableMaterialRuntime {
     pub fn has_organizer(&self) -> bool {
         self.session().material().organizer_config().is_some()
     }
+    /// Disclose to `snapshot` the strike fund as the period closed and as it is forecast, and the
+    /// county's government as the organization knows it.
+    fn disclose_fund_and_government(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let register = self.session().material();
+        if let Some(config) = register.organizer_config() {
+            super::strike_fund::disclose_closed(
+                &mut snapshot.view.strike,
+                config,
+                register.pay_fight(),
+                register.organizer_state().zip(register.organizer_journal()),
+                snapshot.view.period,
+                self.closed_fund.as_ref(),
+            );
+        }
+        super::strike_fund::disclose_forecast(
+            &mut snapshot.view,
+            register,
+            self.closed_fund.as_ref(),
+        );
+        super::disclose_government(
+            snapshot,
+            self.session().catalog(),
+            register,
+            self.session().county_government(),
+        )?;
+        Ok(())
+    }
     /// Read the controlled organization and its durable pending ruling.
     /// # Errors
     /// Refuses unavailable authority, stale storage or malformed accepted inputs.
@@ -707,26 +783,13 @@ impl DurableMaterialRuntime {
             pending,
             self.session().duration(),
         )?;
+        snapshot.continued = self.session().continued();
         if snapshot.body_scope.campaign_id != *self.campaign_id().canonical_bytes()
             || snapshot.view.period != self.session().completed_tick()
         {
             return Err(RuntimeSessionErrorCode::StorageRefused);
         }
-        if let Some(config) = register.organizer_config() {
-            super::strike_fund::disclose_closed(
-                &mut snapshot.view.strike,
-                config,
-                register.pay_fight(),
-                register.organizer_state().zip(register.organizer_journal()),
-                snapshot.view.period,
-                self.closed_fund.as_ref(),
-            );
-        }
-        super::strike_fund::disclose_forecast(
-            &mut snapshot.view,
-            register,
-            self.closed_fund.as_ref(),
-        );
+        self.disclose_fund_and_government(&mut snapshot)?;
         let source = match self.tail() {
             None if snapshot.view.period == 0 => OrganizerBodySource::Foundation {
                 foundation_digest: self.session().foundation_digest(),
@@ -747,6 +810,16 @@ impl DurableMaterialRuntime {
             self.body_attribution.as_ref(),
         )?;
         snapshot.body_scope.source = Some(source);
+        if let Some(terms) = register
+            .organizer_config()
+            .and_then(|config| config.agitation)
+        {
+            snapshot.engagement = self
+                .session()
+                .engagement_offer(terms.workplace_cell)
+                .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?
+                .map(OrganizerEngagementOffer::from);
+        }
         Ok(snapshot)
     }
     /// Preview a ruling from the current actor-safe knowledge and commitments.
@@ -778,7 +851,7 @@ impl DurableMaterialRuntime {
             .map_err(|error| classify(&error))?;
         self.require_organizer_tail(&mut client)
             .map_err(|error| classify(&error))?;
-        if !self.session().duration().can_advance(state.period) {
+        if !self.session().horizon().can_advance(state.period) {
             return Err(RuntimeSessionErrorCode::HorizonComplete);
         }
         let mut preview = babylon_practice_contract::preview_organizer(config, state, command)
@@ -839,7 +912,7 @@ impl DurableMaterialRuntime {
         }
         self.require_organizer_tail(&mut tx)
             .map_err(|error| classify(&error))?;
-        if !self.session().duration().can_advance(state.period) {
+        if !self.session().horizon().can_advance(state.period) {
             return Err(RuntimeSessionErrorCode::HorizonComplete);
         }
         let accepted = babylon_practice_contract::admit_organizer(config, state, command)

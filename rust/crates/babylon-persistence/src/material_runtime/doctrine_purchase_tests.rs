@@ -18,7 +18,9 @@ use babylon_practice_contract::{
     EventKind, EventPractice, OrganizerChoice, OrganizerConfig, OrganizerOutcome, PeriodEvents,
     TreeKind, TreeNodeId, FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
 };
-use babylon_tick::material_world::{self, MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::material_world::{
+    self, ClassHoursRegister, MaterialTickReceipts, MaterialWorldRegister,
+};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 
 use super::city_pd_bail_tests as bail;
@@ -113,7 +115,7 @@ fn opening(
         babylon_practice_contract::initial_organizer_state(&config).expect("the opening organizer");
     let resolver = foundation.graph.stable_resolver();
     let catalog = &foundation.catalog;
-    MaterialWorldRegister::try_new(catalog, 0, state)
+    let opening = MaterialWorldRegister::try_new(catalog, 0, state)
         .expect("the opening")
         .with_organizer_resolved(
             catalog,
@@ -145,7 +147,25 @@ fn opening(
                 .clone(),
             Some(resolver),
         )
-        .expect("the pay fight binds")
+        .expect("the pay fight binds");
+    with_class_ledger(foundation, opening)
+}
+
+/// Where the game keeps the class layer's ledger (PER-412), as the foundation's register says, the
+/// rebuilt opening opens it on its own, moved money, as the runtime does.
+fn with_class_ledger(
+    foundation: &MaterialRuntimeFoundation,
+    opening: MaterialWorldRegister,
+) -> MaterialWorldRegister {
+    if foundation.register.class_hours().is_none() {
+        return opening;
+    }
+    let catalog = &foundation.catalog;
+    let ledger =
+        ClassHoursRegister::open(catalog, opening.state()).expect("the opening's ledger opens");
+    opening
+        .with_class_hours(catalog, ledger, Some(foundation.graph.stable_resolver()))
+        .expect("the opening ledger fits")
 }
 
 fn organization_account(config: &OrganizerConfig) -> AccountId {

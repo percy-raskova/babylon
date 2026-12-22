@@ -304,15 +304,15 @@ class TestRealPolicyFile:
     def test_real_policy_passes_check_only(self) -> None:
         assert main(["--check-only"]) == 0
 
-    def test_real_policy_pins_the_emptied_policy_exactly(self) -> None:
-        """The shipped policy carries no ignores at all.
+    def test_real_policy_pins_the_one_reviewed_ignore_exactly(self) -> None:
+        """The shipped policy carries one reviewed, time-boxed ignore.
 
-        The item-41 residue stayed cleared (dependabot-wave-20260711), and the
-        one later entry — CVE-2026-11332 (ansible-core 2.20.3, dev tooling
-        only, time-boxed to 2026-08-15) — was removed 2026-08-17 because its
-        own removal condition landed: uv.lock carries ansible-core 2.21.2
-        (stable, >= the 2.20.7 fix line). Any ignore appearing without review
-        must fail this pin.
+        CVE-2026-137940 (Pillow 13.0.0, ImageMath integer overflow) had no
+        fixed release on 2026-12-22, and nothing here imports ImageMath. Any
+        other ignore, or a later expiry, appearing without review must fail
+        this pin.
         """
         entries = get_ignore_entries(load_ignores_file(DEFAULT_IGNORES_FILE))
-        assert entries == []
+        assert [(entry["id"], entry["expires"]) for entry in entries] == [
+            ("CVE-2026-137940", "2027-01-22")
+        ]

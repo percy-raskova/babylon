@@ -7,12 +7,14 @@
 //! contracts brought its members (ADR348). A campaign without the terms keeps no book, and its
 //! saved bytes are what they were before the book existed.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use babylon_kernel::clock::TICKS_PER_YEAR;
 use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
+use super::StrikeLine;
 use super::{
     OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace, OrganizerPeriodJournal,
     OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
@@ -20,10 +22,10 @@ use super::{
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
-    DetentionAnswer, DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice,
-    MemberRole, MemberSlice, MembershipBenefit, MembershipDecision, OrganizationMemberId,
-    OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId, COLD_CONTACT_PERIODS,
-    DETAIN_KNOWN_ORGANIZERS,
+    DetentionAnswer, DocumentableLead, EventId, ForceKind, LiberalAct, LiberalActKind,
+    MeetingChoice, MemberRole, MemberSlice, MembershipBenefit, MembershipDecision,
+    OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId,
+    COLD_CONTACT_PERIODS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -106,6 +108,10 @@ pub struct OrganizerMemberContacts {
     pub hours: Vec<OrganizerMemberContactHours>,
     /// The households reached: the hours given over the hours one household takes, exactly.
     pub households_reached: u64,
+    /// Whether the hours went to doors in the home district for the campaign, where they invite
+    /// nobody, rather than to the workplace (design B.6). Not written for the workplace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_doors: bool,
 }
 
 impl OrganizerMemberContacts {
@@ -171,8 +177,24 @@ pub struct OrganizationBrought {
     pub benefit: MembershipBenefit,
 }
 
+/// Designed (ADR323 F6 and the line on Designed figures; design item 17): a contract's term, in
+/// periods, from the first period it covers to its last. Source: the United Auto Workers'
+/// contracts of 2023 with the three Detroit automakers, ratified in November 2023 and running to
+/// April 30, 2028: four and a half years. A period is four weeks (13 a year, `TICKS_PER_YEAR`), so
+/// four and a half years is 58.5 periods; the term is held at 58, the whole number nearer the
+/// source's own dates (about 4.4 years).
+pub const CONTRACT_TERM_PERIODS: u64 = 58;
+
+/// Designed (ADR323 F6; design item 17): bargaining opens this many periods before a contract's
+/// end. Source: the same contracts of 2023, whose bargaining opened two months before the old
+/// contracts ended; two months is about two four-week periods. Bargaining is open in the
+/// contract's last `CONTRACT_BARGAINING_PERIODS` periods.
+pub const CONTRACT_BARGAINING_PERIODS: u64 = 2;
+
 /// A contract the organization won (PF11): the rate it asked holds at the workplace and unit
-/// from `from_period`, `rise_micros_per_hour` above the rate before the call (ADR348 R5).
+/// from `from_period`, `rise_micros_per_hour` above the rate before the call (ADR348 R5), until
+/// `last_period`. Until then the organization calls no stoppage there and pays no strike pay
+/// there, and the employer does not cut (ADR323 F6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizationContract {
@@ -180,9 +202,101 @@ pub struct OrganizationContract {
     pub unit_id: [u8; 32],
     /// The first period the won rate holds.
     pub from_period: u64,
+    /// The last period the contract covers; renewal moves it on by a term (PF11).
+    pub last_period: u64,
     /// The rise of an hour, in micros; positive.
     #[serde(with = "nonnegative_decimal_i128")]
     pub rise_micros_per_hour: i128,
+    /// The line the winning call was put under (the Director's ruling of 2026-12-17 on trade-union
+    /// strikes), none where it was put under none. Left off the wire when none, so a contract
+    /// saved before the line keeps its bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<StrikeLine>,
+}
+
+impl OrganizationContract {
+    /// The contract won at `site_id` and `unit_id`, holding from `from_period` for one term
+    /// (`CONTRACT_TERM_PERIODS`). None on overflow.
+    #[must_use]
+    pub const fn won(
+        site_id: [u8; 32],
+        unit_id: [u8; 32],
+        from_period: u64,
+        rise_micros_per_hour: i128,
+    ) -> Option<Self> {
+        let Some(last_period) = from_period.checked_add(CONTRACT_TERM_PERIODS - 1) else {
+            return None;
+        };
+        Some(Self {
+            site_id,
+            unit_id,
+            from_period,
+            last_period,
+            rise_micros_per_hour,
+            line: None,
+        })
+    }
+
+    /// The contract, won by a call put under `line`.
+    #[must_use]
+    pub const fn with_line(self, line: Option<StrikeLine>) -> Self {
+        Self { line, ..self }
+    }
+
+    /// The workplace the contract covers.
+    #[must_use]
+    pub const fn workplace(&self) -> OrganizerStrikeTerms {
+        OrganizerStrikeTerms {
+            site_id: self.site_id,
+            unit_id: self.unit_id,
+        }
+    }
+
+    /// Whether the contract covers `period`: from its first period to its last.
+    #[must_use]
+    pub const fn covers(&self, period: u64) -> bool {
+        self.from_period <= period && period <= self.last_period
+    }
+
+    /// The first period of bargaining: `CONTRACT_BARGAINING_PERIODS` before the end, never
+    /// before the contract's first period.
+    #[must_use]
+    pub const fn bargaining_opens(&self) -> u64 {
+        let opens = self
+            .last_period
+            .saturating_add(1)
+            .saturating_sub(CONTRACT_BARGAINING_PERIODS);
+        if opens < self.from_period {
+            self.from_period
+        } else {
+            opens
+        }
+    }
+
+    /// The contract as renewed as it stands (PF11): the same rise for one more term. None on
+    /// overflow.
+    #[must_use]
+    pub const fn renewed(self) -> Option<Self> {
+        let Some(last_period) = self.last_period.checked_add(CONTRACT_TERM_PERIODS) else {
+            return None;
+        };
+        Some(Self {
+            last_period,
+            ..self
+        })
+    }
+}
+
+/// The contract of `book` that covers `workplace` in `period` (PF11), if one does.
+#[must_use]
+pub fn contract_covering(
+    book: &OrganizationBook,
+    workplace: OrganizerStrikeTerms,
+    period: u64,
+) -> Option<&OrganizationContract> {
+    book.contracts
+        .iter()
+        .find(|contract| contract.workplace() == workplace && contract.covers(period))
 }
 
 /// The organization's own record: who its members are and what its meetings left open.
@@ -316,6 +430,55 @@ pub struct OrganizerDetentionNotice {
     /// The meeting's answer; absent until the meeting sits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<DetentionAnswer>,
+    /// The force that holds the member; absent for City PD, so a notice of a City PD detention
+    /// keeps the bytes it had before the other forces (ADR347 E.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<ForceKind>,
+    /// The federal notice (ADR347 C.7): why no support can be paid for this detention. The
+    /// meeting can only absorb it, and an order that names the member buys nothing. Absent
+    /// where the force that holds the member allows support.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_support: Option<DetentionSupportBar>,
+}
+
+impl OrganizerDetentionNotice {
+    /// The force that holds the member.
+    #[must_use]
+    pub const fn force_kind(&self) -> ForceKind {
+        match self.force {
+            Some(kind) => kind,
+            None => ForceKind::CityPd,
+        }
+    }
+
+    /// The slug of the State tree node that opened the act: detain-known-organizers for City
+    /// PD, the fusion center for the state force and federal charges for the federal force.
+    #[must_use]
+    pub const fn node(&self) -> &'static str {
+        self.force_kind().detention_node()
+    }
+}
+
+/// Why the organization can pay no support for a detention (ADR347 C.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetentionSupportBar {
+    /// A federal detention. Federal law orders one only where no condition, bail included,
+    /// would assure the person's appearance (18 U.S.C. 3142(e)(1)), and bars a financial
+    /// condition that results in detention (3142(c)(2)).
+    FederalDetention,
+}
+
+impl DetentionSupportBar {
+    /// What bars support for a detention by `force`, or None where the force allows it.
+    #[must_use]
+    pub const fn of(force: ForceKind) -> Option<Self> {
+        if force.allows_support() {
+            None
+        } else {
+            Some(Self::FederalDetention)
+        }
+    }
 }
 
 /// One detained member's quiet ties as the organizer sees them.
@@ -442,6 +605,9 @@ pub enum OrganizerDetentionAnswerBasis {
     FundsShort,
     /// The order named the member, but the member was already free at the meeting.
     NotHeld,
+    /// The order named the member, but the force that holds them allows no support (ADR347
+    /// C.7).
+    NoSupport,
 }
 
 /// The meeting's answer to one detention of a member (ADR344 R1).
@@ -649,6 +815,7 @@ fn book_stage(
             || held.supported_at.is_some()
             || held.periods == 0
             || item.support_micros < 0
+            || (!held.force_kind().allows_support() && item.support_micros != 0)
             || last_member.is_some_and(|last| last >= held.participant_id)
         {
             return Err(OrganizerError::InvalidState);
@@ -707,8 +874,8 @@ fn validate_brought(book_period: u64, book: &OrganizationBook) -> Result<(), Org
 }
 
 /// The book's won contracts each name a workplace and unit, hold from a period after the opening
-/// and no later than the one after the book's, and rise by a positive amount, in workplace, unit
-/// and period order.
+/// and no later than the one after the book's, end no earlier than they begin, and rise by a
+/// positive amount, in workplace, unit and period order.
 fn validate_contracts(book_period: u64, book: &OrganizationBook) -> Result<(), OrganizerError> {
     let mut last = None;
     for row in &book.contracts {
@@ -716,6 +883,7 @@ fn validate_contracts(book_period: u64, book: &OrganizationBook) -> Result<(), O
         if row.site_id == [0; 32]
             || row.unit_id == [0; 32]
             || row.from_period == 0
+            || row.last_period < row.from_period
             || book_period
                 .checked_add(1)
                 .is_none_or(|next| row.from_period > next)
@@ -983,6 +1151,8 @@ fn detention_notice(
         meeting_period: item.meeting_period,
         support_micros: item.support_micros,
         answer,
+        force: standing.force,
+        no_support: DetentionSupportBar::of(standing.force_kind()),
     })
 }
 
@@ -1008,32 +1178,57 @@ fn detention_notices(
     Ok(notices)
 }
 
-/// The nodes of the State's tree the organization's own record shows City PD has used on it:
-/// a detention of a member is the act detain-known-organizers opens (ADR344 R1). The record is
-/// the book's detentions and cold ties and every meeting's answers.
+/// The nodes of the State's tree the organization's own record shows the forces have used on
+/// it, in the tree's order: a detention of a member is the act its force's node opens,
+/// detain-known-organizers for City PD (ADR344 R1), the fusion center for the state force and
+/// federal charges for the federal force (ADR347 C.8). Each node is dated from the first
+/// detention its force made.
+///
+/// The record is the book's detentions and cold ties and every meeting's answers. A cold tie
+/// does not say which force left it: it is read with the detention of the same member and
+/// start that the book or a meeting's answer holds, and a tie that stands alone is City PD's.
 pub(super) fn state_nodes_used(
     state: &OrganizerState,
     journal: &OrganizerPeriodJournal,
 ) -> Result<Vec<OrganizerStateNodeUse>, OrganizerError> {
     let book = state.organization.as_ref();
-    let first = book
+    let detentions: Vec<Detention> = book
         .into_iter()
         .flat_map(|book| &book.detentions)
-        .map(|item| item.detention.from_period)
-        .chain(
-            book.into_iter()
-                .flat_map(|book| &book.cold)
-                .map(|row| row.from_period),
-        )
-        .chain(answered_detentions(journal).map(|(row, _)| row.item.detention.from_period))
-        .min();
-    let Some(first_period) = first else {
-        return Ok(vec![]);
-    };
-    Ok(vec![OrganizerStateNodeUse {
-        node: TreeNodeId::new(DETAIN_KNOWN_ORGANIZERS).map_err(|_| OrganizerError::InvalidState)?,
-        first_period,
-    }])
+        .map(|item| item.detention)
+        .chain(answered_detentions(journal).map(|(row, _)| row.item.detention))
+        .collect();
+    let cold = book.into_iter().flat_map(|book| &book.cold).map(|row| {
+        let force = detentions
+            .iter()
+            .find(|held| {
+                held.participant_id == row.member.to_bytes() && held.from_period == row.from_period
+            })
+            .map_or(ForceKind::CityPd, Detention::force_kind);
+        (force, row.from_period)
+    });
+    // Force order is the order of the nodes in the tree: nodes 2, 5 and 6.
+    let mut first = BTreeMap::<ForceKind, u64>::new();
+    for (force, from_period) in detentions
+        .iter()
+        .map(|held| (held.force_kind(), held.from_period))
+        .chain(cold)
+    {
+        first
+            .entry(force)
+            .and_modify(|period| *period = (*period).min(from_period))
+            .or_insert(from_period);
+    }
+    first
+        .into_iter()
+        .map(|(force, first_period)| {
+            Ok(OrganizerStateNodeUse {
+                node: TreeNodeId::new(force.detention_node())
+                    .map_err(|_| OrganizerError::InvalidState)?,
+                first_period,
+            })
+        })
+        .collect()
 }
 
 /// Check a meeting receipt's detention answers: one per held member in member order, each
@@ -1056,6 +1251,7 @@ fn validate_detention_answers(
         let absorbed = row.answer == DetentionAnswer::Absorb
             && row.basis != OrganizerDetentionAnswerBasis::Ordered;
         if !(paid || absorbed)
+            || (!held.force_kind().allows_support() && (paid || row.item.support_micros != 0))
             || row.item.meeting_period != period
             || held.organization_id != config.controlled_actor_id
             || held.supported_at.is_some()

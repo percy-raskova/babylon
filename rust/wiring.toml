@@ -1,0 +1,1251 @@
+# The wiring registry (NORTH_STAR "Holism as a test", ADR109).
+#
+# A system is live only when it has a producer, a consumer and an observable
+# effect. Every subsystem in code has one row here; `bsl-lint wiring` (run by
+# `mise run check:bsl-sentinels`) fails when one is missing or a row claims
+# wiring the game does not have. `mise run wiring:report` prints this file
+# grouped by status.
+#
+# Row keys:
+#   id        stable name, `<kind>/<name>`.
+#   kind      crate | rule-file | phase | event | feature. The first four are
+#             detected in code and matched by `producer`; feature rows are
+#             hand-listed player-facing capabilities.
+#   status    live      the game binaries reach it and the player sees it.
+#             god-mode  reached, but only god mode shows it.
+#             off       reached, but a default setting or seal turns it off.
+#             test-only only tests reach it.
+#             tooling   developer tool, never in the game.
+#             not-built nothing on this branch builds it (planned or unmerged).
+#   producer  `path` or `path::symbol`: where the subsystem is defined.
+#   consumer  `file.rs::symbol` in non-test code babylon-runtime or
+#             babylon-client reaches (or a live rule file for a phase).
+#             Required for live, god-mode and off.
+#   effect    what the player, or god mode, sees when it works.
+#   reason    why it is not live and what wiring it in takes (all but live).
+#   tracking  a PER issue, a PR, or an owner (all but live).
+#   target    when the row gets wired in: a Linear milestone name ("2 —
+#             Interface stage 3") or a YYYY-MM-DD date. Optional on old rows.
+#
+# The floating ratchet. Rows that float (off, test-only, not-built) may only
+# go down or stay level. A new floating row, or a row that moves from live,
+# god-mode or tooling to a floating status, fails the check unless it has
+# `tracking = "PER-<n>"` naming the Linear issue that wires it in, and a
+# `target`. The check compares with the pull request's base in CI
+# (WIRING_BASE_REF) and with origin/dev locally. `mise run check:wiring-gate`
+# runs it before each commit (docs/agents/wiring-gate.md).
+#
+# Seeded 2026-12-17 from the integration inventory, each status checked
+# against the code. Wiring something in means flipping its row in the same PR.
+
+[[subsystem]]
+id = "crate/babylon-kernel"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-kernel"
+consumer = "rust/crates/babylon-tick/src/phase_order.rs::babylon_kernel"
+effect = "Scalars, currency, content digests and the world hash the client shows."
+
+[[subsystem]]
+id = "crate/babylon-graph"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-graph"
+consumer = "rust/crates/babylon-persistence/src/runtime/session.rs::babylon_graph"
+effect = "The world graph every period reads and writes."
+
+[[subsystem]]
+id = "crate/babylon-bsl"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-bsl"
+consumer = "rust/crates/babylon-tick/src/phase_order.rs::babylon_bsl"
+effect = "BSL loads, type-checks and schedules the national rule roster at New Game."
+
+[[subsystem]]
+id = "crate/babylon-material-circuit"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-material-circuit"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::babylon_material_circuit"
+effect = "Production, wages, orders and prices of the national economy each period."
+
+[[subsystem]]
+id = "crate/babylon-circuit-worlds"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-circuit-worlds"
+consumer = "rust/crates/babylon-client/src/small_world/reading.rs::babylon_circuit_worlds"
+effect = "The title row 'A test economy · the small world'."
+
+[[subsystem]]
+id = "crate/babylon-recorded-labor"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-recorded-labor"
+consumer = "rust/crates/babylon-persistence/src/recorded_labor.rs::babylon_recorded_labor"
+effect = "Labour hours carried through each period; class readings use them."
+
+[[subsystem]]
+id = "crate/babylon-decision"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-decision"
+consumer = "rust/crates/babylon-persistence/src/material_runtime/decision_host.rs::babylon_decision"
+effect = "The City PD decision model's odds, recorded after each close and rolled at the next period (Amendment AN; PER-398)."
+
+[[subsystem]]
+id = "crate/babylon-practice-contract"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-practice-contract"
+consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::babylon_practice_contract"
+effect = "The organizer's acts, City PD, doctrine and the causal events the event page lists."
+
+[[subsystem]]
+id = "crate/babylon-tick"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-tick"
+consumer = "rust/crates/babylon-persistence/src/runtime/session.rs::babylon_tick"
+effect = "The period loop: the rule roster runs in phase order each period."
+
+[[subsystem]]
+id = "crate/babylon-persistence"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-persistence"
+consumer = "rust/crates/babylon-client/src/economy_status.rs::babylon_persistence"
+effect = "babylon-runtime: campaigns founded, run and saved to Postgres."
+
+[[subsystem]]
+id = "crate/babylon-client"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-client"
+consumer = "rust/crates/babylon-client/src/main.rs::main"
+effect = "The Bevy game window the player runs."
+
+[[subsystem]]
+id = "crate/babylon-interface"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-interface"
+consumer = "rust/crates/babylon-client/src/title_home.rs::babylon_interface"
+effect = "The client's theme and widget kit."
+
+[[subsystem]]
+id = "crate/babylon-evidence"
+kind = "crate"
+status = "test-only"
+producer = "rust/crates/babylon-evidence"
+effect = "Post-commit synthetic evidence contracts (ADR226, ADR228)."
+reason = "No crate the game binaries link depends on it; only its own tests run it."
+tracking = "Director: delete or wire (integration inventory 2026-12-17)"
+
+[[subsystem]]
+id = "crate/babylon-rtd"
+kind = "crate"
+status = "test-only"
+producer = "rust/crates/babylon-rtd"
+effect = "Relational territory dossier contract."
+reason = "No crate the game binaries link depends on it; only its own tests run it."
+tracking = "Director: delete or wire (integration inventory 2026-12-17)"
+
+[[subsystem]]
+id = "crate/babylon-ls"
+kind = "crate"
+status = "tooling"
+producer = "rust/crates/babylon-ls"
+effect = "bsl-ls, the language server for .bsl and .bscn in an editor."
+reason = "Developer tool; never part of the game."
+tracking = "tooling"
+
+[[subsystem]]
+id = "crate/bsl-lint"
+kind = "crate"
+status = "tooling"
+producer = "rust/crates/bsl-lint"
+effect = "The repository sentinels, this wiring check among them."
+reason = "Developer tool; never part of the game."
+tracking = "tooling"
+
+[[subsystem]]
+id = "crate/bsl-test"
+kind = "crate"
+status = "tooling"
+producer = "rust/crates/bsl-test"
+effect = "Fixture and lint harnesses for BSL tests."
+reason = "Developer tool; never part of the game."
+tracking = "tooling"
+
+[[subsystem]]
+id = "rule/national/material-cycle"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/material-cycle.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/material-cycle.bsl"
+effect = "The material period: the economy closes once per period. BSL schedules it; native Rust computes it (ADR339)."
+
+[[subsystem]]
+id = "rule/national/company-portfolio"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/company-portfolio.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/company-portfolio.bsl"
+effect = "Companies choose where to invest (a 4-way sampled choice), the one BSL-authored mechanic in play."
+
+[[subsystem]]
+id = "rule/national/organizer-cycle"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/organizer-cycle.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organizer-cycle.bsl"
+effect = "The player's organizer cards resolve each period."
+
+[[subsystem]]
+id = "rule/national/state-opponent-cycle"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/state-opponent-cycle.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/state-opponent-cycle.bsl"
+effect = "City PD observes public activity and decides visits and detentions."
+
+[[subsystem]]
+id = "rule/national/county-review-cycle"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/county-review-cycle.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/county-review-cycle.bsl"
+effect = "The county review session after City PD (hearings, county pay)."
+
+[[subsystem]]
+id = "rule/national/class-theory"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/class-theory.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/class-theory.bsl"
+effect = "Each class body's imperial rent in hours (commanded past given, ADR365), as the class screen's '· N hours of imperial rent'."
+reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game sets. The player's class screen (Classes button or G key) reads the rent from the public reading too. No rule reads it yet: the consciousness gate that would use it waits on ADR171 OQ9's guard."
+tracking = "PER-405"
+
+[[subsystem]]
+id = "rule/michigan/material-cycle"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/michigan/material-cycle.bsl"
+consumer = "rust/crates/babylon-persistence/src/michigan_material/captured.rs::michigan/material-cycle.bsl"
+effect = "Legacy title row 'Michigan · organizer control'; its digests also feed the national economy."
+
+[[subsystem]]
+id = "rule/michigan/organizer-cycle"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/michigan/organizer-cycle.bsl"
+consumer = "rust/crates/babylon-persistence/src/michigan_material/load.rs::michigan/organizer-cycle.bsl"
+effect = "Legacy title row 'Michigan · organizer control': the organizer loop on Michigan."
+
+[[subsystem]]
+id = "rule/theory/class-dynamics"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/class-dynamics.bsl"
+effect = "Class dynamics engine declarations (Feature-016); the file holds no rule yet."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/community"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/community.bsl"
+effect = "Community formation and ties between households."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/consciousness"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/consciousness.bsl"
+effect = "Class consciousness moves with conditions and struggle."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/control-ratio"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/control-ratio.bsl"
+effect = "The State's control ratio over the population."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/decomposition"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/decomposition.bsl"
+effect = "Class decomposition, including the labour-aristocracy census."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/dispossession"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/dispossession.bsl"
+effect = "Dispossession of households from their means of life."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/fundamental-theorem"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/fundamental-theorem.bsl"
+effect = "The fundamental theorem (economics namespace)."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare. Its theorem runs live, re-framed in hours on the class bodies, as rule/national/class-theory (ADR365)."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/imperial-rent"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/imperial-rent.bsl"
+effect = "Imperial rent extracted from the periphery and its wage share."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/lifecycle"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/lifecycle.bsl"
+effect = "Birth, ageing and death of the population."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/metabolism"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/metabolism.bsl"
+effect = "Metabolic rift: the economy's draw on nature."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/organization"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/organization.bsl"
+effect = "Organization growth (Python-era organization namespace)."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/production"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/production.bsl"
+effect = "Production in the Python-era vocabulary."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/solidarity"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/solidarity.bsl"
+effect = "Solidarity ties between classes."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/struggle-spark"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/struggle-spark.bsl"
+effect = "Sparks of struggle from grievances."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/territory"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/territory.bsl"
+effect = "Territorial control and spillover."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/vitality-attrition"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/vitality-attrition.bsl"
+effect = "Attrition of the population's vitality."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/vitality"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/vitality.bsl"
+effect = "The population's vitality."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "rule/theory/worldview"
+kind = "rule-file"
+status = "test-only"
+producer = "rust/crates/babylon-tick/content/rules/worldview.bsl"
+effect = "Worldview drift of households."
+reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/vitality"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::vitality"
+effect = "The vitality slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack vitality-attrition.bsl, vitality.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/territory"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::territory"
+effect = "The territory slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack territory.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/substrate"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::substrate"
+effect = "The substrate slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/production"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::production"
+effect = "The production slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack production.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/tick-dynamics"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::tick-dynamics"
+effect = "The tick-dynamics slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack class-dynamics.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/reserve-army"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::reserve-army"
+effect = "The reserve-army slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/community"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::community"
+effect = "The community slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack community.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/lifecycle"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::lifecycle"
+effect = "The lifecycle slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack lifecycle.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/solidarity"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::solidarity"
+effect = "The solidarity slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack solidarity.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/imperial-rent"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::imperial-rent"
+effect = "The imperial-rent slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack imperial-rent.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/transport"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::transport"
+effect = "The transport slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/dispossession"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::dispossession"
+effect = "The dispossession slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack dispossession.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/decomposition"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::decomposition"
+effect = "The decomposition slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack decomposition.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/control-ratio"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::control-ratio"
+effect = "The control-ratio slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack control-ratio.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/metabolism"
+kind = "phase"
+status = "live"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::metabolism"
+consumer = "content/scenarios/national/material-cycle.bsl::metabolism"
+effect = "The material period runs at the boundary after metabolism, closing the Material Base."
+
+[[subsystem]]
+id = "phase/ooda"
+kind = "phase"
+status = "live"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::ooda"
+consumer = "content/scenarios/national/organizer-cycle.bsl::ooda"
+effect = "The action boundary: organizer products before it; organizer practice, City PD, county review and company portfolio after it."
+
+[[subsystem]]
+id = "phase/faction-influence"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::faction-influence"
+effect = "The faction-influence slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/doctrine"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::doctrine"
+effect = "The doctrine slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/survival"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::survival"
+effect = "The survival slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/struggle"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::struggle"
+effect = "The struggle slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack struggle-spark.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/consciousness"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::consciousness"
+effect = "The consciousness slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack consciousness.bsl, worldview.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/fascist-faction"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::fascist-faction"
+effect = "The fascist-faction slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/allegiance"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::allegiance"
+effect = "The allegiance slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/electoral"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::electoral"
+effect = "The electoral slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/policy"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::policy"
+effect = "The policy slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/sovereignty"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::sovereignty"
+effect = "The sovereignty slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/market-scissors"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::market-scissors"
+effect = "The market-scissors slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/contradiction"
+kind = "phase"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::contradiction"
+effect = "The contradiction slot of the causal spine."
+reason = "No rule of the national roster homes here; only the test-only pack fundamental-theorem.bsl does."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/contradiction-field"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::contradiction-field"
+effect = "The contradiction-field slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/field-derivative"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::field-derivative"
+effect = "The field-derivative slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/collapse-transition"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::collapse-transition"
+effect = "The collapse-transition slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/edge-transition"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::edge-transition"
+effect = "The edge-transition slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/wealth-distribution"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::wealth-distribution"
+effect = "The wealth-distribution slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "phase/epistemic-horizon"
+kind = "phase"
+status = "not-built"
+producer = "rust/crates/babylon-tick/src/phase_order.rs::epistemic-horizon"
+effect = "The epistemic-horizon slot of the causal spine."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "event/material_period_events_with_debt"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/causal_events.rs::material_period_events_with_debt"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::material_period_events_with_debt"
+effect = "Every period's causal event record, which the event page lists (ADR340)."
+
+[[subsystem]]
+id = "event/material_period_events"
+kind = "event"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/causal_events.rs::material_period_events"
+effect = "The period's events without public-debt terms."
+reason = "A wrapper only tests call; the live path calls material_period_events_with_debt."
+tracking = "tests (no wiring needed)"
+
+[[subsystem]]
+id = "event/pay_fight_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/causal_events.rs::pay_fight_events"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::pay_fight_events"
+effect = "Outcomes of the pay fight: what a strike call won or lost."
+
+[[subsystem]]
+id = "event/city_pd_period_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::city_pd_period_events"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::city_pd_period_events"
+effect = "City PD visits, detentions and the State's tree adoptions on the event page."
+
+[[subsystem]]
+id = "event/organization_support_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::organization_support_events"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::organization_support_events"
+effect = "Support the organization's meeting paid for detained members."
+
+[[subsystem]]
+id = "event/support_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::support_events"
+consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::support_events"
+effect = "Support payments for detained members."
+
+[[subsystem]]
+id = "event/county_debt_period_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/county_debt_period_events.rs::county_debt_period_events"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::county_debt_period_events"
+effect = "The county's debt payments, skips and unpaid force (ADR362)."
+
+[[subsystem]]
+id = "event/pay_step_events"
+kind = "event"
+status = "test-only"
+producer = "rust/crates/babylon-tick/src/pay_step_events.rs::pay_step_events"
+effect = "A business's pay cut or raise as an act: the capital strike the player should see."
+reason = "Pay cuts happen every period but causal_events never calls this adapter, so no pay-step event reaches the event page."
+tracking = "PER-385"
+
+[[subsystem]]
+id = "event/organizer_receipt_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/event/adapters.rs::organizer_receipt_events"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::organizer_receipt_events"
+effect = "Each organizer card the player played, as an act and its outcome."
+
+[[subsystem]]
+id = "event/city_pd_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/event/adapters.rs::city_pd_events"
+consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::city_pd_events"
+effect = "A City PD visit as an act."
+
+[[subsystem]]
+id = "event/organization_meeting_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/organization_period.rs::organization_meeting_events"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::organization_meeting_events"
+effect = "The monthly meeting: sitting, answers, membership changes."
+
+[[subsystem]]
+id = "event/meeting_choice_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organization_meeting.rs::meeting_choice_event"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/organization_period.rs::meeting_choice_event"
+effect = "A meeting's answer to a member's liberal act."
+
+[[subsystem]]
+id = "event/membership_change_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organization_membership.rs::membership_change_event"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/organization_period.rs::membership_change_event"
+effect = "A member joining or leaving."
+
+[[subsystem]]
+id = "event/apply_decisions"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organization_membership.rs::apply_decisions"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/organization_period.rs::apply_decisions"
+effect = "The roster after the meeting's membership decisions, with their events."
+
+[[subsystem]]
+id = "event/detention_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/detention.rs::detention_events"
+consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::detention_events"
+effect = "A detention: arrest, length and release."
+
+[[subsystem]]
+id = "event/support_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/detention.rs::support_event"
+consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::support_event"
+effect = "One support payment to a detained member."
+
+[[subsystem]]
+id = "event/state_adoption_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/state_tree.rs::state_adoption_events"
+consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::state_adoption_events"
+effect = "The State adopting a node of its tech tree."
+
+[[subsystem]]
+id = "event/adoption_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/tree/adoption.rs::adoption_event"
+consumer = "rust/crates/babylon-practice-contract/src/state_tree.rs::adoption_event"
+effect = "One tree adoption as an act."
+
+[[subsystem]]
+id = "event/stoppage_case_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/stoppage_case.rs::stoppage_case_events"
+consumer = "rust/crates/babylon-tick/src/city_pd_period_events.rs::stoppage_case_events"
+effect = "A case City PD opens against an observed stoppage."
+
+[[subsystem]]
+id = "event/county_debt_funding_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_debt.rs::county_debt_funding_events"
+consumer = "rust/crates/babylon-tick/src/county_debt_period_events.rs::county_debt_funding_events"
+effect = "The county funding its shortfall by selling bonds."
+
+[[subsystem]]
+id = "event/county_debt_choice_event"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_debt.rs::county_debt_choice_event"
+consumer = "rust/crates/babylon-tick/src/county_debt_period_events.rs::county_debt_choice_event"
+effect = "The county's choice of which order to pay."
+
+[[subsystem]]
+id = "event/county_count_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::county_count_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::county_count_events"
+effect = "A county election's count on the event page: each seat's slates with their votes and the winner (ADR364)."
+
+[[subsystem]]
+id = "event/county_seating_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::county_seating_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::county_seating_events"
+effect = "The county seating an election's winners: the organization that takes each seat (ADR364)."
+
+[[subsystem]]
+id = "event/county_primary_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::county_primary_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::county_primary_events"
+effect = "A county primary's count: each contested line's slates with their votes and the nominee (ADR364)."
+
+[[subsystem]]
+id = "event/county_nominee_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::county_nominee_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::county_nominee_events"
+effect = "The county naming a primary's nominees, each with its seat, line and organization (ADR364)."
+
+[[subsystem]]
+id = "event/incumbents_filing_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::incumbents_filing_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_government.rs::incumbents_filing_events"
+effect = "The incumbents filing for each seat they contest, with the filing's hours and fee (ADR364 R21)."
+
+[[subsystem]]
+id = "event/county_motion_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/law.rs::county_motion_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_law.rs::county_motion_events"
+effect = "A bill the organizer moved from its seat, received by the county body (ADR364)."
+
+[[subsystem]]
+id = "event/county_motion_lapsed_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/law.rs::county_motion_lapsed_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_law.rs::county_motion_lapsed_events"
+effect = "A motion that lapsed without a roll call, and why (ADR364)."
+
+[[subsystem]]
+id = "event/county_roll_call_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/law.rs::county_roll_call_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_law.rs::county_roll_call_events"
+effect = "The county body's roll call on a bill: each seat's vote, the result, a veto and an override (ADR364)."
+
+[[subsystem]]
+id = "event/county_law_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/law.rs::county_law_events"
+consumer = "rust/crates/babylon-tick/src/material_world/county_law.rs::county_law_events"
+effect = "A row of the county's law in its first period, in force or void (ADR364)."
+
+[[subsystem]]
+id = "feature/new-game-national-world"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national_game_catalog_input"
+consumer = "rust/crates/babylon-client/src/observer_io/runtime.rs::NationalWorld"
+effect = "Title row 'New Game · Wayne in the national world' founds the 260-period Wayne campaign."
+
+[[subsystem]]
+id = "feature/contact-engagement"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/engagement.rs::offer"
+consumer = "rust/crates/babylon-client/src/organizer/contact.rs::reading"
+effect = "Contact: the organizer meets the State in the street as a card duel; captives go to City PD's book, the killed leave the roster, captured materiel joins the deck. Each side's household cards come from the fight's county alone: at most four Sanctuary cards for the movement and four informant cards for City PD, the pools with the most persons (ADR368, ADR369 as amended 2026-12-18)."
+
+[[subsystem]]
+id = "feature/pay-fight-contract-term"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::contract_dates"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::contract_dates"
+effect = "A won contract runs 58 periods (PF11): until its last period a call at its workplace is refused ('Our contract covers that workplace') and the employer does not cut pay there; unasked, it renews as it stands."
+
+[[subsystem]]
+id = "feature/strike-line-orientation"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::credit_of"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::read_classes"
+effect = "A strike call is stamped with the line it was put under and the contract it wins keeps it. Each period a trade-union win's raise, paid on every hour at the won workplace, counts on the order's side of each winner's orientation and out of its comforts, so the class screen's corner counts tilt toward going along; members' struck hours under an anti-imperialist call count in O (the Director's ruling of 2026-12-17 on trade-union strikes)."
+reason = "The corner counts it moves show only in the class screen's full view (god mode). A raise won on either line counts with the order (the Director, 2026-12-18)."
+tracking = "PER-418"
+target = "2027-01-08"
+
+[[subsystem]]
+id = "feature/won-raise-from-imperial-rent"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::won_raises"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::won_raise_parts"
+effect = "The class screen draws a trade-union win's raise into the winning class twice: the part past the clock as a gold tendril from past the map edge, paid out of imperial rent, and the rest as a gold arrow out of production, paid out of the owners' profit."
+reason = "The orientation writes each class body's won raise (class-body/won-raise and class-body/won-raise-in-rent) from period 1, unseeded so the campaign foundation keeps its size; the reader carries it only in the full view (god mode), as the known-only view withholds what households weigh."
+tracking = "PER-418"
+target = "2027-01-08"
+
+[[subsystem]]
+id = "feature/class-survival-panel"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+consumer = "rust/crates/babylon-client/src/classes/survival.rs::show"
+effect = "Hovering a class on the class screen opens a panel of what its households weigh: going along (rent share, social wage, won raise past the rent share) against the movement (strike pay after repression, O and R, comforts kept), its persons in each corner, and what moved since the period before."
+reason = "The weighing shows only in the full view (god mode); the known-only view the organizer plays in says it is withheld, as no public statistic counts it."
+tracking = "PER-421"
+target = "2 — Interface stage 3"
+
+[[subsystem]]
+id = "feature/class-orientation"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-tick/src/class_orientation.rs::apply_class_orientation"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::orientation_line"
+effect = "Each period every household lands liberal, revolutionary, fascist or stranded; the class screen counts each class's persons by corner, and a Contact fight the State failed proves the movement's provision (ADR366)."
+reason = "The counts show only in the full view (god mode), on the class screen and in the closing report's verdict; the known-only view the organizer plays in withholds them, as no public statistic counts them. Elections and the legislative route read ClassOrientation once they are built."
+tracking = "PER-421"
+target = "2 — Interface stage 3"
+
+[[subsystem]]
+id = "feature/campaign-verdict"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/organizer/closing_report.rs::append_verdict"
+consumer = "rust/crates/babylon-client/src/organizer/presentation.rs::inspector_text"
+effect = "When the campaign runs its final period (260), the closing report opens on THE VERDICT: the end Wayne settled into, today always THE LONG CONTAINMENT (ADR176), with what the four other ends wait on; in the full view it counts the county's persons by orientation corner at the final period (the Director, 2026-12-18). Once the player chooses Keep playing (feature/keep-playing) the report stays on the board without opening by itself, and the verdict stays the verdict at 260 (ADR370)."
+
+[[subsystem]]
+id = "feature/keep-playing"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/material_runtime/runtime.rs::continue_past_final_period"
+consumer = "rust/crates/babylon-client/src/organizer/board.rs::KeepPlaying"
+effect = "At the verdict period the closing report's board offers Keep playing; pressing it records the choice once in material_campaign_continuation_v1, and periods 261 and later run normally while the verdict at 260 stays the verdict (the Director, 2026-12-18, ADR370)."
+
+[[subsystem]]
+id = "feature/causal-event-page"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/causal_events/rows.rs::insert_period_events"
+consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::PeriodEvents"
+effect = "The event page lists each period's acts and outcomes with their causes."
+
+[[subsystem]]
+id = "feature/class-hypergraph-screen"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
+consumer = "rust/crates/babylon-client/src/app.rs::ClassesPlugin"
+effect = "The 3D class hypergraph of Wayne, opened by the 'Classes [G]' button of the organizer's masthead and the map's top bar or the G key; the known-only view reads the county's public statistics."
+
+[[subsystem]]
+id = "feature/hypergraph-flow-arrows"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/scene.rs::place_flows"
+consumer = "rust/crates/babylon-client/src/classes/plugin.rs::ClassesPlugin"
+effect = "Arrows of hours worked and hours commanded between each class and production, each class's income and the owners' distributions, on the class hypergraph, in the known-only view as in the full one. Each arrow takes the colour of its medium (hours arterial red, money gold) and its width is its figure's share of the heaviest flow of the same medium."
+
+[[subsystem]]
+id = "feature/hypergraph-flow-particles"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::particle_count"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::spawn"
+effect = "Beads in the colour of each flow's medium run along it from tail to head, as many as the flow's share of the heaviest flow of its medium (12 for the heaviest), so a heavy flow is a dense one."
+
+[[subsystem]]
+id = "feature/imperial-rent-tendrils"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::periphery_root"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::trace"
+effect = "Each class with imperial rent above zero (ADR365, the class bodies' `imperial_rent_micros`) has a red tendril reaching in from beyond the edge of the class graph: as wide where it meets the class as the rent on the scale of hours, writhing as far as its share of the heaviest flow of hours. The note under the graph says what the tendrils carry."
+
+[[subsystem]]
+id = "feature/class-webs"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::class_webs"
+consumer = "rust/crates/babylon-client/src/classes/living.rs::spawn"
+effect = "A faint web in each class's colour joins the class to every workforce group and owner it shares households with, and rims those nodes; each strand is as strong as its share of the class's most shared node."
+
+[[subsystem]]
+id = "feature/class-breath"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/classes/visuals.rs::ClassPulse"
+consumer = "rust/crates/babylon-client/src/classes/scene.rs::pulse"
+effect = "When the period before was read in the session, each class hull breathes by how far its persons (or income, for a class of money) moved: it swells as far as it grew and sags as far as it shrank, held to 35 per cent, and a swing of a tenth or more in any of its figures shudders at the start of each breath. A class whose figures held, or with no period before read, is still."
+
+[[subsystem]]
+id = "feature/credit-bills"
+kind = "feature"
+status = "off"
+producer = "rust/crates/babylon-persistence/src/national_economy/opening/templates.rs::bills_between_businesses"
+consumer = "rust/crates/babylon-persistence/src/national_economy/opening/templates.rs::bills"
+effect = "Businesses trade on bills of credit between them."
+reason = "game.toml sets [credit] bills = false; balance with it on is unverified."
+tracking = "PER-393"
+
+[[subsystem]]
+id = "feature/dossier-investigate"
+kind = "feature"
+status = "off"
+producer = "rust/crates/babylon-client/src/decision_surface.rs::INVESTIGATE_SEALED"
+consumer = "rust/crates/babylon-client/src/decision_surface.rs::INVESTIGATE_SEALED"
+effect = "Investigate from a county dossier."
+reason = "The action shows as sealed 'until Gate 5' even though Investigate works from the organizer cards."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "feature/mechanization"
+kind = "feature"
+status = "test-only"
+producer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national_mechanized_game_catalog_input"
+effect = "Businesses mechanize when they reinvest."
+reason = "Only capture tests call the mechanized input; no title row or runtime preset uses it."
+tracking = "PER-392"
+target = "1 — The country holds"
+
+[[subsystem]]
+id = "feature/profit-rate"
+kind = "feature"
+status = "test-only"
+producer = "rust/crates/babylon-persistence/tests/national_profit_rate.rs"
+effect = "The rate of profit in labour hours, read exactly; its course is printed, never required."
+reason = "Measured only by an #[ignore] pair of runs; no god-mode page shows it. The company page says that nothing mechanizes yet."
+tracking = "PER-394"
+
+[[subsystem]]
+id = "feature/bsl-forecast-likelihoods"
+kind = "feature"
+status = "tooling"
+producer = "rust/crates/babylon-ls/src/pass.rs::forecast_scenario_determined_event_likelihoods_with_kernel_slots"
+effect = "Odds of BSL events, as the language server reports them."
+reason = "Only the language server calls it; god mode does not show it."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "feature/graph-heat"
+kind = "feature"
+status = "test-only"
+producer = "rust/crates/babylon-graph/src/backfire.rs::measure"
+effect = "Backfire, exposure and induced heat on the graph (Lane A), for City PD targeting."
+reason = "No consumer outside babylon-graph and its tests."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "feature/bsl-metrics"
+kind = "feature"
+status = "test-only"
+producer = "rust/crates/babylon-bsl/src/metrics.rs"
+effect = "BSL rule metrics."
+reason = "Nothing outside its tests uses it."
+tracking = "Director: delete or wire (integration inventory 2026-12-17)"
+
+[[subsystem]]
+id = "feature/practice-strike-batch-slice"
+kind = "feature"
+status = "test-only"
+producer = "rust/crates/babylon-practice-contract/src/strike.rs"
+effect = "Early strike, batch and slice-split practice contracts (strike.rs, batch.rs, slice_split.rs)."
+reason = "Orphaned or duplicated by the live organizer contracts; only tests reach them."
+tracking = "Director: delete (integration inventory 2026-12-17)"
+
+[[subsystem]]
+id = "feature/economy-bar"
+kind = "feature"
+status = "test-only"
+producer = "rust/crates/babylon-persistence/tests/national_profit_rate.rs"
+effect = "ADR343's six economy criteria over 52 periods."
+reason = "Criterion 5 is computed live; 1-4 and 6 live only in #[ignore] tests that print without asserting, and nothing runs --ignored."
+tracking = "PER-370"
+
+[[subsystem]]
+id = "feature/mod-loading"
+kind = "feature"
+status = "not-built"
+effect = "A player loads a mod's rule files at New Game."
+reason = "Every rule is compiled in with include_bytes!; nothing reads a content or mod directory at runtime. The catalog already captures arbitrary rule bytes."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "feature/decision-model"
+kind = "feature"
+status = "not-built"
+effect = "A pinned decision model gives the odds of non-player actors' choices (Amendment AJ)."
+reason = "Crate babylon-decision is on unmerged draft PR #1237; nothing on dev consults a model."
+tracking = "PER-398"
+
+[[subsystem]]
+id = "feature/opposition-registry"
+kind = "feature"
+status = "not-built"
+effect = "The game's contradictions as first-class, measured oppositions (ADR361)."
+reason = "No Rust code on dev; the contradiction phase slots are empty."
+tracking = "PER-408"
+
+[[subsystem]]
+id = "feature/city-pd-paid-first"
+kind = "feature"
+status = "not-built"
+effect = "City PD is paid before Wayne's grants (ADR291 amendment)."
+reason = "Commit 047856aa on branch claude/wayne-leads never landed; dev ties both at priority 0."
+tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "feature/grid-3x3-board"
+kind = "feature"
+status = "not-built"
+effect = "The 3x3 grid as the player-facing grammar on the organizer board."
+reason = "GridCell exists only on events; the client has no grid layout."
+tracking = "PER-372"
+target = "2 — Interface stage 3"
+
+[[subsystem]]
+id = "feature/labour-aristocracy-fix"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/class_reading.rs::reads_aristocracy"
+consumer = "rust/crates/babylon-client/src/classes/mapping.rs::class_hours"
+effect = "Each workforce cell reads the labour aristocracy by its household's trailing 13 periods of hours back through wages, from a recorded-labor ledger opened once at recipe hours and carried (PER-412); the class screen's Labour aristocracy node, in the known-only view too, counts those persons and the hours they commanded through wages."
+
+[[subsystem]]
+id = "feature/elections"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/county_review/government.rs::CountyGovernment"
+consumer = "rust/crates/babylon-client/src/organizer/government_read.rs::CountyGovernmentPage"
+effect = "Elections and government, the reform route: the organizer's Campaign and Government readings declare (county relief among the programmes, the Director's ruling of 2026-12-19 that a county race is winnable), file, canvass and move a bill; county relief in force pays the relief session's units at its price; the Election notice opens on each count."
+
+[[subsystem]]
+id = "feature/live-wiki-tooltips"
+kind = "feature"
+status = "not-built"
+effect = "Live wiki pages from nested hover tooltips."
+reason = "Unmerged PR #1236; its CI times out."
+tracking = "PER-413"
+
+[[subsystem]]
+id = "feature/doctrine-tag-effects"
+kind = "feature"
+status = "not-built"
+effect = "Doctrine tags change what the organization can do."
+reason = "Tags are acquired, but no tag has a source of effect yet."
+tracking = "wiring workstream (no PER issue yet)"

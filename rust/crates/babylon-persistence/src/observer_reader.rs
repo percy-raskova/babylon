@@ -2,8 +2,10 @@
 
 mod class_graph;
 mod company_decision;
+mod government;
 mod household;
 mod site_procurement;
+mod tiers;
 pub use household::HouseholdPeriodReport;
 pub use site_procurement::{
     CommodityOutcome, EarlierOrderDelivery, ProcurementQuantities, SiteProcurementOrder,
@@ -12,8 +14,10 @@ pub use site_procurement::{
 mod counties;
 
 pub use class_graph::{
-    ClassLink, ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, OtherOwners, OwnerNode,
-    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS,
+    ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
+    CountyClassGraph, MovementStanding, OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph,
+    PublicClassLink, PublicLinkTarget, SurvivalWeighing, WorkforceGroup, WorkforceGroupKey,
+    WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
 };
 
 pub use company_decision::CompanyDecisionReport;

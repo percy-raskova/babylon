@@ -921,6 +921,7 @@ pub(crate) mod state_opponent {
     use babylon_persistence::economic_catalog::{self, NationalOpponent};
     use babylon_persistence::observer_reader;
     use babylon_practice_contract::CityPdConfig;
+    use babylon_practice_contract::TreeNodeId;
     use babylon_tick::material_world::MaterialTickReceipts;
     use postgres::Client;
     use serde_json::Value;
@@ -1197,6 +1198,45 @@ pub(crate) mod state_opponent {
         run_witnessed(HistoricalChecks::Separate);
     }
 
+    /// Agitation is an act of a declared line (PER-403): the organization declares the mass line's two
+    /// nodes, the second of which opens it. A period's free hours may not cover a node, and then the
+    /// order is study; it is given again until the node stands.
+    fn declare_line_that_agitates(runtime: &mut DurableMaterialRuntime) {
+        let tree = babylon_practice_contract::doctrine_tree_catalog();
+        let mut nonce = 50;
+        for slug in [
+            babylon_practice_contract::SOCIAL_INVESTIGATION,
+            babylon_practice_contract::FROM_THE_MASSES_TO_THE_MASSES,
+        ] {
+            let id = TreeNodeId::new(slug).expect("a node's name");
+            let node = tree
+                .get(&id)
+                .expect("the tree holds the mass line")
+                .identity();
+            let stands = |runtime: &DurableMaterialRuntime| {
+                runtime
+                    .session()
+                    .material()
+                    .organizer_state()
+                    .and_then(|state| state.doctrine.as_ref())
+                    .is_some_and(|book| book.adoptions().iter().any(|row| row.node == id))
+            };
+            for _ in 0..3 {
+                if stands(runtime) {
+                    break;
+                }
+                let declare =
+                    super::command(runtime, OrganizerChoice::DeclareDoctrine { node }, nonce);
+                nonce += 1;
+                runtime
+                    .submit_organizer_command(&declare)
+                    .expect("admit the declaration");
+                support::advance_material_period(runtime);
+            }
+            assert!(stands(runtime), "{slug} is declared within three periods");
+        }
+    }
+
     #[test]
     #[ignore = "requires the task-owned disposable PostgreSQL runtime and national source"]
     fn national_city_pd_published_agitation_and_its_case_survive_restart() {
@@ -1226,12 +1266,14 @@ pub(crate) mod state_opponent {
             .and_then(|config| config.agitation)
             .expect("the national campaign has agitation terms")
             .workplace_cell;
+        declare_line_that_agitates(&mut runtime);
         let agitate = super::command(&runtime, OrganizerChoice::Agitate { site }, 44);
         runtime
             .submit_organizer_command(&agitate)
             .expect("admit agitation command");
         support::advance_material_period(&mut runtime);
-        let p1 = runtime.session().material().canonical_bytes().to_vec();
+        let held = runtime.session().completed_tick();
+        let after_agitation = runtime.session().material().canonical_bytes().to_vec();
         let (source, receipt) = runtime
             .session()
             .material()
@@ -1243,31 +1285,34 @@ pub(crate) mod state_opponent {
                 PublicVenueRecordKind::AgitationHeld {
                     organizer_receipt_id,
                     site: published,
-                } if record.period == 1 && published == site => {
+                } if record.period == held && published == site => {
                     Some((record.source_id, organizer_receipt_id))
                 }
                 _ => None,
             })
-            .expect("committed P1 agitation");
+            .expect("committed agitation");
         drop(runtime);
         let mut runtime = DurableMaterialRuntime::open(&target.writer, campaign, digest)
-            .expect("cold open authenticates P1 agitation and its original debit");
-        assert_eq!(runtime.session().material().canonical_bytes(), p1);
+            .expect("cold open authenticates the agitation and its original debit");
+        assert_eq!(
+            runtime.session().material().canonical_bytes(),
+            after_agitation
+        );
         support::advance_material_period(&mut runtime);
         let pd = runtime.session().material().city_pd().expect("PD");
         assert!(pd.state.cases.iter().any(|case| {
             case.source_id == source
                 && case.source_kind == CityPdCaseSource::ObservedOrganizerReceipt
                 && case.source_receipt_id == Some(receipt)
-                && (case.observed_period, case.acquired_period) == (1, 2)
+                && (case.observed_period, case.acquired_period) == (held, held + 1)
         }));
-        let p2 = runtime.session().material().canonical_bytes().to_vec();
+        let after_visit = runtime.session().material().canonical_bytes().to_vec();
         drop(runtime);
         let mut runtime = DurableMaterialRuntime::open(&target.writer, campaign, digest)
-            .expect("cold open authenticates the P2 visit that read the agitation");
-        assert_eq!(runtime.session().material().canonical_bytes(), p2);
+            .expect("cold open authenticates the visit that read the agitation");
+        assert_eq!(runtime.session().material().canonical_bytes(), after_visit);
         support::advance_material_period(&mut runtime);
-        assert_eq!(runtime.session().completed_tick(), 3);
+        assert_eq!(runtime.session().completed_tick(), held + 2);
     }
 
     #[test]

@@ -69,13 +69,13 @@ fn standing(world: &World, rows: Vec<ProcessTechnique>, capacity: u64) -> Materi
     state
 }
 
-/// The state with `hours` of labour and a commitment to make `batches` in its first period.
+/// The state with `hours` of labour and a commitment to make `batches` in the period it opens.
 fn producing(state: MaterialCircuitState, hours: u64, batches: u64) -> MaterialCircuitState {
     let mut state = support::staffed(state, hours);
     state.production_commitments.push(ProductionCommitment {
         process_id: support::process(),
         site_id: support::buyer(),
-        period: 1,
+        period: state.period,
         planned_batches: batches,
     });
     state
@@ -166,9 +166,10 @@ fn a_stepped_process_records_fewer_direct_hours_per_batch() {
 
 #[test]
 fn a_step_remeasures_cohorts_and_keeps_their_hours() {
-    // Two machines with 600 batches of service left take the pending step at its stored factor at the close:
-    // floor(600 × 0.888…) = 533 batches, carrying the 600 opening units they held. Their industry has opened no
-    // second step.
+    // Two machines with 600 batches of service left stand idle and still age four (ADR371), releasing four opening
+    // units to unused service; then they take the pending step at its stored factor at the close:
+    // floor(596 × 0.888…) = 529 batches, carrying the 596 opening units they still hold. Their industry has opened
+    // no second step.
     let mut world = mechanizing(0);
     world.installed = 2;
     let before = standing(&world, vec![technique(0, true)], 4);
@@ -179,10 +180,13 @@ fn a_step_remeasures_cohorts_and_keeps_their_hours() {
     );
     let node = LaborNode::equipment(EquipmentCohortId::from_bytes([1; 32]));
     let cohort = folded.closing[&node];
-    assert_eq!(cohort.quantity, 533);
-    assert_eq!(cohort.basis.recorded_micro_hours, 600 * MICROS_PER_UNIT);
-    assert_eq!(folded.closing_recorded, folded.opening_recorded);
-    assert_eq!(folded.released, 0);
+    assert_eq!(cohort.quantity, 529);
+    assert_eq!(cohort.basis.recorded_micro_hours, 596 * MICROS_PER_UNIT);
+    assert_eq!(folded.released, 4 * MICROS_PER_UNIT);
+    assert_eq!(
+        folded.closing_recorded + folded.released,
+        folded.opening_recorded
+    );
 }
 
 #[test]
@@ -226,4 +230,66 @@ fn the_fold_conserves_hours_across_a_step() {
             assert_eq!(installed.basis.recorded_micro_hours, MICROS_PER_HOUR);
         }
     }
+}
+
+/// The hours of machines the fold carries into the buyer's process.
+fn machine_hours(folded: &FoldedPeriod) -> u128 {
+    folded
+        .edges
+        .iter()
+        .filter(|edge| {
+            edge.destination == LaborNode::process(support::process())
+                && matches!(edge.source, LaborNode::Equipment { .. })
+        })
+        .map(|edge| edge.basis.recorded_micro_hours)
+        .sum()
+}
+
+/// Capital I ch. 25: a business that mechanizes sets more dead labour in motion with each hour of living labour.
+/// Two machines run flat out, as they stood and a step on, and the stepped ones give up more of what their makers
+/// put in them to each hour worked. Nothing here says what that does to the rate of profit: that is read, never
+/// asserted.
+#[test]
+fn mechanizing_raises_the_composition() {
+    let mut read = Vec::new();
+    for (rows, batches) in [(vec![], 4), (vec![technique(0, true)], 3)] {
+        let mut world = mechanizing(1_000);
+        world.installed = 2;
+        let catalog = world.catalog();
+        let first = standing(&world, rows, 4);
+        // The opening machines' hours are read in opening units, the period's work in hours: two books of the
+        // same two periods.
+        let [machines, work] = [Carry::OpeningUnits, Carry::Hours].map(|carry| {
+            let (closed, one) = folded(&catalog, &first, carry);
+            let second = producing(closed.state, 100, batches);
+            let closed = babylon_material_circuit::advance_material_circuit(&catalog, &second)
+                .expect("the second close");
+            assert_eq!(closed.production[0].produced_batches, batches);
+            let two = babylon_recorded_labor::fold_period(
+                &one.closing,
+                &catalog,
+                &view(&second, &closed),
+                carry,
+            )
+            .expect("the second fold");
+            assert_eq!(
+                two.opening_recorded + two.direct,
+                two.closing_recorded + two.released,
+                "no hour is lost or made"
+            );
+            two
+        });
+        read.push((machine_hours(&machines), production_hours(&work)));
+    }
+    let [(plain_c, plain_l), (stepped_c, stepped_l)] = read[..] else {
+        panic!("two worlds are read");
+    };
+    assert!(
+        stepped_l < plain_l,
+        "a step takes fewer hours of work: {stepped_l} against {plain_l}"
+    );
+    assert!(
+        stepped_c * plain_l > plain_c * stepped_l,
+        "machines to living labour: {stepped_c}/{stepped_l} against {plain_c}/{plain_l}"
+    );
 }

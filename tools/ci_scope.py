@@ -9,6 +9,26 @@ import os
 import subprocess
 from pathlib import Path
 
+# The nightly database shard that runs each live test source. A pull request that edits one runs its
+# shard; every other pull request to dev keeps the smoke alone.
+_PERSISTENCE = "rust/crates/babylon-persistence/"
+LIVE_TEST_SHARDS = {
+    f"{_PERSISTENCE}src/runtime.rs": "runtime",
+    f"{_PERSISTENCE}src/archive_revision/worker/live_tests/": "archive",
+    f"{_PERSISTENCE}tests/observer_material_live/organizer.rs": "organizer",
+    f"{_PERSISTENCE}tests/reader_role_live": "reader",
+    "rust/crates/babylon-client/tests/dossier_cli_live": "client",
+}
+
+
+def live_shards(paths: list[str]) -> list[str]:
+    """The shards whose own tests these paths edit, in the table's order."""
+    return [
+        shard
+        for source, shard in LIVE_TEST_SHARDS.items()
+        if any(path.startswith(source) for path in paths)
+    ]
+
 
 def scope(paths: list[str], *, full: bool) -> dict[str, bool]:
     """Unknown executable inputs run every lane; prose alone needs static checks."""
@@ -28,7 +48,13 @@ def scope(paths: list[str], *, full: bool) -> dict[str, bool]:
             ("docker/", "contracts/", "content/", "src/babylon/data/")
         ) or path.startswith("docker-compose"):
             selected = dict.fromkeys(selected, True)
-        elif path in {"tools/devtools/causal_report.py", "tests/unit/tools/test_causal_report.py"}:
+        elif path in {
+            "tools/devtools/causal_report.py",
+            "tests/unit/tools/test_causal_report.py",
+            # It chooses which Rust tests a PR runs, so a change to it must run them.
+            "tools/rust_test_report.py",
+            "tests/unit/tools/test_rust_test_report.py",
+        }:
             selected["rust"] = True
             selected["python"] = True
         elif path.endswith(".py") or path in {"pyproject.toml", "uv.lock", ".python-version"}:
@@ -54,6 +80,7 @@ def verify_results(plan: dict[str, bool], results: dict[str, str]) -> None:
         "ceremony-gate": True,
         "gitleaks": True,
         "trivy-config": True,
+        "rust-lint": plan["rust"],
         "rust-gate": plan["rust"],
         "test-unit": plan["python"],
         "security": plan["python"],
@@ -83,8 +110,9 @@ def main() -> None:
         return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     event_name = os.environ["GITHUB_EVENT_NAME"]
+    # A schedule event reaches this workflow only through the nightly full-suite caller.
     full = (
-        event_name == "workflow_dispatch"
+        event_name in {"workflow_dispatch", "schedule"}
         or event.get("pull_request", {}).get("base", {}).get("ref") == "main"
     )
     paths: list[str] = []
@@ -108,7 +136,7 @@ def main() -> None:
             )
             paths = [os.fsdecode(path) for path in changed.stdout.split(b"\0") if path]
     plan = scope(paths, full=full)
-    focus = ["runtime_smoke"]
+    focus = ["runtime_smoke", *live_shards(paths)]
     if full:
         focus += [
             "reference_integrity",

@@ -174,3 +174,8 @@ updates:
     ignore:
       - dependency-name: "rodio"
         versions: [">=0.23"]
+      # 0.1.26 moves to Unicode 18. babylon-evidence pins Unicode 17.0.0 at
+      # compile time and the BSL reader's NFC check shares the crate, so a new
+      # table changes which source text is legal. Raise the pin on its own PR.
+      - dependency-name: "unicode-normalization"
+        versions: [">=0.1.26"]

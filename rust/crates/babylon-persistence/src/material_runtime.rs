@@ -50,6 +50,9 @@ mod doctrine_purchase_tests;
 mod city_pd_detention_tests;
 
 #[cfg(test)]
+mod contact_engagement_tests;
+
+#[cfg(test)]
 mod city_pd_stoppage_tests;
 
 #[cfg(test)]
@@ -59,14 +62,21 @@ mod city_pd_threat_tests;
 mod city_pd_witness_tests;
 
 #[cfg(test)]
+mod city_pd_odds_tests;
+
+#[cfg(test)]
 mod company_cash_floor_tests;
 
 #[cfg(test)]
 mod maintenance_tests;
 
 #[cfg(test)]
+mod wayne_playthrough_tests;
+
+#[cfg(test)]
 mod withdraw_live_tests;
 
+pub mod decision_host;
 #[path = "material_runtime/runtime.rs"]
 mod runtime;
 

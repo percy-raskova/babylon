@@ -15,22 +15,27 @@ use uuid::Uuid;
 #[path = "fixtures/national_capture.rs"]
 mod national_capture;
 
-const CATALOG_DIGEST: &str = "1a140783afd4978d819cea19dd6a55b18cda90052735969f488dc8f12a4dd863";
-const FOUNDATION_DIGEST: &str = "14b6f9e0cecc0e8195344f2a18e51259e88b3fe89396e73a93a02f57b9b2fab5";
+// Every digest below but V11_FOUNDATION_DIGEST moved twice by design after #1222 re-pinned them, and
+// neither merge re-pinned them (PER-420): #1232 (fd034571e) deleted the flat dues from the shipped
+// defines and added organizing at a county workplace (ADR348, ADR360), and #1231 (09215e26b) added
+// `[state_police]` and `[federal_force]` (ADR347, PER-411). The schema 6 cut removes the sections both
+// changed, so V11_FOUNDATION_DIGEST holds.
+const CATALOG_DIGEST: &str = "7903821da19c517b4da5617697b8bf3a7091d599714684b4a43d82f662e447d9";
+const FOUNDATION_DIGEST: &str = "4c0634b477d59665ccb46ec82782072a5e8e22fcf75a2df42eac4b55f58bf7d9";
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "baf9f492bda7ae69c6a31e4281c43bec1323fa8d0c0be33811b29bd26d6ecebf";
+    "9f3bd508bf39c652f989503b644e0b471343bac8b19387e49241978563b25865";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
 // (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "32f7197ad3eb1dbef6a6dbcb076ca4854d4903b2ce6743de3e3946c9700ab3c1";
+    "cf3065d0f43e74d7f0d514fd7d4c7ec8afdcf72f70215ca8f788ee4fb5e1044a";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
-    "1f118d42a1445199deaadc6e0a4ee519b0e7a66a4a1efd1596aec6f690b6a340";
+    "3109d565cb75bf33e6028d5cdb2e3ca781558ae8f3ced6cfdf93e839d796415e";
 const CITY_PD_CONFIG_DIGEST: &str =
-    "4f004ba6c2a166c0237104cc1122691f0f04f2b91b286c792afeeff7a89d365a";
+    "cbe94ec5b88ce895bb457669d32bfb4f8665866d739fecca61293d134d3018c2";
 const V11_FOUNDATION_DIGEST: &str =
     "4046433a31ba861f5813e993b9a2c1731b11d553b63a7b8407bcfa38ca1b8008";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "43eb84e0e1574a59f4f79904ce6ad235b91604b998cb7f20c53196d69651051a";
+    "d705497de17e7bf390d17742fa3e83bbb881bd527afafe87a72d045b6efb2da8";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog
@@ -116,9 +121,10 @@ fn earlier_compilers_keep_their_digests() {
             let cut = text
                 .find("[city_pd]")
                 .expect("the shipped policy holds [city_pd]");
-            // What is cut holds exactly the two sections, the organization's terms (PER-401),
-            // agitation's (PER-56) and the doctrine tree's (PER-403), all written after them, so
-            // that a section added after them is not cut unseen.
+            // What is cut holds exactly the two sections, the forces above City PD (ADR347,
+            // PER-411), the organization's terms (PER-401), agitation's (PER-56) and the doctrine
+            // tree's (PER-403), all written after them, so that a section added after them is not
+            // cut unseen.
             let sections: Vec<&str> = text[cut..]
                 .lines()
                 .filter(|line| line.starts_with('['))
@@ -127,6 +133,8 @@ fn earlier_compilers_keep_their_digests() {
                 sections,
                 [
                     "[city_pd]",
+                    "[state_police]",
+                    "[federal_force]",
                     "[county_review]",
                     "[organizer.organization]",
                     "[organizer.agitation]",

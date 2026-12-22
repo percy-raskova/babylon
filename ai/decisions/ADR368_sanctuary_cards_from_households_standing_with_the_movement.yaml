@@ -1,0 +1,155 @@
+ADR368_sanctuary_cards_from_households_standing_with_the_movement:
+  status: accepted
+  date: '2026-12-18'
+  title: Contact's household cards start with Sanctuary, one card for each household pool whose persons stand at the revolutionary corner, read as the last period closed; informant cards wait on the State tree's informant ruling
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-18 02:55Z, choosing between keeping Contact's decks
+      as they were and drawing them from the county's household corners:
+      "Build household decks".
+    - >-
+      The project's coordinator relaying that choice: start with Sanctuary
+      cards from revolutionary households; informant cards wait on the
+      Director's ADR344 R3 ruling.
+    - ADR344 R3, ADR366 R1, R1.1 and R3, the Contact design (Claude Doc "Babylon combat: Contact"), LEDGER section 1 (Contact built as an exception)
+  context: |
+    The Contact design deals three household cards to the movement
+    (Sanctuary, Tolerance, Intelligence) from households whose Λ is above
+    1, and informant cards to the State from hostile or neutral households.
+    Λ was never built. ADR366 built where each household pool lands each
+    period instead: its persons who went along at one corner, its persons
+    who went without at another, written on each class membership.
+
+    A pool is national and large: the first national periods read about
+    158M proletarian persons in 1,900 pools (ADR366 verification), so a
+    pool is tens of thousands of persons. A pool can only reach the
+    revolutionary corner with an edge to the movement, a member on the
+    organization's roster (ADR366 R3), so the pools that stand with the
+    movement are always among its members' pools.
+
+    The movement's deck is dealt from the organizer state as the period
+    opens, both for the offer the player loads a hand from and for the
+    fight, and a deck that changed between the two refuses the engagement.
+    The class corners are written later in the same tick, at the material
+    period's close, before the organizer's period runs.
+  decision: |
+    R1. SANCTUARY IS THE PERSONS AT THE REVOLUTIONARY CORNER. For each
+    household pool, its revolutionary persons are, summed over its class
+    memberships, its persons who went along where going along lands
+    revolutionary plus its persons who went without where going without
+    lands revolutionary. A pool with any such persons gives the movement
+    one Sanctuary card. A pool with none gives none.
+
+    R2. READ AT THE CLOSE, DEALT THE NEXT PERIOD. The pools are read when
+    the material period closes and kept in the organization's engagement
+    book in household order. The next period's offer and its fight both
+    deal from that book, so the hand the player sealed is the hand fought.
+    A period whose reading finds no pool clears the book's sanctuary.
+
+    R3. THE CARD. Movement side, Eyes lane: the doors a household opens
+    hide the movement from the State's eyes, against the investigator and
+    the dossier. Its count is the pool's revolutionary persons, shown as a
+    number. It is no roster member, so losing it takes no one: no
+    fate falls on a Sanctuary card, and the pool deals it again next period
+    while its persons stand where they stood.
+
+    R4. STRENGTH BY SHARE, IN THIRDS. Thin below a third of the pool's
+    persons, solid below two thirds, heavy from two thirds (Amendment AO).
+    It facilitates play: how much of a household opens its doors reads as
+    one word. It does not detract from realism: a pool where most stand
+    with the movement hides it better than one where a few do, and a
+    headcount band would read every pool of tens of thousands heavy. A
+    principled number would need where in the county the pool's persons
+    live against the fight's hex, which the national pools do not carry.
+
+    R5. NOT YET. Tolerance and Intelligence cards are not built. Informant
+    cards are not built: an informant is node 4 of the State's tree, which
+    ADR344 R3 lists as a new political act needing its own Director
+    ruling, and the state tree keeps it awaiting that ruling. (Amended
+    2026-12-18 by ADR369: the Director approved the informant; informant
+    cards are built there.)
+  consequences: |
+    Positive: the movement's deck grows with the households that stand
+    with it, so provision proven in a fight (ADR366) shows at the next
+    fight's table; the Word lane's win now pays twice, in agitation and in
+    the doors that open.
+    Negative: a Sanctuary card's count is a whole pool's persons, which can
+    read large beside a street fight's handful; R4 keeps its weight to one
+    word, but the number is the pool's, not the street's.
+  open_questions:
+    - >-
+      Whether losing a Sanctuary card should cost the pool anything (a
+      house raided, its persons pushed toward stranded). Not ruled; today
+      nothing falls on it.
+    - >-
+      The count at the fight's hex: a pool's persons are national, and the
+      county share needs pool geography. Not ruled.
+    - >-
+      Informant cards: whether City PD's informant act is approved, and
+      which households give the State informants (liberal, fascist or
+      both). Waits on the Director (ADR344 R3).
+  implementation_status: |
+    Built. babylon-tick class_orientation counts each pool's revolutionary
+    persons (standing_with_the_movement) and returns them from the
+    orientation; material_replay carries them out of the material close;
+    tick_runner keeps them in the organizer state after the period's fight
+    (keep_engagement_sanctuary). babylon-practice-contract adds the
+    Sanctuary card kind (code 13), EngagementSanctuary,
+    EngagementBook.sanctuary and the movement deck's sanctuary cards with
+    sanctuary_strength.
+  verification: |
+    practice-contract tests/engagement.rs
+    households_standing_with_the_movement_give_it_sanctuary: thin, solid
+    and heavy by share, Eyes, Movement, no member, no card for a pool of no
+    one, the same pools deal the same cards.
+    practice-contract tests/organizer/engagement.rs
+    a_kept_sanctuary_is_dealt_by_the_next_periods_deck_and_offer_and_fight_read_the_same_cards:
+    household order, the pool of no one dropped, no book opened for an
+    empty reading, an empty reading clears the sanctuary.
+    babylon-tick class_orientation_tests
+    the_persons_standing_with_the_movement_are_those_whose_corner_is_revolutionary.
+  related:
+    - ADR344_city_pd_detains_known_organizers
+    - ADR366_class_orientation_from_what_each_household_survives_on
+  amendments:
+    - date: '2026-12-18'
+      issue: PER-421
+      change: |
+        The Director ruled the household decks scoped to the fight's county and
+        Sanctuary capped like the informants, for the 2027-01-08 build: "Take
+        all three", then "Put them in Jan 8".
+
+        R6. THE FIGHT'S COUNTY. Each pool's sanctuary row carries the
+        five-digit FIPS code of the county it lives in, the location the
+        state carries for its final-demand principal. A pool that lives in no
+        county deals no card. A fight is dealt only the pools of its own
+        county. A Contact site is one of the agitation terms' two cells or an
+        immediate neighbour of one, and the runtime holds no hex-to-county
+        index, so a fight's county is the organization's home county, the
+        county of the organizer's own household (the rule the doctrine
+        purchase already reads). The close keeps only that county's pools.
+
+        R7. FOUR CARDS AT MOST. After the county scope, the book keeps, and
+        the movement's deck deals, the four pools with the most persons
+        standing with the movement, ties by household, in household order:
+        the same choice and cap as the informants (ADR369 R3, R5). Amendment
+        AO: it facilitates play, since a large movement would otherwise bury
+        the roster's cards under hundreds of Sanctuary cards; it does not
+        detract from realism, since a fight is hidden by the few households
+        near it that open their doors; a principled number would need where
+        in the county each pool's persons live against the fight's hex.
+
+        This settles the open question of the count at the fight's hex only
+        as far as the county: a pool's count is still its whole persons in
+        that county, not the street's. Built in babylon-practice-contract
+        (EngagementSanctuary.county, engagement_household_pools,
+        ENGAGEMENT_SANCTUARY_CARDS_MAX) and babylon-tick
+        (class_orientation residents, material_world engagement_county).
+        Verified by practice-contract tests/organizer/engagement.rs
+        a_fight_is_dealt_only_the_household_pools_of_its_county and
+        the_sanctuary_kept_is_at_most_four_pools_those_with_the_most,
+        tests/engagement.rs
+        the_movement_deck_deals_at_most_four_sanctuary_cards_from_the_pools_with_the_most,
+        and babylon-tick class_orientation_tests
+        a_pools_cards_carry_the_county_it_lives_in_and_a_pool_in_no_county_deals_none.

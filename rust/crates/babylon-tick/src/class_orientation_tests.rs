@@ -3,7 +3,8 @@
 use super::{Corner, Movement, PoolCount, Share, Standing};
 use crate::class_orientation;
 use crate::class_reading::HouseholdStake;
-use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_material_circuit::{FinalDemandPrincipal, FinalDemandPrincipalId};
+use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn principal(byte: u8) -> FinalDemandPrincipalId {
@@ -367,5 +368,72 @@ fn the_persons_who_would_inform_are_the_fascist_corner_and_half_the_liberal_one(
     assert_eq!(
         class_orientation::informing(pool.fascist, pool.liberal).expect("counts"),
         70
+    );
+}
+
+#[test]
+fn a_pools_cards_carry_the_county_it_lives_in_and_a_pool_in_no_county_deals_none() {
+    let residents = [
+        FinalDemandPrincipal {
+            id: principal(1),
+            location: "county:26163".parse().expect("Wayne county"),
+        },
+        FinalDemandPrincipal {
+            id: principal(2),
+            location: "foreign:canada".parse().expect("Canada"),
+        },
+        FinalDemandPrincipal {
+            id: principal(3),
+            location: "county:26125".parse().expect("Oakland county"),
+        },
+    ];
+    let counties = super::counties(&residents);
+    assert_eq!(
+        counties,
+        BTreeMap::from([(principal(1), *b"26163"), (principal(3), *b"26125")]),
+        "a principal abroad lives in no county"
+    );
+    let mut pool = PoolCount::default();
+    pool.add(90, 30, (Corner::Fascist, Corner::Revolutionary))
+        .expect("thirty of ninety went without");
+    let (mut sanctuary, mut informants) = (Vec::new(), Vec::new());
+    for byte in [1, 2, 3] {
+        pool.deal(principal(byte), &counties, &mut sanctuary, &mut informants)
+            .expect("counts");
+    }
+    assert_eq!(
+        sanctuary,
+        vec![
+            EngagementSanctuary {
+                household: [1; 32],
+                persons: 30,
+                of: 90,
+                county: *b"26163",
+            },
+            EngagementSanctuary {
+                household: [3; 32],
+                persons: 30,
+                of: 90,
+                county: *b"26125",
+            },
+        ]
+    );
+    assert_eq!(
+        informants,
+        vec![
+            EngagementInformant {
+                household: [1; 32],
+                persons: 60,
+                of: 90,
+                county: *b"26163",
+            },
+            EngagementInformant {
+                household: [3; 32],
+                persons: 60,
+                of: 90,
+                county: *b"26125",
+            },
+        ],
+        "the pool abroad is at no fight's table"
     );
 }

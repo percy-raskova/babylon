@@ -1,5 +1,5 @@
 //! The Program 27 kernel: scalars, `Currency`, `ContentDigest`, the sim clock,
-//! the event-bus port, and the RNG service (spec §6, §9). No `unsafe`; every
+//! and the RNG service (spec §6, §9). No `unsafe`; every
 //! public item is doc-commented (`RUSTDOCFLAGS='-D warnings' cargo doc` gate).
 
 pub mod clock;
@@ -7,7 +7,6 @@ pub mod content_digest;
 pub mod currency;
 pub mod economic_identity;
 pub mod economic_location;
-pub mod event_bus;
 pub mod geography;
 pub mod grid;
 mod h3_cell_id;

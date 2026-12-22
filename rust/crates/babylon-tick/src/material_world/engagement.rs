@@ -12,12 +12,31 @@
 use std::collections::BTreeSet;
 
 use babylon_kernel::replay::RngSeedContext;
+use babylon_material_circuit::MaterialCircuitState;
 use babylon_practice_contract::{
     EngagementCard, EngagementStateSide, OrganizationMemberId, OrganizerConfig, OrganizerState,
     StateForces,
 };
 
+use super::doctrine_purchase;
 use super::{CityPdRegister, MaterialWorldError};
+
+/// The county `config`'s organization fights its engagements in, as its five-digit FIPS code: its
+/// home county ([`doctrine_purchase::home_county`]), the county of the organizer's own household.
+///
+/// A Contact site is one of the agitation terms' two cells, the hexes of the organization's own
+/// workplace and neighbourhood, or an immediate neighbour of one (`is_legal_site`), and the
+/// runtime holds no hex-to-county index, so every site's county is the organization's own. A
+/// fight's household decks deal only the pools of this county (ADR368 and ADR369 as amended
+/// 2026-12-18). None where the organization has no home county: its fights deal no household
+/// card.
+#[must_use]
+pub(crate) fn engagement_county(
+    state: &MaterialCircuitState,
+    config: &OrganizerConfig,
+) -> Option<[u8; 5]> {
+    doctrine_purchase::home_county(state, config).map(|county| county.geoid().as_bytes())
+}
 
 /// What an engagement at one site is dealt in one period.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +56,8 @@ pub struct EngagementOffer {
 }
 
 /// The engagement `config`'s organization would be dealt at `site` in `period`, from its
-/// `opening` book with the members of `held` held, City PD's opening register and `forces`.
+/// `opening` book with the members of `held` held, City PD's opening register and `forces`; its
+/// household cards are those of the site's county, read from `circuit` ([`engagement_county`]).
 ///
 /// # Errors
 ///
@@ -47,6 +67,7 @@ pub struct EngagementOffer {
     reason = "the offer reads each opening register section by name"
 )]
 pub(crate) fn offer(
+    circuit: &MaterialCircuitState,
     city_pd: Option<&CityPdRegister>,
     forces: &StateForces,
     rng: RngSeedContext<'_>,
@@ -56,7 +77,9 @@ pub(crate) fn offer(
     held: &BTreeSet<OrganizationMemberId>,
     site: u64,
 ) -> Result<EngagementOffer, MaterialWorldError> {
-    let deck = babylon_practice_contract::organizer_movement_deck(config, opening, site, held);
+    let county = engagement_county(circuit, config);
+    let deck =
+        babylon_practice_contract::organizer_movement_deck(config, opening, site, county, held);
     // City PD runs informants only once the State's tree holds the node (ADR369 R1).
     let informant = city_pd
         .and_then(|pd| pd.state_tree.as_ref())
@@ -74,6 +97,7 @@ pub(crate) fn offer(
         forces,
         period,
         informant,
+        county,
     );
     let key = babylon_practice_contract::engagement_key(
         rng.session,

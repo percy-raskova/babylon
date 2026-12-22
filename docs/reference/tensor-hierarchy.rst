@@ -4,6 +4,23 @@
 Tensor Hierarchy Reference
 =================================
 
+.. note::
+
+   **Department III is Babylon's own category.** The Director ruled on
+   2026-12-18 to keep it as Babylon's own, drawn from Leopoldina Fortunati's
+   *The Arcane of Reproduction* and Silvia Federici's work on wages for
+   housework. It is not in Marx, whose reproduction schemes have two
+   departments (Department II split into IIa and IIb in *Capital* Volume II,
+   chapter 20), and neither Fortunati nor Federici defines a department.
+   Elsewhere in Marxist writing "Department III" means luxuries
+   (Tugan-Baranovsky, Bortkiewicz), money material (Luxemburg), means of
+   destruction (Mandel) or wage goods (Kalecki).
+
+   The model on this page belonged to the retired Python engine and is not in
+   the live game. When Department III returns, its unpaid hours are kept
+   outside the value accounts, so wages are not counted twice. See the
+   2026-12-18 entry in ``ai/decisions/LEDGER.md``.
+
 .. contents:: Table of Contents
    :local:
    :depth: 2

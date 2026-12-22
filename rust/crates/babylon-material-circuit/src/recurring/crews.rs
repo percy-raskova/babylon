@@ -6,6 +6,7 @@
 //! before it pays its owners, the money of the crew that was asked of it where that is more.
 
 use std::collections::BTreeMap;
+use std::result::Result as StdResult;
 
 use crate::equipment::need;
 use crate::financial::follow;
@@ -13,7 +14,7 @@ use crate::{CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCi
 use crate::{ReplenishmentPolicy, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
 
-type Result<T> = std::result::Result<T, MaterialCircuitError>;
+type Result<T> = StdResult<T, MaterialCircuitError>;
 
 /// Whether the catalog's workplaces hold the money of their crews back (ADR383).
 pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {

@@ -729,9 +729,10 @@ fn read_places(
 /// Bands one place's household groups by the rule of thirds and reads each group's lumpen.
 ///
 /// The groups are taken in principal order and their crews in member order, as the County Review
-/// takes them. A group's excluded adults are its working-age residents beyond its people at work
+/// takes them. A group's adults outside labour are its working-age residents beyond its people at work
 /// and in reserve, every one of whom is counted against the working-age adults first, so that no
-/// person in the labour force is read as excluded. They are apportioned over the group's
+/// person in the labour force is read as excluded. Its excluded adults are the part of them that no housework,
+/// study, illness or retirement keeps there (`OUTSIDE_LABOUR_RELATIONS_BPS`). They are apportioned over the group's
 /// households in the bottom 50% and above it by largest remainder, so a group that straddles the
 /// line gives the bottom 50% exactly its households' share and the top tenth none.
 fn read_place(
@@ -846,8 +847,15 @@ fn band_place(
     Ok((place, crews))
 }
 
-/// One group's lumpen: its excluded working-age adults apportioned over its `bottom` 50%
-/// households and those `above` the line.
+/// Of every 10,000 working-age adults outside work and the job search, those who gave no relation to labour that
+/// keeps them there: neither housework, study, illness or disability, nor retirement. Housework is reproductive
+/// labour (Department III), and Capital I, chapter 25, puts those unable to work in pauperism, apart from the
+/// lumpen (ADR372). Observed: BLS, "Why did labor force nonparticipation increase from 1999 to 2022?", Monthly
+/// Labor Review, 2024, table 2, ages 20 to 64 in 2022: 2,521 thousand of 39,394 thousand gave other reasons.
+const OUTSIDE_LABOUR_RELATIONS_BPS: u64 = 640;
+
+/// One group's lumpen: its excluded working-age adults, less those who do housework, study, cannot work or have
+/// retired, apportioned over its `bottom` 50% households and those `above` the line.
 fn group_lumpen(
     amounts: &Amounts,
     household: NodeId,
@@ -866,21 +874,29 @@ fn group_lumpen(
         add(&mut labour_force, *at_work)?;
         add(&mut labour_force, *seeking)?;
     }
-    let excluded = residents.working_age.saturating_sub(labour_force);
-    Ok(if bottom == 0 {
-        0
-    } else {
-        let shares = babylon_practice_contract::split_by_largest_remainder(
-            u128::from(excluded),
-            &[bottom, above],
-        )
+    let outside = residents.working_age.saturating_sub(labour_force);
+    let excluded = first_part(
+        outside,
+        [
+            OUTSIDE_LABOUR_RELATIONS_BPS,
+            10_000 - OUTSIDE_LABOUR_RELATIONS_BPS,
+        ],
+    )?;
+    if bottom == 0 {
+        return Ok(0);
+    }
+    first_part(excluded, [bottom, above])
+}
+
+/// The first part of `total` split over two weights by largest remainder.
+fn first_part(total: u64, weights: [u64; 2]) -> Result<u64, ClassReadingError> {
+    let parts = babylon_practice_contract::split_by_largest_remainder(u128::from(total), &weights)
         .map_err(ClassReadingError::Bands)?;
-        let share = shares
-            .first()
-            .copied()
-            .ok_or(ClassReadingError::Arithmetic)?;
-        u64::try_from(share).map_err(|_| ClassReadingError::Arithmetic)?
-    })
+    let part = parts
+        .first()
+        .copied()
+        .ok_or(ClassReadingError::Arithmetic)?;
+    u64::try_from(part).map_err(|_| ClassReadingError::Arithmetic)
 }
 
 /// The band totals of every place, top first, in `LUMPEN` hyperedge order.

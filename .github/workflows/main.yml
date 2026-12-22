@@ -201,11 +201,14 @@ jobs:
           DOWNLOAD="$PWD/dist/release/unpacked/babylon-${RELEASE_VERSION}-linux-x86_64"
           docker run --rm --network host \
             -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/tools/install_ci_apt_packages.sh:/install-packages:ro" \
             -v "$DOWNLOAD:$DOWNLOAD" -w "$DOWNLOAD" "$DEBIAN_IMAGE" bash -euc '
-              apt-get update -qq
-              apt-get install -y -qq --no-install-recommends docker.io docker-compose python3 \
+              # The image runs as root and has no sudo; the bounded helper asks for it.
+              printf "#!/bin/sh\nshift\nexec \"\$@\"\n" > /usr/local/bin/sudo
+              chmod +x /usr/local/bin/sudo
+              /install-packages docker.io docker-compose python3 \
                 libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 \
-                libx11-6 libxi6 libxrandr2 libxcursor1 libvulkan1 mesa-vulkan-drivers > /dev/null
+                libx11-6 libxi6 libxrandr2 libxcursor1 libvulkan1 mesa-vulkan-drivers
               if ldd bin/* | grep "not found"; then exit 1; fi
               ./babylon --smoke
               ./babylon --stop-database'

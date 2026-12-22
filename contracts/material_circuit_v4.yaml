@@ -552,23 +552,26 @@ market_clearing:
     receipt names the money put in. A catalog that does not set the flag puts in the whole money or nothing
   PER380_public_grants_cover_shortfalls: >-
     one asking and no stored field, allowed only where public budgets follow receipts or spend idle cash (ADR381).
-    From the second period a provider operating grant is offered no more than its workplace's cash lacks of its
-    payout floor, its need of a period (the wages and inputs of its standing plan at their prices) and the price of
-    the machines that plan runs and it does not hold, read as its account funds, and a grant capped at nothing
-    writes no receipt. A workplace with such a grant keeps back its equipment floor, and not its need of a period,
-    when it saves for machines and buys them. What the grants leave
-    of the budget of an account without a debt book is offered to the account's household support rows in
-    proportion to their amounts; an account with a book keeps it. A catalog that sets the flag writes u16 45 after
-    version 42 where that is written, else after every version before it, and before every other version, then the
-    bytes the same catalog writes without it. A catalog that does not set the flag offers each row its share
+    From the second period a provider operating grant is offered no more than its workplace's cash lacks of the money
+    it plans its next crew on, its need of a period (the wages and inputs of its standing plan at their prices) and
+    the price of the machines that plan runs and it does not hold, read as its account funds, and a grant capped at
+    nothing writes no receipt. The money of the next crew (ADR384) is the larger of the payout floor and what the
+    standing plan pays as a period opens, in wages and services, as far as its machines run it. A workplace with such
+    a grant holds that money back at the close before it pays its owners, and not its need of a period beside it when
+    it saves for machines and buys them. What the grants leave of the budget of an account without a debt book is
+    offered to the account's household support rows in proportion to their amounts; an account with a book keeps it. A
+    catalog that sets the flag writes u16 45 after version 42 where that is written, else after every version before
+    it, and before every other version, then the bytes the same catalog writes without it. A catalog that does not set
+    the flag offers each row its share
   PER380_payouts_without_period_cap: >-
     one asking and no stored field (ADR381). Where it is set, a workplace pays its owners its captured fraction of
     what it earned in the period after its fund for equipment, as far as its cash above its floor pays; the period cap
     of its payout policy holds nothing back. Its floor is then the larger of the captured one and the money it opens
     the next period on, which is what it paid its people in the period and the price of the services its standing plan
-    takes (ADR383); a workplace with a public operating grant keeps the captured floor. A catalog that sets the flag
-    writes u16 46 after version 45 where that is written, else after every version before it, and before every other
-    version, then the bytes the same catalog writes without it. A catalog that does not set the flag keeps the cap
+    takes (ADR383); a workplace with a public operating grant that covers its need follows
+    public_grants_cover_shortfalls. A catalog that sets the flag writes u16 46 after version 45 where that is written,
+    else after every version before it, and before every other version, then the bytes the same catalog writes without
+    it. A catalog that does not set the flag keeps the cap
   PER370_equipment_fund_counts_savings: >-
     one asking and no stored field, read only where the equipment fund is asked (ADR382). Where it is set, a
     workplace's fund counts against the price of every machine its plan runs and it does not hold (on hand or on

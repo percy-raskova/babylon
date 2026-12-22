@@ -268,17 +268,18 @@ fn nothing_is_put_by_for_a_machine_the_plan_leaves_idle() {
     assert_eq!(paid_and_retained(&closed), (100, 0));
 }
 
-/// What a workplace whose owner took all of the first period's grant is granted in the second.
-fn granted_next(world: &World) -> i128 {
+/// What a workplace holds after its owner was paid of the first period's grant, and what it is granted in the second.
+fn held_and_granted_next(world: &World) -> (i128, i128) {
     let first = closed(world);
-    assert_eq!(support::cash(&first.state, support::buyer()), 0);
+    let held = support::cash(&first.state, support::buyer());
     let state = with_a_plan_standing(first.state, world.plan);
-    babylon_material_circuit::advance_material_circuit(&world.catalog(), &state)
+    let granted = babylon_material_circuit::advance_material_circuit(&world.catalog(), &state)
         .expect("the second close")
         .public_budgets
         .iter()
         .map(|row| row.paid.micro_units())
-        .sum()
+        .sum();
+    (held, granted)
 }
 
 #[test]
@@ -289,6 +290,19 @@ fn a_grant_covers_the_machine_that_wears_out_with_the_need_of_a_period() {
     wearing.wage = 3;
     let mut lasting = wearing.clone();
     lasting.service_left = None;
-    assert_eq!(granted_next(&lasting), 6);
-    assert_eq!(granted_next(&wearing), 26);
+    assert_eq!(held_and_granted_next(&lasting), (6, 6));
+    assert_eq!(held_and_granted_next(&wearing), (6, 26));
+}
+
+#[test]
+fn a_granted_workplace_holds_the_money_of_its_whole_plan_as_it_plans() {
+    // ADR384: the owner is paid after the wages of the standing plan's two batches, 3 each.
+    let mut world = with_a_machine_wearing_out(2, false);
+    world.service_left = None;
+    world.wage = 3;
+    world.rules.covers = true;
+    assert_eq!(paid_and_retained(&closed(&world)), (94, 6));
+    // Without grants that cover its need the owner takes it all, and the workplace plans its crew on nothing.
+    world.rules.covers = false;
+    assert_eq!(paid_and_retained(&closed(&world)), (100, 0));
 }

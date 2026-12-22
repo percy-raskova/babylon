@@ -180,8 +180,8 @@ impl FinancialClose {
         let period = state.period;
         let follows = follow::applies(catalog, period);
         let covers = follows && follow::covers_shortfalls(catalog);
-        let needs = if covers {
-            crate::equipment::need::with_machines(catalog, state)?
+        let keeps = if covers {
+            follow::keeps(catalog, state)?
         } else {
             BTreeMap::new()
         };
@@ -202,22 +202,6 @@ impl FinancialClose {
             .map_or(&[][..], |r| r.replenishment.as_slice());
         // Allocations are sorted by account, so each account's rows are contiguous and keep that order.
         let allocations = &e.financial.public_allocations;
-        // What each workplace keeps where grants cover a shortfall (ADR381): the floor under which it pays its
-        // owners nothing, what its standing plan costs it in a period, in wages and inputs, and the price of the
-        // machines that plan runs and it does not hold.
-        let keeps: BTreeMap<SiteId, Currency> = if covers {
-            e.financial
-                .distributions
-                .iter()
-                .map(|r| {
-                    let need = needs.get(&r.issuer_site_id).copied().unwrap_or(0);
-                    let kept = super::add(r.cash_floor, Currency::from_micro_units(need))?;
-                    Ok((r.issuer_site_id, kept))
-                })
-                .collect::<Result<_>>()?
-        } else {
-            BTreeMap::new()
-        };
         for budget in &e.financial.public_budgets {
             let account = budget.public_account;
             let cash = e.book.cash(AccountId::Public(account))?;
@@ -602,16 +586,13 @@ impl FinancialClose {
         movements: &mut Vec<MoneyTransferReceipt>,
     ) -> Result<()> {
         // Without a period cap (ADR381) an issuer pays its owners all its fraction of its earnings that its cash pays,
-        // but for the money it opens the next period on (ADR383).
+        // but for the money it opens the next period on (ADR383); a workplace with a grant keeps its next crew's money
+        // under either rule (ADR384).
         let uncapped = catalog
             .market_clearing
             .as_ref()
             .is_some_and(|policy| policy.payouts_without_period_cap);
-        let opens_on = if uncapped {
-            follow::opens_on(catalog, state, costs)?
-        } else {
-            BTreeMap::new()
-        };
+        let opens_on = follow::opens_on(catalog, state, costs, uncapped)?;
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
         };

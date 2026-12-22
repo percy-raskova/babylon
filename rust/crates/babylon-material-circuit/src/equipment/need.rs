@@ -109,8 +109,9 @@ pub(crate) fn with_machines(
     Ok(needs)
 }
 
-/// What each workplace keeps back of its cash for the next period when it buys machines or saves for them: its need
-/// of a period; nothing where a public grant covers that need at the next open (ADR381).
+/// What each workplace keeps back of its cash above its floor for the next period when it buys machines or saves for
+/// them: its need of a period; where a public grant covers that need at the next open (ADR381), only what the money
+/// it plans its next crew on is more than its floor (ADR384).
 ///
 /// # Errors
 /// As `of_sites`.
@@ -119,8 +120,8 @@ pub(crate) fn kept_back(
     state: &MaterialCircuitState,
 ) -> Result<BTreeMap<SiteId, i128>> {
     let mut needs = of_sites(catalog, state)?;
-    for site in crate::financial::follow::granted(catalog, state) {
-        needs.remove(&site);
+    for (site, money) in crate::financial::follow::crew_money(catalog, state)? {
+        needs.insert(site, money.above_floor()?);
     }
     Ok(needs)
 }
@@ -150,10 +151,23 @@ pub(crate) fn of_services(
     of_plans(catalog, state, Counted::Services)
 }
 
+/// What every site's standing plan costs it as a period opens (ADR384): the wages of its hours and the services they
+/// take.
+///
+/// # Errors
+/// As `of_sites`.
+pub(crate) fn of_crews(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    of_plans(catalog, state, Counted::WagesAndServices)
+}
+
 /// What a reading of the plans counts of a batch's cost.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Counted {
     WagesAndInputs,
+    WagesAndServices,
     Services,
 }
 
@@ -187,7 +201,7 @@ fn of_plans(
         .map(|row| (row.process_id, row.site_id))
         .collect();
     let labour = crate::technique::labour_rows(catalog, state)?;
-    for row in labour.iter().filter(|_| counted == Counted::WagesAndInputs) {
+    for row in labour.iter().filter(|_| counted != Counted::Services) {
         let Some(&site) = sites.get(&row.process_id) else {
             continue;
         };

@@ -168,6 +168,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR384](ADR384_a_public_workplace_holds_the_money_of_its_next_crew.yaml) | 2026-12-22 | accepted | In the adjusted economy a public workplace whose grants cover its need also holds the wages and services of its next crew as it plans, because it plans at the close and is paid at the open, so schools, hospitals and offices work at full st… |  |
 | [ADR383](ADR383_owners_are_paid_after_the_money_a_workplace_opens_on.yaml) | 2026-12-22 | accepted | In the adjusted economy a workplace pays its owners after the money it opens the next period on, so a business that grows keeps the wages and the services of its larger crew |  |
 | [ADR382](ADR382_a_workplace_saves_only_what_a_machine_still_lacks.yaml) | 2026-12-22 | accepted | In the adjusted economy a workplace sets aside for machines, those that wear out with those it wants more, only what they still lack beyond the money it has saved, and pays its owners the rest |  |
 | [ADR381](ADR381_a_grant_covers_what_a_public_workplace_needs.yaml) | 2026-12-22 | accepted | In the adjusted economy a public workplace is granted what it needs and no more, what is left of a public budget goes to the people out of work, and no workplace holds back earnings above a cap, so public money stops piling up |  |

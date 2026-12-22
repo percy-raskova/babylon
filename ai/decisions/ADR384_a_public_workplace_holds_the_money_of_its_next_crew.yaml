@@ -1,0 +1,69 @@
+ADR384_a_public_workplace_holds_the_money_of_its_next_crew:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a public workplace whose grants cover its need also holds the wages and services of its next crew as it plans, because it plans at the close and is paid at the open, so schools, hospitals and offices work at full strength again
+  issue: PER-380
+  evidence_class: Derived (ADR381; ADR314 A5, the bound on hiring)
+  authority:
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "A slump is fine, a one-way slide
+      is not."
+    - >-
+      ADR314 A5 and A6: at a close no workplace hires for the next period
+      more hours than its money pays.
+    - >-
+      PER-380 ruling (2026-12-03, coordinator under the Director's
+      delegation): a public budget follows its receipts.
+  context: |
+    ADR381 grants a public workplace, as a period opens, what its cash lacks
+    of its floor and of the whole cost of its standing plan. But a workplace
+    settles its next crew one step earlier, at the close, and hires no more
+    hours than the cash it holds then can pay. By that time it had spent the
+    grant and paid what was left above its floor back to the public account.
+    The floor is the opening's payroll. It never had the services in it, and
+    wages and prices rose above it.
+
+    So each close cut the crew, each open brought the money for the whole
+    plan, and each close sent back what the smaller crew had not used. Under
+    `adjusted/tick-third` the counties' public workplaces planned 1,490
+    million hours at period 1 and 914 at period 4, with 586 more asked for
+    and cut for want of money. Detroit's planned 15.9 and then 8.9. Abroad
+    they planned 52,000 at the opening and 16,200 at period 20. The public
+    accounts of Sub-Saharan Africa got back 27 (thousand million dollars) of
+    a grant of 34 at period 12, while their workplaces worked a fifth of
+    what was asked of them.
+  decision: |
+    R1. A public workplace whose need is covered by a grant holds back, before
+    it pays its owner, the larger of its captured floor and the money of its
+    next crew: the wages of its standing plan, as far as its machines run
+    it, and the price of the services that plan takes.
+
+    R2. Its grant covers what its cash lacks of that sum, of its need of a
+    period and of the price of the machines its plan lacks. The plan is the
+    standing one, not what the last crew worked, so a workplace that has
+    been cut is brought back to its plan.
+
+    R3. When it buys machines or saves for them it keeps the same sum back.
+  measured: |
+    MEASURED384
+  alternatives_rejected:
+    - >-
+      Let the bound on hiring count the grant that is to come: the budget is
+      known only when the period opens, and a crew hired on a grant that a
+      short budget cuts would stand unpaid.
+    - >-
+      Leave public workplaces out of the bound: they would hire what a poor
+      county cannot pay.
+  consequences: |
+    A public account pays the sum once and gets less back from its
+    workplaces at each close, so a budget is about what its services cost.
+    What it has left still goes to people out of work (ADR381 R2). Catalogs
+    that do not set `public_grants_cover_shortfalls` keep every byte.
+  verification:
+    - tests/equipment_orders/fund.rs a_granted_workplace_holds_the_money_of_its_whole_plan_as_it_plans
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR381_a_grant_covers_what_a_public_workplace_needs
+    - ADR383_owners_are_paid_after_the_money_a_workplace_opens_on

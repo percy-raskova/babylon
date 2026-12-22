@@ -46,8 +46,8 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
     R2. Goods it uses up or sells are not counted. They are bought at the
     close, out of the period's sales, before the owners are paid.
 
-    R3. A workplace whose need a public grant covers at the open (ADR381)
-    keeps its captured floor only, or the same money would be held twice.
+    R3. A workplace whose need a public grant covers (ADR381) follows
+    ADR384.
   measured: |
     MEASURED383
   alternatives_rejected:
@@ -73,3 +73,4 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
     - ADR266
     - ADR343_the_economy_is_good_enough_for_a_game
     - ADR381_a_grant_covers_what_a_public_workplace_needs
+    - ADR384_a_public_workplace_holds_the_money_of_its_next_crew

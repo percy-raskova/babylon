@@ -49,8 +49,8 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
     its payout floor, its need of a period (the wages and inputs of its
     standing plan at their prices, the figure the equipment decision already
     keeps back, PER-379) and the price of the machines that plan runs and it
-    does not hold. Its need of the next period is granted at the next open,
-    so its purchase of machines keeps back the floor only.
+    does not hold. ADR384 says what that floor is and what its purchase of
+    machines keeps back.
 
     R2. What the grants leave of a budget is offered to the account's
     household support rows in proportion to their amounts. Those rows pay
@@ -100,3 +100,4 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
     - ADR379_makers_close_their_gap_a_part_a_period
     - ADR380_an_owner_restarts_the_part_it_can_pay
     - ADR383_owners_are_paid_after_the_money_a_workplace_opens_on
+    - ADR384_a_public_workplace_holds_the_money_of_its_next_crew

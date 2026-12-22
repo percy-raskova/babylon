@@ -133,9 +133,9 @@ pub(crate) fn covers_shortfalls(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.public_grants_cover_shortfalls)
 }
 
-/// The money every issuer opens the next period on (ADR383): what it paid its people in this period and the price of
-/// the services its standing plan takes. Its owners are paid after it. A workplace with a public grant has no row: the
-/// grant brings that money at the open (ADR381).
+/// The money every issuer opens the next period on: what it paid its people in this period and the price of the
+/// services its standing plan takes, where payouts are `uncapped` (ADR383), and for a workplace with a public grant
+/// that covers its need the money it plans its next crew on (ADR384). Its owners are paid after it.
 ///
 /// # Errors
 /// What the reading of the plans' services or of the period's pay refuses; a sum that does not fit.
@@ -143,27 +143,32 @@ pub(super) fn opens_on(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     costs: &CostClose,
+    uncapped: bool,
 ) -> Result<BTreeMap<SiteId, Currency>> {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(BTreeMap::new());
     };
-    let services = crate::equipment::need::of_services(catalog, state)?;
-    let granted = granted(catalog, state);
-    economy
-        .financial
-        .distributions
+    let crews = crew_money(catalog, state)?;
+    let mut opens: BTreeMap<SiteId, Currency> = crews
         .iter()
-        .map(|row| row.issuer_site_id)
-        .filter(|site| !granted.contains(site))
-        .map(|site| {
+        .map(|(&site, money)| (site, money.kept()))
+        .collect();
+    if !uncapped {
+        return Ok(opens);
+    }
+    let services = crate::equipment::need::of_services(catalog, state)?;
+    for row in &economy.financial.distributions {
+        let site = row.issuer_site_id;
+        if !crews.contains_key(&site) {
             let taken = services.get(&site).copied().unwrap_or(0);
             let money = super::add(
                 costs.paid_to_people(site)?,
                 Currency::from_micro_units(taken),
             )?;
-            Ok((site, money))
-        })
-        .collect()
+            opens.insert(site, money);
+        }
+    }
+    Ok(opens)
 }
 
 /// The workplaces whose need of a period a public grant covers at the next open (ADR381): those with a standing
@@ -187,9 +192,95 @@ pub(crate) fn granted(catalog: &MaterialCatalog, state: &MaterialCircuitState) -
         .collect()
 }
 
-/// What a provider's cash lacks of what it keeps (ADR381): the floor under which it pays its owners nothing, its
-/// need of a period and the price of the machines its plan runs and it does not hold, less its cash, never under
-/// nothing.
+/// The money a workplace with a public grant plans its next crew on (ADR384). It plans at the close and its grant comes
+/// at the open, so it must hold that money as it plans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CrewMoney {
+    /// The captured floor under which it pays its owners nothing.
+    floor: Currency,
+    /// What its standing plan pays as a period opens, in wages and services.
+    crew: Currency,
+}
+
+impl CrewMoney {
+    /// What it holds back at a close: its floor, or the crew's money where that is more.
+    pub(super) fn kept(self) -> Currency {
+        self.floor.max(self.crew)
+    }
+    /// What it holds back above its floor.
+    ///
+    /// # Errors
+    /// `Arithmetic` for a difference that does not fit.
+    pub(crate) fn above_floor(self) -> Result<i128> {
+        Ok(super::sub(self.kept(), self.floor)?.micro_units())
+    }
+}
+
+/// The money of the next crew of every workplace with a public grant that covers its need; none where the market
+/// policy does not ask for such grants.
+///
+/// # Errors
+/// What the reading of the plans refuses.
+pub(crate) fn crew_money(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, CrewMoney>> {
+    let granted = granted(catalog, state);
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(BTreeMap::new());
+    };
+    if granted.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let crews = crate::equipment::need::of_crews(catalog, state)?;
+    Ok(economy
+        .financial
+        .distributions
+        .iter()
+        .filter(|row| granted.contains(&row.issuer_site_id))
+        .map(|row| {
+            let crew = crews.get(&row.issuer_site_id).copied().unwrap_or(0);
+            let money = CrewMoney {
+                floor: row.cash_floor,
+                crew: Currency::from_micro_units(crew),
+            };
+            (row.issuer_site_id, money)
+        })
+        .collect())
+}
+
+/// What each workplace that has owners keeps where grants cover a shortfall (ADR381): the money it plans its next crew
+/// on, its floor at least (ADR384), what its standing plan costs it in a period, in wages and inputs, and the price of
+/// the machines that plan runs and it does not hold.
+///
+/// # Errors
+/// What the reading of the plans refuses; a sum that does not fit.
+pub(super) fn keeps(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, Currency>> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(BTreeMap::new());
+    };
+    let needs = crate::equipment::need::with_machines(catalog, state)?;
+    let crews = crew_money(catalog, state)?;
+    economy
+        .financial
+        .distributions
+        .iter()
+        .map(|row| {
+            let site = row.issuer_site_id;
+            let need = needs.get(&site).copied().unwrap_or(0);
+            let holds = crews
+                .get(&site)
+                .map_or(row.cash_floor, |money| money.kept());
+            Ok((site, super::add(holds, Currency::from_micro_units(need))?))
+        })
+        .collect()
+}
+
+/// What a provider's cash lacks of what it keeps (ADR381): the money it plans its next crew on (ADR384), its need of a
+/// period and the price of the machines its plan runs and it does not hold, less its cash, never under nothing.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.

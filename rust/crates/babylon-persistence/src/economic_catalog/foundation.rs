@@ -8,6 +8,7 @@ use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::PayFightWeighings;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::CityPdCaseStatus;
+use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::{CityPdConfig, DetentionTerms, StateForces};
 use babylon_tick::material_world::{
@@ -230,13 +231,37 @@ impl CapturedEconomicCatalog {
     /// The pay fight's section as the campaign opens (ADR323): an empty book and no orders, exactly where the
     /// captured national policy switches the weighings on; absent otherwise, so such a world keeps its bytes.
     pub(crate) fn initial_pay_fight(&self) -> Option<PayFightRegister> {
-        let policy = self
-            .input
+        let policy = self.game_policy()?;
+        (policy.pay_fight_weighings == PayFightWeighings::On).then(PayFightRegister::opening)
+    }
+
+    /// The county's government as the campaign opens (ADR364; elections and government design,
+    /// F.3 steps 4 and 13): the Commission's terms, its calendar, its filing fee, its parties and
+    /// the lines its seats open on, and the incumbents who hold every seat,
+    /// exactly where the captured national policy has a `[county_government]` table and the world
+    /// opens with the county's section. The terms are held beside the register, never in its
+    /// bytes, so a world without them keeps its bytes.
+    /// # Errors
+    /// Refuses a table for another county than the county review's.
+    pub(crate) fn initial_county_government(
+        &self,
+    ) -> Result<Option<CountyGovernmentTerms>, EconomicCatalogError> {
+        let (Some(opening), Some(policy)) = (self.county_review_opening(), self.game_policy())
+        else {
+            return Ok(None);
+        };
+        crate::national_economy::county_review::county_government_terms(
+            &policy,
+            opening.config.county,
+        )
+    }
+
+    fn game_policy(&self) -> Option<NationalGamePolicy> {
+        self.input
             .sources
             .iter()
             .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
-            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())?;
-        (policy.pay_fight_weighings == PayFightWeighings::On).then(PayFightRegister::opening)
+            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
     }
 
     /// The class layer's ledger as the campaign opens (PER-412): the opening's stock valued at its recipe hours

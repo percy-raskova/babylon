@@ -1,0 +1,801 @@
+//! The words of the county's government page (ADR364; elections and government design G.3, D,
+//! L.3): the Commission seat by seat, the cycle's dates and the periods left to each, the counts
+//! as they stand with every row they hold, the law over the county with each row's status, the
+//! motion, the roll call seat by seat, the lapses, Michigan's election law, the closed roads and
+//! the county's ledger.
+//!
+//! Every count and every roll call opens on its rows (design L.3, nested explanations). A value
+//! the page does not hold is said to be not held, with its name and why, and is never shown as a
+//! zero (UI-07).
+//!
+//! This module is pure: it reads no resource and no database.
+
+use std::fmt::Write as _;
+
+use babylon_persistence::national_economy::government::{
+    ClosedRoadKind, ContestPage, CountyGovernmentPage, CountyLedgerPage, CyclePage, Known, LawLine,
+    NotHeld, PrimaryPage,
+};
+use babylon_persistence::runtime_session::{self, CountyReviewProjection};
+use babylon_practice_contract::{
+    Candidacy, CountyLapsedMotion, CountyMotion, CountyRollCall, EnactingAct, Filing,
+    LawJurisdiction, LawRow, LawRowId, LawStatus, LawValue, Lever, Nominee, OrganizerBill,
+    OrganizerElectionBook, OrganizerStrikeTerms, PartyLine, PositionKey, Road, RowCount, SeatVote,
+    MICHIGAN,
+};
+
+use crate::human_numbers;
+
+/// How the page names the organizations it lists: ours, and the one that holds the body.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Names<'a> {
+    /// Our organization, by the actor identity the organizer uses.
+    pub(super) ours: Option<u64>,
+    /// The organization that holds the body's majority, if one does.
+    pub(super) holds_body: Option<u64>,
+    /// The county's roster, for a position's name.
+    pub(super) county: Option<&'a CountyReviewProjection>,
+}
+
+impl<'a> Names<'a> {
+    /// The names of `page`, with `ours` as our organization.
+    pub(super) fn of(
+        page: &CountyGovernmentPage,
+        ours: Option<u64>,
+        county: Option<&'a CountyReviewProjection>,
+    ) -> Self {
+        Self {
+            ours: page.organization.or(ours),
+            holds_body: page.held_by,
+            county,
+        }
+    }
+
+    /// An organization: us, the body's holder, or its number.
+    pub(super) fn organization(self, organization: u64) -> String {
+        if Some(organization) == self.ours {
+            "us".into()
+        } else if Some(organization) == self.holds_body {
+            format!("organization {organization}, which holds the body")
+        } else {
+            format!("organization {organization}")
+        }
+    }
+
+    /// A position of the county's roster.
+    pub(super) fn position(self, key: PositionKey) -> String {
+        self.county.map_or_else(
+            || {
+                format!(
+                    "{} · budget group {} · {} at work · {} looking for work",
+                    runtime_session::band_label(key.band),
+                    key.group,
+                    key.at_work,
+                    key.seeking
+                )
+            },
+            |county| super::county::name_of(county, key),
+        )
+    }
+}
+
+/// A count with its noun, in the singular for one.
+pub(super) fn counted(count: u64, one: &str, many: &str) -> String {
+    format!(
+        "{} {}",
+        human_numbers::grouped(u128::from(count)),
+        if count == 1 { one } else { many }
+    )
+}
+
+/// A party's line, or none.
+pub(super) fn line_words(line: Option<PartyLine>) -> String {
+    line.map_or_else(
+        || "no party's line".into(),
+        |line| format!("{}'s line", line.name()),
+    )
+}
+
+/// A road to the general election.
+pub(super) fn road_words(road: Road) -> String {
+    match road {
+        Road::Primary(line) => format!("in {}'s primary", line.name()),
+        Road::WithoutAffiliation => "without party affiliation".into(),
+    }
+}
+
+/// A government, by its place.
+pub(super) fn jurisdiction_words(jurisdiction: LawJurisdiction) -> String {
+    match jurisdiction {
+        LawJurisdiction::Nation => "the nation".into(),
+        LawJurisdiction::State(code) if code == MICHIGAN => "Michigan".into(),
+        LawJurisdiction::State(code) => format!("the state {}", String::from_utf8_lossy(&code)),
+        LawJurisdiction::Place(code) => {
+            format!("the county ({})", String::from_utf8_lossy(&code))
+        }
+    }
+}
+
+/// A lever of law, in words.
+pub(super) const fn lever_words(lever: Lever) -> &'static str {
+    match lever {
+        Lever::CountyPayFloor => "a pay floor for the county's own workers",
+        Lever::OrderWhenShort => "the claim the county pays first when short",
+        Lever::PrivatePayFloor => "a pay floor for the employers in the county",
+        Lever::MinimumWage => "the minimum wage",
+        Lever::LocalLabourPreemption => "no local labour rule for private employers",
+        Lever::PublicStrikeBan => "no strike by a public employee",
+        Lever::CountyRelief => "what the county's relief pays for a unit",
+    }
+}
+
+/// What a row of law sets.
+pub(super) fn value_words(value: &LawValue) -> String {
+    match value {
+        LawValue::Floor(steps) => steps
+            .iter()
+            .map(|step| {
+                format!(
+                    "{} an hour from period {}",
+                    human_numbers::currency_to_cent(step.hourly_micros),
+                    step.from_period
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", then "),
+        LawValue::DebtOrder(order) => format!(
+            "when short, it pays {} first",
+            super::county_debt_panel::order_words(*order)
+        ),
+        LawValue::Preempts(levers) => format!(
+            "it forbids a lower row of: {}",
+            levers
+                .iter()
+                .map(|lever| lever_words(*lever))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+        LawValue::Prohibition => "it forbids it".into(),
+        LawValue::ReliefUnit(steps) => steps
+            .iter()
+            .map(|step| {
+                format!(
+                    "{} a unit a period from period {}",
+                    human_numbers::currency_to_cent(step.unit_micros),
+                    step.from_period
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", then "),
+    }
+}
+
+/// A bill the organization may pledge or move, in words.
+pub(super) fn bill_words(bill: OrganizerBill) -> String {
+    match bill {
+        OrganizerBill::CountyPayFloor(rate) => format!(
+            "a pay floor for the county's own workers of {} an hour",
+            human_numbers::currency_to_cent(rate.hourly_micros)
+        ),
+        OrganizerBill::OrderWhenShort(order) => format!(
+            "when the county is short, it pays {} first",
+            super::county_debt_panel::order_words(order)
+        ),
+        OrganizerBill::PrivatePayFloor(rate) => format!(
+            "a pay floor for the employers in the county of {} an hour",
+            human_numbers::currency_to_cent(rate.hourly_micros)
+        ),
+        OrganizerBill::CountyRelief(unit) => format!(
+            "county relief of {} a unit a period",
+            human_numbers::currency_to_cent(unit.unit_micros)
+        ),
+    }
+}
+
+/// The first four bytes of an identity.
+fn short(bytes: [u8; 32]) -> String {
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}",
+        bytes[0], bytes[1], bytes[2], bytes[3]
+    )
+}
+
+/// A row of law by its name: its government, its lever and its identity.
+fn row_name(row: &LawRow, id: LawRowId) -> String {
+    format!(
+        "{}'s row on {} (row {})",
+        jurisdiction_words(row.jurisdiction),
+        lever_words(row.lever),
+        short(id.0)
+    )
+}
+
+/// The row of `page`'s law named `id`, by its name; an identity the page lists no row for is
+/// named by its bytes alone.
+fn named_row(page: &CountyGovernmentPage, id: LawRowId) -> String {
+    page.law.iter().find(|line| line.id == id).map_or_else(
+        || format!("row {}, which this page does not list", short(id.0)),
+        |line| row_name(&line.row, line.id),
+    )
+}
+
+fn status_words(page: &CountyGovernmentPage, line: &LawLine) -> String {
+    match line.status {
+        None => "its term has ended".into(),
+        Some(LawStatus::Pending) => format!(
+            "pending: enacted, in force from period {}",
+            line.row.effective.from
+        ),
+        Some(LawStatus::InForce) => "in force".into(),
+        Some(LawStatus::Preempted { by }) => {
+            format!("PREEMPTED: void, by {}", named_row(page, by))
+        }
+        Some(LawStatus::Enjoined) => "enjoined: a court has stayed it".into(),
+        Some(LawStatus::Struck) => "struck: a court has struck it".into(),
+    }
+}
+
+fn enacting_words(act: &EnactingAct) -> String {
+    match act {
+        EnactingAct::Event(id) => format!("enacted by the body's vote (event {})", short(id.0)),
+        EnactingAct::Observed(source) => format!("Observed: {source}"),
+    }
+}
+
+/// One row of law: its government and lever, what it sets, its status, where it comes from and
+/// whether the economy reads it.
+pub(super) fn law_line(page: &CountyGovernmentPage, line: &LawLine) -> String {
+    let mut text = format!(
+        "{} · {} · {} · {}\n  {}",
+        jurisdiction_words(line.row.jurisdiction),
+        lever_words(line.row.lever),
+        value_words(&line.row.value),
+        status_words(page, line),
+        enacting_words(&line.row.enacting_act)
+    );
+    if !line.read_by_economy {
+        text.push_str(
+            "\n  The economy does not read this row yet: it changes no figure of the game.",
+        );
+    }
+    text
+}
+
+/// The law over the county, from the nation down.
+pub(super) fn law(text: &mut String, page: &CountyGovernmentPage) {
+    let _ = write!(text, "\n\nTHE LAW OVER THE COUNTY · from the nation down");
+    if page.law.is_empty() {
+        text.push_str("\nNo row of law is held for this period.");
+    }
+    for line in &page.law {
+        let _ = write!(text, "\n{}", law_line(page, line));
+    }
+}
+
+/// The Commission, seat by seat: its holder, its line and its term.
+pub(super) fn seats(text: &mut String, page: &CountyGovernmentPage, names: Names<'_>) {
+    let holder = page.held_by.map_or_else(
+        || "no organization holds a majority".into(),
+        |holder| format!("held by {}", names.organization(holder)),
+    );
+    let _ = write!(
+        text,
+        "\n\nTHE COMMISSION · {} · {holder}\nA bill passes with {} ayes; the Executive's veto falls to {}.",
+        counted(page.body.seats.len() as u64, "seat", "seats"),
+        page.votes_to_pass,
+        page.votes_to_override
+    );
+    for seat in &page.body.seats {
+        let _ = write!(
+            text,
+            "\nSeat {} · {} · on {} · seated in period {} · term ends in period {}",
+            seat.number,
+            names.organization(seat.organization),
+            line_words(seat.line),
+            seat.seated_period,
+            seat.term_ends_period
+        );
+    }
+}
+
+/// When a date of the cycle falls against the page's period: the periods left to it, or that it
+/// has passed.
+fn left(period: u64, at: u64) -> String {
+    match at.checked_sub(period) {
+        Some(0) => "this period".into(),
+        Some(periods) => format!("{} left", counted(periods, "period", "periods")),
+        None => "passed".into(),
+    }
+}
+
+/// The cycle's dates, each with the periods left to it from `period`.
+pub(super) fn cycle(text: &mut String, cycle: Option<&CyclePage>, period: u64) {
+    let Some(cycle) = cycle else {
+        text.push_str("\n\nTHE CYCLE · the game holds no election after this period.");
+        return;
+    };
+    let _ = write!(
+        text,
+        "\n\nTHE CYCLE OF {} · read at period {period}\nFiling in a party's primary closes · period {} · {}\nQualifying petitions without party affiliation close · period {} · {}\nThe primary is counted · period {} · {}; its nominees are news in period {}\nThe general election is counted · period {} · {}; news in period {}\nThe members elected take their seats · period {} · {}",
+        cycle.election_year,
+        cycle.filing_closes,
+        left(period, cycle.filing_closes),
+        cycle.qualifying_closes,
+        left(period, cycle.qualifying_closes),
+        cycle.primary,
+        left(period, cycle.primary),
+        cycle.nominees_news,
+        cycle.count,
+        left(period, cycle.count),
+        cycle.count_news,
+        cycle.seated,
+        left(period, cycle.seated)
+    );
+}
+
+/// A count's totals: each slate's votes and the winner, or the totals not held, by name.
+fn totals(contest: &ContestPage, names: Names<'_>) -> String {
+    match &contest.totals {
+        Known::Held(totals) => {
+            let slates = totals
+                .slates
+                .iter()
+                .map(|slate| {
+                    format!(
+                        "{} on {} · {}",
+                        names.organization(slate.organization),
+                        line_words(slate.line),
+                        counted(slate.votes, "vote", "votes")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            format!(
+                "Totals · {slates}\nWon by {}",
+                names.organization(totals.winner)
+            )
+        }
+        Known::NotHeld(refusal) => format!("Totals · not known: {refusal}"),
+    }
+}
+
+/// One row of a count: the district's households in the position, and what each did.
+pub(super) fn row_words(row: &RowCount, names: Names<'_>) -> String {
+    let voted = row
+        .kept
+        .checked_add(row.switched)
+        .and_then(|voted| voted.checked_add(row.without_hours));
+    let home = voted.and_then(|voted| row.households.checked_sub(voted));
+    let never = row.households.checked_sub(row.reached);
+    format!(
+        "{} · {} · {} kept what they have · {} switched to the slate that reached them · {} would have voted and had no hour left · {} · {}",
+        names.position(row.key),
+        counted(row.households, "household", "households"),
+        human_numbers::grouped(u128::from(row.kept)),
+        human_numbers::grouped(u128::from(row.switched)),
+        human_numbers::grouped(u128::from(row.without_hours)),
+        home.map_or_else(
+            || "who stayed home is not counted: the row's votes exceed its households".into(),
+            |home| format!("{} stayed home", human_numbers::grouped(u128::from(home)))
+        ),
+        never.map_or_else(
+            || "who was never reached is not counted: the row's reach exceeds its households".into(),
+            |never| format!("{} never reached by any slate", human_numbers::grouped(u128::from(never)))
+        )
+    )
+}
+
+/// The rows of a count the page holds, then the rows it does not, by count and by why.
+fn rows(text: &mut String, contest: &ContestPage, names: Names<'_>) {
+    let mut not_held: Option<(usize, NotHeld)> = None;
+    for row in &contest.rows {
+        match row {
+            Known::Held(row) => {
+                let _ = write!(text, "\n  {}", row_words(row, names));
+            }
+            Known::NotHeld(refusal) => {
+                let count = not_held.map_or(1, |(count, _)| count + 1);
+                not_held = Some((count, *refusal));
+            }
+        }
+    }
+    if let Some((count, refusal)) = not_held {
+        let _ = write!(
+            text,
+            "\n  {} of the district not known: {refusal}",
+            counted(count as u64, "row", "rows")
+        );
+    }
+    if contest.rows.is_empty() {
+        text.push_str("\n  The district holds no household row.");
+    }
+}
+
+/// One contest of a count: its seat and primary, its holder, the payroll's standing slate, the
+/// totals and every row.
+pub(super) fn contest(text: &mut String, contest: &ContestPage, names: Names<'_>) {
+    let race = contest.primary.map_or_else(
+        || "the general election".into(),
+        |line| format!("{}'s primary", line.name()),
+    );
+    let standing = contest.standing.map_or_else(
+        || "the payroll stands with no slate here, so the households the county pays and nobody reached stay home".into(),
+        |standing| format!("the payroll's standing vote goes to {}", names.organization(standing)),
+    );
+    let _ = write!(
+        text,
+        "\nSeat {} · {race} · held by {} · {standing}\n{}",
+        contest.seat,
+        names.organization(contest.holder),
+        totals(contest, names)
+    );
+    rows(text, contest, names);
+}
+
+fn nominees_words(nominees: &[Nominee], names: Names<'_>) -> String {
+    if nominees.is_empty() {
+        return "none".into();
+    }
+    nominees
+        .iter()
+        .map(|nominee| {
+            format!(
+                "seat {} on {}: {}",
+                nominee.seat,
+                line_words(Some(nominee.line)),
+                names.organization(nominee.organization)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// Each line's nominee for each seat that a primary named, or why they are not held.
+pub(super) fn primary_nominees(text: &mut String, primary: &PrimaryPage, names: Names<'_>) {
+    match &primary.nominees {
+        Known::Held(nominees) => {
+            let _ = write!(text, "\nNominees · {}", nominees_words(nominees, names));
+        }
+        Known::NotHeld(refusal) => {
+            let _ = write!(text, "\nNominees · not known: {refusal}");
+        }
+    }
+}
+
+/// The counts the page holds: the primary from its count to its news, the general count from its
+/// count to its seating. A period with no count says when the next one falls.
+pub(super) fn counts(text: &mut String, page: &CountyGovernmentPage, names: Names<'_>) {
+    text.push_str("\n\nTHE COUNTS");
+    if page.primary.is_none() && page.general.is_none() {
+        let next = page.cycle.as_ref().map_or_else(
+            || "The game holds no later count.".into(),
+            |cycle| {
+                format!(
+                    "The primary is counted in period {} and the general election in period {}.",
+                    cycle.primary, cycle.count
+                )
+            },
+        );
+        let _ = write!(
+            text,
+            "\nNo count is held in period {}. {next} The counts as they stand between counts are not read yet.",
+            page.period
+        );
+    }
+    if let Some(primary) = &page.primary {
+        let _ = write!(
+            text,
+            "\nThe primary of {} · counted in period {} · news in period {}",
+            primary.election_year, primary.counted_period, primary.news_period
+        );
+        if primary.contests.is_empty() {
+            text.push_str("\nNo primary had two slates, so none was counted.");
+        }
+        for one in &primary.contests {
+            contest(text, one, names);
+        }
+        primary_nominees(text, primary, names);
+    }
+    if let Some(general) = &page.general {
+        let _ = write!(
+            text,
+            "\nThe general election of {} · counted in period {} · news in period {} · seated in period {}",
+            general.election_year, general.counted_period, general.news_period, general.seated_period
+        );
+        for one in &general.contests {
+            contest(text, one, names);
+        }
+        match &general.unopposed {
+            Known::Held(elected) if elected.is_empty() => {}
+            Known::Held(elected) => {
+                for seat in elected {
+                    let _ = write!(
+                        text,
+                        "\nSeat {} · taken without a count by {} on {}",
+                        seat.seat,
+                        names.organization(seat.organization),
+                        line_words(seat.line)
+                    );
+                }
+            }
+            Known::NotHeld(refusal) => {
+                let _ = write!(
+                    text,
+                    "\nThe seats taken without a count · not known: {refusal}"
+                );
+            }
+        }
+    }
+}
+
+/// A candidacy: who stands, for which seat, on which road, and how it came to stand.
+pub(super) fn candidacy_words(candidacy: &Candidacy, names: Names<'_>) -> String {
+    let filing = match candidacy.filing {
+        Filing::StandsAgain => "stands again without an act".into(),
+        Filing::Filed { period } => format!("filed in period {period}"),
+    };
+    format!(
+        "Seat {} · {} · {} · {filing}",
+        candidacy.seat,
+        names.organization(candidacy.organization),
+        road_words(candidacy.road)
+    )
+}
+
+/// The cycle's filings and nominees: public records.
+pub(super) fn filings(text: &mut String, page: &CountyGovernmentPage, names: Names<'_>) {
+    text.push_str("\n\nTHE FILINGS · public records");
+    if page.candidacies.is_empty() {
+        text.push_str("\nNo organization has filed this cycle. The incumbents stand again for every seat they hold, without an act.");
+    }
+    for candidacy in &page.candidacies {
+        let _ = write!(text, "\n{}", candidacy_words(candidacy, names));
+    }
+    if !page.nominees.is_empty() {
+        let _ = write!(
+            text,
+            "\nNominees, news · {}",
+            nominees_words(&page.nominees, names)
+        );
+    }
+}
+
+/// A motion waiting for its vote.
+pub(super) fn motion_words(motion: &CountyMotion, names: Names<'_>) -> String {
+    format!(
+        "A bill waits for its vote · moved in period {} by {} · {} · the body votes in period {}; passed, it is in force in period {}",
+        motion.moved_period,
+        names.organization(motion.mover),
+        lever_words(motion.bill.lever),
+        motion.moved_period.saturating_add(1),
+        motion.bill.effective.from
+    )
+}
+
+/// A roll call: the bill, the tally, the outcome and the veto, then every seat's vote.
+pub(super) fn roll_call_words(record: &CountyRollCall, names: Names<'_>) -> String {
+    let call = &record.roll_call;
+    let outcome = match (call.passed, call.vetoed, call.overridden) {
+        (false, _, _) => "FAILED".to_owned(),
+        (true, false, _) => format!("PASSED · in force in period {}", call.bill.effective.from),
+        (true, true, false) => "PASSED, then VETOED by the Executive, and the veto stood".into(),
+        (true, true, true) => format!(
+            "PASSED, VETOED, and the veto OVERRIDDEN · in force in period {}",
+            call.bill.effective.from
+        ),
+    };
+    let mut text = format!(
+        "The roll call of period {} · on {} ({}) · moved by {} in period {}\n{} · {} · {outcome}",
+        record.voted_period,
+        lever_words(call.bill.lever),
+        value_words(&call.bill.value),
+        names.organization(call.mover),
+        record.motion.moved_period,
+        counted(u64::from(call.ayes), "aye", "ayes"),
+        counted(u64::from(call.nays), "nay", "nays"),
+    );
+    for seat in &call.seats {
+        let _ = write!(
+            text,
+            "\n  Seat {} · {} · {}",
+            seat.seat,
+            names.organization(seat.organization),
+            match seat.vote {
+                SeatVote::Aye => "aye",
+                SeatVote::Nay => "nay",
+            }
+        );
+    }
+    text
+}
+
+/// A motion that lapsed, and why.
+pub(super) fn lapsed_words(lapse: &CountyLapsedMotion, names: Names<'_>) -> String {
+    format!(
+        "A bill lapsed in period {} · {} · moved by {} in period {} · no roll call was taken, because its mover holds no seat",
+        lapse.lapsed_period,
+        lever_words(lapse.motion.bill.lever),
+        names.organization(lapse.motion.mover),
+        lapse.motion.moved_period
+    )
+}
+
+/// The body's business: the bill waiting, the last roll call and the lapses.
+pub(super) fn business(text: &mut String, page: &CountyGovernmentPage, names: Names<'_>) {
+    text.push_str("\n\nTHE BODY'S BUSINESS");
+    if page.motion.is_none() && page.roll_call.is_none() && page.lapsed.is_empty() {
+        text.push_str("\nNo bill has been moved.");
+    }
+    if let Some(motion) = &page.motion {
+        let _ = write!(text, "\n{}", motion_words(motion, names));
+    }
+    if let Some(record) = &page.roll_call {
+        let _ = write!(text, "\n{}", roll_call_words(record, names));
+    }
+    for lapse in &page.lapsed {
+        let _ = write!(text, "\n{}", lapsed_words(lapse, names));
+    }
+}
+
+/// A rule of election law by its name: the contract's rules in words, any other name as it
+/// reads.
+fn rule_words(rule: &str) -> String {
+    match rule {
+        "partisan_office" => "an office elected on party lines".into(),
+        "one_partys_ticket_in_a_primary" => "one party's ticket in a primary".into(),
+        "one_line_at_one_election" => "one line at one election".into(),
+        "new_party_only_statewide" => "a new party only statewide".into(),
+        other => other.replace('_', " "),
+    }
+}
+
+/// Michigan's election law, each rule with its source, and the roads that are closed.
+pub(super) fn election_law(text: &mut String, page: &CountyGovernmentPage) {
+    text.push_str("\n\nELECTION LAW · Observed; no body of the game can write it");
+    for line in &page.election_law {
+        let _ = write!(
+            text,
+            "\n{} · {} · {}",
+            jurisdiction_words(line.jurisdiction),
+            rule_words(&line.rule),
+            line.source
+        );
+    }
+    text.push_str("\n\nCLOSED ROADS");
+    for road in &page.closed_roads {
+        let name = match road.road {
+            ClosedRoadKind::Legislature(jurisdiction) => {
+                format!("The legislature of {}", jurisdiction_words(jurisdiction))
+            }
+            ClosedRoadKind::NewParty => "A new party of our own".into(),
+        };
+        let _ = write!(text, "\n{name} · CLOSED · {}", road.reason);
+    }
+}
+
+fn ledger_words(ledger: &CountyLedgerPage) -> String {
+    let money = human_numbers::currency_to_cent;
+    let mut text = format!(
+        "Cash · {} · spending limit {}",
+        money(ledger.cash_micros),
+        money(ledger.spending_limit_micros)
+    );
+    for line in &ledger.lines {
+        let _ = write!(
+            text,
+            "\n{} · {}{}",
+            line.label,
+            money(line.amount_micros),
+            if line.first_class {
+                " · paid before relief"
+            } else {
+                ""
+            }
+        );
+    }
+    match &ledger.debt {
+        Some(debt) => {
+            let _ = write!(text, "\n{}", super::county_debt_ledger::lines(debt));
+        }
+        None => text.push_str("\nThe county keeps no debt book in this game."),
+    }
+    text
+}
+
+/// The county's ledger, or why it is not held.
+pub(super) fn ledger(text: &mut String, page: &CountyGovernmentPage) {
+    text.push_str("\n\nTHE COUNTY'S LEDGER");
+    match &page.ledger {
+        Known::Held(ledger) => {
+            let _ = write!(text, "\n{}", ledger_words(ledger));
+        }
+        Known::NotHeld(refusal) => {
+            let _ = write!(text, "\nNot known: {refusal}.");
+        }
+    }
+}
+
+/// Our election book: the campaign, its programme, its candidacies, the members' order, its
+/// reach, and the seats we hold.
+pub(super) fn book(
+    text: &mut String,
+    book: Option<&OrganizerElectionBook>,
+    workplace: &dyn Fn(OrganizerStrikeTerms) -> String,
+) {
+    text.push_str("\n\nOUR CAMPAIGN");
+    let Some(book) = book else {
+        text.push_str("\nThis game has no organizer campaigning in the county.");
+        return;
+    };
+    match &book.campaign {
+        None => text.push_str(
+            "\nWe have declared no campaign. Declaring one pledges a programme and opens filing, the canvass and the members' door order.",
+        ),
+        Some(campaign) => {
+            let _ = write!(
+                text,
+                "\nDeclared in period {} for the election of {}\nProgramme · {}",
+                campaign.declared_period,
+                campaign.election_year,
+                campaign
+                    .programme
+                    .bills()
+                    .into_iter()
+                    .map(bill_words)
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            );
+            for candidacy in &campaign.candidacies {
+                let _ = write!(
+                    text,
+                    "\nWe stand for seat {} · {} · naming {} · filed in period {}",
+                    candidacy.seat,
+                    road_words(candidacy.road),
+                    super::meeting::member_words(candidacy.member),
+                    candidacy.filed_period
+                );
+            }
+            if campaign.candidacies.is_empty() {
+                text.push_str("\nWe have filed for no seat.");
+            }
+            let _ = write!(
+                text,
+                "\nThe members' contact hours go to · {}",
+                match campaign.members_to {
+                    babylon_practice_contract::OrganizerMemberHours::Doors => {
+                        "doors in our home district"
+                    }
+                    babylon_practice_contract::OrganizerMemberHours::Workplaces => {
+                        "their workplaces"
+                    }
+                }
+            );
+            let _ = write!(
+                text,
+                "\nReached at doors in our home district · {}",
+                counted(campaign.doors, "household", "households")
+            );
+            for reach in &campaign.workplaces {
+                let _ = write!(
+                    text,
+                    "\nReached at work · {} · {}",
+                    workplace(reach.workplace),
+                    counted(reach.households, "household", "households")
+                );
+            }
+        }
+    }
+    if book.seats.is_empty() {
+        text.push_str("\nWe hold no seat.");
+    } else {
+        let _ = write!(
+            text,
+            "\nWe hold seats · {}",
+            book.seats
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
+}

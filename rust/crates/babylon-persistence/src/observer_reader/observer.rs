@@ -20,6 +20,7 @@ use crate::michigan_content::{MichiganContentPreset, MICHIGAN_CONTENT_PRESETS};
 use crate::michigan_economy;
 use crate::michigan_economy::MichiganCountyEconomy;
 use crate::national_cohorts::IndustrySourceComposition;
+use crate::national_economy::government::GovernmentPageError;
 use crate::national_economy::tiers::TierError;
 use crate::observer_material::MaterialHeader;
 use crate::postgres_catalog;
@@ -121,6 +122,8 @@ pub enum ObserverEconomyError {
     Reference,
     /// The frame cannot build the god-mode tier page (ADR347 A).
     Tier(TierError),
+    /// The frame cannot build the county's government page (ADR364).
+    Government(GovernmentPageError),
 }
 
 impl std::fmt::Display for ObserverEconomyError {

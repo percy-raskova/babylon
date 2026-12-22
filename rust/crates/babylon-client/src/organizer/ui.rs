@@ -2557,6 +2557,7 @@ pub(super) fn install(app: &mut App) {
             (
                 super::closing_report::open_when_complete,
                 super::detention::open_when_detained,
+                super::election_notice::open_when_news,
             )
                 .in_set(ObserverSet::Input)
                 .before(actions),

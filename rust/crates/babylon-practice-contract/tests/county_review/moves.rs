@@ -377,6 +377,7 @@ fn state(roster: Roster, schema_version: u32) -> CountyReviewState {
         roster,
         last_facts: None,
         last_session: None,
+        government: None,
     }
 }
 

@@ -5,8 +5,8 @@
 //! `--test-threads=1`, a task-owned `DISPLAY`, and `BABYLON_NATIVE_CAPTURE_DIR` pointing
 //! to a new evidence directory. No runtime process or database is involved.
 
-use crate::navigation::Place;
 use crate::navigation::Workspace;
+use crate::navigation::{GodMode, Place};
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
@@ -54,6 +54,8 @@ use crate::visit_history::{NavigationButton, VisitHistoryPlugin};
 use crate::visual_assets::{ObserverFonts, VisualAssets, VisualAssetsPlugin};
 
 use super::{ActionButton, OrganizerAction};
+use crate::visit_history::position::ReadingRegion;
+use bevy::state::app::StatesPlugin;
 
 /// All extra environment changes occur under the existing test environment lock.
 struct IsolatedEnvironment {
@@ -117,6 +119,10 @@ enum Step {
     ReducedMotion(bool),
     Error,
     Unchanged,
+    /// Scrolls the open reading to this many pixels from its top.
+    Scroll(f32),
+    /// Sets god mode, as the settings row does.
+    GodMode(GodMode),
 }
 
 #[derive(Resource)]
@@ -684,6 +690,17 @@ fn execute_step(world: &mut World, step: Step) {
         Step::Unchanged => {
             assert_unchanged(world);
         }
+        Step::Scroll(y) => {
+            let mut readings = world.query::<(&ReadingRegion, &mut ScrollPosition)>();
+            for (region, mut position) in readings.iter_mut(world) {
+                if *region == ReadingRegion::OrganizerInspector {
+                    position.0.y = y;
+                }
+            }
+        }
+        Step::GodMode(mode) => {
+            world.insert_resource(mode);
+        }
     }
 }
 
@@ -770,7 +787,9 @@ fn install_native_app(
             })
             .set(WinitPlugin {
                 run_on_any_thread: true,
-            }),
+            })
+            // The command app's navigation already added the state machinery.
+            .disable::<StatesPlugin>(),
     )
     .add_plugins(VisualAssetsPlugin)
     .add_plugins(MapPlugin)
@@ -835,7 +854,102 @@ fn fixture_based_native_regional_palette() {
     run_capture(steps, &["18", "26", "39"]);
 }
 
+/// The election screens (ADR364, design G.3) on the real window: the Election notice that a
+/// primary's news opens, the Campaign reading with its controls, and the Government reading. The
+/// fixture's page is the known view of a primary that is news in the live period.
+#[test]
+#[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
+fn fixture_based_native_election_screens() {
+    use super::closing_report_tests::strike_fund_tests::campaign_tests as fixture;
+    // The window's own size: a resize on the software renderer refuses the map's depth pass.
+    let label = "1366x768-standard";
+    let mut steps = VecDeque::from([
+        Step::Size(UVec2::new(1366, 768), false),
+        // The player's view: the known page, not god mode's full read, which needs the database.
+        Step::GodMode(GodMode::Off),
+        // The count that is news opens its notice before the tour, which follows once it closes.
+        Step::Tour(false),
+        Step::Inspector(OrganizerInspector::Election),
+        Step::Named("Back", Activation::Keyboard),
+        Step::Inspector(OrganizerInspector::Closed),
+        Step::Tour(true),
+        Step::Named("Skip [Esc]", Activation::Keyboard),
+        Step::Tour(false),
+        Step::Capture(format!("{label}-board")),
+    ]);
+    for (inspector, name, scrolls) in [
+        (OrganizerInspector::Election, "election-notice", &[0.0][..]),
+        (
+            OrganizerInspector::Campaign,
+            "campaign",
+            &[0.0, 2400.0, 4400.0][..],
+        ),
+        (
+            OrganizerInspector::Government,
+            "government",
+            &[0.0, 1400.0][..],
+        ),
+    ] {
+        steps.push_back(Step::Organizer(
+            OrganizerAction::Inspect(inspector),
+            Activation::Pointer,
+        ));
+        steps.push_back(Step::Inspector(inspector));
+        for (index, y) in scrolls.iter().enumerate() {
+            steps.push_back(Step::Scroll(*y));
+            steps.push_back(Step::Capture(format!("{label}-{name}-{}", index + 1)));
+        }
+        steps.push_back(Step::Named("Back", Activation::Keyboard));
+        steps.push_back(Step::Inspector(OrganizerInspector::Closed));
+    }
+    steps.push_back(Step::Unchanged);
+    let government = fixture::at_the_primary(3);
+    let book = babylon_practice_contract::OrganizerElectionBook {
+        campaign: Some(fixture::our_campaign(&[1], 640)),
+        seats: Vec::new(),
+    };
+    let page = fixture::page(Some(&government), book, &fixture::known());
+    run_capture_with(steps, &["26"], |client| {
+        client.government = Some(page);
+        let view = client.view.as_mut().expect("the fixture view");
+        view.agitation = Some(babylon_practice_contract::OrganizerAgitationNotice {
+            workplace_cell: fixture::NEIGHBOURHOOD + 1,
+            neighbourhood_cell: fixture::NEIGHBOURHOOD,
+            agitation_hours: 2,
+            workplace_readiness: 0,
+            workplace_readiness_after_fade: 0,
+            neighbourhood_readiness: 0,
+        });
+        view.meeting = Some(babylon_practice_contract::OrganizerMeetingNotice {
+            items: Vec::new(),
+            struggle_hours_per_item: 0,
+            hours_available: 0,
+            slides: Vec::new(),
+            split_threshold: 0,
+            member_count: 1,
+            detentions: Vec::new(),
+            cold: Vec::new(),
+            slices: vec![babylon_practice_contract::OrganizerSliceNotice {
+                member: fixture::member(),
+                household: [6; 32],
+                site_id: [4; 32],
+                unit_id: [5; 32],
+                households: 2,
+                joined_period: 1,
+            }],
+        });
+    });
+}
+
 fn run_capture(steps: VecDeque<Step>, states: &[&str]) {
+    run_capture_with(steps, states, |_| {});
+}
+
+fn run_capture_with(
+    steps: VecDeque<Step>,
+    states: &[&str],
+    prepare: impl FnOnce(&mut OrganizerClient),
+) {
     let output = PathBuf::from(
         std::env::var_os("BABYLON_NATIVE_CAPTURE_DIR")
             .expect("opt-in native rendering requires BABYLON_NATIVE_CAPTURE_DIR"),
@@ -848,7 +962,8 @@ fn run_capture(steps: VecDeque<Step>, states: &[&str]) {
     let isolation_root = std::env::temp_dir().join(format!("wayne-native-{}", Uuid::new_v4()));
     fs::create_dir_all(&isolation_root).expect("create disposable presentation state");
     let _environment = IsolatedEnvironment::new(&isolation_root);
-    let (client, session) = admitted();
+    let (mut client, session) = admitted();
+    prepare(&mut client);
     let frame = observation(&session, states);
     eprintln!(
         "native regional fixture: states={states:?} counties={}",

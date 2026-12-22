@@ -37,6 +37,7 @@ use postgres::Row;
 use std::collections::BTreeSet;
 
 use super::strike_fund::ClosedFundReceipts;
+use crate::national_economy::government::CountyGovernmentPage;
 
 /// The portion of the controlled body's incidence authorized for this view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +122,10 @@ pub struct OrganizerSnapshot {
     /// The county review as the player sees it. Absent for a campaign with no county review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub county_review: Option<CountyReviewProjection>,
+    /// The county's government as the organization knows it (ADR364, design G.3). Absent for a
+    /// campaign whose game holds no county government.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub government: Option<CountyGovernmentPage>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -369,6 +374,7 @@ pub(crate) fn captured_organizer_snapshot(
         collection: collection_preview::projection(register.state(), config, state.period)?,
         collection_resolutions: collection_history(journal, &view),
         county_review: super::county_review::projection(catalog, register, journal)?,
+        government: None,
         engagement: None,
         view,
         pending,
@@ -699,6 +705,36 @@ impl DurableMaterialRuntime {
     pub fn has_organizer(&self) -> bool {
         self.session().material().organizer_config().is_some()
     }
+    /// Disclose to `snapshot` the strike fund as the period closed and as it is forecast, and the
+    /// county's government as the organization knows it.
+    fn disclose_fund_and_government(
+        &self,
+        snapshot: &mut OrganizerSnapshot,
+    ) -> Result<(), RuntimeSessionErrorCode> {
+        let register = self.session().material();
+        if let Some(config) = register.organizer_config() {
+            super::strike_fund::disclose_closed(
+                &mut snapshot.view.strike,
+                config,
+                register.pay_fight(),
+                register.organizer_state().zip(register.organizer_journal()),
+                snapshot.view.period,
+                self.closed_fund.as_ref(),
+            );
+        }
+        super::strike_fund::disclose_forecast(
+            &mut snapshot.view,
+            register,
+            self.closed_fund.as_ref(),
+        );
+        super::disclose_government(
+            snapshot,
+            self.session().catalog(),
+            register,
+            self.session().county_government(),
+        )?;
+        Ok(())
+    }
     /// Read the controlled organization and its durable pending ruling.
     /// # Errors
     /// Refuses unavailable authority, stale storage or malformed accepted inputs.
@@ -753,21 +789,7 @@ impl DurableMaterialRuntime {
         {
             return Err(RuntimeSessionErrorCode::StorageRefused);
         }
-        if let Some(config) = register.organizer_config() {
-            super::strike_fund::disclose_closed(
-                &mut snapshot.view.strike,
-                config,
-                register.pay_fight(),
-                register.organizer_state().zip(register.organizer_journal()),
-                snapshot.view.period,
-                self.closed_fund.as_ref(),
-            );
-        }
-        super::strike_fund::disclose_forecast(
-            &mut snapshot.view,
-            register,
-            self.closed_fund.as_ref(),
-        );
+        self.disclose_fund_and_government(&mut snapshot)?;
         let source = match self.tail() {
             None if snapshot.view.period == 0 => OrganizerBodySource::Foundation {
                 foundation_digest: self.session().foundation_digest(),

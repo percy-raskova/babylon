@@ -73,6 +73,7 @@ fn organizer(strike: Option<OrganizerStrikeTerms>) -> (OrganizerConfig, Organize
     };
     let config = OrganizerConfig {
         doctrine: None,
+        election: None,
         agitation: None,
         dues: None,
         organization: None,

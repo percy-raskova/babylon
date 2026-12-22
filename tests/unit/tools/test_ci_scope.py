@@ -98,6 +98,21 @@ def test_dev_native_changes_keep_the_fast_database_smoke(
     assert json.loads(emitted["pg-matrix"])["focus"] == ["runtime_smoke"]
 
 
+def test_a_live_database_test_that_changes_runs_its_own_shard() -> None:
+    persistence = "rust/crates/babylon-persistence"
+    assert ci_scope.live_shards(
+        [
+            f"{persistence}/tests/observer_material_live/organizer.rs",
+            f"{persistence}/src/runtime.rs",
+            f"{persistence}/src/archive_revision/worker/live_tests/revisions.rs",
+        ]
+    ) == ["runtime", "archive", "organizer"]
+    assert ci_scope.live_shards([f"{persistence}/src/archive_revision/worker.rs"]) == []
+    root = Path(__file__).resolve().parents[3]
+    for source in ci_scope.LIVE_TEST_SHARDS:
+        assert list(root.glob(f"{source.rstrip('/')}*")), source
+
+
 def test_weekly_database_matrix_admits_focused_dispatch_and_session_smoke() -> None:
     root = Path(__file__).resolve().parents[3]
     workflow = yaml.safe_load((root / ".github/workflows/weekly-pg-integration.yml").read_text())

@@ -10,6 +10,27 @@ import subprocess
 from pathlib import Path
 
 
+# The nightly database shard that runs each live test source. A pull request that edits one runs its
+# shard; every other pull request to dev keeps the smoke alone.
+_PERSISTENCE = "rust/crates/babylon-persistence/"
+LIVE_TEST_SHARDS = {
+    f"{_PERSISTENCE}src/runtime.rs": "runtime",
+    f"{_PERSISTENCE}src/archive_revision/worker/live_tests/": "archive",
+    f"{_PERSISTENCE}tests/observer_material_live/organizer.rs": "organizer",
+    f"{_PERSISTENCE}tests/reader_role_live": "reader",
+    "rust/crates/babylon-client/tests/dossier_cli_live": "client",
+}
+
+
+def live_shards(paths: list[str]) -> list[str]:
+    """The shards whose own tests these paths edit, in the table's order."""
+    return [
+        shard
+        for source, shard in LIVE_TEST_SHARDS.items()
+        if any(path.startswith(source) for path in paths)
+    ]
+
+
 def scope(paths: list[str], *, full: bool) -> dict[str, bool]:
     """Unknown executable inputs run every lane; prose alone needs static checks."""
     selected = dict.fromkeys(("rust", "python", "postgres"), full)
@@ -116,7 +137,7 @@ def main() -> None:
             )
             paths = [os.fsdecode(path) for path in changed.stdout.split(b"\0") if path]
     plan = scope(paths, full=full)
-    focus = ["runtime_smoke"]
+    focus = ["runtime_smoke", *live_shards(paths)]
     if full:
         focus += [
             "reference_integrity",

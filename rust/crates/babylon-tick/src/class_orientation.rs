@@ -55,10 +55,11 @@ use babylon_bsl::structural_verbs::{
 use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, HouseholdConsumptionReceipt, HouseholdDemandReceipt,
-    HouseholdServiceReceipt, HouseholdTierReceipt, LaborCompensation, MemberLaborUseReceipt,
-    PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
+    FinalDemandPrincipal, FinalDemandPrincipalId, HouseholdConsumptionReceipt,
+    HouseholdDemandReceipt, HouseholdServiceReceipt, HouseholdTierReceipt, LaborCompensation,
+    MemberLaborUseReceipt, PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdOutcome, EngagementInformant, EngagementSanctuary, ForceKind, OrganizationBook,
@@ -383,6 +384,9 @@ pub struct OrientationReceipts<'a> {
     pub labor_use: &'a [MemberLaborUseReceipt],
     /// The movement as the period opened; none in a campaign without an organization.
     pub movement: Option<&'a Movement>,
+    /// Where each final-demand principal lives: a household pool's county, which its Contact
+    /// cards are dealt in (ADR368 and ADR369 as amended 2026-12-18).
+    pub residents: &'a [FinalDemandPrincipal],
 }
 
 /// Closed refusals of the class orientation.
@@ -637,15 +641,17 @@ impl ClassOrientationEffects {
     pub fn corners(&self) -> &BTreeMap<NodeId, (Corner, Corner)> {
         &self.corners
     }
-    /// The household pools with persons at the revolutionary corner this period, in household
-    /// node order: the sanctuary the next period's Contact fights deal (ADR368).
+    /// The household pools with persons at the revolutionary corner this period, each with the
+    /// county it lives in, in household node order: the sanctuary the next period's Contact
+    /// fights in that county deal (ADR368). A pool that lives in no county is not listed.
     #[must_use]
     pub fn sanctuary(&self) -> &[EngagementSanctuary] {
         &self.sanctuary
     }
-    /// The household pools with persons who would inform for City PD this period, in household
-    /// node order: every person at the fascist corner and half of those at the liberal corner
-    /// (ADR369 R3). The State deals them only while it holds the informant.
+    /// The household pools with persons who would inform for City PD this period, each with the
+    /// county it lives in, in household node order: every person at the fascist corner and half
+    /// of those at the liberal corner (ADR369 R3). The State deals them in that county's fights,
+    /// only while it holds the informant. A pool that lives in no county is not listed.
     #[must_use]
     pub fn informants(&self) -> &[EngagementInformant] {
         &self.informants
@@ -778,19 +784,27 @@ impl PoolCount {
         Ok(())
     }
 
-    /// The pool's Contact cards: its sanctuary where some of it stands with the movement
-    /// (ADR368), and its informants where some of it would inform (ADR369).
+    /// The Contact cards of `principal`'s pool, dealt in the fights of the county it lives in, as
+    /// `counties` records it: its sanctuary where some of it stands with the movement (ADR368),
+    /// and its informants where some of it would inform (ADR369). A pool that lives in no county
+    /// is at no fight's table, so it deals no card.
     fn deal(
         self,
-        household: [u8; 32],
+        principal: FinalDemandPrincipalId,
+        counties: &BTreeMap<FinalDemandPrincipalId, [u8; 5]>,
         sanctuary: &mut Vec<EngagementSanctuary>,
         informants: &mut Vec<EngagementInformant>,
     ) -> Result<(), ClassOrientationError> {
+        let Some(county) = counties.get(&principal).copied() else {
+            return Ok(());
+        };
+        let household = principal.as_bytes();
         if self.revolutionary > 0 {
             sanctuary.push(EngagementSanctuary {
                 household,
                 persons: self.revolutionary,
                 of: self.all,
+                county,
             });
         }
         let informers = informing(self.fascist, self.liberal)?;
@@ -799,6 +813,7 @@ impl PoolCount {
                 household,
                 persons: informers,
                 of: self.all,
+                county,
             });
         }
         Ok(())
@@ -1024,6 +1039,7 @@ pub fn apply_class_orientation(
     declared(context)?;
     let (principals, memberships) = households(graph, context, composition)?;
     let standings = standings(&receipts)?;
+    let counties = counties(receipts.residents);
     let mut corners = BTreeMap::new();
     let mut sanctuary = Vec::new();
     let mut informants = Vec::new();
@@ -1090,7 +1106,7 @@ pub fn apply_class_orientation(
         for class in peopled {
             classes.entry(class).or_default().add(&weighed)?;
         }
-        count.deal(principal.as_bytes(), &mut sanctuary, &mut informants)?;
+        count.deal(principal, &counties, &mut sanctuary, &mut informants)?;
     }
     write_bodies(graph, context, &classes, receipts.movement, &mut pending)?;
     let mut log = CollectingWriteLog::new();
@@ -1117,6 +1133,17 @@ pub fn apply_class_orientation(
         sanctuary,
         informants,
     })
+}
+
+/// Each final-demand principal that lives in a county, with its five-digit FIPS code.
+fn counties(residents: &[FinalDemandPrincipal]) -> BTreeMap<FinalDemandPrincipalId, [u8; 5]> {
+    residents
+        .iter()
+        .filter_map(|resident| match resident.location {
+            EconomicLocation::County(county) => Some((resident.id, county.geoid().as_bytes())),
+            EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => None,
+        })
+        .collect()
 }
 
 /// A membership's persons, a whole number.

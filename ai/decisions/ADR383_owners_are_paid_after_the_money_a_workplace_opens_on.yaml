@@ -45,6 +45,9 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
     R2. Before it restocks that is the money of the crew it has: the wages of
     the hours it planned for the period, at the period's wages, and the price
     of the services its standing plan takes.
+    Where its cash does not pay that and the goods it lacks of its targets,
+    each gets its part of the cash, for a crew without goods stands as idle
+    as goods without a crew.
 
     R3. Before it pays its owners that is the larger of the same sum and the
     money of the crew asked of it. For a maker this is the wages and services
@@ -70,6 +73,12 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
       million hours asked of them were cut for money while their owners were
       paid.
     - >-
+      Hold all of the crew's money before any goods. It was run too. The
+      power makers of the Asian and Pacific region of the smaller economies
+      could buy no fuel while they saved it. Their hours fell from 639 to
+      256 million in two periods, and the region's homes and shops stood
+      without power for three.
+    - >-
       Hold back the whole cost of a period, goods with it. In the small test
       world, which stands still, a workplace then held the money of its goods
       twice, and the world shrank until it had saved it.
@@ -89,7 +98,7 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
   verification:
     - tests/equipment_orders/fund.rs an_owner_is_paid_after_the_wages_of_the_standing_plan
     - tests/small_world/running_money.rs a_workplace_short_of_the_money_it_opens_on_makes_it_good_before_its_owner_is_paid and a_balanced_world_stands_still_where_the_money_of_a_period_is_kept_first
-    - recurring/crews.rs a_restocking_row_is_held_to_the_money_of_its_buyers_crew
+    - recurring/crews.rs a_buyer_that_can_pay_both_holds_all_its_crew_costs and a_short_buyer_shares_its_cash_between_its_crew_and_its_goods
     - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
   related:
     - ADR266

@@ -2,19 +2,25 @@
 //!
 //! A workplace pays its people and its services as a period opens and buys its goods at the close. Its captured cash
 //! floors are the opening's payroll in the opening's dollars. Where the market policy takes the payout cap away, what
-//! it holds back follows its crew and the wages of the day: before it restocks, the money of the crew it has, and
-//! before it pays its owners, the money of the crew that was asked of it where that is more.
+//! it holds back follows its crew and the wages of the day: before it restocks, the money of the crew it has, or the
+//! crew's part of a cash that does not pay crew and goods; and before it pays its owners, the money of the crew that
+//! was asked of it where that is more.
 
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 
 use crate::equipment::need;
 use crate::financial::follow;
-use crate::{CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState};
+use crate::{
+    AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+};
 use crate::{ReplenishmentPolicy, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
 
 type Result<T> = StdResult<T, MaterialCircuitError>;
+
+/// The parts a share of cash is counted in.
+const MILLION: i128 = 1_000_000;
 
 /// Whether the catalog's workplaces hold the money of their crews back (ADR383).
 pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
@@ -79,29 +85,50 @@ pub(crate) fn standing(
     Ok(money)
 }
 
-/// Raises the cash floor of each restocking row to the money of its buyer's crew, where the catalog asks for it: a
-/// workplace restocks after its people and its services.
+/// Raises the cash floor of each restocking row to what its buyer holds back for its crew. `goods` is what the goods
+/// that each buyer lacks cost.
 ///
 /// # Errors
-/// As `standing`.
+/// As `standing`; what the book refuses.
 pub(super) fn hold_back(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
+    goods: &BTreeMap<SiteId, i128>,
     policies: &mut [ReplenishmentPolicy],
 ) -> Result<()> {
-    if !asked_for(catalog) {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(());
+    };
+    let crews = standing(catalog, state)?;
+    for policy in policies {
+        let site = policy.buyer_site_id;
+        let crew = crews.get(&site).copied().unwrap_or(0);
+        let wanted = goods.get(&site).copied().unwrap_or(0);
+        let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
+        let held = held_for(crew, wanted, cash)?;
+        policy.cash_floor = policy.cash_floor.max(Currency::from_micro_units(held));
     }
-    raise(&standing(catalog, state)?, policies);
     Ok(())
 }
 
-/// Raises each row's cash floor to its buyer's crew money; a row whose captured floor is more keeps it.
-fn raise(crews: &BTreeMap<SiteId, i128>, policies: &mut [ReplenishmentPolicy]) {
-    for policy in policies {
-        let money = crews.get(&policy.buyer_site_id).copied().unwrap_or(0);
-        policy.cash_floor = policy.cash_floor.max(Currency::from_micro_units(money));
+/// What a buyer holds back for its crew before it restocks: all its crew costs, or where its cash does not pay the
+/// crew and the goods, the crew's part of the cash, in parts per million rounded down. A crew without goods stands
+/// idle as goods without a crew do.
+fn held_for(crew: i128, goods: i128, cash: i128) -> Result<i128> {
+    let both = crew
+        .checked_add(goods)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    if cash >= both || both == 0 {
+        return Ok(crew);
     }
+    let part = cash
+        .max(0)
+        .checked_mul(MILLION)
+        .ok_or(MaterialCircuitError::Arithmetic)?
+        / both;
+    crew.checked_mul(part)
+        .map(|share| share / MILLION)
+        .ok_or(MaterialCircuitError::Arithmetic)
 }
 
 fn add(rows: &mut BTreeMap<SiteId, i128>, site: SiteId, amount: i128) -> Result<()> {
@@ -114,31 +141,21 @@ fn add(rows: &mut BTreeMap<SiteId, i128>, site: SiteId, amount: i128) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::raise;
-    use crate::{GoodId, ReplenishmentPolicy, SiteId, UnitId};
-    use babylon_kernel::currency::Currency;
-    use std::collections::BTreeMap;
+    use super::held_for;
 
-    fn row(buyer: u8, floor: i128) -> ReplenishmentPolicy {
-        ReplenishmentPolicy {
-            buyer_site_id: SiteId::from_bytes([buyer; 32]),
-            supplier_site_id: SiteId::from_bytes([9; 32]),
-            good_id: GoodId::from_bytes([5; 32]),
-            unit_id: UnitId::from_bytes([6; 32]),
-            target_stock: 10,
-            maximum_purchase: 10,
-            cash_floor: Currency::from_micro_units(floor),
-        }
+    #[test]
+    fn a_buyer_that_can_pay_both_holds_all_its_crew_costs() {
+        assert_eq!(held_for(70, 30, 100), Ok(70));
+        assert_eq!(held_for(70, 0, 200), Ok(70));
+        assert_eq!(held_for(0, 0, 0), Ok(0));
     }
 
     #[test]
-    fn a_restocking_row_is_held_to_the_money_of_its_buyers_crew() {
-        let mut rows = vec![row(1, 40), row(1, 90), row(2, 40)];
-        raise(
-            &BTreeMap::from([(SiteId::from_bytes([1; 32]), 70)]),
-            &mut rows,
-        );
-        let floors: Vec<_> = rows.iter().map(|r| r.cash_floor.micro_units()).collect();
-        assert_eq!(floors, [70, 90, 40]);
+    fn a_short_buyer_shares_its_cash_between_its_crew_and_its_goods() {
+        // Half of what both cost: half of the crew and half of the goods.
+        assert_eq!(held_for(70, 30, 50), Ok(35));
+        assert_eq!(held_for(70, 30, 0), Ok(0));
+        assert_eq!(held_for(70, 30, -5), Ok(0));
+        assert_eq!(held_for(1, 2, 1), Ok(0));
     }
 }

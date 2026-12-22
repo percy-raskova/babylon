@@ -116,6 +116,22 @@ impl IncomeStatement {
         }
         sub(self.sales, expenses.into_iter().try_fold(zero(), add)?)
     }
+    /// What the people who worked for an account in the period, or stood by for it, were paid (ADR383).
+    /// # Errors
+    /// Refuses unrepresentable sums.
+    pub(crate) fn payroll(&self) -> Result<Currency> {
+        [
+            self.productive_labor_capitalized,
+            self.installation_labor_capitalized,
+            self.idle_labor_expense,
+            self.handling_expense,
+            self.maintenance_labor_expense,
+            self.agency_observation_labor_expense,
+        ]
+        .into_iter()
+        .try_fold(zero(), add)
+    }
+
     /// Period book income. Issuer distributions are an equity withdrawal; property
     /// income must be eliminated against those withdrawals in consolidated reports.
     /// # Errors
@@ -221,5 +237,20 @@ mod tests {
             portion(seven, 4, 5),
             Err(MaterialCircuitError::ValuationInvariant)
         );
+    }
+
+    #[test]
+    fn pay_counts_everyone_a_workplace_paid_and_nothing_it_bought() {
+        let dollars = |amount: i128| Currency::from_micro_units(amount * 1_000_000);
+        let mut statement = IncomeStatement::empty();
+        statement.productive_labor_capitalized = dollars(100);
+        statement.installation_labor_capitalized = dollars(20);
+        statement.idle_labor_expense = dollars(7);
+        statement.handling_expense = dollars(5);
+        statement.maintenance_labor_expense = dollars(3);
+        statement.agency_observation_labor_expense = dollars(1);
+        statement.cost_of_goods_sold = dollars(900);
+        statement.equipment_wear_capitalized = dollars(50);
+        assert_eq!(statement.payroll(), Ok(dollars(136)));
     }
 }

@@ -13,6 +13,7 @@ use super::{
     CompanyDistributionReceipt, DistributionReceipt, PublicAllocation, PublicBudget,
     PublicSpendingRule, PublicTransferTreatment, Result, TaxReceipt,
 };
+use crate::valuation::CostClose;
 use crate::{
     AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
     PublicAccountId, SiteId,
@@ -130,6 +131,39 @@ pub(crate) fn covers_shortfalls(catalog: &MaterialCatalog) -> bool {
         .market_clearing
         .as_ref()
         .is_some_and(|policy| policy.public_grants_cover_shortfalls)
+}
+
+/// The money every issuer opens the next period on (ADR383): what it paid its people in this period and the price of
+/// the services its standing plan takes. Its owners are paid after it. A workplace with a public grant has no row: the
+/// grant brings that money at the open (ADR381).
+///
+/// # Errors
+/// What the reading of the plans' services or of the period's pay refuses; a sum that does not fit.
+pub(super) fn opens_on(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    costs: &CostClose,
+) -> Result<BTreeMap<SiteId, Currency>> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(BTreeMap::new());
+    };
+    let services = crate::equipment::need::of_services(catalog, state)?;
+    let granted = granted(catalog, state);
+    economy
+        .financial
+        .distributions
+        .iter()
+        .map(|row| row.issuer_site_id)
+        .filter(|site| !granted.contains(site))
+        .map(|site| {
+            let taken = services.get(&site).copied().unwrap_or(0);
+            let money = super::add(
+                costs.paid_to_people(site)?,
+                Currency::from_micro_units(taken),
+            )?;
+            Ok((site, money))
+        })
+        .collect()
 }
 
 /// The workplaces whose need of a period a public grant covers at the next open (ADR381): those with a standing

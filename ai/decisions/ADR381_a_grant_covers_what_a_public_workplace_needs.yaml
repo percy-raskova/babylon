@@ -61,7 +61,8 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
     R3. (`payouts_without_period_cap`) A workplace pays its owners its
     fraction of what it earned in the period after its equipment fund, as
     far as its cash above its floor pays. The opening's period cap holds
-    nothing back.
+    nothing back. ADR383 says what the floor of a workplace that has grown
+    is.
   measured: |
     MEASURED381
   alternatives_rejected:
@@ -98,3 +99,4 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
     - ADR376_local_fulfillments_and_the_public_money_loop
     - ADR379_makers_close_their_gap_a_part_a_period
     - ADR380_an_owner_restarts_the_part_it_can_pay
+    - ADR383_owners_are_paid_after_the_money_a_workplace_opens_on

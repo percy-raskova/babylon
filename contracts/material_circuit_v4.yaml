@@ -563,10 +563,12 @@ market_clearing:
     bytes the same catalog writes without it. A catalog that does not set the flag offers each row its share
   PER380_payouts_without_period_cap: >-
     one asking and no stored field (ADR381). Where it is set, a workplace pays its owners its captured fraction of
-    what it earned in the period after its fund for equipment, as far as its cash above its floor pays; the period
-    cap of its payout policy holds nothing back. A catalog that sets the flag writes u16 46 after version 45 where
-    that is written, else after every version before it, and before every other version, then the bytes the same
-    catalog writes without it. A catalog that does not set the flag keeps the cap
+    what it earned in the period after its fund for equipment, as far as its cash above its floor pays; the period cap
+    of its payout policy holds nothing back. Its floor is then the larger of the captured one and the money it opens
+    the next period on, which is what it paid its people in the period and the price of the services its standing plan
+    takes (ADR383); a workplace with a public operating grant keeps the captured floor. A catalog that sets the flag
+    writes u16 46 after version 45 where that is written, else after every version before it, and before every other
+    version, then the bytes the same catalog writes without it. A catalog that does not set the flag keeps the cap
   PER370_equipment_fund_counts_savings: >-
     one asking and no stored field, read only where the equipment fund is asked (ADR382). Where it is set, a
     workplace's fund counts against the price of every machine its plan runs and it does not hold (on hand or on

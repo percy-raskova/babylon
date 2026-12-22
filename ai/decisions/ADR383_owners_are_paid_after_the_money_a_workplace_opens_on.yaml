@@ -1,0 +1,75 @@
+ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a workplace pays its owners after the money it opens the next period on, so a business that grows keeps the wages and the services of its larger crew
+  issue: PER-380
+  evidence_class: Derived (ADR266, whose cash floor is the opening's money of a period; Capital II ch. 15 and 17)
+  authority:
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "A slump is fine, a one-way slide
+      is not."
+    - >-
+      ADR266: owners are paid within the captured fraction and the cash
+      floor. The opening writes that floor as the money a workplace runs on.
+    - >-
+      ADR381 R3, which lets a workplace pay out all it earned above its
+      floor. This record says what that floor is once the crew has changed.
+    - >-
+      Marx, *Capital* II, ch. 15 and 17: a capital that turns over in
+      periods must hold the money of its next wages back, and a larger
+      production needs a larger sum of it.
+  context: |
+    A workplace's cash floor is written at the opening, from its crew of
+    that day, and never changes. While a period cap held earnings back, a
+    workplace that grew kept some of them by the cap's accident. ADR381 took
+    the cap away, and from then on a workplace that grew paid its owners
+    everything above the old floor.
+
+    Its next open then took more wages than it had. Under
+    `adjusted/tick-third` the makers of machines in the Asian and Pacific
+    region of the smaller economies doubled their crews in the first eight
+    periods, paid their owners all of it, and at period 9 spent their last
+    cash on the crews and had none for the services the crews work with. The
+    crews stood idle on full pay, the maker shrank, started again and did
+    the same. The region's shops went the same way, from 36 million hours to
+    11. The region worked 85,000 million hours at period 2 and 69,000 at
+    period 43, and its customers in the counties had to do without its
+    machines.
+  decision: |
+    R1. Where the market policy takes the period cap away
+    (`payouts_without_period_cap`), a workplace pays its owners from the cash
+    it has above the larger of two sums: its captured cash floor, and the
+    money it opens the next period on. That is what it paid its people in
+    the period, at work or standing by, and the price of the services its
+    standing plan takes.
+
+    R2. Goods it uses up or sells are not counted. They are bought at the
+    close, out of the period's sales, before the owners are paid.
+
+    R3. A workplace whose need a public grant covers at the open (ADR381)
+    keeps its captured floor only, or the same money would be held twice.
+  measured: |
+    MEASURED383
+  alternatives_rejected:
+    - >-
+      Keep the whole cost of a period, goods with it. In the small test
+      world, which stands still, a workplace then held the money of its goods
+      twice, and the world shrank until it had saved it.
+    - >-
+      Put the opening's period cap back: it held back what a workplace
+      earned and not what it needed, and money piled up (ADR381).
+    - >-
+      Let a workplace borrow its wages: a sound business would pay interest
+      each period for money that it had earned and paid away.
+  consequences: |
+    A workplace that shrinks keeps its captured floor, so nothing is paid out
+    of the opening's money. Catalogs that do not set the flag keep every
+    byte; the flag and its version stay the ones of ADR381.
+  verification:
+    - tests/small_world/running_money.rs a_workplace_short_of_the_money_it_opens_on_makes_it_good_before_its_owner_is_paid and a_balanced_world_stands_still_where_the_money_of_a_period_is_kept_first
+    - valuation/arithmetic.rs pay_counts_everyone_a_workplace_paid_and_nothing_it_bought
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR266
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR381_a_grant_covers_what_a_public_workplace_needs

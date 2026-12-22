@@ -601,15 +601,21 @@ impl FinancialClose {
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
     ) -> Result<()> {
-        let CircuitAccounting::Monetary(e) = &mut state.accounting else {
-            return Ok(());
-        };
-        let funded = crate::equipment::fund::asked_for(catalog);
-        // Without a period cap (ADR381) an issuer pays its owners all its fraction of its earnings that its cash pays.
+        // Without a period cap (ADR381) an issuer pays its owners all its fraction of its earnings that its cash pays,
+        // but for the money it opens the next period on (ADR383).
         let uncapped = catalog
             .market_clearing
             .as_ref()
             .is_some_and(|policy| policy.payouts_without_period_cap);
+        let opens_on = if uncapped {
+            follow::opens_on(catalog, state, costs)?
+        } else {
+            BTreeMap::new()
+        };
+        let CircuitAccounting::Monetary(e) = &mut state.accounting else {
+            return Ok(());
+        };
+        let funded = crate::equipment::fund::asked_for(catalog);
         // Capture every issuer before payouts. Cross-ownership never feeds back
         // into this period's eligible income or funding for another issuer.
         let budgets = e
@@ -628,7 +634,10 @@ impl FinancialClose {
                     costs.eligible_earnings(issuer)?
                 };
                 let earnings = super::sub(before_fund, fund)?.max(super::zero());
-                let free = super::sub(super::available(e.book.cash(issuer)?, r.cash_floor)?, fund)?
+                let kept = opens_on
+                    .get(&r.issuer_site_id)
+                    .map_or(r.cash_floor, |&money| r.cash_floor.max(money));
+                let free = super::sub(super::available(e.book.cash(issuer)?, kept)?, fund)?
                     .max(super::zero());
                 let owed = super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?;
                 let declared = if uncapped {

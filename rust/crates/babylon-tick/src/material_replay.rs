@@ -605,6 +605,7 @@ fn read_classes(
             programs: &transition.public_programs,
             labor_use: &transition.member_labor_use,
             movement,
+            residents: &opening.state().final_demand_principals,
         },
     )
     .map_err(MaterialBaseError::ClassOrientation)?;

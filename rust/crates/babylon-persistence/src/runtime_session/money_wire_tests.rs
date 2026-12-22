@@ -55,6 +55,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
         snapshot: Box::new(OrganizerSnapshot {
             continued: false,
             county_review: None,
+            government: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {

@@ -252,8 +252,11 @@ impl CapturedEconomicCatalog {
                 &catalog.opening,
                 national,
             )?;
+            let election =
+                crate::national_economy::organizer::election_terms(&catalog.input, &county.config)?;
             if let Some(organizer) = &mut catalog.input.organizer {
                 organizer.review = Some(organizer_review(&county.config)?);
+                organizer.election = election;
             }
             catalog.input.county_review = Some(county.config.clone());
             catalog.county_review = Some(county);
@@ -468,13 +471,20 @@ fn check_organizer(
         input,
     )?;
     // The strike terms stay as the policy derives them: a campaign that weighs the pay fight holds
-    // them, and its stored bytes must reopen.
+    // them, and its stored bytes must reopen. The county review and the election terms are the
+    // county's, derived where the campaign has its review.
     let expected_config = OrganizerConfig {
         review: input
             .county_review
             .as_ref()
             .map(organizer_review)
             .transpose()?,
+        election: input
+            .county_review
+            .as_ref()
+            .map(|county| crate::national_economy::organizer::election_terms(input, county))
+            .transpose()?
+            .flatten(),
         ..expected_config
     };
     if *config == expected_config {
@@ -891,7 +901,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "23c5cf14bb91fd5e98bb2daf17911daa319df3f18dd3869fcfa6becc98729fab"
+            "c05a021eda84a041029fddfdb4089df36ea3087df00bfaa29162ae3a0b3ece41"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

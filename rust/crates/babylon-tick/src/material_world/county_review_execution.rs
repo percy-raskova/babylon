@@ -7,11 +7,12 @@ use babylon_material_circuit::{
     MaterialCircuitState, PublicAccountId, PublicTransferTreatment,
 };
 use babylon_practice_contract::{
-    CountyPeriodFacts, CountyReviewConfig, CountyReviewState, GroupPeriodFacts, OrganizerChoice,
-    OrganizerOutcome, OrganizerPeriodJournalEntries, PositionKey, Roster, SessionOutcome,
-    SessionRecord,
+    CountyGovernment, CountyGovernmentTerms, CountyPeriodFacts, CountyReviewConfig,
+    CountyReviewState, GroupPeriodFacts, OrganizerChoice, OrganizerOutcome,
+    OrganizerPeriodJournalEntries, PositionKey, Roster, SessionOutcome, SessionRecord,
 };
 
+use super::county_government;
 use super::county_review::{CountyLaborFacts, CountyReviewRegisterError};
 use super::{MaterialWorldError, PreparedMaterialWorld};
 
@@ -22,15 +23,19 @@ pub(super) struct HeldPeriod {
     pub(super) session: Option<SessionOutcome>,
 }
 
-/// Runs the county's period on the closed, detached world.
+/// Runs the county's period on the closed, detached world: the session, then the county's
+/// government where the campaign captured the Commission's `government` terms (ADR364), then its
+/// law on the body as the government's step left it, and last the seats the organization holds,
+/// written into its election book after the county's state.
 ///
 /// It starts from the section as the period opened, so a second call on the same candidate reads
-/// the same facts and writes the same bytes: the hours it charged are left out of the free hours
-/// it reads.
+/// the same facts and writes the same bytes: the hours it charged, a session's and the votes', are
+/// left out of the free hours it reads.
 pub(crate) fn resolve(
     candidate: &mut PreparedMaterialWorld,
     catalog: &MaterialCatalog,
     resolver: &StableElementResolver,
+    government: Option<&CountyGovernmentTerms>,
 ) -> Result<(), MaterialWorldError> {
     let opening = candidate
         .county_review_opening()
@@ -43,14 +48,77 @@ pub(crate) fn resolve(
     let register = candidate.register();
     let period = register.completed_tick();
     let facts = period_facts(opening.config(), &labor, register.state(), period)?;
+    // The county's relief pays each unit at the price its law holds in force this period, where
+    // that is above the unit price (ADR364; the Director's ruling of 19 December 2026). Without
+    // such a row this is the configuration as captured.
+    let config = super::county_law::relief_config(
+        opening.config(),
+        opening.state().government.as_ref(),
+        period,
+    )?;
     let contact = review_contact(
         register
             .organizer_journal()
             .and_then(|journal| journal.latest()),
         period,
     )?;
-    let held = hold_period(opening.config(), opening.state(), &facts, contact)?;
-    candidate.set_county_review(catalog, held.next, held.session.as_ref(), resolver)
+    let held = hold_period(&config, opening.state(), &facts, contact)?;
+    let session = held
+        .session
+        .as_ref()
+        .map_or(&[][..], |outcome| outcome.hour_charges.as_slice());
+    let organizer = register.organizer_config().zip(register.organizer_state());
+    let governed = county_government::hold_government(
+        government,
+        &config,
+        opening.state(),
+        &facts,
+        session,
+        &county_government::campaign_filings(government, organizer, period),
+        &county_government::campaign_slates(
+            government,
+            opening.config(),
+            &opening.state().roster,
+            organizer,
+            period,
+        )?,
+        || county_government::county_pay(opening.config(), &labor, register.state()),
+    )?;
+    // The county's law follows its seats: a bill moved last period is voted on the body as it now
+    // stands, after any seating, and the one this period moved waits for the next (ADR364, design
+    // D.3).
+    let kept = super::county_law::hold_law(
+        government,
+        governed.government,
+        super::county_law::period_motion(
+            register.organizer_config(),
+            register
+                .organizer_journal()
+                .and_then(|journal| journal.latest()),
+            period,
+        ),
+        period,
+    )?;
+    // The seats the organization holds after the period are its election book's (F.3 step 13),
+    // read from the government the county keeps.
+    let seated = county_government::held_seats(government, kept.as_ref(), organizer)
+        .zip(register.organizer_config().cloned())
+        .zip(register.organizer_journal().cloned());
+    let next = CountyReviewState {
+        government: kept,
+        ..held.next
+    };
+    candidate.set_county_review(
+        catalog,
+        next,
+        held.session.as_ref(),
+        &governed.votes,
+        resolver,
+    )?;
+    if let Some(((state, config), journal)) = seated {
+        candidate.set_organizer(catalog, config, state, journal, resolver)?;
+    }
+    Ok(())
 }
 
 /// The period's facts: the labor facts of the close, and the county's money and its households'
@@ -171,18 +239,21 @@ fn kept(
     roster: Roster,
     facts: &CountyPeriodFacts,
     last_session: Option<SessionRecord>,
+    government: Option<CountyGovernment>,
 ) -> CountyReviewState {
     CountyReviewState {
         schema_version: babylon_practice_contract::county_review_state_schema(&roster, Some(facts)),
         roster,
         last_facts: Some(facts.clone()),
         last_session,
+        government,
     }
 }
 
 /// The county's period on its own: before the first session only the roster moves; from the first
 /// session on the session is held on the roster as it stood, and the roster it leaves moves.
-/// Both keep the facts. A period with no session keeps the last session as it was.
+/// Both keep the facts. A period with no session keeps the last session as it was, and every
+/// period keeps the government as it was: the government's own step follows.
 pub(super) fn hold_period(
     config: &CountyReviewConfig,
     state: &CountyReviewState,
@@ -198,6 +269,7 @@ pub(super) fn hold_period(
                 babylon_practice_contract::roll_forward(config, &state.roster, facts)?,
                 facts,
                 state.last_session.clone(),
+                state.government.clone(),
             ),
             session: None,
         });
@@ -205,7 +277,12 @@ pub(super) fn hold_period(
     let outcome = babylon_practice_contract::hold_session(config, &state.roster, facts, contact)?;
     let roster = babylon_practice_contract::roll_forward(config, &outcome.roster, facts)?;
     Ok(HeldPeriod {
-        next: kept(roster, facts, Some(outcome.record.clone())),
+        next: kept(
+            roster,
+            facts,
+            Some(outcome.record.clone()),
+            state.government.clone(),
+        ),
         session: Some(outcome),
     })
 }

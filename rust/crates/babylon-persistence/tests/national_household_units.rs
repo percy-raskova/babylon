@@ -4454,11 +4454,12 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Three merges then moved both by design without re-pinning them (PER-420): the slices with the flat
 /// dues deleted (ADR348, #1232, fd034571e), the members' contact terms in the rebuilt defines (ADR363,
 /// #1244, fe8f0875d), and `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231, 09215e26b).
-/// Each trade's class life (ADR371) and the opening the builder wrote again from it then moved both.
+/// The county's election terms in the rebuilt defines (ADR364, cf1092aa5), merged with those, then moved
+/// both. Each trade's class life (ADR371), merged with those, moved both again.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "0ae7b35e94d3ab22882bc94bd8a06fcb8c85d4092239d371b590d667abd3d989";
+    "acbabc885e25435d6db1697b8821d3b331c480f36d5261965a67c4349daf90f7";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "609c5cdf3868b04e0f2ba49d4ef8ff4da5f2193691b15d8a7fa289aa3fc7f410";
+    "20105c562cabf05e453d5529c5a1f2866ee08b34edf95a09abd04c6fab1983eb";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

@@ -1,9 +1,10 @@
 //! Reconstruct transient venue capabilities from authenticated original commits.
 use std::collections::BTreeSet;
 
-use babylon_material_circuit::AgencyAttendanceOutcome;
+use babylon_material_circuit::{AgencyAttendanceOutcome, MaterialCircuitState};
 use babylon_practice_contract::{
-    CityPdCase, CityPdConfig, CityPdDecision, CityPdIntent, PublicVenueHistory,
+    CityPdCase, CityPdConfig, CityPdDecision, CityPdIntent, OrganizerConfig,
+    OrganizerPeriodJournalEntries, OrganizerState, PublicVenueHistory, PublicVenueRecord,
     PublicVenueRecordKind,
 };
 use babylon_tick::material_world::{
@@ -186,55 +187,7 @@ impl Reconstruction<'_> {
                 .find(|entries| entries.period == period)
                 .ok_or_else(invalid)?;
             let closed = &original.material_organizer.material;
-            let proof = match record.kind {
-                PublicVenueRecordKind::AgitationHeld { .. } => {
-                    PublicVenueSourceProof::CommittedAgitation {
-                        config,
-                        organizer,
-                        entries,
-                        closed,
-                        record,
-                    }
-                }
-                PublicVenueRecordKind::StrikeCalled { .. } => {
-                    PublicVenueSourceProof::CommittedStrikeCall {
-                        config,
-                        organizer,
-                        entries,
-                        closed,
-                        record,
-                    }
-                }
-                PublicVenueRecordKind::ContactCompleted { .. } => {
-                    PublicVenueSourceProof::CommittedContact {
-                        config,
-                        organizer,
-                        entries,
-                        closed,
-                        record,
-                    }
-                }
-                PublicVenueRecordKind::WorkplaceContactMade { .. } => {
-                    PublicVenueSourceProof::CommittedWorkplaceContact {
-                        config,
-                        organizer,
-                        entries,
-                        closed,
-                        record,
-                    }
-                }
-                PublicVenueRecordKind::MemberContactsMade { .. } => {
-                    PublicVenueSourceProof::CommittedMemberContacts {
-                        config,
-                        organizer,
-                        entries,
-                        closed,
-                        record,
-                    }
-                }
-                PublicVenueRecordKind::AuthoredInitialNotice
-                | PublicVenueRecordKind::PaidVisit { .. } => return Err(invalid()),
-            };
+            let proof = committed_proof(config, organizer, entries, closed, record)?;
             let token = public_venue::admit_public_venue_source(self.history, proof)
                 .map_err(|_| invalid())?;
             self.sources.push(token);
@@ -395,4 +348,77 @@ fn validate_paid(
         }
     }
     Ok(paid.record().source_id)
+}
+
+/// The cold proof that admits `record`, an organizer's act of a committed period, from that
+/// period's original evidence.
+fn committed_proof<'a>(
+    config: &'a OrganizerConfig,
+    organizer: &'a OrganizerState,
+    entries: &'a OrganizerPeriodJournalEntries,
+    closed: &'a MaterialCircuitState,
+    record: &'a PublicVenueRecord,
+) -> Result<PublicVenueSourceProof<'a>, MaterialRuntimeError> {
+    Ok(match record.kind {
+        PublicVenueRecordKind::AgitationHeld { .. } => PublicVenueSourceProof::CommittedAgitation {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        },
+        PublicVenueRecordKind::StrikeCalled { .. } => PublicVenueSourceProof::CommittedStrikeCall {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        },
+        PublicVenueRecordKind::ContactCompleted { .. } => {
+            PublicVenueSourceProof::CommittedContact {
+                config,
+                organizer,
+                entries,
+                closed,
+                record,
+            }
+        }
+        PublicVenueRecordKind::WorkplaceContactMade { .. } => {
+            PublicVenueSourceProof::CommittedWorkplaceContact {
+                config,
+                organizer,
+                entries,
+                closed,
+                record,
+            }
+        }
+        PublicVenueRecordKind::MemberContactsMade { .. } => {
+            PublicVenueSourceProof::CommittedMemberContacts {
+                config,
+                organizer,
+                entries,
+                closed,
+                record,
+            }
+        }
+        PublicVenueRecordKind::CandidacyFiled { .. } => {
+            PublicVenueSourceProof::CommittedCandidacy {
+                config,
+                organizer,
+                entries,
+                closed,
+                record,
+            }
+        }
+        PublicVenueRecordKind::CanvassMade { .. } => PublicVenueSourceProof::CommittedCanvass {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        },
+        PublicVenueRecordKind::AuthoredInitialNotice | PublicVenueRecordKind::PaidVisit { .. } => {
+            return Err(invalid())
+        }
+    })
 }

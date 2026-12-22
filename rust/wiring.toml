@@ -1128,8 +1128,8 @@ id = "feature/profit-rate"
 kind = "feature"
 status = "test-only"
 producer = "rust/crates/babylon-persistence/tests/national_profit_rate.rs"
-effect = "The rate of profit in labour hours and its tendency to fall."
-reason = "Measured only by #[ignore] tests that print without asserting; no god-mode page shows it."
+effect = "The rate of profit in labour hours, read exactly; its course is printed, never required."
+reason = "Measured only by an #[ignore] pair of runs; no god-mode page shows it. The company page says that nothing mechanizes yet."
 tracking = "PER-394"
 
 [[subsystem]]

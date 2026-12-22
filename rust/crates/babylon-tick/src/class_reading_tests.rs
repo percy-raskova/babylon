@@ -966,11 +966,12 @@ fn a_household_abroad_stands_in_no_place_class() {
 const LUMPEN: usize = 3;
 
 #[test]
-fn the_lumpen_are_the_excluded_working_age_adults_of_the_bottom_half() {
+fn the_lumpen_are_the_bottom_half_s_adults_outside_every_labour_relation() {
     let mut fixture = Fixture::new(Layer::Class);
-    fixture
-        .read(&Period::first())
-        .expect("a well-formed period is read");
+    let mut period = Period::first();
+    period.lifecycle[1] = lifecycle(1, "home-b", 6, 6_004);
+    period.lifecycle[2] = lifecycle(1, "home-c", 3, 5_000);
+    fixture.read(&period).expect("a well-formed period is read");
     // The place's 19 households: owners 10 (top 1% one, next 9% nine), the rest 9 (next 40% four,
     // bottom 50% five). home-b's four households in the labour force are the next 40%; its two
     // others and home-c's three are the bottom 50%.
@@ -979,18 +980,19 @@ fn the_lumpen_are_the_excluded_working_age_adults_of_the_bottom_half() {
             &fixture.graph,
             fixture.context(),
             &composition(),
-            Period::first().view()
+            period.view()
         )
         .expect("the place obeys the rule of thirds"),
         vec![Some([1, 9, 4, 5])],
         "the band totals of the place are the rule of thirds"
     );
-    // home-b: 10 working-age adults, 4 in the labour force, so 6 excluded, over its households
-    // 2 in the bottom 50% and 4 above: 2 lumpen. home-c: 5 excluded, every household in the
-    // bottom 50%. home-a holds 14 excluded adults, but every owner household is in the top tenth.
+    // home-b: 6,004 working-age adults, 4 in the labour force. Of the 6,000 outside it 640 in 10,000
+    // do no housework, study nothing, can work and have not retired: 384, over its households 2 in the
+    // bottom 50% and 4 above, so 128 lumpen. home-c: 5,000 outside, 320 excluded, every household in the
+    // bottom 50%. Every owner household of home-a is in the top tenth.
     assert_eq!(fixture.class(LUMPEN, "home-a"), [0.0, 0.0, 0.0]);
-    assert_eq!(fixture.class(LUMPEN, "home-b"), [2.0, 0.0, 0.0]);
-    assert_eq!(fixture.class(LUMPEN, "home-c"), [5.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(LUMPEN, "home-b"), [128.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(LUMPEN, "home-c"), [320.0, 0.0, 0.0]);
 }
 
 #[test]
@@ -999,12 +1001,12 @@ fn the_lumpen_are_read_fresh_each_period() {
     fixture
         .read(&Period::first())
         .expect("the first period is read");
-    fixture
-        .read(&Period::second())
-        .expect("the second period is read");
+    let mut second = Period::second();
+    second.lifecycle[2] = lifecycle(2, "home-c", 3, 7_000);
+    fixture.read(&second).expect("the second period is read");
     assert_eq!(
         fixture.class(LUMPEN, "home-c"),
-        [7.0, 0.0, 0.0],
+        [448.0, 0.0, 0.0],
         "the second period's working-age adults, not the first's"
     );
 }
@@ -1013,11 +1015,12 @@ fn the_lumpen_are_read_fresh_each_period() {
 fn a_group_straddling_two_bands_is_apportioned_by_its_band_households() {
     let mut fixture = Fixture::new(Layer::Class);
     let mut period = Period::first();
-    // home-b: 11 working-age adults, 7 excluded, over 2 bottom-50% and 4 next-40% households:
-    // 7 x 2 / 6 is 2 and a third, and the larger remainder takes the leftover person upward.
-    period.lifecycle[1] = lifecycle(1, "home-b", 6, 11);
+    // home-b: 7,004 working-age adults, 7,000 of them outside the labour force and 448 excluded, over 2
+    // bottom-50% and 4 next-40% households: 448 x 2 / 6 is 149 and a third, and the larger remainder takes
+    // the leftover person upward.
+    period.lifecycle[1] = lifecycle(1, "home-b", 6, 7_004);
     fixture.read(&period).expect("a well-formed period is read");
-    assert_eq!(fixture.class(LUMPEN, "home-b"), [2.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(LUMPEN, "home-b"), [149.0, 0.0, 0.0]);
     // A labour force larger than the working-age adults leaves no one excluded.
     let mut fixture = Fixture::new(Layer::Class);
     period.lifecycle[1] = lifecycle(1, "home-b", 6, 3);

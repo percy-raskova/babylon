@@ -255,7 +255,8 @@ fn live_archive_verifier_refuses_missing_current_schema_without_repair() {
         .connect(NoTls)
         .expect("owned incomplete-schema fixture");
     admin
-        .batch_execute("DROP TABLE babylon_meta.current_schema")
+        // The observer's views read the marker, so the fixture loses them with it.
+        .batch_execute("DROP TABLE babylon_meta.current_schema CASCADE")
         .expect("remove only the owned scratch current schema marker");
     assert!(matches!(
         SemanticArchiveStore::new(&target.config).verify_schema(),

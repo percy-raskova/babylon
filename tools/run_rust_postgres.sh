@@ -720,8 +720,10 @@ if [ "$status" -eq 0 ]; then
       for reader_suite in reader_role_live observer_material_live; do
         # Reader tests share role/environment state; observer tests own independent clones.
         reader_threads=1
-        [ "$reader_suite" != observer_material_live ] || reader_threads=4
-        run_phase "$reader_suite" 600 cargo test -p babylon-persistence --test "$reader_suite" \
+        reader_limit=600
+        # The observer suite's tests grew with the national country: 600 seconds end it with a third left.
+        [ "$reader_suite" != observer_material_live ] || { reader_threads=4; reader_limit=1500; }
+        run_phase "$reader_suite" "$reader_limit" cargo test -p babylon-persistence --test "$reader_suite" \
           --locked -- --nocapture --ignored --skip statewide:: --skip statewide_qualified:: \
           --skip staffing_history::production_history --skip organizer:: --skip money_journal:: --skip inspection_copy:: \
           --skip state_opponent_history:: --skip state_opponent_nonwitness:: --skip county_review_playthroughs:: \
@@ -883,7 +885,9 @@ if [ "$status" -eq 0 ]; then
         --locked -- --ignored --nocapture --test-threads=1 || status=$?
       ;;
     client)
-      run_phase client 900 cargo test -p babylon-client --test dossier_cli_live \
+      # A cold build of the client alone passes 900 seconds, so the test gets its own deadline.
+      run_phase client_build 1500 cargo test -p babylon-client --test dossier_cli_live --locked --no-run || status=$?
+      [ "$status" -ne 0 ] || run_phase client 900 cargo test -p babylon-client --test dossier_cli_live \
         --locked -- --nocapture --ignored --test-threads=1 || status=$?
       ;;
   esac

@@ -4,6 +4,23 @@
 Reproductive Labor
 ===================
 
+.. note::
+
+   **Department III is Babylon's own category.** The Director ruled on
+   2026-12-18 to keep it as Babylon's own, drawn from Leopoldina Fortunati's
+   *The Arcane of Reproduction* and Silvia Federici's work on wages for
+   housework. It is not in Marx, whose reproduction schemes have two
+   departments (Department II split into IIa and IIb in *Capital* Volume II,
+   chapter 20), and neither Fortunati nor Federici defines a department.
+   Elsewhere in Marxist writing "Department III" means luxuries
+   (Tugan-Baranovsky, Bortkiewicz), money material (Luxemburg), means of
+   destruction (Mandel) or wage goods (Kalecki).
+
+   The model on this page belonged to the retired Python engine and is not in
+   the live game. When Department III returns, its unpaid hours are kept
+   outside the value accounts, so wages are not counted twice. See the
+   2026-12-18 entry in ``ai/decisions/LEDGER.md``.
+
 .. contents:: Table of Contents
    :local:
    :depth: 3
@@ -14,8 +31,8 @@ Overview
 Reproductive labor refers to the work that maintains and reproduces labor power
 itself: cooking, cleaning, childcare, elder care, emotional support, and all the
 invisible labor that enables workers to return to work each day. In the Babylon
-simulation, this is modeled through **Department III** of the 4-department
-Marxian reproduction schema.
+simulation, this is modeled through **Department III**, Babylon's own
+addition to Marx's reproduction schema (see the note above).
 
 The key insight from proletarian feminist theory is that reproductive labor is
 **necessary** for capital accumulation but **invisible** to economic measurement.

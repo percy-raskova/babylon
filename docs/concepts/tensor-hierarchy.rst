@@ -4,6 +4,23 @@
 Tensor Hierarchy Architecture
 =============================
 
+.. note::
+
+   **Department III is Babylon's own category.** The Director ruled on
+   2026-12-18 to keep it as Babylon's own, drawn from Leopoldina Fortunati's
+   *The Arcane of Reproduction* and Silvia Federici's work on wages for
+   housework. It is not in Marx, whose reproduction schemes have two
+   departments (Department II split into IIa and IIb in *Capital* Volume II,
+   chapter 20), and neither Fortunati nor Federici defines a department.
+   Elsewhere in Marxist writing "Department III" means luxuries
+   (Tugan-Baranovsky, Bortkiewicz), money material (Luxemburg), means of
+   destruction (Mandel) or wage goods (Kalecki).
+
+   The model on this page belonged to the retired Python engine and is not in
+   the live game. When Department III returns, its unpaid hours are kept
+   outside the value accounts, so wages are not counted twice. See the
+   2026-12-18 entry in ``ai/decisions/LEDGER.md``.
+
 .. contents:: Table of Contents
    :local:
    :depth: 2
@@ -121,11 +138,13 @@ Marxian Departments: Theory and Contested Boundaries
 The four-department scheme comes from a combination of sources:
 
 - Marx, *Capital Volume II* (1885): two departments (means of production /
-  means of consumption)
-- Shaikh & Tonak, *Measuring the Wealth of Nations* (1994): split Department
-  II into necessary and luxury consumption
-- Fortunati, *The Arcane of Reproduction* (1981): Department III for social
-  reproduction, the unwaged labor that produces labor power itself
+  means of consumption), with Department II split into workers' necessaries
+  (IIa) and capitalists' luxuries (IIb) in chapter 20
+- Shaikh & Tonak, *Measuring the Wealth of Nations* (1994): mapping national
+  accounts onto Marxian categories
+- Fortunati, *The Arcane of Reproduction* (1981): the thesis that unwaged
+  domestic labor produces labor power. Department III is Babylon's own
+  formalization of that thesis; Fortunati does not define a department
 
 The Four Departments
 --------------------

@@ -21,7 +21,7 @@ from typing import Final, Literal
 
 from make_national_county_reference import ReferenceBuildError
 from national_opening_recut import TWELVE, Census, Economy, Recut, Settings, half_up
-from national_opening_solve import MICROS, Opening, machines_in_use
+from national_opening_solve import MICROS, Opening, machines_worn
 
 BATCHES: Final = (
     1,
@@ -135,7 +135,7 @@ class Written:
     recipes: Mapping[str, Recipe]
     machine_price_micros: int
     workers_per_machine: Mapping[str, int]
-    machine_life_periods: int
+    machine_lives: Mapping[str, int]
     wage_tax_bps: int
     operating_income_tax_bps: int
     fund_share_bps: int
@@ -314,13 +314,12 @@ def _units(o: Opening, persons: int, settings: Settings, economy: Economy) -> di
     if extraction is not None and economy.extraction_trade is not None:
         # A minute of extraction work: 1 / (60 x h) (decision 2).
         units[extraction] = Fraction(1) / (60 * q.hours_per_dollar[economy.extraction_trade])
-    in_use = machines_in_use(q, settings)
-    if in_use == 0:
+    worn = machines_worn(q, settings, economy)
+    if worn == 0:
         raise _fail("machines_empty")
-    # One machine, sized by the machines IN USE: `NU / life` are worn and bought a period.
-    units[capital] = (
-        o.prices.equipment / p[economy.capital_trade] * settings.machine_life_periods / in_use
-    )
+    # One machine, sized by the machines that wear out: `NW`, each trade's machines over its life
+    # (ADR371), run or idle, are worn and bought a period.
+    units[capital] = o.prices.equipment / p[economy.capital_trade] / worn
     if public is not None and economy.public_trade is not None:
         units[public] = q.output[economy.public_trade] / persons
     for product, trade in sorted(trade_of.items()):
@@ -419,7 +418,6 @@ def _recipes(
     machine_price = products[economy.product[economy.capital_trade]].price_micros
     written_prices = {key: product.price_micros for key, product in products.items()}
     hpp = settings.work_hours_per_person
-    life = settings.machine_life_periods
     out: dict[str, Recipe] = {}
     exact_inputs: dict[str, dict[str, Fraction]] = {}
     shares_of: dict[str, dict[str, Fraction]] = {}
@@ -440,9 +438,11 @@ def _recipes(
                 # The part of product i's makers' output that this trade buys.
                 shares[made.key] = coefficient * q.output[trade] / q.output[i]
         workers = settings.workers_per_machine[trade]
+        life = settings.machine_lives[trade]
 
-        def wear(hours: int, workers: int = workers) -> Fraction:
-            # Wear a batch: a machine's price over the batches it serves (Task 6b).
+        def wear(hours: int, workers: int = workers, life: int = life) -> Fraction:
+            # Wear a batch: a machine's price over the batches its workers run in its life (Task 6b,
+            # ADR371).
             return Fraction(machine_price, machine_life_batches(hpp, workers, life, hours))
 
         public = trade == economy.public_trade
@@ -471,11 +471,19 @@ def _recipes(
             inputs[DEPOSIT] = recipe.output_units_per_batch  # the deposit rule
         out[trade] = replace(recipe, margin_bps=margin, inputs=inputs)
     moved = moved_demand(out, exact_inputs, shares_of)
+    # Every machine ages, run or idle (ADR371): a trade's machines run their workers' batches of a
+    # period and wear out over the batches of their life.
     worn = sum(
         (
-            Fraction(q.hours[trade], recipe.labor_hours_per_batch)
+            Fraction(
+                q.machines.get(trade, 0) * hpp * settings.workers_per_machine[trade],
+                recipe.labor_hours_per_batch,
+            )
             / machine_life_batches(
-                hpp, settings.workers_per_machine[trade], life, recipe.labor_hours_per_batch
+                hpp,
+                settings.workers_per_machine[trade],
+                settings.machine_lives[trade],
+                recipe.labor_hours_per_batch,
             )
             for trade, recipe in sorted(out.items())
         ),
@@ -534,7 +542,7 @@ def written(
         recipes=recipes,
         machine_price_micros=products[economy.product[economy.capital_trade]].price_micros,
         workers_per_machine={t: settings.workers_per_machine[t] for t in sorted(recipes)},
-        machine_life_periods=settings.machine_life_periods,
+        machine_lives=settings.machine_lives,
         wage_tax_bps=rate,
         operating_income_tax_bps=rate,
         fund_share_bps=half_up(o.fund_share * BASIS),

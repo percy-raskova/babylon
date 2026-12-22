@@ -4455,11 +4455,11 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// dues deleted (ADR348, #1232, fd034571e), the members' contact terms in the rebuilt defines (ADR363,
 /// #1244, fe8f0875d), and `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231, 09215e26b).
 /// The county's election terms in the rebuilt defines (ADR364, cf1092aa5), merged with those, then moved
-/// both.
+/// both. Each trade's class life (ADR371), merged with those, moved both again.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "100071b5a16b52930aa3a5b7828c67e4c3818e17086b1a2d2019cbfd28214b78";
+    "acbabc885e25435d6db1697b8821d3b331c480f36d5261965a67c4349daf90f7";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "72c6fa3c93b924de51dd5c6e14980f0c7be84ea445d34a03fe906c8ccb0f5989";
+    "20105c562cabf05e453d5529c5a1f2866ee08b34edf95a09abd04c6fab1983eb";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

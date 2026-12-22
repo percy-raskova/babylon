@@ -375,7 +375,8 @@ impl SiteDefinitions {
 /// One definition per trade under schema 8: its id from sha256(b"NationalEquipmentDefinitionV2\0" ++ good ++ unit
 /// ++ trade key), `batches_per_unit_per_period = ceil(work_hours_per_person x workers_per_machine /
 /// labor_hours_per_batch)` (the most batches a machine can serve in a period), `service_batches_per_unit =
-/// machine_life_batches(...)` (the batches its workers run in `machine_life_periods`).
+/// batches_per_unit_per_period x life` (ADR371: a machine ages by its nameplate each period, run or idle, so it
+/// lasts its trade's life in periods).
 /// Under schema 7 and earlier every trade shares the one definition of today.
 fn definitions(builder: &Builder<'_>) -> Result<BTreeMap<EconomicFunction, EquipmentDefinition>> {
     let good = builder.commodity("equipment")?;
@@ -432,14 +433,13 @@ fn definitions(builder: &Builder<'_>) -> Result<BTreeMap<EconomicFunction, Equip
                 if recipe.labor_hours_per_batch == 0 {
                     return Err(NationalOpeningError::Policy);
                 }
-                let per_batch = recipe.labor_hours_per_batch;
-                let batches = hours.div_ceil(per_batch);
-                let service = machine_life_batches(
-                    policy.work_hours_per_person,
-                    *workers,
-                    *life_periods,
-                    per_batch,
-                )?;
+                let batches = hours.div_ceil(recipe.labor_hours_per_batch);
+                let life = life_periods
+                    .get(function)
+                    .ok_or(NationalOpeningError::Policy)?;
+                let service = batches
+                    .checked_mul(*life)
+                    .ok_or(NationalOpeningError::Arithmetic)?;
                 let mut identity = b"NationalEquipmentDefinitionV2\0".to_vec();
                 identity.extend_from_slice(&good.good_id.as_bytes());
                 identity.extend_from_slice(&good.unit_id.as_bytes());
@@ -497,7 +497,7 @@ fn sole_maker(
     }))
 }
 
-/// A machine's life in batches under schema 8: the batches its workers run in `life_periods` periods, to the nearest
+/// The batches a machine's workers run in its life under schema 8, `life_periods` periods, to the nearest
 /// batch (a half up) and at least 1: `max(1, floor((2 x hours x workers x life + L) / (2 x L)))`, in u128.
 ///
 /// # Errors
@@ -724,8 +724,8 @@ fn batch_asset(
 /// One period of a site's machines' wear under schema 8: the machines `machines_for` gives for `actor.force`
 /// (lowered at a periphery workplace, `technique::periphery_machines`),
 /// times the price they are carried at (`carrying_price`: the posted price of the process's own maker of
-/// machines, else the equipment's opening price at the actor's price scale), over `machine_life_periods`,
-/// rounded up. Zero under schema 7 and earlier, whose machines have no life in periods. Read after the offers
+/// machines, else the equipment's opening price at the actor's price scale), over its trade's life in periods
+/// (ADR371), rounded up. Zero under schema 7 and earlier, whose machines have no life in periods. Read after the offers
 /// are sorted (`markets::wire`).
 pub(super) fn wear_per_period(builder: &Builder<'_>, actor: &ActorContext) -> Result<Currency> {
     let GameMachines::Workers {
@@ -736,6 +736,9 @@ pub(super) fn wear_per_period(builder: &Builder<'_>, actor: &ActorContext) -> Re
         return Ok(Currency::from_micro_units(0));
     };
     let workers = workers_per_machine
+        .get(&actor.function)
+        .ok_or(NationalOpeningError::Policy)?;
+    let life = life_periods
         .get(&actor.function)
         .ok_or(NationalOpeningError::Policy)?;
     let machines = technique::periphery_machines(
@@ -750,7 +753,7 @@ pub(super) fn wear_per_period(builder: &Builder<'_>, actor: &ActorContext) -> Re
     wear(
         machines,
         carrying_price(builder, actor, maker, true)?,
-        *life_periods,
+        *life,
     )
 }
 
@@ -795,17 +798,46 @@ fn carrying_price(
 }
 
 /// What one batch of a trade wears of its machines, under schema 8: the equipment's national opening price over
-/// the batches of service a machine of the trade gives, rounded up (O5's refusal reads it).
+/// the batches its workers run in the trade's life (`machine_life_batches`), rounded up (O5's refusal reads it).
+/// A machine ages by its life whatever it runs (ADR371), so a batch its workers run carries this much. Before
+/// schema 8, over the service its definition gives.
 ///
 /// # Errors
-/// `Policy` for a trade with no machine definition; `Arithmetic` on overflow.
+/// `Policy` for a trade with no machine definition or recipe; `Arithmetic` on overflow.
 pub(super) fn wear_per_batch(
     builder: &Builder<'_>,
     function: EconomicFunction,
 ) -> Result<Currency> {
-    let definition = definitions(builder)?
-        .remove(&function)
-        .ok_or(NationalOpeningError::Policy)?;
+    let policy = builder.policy;
+    let batches = match &policy.equipment.machines {
+        GameMachines::Workers {
+            workers_per_machine,
+            life_periods,
+        } => {
+            let recipe = policy
+                .recipes
+                .get(&function)
+                .ok_or(NationalOpeningError::Policy)?;
+            let (Some(workers), Some(life)) = (
+                workers_per_machine.get(&function),
+                life_periods.get(&function),
+            ) else {
+                return Err(NationalOpeningError::Policy);
+            };
+            machine_life_batches(
+                policy.work_hours_per_person,
+                *workers,
+                *life,
+                recipe.labor_hours_per_batch,
+            )?
+        }
+        GameMachines::Batches { .. } => {
+            definitions(builder)?
+                .remove(&function)
+                .ok_or(NationalOpeningError::Policy)?
+                .service_batches_per_unit
+        }
+    };
     let price = builder
         .commodity("equipment")?
         .price
@@ -813,7 +845,7 @@ pub(super) fn wear_per_batch(
         .ok_or(NationalOpeningError::Policy)?
         .opening
         .micro_units();
-    let batches = i128::from(definition.service_batches_per_unit);
+    let batches = i128::from(batches);
     if batches == 0 || price < 0 {
         return Err(NationalOpeningError::Arithmetic);
     }
@@ -1103,7 +1135,7 @@ mod tests {
     }
 
     #[test]
-    fn a_definition_takes_the_life_of_its_trade_s_batch() {
+    fn a_definition_lasts_its_trade_s_class_life_at_its_nameplate() {
         let mut policy = NationalGamePolicy::parse(include_str!(
             "../../../../../../content/scenarios/national-rebuilt/defines.toml"
         ))
@@ -1118,8 +1150,10 @@ mod tests {
         let builder = Builder::new(&policy, None, transport, None).expect("builder");
         let found = definitions(&builder).expect("definitions");
         let food = &found[&EconomicFunction::Food];
+        // ceil(160 x 4 / 126) = 6 batches a period, over food's class life of 12 years at 13 periods a year
+        // (ADR371): 6 x 156 = 936.
         assert_eq!(food.batches_per_unit_per_period, 6);
-        assert_eq!(food.service_batches_per_unit, 508);
+        assert_eq!(food.service_batches_per_unit, 936);
     }
 
     #[test]

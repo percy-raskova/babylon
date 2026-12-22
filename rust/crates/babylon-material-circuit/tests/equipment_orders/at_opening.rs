@@ -1,11 +1,11 @@
 //! Machines on order at the opening (PER-370): each buying process opens with the order the purchase decision
-//! would place before the first period for the machines whose service its opening plan uses up in it.
+//! would place before the first period for the machines that age out in it, run or idle (ADR371).
 
 use super::support::{self, Rules, World};
 use babylon_material_circuit::{CircuitAccounting, MaterialCircuitState, OutboundOrderId};
 
-/// A buyer whose `installed` machines all end in the first period: their service left is the plan's batches,
-/// two a machine.
+/// A buyer whose `installed` machines all end in the first period: their service left is what they age in it,
+/// two a machine, which is also the plan's batches.
 fn ending(cash: i128, installed: u64, rules: Rules) -> World {
     let mut world = World::new(cash);
     world.installed = installed;

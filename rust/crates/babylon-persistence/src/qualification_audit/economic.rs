@@ -1054,15 +1054,14 @@ impl Audit {
                 {
                     return Err(Refusal::Equipment);
                 }
-                if wear.used_batches > 0 {
-                    let production = index
-                        .production
-                        .get(&(wear.site_id, wear.process_id))
-                        .copied()
-                        .unwrap_or(0);
-                    if production < wear.used_batches {
-                        return Err(Refusal::Equipment);
-                    }
+                // A path ends at the machines' first period of production; an idle period ages them (ADR371)
+                // and leaves the path open.
+                let production = index
+                    .production
+                    .get(&(wear.site_id, wear.process_id))
+                    .copied()
+                    .unwrap_or(0);
+                if production > 0 {
                     self.installations.remove(&id);
                     add(&mut fact.completed_equipment_paths, 1)?;
                     add(&mut self.equipment_paths, 1)?;

@@ -66,35 +66,53 @@ pub(crate) fn validate_installation(
     }
     Ok(())
 }
+/// Every cohort's period of age (ADR371): a process that produced moves its rows' cost into its output, its
+/// cohorts aging by no fewer batches than it produced, and the site books that cost as wear carried into output; a process that produced
+/// nothing moves its rows' cost to the site's unused service expense, which holds at least that.
 pub(crate) fn validate_wear(
     rows: &[EquipmentWearReceipt],
     production: &[ProductionReceipt],
     income: &[IncomeReceipt],
 ) -> Result<()> {
-    let mut used = BTreeMap::new();
-    let mut cost = Work::new();
     let production: BTreeMap<_, _> = production
         .iter()
         .map(|r| ((r.site_id, r.process_id), r.produced_batches))
         .collect();
+    let mut aged = BTreeMap::new();
+    let mut running = Work::new();
+    let mut idle = Work::new();
     for row in rows {
-        let n = used.entry((row.site_id, row.process_id)).or_insert(0_u64);
+        let key = (row.site_id, row.process_id);
+        let n = aged.entry(key).or_insert(0_u64);
         *n = n
-            .checked_add(row.used_batches)
+            .checked_add(row.aged_batches)
             .ok_or(MaterialWorldError::Wire)?;
-        add(&mut cost, row.site_id, 0, row.carried_to_output)?;
+        let book = if production.get(&key).copied().unwrap_or(0) > 0 {
+            &mut running
+        } else {
+            &mut idle
+        };
+        add(book, row.site_id, 0, row.transferred)?;
     }
-    if used.iter().any(|(k, v)| production.get(k) != Some(v)) {
+    if aged
+        .iter()
+        .any(|(k, &age)| production.get(k).copied().unwrap_or(0) > age)
+    {
         return Err(MaterialWorldError::Wire);
     }
+    let zero = Currency::from_micro_units(0);
     for row in income {
-        let actual = if let AccountId::Site(site) = row.account {
-            cost.get(&site)
-                .map_or(Currency::from_micro_units(0), |r| r.1)
+        let (worn, unused) = if let AccountId::Site(site) = row.account {
+            (
+                running.get(&site).map_or(zero, |r| r.1),
+                idle.get(&site).map_or(zero, |r| r.1),
+            )
         } else {
-            Currency::from_micro_units(0)
+            (zero, zero)
         };
-        if row.statement.equipment_wear_capitalized != actual {
+        if row.statement.equipment_wear_capitalized != worn
+            || row.statement.unused_service_expense < unused
+        {
             return Err(MaterialWorldError::Wire);
         }
     }

@@ -9,7 +9,6 @@ import os
 import subprocess
 from pathlib import Path
 
-
 # The nightly database shard that runs each live test source. A pull request that edits one runs its
 # shard; every other pull request to dev keeps the smoke alone.
 _PERSISTENCE = "rust/crates/babylon-persistence/"

@@ -150,10 +150,10 @@ def test_weekly_database_matrix_admits_focused_dispatch_and_session_smoke() -> N
         "city_pd_nonwitness",
     ]
     job = workflow["jobs"]["runtime-contracts"]
-    assert job["timeout-minutes"] == 95
+    assert job["timeout-minutes"] == 105
     assert job["strategy"]["max-parallel"] == 4
     step = next(step for step in job["steps"] if step.get("run") == "tools/run_rust_postgres.sh")
-    assert step["timeout-minutes"] == 85
+    assert step["timeout-minutes"] == 95
     runner = (root / "tools/run_rust_postgres.sh").read_text()
     phase_limits = {
         name: int(seconds)

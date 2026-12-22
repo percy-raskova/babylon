@@ -69,7 +69,7 @@ fn listener(config: &Config) -> Result<Client, ArchiveDriverFailure> {
 }
 
 fn notification(client: &mut Client) -> Result<bool, ArchiveDriverFailure> {
-    // Recreate this iterator: postgres 0.19.14 does not reset after timeout None.
+    // Recreate this iterator: postgres 0.19.15 does not reset after timeout None.
     let first = client
         .notifications()
         .timeout_iter(WAIT)

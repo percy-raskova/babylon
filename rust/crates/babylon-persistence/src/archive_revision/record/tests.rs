@@ -127,6 +127,19 @@ fn scope_cannot_disguise_zero_as_a_commit_or_exceed_storage_domain() {
     );
 }
 
+#[test]
+fn no_revision_is_stored_for_a_live_subject_or_under_a_live_grant() {
+    let original = witnessed();
+    let live = ArchivePageRef::try_new(ArchiveSubjectKind::Agency, "77".to_owned())
+        .expect("a lawful live identity");
+    let mut changed = original.clone();
+    changed.subject = live.clone();
+    assert_eq!(changed.digest(), Err(SemanticArchiveError::LiveSubjectKind));
+    let mut changed = original;
+    changed.grants[0].subject = live;
+    assert_eq!(changed.digest(), Err(SemanticArchiveError::LiveSubjectKind));
+}
+
 fn witnessed() -> RevisionRecord {
     use crate::{
         ArchiveKnowledge, ArchiveKnowledgeGrant, ArchivePageInput, ArchiveSignal, ArchiveSubject,

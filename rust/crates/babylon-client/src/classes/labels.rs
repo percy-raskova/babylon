@@ -17,11 +17,14 @@
 //! the classes come first, then the larger node before the smaller ([`uncluttered`]). The
 //! label of the node nearest to the pointer always shows.
 //!
+//! A label takes the pointer and anchors the tooltip of its node ([`super::tooltip`]). The
+//! camera of the scene reads the mouse itself, so a label does not stop a turn or a pan.
+//!
 //! Two nodes of the overlay are hand-built, because the kit has no part that places a child
 //! at a point: the root, and the absolute box ([`pinned`]) of a label or of the line of the
 //! empty classes.
 
-use babylon_interface::kit::missing_state;
+use babylon_interface::kit::{missing_state, TooltipAnchor};
 use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -35,6 +38,7 @@ use super::drawn::{self, PartsDrawn};
 use super::mapping::{ClassScene, SceneNode};
 use super::scene::{self, ClassSceneModel, ClassesCamera};
 use super::survival;
+use super::tooltip::Tip;
 use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::SurfaceId;
@@ -175,7 +179,7 @@ fn spawn_label(
         TextLayout::justify(Justify::Center),
         pinned(Val::Auto, Val::Auto),
         Visibility::Hidden,
-        Pickable::IGNORE,
+        TooltipAnchor(Tip::Node(node.id.clone()).key()),
         ChildOf(root),
     ));
 }

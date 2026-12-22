@@ -43,7 +43,7 @@ use super::mapping::{
 };
 use super::visuals::{self, ClassPulse, FlowScale};
 use super::{living, ClassesScene};
-use crate::class_graph::read::ClassGraphReading;
+use crate::class_graph::read::{self, ClassGraph, ClassGraphReading};
 use crate::class_layout::{LayoutFrame, LayoutGraph, LayoutPositions, LayoutSettings, NodeKind};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Navigation, Perspective, Workspace};
@@ -537,6 +537,11 @@ fn model(
     let Some(graph) = reading.graph() else {
         return;
     };
+    // The reading also serves the wiki page of a class, which can be of another county. The
+    // workspace draws Wayne County alone.
+    if matches!(graph, ClassGraph::Full(full) if full.county != read::wayne()) {
+        return;
+    }
     let scene = ClassScene::of_reading(graph);
     if model.fault.is_none() && model.scene.as_ref() == Some(&scene) {
         return;
@@ -1226,7 +1231,10 @@ pub(crate) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            sync_camera.in_set(ScenePose).after(ObserverSet::Paint),
+            sync_camera
+                .in_set(ScenePose)
+                .after(ObserverSet::Paint)
+                .after(LayoutFrame),
         );
 }
 

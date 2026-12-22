@@ -1,0 +1,171 @@
+ADR354_live_wiki_kinds:
+  status: accepted
+  date: '2026-12-15'
+  title: Agency, stoppage and class are live wiki kinds that the Archive never stores
+  evidence_class: Designed
+  authority: The Director's direction of 2026-12-14 in the project thread (PER-413), the ruling of 2026-11-28, and the Director's two rulings of 2026-12-16 in the project chat, which accept this record's reading of a producer and its one exception to ADR353.
+  context: |
+    ADR353 left three page links without a page: City PD, a stoppage and a
+    class each opened the organizer reading that stood for them. The Director
+    ruled on 2026-11-28 that each new page kind needs a producer and a record
+    of its own, and asked on 2026-12-14 that the player's facts come from the
+    state the client already holds in memory.
+
+    The Archive produces a page by a worker that renders retained text from
+    knowledge grants and stores it under a hash. None of the three kinds has
+    such a worker, and none needs one for what a player asks of it. The
+    engine already writes what the pages read: the organizer view of each
+    committed period, the committed events of a period, and the class
+    hypergraph of a county.
+
+    Any edit to the migrations moves the schema marker, and a runtime
+    refuses a database on another marker. A view over the stored organizer
+    receipts would therefore strand every saved campaign. It would also show
+    less than the tooltip does, because pay, the fund, the forecast and the
+    methods City PD used on the organization are in no table that the
+    known-only role can read.
+  decision: |
+    `ArchiveSubjectKind` gains three live kinds: `agency`, `stoppage` and
+    `class`. A kind is retained or live, and `ArchiveSubjectKind::retained`
+    says which. The four kinds of the first Archive slice stay retained.
+
+    A live kind has an identity, a template and cards as any kind has. Its
+    identity is an `ArchivePageRef`:
+
+    - agency: the actor id of the agency, as a `StateApparatus` event or the
+      `visitor_actor_id` of a visit carries it;
+    - stoppage: `<organization actor id>-<called period>`, from the strike
+      notice's call;
+    - class: `<five-digit county FIPS>-<class tag>`, the tag that ends the
+      local name of the county's `CLASS` hyperedge.
+
+    The Archive stores nothing for a live kind. `ArchiveSubject`,
+    `ArchiveLink`, `ArchiveKnowledgeGrant`, the emission link, the atom
+    subject, the grant insert and the revision record each refuse one with
+    `SemanticArchiveError::LiveSubjectKind`, and no stored spelling decodes to
+    one. So no live identity reaches a stored row, a rendered page or a hash.
+    The Archive reader refuses a live subject before it opens a connection.
+
+    The engine's existing records count as the producer the ruling of
+    2026-11-28 asks for (the Director, 2026-12-16): the organizer runtime
+    writes the view of each committed period, the period commit writes the
+    causal events, and the tick writes the class hypergraph. No worker,
+    table, view, index or migration is added.
+
+    A page of a live kind skips the Archive read. It has a title and a
+    decision question of its own. Its status line states its view and its
+    period, and says nothing of the Archive.
+
+    In the known-only view a card of a live kind composes from the organizer
+    view that the client holds in memory. The page request carries an owned
+    snapshot of the facts the subject needs, so a card stays a pure function
+    of its request, and the snapshot is part of the request's identity. In
+    the full view a card reads the full observer's readers: the committed
+    events of the period for an agency and a stoppage, and the county's
+    class hypergraph for a class. A class card opens no reader of its own.
+    The request of a class page carries the county's class hypergraph from
+    the client's one reading of it, the reading the Classes workspace
+    draws. A page opened from the workspace therefore reads nothing, and a
+    page the client holds no graph for is read once for all its cards. The
+    page takes the graph only for its own campaign, period, county,
+    foundation and tick identity, and only in the full view.
+
+    The cards. `agency-record` and `stoppage-call` compose from the snapshot
+    and show the same record in both views. `agency-acts` and
+    `stoppage-record` are full-view cards: in the known-only view each
+    returns a refusal that names the full view, before it opens a reader. In
+    the full view `agency-acts` lists the acts of the agency in the period
+    and the events that came after them, and `stoppage-record` lists the
+    strike acts of the calling organization in the period and the events
+    that came after them, each in the words of the events page outside god
+    mode: who did what after what and what it cost. Neither shows a
+    decision's stored body in any mode, because a card is a function of its
+    request and the request does not carry god mode. `class-standing` and
+    `class-ties` compose from the class hypergraph the request carries in
+    the full view. In the known-only view they return missing and look at no
+    graph, and a known-only request carries none.
+
+    A template places each of these four cards with `full_view_card`, beside
+    text that states the limit of the known-only view. The known-only page
+    paints nothing in that place while the card holds no rows, because the
+    text has said it once. The card's refusal or missing reason stays in the
+    card's data. The page decides this from its view and the card's outcome,
+    and reads nothing of the full view. ADR353 says that a template never
+    hides a card. This is the one exception, which the Director accepted on
+    2026-12-16: normal play may leave out a card that only the full view can
+    read when the page's text already says so.
+
+    What play shows. An agency page shows the methods the agency has used on
+    the organization, the visits the view discloses up to its period, and the
+    detentions of the organization's members. A stoppage page shows the
+    call, the ask, the pay, the fund and the forecast. What play does not
+    show: the agency's cases, the members its file knows, the methods it
+    holds and has not used on the organization, any act it decided this
+    period, and who stopped at a struck workplace. A class card returns
+    missing in play, because nothing grants the organization a class reading
+    yet. A page of an agency or a stoppage that the organization has not met
+    shows nothing of it.
+
+    Tooltip links. The link of City PD, of the stoppage, of the county and
+    of the organization's own workplace opens its wiki page once the
+    organizer's view names the subject: a disclosed visit names the agency,
+    a standing call the stoppage, the county review the county. Until then
+    the link opens the organizer reading that stands for the subject, as
+    under ADR353. Each of those tooltips ends with a link to the page where
+    there is one. The county's page is the retained county page of ADR353. A
+    click on a link closes every open box. In the Classes workspace a label
+    anchors the tooltip of its node, and a class links its wiki page. A
+    class tooltip reads the drawn scene of the full view; every box closes
+    when the workspace stops drawing that scene, so none stays open in the
+    known-only view.
+
+    UI-08 is amended. One subject identity still holds, and it is still
+    `ArchivePageRef`. A subject kind is now retained or live. A drawn thing
+    that stands for an agency, a stoppage or a class carries the live
+    identity, and no screen adds a subject type for them.
+  alternatives: |
+    A view in `current_views.sql` over the organizer receipts would move the
+    schema marker and show less than the tooltip. A second identity type for
+    live subjects would break UI-08. An Archive worker for each kind would
+    store pages whose facts change each period and that the known-only role
+    cannot yet be granted. Reading the organizer view inside a card, from a
+    resource, would make a card depend on more than its request.
+  consequences: |
+    The wiki serves seven kinds. Three of them have no retained text, no
+    citations to retained sources and no subject links yet. Past periods of
+    a live page show only what the client still holds: the organizer view is
+    of the live period, so a page read at an older period says that the view
+    is not of it. Views stay the way to serve past periods later, in a
+    change that moves the schema marker on purpose. A grant for class
+    readings needs its own record before a class card shows a value in play.
+    The class view's node labels take the pointer, so that a label can anchor
+    a tooltip. Whether the committed events of a period say who stopped and
+    whether the employer gave way has not been checked against a played
+    campaign: `stoppage-record` shows what the record holds and says so when
+    it holds no strike act.
+  verification:
+    - Persistence tests pin the three identity grammars and that each Archive
+      constructor and the storage path refuse a live kind.
+    - Card tests seed a full fixture with a case, a member of City PD's file
+      and a method City PD holds and has not used, and check that no
+      known-only page shows any of them.
+    - Card tests check that each full-view-only card refuses in the known
+      view without reading, and that each class card is missing there,
+      whatever its request carries.
+    - Page tests check that a class page opened from the Classes workspace
+      composes from the graph the client holds with no further read, that a
+      page the client holds no graph for is read once for both cards, and
+      that a known-only page takes nothing of a graph the full view read.
+    - Page tests check that a live page skips the Archive read and states its
+      own title, question and status, and that the City PD page installs in
+      play from the organizer's view with no database.
+    - Page tests check that a known-only page paints no heading and no
+      refusal of a full-view card, that its text states the limit once, and
+      that the card is painted in the full view and wherever it holds rows.
+    - Tooltip tests check that the City PD, stoppage, county and workplace
+      links open their wiki pages once the view names the subject and keep
+      what stands for them until then, and they drive the mouse from a board
+      control and from a class label to the page request through Bevy's own
+      pointer systems.
+  source_record: docs/superpowers/plans/2026-12-14-wiki-tooltips-and-live-pages.md
+  implementation_record: rust/crates/babylon-client/src/wiki/

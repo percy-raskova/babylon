@@ -26,14 +26,16 @@ impl SemanticArchiveReader {
     /// Read one exact retained dossier through the sole confined revision path.
     ///
     /// # Errors
-    /// Refuses mismatched markers, corrupt retained bytes or membership, invalid
-    /// cursors, reader privilege drift, and database failures.
+    /// Refuses a subject of a live kind before it connects, mismatched markers,
+    /// corrupt retained bytes or membership, invalid cursors, reader privilege
+    /// drift, and database failures.
     pub fn dossier_as_of(
         &self,
         scope: &ArchiveReadScope,
         subject: &ArchivePageRef,
         bounds: &ArchiveDossierBounds,
     ) -> Result<ArchiveDossierRead, SemanticArchiveReaderError> {
+        archive::refuse_live(subject.kind()).map_err(boundary)?;
         let mut client = self.connect("connect scoped Archive dossier")?;
         let mut tx = client
             .build_transaction()

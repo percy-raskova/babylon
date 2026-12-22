@@ -13,6 +13,7 @@ use sha2::{Digest as _, Sha256};
 use crate::archive_foundation_grants;
 use crate::archive_revision::emission::{ArchiveEmissionLink, ArchiveEmissionManifest};
 use crate::identity::CampaignId;
+use crate::observer_reader::ClassRelation;
 use crate::postgres_diagnostic::PostgresDiagnostic;
 use crate::CurrentSchemaError;
 use babylon_kernel::content_digest;
@@ -49,28 +50,78 @@ pub const ARCHIVE_PAGE_TEMPLATE_SHA256: [u8; 32] = [
     0xe8, 0x04, 0x86, 0x7c, 0xf8, 0x76, 0xbd, 0x44, 0xa0, 0x9f, 0xe6, 0x3b, 0xa9, 0x75, 0x51, 0x08,
 ];
 
-/// Closed semantic page kinds in the first Archive slice.
+/// Closed semantic page kinds, in alphabetical order.
+///
+/// A kind is retained or live (ADR354). The Archive stores a page for a
+/// retained kind. It stores nothing for a live kind: the wiki reads a live
+/// page from the engine's own records, and every Archive constructor and the
+/// storage path refuse one with [`SemanticArchiveError::LiveSubjectKind`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 pub enum ArchiveSubjectKind {
+    /// Live. A State agency, such as City PD, identified by its actor identity.
+    Agency,
+    /// Live. A class of one county, identified by the county's five-digit FIPS
+    /// and the tag of its `CLASS` hyperedge.
+    Class,
     /// United States county identified by five-digit Census FIPS.
     County,
     /// Authored organization report subject identified by stable graph identity.
     Organization,
     /// Census-designated place identified by seven-digit place GEOID.
     Place,
+    /// Live. A stoppage, identified by the actor identity of the organization
+    /// that called it and the period the call was put.
+    Stoppage,
     /// Authored workplace report subject identified by stable graph identity.
     Workplace,
 }
 
 impl ArchiveSubjectKind {
-    /// Stable storage and page-path spelling.
+    /// Every kind, in declaration order.
+    pub const ALL: [Self; 7] = [
+        Self::Agency,
+        Self::Class,
+        Self::County,
+        Self::Organization,
+        Self::Place,
+        Self::Stoppage,
+        Self::Workplace,
+    ];
+
+    /// Stable page-path spelling. For a retained kind it is also the storage
+    /// spelling; no live spelling is ever stored.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Agency => "agency",
+            Self::Class => "class",
             Self::County => "county",
-            Self::Place => "place",
-            Self::Workplace => "workplace",
             Self::Organization => "organization",
+            Self::Place => "place",
+            Self::Stoppage => "stoppage",
+            Self::Workplace => "workplace",
+        }
+    }
+
+    /// Whether the Archive stores pages of this kind. A kind that is not
+    /// retained is live (ADR354).
+    #[must_use]
+    pub const fn retained(self) -> bool {
+        match self {
+            Self::County | Self::Organization | Self::Place | Self::Workplace => true,
+            Self::Agency | Self::Class | Self::Stoppage => false,
+        }
+    }
+
+    /// The byte a retained kind contributes to a dirty-batch hash; `None`
+    /// for a live kind, which no hash holds.
+    const fn stored_tag(self) -> Option<u8> {
+        match self {
+            Self::County => Some(1),
+            Self::Place => Some(2),
+            Self::Workplace => Some(4),
+            Self::Organization => Some(5),
+            Self::Agency | Self::Class | Self::Stoppage => None,
         }
     }
 }
@@ -83,28 +134,91 @@ pub struct ArchivePageRef {
 }
 
 impl ArchivePageRef {
-    /// Construct one exact county or place identity.
+    /// Construct one exact subject identity.
+    ///
+    /// The identity of each kind has one grammar:
+    ///
+    /// - county: five digits; place: seven digits;
+    /// - agency, organization and workplace: a nonzero decimal actor or graph
+    ///   identity with no leading zero;
+    /// - stoppage: `<organization actor identity>-<called period>`;
+    /// - class: `<five-digit county FIPS>-<class tag>`, the tag one of
+    ///   [`ClassRelation::tag`].
     ///
     /// # Errors
-    /// Refuses the wrong digit width or an unbounded identity.
+    /// Refuses an identity outside its kind's grammar or over the length bound.
     pub fn try_new(kind: ArchiveSubjectKind, id: String) -> Result<Self, SemanticArchiveError> {
-        let expected = match kind {
-            ArchiveSubjectKind::County => 5,
-            ArchiveSubjectKind::Place => 7,
-            ArchiveSubjectKind::Workplace | ArchiveSubjectKind::Organization => id.len(),
-        };
-        if id.is_empty()
-            || matches!(
-                kind,
-                ArchiveSubjectKind::Workplace | ArchiveSubjectKind::Organization
-            ) && (id.parse::<u64>().ok().is_none_or(|value| value == 0) || id.starts_with('0'))
-            || id.len() != expected
-            || id.len() > MAX_ID_BYTES
-            || !id.bytes().all(|byte| byte.is_ascii_digit())
-        {
+        let lawful = id.len() <= MAX_ID_BYTES
+            && match kind {
+                ArchiveSubjectKind::County => digits(&id, 5),
+                ArchiveSubjectKind::Place => digits(&id, 7),
+                ArchiveSubjectKind::Agency
+                | ArchiveSubjectKind::Organization
+                | ArchiveSubjectKind::Workplace => actor_identity(&id),
+                ArchiveSubjectKind::Stoppage => {
+                    id.split_once('-').is_some_and(|(organization, period)| {
+                        actor_identity(organization) && period_number(period)
+                    })
+                }
+                ArchiveSubjectKind::Class => id.split_once('-').is_some_and(|(county, tag)| {
+                    digits(county, 5)
+                        && ClassRelation::ALL
+                            .iter()
+                            .any(|relation| relation.tag() == tag)
+                }),
+            };
+        if !lawful {
             return Err(SemanticArchiveError::InvalidIdentity);
         }
         Ok(Self { kind, id })
+    }
+
+    /// The identity of a stoppage: the organization that called it and the
+    /// period its call was put (ADR354).
+    ///
+    /// # Errors
+    /// Refuses a zero organization identity.
+    pub fn stoppage(organization: u64, called_period: u64) -> Result<Self, SemanticArchiveError> {
+        Self::try_new(
+            ArchiveSubjectKind::Stoppage,
+            format!("{organization}-{called_period}"),
+        )
+    }
+
+    /// The identity of one class of one county (ADR354).
+    ///
+    /// # Errors
+    /// Refuses a county identity that is not five digits.
+    pub fn class(county_fips: &str, relation: ClassRelation) -> Result<Self, SemanticArchiveError> {
+        Self::try_new(
+            ArchiveSubjectKind::Class,
+            format!("{county_fips}-{}", relation.tag()),
+        )
+    }
+
+    /// The organization and the called period a stoppage identity names;
+    /// `None` for any other kind.
+    #[must_use]
+    pub fn stoppage_parts(&self) -> Option<(u64, u64)> {
+        if self.kind != ArchiveSubjectKind::Stoppage {
+            return None;
+        }
+        let (organization, period) = self.id.split_once('-')?;
+        Some((organization.parse().ok()?, period.parse().ok()?))
+    }
+
+    /// The county and the relation a class identity names; `None` for any
+    /// other kind.
+    #[must_use]
+    pub fn class_parts(&self) -> Option<(&str, ClassRelation)> {
+        if self.kind != ArchiveSubjectKind::Class {
+            return None;
+        }
+        let (county, tag) = self.id.split_once('-')?;
+        let relation = ClassRelation::ALL
+            .into_iter()
+            .find(|relation| relation.tag() == tag)?;
+        Some((county, relation))
     }
 
     /// Return the closed subject kind.
@@ -124,6 +238,33 @@ impl ArchivePageRef {
     }
 }
 
+/// Exactly `width` ASCII digits.
+fn digits(value: &str, width: usize) -> bool {
+    value.len() == width && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// A nonzero decimal `u64` with no leading zero.
+fn actor_identity(value: &str) -> bool {
+    !value.starts_with('0') && period_number(value)
+}
+
+/// A decimal `u64` in its one spelling: no sign, and no leading zero but for zero itself.
+fn period_number(value: &str) -> bool {
+    !value.is_empty()
+        && value.bytes().all(|byte| byte.is_ascii_digit())
+        && (value == "0" || !value.starts_with('0'))
+        && value.parse::<u64>().is_ok()
+}
+
+/// Refuses a live kind where the Archive would store or hash it (ADR354).
+pub(crate) const fn refuse_live(kind: ArchiveSubjectKind) -> Result<(), SemanticArchiveError> {
+    if kind.retained() {
+        Ok(())
+    } else {
+        Err(SemanticArchiveError::LiveSubjectKind)
+    }
+}
+
 /// Known page identity and safe player-facing title.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchiveSubject {
@@ -135,12 +276,13 @@ impl ArchiveSubject {
     /// Construct one page subject.
     ///
     /// # Errors
-    /// Refuses an invalid identity or unsafe title.
+    /// Refuses a live kind, an invalid identity or unsafe title.
     pub fn try_new(
         kind: ArchiveSubjectKind,
         id: String,
         title: String,
     ) -> Result<Self, SemanticArchiveError> {
+        refuse_live(kind)?;
         validate_text(&title)?;
         Ok(Self {
             page_ref: ArchivePageRef::try_new(kind, id)?,
@@ -277,11 +419,12 @@ impl ArchiveLink {
     /// Construct one outbound link whose label may be shown only when known.
     ///
     /// # Errors
-    /// Refuses an unsafe label.
+    /// Refuses a target of a live kind or an unsafe label.
     pub fn try_new(
         target: ArchivePageRef,
         known_label: String,
     ) -> Result<Self, SemanticArchiveError> {
+        refuse_live(target.kind())?;
         validate_text(&known_label)?;
         Ok(Self {
             target,
@@ -713,13 +856,15 @@ impl ArchiveKnowledgeGrant {
     /// Construct one subject (`subject`) or field grant.
     ///
     /// # Errors
-    /// Refuses an unsafe key or a tick outside `PostgreSQL` `BIGINT`.
+    /// Refuses a subject of a live kind, an unsafe key or a tick outside
+    /// `PostgreSQL` `BIGINT`.
     pub fn try_new(
         page_ref: ArchivePageRef,
         grant_key: String,
         granted_tick: u64,
         citation: ArchiveCitation,
     ) -> Result<Self, SemanticArchiveError> {
+        refuse_live(page_ref.kind())?;
         validate_key(&grant_key)?;
         validate_text(citation.source_id())?;
         validate_text(citation.locator())?;
@@ -928,14 +1073,18 @@ impl ArchiveAtomSubject {
     /// Adapt one page subject reference into an atom subject.
     ///
     /// # Errors
-    /// Refuses a malformed identity; page references are prevalidated, so this
-    /// cannot fail for refs produced by [`ArchivePageRef::try_new`].
+    /// Refuses a reference of a live kind, which no atom is about (ADR354).
+    /// A reference of a retained kind is prevalidated by
+    /// [`ArchivePageRef::try_new`], so it cannot fail.
     pub fn from_page_ref(page_ref: &ArchivePageRef) -> Result<Self, SemanticArchiveError> {
         let kind = match page_ref.kind() {
             ArchiveSubjectKind::County => ArchiveAtomSubjectKind::County,
             ArchiveSubjectKind::Place => ArchiveAtomSubjectKind::Place,
             ArchiveSubjectKind::Workplace => ArchiveAtomSubjectKind::Workplace,
             ArchiveSubjectKind::Organization => ArchiveAtomSubjectKind::Organization,
+            ArchiveSubjectKind::Agency
+            | ArchiveSubjectKind::Class
+            | ArchiveSubjectKind::Stoppage => return Err(SemanticArchiveError::LiveSubjectKind),
         };
         Self::try_new(kind, page_ref.id().to_owned())
     }
@@ -1316,6 +1465,25 @@ pub fn archive_worker_contract_sha256() -> [u8; 32] {
     hash.finalize().into()
 }
 
+/// Admit the subject of one knowledge-grant row by its stored spelling: a
+/// retained page kind or a concept. A live kind has no grant row (ADR354).
+pub(crate) fn validate_grant_subject(
+    subject_kind: &str,
+    subject_id: &str,
+) -> Result<(), SemanticArchiveError> {
+    if subject_kind == "concept" {
+        ArchiveAtomSubject::try_new(ArchiveAtomSubjectKind::Concept, subject_id.to_owned())?;
+        return Ok(());
+    }
+    let kind = ArchiveSubjectKind::ALL
+        .into_iter()
+        .find(|kind| kind.as_str() == subject_kind)
+        .ok_or(SemanticArchiveError::InvalidIdentity)?;
+    refuse_live(kind)?;
+    ArchivePageRef::try_new(kind, subject_id.to_owned())?;
+    Ok(())
+}
+
 /// Insert one immutable knowledge-grant row by exact subject kind and id.
 ///
 /// Page subjects validate through [`ArchivePageRef`]; concept subjects
@@ -1334,24 +1502,7 @@ pub(crate) fn insert_grant_row(
     validate_key(grant_key)?;
     validate_text(citation.source_id())?;
     validate_text(citation.locator())?;
-    match subject_kind {
-        "county" => {
-            ArchivePageRef::try_new(ArchiveSubjectKind::County, subject_id.to_owned())?;
-        }
-        "place" => {
-            ArchivePageRef::try_new(ArchiveSubjectKind::Place, subject_id.to_owned())?;
-        }
-        "workplace" => {
-            ArchivePageRef::try_new(ArchiveSubjectKind::Workplace, subject_id.to_owned())?;
-        }
-        "organization" => {
-            ArchivePageRef::try_new(ArchiveSubjectKind::Organization, subject_id.to_owned())?;
-        }
-        "concept" => {
-            ArchiveAtomSubject::try_new(ArchiveAtomSubjectKind::Concept, subject_id.to_owned())?;
-        }
-        _ => return Err(SemanticArchiveError::InvalidIdentity),
-    }
+    validate_grant_subject(subject_kind, subject_id)?;
     let granted_tick =
         i64::try_from(granted_tick).map_err(|_| SemanticArchiveError::InvalidVerifiedTick)?;
     let affected = client
@@ -1621,6 +1772,8 @@ pub(crate) fn persist_atom_rows(
     Ok(ArchiveAtomMint::new(minted, atoms.len()))
 }
 
+/// Decode one stored subject kind. Only a retained kind has a stored
+/// spelling, so a row that names a live kind is a mismatch (ADR354).
 pub(crate) fn decode_subject_kind(value: &str) -> Result<ArchiveSubjectKind, SemanticArchiveError> {
     match value {
         "county" => Ok(ArchiveSubjectKind::County),
@@ -1745,8 +1898,11 @@ struct TemplateLink<'a> {
 /// Stable closed refusal taxonomy for semantic Archive inputs and rendering.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SemanticArchiveError {
-    /// County or place identity was malformed.
+    /// A subject identity was outside its kind's grammar.
     InvalidIdentity,
+    /// A live subject kind was offered where the Archive stores, renders or
+    /// hashes a subject. The Archive keeps nothing of a live kind (ADR354).
+    LiveSubjectKind,
     /// Human-readable or grant-key text was unsafe or unbounded.
     InvalidText,
     /// Tick zero or a value outside `PostgreSQL` `BIGINT` was supplied.
@@ -1869,12 +2025,9 @@ fn hash_page_input(hasher: &mut Sha256, input: &ArchivePageInput) {
 }
 
 fn hash_page_ref(hasher: &mut Sha256, page_ref: &ArchivePageRef) {
-    hasher.update([match page_ref.kind {
-        ArchiveSubjectKind::County => 1,
-        ArchiveSubjectKind::Place => 2,
-        ArchiveSubjectKind::Workplace => 4,
-        ArchiveSubjectKind::Organization => 5,
-    }]);
+    hasher.update([page_ref.kind.stored_tag().expect(
+        "ArchiveSubject and ArchiveLink refuse a live kind, so a hashed page input holds none",
+    )]);
     hash_bytes(hasher, page_ref.id.as_bytes());
 }
 
@@ -1900,6 +2053,10 @@ pub(crate) fn hex_digest(digest: &[u8; 32]) -> String {
     }
     output
 }
+
+#[cfg(test)]
+#[path = "archive_live_kind_tests.rs"]
+mod live_kind_tests;
 
 #[cfg(test)]
 mod tests {

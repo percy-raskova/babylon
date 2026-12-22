@@ -307,13 +307,17 @@ struct PlaceChipNode {
     base_border: Color,
 }
 
-/// The subject page's way-in to its archive wiki page: one request carrying
-/// the exact subject identity. Opening the wiki never mutates dossier view
-/// state, so it is its own message, not a dossier control.
+/// The dossier's way-in to the wiki page of its subject, a county or the
+/// subject of a subject page: one request carrying the exact subject
+/// identity. Opening the wiki never mutates dossier view state, so it is its
+/// own message, not a dossier control.
 #[derive(Component, Clone, Debug)]
 struct WikiWayInNode {
     request: WikiPageRequested,
 }
+
+/// The border of the way-in while the pointer is off it.
+const WAY_IN_BORDER: Color = palette::DIM;
 
 const CARD_SURFACE: SurfaceId = SurfaceId::CountyDossier;
 
@@ -959,6 +963,39 @@ fn wiki_way_in_activate(
     writer.write(node.request.clone());
 }
 
+/// A pointer click on the wiki way-in opens the same page as its keyboard
+/// activation. A way-in that is not admitted now opens nothing, as its own
+/// keyboard activation refuses.
+fn on_wiki_way_in_click(
+    click: On<PointerClick>,
+    nodes: Query<(&WikiWayInNode, &ObserverFocusTarget)>,
+    mut writer: MessageWriter<WikiPageRequested>,
+) {
+    if let Ok((node, target)) = nodes.get(click.entity) {
+        if target.available {
+            writer.write(node.request.clone());
+        }
+    }
+}
+
+fn on_wiki_way_in_over(
+    over: On<PointerOver>,
+    mut nodes: Query<&mut BorderColor, With<WikiWayInNode>>,
+) {
+    if let Ok(mut border) = nodes.get_mut(over.entity) {
+        *border = BorderColor::all(palette::GOLD);
+    }
+}
+
+fn on_wiki_way_in_out(
+    out: On<PointerOut>,
+    mut nodes: Query<&mut BorderColor, With<WikiWayInNode>>,
+) {
+    if let Ok(mut border) = nodes.get_mut(out.entity) {
+        *border = BorderColor::all(WAY_IN_BORDER);
+    }
+}
+
 fn spawn_control(commands: &mut Commands, zone: Entity, label: String, control: DossierControl) {
     let focus_key = navigation::focus_key(&control);
     commands.entity(zone).with_children(|parent| {
@@ -1359,10 +1396,11 @@ fn focus_eligibility(
     for (mut target, chip, way_in) in &mut targets {
         let mut next = target.clone();
         if let Some(_way_in) = way_in {
-            // The wiki way-in is painted only on an installed subject page;
-            // it stays focusable exactly while that page is showing. Its
-            // observation context was bound at spawn.
-            next.available = context.visible() && matches!(*view, DossierPageView::Subject(_));
+            // The wiki way-in is painted only on an installed, admitted page,
+            // the county's or a subject's; it stays focusable exactly while
+            // the dossier is showing. Its observation context was bound at
+            // spawn.
+            next.available = context.visible();
         } else if let Some(chip) = chip {
             next.context.clone_from(&chip.control.scope().observer);
             next.available = context.admits(&chip.control, &view);
@@ -1709,11 +1747,9 @@ fn paint_zones(
                     identity.observer.as_ref().map(|session| session.context()),
                 ));
                 let fallback = match *view {
-                    DossierPageView::Card => identity
-                        .selected
-                        .0
-                        .and_then(|index| identity.atlas.as_ref()?.county(index))
-                        .map_or("County Archive", |county| county.name),
+                    DossierPageView::Card => {
+                        selected_county_name(identity).unwrap_or("County Archive")
+                    }
                     DossierPageView::Subject(_) => "Archive subject",
                 };
                 set_line(
@@ -1744,6 +1780,9 @@ fn paint_zones(
             ),
             DossierZone::DualTick => {
                 set_segments(commands, entity, &status_segments(&context.fetch, read));
+                // The way-in stands right under the header, above the signals
+                // and the places, so a long page never pushes it out of sight.
+                place_wiki_way_in(commands, entity, view, installed, identity);
             }
             DossierZone::Signals => {
                 let rows = page.map_or_else(Vec::new, |page| {
@@ -1788,7 +1827,6 @@ fn paint_zones(
                     .as_ref(),
                 presentation,
                 context.ui.is_some(),
-                wiki_way_in(view, installed).as_ref(),
             ),
         }
     }
@@ -1905,60 +1943,120 @@ fn status_segments(
     segments
 }
 
-/// The subject page's way-in to its archive wiki page; the wiki reads at
-/// its own committed observation, so only the exact subject identity and
-/// its retained label cross the boundary.
+/// The name the atlas gives the selected county.
+fn selected_county_name<'a>(identity: &'a DossierReadIdentity) -> Option<&'a str> {
+    identity
+        .selected
+        .0
+        .and_then(|index| identity.atlas.as_ref()?.county(index))
+        .map(|county| county.name)
+}
+
+/// The installed dossier's way-in to the wiki page of its subject: the
+/// county of the county's own dossier, by its five-digit FIPS code, or the
+/// subject of a subject page. The wiki reads at its own committed
+/// observation, so only the exact subject identity and a label cross the
+/// boundary: the subject page's retained label, or for the county its
+/// retained title, else the name the atlas gives it.
 fn wiki_way_in(
     view: &DossierPageView,
     installed: Option<&InstalledDossier>,
+    county_name: Option<&str>,
 ) -> Option<WikiPageRequested> {
-    let DossierPageView::Subject(request) = view else {
-        return None;
+    let installed = installed?;
+    let (subject, label) = match view {
+        DossierPageView::Subject(request) => (request.target()?, request.label.clone()),
+        DossierPageView::Card => (
+            installed.scope.subject.clone(),
+            dossier::retained_page(&installed.read)
+                .map(|page| page.title.clone())
+                .or_else(|| county_name.map(str::to_owned)),
+        ),
     };
-    installed?;
-    let subject = request.target()?;
-    WikiPageTarget::new(
-        subject.kind(),
-        subject.id().to_owned(),
-        request.label.clone(),
-    )
-    .map(|target| WikiPageRequested { target })
+    WikiPageTarget::new(subject.kind(), subject.id().to_owned(), label)
+        .map(|target| WikiPageRequested { target })
 }
 
-/// Spawn the wiki way-in control in the dossier's actions zone.
+/// Replace the dossier's way-in: the stale control leaves, and a new one, where
+/// the installed dossier has a way-in, takes its place right after `header`
+/// among the card's own rows. The control is a row of the card itself, so it
+/// needs no container of its own.
+fn place_wiki_way_in(
+    commands: &mut Commands,
+    header: Entity,
+    view: &DossierPageView,
+    installed: Option<&InstalledDossier>,
+    identity: &DossierReadIdentity,
+) {
+    let request = wiki_way_in(view, installed, selected_county_name(identity));
+    let focus = installed.and_then(|read| read.scope.observer.clone());
+    let fresh = request
+        .as_ref()
+        .map(|request| spawn_wiki_way_in(commands, request, focus));
+    commands.queue(move |world: &mut World| {
+        let mut way_ins = world.query_filtered::<Entity, With<WikiWayInNode>>();
+        let stale: Vec<Entity> = way_ins
+            .iter(world)
+            .filter(|entity| Some(*entity) != fresh)
+            .collect();
+        for entity in stale {
+            world.entity_mut(entity).despawn();
+        }
+        let Some(fresh) = fresh else {
+            return;
+        };
+        let Some(card) = world.get::<ChildOf>(header).map(ChildOf::parent) else {
+            world.entity_mut(fresh).despawn();
+            return;
+        };
+        let after_header = world
+            .get::<Children>(card)
+            .and_then(|rows| rows.iter().position(|row| row == header))
+            .map_or(0, |index| index + 1);
+        world
+            .entity_mut(card)
+            .insert_children(after_header, &[fresh]);
+    });
+}
+
+/// Spawn the wiki way-in control. It answers the keyboard and the pointer
+/// alike, and it keeps its own width in the card's column.
 fn spawn_wiki_way_in(
     commands: &mut Commands,
-    zone: Entity,
     request: &WikiPageRequested,
     focus: Option<ObservationContext>,
-) {
-    commands.entity(zone).with_children(|parent| {
-        parent
-            .spawn((
-                Node {
-                    padding: UiRect::axes(px(8), px(4)),
-                    border: UiRect::bottom(px(1)),
-                    ..default()
-                },
-                BackgroundColor(palette::MUTED_DARK.with_alpha(0.85)),
-                BorderColor::all(palette::DIM),
-                ObserverFocusTarget::action(focus),
-                WikiWayInNode {
-                    request: request.clone(),
-                },
-                DeclaredSurface::new(CARD_SURFACE),
-            ))
-            .with_child((
-                Text::new("Archive wiki"),
-                TextColor(palette::BONE),
-                TextFont {
-                    font_size: FontSize::Px(13.0),
-                    ..default()
-                },
-                ObserverFontRole::Body,
-                DeclaredSurface::new(CARD_SURFACE),
-            ));
-    });
+) -> Entity {
+    commands
+        .spawn((
+            Node {
+                padding: UiRect::axes(px(8), px(4)),
+                border: UiRect::bottom(px(1)),
+                align_self: AlignSelf::FlexStart,
+                flex_shrink: 0.0,
+                ..default()
+            },
+            BackgroundColor(palette::MUTED_DARK.with_alpha(0.85)),
+            BorderColor::all(WAY_IN_BORDER),
+            ObserverFocusTarget::action(focus),
+            WikiWayInNode {
+                request: request.clone(),
+            },
+            DeclaredSurface::new(CARD_SURFACE),
+        ))
+        .observe(on_wiki_way_in_click)
+        .observe(on_wiki_way_in_over)
+        .observe(on_wiki_way_in_out)
+        .with_child((
+            Text::new("Archive wiki"),
+            TextColor(palette::BONE),
+            TextFont {
+                font_size: FontSize::Px(13.0),
+                ..default()
+            },
+            ObserverFontRole::Body,
+            DeclaredSurface::new(CARD_SURFACE),
+        ))
+        .id()
 }
 
 fn paint_actions(
@@ -1968,7 +2066,6 @@ fn paint_actions(
     back_scope: Option<&DossierRequestScope>,
     presentation: &DossierPresentation,
     observer: bool,
-    wiki_way_in: Option<&WikiPageRequested>,
 ) {
     commands.entity(entity).despawn_related::<Children>();
     if let Some(scope) = back_scope {
@@ -1977,14 +2074,6 @@ fn paint_actions(
             entity,
             "Back to county".into(),
             DossierControl::Back(scope.clone()),
-        );
-    }
-    if let Some(request) = wiki_way_in {
-        spawn_wiki_way_in(
-            commands,
-            entity,
-            request,
-            installed.and_then(|read| read.scope.observer.clone()),
         );
     }
     if let Some(installed) = installed {

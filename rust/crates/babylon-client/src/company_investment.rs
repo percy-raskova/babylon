@@ -98,6 +98,12 @@ fn committed_reading(
     )
 }
 
+/// What the page says of technique: no campaign a player can start switches mechanization on (PER-392), so the
+/// tendency of the rate of profit to fall (Capital III, ch. 13) has no cause in play.
+const TECHNIQUE_NOTE: &str =
+    "New machines work the way the old ones did. Businesses do not replace workers with \
+machines in this version, so mechanization cannot push the rate of profit down yet.";
+
 fn describe(
     company: &str,
     evidence: &CompanyPortfolioEvidence,
@@ -165,6 +171,8 @@ fn describe(
         )
         .expect("String write");
     }
+    text.push_str("\n\n");
+    text.push_str(TECHNIQUE_NOTE);
     Ok(text)
 }
 
@@ -249,7 +257,7 @@ fn percent(weight: u16, total: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProcessLabel, Subject};
+    use super::{ProcessLabel, Subject, TECHNIQUE_NOTE};
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::{
         CompanyCondition, CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence,
@@ -343,6 +351,7 @@ mod tests {
         assert!(!no_process.contains("20,812"));
         let all = reading(Subject::Company(company));
         assert!(all.contains("P5 limits · all company sites"));
+        assert!(all.ends_with(TECHNIQUE_NOTE));
         assert!(all.contains("Up to 32 expansion units"));
         assert!(all.contains("Treasury funding limit  $512,000.00"));
     }

@@ -52,7 +52,13 @@ meta:
   # ADR371 = machines age by IRS class life, run or idle (mainline; ADR370 is
   # taken on an open branch).
   # ADR370 = Keep playing past the verdict (mainline, next free slot above ADR369).
+  # ADR372 = who is outside every labour relation (mainline, next free slot above ADR371).
 decisions:
+  ADR372_who_is_outside_every_labour_relation:
+    title: The lumpen count takes out adults whom housework, study, illness, disability or retirement keeps outside the labour force; what remains is 6.4% of the working-age adults outside work and the job search, from the BLS count of 2022
+    status: accepted
+    date: '2026-12-22'
+    file: ADR372_who_is_outside_every_labour_relation.yaml
   ADR371_machines_age_by_irs_class_life_run_or_idle:
     title: Every installed machine ages one period each period, run or idle, over its trade's IRS class life (Rev. Proc. 87-56) at 13 periods a year; its value moves straight-line over that life and it retires at the end of it
     status: accepted

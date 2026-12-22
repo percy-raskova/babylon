@@ -570,7 +570,8 @@ market_clearing:
   PER370_equipment_fund_counts_savings: >-
     one asking and no stored field, read only where the equipment fund is asked (ADR382). Where it is set, a
     workplace's fund counts against the price of every machine its plan runs and it does not hold (on hand or on
-    order; those about to age out are not held where machines are ordered ahead) the cash it held above the floor of its
+    order; those about to age out are not held where machines are ordered ahead), or of every machine it asks to
+    replace and to expand by where its plan runs all that are installed, the cash it held above the floor of its
     equipment policy and its need of a period before the period's income: it sets aside only what they still
     lack. A catalog that sets the flag writes u16 47 after version 46 where that is written, else after every
     version before it, and before every other version, then the bytes the same catalog writes without it. A

@@ -54,13 +54,22 @@ ADR382_a_workplace_saves_only_what_a_machine_still_lacks:
     income, that figure and the cash above the floor. The owners are paid of
     the rest, as before.
 
-    R2. A machine that the plan leaves idle is not saved for. It is replaced
+    R2. A plan is cut to the machines there are. A workplace whose plan runs
+    every machine it holds therefore saves for all it would replace, up to
+    the force of machines its policy keeps, and not for what the shrunk plan
+    runs. A machine that a plan leaves idle is not saved for. It is replaced
     from what wear put by, as before.
 
     R3. When and where a company expands does not change.
   measured: |
     MEASURED382
   alternatives_rejected:
+    - >-
+      Save only for the machines the standing plan runs. It was run first.
+      Public workplaces kept their machines, and housing did not: the
+      counties' homes ran every machine they had, their plan shrank with
+      the machines, and at period 34 their owners were paid 22 of an income
+      of 23 while 271,000 machines waited for a replacement.
     - >-
       Make a company expand at every workplace that is full: how a company
       weighs its workplaces is the captured policy of an actor in the game,
@@ -71,7 +80,8 @@ ADR382_a_workplace_saves_only_what_a_machine_still_lacks:
       machine it is about to buy, and it is not needed to stop the leak.
   consequences: |
     Owners are paid more when the machines are there and less when they wear
-    out, so the makers of machines have orders in a slump too. Catalogs that do not set the flag keep every byte.
+    out, so the makers of machines have orders in a slump too. Catalogs
+    that do not set the flag keep every byte.
   verification:
     - equipment/fund.rs a_workplace_saves_only_what_its_machines_still_lack
     - equipment/investment.rs a_plan_lacks_what_it_runs_and_does_not_hold_and_no_more_than_is_asked

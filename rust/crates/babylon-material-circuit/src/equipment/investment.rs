@@ -401,10 +401,16 @@ pub(crate) struct PlanNeed {
     pub floor: Currency,
 }
 /// The machines a plan runs and its process does not hold, no more than it asks to replace and to expand by. A
-/// machine the process would replace though its plan leaves it idle is not among them.
-fn lacked_by_plan(runs: u64, held: u64, replacement: u64, expansion: u64) -> u64 {
-    runs.saturating_sub(held)
-        .min(replacement.saturating_add(expansion))
+/// machine the process would replace though its plan leaves it idle is not among them. A plan that runs every
+/// machine installed is cut to them, and shrinks with them as they wear out: such a process (`bound`) lacks all
+/// that it asks.
+fn lacked_by_plan((runs, bound): (u64, bool), held: u64, replacement: u64, expansion: u64) -> u64 {
+    let asked = replacement.saturating_add(expansion);
+    if bound {
+        asked
+    } else {
+        runs.saturating_sub(held).min(asked)
+    }
 }
 /// What each site's standing plans ask of machines beyond those it holds, has on order and replaces, at the
 /// price the decision reckons a machine at, and the highest cash floor of its equipment policies (PER-370).
@@ -443,7 +449,10 @@ pub(crate) fn plan_needs(
         let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
         let held = evidence.position(content, (&position.cohorts, &rate), p, target)?;
         let (replacement, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
-        let lacked = lacked_by_plan(aim.units_for(planned)?, held.total, replacement, expansion);
+        let capacity = super::surplus::runs(&position.cohorts, p.process_id, &rate)?;
+        let bound = super::surplus::at_bound(planned, capacity);
+        let runs = aim.units_for(planned)?;
+        let lacked = lacked_by_plan((runs, bound), held.total, replacement, expansion);
         let want = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
         let price = evidence
             .reckoning_price(p, want)
@@ -759,11 +768,13 @@ mod tests {
     #[test]
     fn a_plan_lacks_what_it_runs_and_does_not_hold_and_no_more_than_is_asked() {
         // Ten machines run the plan and seven are held: three are lacking, replaced or new.
-        assert_eq!(lacked_by_plan(10, 7, 3, 0), 3);
-        assert_eq!(lacked_by_plan(10, 7, 1, 2), 3);
+        assert_eq!(lacked_by_plan((10, false), 7, 3, 0), 3);
+        assert_eq!(lacked_by_plan((10, false), 7, 1, 2), 3);
         // A machine that would be replaced though the plan leaves it idle is not lacking.
-        assert_eq!(lacked_by_plan(5, 7, 3, 0), 0);
+        assert_eq!(lacked_by_plan((5, false), 7, 3, 0), 0);
         // The policy's most units of a period hold.
-        assert_eq!(lacked_by_plan(10, 7, 1, 0), 1);
+        assert_eq!(lacked_by_plan((10, false), 7, 1, 0), 1);
+        // A plan that runs every machine is cut to them: the three that wore out before are lacking still.
+        assert_eq!(lacked_by_plan((7, true), 7, 3, 0), 3);
     }
 }

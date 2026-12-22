@@ -119,6 +119,9 @@ impl MaterialReceiptFormat {
     }
     /// The zero-based index of the local fulfillment family.
     const LOCAL_FULFILLMENTS: usize = 7;
+    /// The zero-based indices of the first and last family that hold a row a freight lot or its order:
+    /// dispatches, losses, arrivals, deliveries and realizations.
+    const FREIGHT: (usize, usize) = (1, 5);
     /// The most rows a zero-based family may hold in this format: the register's limit for the families of
     /// format 22, and each new family's own under format 23.
     #[must_use]
@@ -151,6 +154,13 @@ impl MaterialReceiptFormat {
             (Self::OpeningRecords | Self::Orders, _) if index == Self::LOCAL_FULFILLMENTS => {
                 babylon_material_circuit::MAX_HOUSEHOLD_NEEDS
                     + babylon_material_circuit::MAX_HOUSEHOLD_WANTS
+            }
+            // The freight families: a row a lot, so they are limited as the state's lots are (ADR378). The
+            // national country opens at 59,810 dispatches of the old 65,536.
+            (Self::OpeningRecords | Self::Orders, _)
+                if index >= Self::FREIGHT.0 && index <= Self::FREIGHT.1 =>
+            {
+                babylon_material_circuit::MAX_FREIGHT_LOTS
             }
             _ => register::receipt_row_limit(index),
         }
@@ -213,6 +223,31 @@ mod tests {
             MaterialReceiptFormat::HouseholdLifecycle,
         ] {
             assert_eq!(format.row_limit(7), 65_536, "formats 20 to 22 keep theirs");
+        }
+    }
+
+    #[test]
+    fn formats_23_and_24_hold_a_freight_row_for_every_lot() {
+        for format in [
+            MaterialReceiptFormat::OpeningRecords,
+            MaterialReceiptFormat::Orders,
+        ] {
+            assert_eq!(format.row_limit(0), 65_536, "production keeps its own");
+            for family in 1..=5 {
+                assert_eq!(
+                    format.row_limit(family),
+                    babylon_material_circuit::MAX_FREIGHT_LOTS
+                );
+            }
+        }
+        for format in [
+            MaterialReceiptFormat::Site,
+            MaterialReceiptFormat::Company,
+            MaterialReceiptFormat::HouseholdLifecycle,
+        ] {
+            for family in 1..=5 {
+                assert_eq!(format.row_limit(family), 65_536);
+            }
         }
     }
 }

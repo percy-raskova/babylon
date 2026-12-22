@@ -57,7 +57,13 @@ meta:
   # own suppliers' prices, the public token price first (mainline, above ADR372).
   # ADR376 = the local fulfillment limit (written on a lane branch as ADR372).
   # ADR377 = the first reorder is what was used (mainline).
+  # ADR378 = the regions abroad trade with each other when short (mainline).
 decisions:
+  ADR378_the_regions_abroad_trade_with_each_other_when_short:
+    title: In the adjusted economy a buyer abroad can order what its own region cannot sell it from the makers of every other region, and not only from the small counties it was dealt
+    status: accepted
+    date: '2026-12-22'
+    file: ADR378_the_regions_abroad_trade_with_each_other_when_short.yaml
   ADR377_a_workplace_first_reorders_what_it_used:
     title: In the adjusted economy a workplace opens at its restocking target, so its first order is what it used, and a target is cut to the people at work once and not twice
     status: accepted

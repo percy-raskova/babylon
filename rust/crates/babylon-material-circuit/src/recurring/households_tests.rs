@@ -29,6 +29,7 @@ use crate::LaborCapacityRow;
 use crate::LaborCompensation;
 use crate::LocalRetailFulfillmentReceipt;
 use crate::LogisticsNodeId;
+use crate::MarketClearingPolicy;
 use crate::MaterialCatalog;
 use crate::MaterialCatalogDefinition;
 use crate::MaterialCircuitError;
@@ -688,8 +689,8 @@ fn consumption_cannot_skip_an_unresolved_generated_order() {
 }
 
 /// A policy that clears by price and asks for no other rule and no table; each fixture sets its own.
-fn plain_policy() -> crate::MarketClearingPolicy {
-    crate::MarketClearingPolicy {
+fn plain_policy() -> MarketClearingPolicy {
+    MarketClearingPolicy {
         plans_from_spare_money: false,
         service_inputs_from_the_market: false,
         equipment_from_free_cash: false,
@@ -754,7 +755,7 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
             hours_per_unit: 1,
             units: 1,
         });
-    catalog.market_clearing = Some(crate::MarketClearingPolicy {
+    catalog.market_clearing = Some(MarketClearingPolicy {
         paying_order: vec![(g(), u()), (other, u())],
         household_wants: vec![crate::HouseholdWant {
             principal_id: h(),
@@ -860,7 +861,7 @@ fn opening_with_two_rows() -> (MaterialCatalog, MaterialCircuitState) {
             hours_per_unit: 1,
             units: 1,
         });
-    catalog.market_clearing = Some(crate::MarketClearingPolicy {
+    catalog.market_clearing = Some(MarketClearingPolicy {
         household_shares: [(s(), 6), (second, 4)]
             .into_iter()
             .map(|(seller_site_id, weight)| crate::HouseholdPurchaseShare {

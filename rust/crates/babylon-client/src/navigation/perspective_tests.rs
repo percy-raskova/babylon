@@ -111,7 +111,8 @@ fn the_key_of_the_sessions_reads_is_read_only_by_the_named_files() {
     );
 }
 
-const KEY_READERS: [&str; 13] = [
+const KEY_READERS: [&str; 14] = [
+    "class_graph/read.rs",
     "navigation/reducer.rs",
     "observer_controls.rs",
     "observer_io/qualification/advance.rs",

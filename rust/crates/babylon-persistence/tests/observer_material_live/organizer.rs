@@ -1199,23 +1199,41 @@ pub(crate) mod state_opponent {
     }
 
     /// Agitation is an act of a declared line (PER-403): the organization declares the mass line's two
-    /// nodes, the second of which opens it, a period for each.
+    /// nodes, the second of which opens it. A period's free hours may not cover a node, and then the
+    /// order is study; it is given again until the node stands.
     fn declare_line_that_agitates(runtime: &mut DurableMaterialRuntime) {
         let tree = babylon_practice_contract::doctrine_tree_catalog();
-        for (slug, nonce) in [
-            (babylon_practice_contract::SOCIAL_INVESTIGATION, 42),
-            (babylon_practice_contract::FROM_THE_MASSES_TO_THE_MASSES, 43),
+        let mut nonce = 50;
+        for slug in [
+            babylon_practice_contract::SOCIAL_INVESTIGATION,
+            babylon_practice_contract::FROM_THE_MASSES_TO_THE_MASSES,
         ] {
-            let node = TreeNodeId::new(slug)
-                .ok()
-                .and_then(|id| tree.get(&id))
+            let id = TreeNodeId::new(slug).expect("a node's name");
+            let node = tree
+                .get(&id)
                 .expect("the tree holds the mass line")
                 .identity();
-            let declare = super::command(runtime, OrganizerChoice::DeclareDoctrine { node }, nonce);
-            runtime
-                .submit_organizer_command(&declare)
-                .expect("admit the declaration");
-            support::advance_material_period(runtime);
+            let stands = |runtime: &DurableMaterialRuntime| {
+                runtime
+                    .session()
+                    .material()
+                    .organizer_state()
+                    .and_then(|state| state.doctrine.as_ref())
+                    .is_some_and(|book| book.adoptions().iter().any(|row| row.node == id))
+            };
+            for _ in 0..3 {
+                if stands(runtime) {
+                    break;
+                }
+                let declare =
+                    super::command(runtime, OrganizerChoice::DeclareDoctrine { node }, nonce);
+                nonce += 1;
+                runtime
+                    .submit_organizer_command(&declare)
+                    .expect("admit the declaration");
+                support::advance_material_period(runtime);
+            }
+            assert!(stands(runtime), "{slug} is declared within three periods");
         }
     }
 

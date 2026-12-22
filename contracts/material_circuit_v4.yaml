@@ -566,9 +566,11 @@ market_clearing:
   PER380_payouts_without_period_cap: >-
     one asking and no stored field (ADR381). Where it is set, a workplace pays its owners its captured fraction of
     what it earned in the period after its fund for equipment, as far as its cash above its floor pays; the period cap
-    of its payout policy holds nothing back. Its floor is then the larger of the captured one and the money it opens
-    the next period on, which is what it paid its people in the period and the price of the services its standing plan
-    takes (ADR383); a workplace with a public operating grant that covers its need follows
+    of its payout policy holds nothing back. It then holds back the money it opens the next period on, its captured
+    floors at least (ADR383): before it restocks, the wages of the hours it planned for the period and the price of
+    the services its standing plan takes; before it pays its owners, that sum or, where that is more, the wages and
+    services of a maker's standing plan as far as its machines run it, or a merchant's wages for the hours that
+    handling everything asked of it takes; a workplace with a public operating grant that covers its need follows
     public_grants_cover_shortfalls. A catalog that sets the flag writes u16 46 after version 45 where that is written,
     else after every version before it, and before every other version, then the bytes the same catalog writes without
     it. A catalog that does not set the flag keeps the cap

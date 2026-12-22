@@ -72,7 +72,7 @@ decisions:
     date: '2026-12-22'
     file: ADR384_a_public_workplace_holds_the_money_of_its_next_crew.yaml
   ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
-    title: In the adjusted economy a workplace pays its owners after the money it opens the next period on, so a business that grows keeps the wages and the services of its larger crew
+    title: In the adjusted economy a workplace restocks and pays its owners only after the money it opens the next period on, at the wages of the day, so rising wages no longer shrink every crew
     status: accepted
     date: '2026-12-22'
     file: ADR383_owners_are_paid_after_the_money_a_workplace_opens_on.yaml

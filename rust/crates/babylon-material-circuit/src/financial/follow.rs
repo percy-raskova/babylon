@@ -13,7 +13,6 @@ use super::{
     CompanyDistributionReceipt, DistributionReceipt, PublicAllocation, PublicBudget,
     PublicSpendingRule, PublicTransferTreatment, Result, TaxReceipt,
 };
-use crate::valuation::CostClose;
 use crate::{
     AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
     PublicAccountId, SiteId,
@@ -133,42 +132,38 @@ pub(crate) fn covers_shortfalls(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.public_grants_cover_shortfalls)
 }
 
-/// The money every issuer opens the next period on: what it paid its people in this period and the price of the
-/// services its standing plan takes, where payouts are `uncapped` (ADR383), and for a workplace with a public grant
-/// that covers its need the money it plans its next crew on (ADR384). Its owners are paid after it.
+/// The money every workplace opens the next period on. Where payouts are `uncapped` that is the money of the crew it
+/// has, or where that is more the wages and services of its standing plan, or a merchant's wages for `handling`, the
+/// hours that everything asked of it takes (ADR383). For a workplace with a public grant that covers its need it is the
+/// money it plans its next crew on (ADR384). Its owners are paid after it.
 ///
 /// # Errors
-/// What the reading of the plans' services or of the period's pay refuses; a sum that does not fit.
+/// What the reading of the plans refuses; a sum that does not fit.
 pub(super) fn opens_on(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
-    costs: &CostClose,
+    handling: &BTreeMap<SiteId, i128>,
     uncapped: bool,
 ) -> Result<BTreeMap<SiteId, Currency>> {
-    let CircuitAccounting::Monetary(economy) = &state.accounting else {
-        return Ok(BTreeMap::new());
-    };
     let crews = crew_money(catalog, state)?;
-    let mut opens: BTreeMap<SiteId, Currency> = crews
-        .iter()
-        .map(|(&site, money)| (site, money.kept()))
-        .collect();
     if !uncapped {
-        return Ok(opens);
+        return Ok(crews
+            .into_iter()
+            .map(|(site, money)| (site, money.kept()))
+            .collect());
     }
-    let services = crate::equipment::need::of_services(catalog, state)?;
-    for row in &economy.financial.distributions {
-        let site = row.issuer_site_id;
+    let mut opens = crate::recurring::crews::standing(catalog, state)?;
+    let planned = crate::equipment::need::of_crews(catalog, state)?;
+    for (&site, &asked) in planned.iter().chain(handling) {
         if !crews.contains_key(&site) {
-            let taken = services.get(&site).copied().unwrap_or(0);
-            let money = super::add(
-                costs.paid_to_people(site)?,
-                Currency::from_micro_units(taken),
-            )?;
-            opens.insert(site, money);
+            let money = opens.entry(site).or_insert(0);
+            *money = asked.max(*money);
         }
     }
-    Ok(opens)
+    Ok(opens
+        .into_iter()
+        .map(|(site, money)| (site, Currency::from_micro_units(money)))
+        .collect())
 }
 
 /// The workplaces whose need of a period a public grant covers at the next open (ADR381): those with a standing
@@ -204,7 +199,7 @@ pub(crate) struct CrewMoney {
 
 impl CrewMoney {
     /// What it holds back at a close: its floor, or the crew's money where that is more.
-    pub(super) fn kept(self) -> Currency {
+    pub(crate) fn kept(self) -> Currency {
         self.floor.max(self.crew)
     }
     /// What it holds back above its floor.

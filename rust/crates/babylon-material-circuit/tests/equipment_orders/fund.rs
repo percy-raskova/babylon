@@ -306,3 +306,15 @@ fn a_granted_workplace_holds_the_money_of_its_whole_plan_as_it_plans() {
     world.rules.covers = false;
     assert_eq!(paid_and_retained(&closed(&world)), (100, 0));
 }
+
+#[test]
+fn an_owner_is_paid_after_the_wages_of_the_standing_plan() {
+    // ADR383: nobody worked in the period, and the plan's two batches will cost 3 each.
+    let mut world = with_a_machine_wearing_out(2, false);
+    world.service_left = None;
+    world.wage = 3;
+    world.rules.uncapped = true;
+    assert_eq!(paid_and_retained(&closed(&world)), (94, 6));
+    world.plan = 0;
+    assert_eq!(paid_and_retained(&closed(&world)), (100, 0));
+}

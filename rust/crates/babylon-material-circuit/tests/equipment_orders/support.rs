@@ -103,6 +103,8 @@ pub struct Rules {
     pub saves: bool,
     /// Grants cover what the buyer lacks (ADR381); the public account also spends its idle cash.
     pub covers: bool,
+    /// Payouts have no period cap (ADR381), after the money of the next period (ADR383).
+    pub uncapped: bool,
     /// Mechanization on reinvestment (PER-388), with `mechanization_range` for the buyer's process.
     pub mechanize: bool,
 }
@@ -296,7 +298,7 @@ impl World {
             makers_close_the_gap_in_parts: false,
             owners_restart_in_part: false,
             public_grants_cover_shortfalls: self.rules.covers,
-            payouts_without_period_cap: false,
+            payouts_without_period_cap: self.rules.uncapped,
             equipment_fund_counts_savings: self.rules.saves,
             public_debt: None,
             adjustments: Vec::new(),

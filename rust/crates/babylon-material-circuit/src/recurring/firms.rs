@@ -661,6 +661,7 @@ pub(crate) fn replenish(
     if stored.is_some() {
         super::sizing::size(catalog, state, &mut policies)?;
     }
+    super::crews::hold_back(catalog, state, &mut policies)?;
     let shares = if catalog
         .market_clearing
         .as_ref()
@@ -1142,6 +1143,38 @@ fn planned_hours(
     for (_, site, unit, requested) in crate::equipment::work_requests(catalog, state)? {
         add_hours(&mut hours, site, unit, requested)?;
     }
+    let asked = merchant_hours(catalog, state, wanted, dispatches, sold, gains)?;
+    for ((site, unit), requested) in asked {
+        add_hours(&mut hours, site, unit, requested)?;
+    }
+    if let Some(receipt) = maintenance {
+        let requested = receipt
+            .requested_jobs
+            .checked_mul(receipt.binding.labor_units_per_job)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        add_hours(
+            &mut hours,
+            receipt.binding.provider_site_id,
+            receipt.binding.labor_unit_id,
+            requested,
+        )?;
+    }
+    Ok(hours)
+}
+
+/// The hours that handling everything asked of each merchant takes, by site and labour unit.
+///
+/// # Errors
+/// A merchant without a handling coefficient for a product; `Arithmetic` for a sum that does not fit.
+pub(crate) fn merchant_hours(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    wanted: Wanted<'_>,
+    dispatches: &[RoutedDispatchReceipt],
+    sold: (&[LocalTransferReceipt], &[LocalRetailFulfillmentReceipt]),
+    gains: &StockLedger,
+) -> Result<BTreeMap<(SiteId, UnitId), u64>, MaterialCircuitError> {
+    let mut hours = BTreeMap::new();
     let merchants: BTreeMap<_, _> = catalog
         .merchants
         .iter()
@@ -1183,18 +1216,6 @@ fn planned_hours(
             &mut hours,
             merchant.site_id,
             merchant.labor_unit_id,
-            requested,
-        )?;
-    }
-    if let Some(receipt) = maintenance {
-        let requested = receipt
-            .requested_jobs
-            .checked_mul(receipt.binding.labor_units_per_job)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        add_hours(
-            &mut hours,
-            receipt.binding.provider_site_id,
-            receipt.binding.labor_unit_id,
             requested,
         )?;
     }

@@ -578,21 +578,22 @@ impl FinancialClose {
         }
         Ok(())
     }
+    /// Pays the owners. `handling` is what the hours that were asked of each merchant would cost it in wages (ADR383).
     pub(crate) fn distribute(
         &mut self,
         catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
+        handling: &BTreeMap<SiteId, i128>,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
     ) -> Result<()> {
         // Without a period cap (ADR381) an issuer pays its owners all its fraction of its earnings that its cash pays,
-        // but for the money it opens the next period on (ADR383); a workplace with a grant keeps its next crew's money
-        // under either rule (ADR384).
+        // but for the money it opens the next period on (ADR383, ADR384).
         let uncapped = catalog
             .market_clearing
             .as_ref()
             .is_some_and(|policy| policy.payouts_without_period_cap);
-        let opens_on = follow::opens_on(catalog, state, costs, uncapped)?;
+        let opens_on = follow::opens_on(catalog, state, handling, uncapped)?;
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
         };

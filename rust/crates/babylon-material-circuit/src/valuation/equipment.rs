@@ -289,16 +289,6 @@ impl CostClose {
             .max(super::zero()))
     }
 
-    /// What a site paid its people in the period (ADR383).
-    pub(crate) fn paid_to_people(&self, site: SiteId) -> Result<Currency> {
-        let Some(a) = &self.active else {
-            return Ok(super::zero());
-        };
-        a.income
-            .get(&AccountId::Site(site))
-            .ok_or(MaterialCircuitError::ValuationInvariant)?
-            .payroll()
-    }
     /// Sets aside a workplace's fund for equipment at this close (PER-370). The fund stays in the workplace's
     /// cash and earnings: the owners' pay and the equipment decision read it.
     ///

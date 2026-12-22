@@ -1,5 +1,5 @@
 //! Machines ordered ahead (PER-370): where the market policy sets `equipment_ordered_ahead`, the purchase
-//! decision counts a process's machines whose service its plan uses up within the next `AHEAD_PERIODS` periods
+//! decision counts a process's machines that age out within the next `AHEAD_PERIODS` periods
 //! as not held, so it orders them before they end, on the same terms as any order (its ceiling, the buyer's free
 //! cash and its budget).
 
@@ -18,10 +18,9 @@ pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.equipment_ordered_ahead)
 }
 
-/// The machines of a process whose service a plan of `planned` batches a period uses up in the `periods`
-/// periods after `period`: each period its cohorts are taken in the order wear takes them, each for its share of
-/// what the process runs at `rate` (its nameplate, or the service it has left where that is less), a cohort not
-/// yet usable left out; a cohort whose service is all taken ends and is counted once.
+/// The machines of a process that age out in the `periods` periods after `period` (ADR371): each period every
+/// cohort usable by then ages by its nameplate at `rate`, run or idle (`MachineRate::age`); a cohort whose service
+/// is all aged ends and is counted once.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
@@ -30,44 +29,19 @@ pub(crate) fn ending_within(
     period: u64,
     periods: u64,
     rate: &MachineRate,
-    planned: u64,
 ) -> Result<u64> {
-    let mut left_service: Vec<u64> = cohorts
-        .iter()
-        .map(|cohort| cohort.remaining_service_batches)
-        .collect();
     let mut ends = 0_u64;
-    for ahead in 1..=periods {
-        let at = period
-            .checked_add(ahead)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        let mut left = planned;
-        let running: Vec<(u64, u64)> = cohorts
-            .iter()
-            .zip(&left_service)
-            .map(|(cohort, &service)| {
-                if cohort.usable_from_period > at {
-                    (0, 0)
-                } else {
-                    (cohort.units, service)
-                }
-            })
-            .collect();
-        let shares = rate.shares(&running)?;
-        for ((cohort, service), share) in cohorts.iter().zip(left_service.iter_mut()).zip(shares) {
-            if left == 0 {
-                break;
-            }
-            if cohort.usable_from_period > at || *service == 0 {
+    for cohort in cohorts {
+        let mut service = cohort.remaining_service_batches;
+        for ahead in 1..=periods {
+            let at = period
+                .checked_add(ahead)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            if service == 0 || cohort.usable_from_period > at {
                 continue;
             }
-            let used = left.min(share);
-            if used == 0 {
-                continue;
-            }
-            left -= used;
-            *service -= used;
-            if *service == 0 {
+            service -= rate.age(cohort.units, service)?;
+            if service == 0 {
                 ends = ends
                     .checked_add(cohort.units)
                     .ok_or(MaterialCircuitError::Arithmetic)?;
@@ -116,23 +90,21 @@ mod tests {
     }
 
     #[test]
-    fn the_machines_a_plan_ends_within_the_periods_ahead_are_counted_once() {
-        // Two machines at 2 batches a period with 5 batches left, then three with 300 left; a plan of 4 batches a
-        // period takes 4 of the first in the next period and its last 1 the period after, where it ends.
+    fn the_machines_that_age_out_within_the_periods_ahead_are_counted_once() {
+        // Two machines at 2 batches a period with 5 batches left age by 4 then 1: they end two periods ahead.
+        // Three with 300 left last.
         let cohorts = [cohort(1, 2, 5, 1), cohort(2, 3, 300, 1)];
-        assert_eq!(ending_within(&cohorts, 1, 1, &rate(2), 4), Ok(0));
-        assert_eq!(ending_within(&cohorts, 1, 2, &rate(2), 4), Ok(2));
-        // Three periods ahead the first still ends once, and the second lasts.
-        assert_eq!(ending_within(&cohorts, 1, 3, &rate(2), 4), Ok(2));
-        // No plan ends nothing.
-        assert_eq!(ending_within(&cohorts, 1, 2, &rate(2), 0), Ok(0));
+        assert_eq!(ending_within(&cohorts, 1, 1, &rate(2)), Ok(0));
+        assert_eq!(ending_within(&cohorts, 1, 2, &rate(2)), Ok(2));
+        // Three periods ahead the first still ends once.
+        assert_eq!(ending_within(&cohorts, 1, 3, &rate(2)), Ok(2));
     }
 
     #[test]
-    fn a_cohort_usable_later_is_left_out_until_it_is_usable() {
-        // The first is usable from period 3: in period 2 the plan wears the second, in period 3 the first ends.
-        let cohorts = [cohort(1, 2, 3, 3), cohort(2, 3, 6, 1)];
-        assert_eq!(ending_within(&cohorts, 1, 1, &rate(2), 3), Ok(0));
-        assert_eq!(ending_within(&cohorts, 1, 2, &rate(2), 3), Ok(2));
+    fn a_cohort_usable_later_ages_only_once_it_is_usable() {
+        // The first is usable from period 3 with 4 left: it ages in period 3 and ends there; the second lasts.
+        let cohorts = [cohort(1, 2, 4, 3), cohort(2, 3, 600, 1)];
+        assert_eq!(ending_within(&cohorts, 1, 1, &rate(2)), Ok(0));
+        assert_eq!(ending_within(&cohorts, 1, 2, &rate(2)), Ok(2));
     }
 }

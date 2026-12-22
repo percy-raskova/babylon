@@ -1,6 +1,5 @@
 //! Machines on order at the opening (PER-370): a market policy that sets `equipment_on_order_at_opening` opens
-//! each buying process with an order for the machines whose service its opening plan uses up in the first
-//! period.
+//! each buying process with an order for the machines that age out in the first period (ADR371), run or idle.
 //!
 //! The order is the one the purchase decision would place at a close before the first period, under its own
 //! identity for period 0, and on the same terms: what the policy's ceiling lets one period's order hold, what
@@ -16,7 +15,7 @@ use super::{InstalledEquipmentCohort, InvestmentPolicy, ProductiveEquipment, Res
 use crate::{
     AccountId, CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitState, MonetaryBook, MoneyTransferReceipt, OrderAccessMode, OrderRow,
-    OutboundOrderId, ProcessId, PurchaseEscrow, SiteId, UnitId,
+    OutboundOrderId, PurchaseEscrow, SiteId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -28,24 +27,14 @@ pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.equipment_on_order_at_opening)
 }
 
-/// The machines of a process whose service a plan of `planned` batches uses up in `period`: its cohorts are
-/// taken in the order wear takes them, each for its nameplate at `rate` batches a machine or the service it has
-/// left where that is less, a cohort not yet usable left out; a cohort whose service is all taken ends.
+/// The machines of a process that age out in `period` (ADR371): each cohort usable by then whose service left is
+/// no more than its nameplate at `rate` batches a machine, the age it takes in a period, run or idle.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
-pub(crate) fn ending(
-    cohorts: &[InstalledEquipmentCohort],
-    period: u64,
-    rate: u64,
-    planned: u64,
-) -> Result<u64> {
-    let mut left = planned;
+pub(crate) fn ending(cohorts: &[InstalledEquipmentCohort], period: u64, rate: u64) -> Result<u64> {
     let mut ends = 0_u64;
     for cohort in cohorts {
-        if left == 0 {
-            break;
-        }
         if cohort.usable_from_period > period {
             continue;
         }
@@ -53,12 +42,7 @@ pub(crate) fn ending(
             .units
             .checked_mul(rate)
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        let used = left.min(nameplate).min(cohort.remaining_service_batches);
-        if used == 0 {
-            continue;
-        }
-        left -= used;
-        if used == cohort.remaining_service_batches {
+        if cohort.remaining_service_batches <= nameplate {
             ends = ends
                 .checked_add(cohort.units)
                 .ok_or(MaterialCircuitError::Arithmetic)?;
@@ -83,7 +67,6 @@ type Product = (SiteId, GoodId, UnitId);
 
 /// What the opening's orders are read from, before any is placed.
 struct Opening {
-    plans: BTreeMap<ProcessId, u64>,
     offers: BTreeMap<Product, Currency>,
     /// Each site's need of a period, where the policy buys equipment from free cash (PER-379); else empty.
     need: BTreeMap<SiteId, i128>,
@@ -112,11 +95,6 @@ impl Opening {
             .map(|row| ((row.site_id, row.good_id, row.unit_id), row.unit_price))
             .collect();
         Ok(Self {
-            plans: recurring
-                .production
-                .iter()
-                .map(|row| (row.process_id, row.planned_batches))
-                .collect(),
             need: if super::need::asked_for(catalog) {
                 super::need::of_sites(catalog, state)?
             } else {
@@ -135,7 +113,7 @@ impl Opening {
         })
     }
 
-    /// The machines a process orders: those its plan ends in `period`, within one period's order.
+    /// The machines a process orders: those that age out in `period`, within one period's order.
     fn wanted(
         &self,
         p: &InvestmentPolicy,
@@ -143,14 +121,13 @@ impl Opening {
         period: u64,
         rate: u64,
     ) -> Result<u64> {
-        let planned = self.plans.get(&p.process_id).copied().unwrap_or(0);
         let mine = &cohorts[super::cohorts_for(cohorts, p.process_id)];
         let most = if self.without_ceiling {
             u64::MAX
         } else {
             p.maximum_purchase_per_period
         };
-        Ok(ending(mine, period, rate, planned)?.min(most))
+        Ok(ending(mine, period, rate)?.min(most))
     }
 
     /// The maker of a buyer's `want`, its price and the units the buyer's free cash admits of `wanted`: as any
@@ -302,21 +279,16 @@ mod tests {
     }
 
     #[test]
-    fn the_machines_ending_are_those_whose_service_the_plan_uses_up_in_the_order_wear_takes_them() {
-        // Two machines at 2 batches each with 3 batches left, then three with 300 left: a plan of 10 batches
-        // takes 3 of the first, which ends, and 6 of the second.
+    fn the_machines_ending_are_those_that_age_out_in_the_period_run_or_idle() {
+        // Two machines at 2 batches each with 3 batches left age out; three with 300 left do not.
         let cohorts = [cohort(1, 2, 3, 1), cohort(2, 3, 300, 1)];
-        assert_eq!(ending(&cohorts, 1, 2, 10), Ok(2));
-        // A plan of 2 batches takes them from the first cohort and ends nothing.
-        assert_eq!(ending(&cohorts, 1, 2, 2), Ok(0));
-        // The cohort with little left comes second: the plan's 3 batches all go to the first, which lasts.
-        let later = [cohort(2, 3, 300, 1), cohort(1, 2, 3, 1)];
-        assert_eq!(ending(&later, 1, 2, 3), Ok(0));
-        assert_eq!(ending(&later, 1, 2, 9), Ok(2));
-        // A cohort not yet usable is left out, and no plan ends nothing.
+        assert_eq!(ending(&cohorts, 1, 2), Ok(2));
+        // Order does not matter, and a cohort with exactly its nameplate left ends too.
+        let later = [cohort(2, 3, 300, 1), cohort(1, 2, 4, 1)];
+        assert_eq!(ending(&later, 1, 2), Ok(2));
+        // A cohort not yet usable is left out.
         let installing = [cohort(1, 2, 3, 2), cohort(2, 3, 300, 1)];
-        assert_eq!(ending(&installing, 1, 2, 10), Ok(0));
-        assert_eq!(ending(&cohorts, 1, 2, 0), Ok(0));
+        assert_eq!(ending(&installing, 1, 2), Ok(0));
     }
 
     #[test]

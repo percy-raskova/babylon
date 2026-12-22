@@ -106,8 +106,8 @@ struct Evidence {
     surplus: BTreeMap<SiteId, i128>,
     /// Whether the expansion is paid from the fund set aside before the owners were paid (PER-370).
     from_fund: bool,
-    /// Where the market policy orders machines ahead (PER-370), the periods within which a machine the plan uses
-    /// up counts as not held.
+    /// Where the market policy orders machines ahead (PER-370), the periods within which a machine that ages out
+    /// counts as not held (ADR371).
     ahead: Option<u64>,
     /// Where the market policy lets a business mechanize (PER-388), each site's wage of an hour of each labour.
     wages: Option<BTreeMap<(SiteId, UnitId), i128>>,
@@ -314,17 +314,9 @@ impl Evidence {
         let key = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
         let mine = &installed_units[super::cohorts_for(installed_units, p.process_id)];
         let installed = sum(mine.iter().map(|c| c.units))?;
-        // Ordered ahead (PER-370): the machines the plan ends within the next periods are not held.
+        // Ordered ahead (PER-370): the machines that age out within the next periods are not held (ADR371).
         let ending = if let Some(periods) = self.ahead {
-            super::ahead::ending_within(
-                mine,
-                self.period,
-                periods,
-                rate,
-                self.plans
-                    .get(&p.process_id)
-                    .map_or(0, |plan| plan.planned_batches),
-            )?
+            super::ahead::ending_within(mine, self.period, periods, rate)?
         } else {
             0
         };

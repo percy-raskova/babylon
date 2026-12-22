@@ -898,8 +898,22 @@ struct RawEquipment {
     expansion_earnings_fraction_bps: u16,
     opening_remaining_service_bps: Option<[u16; 4]>,
     workers_per_machine: Option<BTreeMap<String, u64>>,
-    machine_life_periods: Option<u64>,
+    life_periods_per_year: Option<u64>,
+    class_lives: Option<BTreeMap<String, RawClassLife>>,
 }
+
+/// A trade's machine life (ADR371): an asset class of Rev. Proc. 87-56 and its class life in whole years.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawClassLife {
+    asset_class: String,
+    class_life_years: u64,
+}
+
+/// The longest class life admitted, in years: Rev. Proc. 87-56's longest class lives are 50 years.
+const LONGEST_CLASS_LIFE_YEARS: u64 = 50;
+/// The four-week periods of a year (ADR257): 13.
+const PERIODS_PER_YEAR: u64 = 13;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1350,7 +1364,8 @@ fn equipment(
     })
 }
 
-/// The machines' keys of the scenario's schema: three batch keys, or workers a machine and a life.
+/// The machines' keys of the scenario's schema: three batch keys, or workers a machine and each trade's class
+/// life.
 fn machines(raw: &RawEquipment, trades: TradeSet) -> Result<GameMachines, Error> {
     let fail = || Error::Profile("equipment policy".to_owned());
     match (
@@ -1359,9 +1374,11 @@ fn machines(raw: &RawEquipment, trades: TradeSet) -> Result<GameMachines, Error>
         raw.service_batches_per_unit,
         raw.opening_remaining_service_bps,
         &raw.workers_per_machine,
-        raw.machine_life_periods,
+        &raw.class_lives,
     ) {
-        (TradeSet::Ten, Some(batches), Some(service), Some(remaining), None, None) => {
+        (TradeSet::Ten, Some(batches), Some(service), Some(remaining), None, None)
+            if raw.life_periods_per_year.is_none() =>
+        {
             if batches == 0 || service == 0 || remaining.iter().any(|n| !(1..=10_000).contains(n)) {
                 return Err(fail());
             }
@@ -1371,32 +1388,68 @@ fn machines(raw: &RawEquipment, trades: TradeSet) -> Result<GameMachines, Error>
                 opening_remaining_service_bps: remaining,
             })
         }
-        (TradeSet::Twelve, None, None, None, Some(rows), Some(life)) => {
-            let fail = || Error::Profile("workers_per_machine".to_owned());
-            if !(1..=10_000).contains(&life) {
-                return Err(Error::Profile("machine_life_periods".to_owned()));
-            }
-            let mut workers = BTreeMap::new();
-            for (key, count) in rows {
-                let function = trades
-                    .from_source_key(key)
-                    .filter(|f| *f != EconomicFunction::DistributionTransport)
-                    .ok_or_else(fail)?;
-                if *count == 0 {
-                    return Err(fail());
-                }
-                workers.insert(function, *count);
-            }
-            if workers.len() + 1 != trades.functions().len() {
-                return Err(fail());
+        (TradeSet::Twelve, None, None, None, Some(rows), Some(lives)) => {
+            let workers_per_machine = workers(rows, trades)?;
+            let life_periods = class_lives(lives, raw.life_periods_per_year, trades)?;
+            if !life_periods.keys().eq(workers_per_machine.keys()) {
+                return Err(Error::Profile("class_lives".to_owned()));
             }
             Ok(GameMachines::Workers {
-                workers_per_machine: workers,
-                life_periods: life,
+                workers_per_machine,
+                life_periods,
             })
         }
         _ => Err(Error::Shape),
     }
+}
+
+/// Workers a machine, by every trade but distribution.
+fn workers(
+    rows: &BTreeMap<String, u64>,
+    trades: TradeSet,
+) -> Result<BTreeMap<EconomicFunction, u64>, Error> {
+    let fail = || Error::Profile("workers_per_machine".to_owned());
+    let mut workers = BTreeMap::new();
+    for (key, count) in rows {
+        let function = trades
+            .from_source_key(key)
+            .filter(|f| *f != EconomicFunction::DistributionTransport)
+            .ok_or_else(fail)?;
+        if *count == 0 {
+            return Err(fail());
+        }
+        workers.insert(function, *count);
+    }
+    if workers.len() + 1 != trades.functions().len() {
+        return Err(fail());
+    }
+    Ok(workers)
+}
+
+/// Each trade's machine life in periods (ADR371): its class life in years, from 1 to 50, times the 13 periods of a
+/// year, which the scenario states. An asset class reads as digits, a point and digits, such as `57.0`.
+fn class_lives(
+    rows: &BTreeMap<String, RawClassLife>,
+    per_year: Option<u64>,
+    trades: TradeSet,
+) -> Result<BTreeMap<EconomicFunction, u64>, Error> {
+    let fail = || Error::Profile("class_lives".to_owned());
+    if per_year != Some(PERIODS_PER_YEAR) {
+        return Err(Error::Profile("life_periods_per_year".to_owned()));
+    }
+    let mut lives = BTreeMap::new();
+    for (key, row) in rows {
+        let function = trades.from_source_key(key).ok_or_else(fail)?;
+        let class = row.asset_class.split_once('.');
+        let numeric = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !class.is_some_and(|(whole, part)| numeric(whole) && numeric(part))
+            || !(1..=LONGEST_CLASS_LIFE_YEARS).contains(&row.class_life_years)
+        {
+            return Err(fail());
+        }
+        lives.insert(function, row.class_life_years * PERIODS_PER_YEAR);
+    }
+    Ok(lives)
 }
 
 fn financial(raw: RawFinancial) -> Result<GameFinancialPolicy, Error> {

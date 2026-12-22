@@ -424,12 +424,7 @@ def _blocks(
         "place_grants": grants,
         "programs": _programs(settings),
         "unmet_hours": f"unmet_hours_per_unit = {{ food = {food_hours} }}",
-        "equipment": "\n".join(
-            [
-                f"machine_life_periods = {_int(w.machine_life_periods, 'equipment')}",
-                f"workers_per_machine = {_inline(w.workers_per_machine, 'equipment')}",
-            ]
-        ),
+        "equipment": f"workers_per_machine = {_inline(w.workers_per_machine, 'equipment')}",
         "commodities": "\n\n".join(
             [*(_commodity(w, p, cargo) for p in PRODUCT_ORDER), _deposit(w, facts)]
         ),

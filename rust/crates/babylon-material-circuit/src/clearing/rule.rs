@@ -118,8 +118,8 @@ pub struct MarketClearingPolicy {
     /// never earnings, no new claim. An owner whose spare does not cover it puts in nothing. `false` keeps bytes.
     pub owners_put_in_wages: bool,
     /// The opening has machines on order (PER-370): each process that buys machines opens with the order the
-    /// purchase decision would place before the first period for the machines whose service its opening plan
-    /// uses up in that period, under the identity of period 0, on the terms the policy asks of every equipment
+    /// purchase decision would place before the first period for the machines that age out in that period, run
+    /// or idle (ADR371), under the identity of period 0, on the terms the policy asks of every equipment
     /// order (its ceiling, the buyer's free cash, its maker, and the money at the order). Read only when the
     /// opening is compiled. `false` opens with no order and keeps bytes.
     pub equipment_on_order_at_opening: bool,
@@ -134,8 +134,8 @@ pub struct MarketClearingPolicy {
     /// orders charged apart never take more than the shop holds. `false` plans the units' hours alone and keeps
     /// bytes.
     pub merchants_plan_held_back: bool,
-    /// Machines are ordered ahead (PER-370): a purchase decision counts the machines whose service the process's
-    /// plan uses up within the next two periods, its cohorts taken in the order wear takes them, as not held, so
+    /// Machines are ordered ahead (PER-370): a purchase decision counts the machines that age out within the next
+    /// two periods, run or idle (ADR371), as not held, so
     /// it orders them before they end, on the terms of any order (its ceiling, the buyer's free cash and its
     /// budget). `false` orders a machine once it has ended and keeps bytes.
     pub equipment_ordered_ahead: bool,

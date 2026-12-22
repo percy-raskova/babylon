@@ -366,23 +366,26 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
     );
 }
 
-/// A mechanizing world whose batch takes ten hours at step 0, at `step`: its one machine has one batch of service
-/// left, so it runs one batch a period at any step; cash for its wages, and a free cash rule to read its need.
+/// A mechanizing world whose batch takes ten hours at step 0, at `step`: its one machine has three batches of
+/// service left and ages two in the period, run or idle (ADR371), so it has one batch to run the next period at any
+/// step; cash for its wages, and a free cash rule to read its need.
 fn ten_hour_batches(step: u16) -> (MaterialCatalog, MaterialCircuitState) {
     let mut world = mechanizing();
     world.installed = 1;
     world.cash = 1_000;
     world.batch_hours = 10;
-    world.service_left = Some(1);
+    world.service_left = Some(3);
     world.output_buffer = 5;
     world.rules.free_cash = true;
-    let state = with(
+    let mut state = with(
         &world.state(),
         (step > 0)
             .then(|| technique(step, false))
             .into_iter()
             .collect(),
     );
+    // The machine runs two batches at step 0 and floor(2 × 0.888…) = 1 at a step on.
+    state.capacities[0].available_batches = if step == 0 { 2 } else { 1 };
     (world.catalog(), state)
 }
 
@@ -509,9 +512,9 @@ fn a_stepped_fleet_runs_fewer_batches() {
 }
 
 #[test]
-fn wear_follows_the_cohort_shares() {
-    // Three cohorts of one machine at step 1 each run 1.777… batches: the process runs floor(5.33) = 5, the
-    // cohorts' shares 1, 2 and 2 as the running sum is rounded.
+fn every_cohort_ages_its_nameplate_whatever_the_process_runs() {
+    // Three cohorts of one machine at step 1 each run 1.777… batches: the process runs floor(5.33) = 5, and each
+    // cohort ages its nameplate rounded up, ceil(1.777…) = 2, run or idle (ADR371).
     let mut world = World::new(1_000);
     world.cohorts = vec![(1, 300), (1, 300), (1, 300)];
     world.installed = 3;
@@ -528,12 +531,12 @@ fn wear_follows_the_cohort_shares() {
     let closed =
         babylon_material_circuit::advance_material_circuit(&catalog, &state).expect("the close");
     assert_eq!(closed.production[0].produced_batches, 5);
-    let used: Vec<u64> = closed
+    let aged: Vec<u64> = closed
         .equipment_wear
         .iter()
-        .map(|row| row.used_batches)
+        .map(|row| row.aged_batches)
         .collect();
-    assert_eq!(used, vec![1, 2, 2]);
+    assert_eq!(aged, vec![2, 2, 2]);
 }
 
 #[test]

@@ -126,13 +126,16 @@ def test_the_floor_holds_at_the_solution() -> None:
     p, mu = out.prices, out.margins
     equipment = p[CAP] * 100
     assert abs(out.equipment - s.to_grid(equipment, s.MICROS)) <= F(1, s.MICROS)
-    nm = 21
+    # Each trade's wear is its share of the machines that wear out, its machines over its life
+    # (ADR371).
+    weights = s.wear_weights(q, THREE_SETTINGS, THREE)
+    nw = sum(weights.values(), F(0))
     for j in (FOOD, CAP, HS):
         cost = q.wage[j] * q.hours_per_dollar[j] + sum(
             (q.coefficients.get(i, {}).get(j, F(0)) * p[i] for i in (FOOD, CAP, HS)), F(0)
         )
         profit = q.output[j] * cost * mu[j]
-        wear = out.equipment * q.machines[j] / nm
+        wear = out.equipment * weights[j] / nw
         # Exact up to the equipment money's own rounding onto the micro grid: the prices are
         # solved at the previous round's equipment (shortfall here 1.8e-7, under one micro).
         assert profit >= THREE_SETTINGS.wear_cover * wear - F(1, s.MICROS), j
@@ -165,11 +168,9 @@ SMALL_SETTINGS = replace(
     crossing=frozenset({"food", "equipment"}),
     country_services=frozenset(),
     # Why one hour a person and these workers a machine: the hand world's hours are few (HOURS
-    # sum to 310), so a country's 2080 hours a person would leave almost no machines in use.
-    # With one hour and these workers a machine the machines in use (`machines_in_use`, 19.94)
-    # are near the 20 machines of its census (MACHINES), as the committed tables have their
-    # machines in use near their census's count; the grant's wear then differs from the
-    # trades' own wear by a small, positive amount, not by orders of magnitude.
+    # sum to 310), so a country's 2080 hours a person would ask almost no batches of a machine.
+    # With one hour and these workers a machine its recipes' batches stay near what its census's
+    # machines run. Every machine wears out over its trade's life, run or idle (ADR371).
     work_hours_per_person=1,
     workers_per_machine={FOOD: 10, CAP: 8, HS: 50, PUB: 17},
 )
@@ -388,16 +389,18 @@ def test_the_shop_passes_on_what_it_saves() -> None:
     assert abs(o.balances["1"][1]) <= 1
 
 
-def test_the_public_provider_s_surplus_is_its_operating_income() -> None:
+def test_the_public_provider_wears_all_the_machines_its_grant_pays_for() -> None:
     q = world_q()
     base = one_place()
     # The public trade's people are all public employees: its income is public-owned in full.
     public = replace(base.trades[PUB], public_employee_persons=10)
     census = replace(base, trades={**base.trades, PUB: public})
     o = run(q, census)
+    # Its grant pays the wear of all its machines, and every one of them ages, run or idle
+    # (ADR371): nothing is left over as operating income.
     extra = s.grant_wear(o.prices.equipment, q, SMALL_SETTINGS, SMALL) - o.wear[PUB]
-    assert extra > 0
-    assert o.operating_income[PUB] == extra
+    assert extra == 0
+    assert o.operating_income[PUB] == 0
     others = {j: v for j, v in o.operating_income.items() if j != PUB}
     mu = {j: o.prices.margins[j] for j in PRIVATE5}
     assert (
@@ -713,14 +716,17 @@ def _wear_world() -> tuple[s.Quantities, r.Settings, r.Economy]:
     return q, settings, economy
 
 
-def test_the_grant_s_wear_is_the_machines_in_use_share() -> None:
+def test_the_grant_s_wear_is_its_share_of_the_machines_that_wear_out() -> None:
     q, settings, economy = _wear_world()
-    assert s.machines_in_use(q, settings) == 20
-    # NM = 22 census machines, NU = 20 in use: 1000 x 10 / 20, not 1000 x 10 / 22.
-    assert s.grant_wear(F(1000), q, settings, economy) == 500
+    settings = replace(settings, machine_lives={PUB: 50, FOOD: 40})
+    # Every machine wears out over its life, run or idle (ADR371): NW = 10 / 50 + 12 / 40 = 1 / 2, and
+    # the public trade's share is 1000 x (10 / 50) / NW.
+    assert s.machines_worn(q, settings, economy) == F(1, 2)
+    assert s.grant_wear(F(1000), q, settings, economy) == 400
     idle = replace(q, hours={PUB: 0, FOOD: 0, CAP: 0})
-    with pytest.raises(ReferenceBuildError, match="^machines_empty"):
-        s.grant_wear(F(1000), idle, settings, economy)
+    assert s.grant_wear(F(1000), idle, settings, economy) == 400
+    with pytest.raises(ReferenceBuildError, match="^machine_lives: food"):
+        s.grant_wear(F(1000), q, replace(settings, machine_lives={PUB: 50}), economy)
 
 
 def test_refusals_have_their_codes() -> None:

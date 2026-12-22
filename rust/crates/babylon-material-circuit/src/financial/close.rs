@@ -1,6 +1,6 @@
 use super::cut;
 use super::debt;
-use super::follow;
+use super::follow::{self, RowOffer};
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
@@ -300,7 +300,7 @@ impl FinancialClose {
         &mut self,
         run: &mut FundingRun<'_>,
         rows: &[PublicAllocation],
-        offers: &[follow::RowOffer],
+        offers: &[RowOffer],
         mut remaining: Currency,
     ) -> Result<()> {
         for (r, offer) in rows.iter().zip(offers) {

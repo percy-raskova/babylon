@@ -190,6 +190,25 @@ jobs:
           tar --extract --gzip --file="babylon-${RELEASE_VERSION}-linux-x86_64.tar.gz" --directory=unpacked
           cd "unpacked/babylon-${RELEASE_VERSION}-linux-x86_64"
           ./babylon --smoke
+      # The same download on Debian 13: its own C library, Python and desktop libraries, with the
+      # runner's Docker. Every library the three programs name must resolve before the smoke runs.
+      - name: Exercise the unpacked download on Debian 13
+        timeout-minutes: 20
+        env:
+          RELEASE_VERSION: ${{ steps.identity.outputs.version }}
+          DEBIAN_IMAGE: debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+        run: |
+          DOWNLOAD="$PWD/dist/release/unpacked/babylon-${RELEASE_VERSION}-linux-x86_64"
+          docker run --rm --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$DOWNLOAD:$DOWNLOAD" -w "$DOWNLOAD" "$DEBIAN_IMAGE" bash -euc '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends docker.io docker-compose python3 \
+                libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 \
+                libx11-6 libxi6 libxrandr2 libxcursor1 libvulkan1 mesa-vulkan-drivers > /dev/null
+              if ldd bin/* | grep "not found"; then exit 1; fi
+              ./babylon --smoke
+              ./babylon --stop-database'
       - name: Upload verified download and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

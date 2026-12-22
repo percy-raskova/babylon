@@ -1,0 +1,68 @@
+ADR373_the_game_opens_fitted_to_its_own_world:
+  status: accepted
+  date: '2026-12-22'
+  title: The country a new national game plays opens from a table of day-one demand recorded in its own world, with its economy abroad and its rules, and not from the rebuilt country's
+  evidence_class: Derived (the table is recorded from the game's own first period by the rule ADR327 and ADR328 approved)
+  authority:
+    - >-
+      Director, ADR327 and ADR328: shared custom and each place's own pace,
+      approved as written. A shop and a service open paced to what the
+      households of their place asked for, and could pay for, in a recorded
+      first period.
+    - >-
+      Director, 2026-12-17, conversation with Claude: "you're the principal
+      agent driving everything", and the economy's design decisions
+      delegated on 2026-12-03 (PER-378). This record changes no rule. It
+      applies an approved one to the world the game plays.
+  context: |
+    The opening paces every shop and service by a table of what each place's
+    households buy on day one (`opening-custom.toml`). The table was recorded
+    on 2026-11-29 in the rebuilt country alone. On 2026-12-07 the game took
+    in the economy abroad (`abroad.toml`: the periphery's technique, the
+    smaller basket, the ownership claims; PER-378), and it plays under the
+    adjusted rules. The table was never recorded again.
+
+    So the shops abroad opened with full shelves and the handling room of
+    another world. They could sell a few of the billions of units they held.
+    Their buyers bid the few up, by a factor of 170 in the worst market of
+    period 1, and paid 532 billion dollars above the posted prices in that
+    period alone. Makers read sales they could not have made, several
+    regions made close to nothing in period 1, and the hours worked abroad
+    fell a quarter below the opening's plan before anyone had acted.
+  decision: |
+    R1. The game reads its own table, `opening-game.toml`, in the place of
+    `opening-custom.toml`. The rebuilt country alone, which tests and the
+    readings of its own use, keeps `opening-custom.toml` and its bytes.
+
+    R2. The table is recorded by the same recorder and the same rule, in the
+    game's own world: the first period is played on the game's own tick, the
+    next round compiles with the mean of the table so far and what was asked
+    for, and the record rests when two rounds in a row are still. Still is
+    still abroad as well as in the counties. The owners' money the shops open
+    with is the mean of its rounds too, since it otherwise swings between two
+    values. A product a scope buys only in
+    traces, under a thousandth of all its units, is weighed against that
+    thousandth, since a mean with nothing halves for ever.
+
+    R3. The table is recorded again, and its pin moved, whenever the opening's
+    numbers, the economy abroad or the game's rules change what households
+    ask for on day one.
+  measured: |
+    The runs of 90 periods are under way and are entered here before merge.
+  alternatives_rejected:
+    - >-
+      Give shops abroad more room by hand: a number chosen to hide a stale
+      table.
+    - >-
+      Cap the price a short market may reach: the Director ruled that
+      households can be gouged in a shortage (PER-378, 2026-12-04). The
+      fault was a shortage that was not one.
+  verification:
+    - >-
+      national_household_units: the_game_opens_from_the_demand_of_its_own_world
+      (the committed table is the recorder's text and the game reads it) and
+      record_game_opening_demand (the recorder, run by name).
+  related:
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR328_dice_for_actors_shared_custom_approved_agencies_framed
+    - ADR343_the_economy_is_good_enough_for_a_game

@@ -297,10 +297,12 @@ fn with_the_switch_off_every_close_keeps_its_bytes() {
 
 #[test]
 fn the_people_stop_and_the_employer_gives_way_once_the_stoppage_costs_it_a_year_of_the_ask() {
-    // The shop makes about $3,900 a period once its people spend their savings there, and pays them $400: a period
-    // out costs its owners more than a period of a $10 rise on its 40 hours, so they give way within a year.
+    // The shop makes about $3,100 a period once its people spend their savings there, and pays them $400. In the
+    // first period out ten hours hired from elsewhere sell what it holds, dear; from the second it has nothing to
+    // sell, and a period out costs its owners more than a period of a $10 rise on its 40 hours, so they give way
+    // within a year.
     let steps = run(
-        with_savings(SHOP_A, 100_000),
+        with_savings(SHOP_A, 40_000),
         PayFightWeighings::On,
         18,
         |number, before: &[Step]| {
@@ -369,10 +371,10 @@ fn the_people_stop_and_the_employer_gives_way_once_the_stoppage_costs_it_a_year_
 
 #[test]
 fn owners_who_lose_less_than_a_year_of_the_ask_never_give_way_and_the_people_go_back() {
-    // The farm's own profit over the twelve periods before the call averages a loss of $23. A stoppage stops no
-    // profit; it costs the owners the inputs that go unused, $1,062 over the first three periods out and nothing
-    // after. That is under a year of the ask ($5,200), so they never give way; the farm's people stay out until
-    // what it has cost them passes a year of the ask.
+    // The farm's own profit over the twelve periods before the call averages $55. A stoppage stops that profit and
+    // costs the owners the inputs that go unused: $1,301 over the first three periods out and little after. That
+    // is under a year of the ask ($5,200), so they never give way; the farm's people stay out until what it has
+    // cost them passes a year of the ask.
     let steps = run(
         with_savings(FARM_A, 100_000),
         PayFightWeighings::On,
@@ -388,8 +390,8 @@ fn owners_who_lose_less_than_a_year_of_the_ask_never_give_way_and_the_people_go_
     assert!(steps.iter().all(|step| step.weighed.gave_way.is_empty()));
     assert_eq!(
         steps[14].weighed.book.employer_count(FARM_A.site_id(), 15),
-        Ok(Currency::from_micro_units(1_062_406_129)),
-        "three periods out cost the owners the farm's own loss, less the loss it made at work"
+        Ok(Currency::from_micro_units(1_300_613_859)),
+        "three periods out cost the owners the farm's own loss and the profit it made at work"
     );
     let decisions: Vec<Option<Stoppage>> = steps
         .iter()

@@ -1,0 +1,56 @@
+ADR375_a_public_services_token_price_is_paid_first:
+  status: accepted
+  date: '2026-12-22'
+  title: A household pays the token price of a public service before the services that clear by price, so that no one is refused a school or a clinic because the rent came first
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-11-25 (ADR325, N3): "A public provider runs on its public
+      body's money, not on sales."
+    - >-
+      Director, 2026-11-28 (ADR331, R3 and R5): the design of public agencies
+      is approved, with services free at use and counted as support. Free at
+      use is not built. Until it is, a public service asks a token price of
+      about one dollar a unit.
+    - >-
+      Decided under the delegation of 2026-12-17 ("you're the principal agent
+      driving everything"). It is the smallest change that keeps N3 true, and
+      it goes when free at use is built.
+  context: |
+    Public provision is left out of the order of paying (ADR312, P12), and a
+    product left out was paid for last. A household whose wages do not cover
+    its needs had nothing left by then. In Sub-Saharan Africa and in India
+    that was every household, from period 1. The token charge they could not
+    pay was about half of one per cent of what they spent.
+
+    So the public bodies of both regions held between one and nine billion
+    hours of paid staff a period and served nobody. It was worse than waste.
+    Once both regions worked at full stretch, factories and power stations
+    could not find the hands those bodies kept idle. In one of three measured
+    runs Africa's factories ran short for fifteen periods, its power station
+    ran out of inputs in period 32, and every trade stopped with it.
+  decision: |
+    R1. In each round of services, a service left out of the order of paying
+    is paid for first, at its posted price. It is shared in proportion when it
+    is short, as before.
+
+    R2. Nothing else in the order changes, and food and the other goods are
+    still bought before any service.
+  measured: |
+    The runs of 90 periods are under way and are entered here before merge.
+  alternatives_rejected:
+    - >-
+      Build free at use now: it moves the hours ledger, the budgets and the
+      screens that show support, and its design says the bribe is counted
+      again first (ADR331, reading 5).
+    - >-
+      Lay off public staff whom nobody can pay to see: it would turn a fault
+      in the order of paying into closed schools.
+  verification:
+    - >-
+      market_clearing services:
+      public_provision_is_paid_before_the_services_with_a_price
+  related:
+    - ADR312_the_price_of_a_short_market
+    - ADR325_the_countrys_numbers_before_the_pay_fight
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted

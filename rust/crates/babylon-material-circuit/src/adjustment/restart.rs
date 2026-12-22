@@ -532,6 +532,8 @@ impl LedgerTables {
 /// nothing else the restart reads is changed before the last test of a workplace.
 pub(super) struct CloseTables {
     offers: OfferTables,
+    /// What each buyer pays its own suppliers for a unit of each input, at the prices they post.
+    paid: BTreeMap<Product, i128>,
     pub(super) plant: PlantTables,
     period: PeriodTables,
     pub(super) ledger: LedgerTables,
@@ -542,6 +544,7 @@ impl CloseTables {
         let (economy, recurring) = economy_of(&transition.state)?;
         Ok(Self {
             offers: OfferTables::of(recurring),
+            paid: crate::equipment::need::input_prices(catalog, &transition.state)?,
             plant: PlantTables::of(
                 catalog,
                 recurring,
@@ -568,8 +571,9 @@ fn rate_of(tables: &CloseTables, site: SiteId) -> i128 {
     tables.ledger.rate.get(&site).copied().unwrap_or(0)
 }
 
-/// One batch's cost of a maker: its hours at `rate` and each input at the highest posted price among its
-/// provider's offers.
+/// One batch's cost of a maker: its hours at `rate`, each service at its providers' shared price, and each good
+/// at what its own suppliers ask of it. A good the maker has no priced supplier of is reckoned at the highest
+/// price anyone posts.
 ///
 /// # Errors
 /// `Arithmetic`.
@@ -586,7 +590,11 @@ fn maker_cost(
     for &(good, unit, per_batch) in rows_at(&plant.inputs, &process) {
         let rows = rows_at(&plant.provider, &(site, good, unit));
         let price = if rows.is_empty() {
-            let top = tables.offers.top.get(&(good, unit)).copied();
+            let top = tables
+                .paid
+                .get(&(site, good, unit))
+                .or_else(|| tables.offers.top.get(&(good, unit)))
+                .copied();
             // An input nobody offers and the workplace does not restock is priced at nothing where asked.
             let unoffered = plant.unoffered_free
                 && top.is_none()
@@ -1293,6 +1301,7 @@ pub(crate) fn restart_stopped(
         // The raise wrote the offers' prices: every other table stands as the close left it.
         let (_, recurring) = economy_of(&transition.state)?;
         tables.offers = OfferTables::of(recurring);
+        tables.paid = crate::equipment::need::input_prices(catalog, &transition.state)?;
     }
     let sites = workplaces(&transition.state)?;
     // A workplace whose people withheld hours this period is not counted quiet or busy (PF2): its count stays.
@@ -2151,6 +2160,64 @@ mod tests {
                 .supplier
                 .insert((workplace(1), second_good(), unit()), workplace(2));
             assert_eq!(maker_cost(&tables, workplace(1), process, 0)?, None);
+            Ok(())
+        }
+
+        /// A maker's stocked input costs what its own supplier asks, whatever a seller elsewhere asks for it; one
+        /// it has no supplier of costs the highest price posted.
+        #[test]
+        fn a_stocked_input_is_priced_at_the_makers_own_supplier() -> Result<()> {
+            let (catalog, mut transition) = buyer_of_two_providers()?;
+            let process = ProcessId::from_bytes([51; 32]);
+            let buyer = workplace(1);
+            let before = maker_cost(
+                &CloseTables::build(&catalog, &transition)?,
+                buyer,
+                process,
+                0,
+            )?
+            .expect("the maker has a cost");
+            let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
+                panic!("the fixture is monetary");
+            };
+            let recurring = economy
+                .recurring
+                .as_mut()
+                .expect("the fixture is recurring");
+            for (site, price) in [(workplace(2), dollars(3)), (workplace(3), dollars(90))] {
+                recurring.offers.push(SellerOffer {
+                    site_id: site,
+                    good_id: second_good(),
+                    unit_id: unit(),
+                    unit_price: Currency::from_micro_units(price),
+                    pricing: PricePolicy::Fixed,
+                });
+            }
+            let cost = |transition: &MaterialCircuitTransition| -> Result<Option<i128>> {
+                let mut tables = CloseTables::build(&catalog, transition)?;
+                let inputs = tables.plant.inputs.entry(process).or_default();
+                inputs.push((second_good(), unit(), 2));
+                maker_cost(&tables, buyer, process, 0)
+            };
+            assert_eq!(cost(&transition)?, Some(before + 2 * dollars(90)));
+            let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
+                panic!("the fixture is monetary");
+            };
+            economy
+                .recurring
+                .as_mut()
+                .expect("the fixture is recurring")
+                .replenishment
+                .push(ReplenishmentPolicy {
+                    buyer_site_id: buyer,
+                    supplier_site_id: workplace(2),
+                    good_id: second_good(),
+                    unit_id: unit(),
+                    target_stock: 10,
+                    maximum_purchase: 10,
+                    cash_floor: Currency::from_micro_units(0),
+                });
+            assert_eq!(cost(&transition)?, Some(before + 2 * dollars(3)));
             Ok(())
         }
 

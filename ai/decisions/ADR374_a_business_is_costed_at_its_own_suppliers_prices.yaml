@@ -1,0 +1,68 @@
+ADR374_a_business_is_costed_at_its_own_suppliers_prices:
+  status: accepted
+  date: '2026-12-22'
+  title: What a batch costs a business is reckoned at what its own suppliers ask, and not at the dearest price anyone posts anywhere
+  evidence_class: Derived (it applies ADR314's rules A6 and A17 as approved; the code had read one country's market where the game now holds thirteen)
+  authority:
+    - >-
+      Director, ADR314, A6: "A WORKPLACE WITH SPARE MONEY plans for what was
+      asked of it, not only for what was paid for, as far as that money
+      carries." A17: "A SHUT WORKPLACE STAYS ON THE MAP and comes back
+      through a buyer, a public body or its workers."
+    - >-
+      Director, 2026-12-17, conversation with Claude: "you're the principal
+      agent driving everything", and the economy's design decisions
+      delegated on 2026-12-03 (PER-378). This record changes neither rule.
+      It corrects what the code read to apply them.
+  context: |
+    Two rules reckon what a batch costs. The plan from spare money (A6) asks
+    how many more batches a workplace's money carries. The restart (A17) asks
+    whether a stopped workplace would pay, and lifts a resting price to one
+    unit's cost.
+
+    Both priced every stocked input at the highest price any seller in the
+    world posted for it. That was close to right in one country. Since
+    2026-12-07 the game holds twelve regions abroad as well, and the highest
+    price is a shop's in some United States county, several times what a
+    maker in West Asia pays its own supplier.
+
+    So a machine maker abroad that stopped for one period had its price
+    lifted by about $360,000 a machine at once. Businesses that had ordered
+    at the old price paid the rest at delivery at the new one, and were left
+    without the money for wages. Builders and household services stopped
+    first, and every trade that takes them followed. In one 56-period run the
+    hours worked in West Asia and North Africa fell from 42.7 billion to 0.7
+    billion a period and never came back. A stopped workplace, tested at
+    those prices, could not come back either.
+  decision: |
+    R1. A stocked input costs a business what its own suppliers ask, each
+    supplier weighted by the most it is dealt to buy there. It is the price
+    the equipment decision already reads (`equipment/need.rs`), so that one
+    function answers for all three.
+
+    R2. An input the business has no priced supplier of is still reckoned at
+    the highest price posted. Services keep their providers' shared price.
+  measured: |
+    The runs of 90 periods are under way and are entered here before merge.
+  alternatives_rejected:
+    - >-
+      Pay for a machine at the price of the day it was ordered: it would hide
+      the jump from the buyer and leave the stopped maker's false cost in
+      place.
+    - >-
+      Give broken regions money or restart them by hand: the fault was the
+      price they were tested at.
+  verification:
+    - >-
+      restart.rs: a_stocked_input_is_priced_at_the_makers_own_supplier
+    - >-
+      spare_money.rs: an_input_costs_what_the_sites_own_supplier_asks
+    - >-
+      period_orders weighings: the two strike tests, fitted again. The farm
+      of that small world now earns in eleven of the twelve periods before
+      its strike, where it lost money in four.
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR318_who_carries_a_losing_workplace
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR373_the_game_opens_fitted_to_its_own_world

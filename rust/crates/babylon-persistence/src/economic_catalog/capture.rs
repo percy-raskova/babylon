@@ -856,7 +856,7 @@ mod tests {
                 .to_vec();
         by_hand.push(b'\n');
         by_hand.extend_from_slice(include_bytes!(
-            "../../../../../content/scenarios/national-rebuilt/opening-custom.toml"
+            "../../../../../content/scenarios/national-rebuilt/opening-game.toml"
         ));
         by_hand.push(b'\n');
         by_hand.extend_from_slice(include_bytes!(
@@ -901,7 +901,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "c05a021eda84a041029fddfdb4089df36ea3087df00bfaa29162ae3a0b3ece41"
+            "3357ddc30f84e673e04415954a308f04efe2d28ce96422b79d09b044597a779d"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

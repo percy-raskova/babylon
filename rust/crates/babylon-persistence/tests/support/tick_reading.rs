@@ -42,6 +42,26 @@ fn reader(read: impl FnOnce() -> Vec<String>) {
     say(&read());
 }
 
+/// The first period of a session, prepared and read, never committed.
+pub fn first_period(live: &Session) -> Result<BenchPeriod, String> {
+    let started = Instant::now();
+    let actions = babylon_practice_contract::organizer_action_batch(
+        live.material().organizer_config().expect("the organizer"),
+        live.material()
+            .organizer_state()
+            .expect("current organizer"),
+        None,
+        live.graph_session().session_identity().clone(),
+    )
+    .map_err(|error| format!("at the organizer's actions: {error:?}"))?;
+    let tick = live
+        .prepare_advance(&actions)
+        .map_err(|error| format!("at prepare_advance: {error:?}"))?;
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .map_err(|error| format!("at the receipts' decode: {error:?}"))?;
+    Ok(stepped(1, receipts, started.elapsed()))
+}
+
 /// What the readers know of the opening and carry from close to close.
 pub struct TickReaders {
     facts: Facts,

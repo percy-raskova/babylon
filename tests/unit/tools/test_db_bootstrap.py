@@ -464,8 +464,11 @@ def test_heavy_children_and_enclosing_ci_have_truthful_deadlines() -> None:
         'run_phase "archive_$archive_group" 600 cargo test',
         'run_phase "archive_checkpoint_$checkpoint_control" 600 cargo test',
         'run_phase "$archive_producer" 600 cargo test',
-        'run_phase "$reader_suite" 600 cargo test',
+        "reader_limit=600",
+        "reader_limit=1500;",
+        'run_phase "$reader_suite" "$reader_limit" cargo test',
         "run_phase production_history 600 cargo test",
+        "run_phase client_build 1500 cargo test",
         "run_phase client 900 cargo test",
     ):
         assert invocation in runner
@@ -483,16 +486,20 @@ def test_heavy_children_and_enclosing_ci_have_truthful_deadlines() -> None:
         if job_name == "pg-integration-shards":
             assert (
                 step["timeout-minutes"]
-                == "${{ matrix.focus == 'archive' && 145 || matrix.focus == 'reader' && 80 || 45 }}"
+                == "${{ matrix.focus == 'archive' && 145 || matrix.focus == 'reader' && 95"
+                " || matrix.focus == 'client' && 65 || 45 }}"
             )
             assert (
                 job["timeout-minutes"]
-                == "${{ matrix.focus == 'archive' && 155 || matrix.focus == 'reader' && 90 || 55 }}"
+                == "${{ matrix.focus == 'archive' && 155 || matrix.focus == 'reader' && 105"
+                " || matrix.focus == 'client' && 75 || 55 }}"
             )
             assert 600 + 180 + contract_seconds + 600 <= 45 * 60
             # Reader roles, observations, the all-county cards, history and statewide
             # proofs each get a phase.
-            assert 80 * 60 >= 600 + 180 + 5 * 600 + 600
+            assert 95 * 60 >= 600 + 180 + 4 * 600 + 1500 + 600
+            # The client's cold build has its own phase.
+            assert 65 * 60 >= 600 + 180 + 1500 + 900 + 600
             # Eight existing groups plus four checkpoint controls run serially.
             assert 145 * 60 >= 600 + 180 + 12 * 600 + 600
         else:

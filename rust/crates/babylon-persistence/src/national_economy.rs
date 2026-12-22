@@ -5,6 +5,7 @@ pub(crate) mod city_pd;
 pub mod companies;
 pub(crate) mod county_review;
 pub(crate) mod forces;
+pub mod government;
 pub mod grain;
 mod identity;
 pub mod laws;
@@ -29,10 +30,10 @@ pub use identity::{
     NATIONAL_SCENARIO_ID,
 };
 pub use policy::{
-    CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy,
-    GameCreditPolicy, GameDependencyProfile, GameDetentionPolicy, GameEquipmentPolicy,
-    GameFinancialPolicy, GameForcePolicy, GameForces, GameFundPolicy, GameHandling,
-    GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
+    CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyGovernmentPolicy,
+    GameCountyReviewPolicy, GameCreditPolicy, GameDependencyProfile, GameDetentionPolicy,
+    GameEquipmentPolicy, GameFinancialPolicy, GameForcePolicy, GameForces, GameFundPolicy,
+    GameHandling, GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
     GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
     GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
     GamePlaceGrant, GamePrice, GameProcurement, GameProfile, GameProfileWage, GameProgram,

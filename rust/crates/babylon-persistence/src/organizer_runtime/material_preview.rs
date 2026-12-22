@@ -713,7 +713,7 @@ mod projection_tests;
 
 /// Decimal text avoids Serde's internally tagged Content i128 limitation.
 /// This runtime-only representation never changes canonical engine accounting.
-pub(super) mod decimal_i128 {
+pub(crate) mod decimal_i128 {
     use fmt::Formatter;
     use serde::{de, Deserializer, Serializer};
     use std::fmt;

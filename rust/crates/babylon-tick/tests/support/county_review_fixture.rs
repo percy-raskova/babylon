@@ -29,8 +29,8 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CountyReviewConfig, CountyReviewCrew, CountyReviewGroup, CountyReviewState, GroupKind,
-    OpeningCrew, OrganizerConfig, OrganizerPeriodJournal, OrganizerReviewConfig, PayMode,
-    COUNTY_REVIEW_SCHEMA_VERSION,
+    OpeningCrew, OrganizerConfig, OrganizerPeriodJournal, OrganizerReviewConfig, OrganizerState,
+    PayMode, COUNTY_REVIEW_SCHEMA_VERSION,
 };
 use babylon_tick::h3_runtime::MichiganDynamicHexFoundation;
 use babylon_tick::material_replay::{MaterialReplayError, MaterialReplaySession};
@@ -38,7 +38,7 @@ use babylon_tick::material_staffing::{
     StaffingComposition, StaffingMemberNodeBinding, StaffingNodeBinding,
 };
 use babylon_tick::material_state::MaterialState;
-use babylon_tick::material_world::{CountyReviewRegister, MaterialWorldRegister};
+use babylon_tick::material_world::{CountyReviewRegister, MaterialWorldRegister, PayFightRegister};
 use babylon_tick::replay_session::ReplayTickSession;
 
 use crate::organizer_aid_fixture::{self, Materials, Session};
@@ -202,6 +202,7 @@ pub(crate) fn county_register(options: Options) -> CountyReviewRegister {
             roster,
             last_facts: None,
             last_session: None,
+            government: None,
         },
     )
     .expect("the opening state follows its configuration")
@@ -416,9 +417,39 @@ pub(crate) fn try_session(
     options: Options,
     with_county: bool,
 ) -> Result<Session, MaterialReplayError> {
+    let config = organizer_config(options);
+    let state = babylon_practice_contract::initial_organizer_state(&config)
+        .expect("the authored config admits an opening organizer state");
+    try_session_opening(
+        foundation,
+        rules,
+        options,
+        Opening {
+            organizer: (config, state),
+            county: with_county.then(|| county_register(options)),
+            pay_fight: None,
+        },
+    )
+}
+
+/// What a session over the county world opens holding: the organizer's configuration and state,
+/// the county's section, if any, and the pay fight's, if the world weighs it.
+pub(crate) struct Opening {
+    pub(crate) organizer: (OrganizerConfig, OrganizerState),
+    pub(crate) county: Option<CountyReviewRegister>,
+    pub(crate) pay_fight: Option<PayFightRegister>,
+}
+
+/// A session over the county world and the given rules, opening as `opening` holds.
+pub(crate) fn try_session_opening(
+    foundation: &MichiganDynamicHexFoundation,
+    rules: &str,
+    options: Options,
+    opening: Opening,
+) -> Result<Session, MaterialReplayError> {
     let Materials {
         catalog,
-        state: opening,
+        state: world,
     } = materials(options);
     let catalog = MaterialCatalog::try_new(catalog)
         .expect("the authored definitions canonicalize before admission");
@@ -443,17 +474,20 @@ pub(crate) fn try_session(
             .expect("the authored fixture satisfies the constructor invariants"),
     )
     .map_err(MaterialReplayError::Graph)?;
-    let config = organizer_config(options);
-    let state = babylon_practice_contract::initial_organizer_state(&config)
-        .expect("the authored config admits an opening organizer state");
-    let mut material = MaterialWorldRegister::try_new(&catalog, 0, opening)
+    let (config, state) = opening.organizer;
+    let mut material = MaterialWorldRegister::try_new(&catalog, 0, world)
         .expect("the authored fixture satisfies the constructor invariants")
         .with_organizer(&catalog, config, state, OrganizerPeriodJournal::empty())
         .expect("the fixture builder accepts the authored options");
-    if with_county {
+    if let Some(county) = opening.county {
         material = material
-            .with_county_review(&catalog, county_register(options), None)
+            .with_county_review(&catalog, county, None)
             .expect("the county fits the staffed world");
+    }
+    if let Some(section) = opening.pay_fight {
+        material = material
+            .with_pay_fight(&catalog, section, None)
+            .expect("the opening pay fight section fits");
     }
     MaterialReplaySession::new(
         graph,

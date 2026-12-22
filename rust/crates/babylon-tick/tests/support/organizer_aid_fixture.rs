@@ -670,6 +670,7 @@ pub(crate) fn mandate(routed: bool) -> AidMandate {
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
         doctrine: None,
+        election: None,
         agitation: None,
         dues: None,
         organization: None,

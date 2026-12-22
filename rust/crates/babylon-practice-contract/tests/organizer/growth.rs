@@ -23,7 +23,7 @@ use super::slices::{HOURS_PER_WORKER, LARGE, PAY_A_HOUSEHOLD, SMALL};
 use super::{agitation, organization, slices, support};
 
 /// The county workplace the organization investigates and organizes at.
-const THERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
+pub(super) const THERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
     site_id: [0x33; 32],
     unit_id: [0x34; 32],
 };
@@ -32,7 +32,7 @@ const THERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
 const STEP_MICROS: i128 = 500_000;
 
 /// The groups paid a wage at `THERE`: five thousand workers and a thousand.
-const POOLS: [OrganizationPoolFacts; 2] = [
+pub(super) const POOLS: [OrganizationPoolFacts; 2] = [
     OrganizationPoolFacts {
         household: LARGE,
         site_id: THERE.site_id,
@@ -51,7 +51,7 @@ const POOLS: [OrganizationPoolFacts; 2] = [
 
 /// The agitating dues campaign with `THERE` on its county list, whose member households give
 /// `contact_hours` a period, two hours reaching one household.
-fn config(contact_hours: u64) -> OrganizerConfig {
+pub(super) fn config(contact_hours: u64) -> OrganizerConfig {
     let mut config = slices::config();
     config.county_workplaces = vec![OrganizerCountyWorkplace {
         workplace: THERE,
@@ -172,7 +172,7 @@ fn decisions(resolved: &ResolvedOrganizerPeriod) -> Vec<([u8; 32], MembershipDec
 }
 
 /// The facts of the two slices invited in period 4, at work, each with `free` hours for contacts.
-fn both(free: u64) -> [OrganizationSliceFacts; 2] {
+pub(super) fn both(free: u64) -> [OrganizationSliceFacts; 2] {
     [
         at_work(LARGE, &slice_there(5, 4), free),
         at_work(SMALL, &slice_there(1, 4), free),
@@ -375,7 +375,9 @@ fn contacts(resolved: &ResolvedOrganizerPeriod) -> Vec<(u64, Vec<OrganizerMember
 
 /// Periods 1 to 5 of a campaign whose member households give an hour a period: the two slices
 /// invited in period 4 join in period 5.
-fn joined(config: &OrganizerConfig) -> (ResolvedOrganizerPeriod, OrganizerPeriodJournal) {
+pub(super) fn joined(
+    config: &OrganizerConfig,
+) -> (ResolvedOrganizerPeriod, OrganizerPeriodJournal) {
     let (four, mut journal) = organized(config, true);
     let five = period(
         config,

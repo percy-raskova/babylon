@@ -83,6 +83,9 @@ pub enum CountyReviewError {
     HouseholdsBelowLaborHouseholds,
     /// The state holds a session without the facts it was held from.
     StateShape,
+    /// The state's government is not the county's: another body, an invalid one, or a count of
+    /// seats the body does not have, out of order, or seated before it was taken.
+    GovernmentShape,
     /// The City PD's payroll names no public workplace line that can hold it.
     LedgerPayrollNotInWorkplace,
     /// An exact sum or product left its range.

@@ -9,17 +9,18 @@
 //! whichever period it was put in. City PD is wired in `city_pd_period_events`:
 //! its visit and its detention are filed in the period they resolve in, caused
 //! by the decision of the period before, and the State's tree adoption in the
-//! period it is decided. Pay steps come with their own adapter.
+//! period it is decided. The county's government is wired: its count and its seating of the
+//! winners follow the county's debt, each citing the count. Pay steps come with their own adapter.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use babylon_material_circuit::{Employer, PublicDebtTerms, SiteId, Stoppage, UnitId};
 use babylon_practice_contract::{
-    ActEvents, CausalEvent, DecisionKind, EarlierEvent, EventCause, EventCost, EventDecision,
-    EventError, EventId, EventKind, OrganizerCommitment, OrganizerError, OrganizerMeetingReceipt,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerReceipt,
-    PeriodEvents, PeriodEventsError, StateForces,
+    ActEvents, CausalEvent, CountyGovernmentTerms, DecisionKind, EarlierEvent, EventCause,
+    EventCost, EventDecision, EventError, EventId, EventKind, OrganizerCommitment, OrganizerError,
+    OrganizerMeetingReceipt, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerReceipt, PeriodEvents, PeriodEventsError, StateForces,
 };
 
 use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
@@ -34,7 +35,8 @@ use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 /// pay fight's weighings of the close decided, where the world weighs it.
 /// The organizer's events come first, then its organization's meeting, whose
 /// receipt stores the ordinals that follow them, then the support that meeting
-/// paid for detained members, then City PD's, then the pay fight's.
+/// paid for detained members, then City PD's, then the county's debt and its
+/// government's, then the pay fight's.
 ///
 /// A meeting's answer names the liberal act the meeting before recorded, and a
 /// join names the sitting that invited the household. Those events closed one
@@ -60,11 +62,13 @@ pub fn material_period_events(
     commitment: Option<&OrganizerCommitment>,
     pay_fight: Option<&PayFightOutcomes>,
 ) -> Result<PeriodEvents, PeriodEventsError> {
-    material_period_events_with_debt(opening, next, forces, commitment, pay_fight, None)
+    material_period_events_with_debt(opening, next, forces, commitment, pay_fight, None, None)
 }
 
 /// [`material_period_events`] in a world whose catalog carries public debt `terms` (ADR362): the county's
 /// payment at a short opening, its skip and unpaid force, and its choice of order follow City PD's events.
+/// Under the Commission's `government` terms (ADR364) the incumbents' filing acts are filed with the
+/// county's government's events.
 ///
 /// # Errors
 ///
@@ -76,6 +80,7 @@ pub fn material_period_events_with_debt(
     commitment: Option<&OrganizerCommitment>,
     pay_fight: Option<&PayFightOutcomes>,
     terms: Option<&PublicDebtTerms>,
+    government: Option<&CountyGovernmentTerms>,
 ) -> Result<PeriodEvents, PeriodEventsError> {
     let period = next.completed_tick();
     let mut events = Vec::new();
@@ -120,6 +125,45 @@ pub fn material_period_events_with_debt(
             decisions.insert(decision.digest, decision);
         }
         for event in county.events {
+            push(&mut events, &mut ordinal, event)?;
+        }
+    }
+    // The county's government follows its debt (ADR364): a seating, the nominees' news, the
+    // incumbents' filing, a primary or a count.
+    if let Some(county) = next.county_review() {
+        let government = crate::material_world::county_government::government_events(
+            opening
+                .county_review()
+                .and_then(|county| county.state().government.as_ref()),
+            county.state().government.as_ref(),
+            government,
+            period,
+            county.config().actor_id,
+            ordinal,
+        )?;
+        for decision in government.decisions {
+            decisions.insert(decision.digest, decision);
+        }
+        for event in government.events {
+            push(&mut events, &mut ordinal, event)?;
+        }
+        // The county's law follows its seats (ADR364, design D.3): the motion the period moved, the
+        // roll call it took, and each row in its first period.
+        let moved = organizer_acts(next.organizer_journal(), period)?
+            .into_iter()
+            .find(|(receipt, _)| receipt.outcome == OrganizerOutcome::BillMoved)
+            .map(|(_, act)| act.act.event_id());
+        let law = crate::material_world::county_law::law_events(
+            county.state().government.as_ref(),
+            period,
+            county.config().actor_id,
+            ordinal,
+            moved,
+        )?;
+        for decision in law.decisions {
+            decisions.insert(decision.digest, decision);
+        }
+        for event in law.events {
             push(&mut events, &mut ordinal, event)?;
         }
     }
@@ -285,14 +329,13 @@ fn organizer_acts(
     let entries =
         journal.and_then(|journal| journal.periods.iter().find(|entry| entry.period == period));
     let receipts = entries.map_or(&[][..], |entry| entry.receipts.as_slice());
-    // The period's doctrine payment (PER-409) is the money its declaration's act cost.
-    let payment = entries.and_then(|entry| entry.doctrine_payment.as_ref());
+    // The period's doctrine payment (PER-409) and filing fee are the money their acts cost.
     let mut acts = Vec::with_capacity(receipts.len());
     let mut ordinal = 0_u32;
     for receipt in receipts {
         let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
         let act =
-            babylon_practice_contract::organizer_receipt_events(receipt, payment, digest, ordinal)?;
+            babylon_practice_contract::organizer_receipt_events(receipt, entries, digest, ordinal)?;
         let last = act.outcome.as_ref().map_or(ordinal, |event| event.ordinal);
         ordinal = last.checked_add(1).ok_or(EventError::Arithmetic)?;
         acts.push((receipt, act));

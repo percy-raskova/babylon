@@ -53,6 +53,16 @@ pub enum CountyReviewRegisterError {
     Contact,
     /// The section's frame is malformed.
     Framing,
+    /// The county's government cannot be held: a government in a game without the Commission's
+    /// terms, terms of another county, a count that missed its seating or waits beside another, or
+    /// a count the rules of the count refuse (ADR364).
+    Government,
+    /// A crew at a workplace the county funds is not paid a wage by the hour, so the count cannot
+    /// read each household's pay from the county (ADR364).
+    CountyPay,
+    /// A county pay floor in force lifts a workplace in a world whose pay fight is not weighed, so
+    /// no order can carry the floor's rate to the next opening (ADR364, design D.2).
+    PayFloorWithoutOrders,
     /// An exact sum left its range.
     Arithmetic,
 }
@@ -141,6 +151,9 @@ pub struct CountyGroupLabor {
 pub struct CountyLaborFacts {
     /// One entry for each configured crew.
     pub crews: Vec<CrewPeriodFacts>,
+    /// How the close paid each configured crew, in the configuration's order: the compensation of
+    /// its labor-use receipt, at which its wages accrued, or none for a crew with no receipt.
+    pub paid: Vec<Option<LaborCompensation>>,
     /// One entry for each configured group.
     pub groups: Vec<CountyGroupLabor>,
     /// The close's moves between configured crews, sorted by the crew left and the host.
@@ -651,11 +664,27 @@ pub(super) fn labor_facts(
             }
         })
         .collect::<Result<_, CountyReviewRegisterError>>()?;
+    let paid = register
+        .config
+        .crews
+        .iter()
+        .map(|crew| {
+            let id = StaffingMemberId::from_bytes(crew.crew_id);
+            only(
+                transition
+                    .member_labor_use
+                    .iter()
+                    .filter(|row| row.member_id == id),
+            )
+            .map(|row| row.map(|row| row.compensation))
+        })
+        .collect::<Result<_, CountyReviewRegisterError>>()?;
     let groups = (0..register.config.groups.len())
         .map(|position| group_facts(&register.config, transition, &cohorts, position))
         .collect::<Result<_, _>>()?;
     Ok(CountyLaborFacts {
         crews,
+        paid,
         groups,
         moves,
         spending_limit_micros,

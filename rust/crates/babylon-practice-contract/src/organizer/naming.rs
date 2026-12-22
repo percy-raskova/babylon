@@ -168,8 +168,17 @@ fn named_members(
             );
             return Ok(named);
         }
-        (OrganizerChoice::Agitate { .. }, OrganizerOutcome::AgitationHeld) => {
+        (OrganizerChoice::Agitate { .. }, OrganizerOutcome::AgitationHeld)
+        | (OrganizerChoice::Canvass { .. }, OrganizerOutcome::CanvassMade) => {
             return Ok(BTreeSet::from([roster.organizer().id]));
+        }
+        // A candidacy names the person who stands (design C.3).
+        (OrganizerChoice::FileCandidacy { member, .. }, OrganizerOutcome::CandidacyFiled) => {
+            return Ok(roster
+                .member(member)
+                .map(|member| member.id)
+                .into_iter()
+                .collect());
         }
         _ => BTreeSet::new(),
     };

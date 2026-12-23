@@ -8,10 +8,12 @@
 # PostgreSQL 17 runtime through Docker Compose.
 #
 # PIN AND VERIFICATION CONTRACT: the digest-pinned base, checksum-pinned source
-# archives, and exact final-stage runtime package revisions are the declared
-# shipped inputs. Builder-only APK packages are repository-resolved inside the
-# pinned base and affect compiled output, so this does not claim byte-identical
-# image rebuilds. Build-time and health behavioral version checks prove the
+# archives, and the least final-stage runtime package revisions are the declared
+# shipped inputs. Each is a floor, not an exact revision: Alpine keeps only a
+# package's newest revision, and a player's first launch builds this image, so an
+# exact revision stops every new installation on the day Alpine replaces it.
+# APK packages are repository-resolved inside the pinned base, so this does not
+# claim byte-identical image rebuilds. Build-time and health behavioral version checks prove the
 # required runtime interface. Changing a declared input is a reviewed change:
 # record it and re-run the PostgreSQL integration gates and blocking image scan.
 #
@@ -83,11 +85,27 @@ COPY --from=extension-builder \
 # may bypass the upstream initialization.
 RUN --mount=type=bind,source=patch-entrypoint.awk,target=/tmp/patch-entrypoint.awk,readonly \
     set -eux; \
-    apk add --no-cache su-exec=0.3-r0 \
-        giflib=5.2.2-r2 \
-        libuuid=2.42.3-r1 \
-        libcrypto3=3.5.8-r0 \
-        libssl3=3.5.8-r0; \
+    apk add --no-cache "su-exec>=0.3-r0" \
+        "brotli-libs>=1.2.1-r0" \
+        "busybox>=1.37.0-r35" \
+        "busybox-binsh>=1.37.0-r35" \
+        "giflib>=5.2.2-r2" \
+        "krb5-libs>=1.22.4-r0" \
+        "libcrypto3>=3.5.10-r0" \
+        "libcurl>=8.23.0-r0" \
+        "libexpat>=2.10.0-r0" \
+        "libssl3>=3.5.10-r0" \
+        "libuuid>=2.42.3-r1" \
+        "libx11>=1.8.14-r0" \
+        "libxml2>=2.13.9-r5" \
+        "libxrender>=0.9.13-r0" \
+        "libxslt>=1.1.43-r4" \
+        "musl>=1.2.6-r3" \
+        "pcre2>=10.49-r0" \
+        "sqlite-libs>=3.54.1-r1" \
+        "ssl_client>=1.37.0-r35" \
+        "tiff>=4.7.2-r0" \
+        "zlib>=1.3.2-r1"; \
     entrypoint=/usr/local/bin/docker-entrypoint.sh; \
     patched_entrypoint="${entrypoint}.babylon"; \
     awk -f /tmp/patch-entrypoint.awk "$entrypoint" > "$patched_entrypoint"; \

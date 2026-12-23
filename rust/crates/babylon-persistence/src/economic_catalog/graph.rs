@@ -3,16 +3,16 @@
 use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
-use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
+use crate::national_economy::{GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant};
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::stable_element::StableElementKey;
-use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
-use babylon_tick::labour_access;
+use babylon_tick::labour_access::{self, Holder};
 use babylon_tick::material_staffing::STANDING_FIELDS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -88,10 +88,30 @@ fn region_nodes(
         .into_iter()
         .filter(|region| lanes.contains(&labour_access::region_lane(*region)))
         .map(|region| {
-            let loss = sources
-                .labour_loss
-                .iter()
-                .find(|loss| loss.region == region);
+            let politics = sources.abroad_politics.as_ref();
+            let movement_opens = politics.and_then(|p| p.rulers_on_a_cut.get(&region));
+            let holder = if movement_opens.is_some() {
+                Holder::RulersOnACut
+            } else {
+                Holder::OwnOwners
+            };
+            let members = match (politics, movement_opens) {
+                (Some(politics), Some(true)) => {
+                    let persons = opening
+                        .households
+                        .iter()
+                        .filter(|row| row.location == EconomicLocation::Foreign(region))
+                        .try_fold(0_u64, |sum, row| sum.checked_add(row.persons));
+                    persons
+                        .and_then(|persons| {
+                            persons.checked_mul(politics.opening_members_per_million.into())
+                        })
+                        .ok_or(EconomicCatalogError::Opening("a movement abroad"))?
+                        / 1_000_000
+                }
+                _ => 0,
+            };
+            let price = |read: fn(&GameAbroadPolitics) -> u16| politics.map_or(0, read).into();
             node(
                 scope,
                 &labour_access::region_key(scope, region),
@@ -101,14 +121,23 @@ fn region_nodes(
                     attribute(labour_access::SHIPPED_GRAMS, 0)?,
                     attribute(labour_access::LIMITED, 0)?,
                     attribute(labour_access::LIMIT_GRAMS, 0)?,
-                    attribute(
-                        labour_access::LOSS_PERIOD,
-                        loss.map_or(0, |loss| u64::from(loss.period)),
-                    )?,
-                    attribute(
-                        labour_access::KEPT_BPS,
-                        loss.map_or(0, |loss| u64::from(loss.kept_bps)),
-                    )?,
+                    attribute(labour_access::PERSONS, 0)?,
+                    attribute(labour_access::HOURS_GIVEN, 0)?,
+                    attribute(labour_access::HOURS_BACK, 0)?,
+                    attribute(labour_access::STATE_HOURS, 0)?,
+                    attribute(labour_access::HOLDER, holder as u64)?,
+                    attribute(labour_access::MEMBERS, members)?,
+                    attribute(labour_access::MOVEMENT_HOURS, 0)?,
+                    attribute(labour_access::AID_HOURS, 0)?,
+                    attribute(labour_access::POLICE_HOURS, 0)?,
+                    attribute(labour_access::POLICE_HOURS_BEFORE, 0)?,
+                    attribute(labour_access::SENT_HOURS, 0)?,
+                    attribute(labour_access::NEEDS_AID, 0)?,
+                    attribute(labour_access::CAUSE, 0)?,
+                    attribute(labour_access::MEMBER_HOURS, price(|p| p.member_hours))?,
+                    attribute(labour_access::RECRUIT_HOURS, price(|p| p.recruit_hours))?,
+                    attribute(labour_access::ARREST_HOURS, price(|p| p.arrest_hours))?,
+                    attribute(labour_access::POLICE_BPS, price(|p| p.police_bps))?,
                     attribute(labour_access::LIMITED_SINCE, 0)?,
                     attribute(labour_access::OPEN_GRAMS, 0)?,
                     attribute(labour_access::OPEN_AT_WORK, 0)?,

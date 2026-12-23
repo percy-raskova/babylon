@@ -1,0 +1,258 @@
+//! The rules of the world abroad (`content/scenarios/national/labour-access.bsl`, ADR392 B1 to B7) on regions whose
+//! measures the test writes: when a region breaks away, what tipped it, how a movement grows and loses, and how one
+//! that has won helps the others.
+#[allow(
+    dead_code,
+    reason = "the tick integration reuses only the checked loader"
+)]
+#[path = "../../babylon-persistence/src/michigan_dynamic_hex_foundation.rs"]
+mod michigan_dynamic_hex_foundation;
+
+use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_bsl::{canonical_ast, rule_pipeline};
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::content_digest::ContentDigest;
+use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_kernel::tick_content_hash::RefDigest;
+use babylon_practice_contract::OrderedPracticeActionBatch;
+use babylon_tick::labour_access::{
+    AID_HOURS, CAUSE, HOLDER, LIMITED, LIMIT_GRAMS, MEMBERS, MOVEMENT_HOURS, POLICE_HOURS, REGION,
+    SENT_HOURS,
+};
+use babylon_tick::material_state::MaterialState;
+use babylon_tick::replay_session::ReplayTickSession;
+use std::fmt::Write as _;
+
+const STRUCTURE: &str =
+    include_str!("../../../../content/scenarios/national/structure-companies-class.bscn");
+const RULES: &str = include_str!("../../../../content/scenarios/national/labour-access.bsl");
+
+/// A region of 1,000,000 people that gave 60,000,000 hours, of which wages brought `back` back.
+#[derive(Clone, Copy)]
+struct Region {
+    holder: u64,
+    members: u64,
+    back: u64,
+    /// The hours the government's taxes would hire: 2 in 100 of them are police.
+    state_hours: u64,
+    /// The police of the period before.
+    police: u64,
+}
+
+const DRAINED: Region = Region {
+    holder: 2,
+    members: 0,
+    back: 30_000_000,
+    state_hours: 10_000_000,
+    police: 200_000,
+};
+
+struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
+
+impl World {
+    fn open(name: &str, regions: &[Region]) -> Self {
+        let mut scenario = STRUCTURE
+            .trim_end()
+            .strip_suffix(')')
+            .expect("the structure closes")
+            .to_owned();
+        for (index, region) in regions.iter().enumerate() {
+            write!(
+                scenario,
+                "\n(node r{index} NodeType/REGION (region/code {}) (region/shipped-grams 9) (region/limited 0) \
+                 (region/limit-grams 0) (region/limited-since 0) (region/persons 1000000) \
+                 (region/hours-given 60000000) (region/hours-back {}) (region/state-hours {}) \
+                 (region/holder {}) (region/members {}) (region/movement-hours 0) (region/aid-hours 0) \
+                 (region/police-hours {}) (region/police-hours-before 0) (region/sent-hours 0) \
+                 (region/needs-aid 0) (region/cause 0) (region/member-hours 2) (region/recruit-hours 4) \
+                 (region/arrest-hours 8) (region/police-bps 200))",
+                index + 1,
+                region.back,
+                region.state_hours,
+                region.holder,
+                region.members,
+                region.police,
+            )
+            .expect("a string takes every write");
+        }
+        scenario.push(')');
+        let id = ReplaySessionId::try_from(name).expect("a stable name");
+        let forms = rule_pipeline::split_content(RULES)
+            .expect("the rules split")
+            .1
+            .into_iter()
+            .map(|rule| rule.form)
+            .collect::<Vec<_>>();
+        let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+            .expect("the governed foundation decodes");
+        let session = ReplayTickSession::new(
+            &scenario,
+            None,
+            RULES,
+            HypergraphStore::default(),
+            id.clone(),
+            ReplaySeed::new(319),
+            ContentDigest {
+                defines_hash: [0x2d; 32],
+                rules_hash: canonical_ast::rules_hash_of(&forms).expect("the rules hash"),
+            },
+            RefDigest::from_bytes(foundation.reference_bundle_digest()),
+            MaterialState::try_new(foundation).expect("the material state"),
+        )
+        .expect("the shipped rules are admitted");
+        Self(session, id)
+    }
+
+    fn close(&mut self, period: u64) {
+        let actions =
+            OrderedPracticeActionBatch::empty(self.1.clone(), period).expect("an empty batch");
+        self.0
+            .advance(&mut CollectingSink::default(), &actions)
+            .expect("the period closes");
+    }
+
+    /// One field of each region, in order. The graph holds a whole number as a binary64.
+    fn read(&self, field: &str) -> Vec<u64> {
+        let graph = self.0.graph();
+        graph
+            .nodes(REGION)
+            .into_iter()
+            .map(|node| {
+                let value = graph.node_attribute(node, field).expect("the field");
+                format!("{value:.0}").parse().expect("a whole number")
+            })
+            .collect()
+    }
+}
+
+/// A region breaks away once its movement's hours over the police's pass the part of their hours that its people's
+/// wages bring back; its working people hold it from then on, and it sends nothing.
+#[test]
+fn a_region_breaks_away_once_its_movement_outweighs_going_along() {
+    // 200,000 hours of police, and half the hours come back: past 100,000 hours of the movement, 50,000 members, it
+    // breaks. A region held by its own owners never does.
+    let strong = Region {
+        members: 70_000,
+        ..DRAINED
+    };
+    let weak = Region {
+        members: 20_000,
+        ..DRAINED
+    };
+    let owners = Region {
+        holder: 1,
+        members: 70_000,
+        ..DRAINED
+    };
+    let content = Region {
+        members: 70_000,
+        back: 90_000_000,
+        ..DRAINED
+    };
+    let mut world = World::open("abroad/break", &[strong, weak, owners, content]);
+    world.close(1);
+    assert_eq!(world.read(HOLDER), [3, 2, 1, 2]);
+    assert_eq!(world.read(LIMITED), [1, 0, 0, 0]);
+    assert_eq!(world.read(LIMIT_GRAMS), [0; 4]);
+    assert_eq!(world.read(CAUSE), [1, 0, 0, 0]);
+    assert_eq!(world.read(POLICE_HOURS)[0], 200_000);
+}
+
+/// The hours of a movement that has won go in equal parts to those still fighting, and can carry one.
+#[test]
+fn a_movement_that_has_won_sends_its_hours_to_the_others() {
+    let won = Region {
+        holder: 3,
+        members: 150_000,
+        ..DRAINED
+    };
+    let near = Region {
+        members: 10_000,
+        ..DRAINED
+    };
+    let far = Region {
+        state_hours: 100_000_000,
+        ..DRAINED
+    };
+    let mut world = World::open("abroad/aid", &[won, near, far]);
+    world.close(1);
+    assert_eq!(world.read(SENT_HOURS), [300_000, 0, 0]);
+    assert_eq!(world.read(AID_HOURS), [0, 150_000, 150_000]);
+    assert_eq!(world.read(HOLDER), [3, 3, 2]);
+    assert_eq!(
+        world.read(CAUSE),
+        [0, 2, 0],
+        "the revolution abroad carried it"
+    );
+    world.close(2);
+    assert_eq!(
+        world.read(AID_HOURS)[2],
+        world.read(SENT_HOURS)[0] + world.read(SENT_HOURS)[1],
+        "the last one fighting gets all of it"
+    );
+}
+
+/// A government that cannot pay the police it had falls to a movement those would have held.
+#[test]
+fn a_government_that_cannot_pay_its_police_falls() {
+    let broke = Region {
+        members: 70_000,
+        police: 900_000,
+        ..DRAINED
+    };
+    let mut world = World::open("abroad/instability", &[broke]);
+    world.close(1);
+    assert_eq!((world.read(HOLDER), world.read(CAUSE)), (vec![3], vec![3]));
+}
+
+/// A period's organizing wins nobody, what the meetings come to, or twice that; the arrests are the same in each.
+/// Another campaign draws otherwise, and the same campaign draws the same.
+#[test]
+fn a_movement_grows_by_its_meetings_and_loses_to_the_police() {
+    let small = Region {
+        members: 10_000,
+        state_hours: 1_000_000_000,
+        ..DRAINED
+    };
+    let regions = [small; 12];
+    let mut world = World::open("abroad/growth", &regions);
+    world.close(1);
+    let members = world.read(MEMBERS);
+    // 20,000 hours meet 5,000 people. Half their hours go to others and 1 in 100 is a member already: 2,450 join.
+    // 20,000,000 hours of police make 2,500,000 arrests, over the whole people 1 in 100 of them a member's: 25,000,
+    // more than there are.
+    assert!(
+        members
+            .iter()
+            .all(|count| [0, 2_450, 4_900].contains(count)),
+        "{members:?}"
+    );
+    let quiet = Region {
+        state_hours: 32_000_000,
+        ..small
+    };
+    let regions = [quiet; 12];
+    let mut world = World::open("abroad/growth", &regions);
+    world.close(1);
+    // 640,000 hours of police make 80,000 arrests, 800 of them members'.
+    let members = world.read(MEMBERS);
+    assert!(
+        members
+            .iter()
+            .all(|count| [9_200, 11_650, 14_100].contains(count)),
+        "{members:?}"
+    );
+    assert!(
+        members.iter().any(|count| *count != members[0]),
+        "each region draws its own"
+    );
+    let fielded: Vec<_> = members.iter().map(|count| count * 2).collect();
+    assert_eq!(world.read(MOVEMENT_HOURS), fielded);
+    let mut again = World::open("abroad/growth", &regions);
+    again.close(1);
+    assert_eq!(again.read(MEMBERS), members);
+    let mut other = World::open("abroad/another-growth", &regions);
+    other.close(1);
+    assert_ne!(other.read(MEMBERS), members);
+}

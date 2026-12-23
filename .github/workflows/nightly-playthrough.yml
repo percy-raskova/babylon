@@ -18,12 +18,17 @@ on:
         description: Periods each playthrough plays (ADR343 reads 52)
         type: string
         default: "52"
+      policy:
+        description: Who plays (ADR343 reads hold, with nobody acting; organize-at plays the mass line)
+        type: choice
+        options: [hold, organize-at]
+        default: hold
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-playthrough
+  group: nightly-playthrough-${{ github.ref }}-${{ inputs.policy || 'hold' }}
   cancel-in-progress: false
 
 env:
@@ -33,7 +38,7 @@ env:
 
 jobs:
   playthrough:
-    name: Play ${{ matrix.session }} (nobody acting)
+    name: Play ${{ matrix.session }} (${{ inputs.policy || 'hold' }})
     runs-on: ubuntu-latest
     # Measured by hand at about an hour for 52 periods; reading the receipts
     # prepares each period twice. The step's own limit is the binding one.
@@ -124,7 +129,7 @@ jobs:
         env:
           BABYLON_RUNTIME_DSN: "dbname=babylon_test host=127.0.0.1 port=5433 user=test password=test"
           BABYLON_PLAYTHROUGH_SESSION: ${{ matrix.session }}
-          BABYLON_PLAYTHROUGH_POLICY: hold
+          BABYLON_PLAYTHROUGH_POLICY: ${{ inputs.policy || 'hold' }}
           BABYLON_PLAYTHROUGH_WORLD: "on"
         working-directory: rust
         run: |
@@ -310,7 +315,8 @@ jobs:
         if: >-
           always() && steps.check.outputs.red != '' &&
           (github.event_name == 'schedule' ||
-          (github.ref == 'refs/heads/dev' && env.PLAYTHROUGH_PERIODS == '52'))
+          (github.ref == 'refs/heads/dev' && env.PLAYTHROUGH_PERIODS == '52' &&
+          inputs.policy == 'hold'))
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

@@ -1,7 +1,7 @@
 ADR392_a_rule_cuts_a_region_off:
   status: accepted
   date: '2026-12-23'
-  title: A rule cuts the goods that a region abroad sends the country, and imperial rent falls with them
+  title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
   issue: PER-405
   evidence_class: Designed
   authority:
@@ -9,8 +9,25 @@ ADR392_a_rule_cuts_a_region_off:
       Director, 2026-12-17: "the first world can have a revolution due to a
       combination of losing access to peripheral labor + an organized
       domestic resistance. they create the conditions as a cascading effect."
-      The ledger adds that the peripheral side is an exogenous rent input for
-      now.
+      The ledger added that the peripheral side is an exogenous rent input for
+      now; the ruling of 2026-12-23 below ends that.
+    - >-
+      Director, 2026-12-23, asked when and how much of the periphery breaks
+      away in the shipped game, with three options (one region at a time on
+      set turns; half of it at once; only through mods), picked none and
+      typed: "Periphery should lose it in response to a number of things,
+      such as political instability, the success of revolutionary movements
+      abroad. Like, you see how this is all like a fractal system? Like, each
+      of these trade alliances is their own nation, has their own
+      contradictions, everything is interconnected, right? That's the idea."
+    - >-
+      Director, 2026-12-17: a class orients by whether it "rates its
+      probability of survival with a revolutionary movement as being higher
+      than the probability of survival of acquiescence to fascism", and
+      survival with the movement is organization over repression ("Keep O/R").
+    - >-
+      Director, 2026-12-03: non-player actors act through the same act schema
+      as the player.
     - >-
       Director, 2026-12-17: everything built is wired into the live game.
       Director, 2026-12-18: only BSL changes the state, and cards are thin
@@ -43,10 +60,10 @@ ADR392_a_rule_cuts_a_region_off:
     material period, so that period's dispatch already obeys it. The engine
     decides nothing: it measures and it enforces.
 
-    A4. `imperial-rent/labour-access` is the first such rule. The scenario
-    names a region, a period and the part that still arrives, in basis points
-    of what the region sent in the period before (`[[abroad.labour_loss]]`).
-    A mod or an event card can limit a region through the same two fields.
+    A4. `imperial-rent/labour-access` is the first such rule. It breaks a
+    region away (B1). A mod or an event card can limit a region through the
+    same two fields. No table names a region and a period: the schedule that
+    this record first held, `[[abroad.labour_loss]]`, is gone.
 
     A5. Nothing after the limit is written by hand. The shortage, the prices,
     the lost work, the rent and where households turn all follow from the
@@ -67,8 +84,85 @@ ADR392_a_rule_cuts_a_region_off:
     worlds and tests: it never ran in the game, and this rule and ADR365
     replace it. The ledger's section 4 says where to read it.
 
-    A6. The shipped game names no region yet. When the periphery breaks away
-    in it, and how much, is the Director's to choose.
+    B1. WHEN A REGION BREAKS AWAY. Each region is one actor and is weighed as
+    a class is at home. It goes over once
+      movement hours / police hours  >  hours back / hours given.
+    The left side is survival with the movement, the Director's O/R: what the
+    region's movement fielded against the police its government's taxes paid
+    for. The right side is survival by going along: the part of the hours
+    they worked that their wages brought back (ADR322 H1), at most all of
+    them. Both are hours, both are read from the last closed period, and a
+    tie goes to the order. Taking power is no draw (Amendment AJ; the design
+    of the world outside, X20): the draw is on how the organizing goes (B4).
+
+    B2. WHO CAN. Only a region held by rulers on a cut of what leaves
+    (ADR333 W4, ADR334 V1): Mexico, India, Latin America and the Caribbean,
+    West Asia and North Africa, Africa south of the Sahara, and the rest of
+    Asia and the Pacific. Canada, Japan, the European Union and the rest of
+    Europe are held by their own owners, and so are the rivals China and
+    Russia; none of the six breaks away. A region that breaks away is held by
+    its working people from then on and sends the country nothing.
+
+    B3. HOW A MOVEMENT GROWS. By its hours: its members', and those that
+    other revolutions send. `recruit-hours` of them reach one person, who
+    joins if the order shorts that person: of all the people met, the part
+    that joins is the part of their hours that wages do not bring back, less
+    the part already in the movement. The police meet people too, one arrest
+    for each `arrest-hours`, and find a member only as often as members stand
+    among the people. Both are counts of meetings. No curve is stipulated,
+    and no number says where the growth turns: it grows where the hours taken
+    from people win more members than the police can find.
+
+    B4. CHANCE. Each period one seeded draw a region says how the organizing
+    went: nothing came of it (1 in 4), as counted (2 in 4), twice as well (1
+    in 4). It writes members only, so it is a kernel over a material effect
+    on its own node (Amendment AJ), and a save plays the same again. The
+    movement is one organization, not a pool of households, so Amendment AN
+    lets it draw.
+
+    B5. ONE BREAK RAISES THE ODDS IN THE OTHERS. A movement that holds its
+    region has no police at home to face, so it sends its members' hours to
+    the movements that still fight, in equal parts. They win people over and
+    stand against the police there like the movement's own. A region where no
+    movement opened (Mexico) gets one this way.
+
+    B6. THE NUMBERS. The prices are the game's own: a member gives 2 hours (the
+    organizer's `member_assignment_hours`), a person takes 4 to win over (a
+    contact and its answer), an arrest takes 8 (`detention_hours`). Two are
+    Designed for play (Amendment AO):
+    - `police_bps` 200: two of every 100 hours of tax pay for police. It
+      makes the race between organizing and policing one a player can follow;
+      states and localities in the United States spent 4% of their direct
+      spending on police in 2021 (Urban Institute), about half that share
+      once the central government's budget is counted; and police budgets for
+      twelve regions would take a data source the game does not hold.
+    - `opening_members_per_million` 1,000: where a movement opens (ADR334
+      V5), one person in a thousand is in it. It gives every movement a start
+      that can still fail; it claims no real organization's size; and nobody
+      counts organized people by region.
+
+    B7. WHY IT BROKE. The rule keeps what tipped the region, by asking what
+    would have held it: without the hours from abroad (revolutions abroad),
+    else against the police of the period before (its government could no
+    longer pay them), else its own movement. The news says it in those words.
+
+    B8. WHAT THIS CHANGES IN THE RECORD. The peripheral side is no longer an
+    input from outside. ADR333 W2 (a pooled region never rolls) and its W5
+    and ADR334 V9 (nothing more is built on the regions before the traders)
+    yield as far as B1 to B7 need; the rest of both stands. When named states
+    and their movements replace the regions, these rules move to them with
+    the same fields.
+
+    B9. HOW IT GROWS (recorded, not built). The Director's idea is the same
+    system at every scale. This is its first level: a region as one actor.
+    The next is the inside of each: the named states of ADR334 with their
+    holders, classes that orient as those at home do (ADR366), a movement
+    with its own menu, a state that cracks down or gives way, patrons that
+    arm it with what the plants here make, and wars and embargoes against a
+    region that broke away. A region can then be lost again, which it cannot
+    now. "Wire what exists before building new systems" (2026-12-17) puts
+    that after the current build.
+
   alternatives_rejected:
     - >-
       Port the old pack's extraction and tribute: it moves wealth between
@@ -79,12 +173,21 @@ ADR392_a_rule_cuts_a_region_off:
       goods are the cause.
     - >-
       Limit the ports: other regions' goods pass them too.
+    - >-
+      A schedule of regions and turns: the Director turned it down on
+      2026-12-23.
+    - >-
+      Going along weighed by who went without a need, as for a household at
+      home: a region is one pool, so one service missing for a period reads as
+      nobody surviving. In the third period every region would have broken away
+      at once over a gap in public services that closed the period after.
   consequences: |
     Services from abroad and the payouts of workplaces owned abroad are not
     limited: they pass no freight lane. When the regions become traders
     (ADR333), the limit moves to what a trader ships.
   verification: |
-    persistence tests/national_labour_access.rs: a region sends only what the
-    rule leaves from the period it acts, by the scenario's rule and by a
-    mod's, and no other region is limited; a row that cannot be played is
-    refused at capture.
+    persistence tests/national_labour_access.rs: a region sends only what a
+    rule leaves from the period it acts; a region whose movement outweighs its
+    police breaks away, changes hands and sends its hours to the five that
+    still fight; left alone none breaks away at the opening; a politics that
+    cannot be played is refused at capture.

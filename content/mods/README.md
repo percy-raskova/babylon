@@ -67,6 +67,14 @@ period. The limit holds until a rule sets `region/limited` to 0. Anchor the rule
     (update-node self region/limit-grams (set 0))))
 ```
 
+Regions also break away in the game itself, once a region's movement outweighs
+its police (`content/scenarios/national/labour-access.bsl`). A mod can move that
+race. `region/members` is the number of people in the movement,
+`region/police-bps` the part of taxes that pays the police, `region/recruit-hours`
+the hours it takes to win one person over, and `region/holder` who holds the
+region: 1 its own owners, 2 rulers on a cut of what leaves, 3 its working people.
+Only a region with holder 2 can break away.
+
 ## A rule
 
 ```lisp

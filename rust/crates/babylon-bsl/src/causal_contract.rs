@@ -369,11 +369,27 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: "ADR255",
     },
     GovernedRuleAttribution {
+        rule_id: "imperial-rent/abroad-p1-solidarity",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR392",
+    },
+    GovernedRuleAttribution {
+        rule_id: "imperial-rent/abroad-p2-movement",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR392",
+    },
+    GovernedRuleAttribution {
         rule_id: "imperial-rent/labour-access",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Designed,
         owner: "Director",
-        date: "2026-12-17",
+        date: "2026-12-23",
         adr: "ADR392",
     },
     GovernedRuleAttribution {
@@ -1858,13 +1874,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 75);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 77);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            69
+            71
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1894,7 +1910,11 @@ mod tests {
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),
-                "imperial-rent/labour-access" => (EvidenceClass::Designed, "2026-12-17", "ADR392"),
+                "imperial-rent/abroad-p1-solidarity"
+                | "imperial-rent/abroad-p2-movement"
+                | "imperial-rent/labour-access" => {
+                    (EvidenceClass::Designed, "2026-12-23", "ADR392")
+                }
                 "imperial-rent/shipped" => (EvidenceClass::Derived, "2026-12-17", "ADR392"),
                 "material/period" => (EvidenceClass::Designed, "2026-09-12", "ADR261"),
                 "organizer/organizer-practice" | "organizer/organizer-products" => {

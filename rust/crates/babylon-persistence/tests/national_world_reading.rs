@@ -11,9 +11,9 @@
 //! (`[[abroad.ownership]]`), `WORLD_OWNERSHIP=bea` the table from BEA's positions (the claims of the game's
 //! `abroad.toml`). `WORLD_BASKET=engel` adds the designed basket `PERIPHERY_NEEDS`
 //! to the periphery switch; without it every need per head falls with the region's whole factor.
-//! `WORLD_LABOUR_LOSS=china:4:0,india:4:5000` takes the labour of regions abroad away (ADR392): the region, the period
-//! and the basis points of its goods that still arrive. Under `game`, each close also prints the imperial rent of
-//! the class bodies and the persons who sell labour power by corner.
+//! `WORLD_POLITICS=police_bps:400,recruit_hours:6` sets numbers of `[abroad.politics]` (ADR392) under `game`;
+//! `WORLD_POLITICS=police_bps:10000` holds every region. Under `game`, each close also prints the imperial rent of
+//! the class bodies, the persons who sell labour power by corner, what each region sent and its politics.
 //! `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`);
 //! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
 //! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
@@ -179,6 +179,22 @@ fn game_defines() -> Vec<u8> {
         .to_vec()
 }
 
+/// The defines with the numbers of `[abroad.politics]` that `WORLD_POLITICS` sets.
+fn with_politics(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(sets) = std::env::var("WORLD_POLITICS") else {
+        return defines;
+    };
+    let mut text = String::from_utf8(defines).expect("the defines are text");
+    for set in sets.split(',') {
+        let (key, value) = set.split_once(':').expect("a key and a number");
+        let table = text.find("[abroad.politics]").expect("the table");
+        let at = table + text[table..].find(&format!("\n{key} = ")).expect("the key") + 1;
+        let end = at + text[at..].find('\n').expect("the line's end");
+        text.replace_range(at..end, &format!("{key} = {value}"));
+    }
+    text.into_bytes()
+}
+
 /// The adjusted country is captured as the campaign captures it.
 fn adjusted_capture(defines: &[u8]) -> CapturedEconomicCatalog {
     let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
@@ -247,24 +263,6 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
     if let Some(last) = world.periods.last_mut() {
         last.counties_at_work = at_work;
     }
-}
-
-/// The rows of `[[abroad.labour_loss]]` that `WORLD_LABOUR_LOSS` names.
-fn labour_loss() -> String {
-    let rows = std::env::var("WORLD_LABOUR_LOSS").unwrap_or_default();
-    let mut text = String::new();
-    for row in rows.split(',').filter(|row| !row.is_empty()) {
-        let [region, period, kept]: [&str; 3] = row
-            .split(':')
-            .collect::<Vec<_>>()
-            .try_into()
-            .expect("region:period:kept");
-        let _ = write!(
-            text,
-            "\n[[abroad.labour_loss]]\nregion = \"{region}\"\nperiod = {period}\nkept_bps = {kept}\n"
-        );
-    }
-    text
 }
 
 /// The hours of imperial rent on the class bodies, in millions, and the persons who sell labour power (the
@@ -344,6 +342,41 @@ fn print_rent(live: &MaterialReplaySession<HypergraphStore>) {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    print_politics(live);
+}
+
+/// Each region's politics as the period closed: the movement's hours over the police's, the part of its hours that
+/// wages bring back, its members, the hours sent to it, and what broke it (ADR392).
+fn print_politics(live: &MaterialReplaySession<HypergraphStore>) {
+    let graph = live.graph_session().graph();
+    for node in graph.nodes("REGION") {
+        let read = |field: &str| graph.node_attribute(node, field).expect("a region's field");
+        if read("region/holder") < 2.0 {
+            continue;
+        }
+        let region = ForeignCounterpart::ALL
+            .into_iter()
+            .find(|region| {
+                f64::from(*region as u32)
+                    .total_cmp(&read("region/code"))
+                    .is_eq()
+            })
+            .expect("a region's code");
+        eprintln!(
+            "POLITICS {} {}: movement/police {:.4}, back/given {:.3}, members {:.3}m of {:.1}m, police {:.1}m h, \
+             aid {:.1}m h, cause {}, since {}",
+            live.completed_tick(),
+            region.as_str(),
+            read("region/movement-hours") / read("region/police-hours").max(1.0),
+            read("region/hours-back") / read("region/hours-given").max(1.0),
+            read("region/members") / 1e6,
+            read("region/persons") / 1e6,
+            read("region/police-hours") / 1e6,
+            read("region/aid-hours") / 1e6,
+            read("region/cause"),
+            read("region/limited-since"),
+        );
+    }
 }
 
 #[test]
@@ -352,7 +385,7 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     let which = std::env::var("WORLD_DEFINES").unwrap_or_else(|_| "shipped".into());
     let mut defines = match which.as_str() {
         "rebuilt" | "adjusted" => REBUILT.to_vec(),
-        "game" => game_defines(),
+        "game" => with_politics(game_defines()),
         _ => SHIPPED.to_vec(),
     };
     if which == "adjusted" {
@@ -378,7 +411,6 @@ fn read_the_world_economy_by_economy_on_the_tick() {
             defines.extend_from_slice(PERIPHERY_NEEDS);
         }
     }
-    defines.extend_from_slice(labour_loss().as_bytes());
     let ownership = std::env::var("WORLD_OWNERSHIP").unwrap_or_default();
     match ownership.as_str() {
         "on" => defines.extend_from_slice(OWNERSHIP),

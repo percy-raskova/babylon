@@ -1,8 +1,9 @@
 //! What the country gets from each region abroad (ADR392), on the organizer's snapshot: what each region sent in
 //! the last closed period and, for a region that a rule limits, how life at home stood in its last open period.
 //!
-//! Every figure is public: customs count what crosses the border, and the counties' employment and prices are
-//! published. Where households stand is not, so the page does not carry it.
+//! Customs count what crosses the border, the counties' employment and prices are published, and so are hours and
+//! wages abroad: those figures are public. What a movement abroad fields against the police is not, and a client
+//! shows it in the full view alone. Where households at home stand is not on the page.
 
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
@@ -25,6 +26,45 @@ pub struct HomeMeasures {
     pub rent_micro_hours: u64,
 }
 
+/// Who holds a region's government (ADR333 W4, ADR334 V1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RegionHolder {
+    /// Its own owners, a core or a rival state.
+    OwnOwners,
+    /// Rulers on a cut of what leaves the country.
+    RulersOnACut,
+    /// Its working people, through their movement.
+    WorkingPeople,
+}
+
+/// What tipped a region that broke away.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BreakCause {
+    /// Its own movement.
+    Movement,
+    /// The hours that revolutions abroad sent its movement.
+    RevolutionsAbroad,
+    /// Its government could no longer pay the police it had.
+    Instability,
+}
+
+/// How a region's people stand with the order in the last closed period, in hours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionStanding {
+    pub holder: RegionHolder,
+    /// The hours its people gave on the clock.
+    pub hours_given: u64,
+    /// The hours their wages brought back.
+    pub hours_back: u64,
+    /// The hours its movement fielded, those sent from abroad included. Not public.
+    pub movement_hours: u64,
+    /// The hours that movements holding other regions sent it. Not public.
+    pub aid_hours: u64,
+    /// The hours of police that its government's taxes paid for. Not public.
+    pub police_hours: u64,
+}
+
 /// A region's limit: when it began, and how things stood in the region's last open period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,6 +75,8 @@ pub struct RegionLoss {
     pub open_grams: u64,
     /// Life at home in that period.
     pub home: HomeMeasures,
+    /// What tipped it. Absent where a card or a mod shut the region without a break.
+    pub cause: Option<BreakCause>,
 }
 
 /// One region abroad.
@@ -45,6 +87,7 @@ pub struct RegionAbroad {
     pub region: EconomicLocation,
     /// The grams of goods it sent the country in the last closed period.
     pub shipped_grams: u64,
+    pub standing: RegionStanding,
     /// The limit on it, while one stands.
     pub loss: Option<RegionLoss>,
 }
@@ -96,10 +139,37 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
                 needs_price_micros: read(labour_access::OPEN_NEEDS_PRICE)?,
                 rent_micro_hours: read(labour_access::OPEN_RENT)?,
             },
+            cause: match read(labour_access::CAUSE)? {
+                0 => None,
+                code => Some(
+                    match labour_access::Cause::from_code(code)
+                        .ok_or(RuntimeSessionErrorCode::StorageRefused)?
+                    {
+                        labour_access::Cause::Movement => BreakCause::Movement,
+                        labour_access::Cause::RevolutionsAbroad => BreakCause::RevolutionsAbroad,
+                        labour_access::Cause::Instability => BreakCause::Instability,
+                    },
+                ),
+            },
         })
+    };
+    let holder = match labour_access::Holder::from_code(read(labour_access::HOLDER)?)
+        .ok_or(RuntimeSessionErrorCode::StorageRefused)?
+    {
+        labour_access::Holder::OwnOwners => RegionHolder::OwnOwners,
+        labour_access::Holder::RulersOnACut => RegionHolder::RulersOnACut,
+        labour_access::Holder::WorkingPeople => RegionHolder::WorkingPeople,
     };
     Ok(RegionAbroad {
         region: EconomicLocation::Foreign(region),
+        standing: RegionStanding {
+            holder,
+            hours_given: read(labour_access::HOURS_GIVEN)?,
+            hours_back: read(labour_access::HOURS_BACK)?,
+            movement_hours: read(labour_access::MOVEMENT_HOURS)?,
+            aid_hours: read(labour_access::AID_HOURS)?,
+            police_hours: read(labour_access::POLICE_HOURS)?,
+        },
         shipped_grams: read(labour_access::SHIPPED_GRAMS)?,
         loss,
     })

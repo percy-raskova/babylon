@@ -326,6 +326,12 @@ class TestTheManifestHasRowsAtAll:
                 "sample": "company/investment-portfolio",
                 "slot": 0,
             },
+            {
+                "ordinal": 2,
+                "rule": "imperial-rent/abroad-p2-movement",
+                "sample": "imperial-rent/organizing-abroad",
+                "slot": 0,
+            },
         ]
 
 

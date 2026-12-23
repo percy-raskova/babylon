@@ -20,7 +20,9 @@ pub(crate) mod state_nodes;
 mod strike_fund;
 mod strike_pay;
 
-pub use abroad::{AbroadPage, HomeMeasures, RegionAbroad, RegionLoss};
+pub use abroad::{
+    AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+};
 pub use collection_preview::OrganizerCollectionPreview;
 
 pub(crate) use material_preview::decimal_i128;

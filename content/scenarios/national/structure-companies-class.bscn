@@ -92,15 +92,43 @@
   ; Canada, Mexico, China, Russia, India, Japan, the European Union, the rest of Europe, Latin America and the
   ; Caribbean, West Asia and North Africa, Africa south of the Sahara, the rest of Asia and the Pacific, from 1.
   ; The engine writes the grams that
-  ; passed in the last closed period; a rule before the material period may limit what passes. The scenario
-  ; may name the period in which the region's labour is lost, 0 for never, and what still passes, in basis
-  ; points of the last period's grams.
+  ; passed in the last closed period; a rule before the material period may limit what passes.
+  (defenum OrganizingAbroad (QUIET STEADY SURGE))
   (deffield region/code int intensive)
   (deffield region/shipped-grams int extensive)
   (deffield region/limited int intensive)
   (deffield region/limit-grams int extensive)
-  (deffield region/loss-period int intensive)
-  (deffield region/kept-bps int intensive)
+  ; How the region's people lived in the last closed period, as the engine reads the receipts: the people, the
+  ; hours they gave on the clock, the hours their wages brought back (ADR322 H1), and the hours that the taxes
+  ; their government collected would hire at the region's own wage.
+  (deffield region/persons int extensive)
+  (deffield region/hours-given int extensive)
+  (deffield region/hours-back int extensive)
+  (deffield region/state-hours int extensive)
+  ; Who holds the region's government (ADR333 W4, ADR334 V1): 1 its own owners, 2 rulers on a cut of what
+  ; leaves, 3 its working people, through their movement. The scenario opens it and a break changes it.
+  (deffield region/holder int intensive)
+  ; The region's movement, one organization (ADR333 W3): its members, the hours it fielded in the last period,
+  ; those among them that revolutions abroad sent, and the hours of police that the government's taxes paid for
+  ; in the last period and in the one before.
+  (deffield region/members int extensive)
+  (deffield region/movement-hours int extensive)
+  (deffield region/aid-hours int extensive)
+  (deffield region/police-hours int extensive)
+  (deffield region/police-hours-before int extensive)
+  ; What a movement that holds its region sends abroad a period, and 1 where a movement still fights, so that a
+  ; region reads both as sums over all regions.
+  (deffield region/sent-hours int extensive)
+  (deffield region/needs-aid int extensive)
+  ; Why the region broke away: 0 it has not, 1 its own movement, 2 the hours of revolutions abroad, 3 its
+  ; government could no longer pay the police it had.
+  (deffield region/cause int intensive)
+  ; Designed prices (Amendment AO, ADR392 B6): the hours a member gives a period, the hours of members' time that
+  ; one person takes to win over, the police hours of one arrest, and the part of taxes that pays the police.
+  (deffield region/member-hours int intensive)
+  (deffield region/recruit-hours int intensive)
+  (deffield region/arrest-hours int intensive)
+  (deffield region/police-bps int intensive)
   ; What the engine keeps of a region's last open period, so that the player can see what the loss does at home:
   ; what the region sent, the counties' people at work, what a person's needed goods cost (in millionths of a
   ; dollar) and the classes' imperial rent (in millionths of an hour), with the period in which the limit began,

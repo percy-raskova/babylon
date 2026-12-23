@@ -1,9 +1,44 @@
 # The economy abroad the game plays (PER-378, good-enough criterion 6): the ownership claims across a border from
-# BEA's positions. A workplace abroad works its trade's own hours a batch, the country's, at its region's own lower
+# BEA's positions, and who holds each region. A workplace abroad works its trade's own hours a batch, the country's, at its region's own lower
 # wage: "Same hours, lower wage" (ADR334 V4, returned to by ADR386). The periphery technique, its hours cap, its
 # tribute and its smaller basket played from 2026-12-07 to 2026-12-23; `[abroad.periphery_technique]` still reads
 # them, and `tests/national_world_reading.rs` turns them on with `WORLD_PERIPHERY=on`.
 # The game captures this file between the opening's side file and `game.toml`.
+
+# Who holds the regions abroad, and what their movements open with (ADR392 B2 to B6). A region held by rulers on a
+# cut of what leaves can break away; every other region is held by its own owners, core or rival, and cannot. Who
+# holds each region reads the named states of ADR334 V1: Mexico and India are states of the table; El Salvador for
+# Latin America, Saudi Arabia, Bahrain and Egypt for West Asia and North Africa, the Congo for Africa south of the
+# Sahara, the Philippines for the rest of Asia and the Pacific. A movement opens where ADR334 V5 opens one.
+#
+# The prices are the game's own (`defines.toml`): member_hours is the organizer's `member_assignment_hours`,
+# recruit_hours one contact with its answer (`contact_hours` and `partner_response_hours`), arrest_hours City PD's
+# `detention_hours`. Two numbers are Designed for play (Amendment AO):
+#   police_bps: 2 of every 100 hours of tax pay for police. The country's states and localities spent 4% of their
+#     direct general expenditures on police in 2021 (Urban Institute, "Criminal Justice Expenditures: Police,
+#     Corrections, and Courts", $135 billion); with the central government's budget beside them, about half that.
+#   opening_members_per_million: one person in a thousand. The game holds no count of organized people abroad.
+[abroad.politics]
+member_hours = 2
+recruit_hours = 4
+arrest_hours = 8
+police_bps = 200
+opening_members_per_million = 1000
+rulers_on_a_cut = [
+    "mexico",
+    "india",
+    "latin_america_caribbean",
+    "west_asia_north_africa",
+    "sub_saharan_africa",
+    "remaining_asia_pacific",
+]
+movements_open = [
+    "india",
+    "latin_america_caribbean",
+    "west_asia_north_africa",
+    "sub_saharan_africa",
+    "remaining_asia_pacific",
+]
 
 # The ownership claims across a border.
 # Data: BEA direct investment positions on a historical-cost basis, 2024, millions of dollars, fetched from

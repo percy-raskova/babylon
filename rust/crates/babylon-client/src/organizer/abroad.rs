@@ -12,7 +12,9 @@ use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_map3d::money_map::region_name;
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_persistence::runtime_session::{AbroadPage, HomeMeasures, RegionAbroad, RegionLoss};
+use babylon_persistence::runtime_session::{
+    AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+};
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -57,6 +59,40 @@ fn tonnes(grams: u64) -> String {
     format!(
         "{} tonnes",
         human_numbers::grouped((grams / GRAMS_PER_TONNE).into())
+    )
+}
+
+/// Of every 100 hours, how many a part is.
+fn in_a_hundred(part: u64, whole: u64) -> u128 {
+    (u128::from(part) * 100)
+        .checked_div(u128::from(whole))
+        .unwrap_or(0)
+}
+
+/// Of every 100 hours worked in the region, those that its wages did not bring back.
+fn hours_for_others(standing: RegionStanding) -> u128 {
+    100_u128.saturating_sub(in_a_hundred(standing.hours_back, standing.hours_given))
+}
+
+/// Why the region broke away, for its news. Empty where nothing in it did: a card or a mod shut it.
+fn why(row: &RegionAbroad, loss: RegionLoss) -> String {
+    let Some(cause) = loss.cause else {
+        return String::new();
+    };
+    let tipped = match cause {
+        BreakCause::Movement => {
+            "Their movement grew until the police their rulers pay could not hold it down."
+        }
+        BreakCause::RevolutionsAbroad => {
+            "The revolutions before it carried them: without the people those sent, the police would have held."
+        }
+        BreakCause::Instability => {
+            "Their rulers' taxes no longer paid for the police of the period before, and those would have held."
+        }
+    };
+    format!(
+        " Its working people hold it now. Of every 100 hours they worked, {} went to others. {tipped}",
+        hours_for_others(row.standing)
     )
 }
 
@@ -119,15 +155,17 @@ pub(super) fn news(page: &AbroadPage) -> Option<String> {
         let _ = if row.shipped_grams == 0 {
             writeln!(
                 news,
-                "{} HAS BROKEN AWAY. It sent this country {} last period and nothing in this one.",
+                "{} HAS BROKEN AWAY.{} It sent this country {} last period and nothing in this one.",
                 region.to_uppercase(),
+                why(row, *loss),
                 tonnes(loss.open_grams)
             )
         } else {
             writeln!(
                 news,
-                "{} IS BREAKING AWAY. It sent this country {} in this period, from {} in the last.",
+                "{} IS BREAKING AWAY.{} It sent this country {} in this period, from {} in the last.",
                 region.to_uppercase(),
+                why(row, *loss),
                 tonnes(row.shipped_grams),
                 tonnes(loss.open_grams)
             )
@@ -164,6 +202,36 @@ fn region_line(row: &RegionAbroad) -> String {
     }
 }
 
+/// Where a region that rulers on a cut hold stands: the hours that go to others and, in the full view, what its
+/// movement fields against its police and what it needs to break away.
+fn standing_line(row: &RegionAbroad, full: bool) -> Option<String> {
+    let standing = row.standing;
+    if standing.holder != RegionHolder::RulersOnACut || standing.hours_given == 0 {
+        return None;
+    }
+    let mut line = format!(
+        "{} · of every 100 hours worked there, {} go to others",
+        name(row),
+        hours_for_others(standing)
+    );
+    if full {
+        let _ = write!(
+            line,
+            " · for every 100 hours of police its movement fields {}, and breaks away past {}",
+            in_a_hundred(standing.movement_hours, standing.police_hours),
+            in_a_hundred(standing.hours_back, standing.hours_given).min(100)
+        );
+        if standing.aid_hours > 0 {
+            let _ = write!(
+                line,
+                " · {} of its hours in 100 come from revolutions abroad",
+                in_a_hundred(standing.aid_hours, standing.movement_hours)
+            );
+        }
+    }
+    Some(line)
+}
+
 /// The body of the reading. `classes` is the class hypergraph the reading asked for when it opened.
 pub(super) fn reading(
     client: &OrganizerClient,
@@ -183,6 +251,19 @@ pub(super) fn reading(
     for row in &page.regions {
         let _ = writeln!(text, "{}", region_line(row));
     }
+    let graph = classes.and_then(|reading| reading.graph_at(page.period));
+    let full = matches!(graph, Some(ClassGraph::Full(_)));
+    let standing: Vec<_> = page
+        .regions
+        .iter()
+        .filter_map(|row| standing_line(row, full))
+        .collect();
+    if !standing.is_empty() {
+        text.push_str("\nHELD BY RULERS ON A CUT OF WHAT LEAVES\n");
+        for line in standing {
+            let _ = writeln!(text, "{line}");
+        }
+    }
     text.push('\n');
     if let Some((_, first)) = losses(page).first() {
         let _ = writeln!(
@@ -201,7 +282,7 @@ pub(super) fn reading(
         }
     }
     text.push_str("\nWHERE HOUSEHOLDS TURN\n");
-    match classes.and_then(|reading| reading.graph_at(page.period)) {
+    match graph {
         Some(ClassGraph::Full(graph)) => {
             closing_report::append_corners(&mut text, page.period, graph);
         }
@@ -218,6 +299,6 @@ pub(super) fn reading(
             );
         }
     }
-    text.push_str("\nImperial rent is the labour from abroad that wages here command past the hours worked here. When a region breaks away its goods stop, shops and workplaces run short, and the order has less to pay people here with. A household that loses that pay does not turn to us by itself. It turns to fascism or is left stranded, unless a movement has shown that it keeps people alive.");
+    text.push_str("\nImperial rent is the labour from abroad that wages here command past the hours worked here. A region breaks away once its people live better with their own movement than by going along. Two parts settle it: the movement's hours against the hours of the police, and the hours that wages bring back against the hours worked. Once the first part is the larger, the region changes hands. A movement that wins sends its people to the ones still fighting. When a region breaks away its goods stop, shops and workplaces run short, and the order has less to pay people here with. A household that loses that pay does not turn to us by itself. It turns to fascism or is left stranded, unless a movement has shown that it keeps people alive.");
     text
 }

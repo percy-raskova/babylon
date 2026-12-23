@@ -5,7 +5,9 @@ use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::{abroad, OrganizerClient, OrganizerInspector};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_persistence::runtime_session::{AbroadPage, HomeMeasures, RegionAbroad, RegionLoss};
+use babylon_persistence::runtime_session::{
+    AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+};
 use bevy::prelude::*;
 
 const ABROAD: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Abroad);
@@ -29,8 +31,27 @@ fn region(region: ForeignCounterpart, tonnes: u64, loss: Option<(u64, u64)>) -> 
             since,
             open_grams: tonnes * 1_000_000,
             home: BEFORE,
+            cause: None,
         }),
+        standing: RegionStanding {
+            holder: RegionHolder::RulersOnACut,
+            hours_given: 1_000_000,
+            hours_back: 530_000,
+            movement_hours: 40_000,
+            aid_hours: 10_000,
+            police_hours: 200_000,
+        },
     }
+}
+
+/// The region broken away by its own movement, or by what else tipped it.
+fn broken(mut row: RegionAbroad, cause: BreakCause) -> RegionAbroad {
+    row.standing.holder = RegionHolder::WorkingPeople;
+    row.loss = row.loss.map(|loss| RegionLoss {
+        cause: Some(cause),
+        ..loss
+    });
+    row
 }
 
 fn page(period: u64, regions: Vec<RegionAbroad>) -> AbroadPage {
@@ -66,6 +87,40 @@ fn the_period_a_region_breaks_away_names_it_and_what_changed_at_home() {
          What a person's needed goods cost a period · $260.55, from $212.10\n\
          Imperial rent, in hours of labour abroad · 420,000,000, from 780,000,000"
     );
+}
+
+#[test]
+fn the_news_says_why_a_region_broke_away() {
+    for (cause, words) in [
+        (
+            BreakCause::Movement,
+            "Their movement grew until the police their rulers pay could not hold it down.",
+        ),
+        (
+            BreakCause::RevolutionsAbroad,
+            "The revolutions before it carried them: without the people those sent, the police would have held.",
+        ),
+        (
+            BreakCause::Instability,
+            "Their rulers' taxes no longer paid for the police of the period before, and those would have held.",
+        ),
+    ] {
+        let page = page(
+            14,
+            vec![broken(
+                region(ForeignCounterpart::India, 0, Some((14, 280_000))),
+                cause,
+            )],
+        );
+        let news = abroad::news(&page).expect("news");
+        assert!(
+            news.starts_with(&format!(
+                "INDIA HAS BROKEN AWAY. Its working people hold it now. Of every 100 hours they worked, 47 went to \
+                 others. {words} It sent this country 280,000 tonnes last period and nothing in this one.\n"
+            )),
+            "{news}"
+        );
+    }
 }
 
 #[test]
@@ -132,6 +187,8 @@ fn the_board_opens_the_reading_where_the_world_counts_the_regions() {
         "GOODS SENT TO THIS COUNTRY IN PERIOD 3",
         "Canada · 250,000 tonnes",
         "India · nothing · broke away in period 3, sent 260,000 tonnes before",
+        "HELD BY RULERS ON A CUT OF WHAT LEAVES",
+        "Canada · of every 100 hours worked there, 47 go to others\n",
         "People at work in the counties · 151,250,000, from 160,000,000",
         "WHERE HOUSEHOLDS TURN",
     ] {

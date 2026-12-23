@@ -111,9 +111,9 @@ pub struct NationalGamePolicy {
     /// owns what share of which workplaces across a border. Present, it replaces the designed pair of claims
     /// between Wayne and Japan and Canada and Wayne (`cross_border_ownership_bps`).
     pub abroad_ownership: Option<Vec<GameOwnershipClaim>>,
-    /// The regions abroad whose labour the country loses (`[[abroad.labour_loss]]`, ADR392): when, and what still
-    /// arrives. Empty when the table is absent.
-    pub labour_loss: Vec<GameLabourLoss>,
+    /// Who holds the regions abroad and what their movements open with (`[abroad.politics]`, ADR392). `None` when
+    /// absent: every region is held by its own owners, no movement is open, and none breaks away.
+    pub abroad_politics: Option<GameAbroadPolitics>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
     pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
@@ -243,13 +243,22 @@ pub struct GameOwnershipClaim {
     pub share_bps: u16,
 }
 
-/// A row of `[[abroad.labour_loss]]` (ADR392): from `period` on, the region sends the country `kept_bps` of the
-/// goods it sent in the period before.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GameLabourLoss {
-    pub region: ForeignCounterpart,
-    pub period: u32,
-    pub kept_bps: u16,
+/// The `[abroad.politics]` table (ADR392): the prices of organizing and of policing abroad, and the regions held by
+/// rulers on a cut of what leaves (ADR333 W4, ADR334 V1). Every other region is held by its own owners.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameAbroadPolitics {
+    /// The hours a member of a movement gives it in a period.
+    pub member_hours: u16,
+    /// The hours of members' time that one person takes to win over.
+    pub recruit_hours: u16,
+    /// The hours of police time that one arrest takes.
+    pub arrest_hours: u16,
+    /// The part of a government's taxes that pays its police, in basis points.
+    pub police_bps: u16,
+    /// The members a movement opens with, per million of the region's people.
+    pub opening_members_per_million: u32,
+    /// The regions held by rulers on a cut, each with whether a movement opens in it (ADR334 V5).
+    pub rulers_on_a_cut: BTreeMap<ForeignCounterpart, bool>,
 }
 
 /// The periphery technique of PER-378: two techniques a trade, the core's and the periphery's.

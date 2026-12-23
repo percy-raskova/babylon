@@ -235,7 +235,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/labour-access.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/labour-access.bsl"
-effect = "From the period the scenario names, a region abroad sends the country only the named part of its goods (ADR392); the class screen's imperial rent falls with it, and the period's news says so (feature/world-abroad)."
+effect = "A region abroad held by rulers on a cut breaks away once its movement's hours over the police's pass the part of their own work that going along leaves its people, and then sends the country nothing (ADR392). The class screen's imperial rent falls with it, and the period's news says which region and why (feature/world-abroad)."
 
 [[subsystem]]
 id = "rule/michigan/material-cycle"
@@ -1081,7 +1081,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-tick/src/labour_access.rs::publish"
 consumer = "rust/crates/babylon-client/src/organizer/abroad.rs::news"
-effect = "The period's news names a region abroad that breaks away, with what it sent before, and says how the counties' jobs, the cost of a person's needed goods and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions; in the full view it also counts where the county's households stand."
+effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, the cost of a person's needed goods and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and the hours that go to others in each that rulers on a cut hold; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand."
 
 [[subsystem]]
 id = "feature/class-webs"

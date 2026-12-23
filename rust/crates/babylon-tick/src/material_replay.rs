@@ -7,8 +7,8 @@
 pub(crate) mod portfolios;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
-use crate::class_wage_hours;
-use crate::labour_access::{self, Home, LabourAccessError};
+use crate::class_wage_hours::{self, HouseholdWageHours};
+use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -498,7 +498,7 @@ impl MaterialBaseInputs<'_> {
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
             let home = Home::read(&access, self.opening.state(), &transition)
                 .map_err(MaterialBaseError::LabourAccess)?;
-            let (class_writes, class_hours, sanctuary, informants) = read_classes(
+            let (class_writes, class_hours, sanctuary, informants, wage_hours) = read_classes(
                 graph,
                 context,
                 composition,
@@ -518,6 +518,8 @@ impl MaterialBaseInputs<'_> {
                     })
                     .as_ref(),
             )?;
+            let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
+                .map_err(MaterialBaseError::LabourAccess)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -538,8 +540,11 @@ impl MaterialBaseInputs<'_> {
                 graph,
                 context,
                 &access,
-                &shipped,
-                home,
+                &Closed {
+                    shipped: &shipped,
+                    lives: &lives,
+                    home,
+                },
                 world.register().state().period,
             )
             .map_err(MaterialBaseError::LabourAccess)?;
@@ -569,12 +574,14 @@ fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
 }
 
 /// What the class reading of one closed period leaves: its audit receipts, the carried hours ledger,
-/// the household pools standing with the movement (ADR368) and those who would inform (ADR369).
+/// the household pools standing with the movement (ADR368), those who would inform (ADR369) and the hours each
+/// household's wages brought back.
 type ClassReadingClose = (
     Vec<AuditReceipt>,
     Option<ClassHoursRegister>,
     Vec<EngagementSanctuary>,
     Vec<EngagementInformant>,
+    HouseholdWageHours,
 );
 
 /// The class reading of one closed period, read from the transition's receipts and, for the
@@ -593,7 +600,15 @@ fn read_classes(
     // The ledger stands in the register exactly where the graph carries the class layer; without
     // either nothing is folded, read or oriented, so the period's bytes are unchanged.
     let ledger = match (class_reading::has_class_layer(graph), opening.class_hours()) {
-        (false, None) => return Ok((Vec::new(), None, Vec::new(), Vec::new())),
+        (false, None) => {
+            return Ok((
+                Vec::new(),
+                None,
+                Vec::new(),
+                Vec::new(),
+                HouseholdWageHours::new(),
+            ));
+        }
         (true, Some(ledger)) => ledger,
         _ => return Err(refused(ClassReadingError::Ledger)),
     };
@@ -639,7 +654,13 @@ fn read_classes(
     let informants = oriented.informants().to_vec();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
-    Ok((receipts, Some(next), sanctuary, informants))
+    Ok((
+        receipts,
+        Some(next),
+        sanctuary,
+        informants,
+        reading.households,
+    ))
 }
 
 /// Closed errors at the material session boundary.

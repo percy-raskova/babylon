@@ -85,7 +85,7 @@ decisions:
     date: '2026-12-23'
     file: ADR391_the_first_launch_fetches_city_pds_model.yaml
   ADR392_a_rule_cuts_a_region_off:
-    title: A rule cuts the goods that a region abroad sends the country, and imperial rent falls with them
+    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
     status: accepted
     date: '2026-12-23'
     file: ADR392_a_rule_cuts_a_region_off.yaml

@@ -10,7 +10,7 @@ use super::{closing_report, strike_fund, OrganizerClient, OrganizerInspector};
 use crate::class_graph::read::{ClassGraph, ClassGraphReading};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
-use crate::observer_map3d::money_map::region_name;
+use crate::observer_map3d::money_map;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_persistence::runtime_session::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
@@ -50,7 +50,7 @@ pub(super) fn control_visible(
 
 fn name(row: &RegionAbroad) -> String {
     match row.region {
-        EconomicLocation::Foreign(region) => region_name(region).to_owned(),
+        EconomicLocation::Foreign(region) => money_map::region_name(region).to_owned(),
         other => other.to_string(),
     }
 }

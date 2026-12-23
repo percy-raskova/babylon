@@ -87,11 +87,25 @@ pub(super) fn game_foundation(name: &str) -> MaterialRuntimeFoundation {
     .expect("foundation")
 }
 
-/// Walk the national campaign to the period in which City PD first holds a supporter a public
+/// How often the public records name the supporter.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Named {
+    /// Beside the organizer at each contact, so City PD files another act of theirs with each record it captures
+    /// and meets nobody new through them.
+    EachPeriod,
+    /// Once, so the force above City PD finds its file has stopped growing.
+    Once,
+}
+
+/// Walk the national campaign to the period in which a force first holds a supporter a public
 /// record names (as `city_pd_watches_a_member_a_captured_record_names_then_detains_after_a_second_act_and_the_ties_go_cold`
-/// does, without its checks), for longer than the one period that ends before the next meeting can pay support.
+/// does, without its checks), for long enough that the next meeting can still pay support.
 /// Returns the supporter and the period the detention began.
-fn walk_to_a_detention(session: &mut Session, household: [u8; 32]) -> (OrganizationMemberId, u64) {
+fn walk_to_a_detention(
+    session: &mut Session,
+    household: [u8; 32],
+    named: Named,
+) -> (OrganizationMemberId, u64) {
     let organization = session
         .material()
         .organizer_config()
@@ -102,10 +116,10 @@ fn walk_to_a_detention(session: &mut Session, household: [u8; 32]) -> (Organizat
     let record = fixture::p1_contact_source(session.material());
     detention::join_named_supporter(session, household, record);
     for period in 2..=(2 + DETENTION_WATCH_PERIODS + 9) {
-        // The supporter stands beside the organizer at each contact, so City PD files another act of theirs
-        // with each record it captures, and meets nobody new through them.
-        let latest = fixture::contact_source(session.material(), period - 1);
-        detention::name_supporter(session, supporter, latest);
+        if named == Named::EachPeriod {
+            let latest = fixture::contact_source(session.material(), period - 1);
+            detention::name_supporter(session, supporter, latest);
+        }
         contact_paying(session, None);
         let held = session
             .material()
@@ -114,15 +128,14 @@ fn walk_to_a_detention(session: &mut Session, household: [u8; 32]) -> (Organizat
             .is_some_and(|record| {
                 record.held.iter().any(|row| {
                     row.detention.participant_id == supporter.to_bytes()
-                        && row.detention.from_period == period
-                        && row.detention.periods > 1
+                        && row.detention.from_period + row.detention.periods > period + 1
                 })
             });
         if held {
             return (supporter, period);
         }
     }
-    panic!("City PD holds the supporter past one period");
+    panic!("a force holds the supporter until the next meeting");
 }
 
 #[test]
@@ -141,7 +154,7 @@ fn a_meeting_that_pays_support_frees_the_member_sooner_and_pays_the_county_bail(
         "the game weighs the pay fight"
     );
     let mut session = fixture::controlled_session(foundation, register, None);
-    let (supporter, began) = walk_to_a_detention(&mut session, household);
+    let (supporter, began) = walk_to_a_detention(&mut session, household, Named::EachPeriod);
     let police = detention::contradictions_of(&session)
         .police
         .expect("the game has a movement");
@@ -350,7 +363,7 @@ fn a_meeting_that_pays_support_for_a_state_detention_pays_the_county_the_state_f
     let mut session = fixture::controlled_session(foundation, register, None)
         .with_forces(forces)
         .expect("the session carries the forces");
-    let (supporter, began) = walk_to_a_detention(&mut session, household);
+    let (supporter, began) = walk_to_a_detention(&mut session, household, Named::Once);
     let held_by = session
         .material()
         .city_pd()

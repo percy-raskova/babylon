@@ -111,41 +111,42 @@ fn way_to<'a>(
     Some(way)
 }
 
-/// The next node on each way to `act` that is still open to us, with the node that opens it.
-fn ways(notice: &OrganizerDoctrineNotice, act: PracticeId) -> Vec<(String, String)> {
+/// The first node still to take up on a way to an act.
+struct Way {
+    first: String,
+    /// Whether it opens the act itself, or only leads to the node that does.
+    opens_it: bool,
+}
+
+/// Each way to `act` that is still open to us.
+fn ways(notice: &OrganizerDoctrineNotice, act: PracticeId) -> Vec<Way> {
     let catalog = babylon_practice_contract::doctrine_tree_catalog();
     let held: BTreeSet<&TreeNodeId> = notice.held.iter().map(|row| &row.node).collect();
     catalog
         .nodes()
         .filter(|node| doctrine::opens(node, act))
         .filter_map(|node| {
-            let way = way_to(&catalog, &held, node)?;
-            Some((
-                doctrine::node_name(&way.first()?.id),
-                doctrine::node_name(&node.id),
-            ))
+            let first = *way_to(&catalog, &held, node)?.first()?;
+            Some(Way {
+                first: doctrine::node_name(&first.id),
+                opens_it: first.id == node.id,
+            })
         })
         .collect()
 }
 
-/// "Social investigation, toward From the masses to the masses, or Workplace committees".
-fn ways_in_words(ways: &[(String, String)]) -> String {
-    ways.iter()
-        .map(|(next, opener)| {
-            if next == opener {
-                next.clone()
-            } else {
-                format!("{next} (it leads to {opener})")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(", or ")
-}
-
+/// The move that takes up a line for `act`, after `why`: "start with" where the first node only leads to
+/// the one that opens the act, "take up" where it opens it itself.
 fn line_move(why: &str, notice: &OrganizerDoctrineNotice, act: PracticeId) -> NextMove {
     let ways = ways(notice, act);
+    let verb = if ways.iter().all(|way| way.opens_it) {
+        "take up"
+    } else {
+        "start with"
+    };
+    let first: Vec<&str> = ways.iter().map(|way| way.first.as_str()).collect();
     NextMove {
-        words: format!("{why} The next to take up: {}.", ways_in_words(&ways)),
+        words: format!("{why} {verb} {}.", first.join(" or ")),
         step: Some(Step::Line),
     }
 }
@@ -215,7 +216,7 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
     }
     Some(if !agitates {
         line_move(
-            "A strike needs two things: people made ready by agitation, and a line that can call it. We cannot agitate yet.",
+            "A strike takes people made ready by agitation, and a line that can call it. To agitate,",
             notice,
             AGITATION.0,
         )
@@ -226,7 +227,7 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
         }
     } else if !calls {
         line_move(
-            "People at the workplace are ready to act. To call a strike we still need a line that opens one.",
+            "People at the workplace are ready to act. To call a strike,",
             notice,
             CALL.0,
         )

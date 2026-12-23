@@ -112,8 +112,8 @@ card. The Liberty start menu follows:
 
 - **Continue** enters the campaign the launcher prepared or reopened, once ready.
 - **New Game** starts the Wayne organizer campaign and preserves existing saves.
-- **Load Game** lists saved campaigns, with **Open** and **Compare** controls.
-- **Observer Campaigns** offers the national economy, regional, statewide, and Wayne maintenance presets.
+- **Load game** lists saved campaigns, with **Open** and **Compare** controls.
+- **Games to watch** offers the national economy, regional, statewide, and Wayne maintenance presets.
 - **Settings** controls audio, interface size, and reduced motion.
 - **Quit** closes the game.
 
@@ -377,7 +377,7 @@ opening and the reply at the county review. This report ends the chapter.
 
 ### Inspect a company or freight route
 
-Choose **Observer Campaigns** and **Observe national economy** to start a full-observer game, or launch it locally.
+Choose **Games to watch** and **Observe national economy** to start a full-observer game, or launch it locally.
 
 ```bash
 mise run play -- --new --preset national-economy

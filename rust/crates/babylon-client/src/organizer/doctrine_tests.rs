@@ -626,19 +626,15 @@ fn next(app: &mut App, readiness: u32, call: Option<OrganizerStrikeCall>) -> Nex
 }
 
 #[test]
-fn a_first_turn_is_told_to_take_up_a_line_and_which_ways_lead_to_a_strike() {
+fn a_first_turn_is_told_which_lines_lead_to_agitation() {
     let told = next(&mut playing(&[], 0), 0, None);
     assert_eq!(told.step, Some(Step::Line));
-    for way in [
-        "Social investigation (it leads to From the masses to the masses)",
-        "Workplace committees (it leads to Thirty for forty)",
-    ] {
-        assert!(
-            told.words.contains(way),
-            "{way:?} is missing: {}",
-            told.words
-        );
-    }
+    assert!(
+        told.words
+            .contains("start with Social investigation or Workplace committees."),
+        "both lead to agitation, and neither opens it itself: {}",
+        told.words
+    );
 }
 
 #[test]

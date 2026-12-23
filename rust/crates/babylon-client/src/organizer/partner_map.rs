@@ -72,7 +72,7 @@ fn food_tag(reading: FoodReading<'_>) -> FoodTag {
             } else {
                 "Stock covers need".into()
             };
-            ("Pantry at the start".to_owned(), amount, short)
+            ("Pantry".to_owned(), amount, short)
         }
         FoodMeasure::Completed { unmet, .. } => {
             let amount = match unmet {
@@ -336,7 +336,7 @@ mod tests {
             partner_copy::latest_food_report(view, period, partner, |_| true).map(food_tag)
         };
         let opening = latest(&end.view, 0).expect("opening food assessment");
-        assert_eq!(opening.caption, "Pantry at the start ›\n0 of 4 in hand");
+        assert_eq!(opening.caption, "Pantry ›\n0 of 4 in hand");
         assert!(opening.short);
         let current = latest(&end.view, 1).expect("completed food report");
         assert_eq!(current.caption, "Food, period 1 ›\n4 short");

@@ -1,0 +1,107 @@
+ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn:
+  status: accepted
+  date: '2026-12-23'
+  title: In the game a business may put its surplus into machines that need fewer hours, and each turn a BSL rule works out the rate of profit in hours of work from sums the engine writes to capital's own nodes
+  issue: PER-392, PER-394
+  evidence_class: The terms of a step are Designed; the rate of profit and what moves it are Derived
+  authority:
+    - >-
+      Director, 2026-12-23, asked for the parts that are built and not in the
+      game to be worked into it, mechanization and the profit rate among
+      them. That lifts "Capital strike now, mechanizing later" (2026-12-09).
+    - >-
+      Director, 2026-12-05 and 2026-12-06 (PER-388): the steps, their pace
+      and their terms, as `mechanization.toml` holds them.
+    - >-
+      Director, 2026-12-18: Babylon is a state machine and BSL is its set of
+      operations. Director, 2026-12-17: the theory must not be invented.
+  context: |
+    The rule by which a business mechanizes (PER-388) was built and tested,
+    and no game turned it on. The rate of profit (PER-394) was read by one
+    test that runs by hand, and no screen showed it. The company page said
+    that machines cannot push the rate of profit down yet.
+
+    The law of the tendential fall (Capital III, part 3) is a tendency with
+    counteracting causes. A game that made the rate fall would prove nothing,
+    so the rate has to come out of the period's own labour accounts.
+  decision: |
+    R1. The game turns mechanization on. `game.toml` sets
+    `mechanize_on_reinvest = true`, and the game's defines end with
+    `mechanization.toml`. The rule and its terms are as they were: a business
+    considers one step when it reinvests, takes it out of its own surplus
+    where it cuts what a unit costs at its own wage and machine price, and
+    works at it when the machines are in.
+
+    R2. Capital has nodes of its own, `CAPITAL_BODY`: the world, the country,
+    everything outside its counties, and Wayne County. Each period
+    `capital/reading` writes to each the sums over the workplaces that make
+    goods, in whole hours of work: hours worked (L), hours in the inputs and
+    machine wear used up (c), hours in what wages brought back (v), hours
+    held as machines and stock (K), hours on the clock, and the hours that
+    machines took over since the opening. They come from the fold that the
+    class layer's ledger already makes each period, so nothing is counted
+    twice and the turn takes no longer.
+
+    R3. `economics/rate-of-profit`, a BSL rule beside the fundamental
+    theorem, works out what the sums come to: s = L - v, r = s / (K + v),
+    K / v, s / v, and the jobs that the hours taken over by machines would
+    fill. It keeps the last period's and the first period's. No native code
+    works out a rate, and the reader only decodes what the rule wrote, so a
+    mod that changes the rule changes what the player sees.
+
+    R4. Nothing sets, bounds or aims at a rate, and no test asks it to fall.
+    A test holds the game's sums to the hand-run reading, to the hour.
+
+    R5. The player sees it in three places, in both views, since sums over
+    whole economies name no workplace: a panel on the class screen, a section
+    of the closing report, and the pages that say why work changed, which
+    name each business that chose machines, got them, or let people go while
+    it uses them.
+
+    R6. A rate below zero is shown and explained, not hidden. The wages of
+    this country bring back more hours than its workers give, so the profits
+    of its businesses are made of hours worked elsewhere. This is the
+    fundamental theorem (ADR365) read from the side of capital.
+  measured: |
+    A pair of runs on the real tick with nobody acting, session
+    `adjusted/national-tick`, with mechanization and without. At period 32 of
+    52: 1,606 businesses have mechanized, in 2,975 steps, the first at
+    period 9 to 12. The counties' people at work are 148.8 million against
+    153.3 (162.6 at the opening). The worst turn is -3.8 per cent (-2.4
+    without) and the worst year -8.2 (-6.5), inside ADR343's 6 and 15.
+    Hours held as machines and stock for each hour worked are 4.78 against
+    4.61. The world's rate of profit is 6.6 per cent against 5.5: the
+    exploitation of labour rises with the composition and so far outweighs
+    it, which is the first of the counteracting causes of chapter 14.
+  alternatives_rejected:
+    - >-
+      Work out the rate in the reader or the client: the game would show a
+      figure that no rule of the game holds, and no mod could reach it.
+    - >-
+      A rate in money: prices already hold the transfer from abroad, so the
+      country's rate would hide what the hours show.
+    - >-
+      Tune the steps until the rate falls: that is the invention the Director
+      ruled out.
+    - >-
+      Turn the switch on for the country alone: a business abroad has the
+      same reason to cut its costs, and low wages already give it milder steps.
+  consequences: |
+    A campaign saved by an earlier build does not open in this one: a build
+    admits only the declarations and rules it ships with, and both change
+    here, as they did with ADR365 and ADR366. The defines, the opening graph
+    and every digest over them move.
+    `national_unmechanized_game_catalog_input` replaces the experiment input
+    that turned the switch on, so a pair of runs still shows what mechanizing
+    does. No rule reads the rate of profit yet.
+  verification:
+    - babylon-tick tests/rate_of_profit.rs
+    - babylon-tick src/capital_reading_tests.rs
+    - babylon-persistence tests/national_profit_rate.rs the_reading_is_exact_and_mechanizing_raises_the_composition
+    - babylon-persistence economic_catalog/capture.rs the_national_game_mechanizes_and_captures_todays_bytes
+    - babylon-client classes/profit.rs
+  related:
+    - ADR342_class_as_a_hypergraph
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR365_class_bodies_and_the_fundamental_theorem_in_hours
+    - ADR371_machines_age_by_irs_class_life_run_or_idle

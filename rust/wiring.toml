@@ -1092,6 +1092,14 @@ consumer = "rust/crates/babylon-client/src/organizer/abroad.rs::news"
 effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, the cost of a person's needed goods and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and the hours that go to others in each that rulers on a cut hold; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand."
 
 [[subsystem]]
+id = "feature/land"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/farmland.rs::publish"
+consumer = "rust/crates/babylon-client/src/organizer/land.rs::news"
+effect = "Once a year the news says how much soil the country's farming lost, how much more work the same food takes, and how much of other people's soil the food bought abroad cost (ADR440). The board The land lists the most worn places here, Michigan and the twelve regions abroad, each with the soil it has left and the most it can come back to."
+
+[[subsystem]]
 id = "feature/class-webs"
 kind = "feature"
 status = "live"

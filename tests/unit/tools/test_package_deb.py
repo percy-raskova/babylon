@@ -84,6 +84,8 @@ def test_the_package_asks_apt_for_docker_and_the_desktop_libraries(
     # The first name of each is Debian 13's: apt takes it where it exists.
     names = {dependency.split(" ")[0] for dependency in depends}
     assert {"docker.io", "docker-cli", "docker-compose", "python3", "libpq5"} <= names
+    # Debian 13's docker.io 26 has no `docker` command, so it must not stand in for docker-cli.
+    assert "docker-cli | docker-ce-cli | docker.io (>= 27)" in depends
     # A bare Debian has no certificates, and the first launch fetches the model over https.
     assert {"ca-certificates", "libstdc++6", "libgcc-s1", "libgomp1", "libvulkan1"} <= names
     assert {"libasound2t64", "libvulkan1", "mesa-vulkan-drivers"} <= names

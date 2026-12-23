@@ -20,6 +20,7 @@ use bevy::state::state_scoped::DespawnOnExit;
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
 use crate::navigation::TitleMenu;
+use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_title::{Standing, TitleAction, TitleControlsPlugin, TitleMenuRoot};
 
@@ -250,7 +251,7 @@ fn keep_focus_on_list(lists: Query<Entity, With<HomeList>>, mut focus: ResMut<In
     }
 }
 
-/// Where the selection was put while Continue could not run.
+/// Where the selection was put while its own row could not run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum PutAside {
     /// Continue can run, or the page is not there.
@@ -262,7 +263,8 @@ enum PutAside {
     At(Entity),
 }
 
-/// Gives the selection back to Continue when it can run, unless the player has moved it.
+/// Gives the selection back to Continue when it can run, unless the player has moved it. A player
+/// with no saved game gets New Game in its place.
 ///
 /// A campaign takes a minute to open. Until it has, Continue cannot run and the list puts its
 /// selection on the first row that can. A player who waited and then presses Enter means Continue.
@@ -270,11 +272,15 @@ enum PutAside {
 fn give_the_selection_back(
     rows: Query<(Entity, &TitleAction, Has<RowUnavailable>), With<MenuRow>>,
     mut lists: Query<&mut MenuListSelection, With<HomeList>>,
+    session: Res<ObserverSession>,
     mut aside: Local<PutAside>,
 ) {
-    let first = rows
-        .iter()
-        .find(|(_, action, _)| **action == TitleAction::Continue);
+    let meant = if session.is_placeholder() {
+        TitleAction::NewGame
+    } else {
+        TitleAction::Continue
+    };
+    let first = rows.iter().find(|(_, action, _)| **action == meant);
     let (Some((row, _, unavailable)), Ok(mut selection)) = (first, lists.single_mut()) else {
         *aside = PutAside::No;
         return;
@@ -327,7 +333,7 @@ mod tests {
     use crate::kit_surface::support;
     use crate::navigation::support as navigation_support;
     use crate::navigation::{Launch, Navigate, Navigation, NavigationSnapshot, TitlePage};
-    use crate::observer::{ObserverSession, SessionPhase};
+    use crate::observer::SessionPhase;
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy, ObserverFocusTarget};
     use crate::observer_progress::OperationProgress;
     use crate::observer_title::{self, OpenSmallWorld};
@@ -859,6 +865,27 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(selected(&mut app), Some(continue_row));
+    }
+
+    #[test]
+    fn a_first_launch_selects_new_game_and_keeps_continue_closed() {
+        let mut waiting = fresh_session();
+        waiting.mark_placeholder();
+        let mut opened = navigation_support::continuable_session();
+        opened.mark_placeholder();
+        let mut app = app_at(waiting, NavigationSnapshot::title_home());
+        app.update();
+        let new_game = row_named(&mut app, "New Game · Wayne in the national world");
+        let continue_row = row_named(&mut app, "Continue");
+        app.insert_resource(opened);
+        app.update();
+        app.update();
+        assert_eq!(selected(&mut app), Some(new_game));
+        assert!(app.world().get::<RowUnavailable>(continue_row).is_some());
+        app.world_mut().trigger(Activate {
+            entity: continue_row,
+        });
+        assert_eq!(sent(&mut app), Vec::<ObserverCommand>::new());
     }
 
     #[test]

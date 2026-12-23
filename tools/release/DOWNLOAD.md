@@ -31,6 +31,7 @@ working Vulkan graphics driver. Other distributions are not qualified.
 The game also comes as `babylon-<version>-linux-x86_64.tar.gz`, which needs no
 installation. Extract it and run `./babylon` in its folder. Install what it needs
 first: on Debian 13, `sudo apt install docker.io docker-cli docker-compose python3
+ca-certificates libstdc++6 libgcc-s1
 libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0
 libx11-6 libxi6 libxrandr2 libxcursor1 libgomp1 libssl3t64 libvulkan1
 mesa-vulkan-drivers`.
@@ -44,8 +45,9 @@ Python launcher dependency set is included; Rust owns simulation and persistence
 
 Choose **Continue** on the warning, then watch or skip the production card to
 reach the start menu. **New Game** starts the main game: Wayne in the national
-world. **Continue** enters the campaign that the launcher prepared or reopened
-when it is ready. **Load Game** lists saves with **Open** and **Compare**
+world. **Continue** reopens your last game, and stays
+closed until you have one.
+**Load Game** lists saves with **Open** and **Compare**
 controls. **Michigan · organizer control** and **Observer Campaigns** are smaller
 worlds for study, and **A test economy** is the smallest.
 

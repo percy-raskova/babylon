@@ -43,7 +43,7 @@ fn household(changed: &[(&str, u64)]) -> HypergraphStore {
         write!(row, " ({field} {value})").expect("a string takes text");
     }
     for (field, value) in changed.iter().filter(|(name, _)| *name == STAMPS) {
-        write!(row, " ({field} {value}.0)").expect("a string takes text");
+        write!(row, " ({field} {value})").expect("a string takes text");
     }
     ticked(&format!("(node home NodeType/HOUSEHOLD {row})"))
 }

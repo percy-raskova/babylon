@@ -34,7 +34,8 @@
     (binding owed :expr (if (> savings (* homes 3000)) 0 (if (< lacking 0) 0 (if (< lacking food) lacking food))))
     (binding refused :expr (if (> jobless children) (- jobless children) 0))
     (binding covered :expr (if (> persons refused) (- persons refused) 0))
-    (binding stamps :expr (if (> owed 0) (if (> covered 0) (/ (* 1c (* owed covered)) persons) 0) 0)))
+    (binding share :expr (if (> covered 0) (/ (* 1c covered) persons) 0c))
+    (binding stamps :expr (* owed share)))
   (when (or (> stamps 0) (> before 0)))
   (effects
     (update-node self household/food-stamps (set stamps))

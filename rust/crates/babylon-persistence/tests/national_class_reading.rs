@@ -745,8 +745,8 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
 fn assert_food_stamps(
     live: &MaterialReplaySession<HypergraphStore>,
     receipts: &MaterialTickReceipts,
-    owed: &BTreeMap<FinalDemandPrincipalId, u64>,
-) -> BTreeMap<FinalDemandPrincipalId, u64> {
+    owed: &BTreeMap<FinalDemandPrincipalId, u128>,
+) -> BTreeMap<FinalDemandPrincipalId, u128> {
     let paid: BTreeMap<_, _> = receipts
         .public_programs
         .iter()
@@ -755,7 +755,12 @@ fn assert_food_stamps(
         .collect();
     let expected: BTreeMap<_, _> = owed
         .iter()
-        .map(|(household, dollars)| (*household, i128::from(*dollars) * 1_000_000))
+        .map(|(household, dollars)| {
+            (
+                *household,
+                i128::try_from(*dollars).expect("in range") * 1_000_000,
+            )
+        })
         .collect();
     assert_eq!(paid, expected);
     let graph = live.graph_session().graph();
@@ -789,12 +794,12 @@ fn assert_food_stamps(
         assert!(food <= needs && (needs > 0) == (persons > 0));
         let covered = persons.saturating_sub(jobless.saturating_sub(children));
         if savings <= 3_000 * homes && needs > income && covered > 0 {
-            let dollars = (needs - income).min(food) * covered / persons;
-            if dollars > 0 {
-                next.insert(
-                    household.principal(),
-                    u64::try_from(dollars).expect("whole dollars"),
-                );
+            // The rule's own arithmetic, in the lane of reals; the close pays whole dollars.
+            let lacked = (needs - income).min(food);
+            let as_real = |count: u128| -> f64 { count.to_string().parse().expect("a number") };
+            let dollars = (as_real(lacked) * (as_real(covered) / as_real(persons))).floor();
+            if dollars >= 1.0 {
+                next.insert(household.principal(), integer(dollars));
             }
         }
     }

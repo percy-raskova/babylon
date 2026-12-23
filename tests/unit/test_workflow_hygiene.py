@@ -74,7 +74,7 @@ _V3_1_BLOB = "a265b85120ed2a90be40c72e63ee5bf27fc6e703"
 _V3_2_COMMIT = "cbfc67921283ccb6e00c4b0278288a232281440a"
 _V3_2_BLOB = "e905e90d66bddc6e4eca36a3896428f5ce63de5b"
 _CONSTITUTION_FETCH_STEP = "Fetch pinned Constitution predecessors (bounded)"
-_MISE_ACTION = "jdx/mise-action@6612f0ef07ed2a736cd1e00a94a065522dd41195"
+_MISE_ACTION = "jdx/mise-action@"
 _PY313_SYNC = "uv sync --frozen --python 3.13"
 _ACTION_USES_LINE = re.compile(
     r"^\s*(?:-\s+)?uses:\s+(?P<reference>[^\s#]+)(?:\s+#\s*(?P<tag>\S+))?\s*$"
@@ -425,7 +425,7 @@ class TestScheduledWorkflows:
         weekly_fetch = next(step for step in steps if step.get("name") == _CONSTITUTION_FETCH_STEP)
         assert weekly_fetch == ci_fetch
 
-        mise = next(step for step in steps if step.get("uses") == _MISE_ACTION)
+        mise = next(step for step in steps if step.get("uses", "").startswith(_MISE_ACTION))
         required = tomllib.loads(Path(".mise.toml").read_text())["min_version"]
         assert mise.get("with") == {"version": required, "install_args": "uv"}
         assert not any("astral-sh/setup-uv" in str(step.get("uses", "")) for step in steps)
@@ -554,10 +554,7 @@ class TestDocReferencedWorkflowsTracked:
 def _dependabot_update(config: dict[str, Any], ecosystem: str) -> dict[str, Any]:
     """Return one Dependabot ecosystem entry, requiring an unambiguous match."""
     updates = config.get("updates") or []
-    assert len(updates) == 4, f"expected four ecosystem entries, got {len(updates)}"
-    matches = [
-        updates[index] for index in range(4) if updates[index].get("package-ecosystem") == ecosystem
-    ]
+    matches = [update for update in updates if update.get("package-ecosystem") == ecosystem]
     assert len(matches) == 1, f"expected one {ecosystem!r} update entry, got {len(matches)}"
     return matches[0]
 
@@ -849,8 +846,8 @@ printf '%s\\n' "$1" >> "$SLEEP_CALLS"
         """Security settings must apply and grouped PRs must stay low-risk."""
         config = yaml.safe_load(DEPENDABOT_CONFIG_PATH.read_text())
         updates = config["updates"]
-        assert len(updates) == 4
-        assert all("target-branch" not in updates[index] for index in range(4))
+        assert len(updates) == 5
+        assert all("target-branch" not in update for update in updates)
 
         uv_groups = _dependabot_update(config, "uv")["groups"]
         assert set(uv_groups) == {"uv-minor-patch", "uv-security"}

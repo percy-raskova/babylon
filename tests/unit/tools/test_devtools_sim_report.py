@@ -1424,7 +1424,7 @@ def test_hung_runtime_is_killed_at_explicit_timeout_without_secret_leak(
         tmp_path / "babylon-runtime",
         rows=[_valid_row(1)],
         stderr_env=["BABYLON_RUNTIME_DSN"],
-        sleep_seconds=5.0,
+        sleep_seconds=60.0,
         marker_path=marker,
     )
 
@@ -1432,12 +1432,13 @@ def test_hung_runtime_is_killed_at_explicit_timeout_without_secret_leak(
         runtime=runtime,
         ticks=1,
         output_root=tmp_path / "out",
-        timeout_seconds=0.1,
+        # The runtime starts Python and prints its row first, also on a busy computer.
+        timeout_seconds=2.0,
     )
 
     assert result.exit_code == sim_report.VALIDATION_EXIT_CODE
     assert result.summary["status"] == "runtime_timed_out"
-    assert "exceeded the 0.1-second timeout" in result.summary["error"]
+    assert "exceeded the 2-second timeout" in result.summary["error"]
     assert result.summary["ticks_reported"] == 1
     assert result.summary["first_resolve_tick"] == 1
     assert (result.artifact_dir / "ticks.csv").is_file()

@@ -57,6 +57,7 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
                 "schema": 1,
                 "version": "0.4.0",
                 "platform": "linux-x86_64",
+                "database_image": "babylon-postgres:0123456789abcdef",
             }
         )
     )
@@ -88,8 +89,11 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
     assert environment["BABYLON_D1_WEIGHTS"] == str(
         tmp_path / "data/babylon/models/d1-2B-Q8_0.gguf"
     )
-    assert len(calls) == 2
-    assert calls[0][0][:5] == [
+    # The image is already there, so the launch loads nothing; it never builds or fetches one.
+    assert [args[:3] for args, _ in calls][0] == ["docker", "image", "inspect"]
+    assert len(calls) == 3
+    assert "--build" not in calls[1][0]
+    assert calls[1][0][:5] == [
         "docker",
         "compose",
         "--project-name",
@@ -101,6 +105,36 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
         assert "COMPOSE_PROJECT_NAME" not in child_environment
         assert "BABYLON_PG_DATA" not in child_environment
         assert "PGPASSWORD" not in child_environment
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_a_first_launch_loads_the_database_that_came_with_the_download(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, present: bool
+) -> None:
+    image = "babylon-postgres:0123456789abcdef"
+    (tmp_path / "release.json").write_text(json.dumps({"database_image": image}))
+    calls: list[list[str]] = []
+
+    def run(args: list[str], **_kwargs: Any) -> Any:
+        calls.append(args)
+        missing = args[:3] == ["docker", "image", "inspect"] and not present
+        return launcher.subprocess.CompletedProcess(args, int(missing))
+
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+    launcher.load_database_image(tmp_path, {})
+    assert calls[0][-1] == image
+    archive = str(tmp_path / "docker/database-image.tar.gz")
+    assert calls[1:] == ([] if present else [["docker", "load", "--quiet", "--input", archive]])
+
+
+@pytest.mark.parametrize("image", [None, "", "postgres:latest", "babylon-postgres:0123 --help"])
+def test_a_download_without_its_own_database_image_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, image: str | None
+) -> None:
+    (tmp_path / "release.json").write_text(json.dumps({"database_image": image}))
+    monkeypatch.setattr(launcher, "_run", lambda *_args: pytest.fail("Docker was asked"))
+    with pytest.raises(launcher.ObserverLaunchError, match="database image"):
+        launcher.load_database_image(tmp_path, {})
 
 
 @pytest.mark.parametrize("endpoint", ["tcp://host.example:2376", "ssh://host.example"])

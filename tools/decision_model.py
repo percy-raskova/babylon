@@ -2,7 +2,8 @@
 """Fetch City PD's decision model and the program that runs it, each pinned by digest.
 
 The model file is ten times the size of the game, so no download of the game carries it: the first launch
-fetches it from its publisher, checks it and keeps it for every later version. A fetch that is skipped, cut
+fetches it from its publisher, checks it and keeps it for every later version. When the publisher no longer
+has the pinned file, the launch takes Babylon's own copy, held to the same digest. A fetch that is skipped, cut
 off or refused never stops the game. City PD keeps its rotation until the files are complete, and the next
 launch goes on from where the last one stopped.
 """
@@ -31,8 +32,19 @@ STALL_SECONDS: Final = 60
 SPARE_BYTES: Final = 1 << 30
 
 
+# Where Babylon keeps its own copy of both files (ADR402): the one place that names it. The digest is part of
+# each name there, so a new pin never replaces an old one.
+COPIES: Final = "https://github.com/percy-raskova/babylon/releases/download/model-copies"
+# The server says so for now, and the same address can work later.
+PASSING_REFUSALS: Final = frozenset({408, 425, 429})
+
+
 class DecisionModelError(RuntimeError):
     """The model could not be prepared, in words for the player."""
+
+
+class PinnedFileGoneError(DecisionModelError):
+    """An address answers, and no longer with the file that the game was tested with."""
 
 
 @dataclass(frozen=True)
@@ -43,6 +55,15 @@ class Download:
     url: str
     size: int
     sha256: str
+
+    def copy(self, copies: str) -> str:
+        """The address of Babylon's own copy."""
+        return f"{copies}/{self.copy_name}"
+
+    @property
+    def copy_name(self) -> str:
+        """What the file is called there."""
+        return f"{self.sha256[:16]}-{self.url.rpartition('/')[2]}"
 
 
 # The game's odds were measured on this build and these weights (rust/crates/babylon-decision). A change to
@@ -127,10 +148,34 @@ def fetch(
     out: TextIO,
     *,
     opener: Callable[..., object] = urllib.request.urlopen,
+    copies: str = COPIES,
 ) -> None:
-    """Bring one file to `destination`, going on from what an earlier fetch left.
+    """Bring one file to `destination`: from its publisher, or from our copy once the publisher has it no more.
+
+    A lost connection is no reason to change the source, since the next launch goes on where this one
+    stopped.
 
     :raises DecisionModelError: when the file does not arrive whole or is not the pinned one.
+    """
+    try:
+        fetch_from(download.url, download, destination, out, opener=opener)
+    except PinnedFileGoneError as gone:
+        print(f"  {gone}. Taking Babylon's own copy.", file=out, flush=True)
+        fetch_from(download.copy(copies), download, destination, out, opener=opener)
+
+
+def fetch_from(
+    address: str,
+    download: Download,
+    destination: Path,
+    out: TextIO,
+    *,
+    opener: Callable[..., object] = urllib.request.urlopen,
+) -> None:
+    """Bring one file from one address, going on from what an earlier fetch left.
+
+    :raises PinnedFileGoneError: when the address has no such file, or another one.
+    :raises DecisionModelError: when the file does not arrive whole.
     """
     partial = destination.with_name(destination.name + ".part")
     have = partial.stat().st_size if partial.exists() else 0
@@ -138,9 +183,9 @@ def fetch(
         partial.unlink()
         have = 0
     if have < download.size:
-        # The two pinned addresses are https.
+        # Every pinned address is https.
         request = urllib.request.Request(  # noqa: S310
-            download.url, headers={"User-Agent": "babylon"}
+            address, headers={"User-Agent": "babylon"}
         )
         if have:
             request.add_header("Range", f"bytes={have}-")
@@ -154,16 +199,23 @@ def fetch(
                     while piece := reply.read(CHUNK):
                         have += len(piece)
                         if have > download.size:
-                            raise DecisionModelError(f"{download.label} is larger than expected")
+                            break
                         file.write(piece)
                         progress.at(have)
+        except urllib.error.HTTPError as error:
+            if not 400 <= error.code < 500 or error.code in PASSING_REFUSALS:
+                raise DecisionModelError(f"{download.label} did not arrive: {error}") from error
+            # What already arrived stays: our copy goes on from there, and the digest judges the whole.
+            raise PinnedFileGoneError(
+                f"{download.label} is no longer published: {error}"
+            ) from error
         except (OSError, urllib.error.URLError) as error:
             raise DecisionModelError(f"{download.label} did not arrive: {error}") from error
-        if have != download.size:
+        if have < download.size:
             raise DecisionModelError(f"{download.label} stopped at {have:,} bytes")
-    if digest(partial) != download.sha256:
+    if have > download.size or digest(partial) != download.sha256:
         partial.unlink()
-        raise DecisionModelError(f"{download.label} is not the file that the game was tested with")
+        raise PinnedFileGoneError(f"{download.label} is not the file that the game was tested with")
     partial.replace(destination)
 
 

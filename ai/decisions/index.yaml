@@ -81,6 +81,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR420_one_ontology_for_actors_acts_and_contradictions.yaml
+  ADR402_babylon_keeps_a_copy_of_city_pds_model:
+    title: Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone
+    status: accepted
+    date: '2026-12-23'
+    file: ADR402_babylon_keeps_a_copy_of_city_pds_model.yaml
+  ADR401_a_release_carries_its_finished_parts:
+    title: A download carries its database image finished and scanned, the release run is rehearsed every night, and one gate holds every pin
+    status: accepted
+    date: '2026-12-23'
+    file: ADR401_a_release_carries_its_finished_parts.yaml
   ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it:
     title: Opening a saved game proves the last period whole and, of the periods before it, only what the organizer's record is rebuilt from
     status: accepted

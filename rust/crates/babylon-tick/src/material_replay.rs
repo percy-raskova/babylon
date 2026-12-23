@@ -542,9 +542,7 @@ impl MaterialBaseInputs<'_> {
                 self.orders,
                 class_hours,
             )?;
-            if let (Some(homes), Some(config)) = (&homes, self.opening.organizer_config()) {
-                world.read_landlords(homes.landlords(config));
-            }
+            world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
             let world = world.with_pay_steps(pay_steps);
             let company_writes = world
                 .register()

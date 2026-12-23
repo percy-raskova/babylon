@@ -1,4 +1,4 @@
-use super::{apportion, Book, Group, Landlord, StrikeEnd, Tenancy, Terms};
+use super::{self as book, Book, Group, Landlord, StrikeEnd, Tenancy, Terms};
 use crate::{AccountId, CompanyId, FinalDemandPrincipalId, HousingPayment, OrganizationAccountId};
 use std::collections::BTreeMap;
 
@@ -276,10 +276,10 @@ fn homes_follow_their_households() {
 
 #[test]
 fn shares_add_up_and_never_pass_their_weight() {
-    assert_eq!(apportion(10, &[1, 1, 1]), vec![1, 1, 1]);
-    assert_eq!(apportion(2, &[1, 1, 1]), vec![1, 1, 0]);
-    assert_eq!(apportion(0, &[5, 5]), vec![0, 0]);
-    assert_eq!(apportion(7, &[10, 0, 4]), vec![5, 0, 2]);
+    assert_eq!(book::apportion(10, &[1, 1, 1]), vec![1, 1, 1]);
+    assert_eq!(book::apportion(2, &[1, 1, 1]), vec![1, 1, 0]);
+    assert_eq!(book::apportion(0, &[5, 5]), vec![0, 0]);
+    assert_eq!(book::apportion(7, &[10, 0, 4]), vec![5, 0, 2]);
 }
 
 #[test]

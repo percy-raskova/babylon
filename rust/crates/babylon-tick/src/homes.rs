@@ -561,8 +561,20 @@ impl Homes {
         }
     }
 
+    /// What the organizer's record discloses of the landlords as the period closed: nothing where the country has
+    /// no homes or the campaign no organizer.
+    pub(crate) fn disclosed(
+        homes: Option<&Self>,
+        opening: &MaterialWorldRegister,
+    ) -> Vec<OrganizerLandlord> {
+        homes
+            .zip(opening.organizer_config())
+            .map(|(homes, config)| homes.landlords(config))
+            .unwrap_or_default()
+    }
+
     /// What the public sees of each landlord `config` captured as the period closed, in identity order.
-    pub(crate) fn landlords(&self, config: &OrganizerConfig) -> Vec<OrganizerLandlord> {
+    fn landlords(&self, config: &OrganizerConfig) -> Vec<OrganizerLandlord> {
         let mut rows: Vec<OrganizerLandlord> = self
             .book
             .landlords

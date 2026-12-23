@@ -71,6 +71,22 @@ ADR430_wayne_has_landlords_tenants_and_evictions:
     R8. WHO OWNS. Every landlord belongs to the county's two owner groups, by
     their households. What a landlord opens with is taken from their opening
     money, so the country opens with no more money than it had.
+  consequences: |
+    Played for 52 periods, the counties end with 151.8 million people at work,
+    against 151.4 million in the same game without rent. The worst turn is
+    2.8 per cent down and the worst year 6.6 (ADR343 allows 6 and 15), and the
+    money adds up every period. Watched for 28 of them, between 9,600 and
+    21,800 of Wayne's 243,000 to 245,000 let homes were behind on rent, and
+    the court's officers emptied up to the 1,450 a period they have hours
+    for. Every household put out found a home it had the money for by the next
+    period.
+
+    A rent strike of 43 of the 48 homes of one landlord was won in its third
+    period: the rent fell from $780 to $702.
+
+    The stored money journal admits six more purposes, so a game saved before
+    this does not open after it
+    (reports/rent-purposes-schema-ceremony-2026-12-23.md).
   changes_to_ADR315:
     - >-
       H6: a landlord lowers what it asks only for the empty homes beyond one in

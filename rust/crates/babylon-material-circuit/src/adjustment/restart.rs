@@ -1517,7 +1517,7 @@ fn bound_again(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CashAccount, FinalDemandPrincipalId, MoneyTransferPurpose};
+    use crate::{CashAccount, FinalDemandPrincipalId, IncomeStatement, MoneyTransferPurpose};
 
     fn site(byte: u8) -> SiteId {
         SiteId::from_bytes([byte; 32])
@@ -1696,7 +1696,7 @@ mod tests {
             contributions_received: zero,
             closing_contributed_capital: zero,
             distributions_paid: zero,
-            statement: crate::IncomeStatement::empty(),
+            statement: IncomeStatement::empty(),
             net_income: zero,
             closing_retained_earnings: zero,
         }];
@@ -2025,7 +2025,7 @@ mod tests {
                     contributions_received: zero,
                     closing_contributed_capital: row.contributed_capital,
                     distributions_paid: zero,
-                    statement: crate::IncomeStatement::empty(),
+                    statement: IncomeStatement::empty(),
                     net_income: zero,
                     closing_retained_earnings: row.retained_earnings,
                 })

@@ -8,7 +8,7 @@ pub(crate) mod portfolios;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours;
-use crate::labour_access::{self, LabourAccessError};
+use crate::labour_access::{self, Home, LabourAccessError};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -496,6 +496,8 @@ impl MaterialBaseInputs<'_> {
                 .clone_from(&effects.attrition);
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
+            let home = Home::read(&access, self.opening.state(), &transition)
+                .map_err(MaterialBaseError::LabourAccess)?;
             let (class_writes, class_hours, sanctuary, informants) = read_classes(
                 graph,
                 context,
@@ -532,8 +534,15 @@ impl MaterialBaseInputs<'_> {
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
-            let region_writes = labour_access::publish(graph, context, &access, &shipped)
-                .map_err(MaterialBaseError::LabourAccess)?;
+            let region_writes = labour_access::publish(
+                graph,
+                context,
+                &access,
+                &shipped,
+                home,
+                world.register().state().period,
+            )
+            .map_err(MaterialBaseError::LabourAccess)?;
             Ok(MaterialBaseClose {
                 world,
                 staffing: effects,

@@ -143,10 +143,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "bf458f074a2ff0ef76cf96da7d1f31937165fd0a7b4e4021f809125e0c2766c9",
     ),
     (
-        "imperial-rent.bsl",
-        "2af8fa094edee81d04314b0ad9cc8ca6f3c41bb60e7bbf13a5b38cacc4b74099",
-    ),
-    (
         "lifecycle.bsl",
         "70aab772dab4c4122cfdb65d61839f0bb871d9af3e3f067ca49e473cf67ea9ef",
     ),
@@ -341,14 +337,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
     (
         "edge-write-lane-e2e.bscn",
         "81fd0c95579c372ff02a32b4c8bc15e46579b488ee8093b6248e14d974ff36d8",
-    ),
-    (
-        "imperial-rent-conformance.bscn",
-        "5480badcd818c2b629420ae33562f9c2b590b8eff8d197b279544dd152768355",
-    ),
-    (
-        "imperial-rent-multi-tribute-conformance.bscn",
-        "55af1c7bcb4c9332c2b5845c7d622da955321edaea8d962c37f28d20c0f2210b",
     ),
     (
         "lifecycle-conformance.bscn",

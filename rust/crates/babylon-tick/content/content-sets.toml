@@ -289,20 +289,6 @@ consumers = [
 ]
 
 [[set]]
-id        = "imperial-rent/conformance"
-scenario  = "scenarios/imperial-rent-conformance.bscn"
-prelude   = []
-rules     = ["rules/imperial-rent.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/imperial_rent_conformance.rs"]
-
-[[set]]
-id        = "imperial-rent/multi-tribute-conformance"
-scenario  = "scenarios/imperial-rent-multi-tribute-conformance.bscn"
-prelude   = []
-rules     = ["rules/imperial-rent.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/imperial_rent_conformance.rs"]
-
-[[set]]
 id        = "lifecycle/conformance"
 scenario  = "scenarios/lifecycle-conformance.bscn"
 prelude   = []

@@ -99,9 +99,9 @@ const fn is_native(effect: &EffectSignature) -> bool {
 }
 
 /// Admit a national rule pack against the shipped rules its sections require: each shipped rule is
-/// present and unchanged, no added rule invokes a native operation, and the whole pack passes the
-/// BSL checker and the governance tables against the campaign's declarations, the same preparation
-/// the live tick runs.
+/// present and unchanged, the pack declares the shipped intrinsics and no other, no added rule
+/// invokes a native operation, and the whole pack passes the BSL checker and the governance tables
+/// against the campaign's declarations, the same preparation the live tick runs.
 ///
 /// # Errors
 /// A [`RulePackRefusal`] naming the first refused rule.
@@ -125,11 +125,11 @@ pub(super) fn admit(
             error,
         })
     })?;
-    if !intrinsics.is_empty() {
+    let (shipped_intrinsics, required) = rule_pipeline::split_content(shipped)
+        .map_err(|error| refusal(RulePackReason::ShippedRule, None, error.to_string()))?;
+    if intrinsics != shipped_intrinsics {
         return Err(refusal(RulePackReason::Intrinsic, None, String::new()));
     }
-    let (_, required) = rule_pipeline::split_content(shipped)
-        .map_err(|error| refusal(RulePackReason::ShippedRule, None, error.to_string()))?;
     for rule in &required {
         if !rules
             .iter()

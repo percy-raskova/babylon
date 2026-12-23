@@ -325,6 +325,25 @@ fn print_rent(live: &MaterialReplaySession<HypergraphStore>) {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    let mut regions: Vec<_> = graph
+        .nodes("REGION")
+        .into_iter()
+        .map(|node| {
+            let read = |field| graph.node_attribute(node, field).expect("a region's field");
+            (read("region/code"), read("region/shipped-grams") / 1e12)
+        })
+        .collect();
+    regions.sort_by(|a, b| a.0.total_cmp(&b.0));
+    eprintln!(
+        "SHIPPED {} in million tonnes: {}",
+        live.completed_tick(),
+        ForeignCounterpart::ALL
+            .iter()
+            .zip(&regions)
+            .map(|(region, (_, tonnes))| format!("{} {tonnes:.2}", region.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
 }
 
 #[test]

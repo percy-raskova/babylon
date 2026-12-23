@@ -127,6 +127,17 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
     );
     let limited = read(&live, labour_access::LIMITED);
     assert!(limited.values().all(|on| *on == 0), "{limited:?}");
+    let home_before = home(&live);
+    // Of 330 million residents about half are at work, and a person's food and clothes cost a period from some
+    // tens to some hundreds of dollars.
+    assert!(
+        (100_000_000..250_000_000).contains(&home_before.0),
+        "{home_before:?}"
+    );
+    assert!(
+        (10_000_000..5_000_000_000).contains(&home_before.1),
+        "{home_before:?}"
+    );
 
     advance(&mut live);
     let limited = read(&live, labour_access::LIMITED);
@@ -147,6 +158,45 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
             _ => assert_eq!(on, 0, "{region:?} is not limited"),
         }
     }
+
+    // A limited region keeps what stood in its last open period, and an open one goes on being measured.
+    let (since, open) = (
+        read(&live, labour_access::LIMITED_SINCE),
+        read(&live, labour_access::OPEN_GRAMS),
+    );
+    let (at_work, price) = home(&live);
+    for (region, since) in since {
+        let kept = [labour_access::OPEN_AT_WORK, labour_access::OPEN_NEEDS_PRICE]
+            .map(|field| read(&live, field)[&region]);
+        if matches!(
+            region,
+            ForeignCounterpart::China | ForeignCounterpart::Mexico
+        ) {
+            assert_eq!((since, open[&region]), (2, first[&region]));
+            assert_eq!(kept, [home_before.0, home_before.1]);
+            assert!(
+                read(&live, labour_access::OPEN_RENT)[&region] > 0,
+                "the rent of period 1"
+            );
+        } else {
+            assert_eq!((since, open[&region]), (0, second[&region]));
+            assert_eq!(kept, [at_work, price]);
+        }
+    }
+}
+
+/// The counties' people at work and what a person's needed goods cost, as the country's node keeps them.
+fn home(live: &MaterialReplaySession<HypergraphStore>) -> (u64, u64) {
+    let graph = live.graph_session().graph();
+    let countries = graph.nodes(labour_access::COUNTRY);
+    let [country] = countries[..] else {
+        panic!("one country: {countries:?}");
+    };
+    let read = |field| whole(graph.node_attribute(country, field).expect("the measure"));
+    (
+        read(labour_access::AT_WORK),
+        read(labour_access::NEEDS_PRICE),
+    )
 }
 
 /// A row that the rule could not play is refused when the game is captured.

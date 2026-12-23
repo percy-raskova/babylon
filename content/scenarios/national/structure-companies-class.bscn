@@ -1,5 +1,5 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY))
   (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))
   (defvocabulary EdgeType (CONTACT))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
@@ -100,4 +100,16 @@
   (deffield region/limited int intensive)
   (deffield region/limit-grams int extensive)
   (deffield region/loss-period int intensive)
-  (deffield region/kept-bps int intensive))
+  (deffield region/kept-bps int intensive)
+  ; What the engine keeps of a region's last open period, so that the player can see what the loss does at home:
+  ; what the region sent, the counties' people at work, what a person's needed goods cost (in millionths of a
+  ; dollar) and the classes' imperial rent (in millionths of an hour), with the period in which the limit began,
+  ; 0 while the region is open.
+  (deffield region/limited-since int intensive)
+  (deffield region/open-grams int extensive)
+  (deffield region/open-at-work int extensive)
+  (deffield region/open-needs-price int intensive)
+  (deffield region/open-rent int extensive)
+  ; The country as the last period closed: its counties' people at work, and what a person's needed goods cost.
+  (deffield country/at-work int extensive)
+  (deffield country/needs-price int intensive))

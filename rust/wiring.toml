@@ -317,15 +317,6 @@ reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev 
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
-id = "rule/theory/imperial-rent"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/imperial-rent.bsl"
-effect = "Imperial rent extracted from the periphery and its wage share."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
 id = "rule/theory/lifecycle"
 kind = "rule-file"
 status = "test-only"

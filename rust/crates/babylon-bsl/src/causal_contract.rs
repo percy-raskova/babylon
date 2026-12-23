@@ -376,11 +376,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-17",
         adr: "ADR392",
     },
-    governed_attribution("imperial-rent/r00-tick-reset", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r01-extraction", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r02-extraction-credit", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r03-tribute", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r04-tribute-credit", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "imperial-rent/shipped",
         role: RuleRole::Mechanic,
@@ -1863,13 +1858,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 80);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 75);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            74
+            69
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS

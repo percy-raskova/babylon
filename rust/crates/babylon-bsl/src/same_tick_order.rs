@@ -330,21 +330,6 @@ pub const GOVERNED_E058_DISPOSITIONS: &[GovernedE058Disposition] = &[
 /// The complete field-keyed E059 disposition table ratified by ADR224.
 pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
     GovernedE059Disposition {
-        field: "institution/rent-pool",
-        allowed_writers: &[
-            "imperial-rent/r02-extraction-credit",
-            "imperial-rent/r04-tribute-credit",
-        ],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "imperial-rent/r02-extraction-credit",
-            semantics: CONDITIONAL_NON_SET,
-        }],
-        reason: "the durable rent pool receives separate extraction and tribute credits",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
         field: "social-class/active",
         allowed_writers: &[
             "decomposition/p04-enforcer-intake",
@@ -463,8 +448,6 @@ pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
         allowed_writers: &[
             "decomposition/p04-enforcer-intake",
             "decomposition/p05-ip-intake",
-            "imperial-rent/r01-extraction",
-            "imperial-rent/r03-tribute",
             "production/p1-direct-production",
             "production/p2-employed-routing",
             "production/p3-employed-fallback",
@@ -472,10 +455,6 @@ pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
         allowed_earliest_writers: &[
             GovernedEarliestWriter {
                 rule_id: "decomposition/p04-enforcer-intake",
-                semantics: CONDITIONAL_NON_SET,
-            },
-            GovernedEarliestWriter {
-                rule_id: "imperial-rent/r01-extraction",
                 semantics: CONDITIONAL_NON_SET,
             },
             GovernedEarliestWriter {
@@ -2030,8 +2009,6 @@ mod tests {
     const FUNDAMENTAL_THEOREM_BSL: &str =
         include_str!("../../babylon-tick/content/rules/fundamental-theorem.bsl");
     const COMMUNITY_BSL: &str = include_str!("../../babylon-tick/content/rules/community.bsl");
-    const IMPERIAL_RENT_BSL: &str =
-        include_str!("../../babylon-tick/content/rules/imperial-rent.bsl");
     const VITALITY_ATTRITION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/vitality-attrition.bsl");
     const AUDITED_SOLO_PACKS: &[(&str, &str)] = &[
@@ -2048,7 +2025,6 @@ mod tests {
         ("organization", ORGANIZATION_BSL),
         ("worldview", WORLDVIEW_BSL),
         ("fundamental-theorem", FUNDAMENTAL_THEOREM_BSL),
-        ("imperial-rent", IMPERIAL_RENT_BSL),
         ("vitality-attrition", VITALITY_ATTRITION_BSL),
         ("community", COMMUNITY_BSL),
     ];
@@ -2058,7 +2034,6 @@ mod tests {
         PRODUCTION_BSL,
         TERRITORY_BSL,
         COMMUNITY_BSL,
-        IMPERIAL_RENT_BSL,
     ];
 
     fn append_fan_ins(
@@ -2098,8 +2073,6 @@ mod tests {
                 "community+solidarity",
                 "social-class/community-cost-modifier",
             ),
-            ("imperial-rent", "institution/rent-pool"),
-            ("imperial-rent", "social-class/wealth"),
         ]
         .into_iter()
         .map(|(pack, field)| (pack, field.to_owned()))

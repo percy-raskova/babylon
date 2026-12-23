@@ -72,7 +72,7 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
 }
 
 /// The regions abroad whose goods pass a lane of their own (ADR392), each with the period in which the scenario
-/// takes its labour away, 0 for never.
+/// takes its labour away, 0 for never; and beside them the country's own measures.
 fn region_nodes(
     scope: &str,
     opening: &EconomicOpening,
@@ -84,7 +84,7 @@ fn region_nodes(
         .iter()
         .map(|row| row.corridor_id)
         .collect();
-    ForeignCounterpart::ALL
+    let mut nodes = ForeignCounterpart::ALL
         .into_iter()
         .filter(|region| lanes.contains(&labour_access::region_lane(*region)))
         .map(|region| {
@@ -109,10 +109,27 @@ fn region_nodes(
                         labour_access::KEPT_BPS,
                         loss.map_or(0, |loss| u64::from(loss.kept_bps)),
                     )?,
+                    attribute(labour_access::LIMITED_SINCE, 0)?,
+                    attribute(labour_access::OPEN_GRAMS, 0)?,
+                    attribute(labour_access::OPEN_AT_WORK, 0)?,
+                    attribute(labour_access::OPEN_NEEDS_PRICE, 0)?,
+                    attribute(labour_access::OPEN_RENT, 0)?,
                 ],
             )
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    if !nodes.is_empty() {
+        nodes.push(node(
+            scope,
+            &labour_access::country_key(scope),
+            labour_access::COUNTRY,
+            vec![
+                attribute(labour_access::AT_WORK, 0)?,
+                attribute(labour_access::NEEDS_PRICE, 0)?,
+            ],
+        )?);
+    }
+    Ok(nodes)
 }
 
 pub(super) fn national_seed(

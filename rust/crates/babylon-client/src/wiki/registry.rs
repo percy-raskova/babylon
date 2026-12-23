@@ -9,10 +9,10 @@ use super::card::CardSpec;
 pub const WIKI_CARDS: &[CardSpec] = &[
     super::cards::business_identity::SPEC,
     super::cards::business_balance_sheet::SPEC,
-    super::cards::business_bills::SPEC,
     super::cards::business_income::SPEC,
     super::cards::business_cash_flow::SPEC,
     super::cards::business_accounts::SPEC,
+    super::cards::business_bills::SPEC,
     super::cards::business_sites::SPEC,
     super::cards::business_stock::SPEC,
     super::cards::business_staff::SPEC,

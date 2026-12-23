@@ -204,6 +204,10 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
+**Rules.** A rule of the game is told by a tooltip over the thing it rules, not by a paragraph on the
+screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact and `Tip::Arrows` in
+`classes/tooltip.rs` for the class arrows. Keep on the screen only what the player cannot undo.
+
 **Menu list.** `MenuListSelection` on the list root is the one selection. `RowUnavailable` on a
 row is the one switch for its availability. Do not write `InteractionDisabled` on a row: the
 kit panics when the two differ. The list root is one tab stop and takes Up, Down, Home, End,

@@ -5,6 +5,7 @@
 //! hand plays it.
 
 use super::contact::{self, ContactControl, ContactStage, ContactTable, QUESTION};
+use super::contact_tips::Rule;
 use super::ui::{
     self, ActionButton, DetailControls, OrganizerAction, OrganizerInspectorRoot, ScrollHint,
     TextPart,
@@ -202,6 +203,10 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
 
 fn rail(rail: &mut ChildSpawnerCommands) {
     rail.spawn((ui::text("", 15.0, theme::PAPER), RailLine));
+    rail.spawn((
+        ui::text("How a fight goes", 15.0, theme::YELLOW),
+        Rule::Fight.anchor(),
+    ));
     rail.spawn(lay_out::filling(lay_out::file(0.0)));
     for (label, control) in [
         ("Seal the hand", ContactControl::Seal),
@@ -551,26 +556,28 @@ impl Deal<'_> {
                     (EngagementSide::State, lane),
                     turns_before,
                 );
-                column.spawn(lay_out::rank(8.0)).with_children(|head| {
-                    let mut mark = press.prints.glyph(suit(lane));
-                    mark.color = if decides { theme::YELLOW } else { theme::GRAY };
-                    head.spawn((lay_out::glyph_place(26.0), mark));
-                    heading_in(
-                        head,
-                        lane.label().to_uppercase(),
-                        22.0,
-                        if decides { theme::YELLOW } else { theme::PAPER },
-                    );
-                    head.spawn(ui::text(
-                        if decides {
-                            "decides this round"
-                        } else {
-                            lane_is(lane)
-                        },
-                        13.0,
-                        theme::GRAY,
-                    ));
-                });
+                column
+                    .spawn((lay_out::rank(8.0), Rule::Lane(lane).anchor()))
+                    .with_children(|head| {
+                        let mut mark = press.prints.glyph(suit(lane));
+                        mark.color = if decides { theme::YELLOW } else { theme::GRAY };
+                        head.spawn((lay_out::glyph_place(26.0), mark));
+                        heading_in(
+                            head,
+                            lane.label().to_uppercase(),
+                            22.0,
+                            if decides { theme::YELLOW } else { theme::PAPER },
+                        );
+                        head.spawn(ui::text(
+                            if decides {
+                                "decides this round"
+                            } else {
+                                lane_is(lane)
+                            },
+                            13.0,
+                            theme::GRAY,
+                        ));
+                    });
                 self.lane_side(
                     column,
                     progress,
@@ -735,7 +742,10 @@ pub(super) fn paint_rail(
             let table = &client.contact;
             match (table.stage, table.progress(offer, false)) {
                 (ContactStage::Fighting, Some(progress)) => standing(&progress),
-                _ => format!("{}\n\n{}", contact::state_words(offer), contact::RULES),
+                _ => format!(
+                    "{}\n\nA sealed hand is final, with no starting over.",
+                    contact::state_words(offer)
+                ),
             }
         },
     );

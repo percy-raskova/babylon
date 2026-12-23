@@ -9,7 +9,7 @@ use crate::observer_ui::ObserverFontRole;
 use crate::organizer::ui;
 use crate::visit_history::position::ReadingRegion;
 use babylon_interface::kit::card_table as lay_out;
-use babylon_interface::theme::{CardStock, PrintedStock, SheetLight};
+use babylon_interface::theme::{CardStock, ColorToken, PrintedStock, SheetLight};
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
@@ -214,39 +214,56 @@ pub(super) fn reset_reading(
     }
 }
 
-/// What the reading of a board is printed on: a report that reached us is a cutting, and every other
-/// reading is written on the plate itself.
+/// What the reading of a board is printed on.
 #[derive(Component)]
 struct ReadingSheet;
+
+/// The paper a board's reading comes on: a report that reached us is a cutting, and what the State and
+/// the county keep is on their own forms. Every other reading is written on the plate itself.
+const fn stock(board: OrganizerInspector) -> Option<CardStock> {
+    match board {
+        OrganizerInspector::Evidence => Some(CardStock::Clipping),
+        OrganizerInspector::Hearing
+        | OrganizerInspector::CountyLedger
+        | OrganizerInspector::CountyRoster
+        | OrganizerInspector::CountySession
+        | OrganizerInspector::Detention
+        | OrganizerInspector::Government
+        | OrganizerInspector::Election => Some(CardStock::Form),
+        _ => None,
+    }
+}
 
 fn lay_reading(
     scope: Scope,
     mut commands: Commands,
-    mut sheets: Query<(Entity, &Children, Has<PrintedStock>, &mut Node), With<ReadingSheet>>,
+    mut sheets: Query<(Entity, &Children, Option<&PrintedStock>, &mut Node), With<ReadingSheet>>,
     mut inks: Query<&mut TextColor>,
 ) {
-    let cutting = scope.position.inspector() == OrganizerInspector::Evidence;
+    let wanted = stock(scope.position.inspector());
     for (sheet, children, printed, mut node) in &mut sheets {
-        if printed == cutting {
+        if printed.map(|printed| printed.stock) == wanted {
             continue;
         }
-        if cutting {
+        let (margins, ink) = if let Some(stock) = wanted {
             commands.entity(sheet).insert(PrintedStock {
-                stock: CardStock::Clipping,
+                stock,
                 light: SheetLight::Lit,
             });
+            let ink = if stock == CardStock::Form {
+                ColorToken::FormInk
+            } else {
+                ColorToken::Print
+            };
+            (stock.panel_margins(), theme::play(ink))
         } else {
             commands
                 .entity(sheet)
                 .remove::<PrintedStock>()
                 .insert(ImageNode::default());
-        }
-        node.padding = if cutting {
-            CardStock::Clipping.panel_margins()
-        } else {
-            UiRect::ZERO
+            (UiRect::ZERO, theme::PAPER)
         };
-        let ink = if cutting { theme::PRINT } else { theme::PAPER };
+        node.padding = margins;
         for child in children {
             if let Ok(mut color) = inks.get_mut(*child) {
                 color.set_if_neq(TextColor(ink));

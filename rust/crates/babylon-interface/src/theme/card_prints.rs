@@ -229,10 +229,10 @@ impl CardStock {
         let (side, top, bottom) = match self {
             Self::Ticket => (26.0, 20.0, 20.0),
             Self::Handbill => (24.0, 44.0, 24.0),
-            Self::Bill => (26.0, 44.0, 34.0),
-            Self::Clipping => (34.0, 46.0, 28.0),
+            Self::Bill => (26.0, 46.0, 34.0),
+            Self::Clipping => (34.0, 42.0, 28.0),
             Self::Index => (24.0, 38.0, 16.0),
-            Self::Form => (28.0, 34.0, 20.0),
+            Self::Form => (32.0, 42.0, 24.0),
         };
         UiRect {
             left: Val::Px(side),
@@ -274,8 +274,9 @@ pub struct PrintedGlyph {
     pub ink: ColorToken,
 }
 
-/// The pixels of a sheet that hold its corner, and the size they are shown at.
-const STOCK_CORNER: f32 = 48.0;
+/// The pixels of a sheet that hold its corner and the printing at its head, and the size they are
+/// shown at.
+const STOCK_CORNER: f32 = 80.0;
 const STOCK_CORNER_SCALE: f32 = 0.5;
 
 /// Paints the stocks and the glyphs that are new or changed, and every glyph when the theme changes.

@@ -710,3 +710,31 @@ fn a_wiki_way_in_whose_subject_the_view_does_not_name_opens_nothing() {
         );
     }
 }
+
+#[test]
+fn a_reading_comes_on_the_paper_of_whoever_wrote_it() {
+    use babylon_interface::theme::{CardStock, PrintedStock};
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    let body = part(&mut app, TextPart::InspectorBody);
+    let sheet = app
+        .world()
+        .get::<ChildOf>(body)
+        .expect("a reading lies on its sheet")
+        .parent();
+    let paper = |app: &App| {
+        app.world()
+            .get::<PrintedStock>(sheet)
+            .map(|paper| paper.stock)
+    };
+    assert_eq!(
+        paper(&app),
+        Some(CardStock::Clipping),
+        "a report is cut out"
+    );
+    support::show(&mut app, Place::Organizer(OrganizerInspector::CountyLedger));
+    settle(&mut app);
+    assert_eq!(paper(&app), Some(CardStock::Form), "the county keeps forms");
+    support::show(&mut app, Place::Organizer(OrganizerInspector::Doctrine));
+    settle(&mut app);
+    assert_eq!(paper(&app), None, "our own line is written on the plate");
+}

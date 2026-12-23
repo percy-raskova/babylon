@@ -34,7 +34,7 @@ runtime = "assets/cards/form.png"
 source = "design/bevy-assets/cards/card_sheets.py"
 width = 304
 height = 440
-sha256 = "23112d6968e5100b9b616578e4f2c1186f9ce5b9359c5a1b84145ea8a9a3e9e0"
+sha256 = "f3b3ef5735da7c22c8250837396f098027e4bdf197d86a7fb82649e85b26103e"
 
 [[sheet]]
 runtime = "assets/cards/glyphs.png"

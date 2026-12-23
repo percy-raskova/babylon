@@ -43,7 +43,8 @@ ADR410_the_game_is_played_on_the_organizers_table:
     period's work is drawn up on notched tickets. On the page of all we can
     do, what we go to find out is an index card, what goes before a body of the
     State is a swallow-tailed bill, what goes to the street is a handbill, and
-    the rest of the work is a ticket. A report that reached us is a cutting. A
+    the rest of the work is a ticket. A report that reached us is a cutting, and
+    what the State and the county keep is read on their own forms. A
     kind is told by its outline and its paper before a word of it is read. A
     later kind takes one of these or brings its own.
 
@@ -58,6 +59,11 @@ ADR410_the_game_is_played_on_the_organizers_table:
     L7. The pictures are cut from the game's own illustrations by a script that
     is kept with them, with the glyphs and the sheets. No picture shows a real
     person and none claims that something happened.
+
+    L8. A screen shows what is going on. A rule of the game is told by a box
+    over the thing it rules, never by a paragraph on the page, and the page
+    keeps in sight only what cannot be undone. The box says all that the
+    paragraph said.
   alternatives_rejected:
     - >-
       Keep the near-black red field with silver chrome: it belonged to no
@@ -72,5 +78,5 @@ ADR410_the_game_is_played_on_the_organizers_table:
       the same pictures make the cards and the screens one place.
   consequences: |
     A screen that is still laid out by hand takes the palette, the plates and
-    the blocks at once. It moves onto the kit's own layouts later, screen by
-    screen. The observer's palette stays cold: it is another person's desk.
+    the blocks at once. It moves onto the kit's own layouts, and its rules move
+    into boxes, later and screen by screen. The observer's palette stays cold: it is another person's desk.

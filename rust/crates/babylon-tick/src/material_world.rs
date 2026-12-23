@@ -87,6 +87,10 @@ pub use pay_fight::{
     ContractDates, PayFightAsks, PayFightOutcomes, PayFightRegister,
 };
 
+mod pay_cuts;
+pub(crate) use pay_cuts::county_places;
+pub use pay_cuts::{opening_pay, pay_cuts, pay_cuts_answer, OpeningPay, PayCutReceipts};
+
 mod recurring_receipt;
 
 mod strike_forecast;

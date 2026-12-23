@@ -10,12 +10,16 @@
 //! its visit and its detention are filed in the period they resolve in, caused
 //! by the decision of the period before, and the State's tree adoption in the
 //! period it is decided. The county's government is wired: its count and its seating of the
-//! winners follow the county's debt, each citing the count. Pay steps come with their own adapter.
+//! winners follow the county's debt, each citing the count. The employers' steps of pay are wired
+//! (`pay_step_events`): each cut or raise at a workplace of the organization's county is the
+//! business's own act, and they close the period.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-use babylon_material_circuit::{Employer, PublicDebtTerms, SiteId, Stoppage, UnitId};
+use babylon_material_circuit::{
+    Employer, PayStepReceipt, PublicDebtTerms, SiteId, Stoppage, UnitId,
+};
 use babylon_practice_contract::{
     ActEvents, CausalEvent, CountyGovernmentTerms, DecisionKind, EarlierEvent, EventCause,
     EventCost, EventDecision, EventError, EventId, EventKind, OrganizerCommitment, OrganizerError,
@@ -24,19 +28,23 @@ use babylon_practice_contract::{
 };
 
 use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
+use crate::pay_step_events::pay_step_events;
 
 /// The events of the period `next` closed, in append order, and the bodies of
 /// the decisions they name.
 ///
 /// `opening` is the register the period opened from, `forces` the state and
 /// federal forces whose paid time the State's tree reads (ADR347 C.2),
-/// `commitment` the organizer order accepted for the period, if any, and
+/// `commitment` the organizer order accepted for the period, if any,
 /// `pay_fight` what the
-/// pay fight's weighings of the close decided, where the world weighs it.
+/// pay fight's weighings of the close decided, where the world weighs it, and
+/// `pay_steps` each employer's step of pay at the close.
 /// The organizer's events come first, then its organization's meeting, whose
 /// receipt stores the ordinals that follow them, then the support that meeting
 /// paid for detained members, then City PD's, then the county's debt and its
-/// government's, then the pay fight's.
+/// government's, then the pay fight's, then the steps of pay at the workplaces of the organization's
+/// county. A step elsewhere is no event: a close of the country moves pay at thousands of workplaces, and
+/// the successor holds each one's new rate.
 ///
 /// A meeting's answer names the liberal act the meeting before recorded, and a
 /// join names the sitting that invited the household. Those events closed one
@@ -61,8 +69,11 @@ pub fn material_period_events(
     forces: &StateForces,
     commitment: Option<&OrganizerCommitment>,
     pay_fight: Option<&PayFightOutcomes>,
+    pay_steps: &[PayStepReceipt],
 ) -> Result<PeriodEvents, PeriodEventsError> {
-    material_period_events_with_debt(opening, next, forces, commitment, pay_fight, None, None)
+    material_period_events_with_debt(
+        opening, next, forces, commitment, pay_fight, pay_steps, None, None,
+    )
 }
 
 /// [`material_period_events`] in a world whose catalog carries public debt `terms` (ADR362): the county's
@@ -79,6 +90,7 @@ pub fn material_period_events_with_debt(
     forces: &StateForces,
     commitment: Option<&OrganizerCommitment>,
     pay_fight: Option<&PayFightOutcomes>,
+    pay_steps: &[PayStepReceipt],
     terms: Option<&PublicDebtTerms>,
     government: Option<&CountyGovernmentTerms>,
 ) -> Result<PeriodEvents, PeriodEventsError> {
@@ -186,6 +198,21 @@ pub fn material_period_events_with_debt(
         }
         for event in pay_fight_events(outcomes, call, period, ordinal)? {
             push(&mut events, &mut ordinal, event)?;
+        }
+    }
+    let county: BTreeSet<_> = next
+        .organizer_config()
+        .into_iter()
+        .flat_map(crate::material_world::county_places)
+        .collect();
+    for step in pay_steps
+        .iter()
+        .filter(|step| county.contains(&(step.site_id, step.unit_id)))
+    {
+        let ActEvents { act, outcome } = pay_step_events(step, ordinal)?;
+        push(&mut events, &mut ordinal, act)?;
+        if let Some(outcome) = outcome {
+            push(&mut events, &mut ordinal, outcome)?;
         }
     }
     PeriodEvents::try_new_citing(period, earlier, events, decisions.into_values().collect())

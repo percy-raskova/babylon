@@ -219,6 +219,9 @@ fn append_workplace(
         "\n{}",
         super::organizing_demand::line(view, workplace)
     );
+    if let Some(line) = super::pay_cuts::board_line(view, Some(workplace)) {
+        let _ = write!(text, "\n{line}");
+    }
     append_forecast(text, view, workplace, shown);
 }
 

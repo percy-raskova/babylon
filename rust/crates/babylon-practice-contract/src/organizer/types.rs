@@ -190,6 +190,40 @@ pub struct OrganizerInvestigatedWorkplace {
     pub period: u64,
 }
 
+/// An employer's cut of pay at a workplace of the organization's county at the close (ADR323, PF4): the rate of an
+/// hour in the period that closed and from the next one, who it is paid to, and the rate the campaign opened with.
+/// A cut is public record, so the view carries it wherever in the county it falls (the events design, E4). The
+/// practice contract holds no money; the world that moves pay discloses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerPayCut {
+    pub workplace: OrganizerStrikeTerms,
+    /// The rate of an hour in the period that closed, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub old_rate_micros_per_hour: i128,
+    /// The rate of an hour from the next period, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub new_rate_micros_per_hour: i128,
+    /// The rate of an hour there as the campaign opened, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub opening_rate_micros_per_hour: i128,
+    /// The people at work there for that wage as the next period opens.
+    pub workers: u64,
+}
+
+/// The cuts of pay at one close (ADR323, PF4), as the news of the period reads them: each one in the
+/// organization's county, and the rest of the country counted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerPayCuts {
+    /// The cuts at the workplaces of the organization's county, its own among them, in site and unit order.
+    pub county: Vec<OrganizerPayCut>,
+    /// The other workplaces of the counties that cut pay.
+    pub elsewhere_workplaces: u64,
+    /// The people at work at those for a wage as the next period opens.
+    pub elsewhere_workers: u64,
+}
+
 /// The dues of the organization's member households (PF3; the Director's ruling of 2026-12-10): each pays the
 /// organization's account this share of its pay of each period, in basis points, 1 to `10_000`. Designed: the
 /// campaign's capture writes the share. The contract holds no money and moves none; the world that weighs the pay
@@ -1228,6 +1262,10 @@ pub struct OrganizerView {
     /// and the periods it holds. Left off the wire where the campaign keeps no book or has won none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub won_contracts: Vec<OrganizationContract>,
+    /// The cuts of pay at the close (ADR323, PF4). Absent until the world that moves pay discloses them from the
+    /// period that closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pay_cuts: Option<OrganizerPayCuts>,
 }
 
 impl OrganizerView {

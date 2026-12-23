@@ -1339,6 +1339,7 @@ pub fn organizer_view(
             .organization
             .as_ref()
             .map_or_else(Vec::new, |book| book.contracts.clone()),
+        pay_cuts: None,
         total_observation_count,
         observations,
         total_receipt_count,

@@ -13,16 +13,17 @@
 ; child is in their care. The game knows no parent, so each child keeps one jobless adult covered.
 ;
 ; The evidence is what the last close left on a county's household, in whole dollars and living persons:
-; needs-cost and food-cost at the prices its sellers post, income after tax and without these stamps, savings,
-; children, and out-of-work, the jobless past the program's limit of periods. The next close pays food-stamps.
+; living-persons and homes (household/persons is the opening's count for the whole game), needs-cost and food-cost
+; at the prices its sellers post, income after tax and without these stamps, savings, children, and out-of-work,
+; the jobless past the program's limit of periods. The next close pays food-stamps.
 (rule vitality/food-stamps
   :role mechanic
   :evidence derived
   :material-basis "A household whose income does not cover its needs, with savings under the federal limit, is owed what it lacks, up to the cost of its food, for the persons the work rule covers (Food and Nutrition Act of 2008, sections 5, 6 and 8, as the game's pools can hold it; ADR404)."
   :fuel 96
   (bindings
-    (binding persons :field household/persons)
-    (binding homes :field household/households)
+    (binding persons :field household/living-persons :optional :default 0)
+    (binding homes :field household/homes :optional :default 0)
     (binding needs :field household/needs-cost :optional :default 0)
     (binding food :field household/food-cost :optional :default 0)
     (binding income :field household/income :optional :default 0)

@@ -7,7 +7,9 @@ use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, StaffingMemberReceipt};
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, StaffingMemberReceipt,
+};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
@@ -763,6 +765,15 @@ fn assert_food_stamps(
         })
         .collect();
     assert_eq!(paid, expected);
+    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+        panic!("the national economy has money");
+    };
+    let recurring = economy.recurring.as_deref().expect("a recurring economy");
+    let cohorts: BTreeMap<_, _> = recurring
+        .households
+        .iter()
+        .map(|cohort| (cohort.principal_id, cohort))
+        .collect();
     let graph = live.graph_session().graph();
     let mut next = BTreeMap::new();
     let mut counties = 0;
@@ -783,14 +794,19 @@ fn assert_food_stamps(
             .node_handle_by_local_name(local_name)
             .expect("the household's node");
         let read = |field| graph.node_attribute(node, field).map_or(0, integer);
-        let [needs, food, income, savings, children, jobless] =
+        let [persons, homes, needs, food, income, savings, children, jobless] =
             babylon_tick::food_stamps::EVIDENCE.map(read);
+        // The graph's counts are the people alive as the next period opens.
+        let cohort = cohorts[&household.principal()];
+        assert_eq!(
+            (persons, homes),
+            (u128::from(cohort.persons), u128::from(cohort.households))
+        );
         if !matches!(resident.location, EconomicLocation::County(_)) {
             assert_eq!((needs, food, income), (0, 0, 0), "{}", resident.location);
             continue;
         }
         counties += 1;
-        let (persons, homes) = (read("household/persons"), read("household/households"));
         assert!(food <= needs && (needs > 0) == (persons > 0));
         let covered = persons.saturating_sub(jobless.saturating_sub(children));
         if savings <= 3_000 * homes && needs > income && covered > 0 {

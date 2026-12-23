@@ -27,10 +27,13 @@ ADR404_food_stamps_go_on_when_the_benefit_ends:
     names no recipients: each close is given the claims the rule decided (a
     fourth kind of terms, `FoodAid`).
 
-    D2. The close leaves six counts on the node of each household that lives in
+    D2. The close leaves its evidence on the node of each household that lives in
     a county: what its needs cost at the prices its sellers post, the part that
     is food, its income after tax and without these stamps, its savings, its
-    children, and its jobless past the program's limit of periods.
+    children, and its jobless past the program's limit of periods. It also
+    leaves every household's living persons and its homes. The graph's
+    `household/persons` is the opening's count for the whole game, and no rule
+    may rewrite it, so a rule that read it would count people who have died.
 
     D3. `vitality/food-stamps` (`food-stamps.bsl`) decides. A household is owed
     what its income lacks of the cost of its needs, and never more than its

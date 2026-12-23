@@ -13,8 +13,8 @@ use std::fmt::Write as _;
 
 const RULE: &str = include_str!("../../../../content/scenarios/national/food-stamps.bsl");
 const FIELDS: &str = "(defvocabulary NodeType (HOUSEHOLD))
-  (deffield household/persons int extensive)
-  (deffield household/households int extensive)
+  (deffield household/living-persons int extensive)
+  (deffield household/homes int extensive)
   (deffield household/needs-cost int extensive)
   (deffield household/food-cost int extensive)
   (deffield household/income int extensive)
@@ -27,7 +27,7 @@ const FIELDS: &str = "(defvocabulary NodeType (HOUSEHOLD))
 /// A household of 100 persons in 40 homes whose needs cost $1,000, $600 of it food, with no income, no
 /// savings, 20 children and nobody out of work, but for the fields given.
 fn household(changed: &[(&str, u64)]) -> HypergraphStore {
-    let mut row = String::from("(household/persons 100) (household/households 40)");
+    let mut row = String::from("(household/living-persons 100) (household/homes 40)");
     for (field, usual) in [
         (NEEDS_COST, 1_000),
         (FOOD_COST, 600),
@@ -100,7 +100,7 @@ fn a_jobless_adult_past_the_limit_is_covered_only_for_a_child() {
 fn the_debt_ends_with_the_need() {
     assert_eq!(owed(&[(INCOME, 1_000), (STAMPS, 250)]), Some((0.0, 0.0)));
     let graph =
-        ticked("(node home NodeType/HOUSEHOLD (household/persons 0) (household/households 0))");
+        ticked("(node home NodeType/HOUSEHOLD (household/living-persons 0) (household/homes 0))");
     for field in [STAMPS, COVERED, NEEDS_COST] {
         assert!(graph.node_attribute(NodeId(0), field).is_err(), "{field}");
     }

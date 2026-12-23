@@ -24,6 +24,10 @@ use babylon_material_circuit::{
 };
 use std::collections::BTreeMap;
 
+/// The household's living persons. `household/persons` is the opening's count, which no rule may rewrite.
+pub const PERSONS: &str = "household/living-persons";
+/// Its homes. `household/households` is the opening's count, likewise.
+pub const HOMES: &str = "household/homes";
 /// What the household's needs cost a period at the prices its sellers post.
 pub const NEEDS_COST: &str = "household/needs-cost";
 /// The part of that cost that is food.
@@ -37,7 +41,9 @@ pub const CHILDREN: &str = "household/children";
 /// Its persons looking for work who were not laid off within the program's limit of periods.
 pub const OUT_OF_WORK: &str = "household/out-of-work";
 /// What the next close leaves for the rule, in the order it is written.
-pub const EVIDENCE: [&str; 6] = [
+pub const EVIDENCE: [&str; 8] = [
+    PERSONS,
+    HOMES,
     NEEDS_COST,
     FOOD_COST,
     INCOME,
@@ -341,17 +347,26 @@ fn out_of_work(
     Ok(jobless)
 }
 
-/// The six counts of each household that lives in a county, in the order of `EVIDENCE`.
+/// The counts of each household, in the order of `EVIDENCE`. One that lives outside the counties, or in a world
+/// without the program, has its persons and homes and no other.
 fn evidence(
     catalog: &MaterialCatalog,
     transition: &MaterialCircuitTransition,
     food: Option<GoodId>,
-) -> Result<BTreeMap<FinalDemandPrincipalId, [u64; 6]>, FoodStampsError> {
+) -> Result<BTreeMap<FinalDemandPrincipalId, [u64; 8]>, FoodStampsError> {
     let Some((economy, recurring)) = economy(&transition.state) else {
         return Ok(BTreeMap::new());
     };
+    let mut rows: BTreeMap<_, _> = recurring
+        .households
+        .iter()
+        .map(|cohort| {
+            let counts = [cohort.persons, cohort.households, 0, 0, 0, 0, 0, 0];
+            (cohort.principal_id, counts)
+        })
+        .collect();
     let Some((stamps, limit)) = program(economy) else {
-        return Ok(BTreeMap::new());
+        return Ok(rows);
     };
     let costs = costs(catalog, recurring, food.ok_or(FoodStampsError::Food)?)?;
     let incomes = incomes(transition, stamps);
@@ -364,30 +379,26 @@ fn evidence(
     let dollars = |micros: i128| {
         u64::try_from(micros.max(0) / MICROS_A_DOLLAR).map_err(|_| FoodStampsError::Arithmetic)
     };
-    let mut rows = BTreeMap::new();
     for resident in &transition.state.final_demand_principals {
         if !matches!(resident.location, EconomicLocation::County(_)) {
             continue;
         }
         let id = resident.id;
-        let Some(&(needs, food)) = costs.get(&id) else {
+        let (Some(row), Some(&(needs, food))) = (rows.get_mut(&id), costs.get(&id)) else {
             continue;
         };
         let savings = economy
             .book
             .cash(AccountId::Household(id))
             .map_err(|_| FoodStampsError::Arithmetic)?;
-        rows.insert(
-            id,
-            [
-                dollars(needs)?,
-                dollars(food)?,
-                dollars(incomes.get(&id).copied().unwrap_or(0))?,
-                dollars(savings.micro_units())?,
-                children.get(&id).copied().unwrap_or(0),
-                jobless.get(&id).copied().unwrap_or(0),
-            ],
-        );
+        row[2..].copy_from_slice(&[
+            dollars(needs)?,
+            dollars(food)?,
+            dollars(incomes.get(&id).copied().unwrap_or(0))?,
+            dollars(savings.micro_units())?,
+            children.get(&id).copied().unwrap_or(0),
+            jobless.get(&id).copied().unwrap_or(0),
+        ]);
     }
     Ok(rows)
 }
@@ -412,6 +423,9 @@ pub(crate) fn publish(
             EffectExecutor::observed(context.types, context.enums, EVIDENCE_RULE, &mut log);
         for household in composition.households() {
             let principal = household.principal();
+            let Some(row) = evidence.get(&principal) else {
+                continue;
+            };
             let carrier = |cause| FoodStampsError::Carrier {
                 household: principal,
                 cause,
@@ -419,8 +433,7 @@ pub(crate) fn publish(
             let node =
                 material_staffing::resolve_node(graph, context, household.subject(), "HOUSEHOLD")
                     .map_err(carrier)?;
-            let row = evidence.get(&principal).copied().unwrap_or_default();
-            for (field, count) in EVIDENCE.into_iter().zip(row) {
+            for (field, &count) in EVIDENCE.into_iter().zip(row) {
                 if whole_at(graph, context, node, field).map_err(carrier)? == count {
                     continue;
                 }

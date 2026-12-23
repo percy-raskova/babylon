@@ -19,6 +19,9 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       can hold organizations: "this is what makes an organization more like
       an institution" (R5).
     - >-
+      Director, 2026-12-23 17:30Z, told that building this waited for her
+      playtest: "you can build it in parallel with the rest" (R6).
+    - >-
       The organization design of 2026-08-11 (ADR196): one `ORGANIZATION` node
       type for every organization, kind as content, institutionality computed
       and never a type.
@@ -72,10 +75,9 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
         whose rulers live on a cut of what leaves breaks away (ADR392 B1 and
         B2, once it merges).
 
-    R4. NAMES COME BEFORE CARDS. After the Director's playtest, step 1 of the
-    build order comes before the card system's next stage. This moves the
-    ruling of 2026-12-22 ("Cards first") by one step. The rest of that order
-    stands.
+    R4. NAMES COME BEFORE CARDS. Step 1 of the build order comes before the
+    card system's next stage. This moves the ruling of 2026-12-22 ("Cards
+    first") by one step. The rest of that order stands.
 
     R5. HOLDING ORGANIZATIONS MAKES ONE MORE LIKE AN INSTITUTION. The more
     organizations it holds, the more it works like one. The game counts this
@@ -84,6 +86,9 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     the four ties to a bloc (consent, people, money, protection) still say
     which side an institution serves. How parts weigh against the four ties
     is open.
+
+    R6. BUILDING STARTS NOW, beside the other open work. It no longer waits
+    for the Director's playtest. Card stages still do.
 
     THE ONTOLOGY
 
@@ -135,8 +140,8 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     tables go beside it: actors, part of, and acts with a column for each
     field of K4.
 
-    THE BUILD ORDER. All of it waits for the Director's playtest. Each step
-    leaves a playable game.
+    THE BUILD ORDER. Building starts now (R6), with one pull request a step.
+    Each step leaves a playable game.
       1. One name for everybody: one id and one row for each actor, and a
          target on every act. No rule changes.
       2. Businesses act: companies become organizations, and their refusals,
@@ -147,7 +152,7 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
          graph-shape verbs that the cards need.
       5. The big ones open up: public agencies (ADR331), then the states and
          movements inside each region abroad (ADR334, ADR392 B9).
-    Steps 2 and 3 run beside the first card stages.
+    The card stages wait for the Director's playtest and build on these steps.
   map: |
     Kind; in memory on dev; in the database; state.
       - The player's and the aid organizations; `ORGANIZATION` node, three

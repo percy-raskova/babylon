@@ -56,6 +56,9 @@ impl LandlordPeriodBody {
     }
 
     /// The decision's digest: the body's JSON under its domain.
+    ///
+    /// # Panics
+    /// Never: a landlord's body has no map key and no field that can fail to be written.
     #[must_use]
     pub fn digest(&self) -> [u8; 32] {
         let mut preimage = Vec::from(&b"babylon.landlord-period.v1\0"[..]);

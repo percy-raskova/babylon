@@ -1025,6 +1025,25 @@ fn write_bodies(
     Ok(())
 }
 
+/// A household put out of its home, with none it can pay for, goes without (ADR430). No provision of money
+/// houses it, so it stands as one short of a service. `unhoused` is a group's households without a home, of all
+/// its households.
+fn go_without_a_home(
+    standing: &mut Standing,
+    unhoused: Option<&(u64, u64)>,
+) -> Result<(), ClassOrientationError> {
+    let Some((homeless, households)) = unhoused else {
+        return Ok(());
+    };
+    let share = unmet_share(*homeless, (*households).max(1));
+    if standing.without.max(share)? != standing.without {
+        standing.without = share;
+        standing.clears = false;
+        standing.short_of_service = true;
+    }
+    Ok(())
+}
+
 /// Orient every household of the class hypergraph for one closed period.
 ///
 /// # Errors
@@ -1061,19 +1080,7 @@ pub fn apply_class_orientation(
             clears: true,
             ..Standing::default()
         });
-        // A household put out of its home, with none it can pay for, goes without (ADR430).
-        // No provision of money houses it, so it stands as one short of a service.
-        let unhoused = receipts
-            .unhoused
-            .get(&principal)
-            .map_or_else(Share::default, |(homeless, households)| {
-                unmet_share(*homeless, (*households).max(1))
-            });
-        if standing.without.max(unhoused)? != standing.without {
-            standing.without = unhoused;
-            standing.clears = false;
-            standing.short_of_service = true;
-        }
+        go_without_a_home(&mut standing, receipts.unhoused.get(&principal))?;
         let stake = receipts.stakes.get(household).copied().unwrap_or_default();
         standing.rent_share = rent_share(&stake)?;
         let won_raise = standing.won_order;

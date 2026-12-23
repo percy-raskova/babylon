@@ -17,7 +17,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    apportion_homes, AccountId, CashAccount, CompanyId, FinalDemandPrincipalId, HomesTerms,
+    self as engine, AccountId, CashAccount, CompanyId, FinalDemandPrincipalId, HomesTerms,
     InstitutionLocation, OrganizationAccountId,
 };
 use babylon_practice_contract::OrganizerCountyLandlord;
@@ -26,8 +26,9 @@ use babylon_tick::homes::{
     MORTGAGE, OWNED_HOMES, SHARE, STRIKE_END, TENANCY, TENANCY_COUNTS, TENANCY_MONEY, UNHOUSED,
 };
 use std::collections::BTreeMap;
+use std::result::Result as StdResult;
 
-type Result<T> = std::result::Result<T, NationalOpeningError>;
+type Result<T> = StdResult<T, NationalOpeningError>;
 
 /// The name of the node of the court that hears the county's cases for possession.
 pub const COURT_NODE: &str = "housing-court-26163";
@@ -169,7 +170,10 @@ fn carved(subject: &StableElementKey) -> bool {
 /// The county's landlords by name, for the organization's record: each named one, and each kind of the many small
 /// ones as one row no act may name.
 #[must_use]
-pub fn county_landlords(policy: &GameHomesPolicy) -> Vec<OrganizerCountyLandlord> {
+pub fn county_landlords(policy: Option<&GameHomesPolicy>) -> Vec<OrganizerCountyLandlord> {
+    let Some(policy) = policy else {
+        return Vec::new();
+    };
     let named = policy
         .landlords
         .iter()
@@ -237,7 +241,7 @@ fn landlords(
     };
     for row in &policy.landlords {
         let let_homes = bps(row.homes, to_let)?;
-        let let_to = apportion_homes(let_homes, &left);
+        let let_to = engine::apportion_homes(let_homes, &left);
         if let_to.iter().sum::<u64>() != let_homes {
             return Err(NationalOpeningError::Policy);
         }

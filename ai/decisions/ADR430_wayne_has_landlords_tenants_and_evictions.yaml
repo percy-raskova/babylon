@@ -2,7 +2,7 @@ ADR430_wayne_has_landlords_tenants_and_evictions:
   status: accepted
   date: '2026-12-23'
   title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
-  issue: PER-371
+  issue: PER-426
   evidence_class: Designed (the figures of the [homes] table, each with its source or its three grounds; the shape is ADR315's)
   authority:
     - >-

@@ -17,6 +17,7 @@ use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingNodeBinding,
     EMPLOYED_POPULATION, RESERVE_POPULATION,
 };
+use crate::material_world::MaterialWorldRegister;
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -43,6 +44,7 @@ use babylon_practice_contract::{
 use std::collections::BTreeMap;
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
+use std::result::Result as StdResult;
 
 /// The native composition's governed rule identity.
 pub const HOMES_ID: &str = "homes/period";
@@ -170,7 +172,7 @@ impl From<EvalError> for HomesError {
     }
 }
 
-type Result<T> = std::result::Result<T, HomesError>;
+type Result<T> = StdResult<T, HomesError>;
 
 fn account(domain: &str, scope: &str, landlord: &str) -> OrganizationAccountId {
     let text = format!("babylon.{domain}.v1\0{scope}\0{landlord}");
@@ -383,13 +385,61 @@ fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     Ok(())
 }
 
+/// The account a household node keeps its money in.
+fn account_of(
+    principals: &BTreeMap<NodeId, FinalDemandPrincipalId>,
+    node: NodeId,
+) -> Result<FinalDemandPrincipalId> {
+    principals
+        .get(&node)
+        .copied()
+        .ok_or(HomesError::Missing("a household's account"))
+}
+
+/// Each landlord's owners, with the share each holds.
+fn holders(
+    graph: &impl GraphSubstrate,
+    principals: &BTreeMap<NodeId, FinalDemandPrincipalId>,
+) -> Result<BTreeMap<NodeId, Vec<(FinalDemandPrincipalId, u64)>>> {
+    let mut owners = BTreeMap::new();
+    for hyperedge in graph.hyperedges(HOLDERS) {
+        let (landlord, households) = anchored(graph, hyperedge, LANDLORD, "HOUSEHOLD")?;
+        let mut rows = Vec::with_capacity(households.len());
+        for node in households {
+            let share = whole(graph.membership_attribute(hyperedge, node, SHARE)?, SHARE)?;
+            rows.push((account_of(principals, node)?, share));
+        }
+        owners.insert(landlord, rows);
+    }
+    Ok(owners)
+}
+
 impl Homes {
+    /// The homes a period opens with, and what the organization did at a landlord's homes in the period before,
+    /// which stands as this period's rent falls due.
+    ///
+    /// # Errors
+    /// As [`Self::read`].
+    pub(crate) fn open(
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        composition: &StaffingComposition,
+        opening: &MaterialWorldRegister,
+    ) -> Result<Option<Self>> {
+        let mut homes = Self::read(graph, context, composition, opening.state())?;
+        let act = opening.organizer_state().and_then(|state| state.tenant_act);
+        if let (Some(homes), Some(act)) = (&mut homes, act) {
+            homes.tenants_act(act);
+        }
+        Ok(homes)
+    }
+
     /// The homes on the graph as the period opens; none where the graph holds no `TENANCY`.
     ///
     /// # Errors
     /// Refuses an undeclared field, a hyperedge of another shape, a landlord without its tenancy, or a stored
     /// figure that is not whole.
-    pub(crate) fn read(
+    fn read(
         graph: &impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         composition: &StaffingComposition,
@@ -407,22 +457,7 @@ impl Homes {
             let node = material_staffing::resolve_node(graph, context, row.subject(), "HOUSEHOLD")?;
             principals.insert(node, row.principal());
         }
-        let principal = |node: NodeId| {
-            principals
-                .get(&node)
-                .copied()
-                .ok_or(HomesError::Missing("a household's account"))
-        };
-        let mut owners: BTreeMap<NodeId, Vec<(FinalDemandPrincipalId, u64)>> = BTreeMap::new();
-        for hyperedge in graph.hyperedges(HOLDERS) {
-            let (landlord, households) = anchored(graph, hyperedge, LANDLORD, "HOUSEHOLD")?;
-            let mut rows = Vec::with_capacity(households.len());
-            for node in households {
-                let share = whole(graph.membership_attribute(hyperedge, node, SHARE)?, SHARE)?;
-                rows.push((principal(node)?, share));
-            }
-            owners.insert(landlord, rows);
-        }
+        let mut owners = holders(graph, &principals)?;
         let mut book = Book {
             terms,
             groups: Vec::new(),
@@ -434,21 +469,19 @@ impl Homes {
             let (node, households) = anchored(graph, tenancy, LANDLORD, "HOUSEHOLD")?;
             let mut tenants = Vec::with_capacity(households.len());
             for household in households {
-                let at = match groups.iter().position(|known| *known == household) {
-                    Some(at) => at,
-                    None => {
-                        book.groups.push(Group {
-                            principal: principal(household)?,
-                            households: 0,
-                            owned: node_count(graph, household, OWNED_HOMES)?,
-                            unhoused: node_count(graph, household, UNHOUSED)?,
-                            out_of_work: (0, 0),
-                            wages: 0,
-                        });
-                        groups.push(household);
-                        groups.len() - 1
-                    }
-                };
+                let known = groups.iter().position(|known| *known == household);
+                let at = known.unwrap_or(groups.len());
+                if known.is_none() {
+                    book.groups.push(Group {
+                        principal: account_of(&principals, household)?,
+                        households: 0,
+                        owned: node_count(graph, household, OWNED_HOMES)?,
+                        unhoused: node_count(graph, household, UNHOUSED)?,
+                        out_of_work: (0, 0),
+                        wages: 0,
+                    });
+                    groups.push(household);
+                }
                 tenants.push(read_tenancy(graph, tenancy, household, at)?);
             }
             let name = node_name(context, node)?;
@@ -511,7 +544,7 @@ impl Homes {
 
     /// What the organization did at a landlord's homes in the period before: it met the tenants, called a rent
     /// strike or ended one. A landlord the graph does not hold changes nothing.
-    pub(crate) fn tenants_act(&mut self, act: OrganizerTenantAct) {
+    fn tenants_act(&mut self, act: OrganizerTenantAct) {
         let reached = self.book.terms.meeting_homes;
         let Some(landlord) = self
             .places

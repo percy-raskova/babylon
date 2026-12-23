@@ -13,7 +13,7 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    tenant_act, tenant_refusal, CausalEvent, EventDecision, LandlordPeriodBody, OrganizerChoice,
+    self as contract, CausalEvent, EventDecision, LandlordPeriodBody, OrganizerChoice,
     OrganizerCountyLandlord, OrganizerLandlord, OrganizerRefusal, OrganizerRentStrikeEnd,
     HOMES_EVICTED, HOMES_FILED, HOMES_RECEIVER, HOMES_STRIKE_ENDED, HOMES_STRIKE_LOST,
     HOMES_STRIKE_WON,
@@ -28,7 +28,7 @@ pub(super) const TITLE: &str = "Tenants and landlords";
 pub(super) const QUESTION: &str =
     "Whose tenants do we organize, and can a rent strike beat that landlord?";
 
-const ACTS: &str = "Meet the tenants · homes join the tenants' committee.\nCall a rent strike · the committee puts its rent aside from the next collection on. A landlord that can no longer pay its lender gives way and cuts the rent. One that owes nobody can wait for the court, which orders the rent paid over after three periods.\nEnd the strike · the rent put aside goes to the landlord.";
+const ACTS: &str = "Meet the tenants · homes join the tenants' committee.\nCall a rent strike · the committee puts its rent aside from the next collection on. Every landlord keeps some money in hand, so the more homes withhold, the sooner it runs out. One that can no longer pay its lender gives way and cuts the rent. One that owes nobody can wait for the court, which in the end orders the rent paid over.\nEnd the strike · the rent put aside goes to the landlord.";
 
 /// Whether the board offers the reading: the live view names landlords of the county.
 pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -43,7 +43,7 @@ fn known(view: &OrganizerView, landlord: u64) -> Option<&OrganizerLandlord> {
 /// Why the view refuses an act at a landlord's homes before review, as the contract refuses it. `None` for every
 /// other practice.
 pub(super) fn refusal(view: &OrganizerView, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
-    let act = tenant_act(choice)?;
+    let act = contract::tenant_act(choice)?;
     if view.county_landlords.is_empty() {
         return Some(OrganizerRefusal::TenantsUnavailable);
     }
@@ -54,7 +54,7 @@ pub(super) fn refusal(view: &OrganizerView, choice: OrganizerChoice) -> Option<O
     {
         return Some(OrganizerRefusal::NotACountyLandlord);
     }
-    tenant_refusal(known(view, act.landlord), act.kind)
+    contract::tenant_refusal(known(view, act.landlord), act.kind)
 }
 
 /// Whether one of the reading's controls is shown now, or `None` for any other control: the board's control that
@@ -70,7 +70,7 @@ pub(super) fn control_visible(
             Some(open.lists_boards() && has_entry(client, session))
         }
         OrganizerAction::Choose(choice)
-            if open == OrganizerInspector::Tenants && tenant_act(choice).is_some() =>
+            if open == OrganizerInspector::Tenants && contract::tenant_act(choice).is_some() =>
         {
             Some(
                 super::strike_fund::live_view(client, session)
@@ -338,6 +338,24 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, row: &OrganizerCountyLandlord, ho
             }
         });
     });
+}
+
+/// Why an act at a landlord's homes cannot be ordered.
+pub(super) const fn refusal_words(value: OrganizerRefusal) -> &'static str {
+    match value {
+        OrganizerRefusal::TenantsUnavailable => {
+            "This campaign keeps no landlords of the county, so there are no tenants to meet."
+        }
+        OrganizerRefusal::NotACountyLandlord => {
+            "That is not one landlord of the county we can organize against."
+        }
+        OrganizerRefusal::NoOrganizedTenants => {
+            "No home there is in the tenants' committee yet. Meet the tenants first."
+        }
+        OrganizerRefusal::RentStrikeStands => "A rent strike already stands there.",
+        OrganizerRefusal::NoRentStrike => "No rent strike stands there to end.",
+        _ => "This ruling is unavailable under the current action contract.",
+    }
 }
 
 /// Registers the rows' rebuild.

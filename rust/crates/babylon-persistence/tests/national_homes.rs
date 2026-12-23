@@ -20,6 +20,7 @@ use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeMap;
+use std::time::Instant;
 use uuid::Uuid;
 
 /// One period in the ordinary suite, since each takes about a minute.
@@ -43,9 +44,15 @@ fn session() -> Session {
 }
 
 fn count(graph: &HypergraphStore, node: NodeId, field: &str) -> i64 {
-    let value = graph
-        .node_attribute(node, field)
-        .expect("a landlord's count");
+    whole(
+        graph
+            .node_attribute(node, field)
+            .expect("a landlord's count"),
+    )
+}
+
+/// The graph's count as a whole number.
+fn whole(value: f64) -> i64 {
     format!("{value:.0}").parse().expect("a whole count")
 }
 
@@ -72,15 +79,17 @@ fn holds_together(live: &Session) {
     };
     let scope = live.graph_session().stable_resolver().scenario_scope();
     for tenancy in graph.hyperedges(homes::TENANCY) {
-        let (mut landlord, mut let_homes) = (None, 0.0);
+        let (mut landlord, mut let_homes) = (None, 0_i64);
         for member in graph.members_of(tenancy).expect("members") {
             if graph.node_type_of(member).expect("a type") == homes::LANDLORD {
                 landlord = Some(member);
             } else {
                 let read = |field: &str| {
-                    graph
-                        .membership_attribute(tenancy, member, field)
-                        .expect("a tenancy's count")
+                    whole(
+                        graph
+                            .membership_attribute(tenancy, member, field)
+                            .expect("a tenancy's count"),
+                    )
                 };
                 let behind = read("tenancy/late") + read("tenancy/filed") + read("tenancy/ordered");
                 assert!(behind <= read("tenancy/homes"));
@@ -89,7 +98,7 @@ fn holds_together(live: &Session) {
         }
         let landlord = landlord.expect("a tenancy's landlord");
         let homes_of = count(graph, landlord, "landlord/homes");
-        assert_eq!(count(graph, landlord, "landlord/let"), let_homes as i64);
+        assert_eq!(count(graph, landlord, "landlord/let"), let_homes);
         assert_eq!(
             homes_of,
             count(graph, landlord, "landlord/let") + count(graph, landlord, "landlord/empty")
@@ -116,7 +125,7 @@ fn say(live: &Session, period: u64) {
         .nodes("HOUSEHOLD")
         .into_iter()
         .filter_map(|node| graph.node_attribute(node, homes::UNHOUSED).ok())
-        .map(|value| value as i64)
+        .map(whole)
         .sum();
     println!(
         "HOMES p{period} let {} empty {} behind {} filed {} ordered {} evicted {} unhoused {unhoused} turned-away {} collected ${} taken ${} owed ${} cash ${} receivers {}",
@@ -160,60 +169,9 @@ fn say(live: &Session, period: u64) {
     }
 }
 
-fn purpose_name(purpose: MoneyTransferPurpose) -> String {
-    let text = format!("{purpose:?}");
-    text.split_once('(')
-        .filter(|(kind, _)| *kind != "Cash")
-        .map_or_else(|| text.clone(), |(kind, _)| kind.to_owned())
-}
-
-/// What each tenant group was paid and paid out before its rent and after it, by purpose.
-fn purses(live: &Session, rows: &[babylon_material_circuit::MoneyTransferReceipt]) {
-    use babylon_material_circuit::{MoneyLocation, MoneyTransferPurpose as Purpose};
-    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
-        return;
-    };
-    let groups: std::collections::BTreeSet<AccountId> = rows
-        .iter()
-        .filter(|row| matches!(row.purpose, Purpose::Cash(CashTransferPurpose::Rent)))
-        .filter_map(|row| match row.debit.location {
-            MoneyLocation::Cash(id @ AccountId::Household(_)) => Some(id),
-            _ => None,
-        })
-        .collect();
-    for id in &groups {
-        let opened = economy.book.cash(*id).expect("cash").micro_units() / 1_000_000;
-        let mut before: BTreeMap<String, i128> = BTreeMap::new();
-        let mut after: BTreeMap<String, i128> = BTreeMap::new();
-        let mut rent_seen = false;
-        for row in rows {
-            rent_seen |= matches!(row.purpose, Purpose::Cash(CashTransferPurpose::Rent));
-            for (side, sign) in [(&row.debit, -1), (&row.credit, 1)] {
-                if side.location == MoneyLocation::Cash(*id) {
-                    *if rent_seen { &mut after } else { &mut before }
-                        .entry(purpose_name(row.purpose))
-                        .or_default() += sign * side.delta.micro_units().abs();
-                }
-            }
-        }
-        let whole = |sums: BTreeMap<String, i128>| -> String {
-            sums.into_iter()
-                .map(|(name, sum)| format!("{name} {}", sum / 1_000_000))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        println!(
-            "  PURSE {:.40} opened ${opened} | before rent: {} | after: {}",
-            format!("{id:?}"),
-            whole(before),
-            whole(after)
-        );
-    }
-}
-
 /// One period with `choice` committed, or with the standing routine.
 fn step(live: &mut Session, choice: Option<OrganizerChoice>) {
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let (config, state) = (
         live.material().organizer_config().expect("the organizer"),
         live.material()
@@ -252,9 +210,6 @@ fn step(live: &mut Session, choice: Option<OrganizerChoice>) {
         .expect("the period closes");
     let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
         .expect("the receipts decode");
-    if std::env::var_os("BABYLON_HOMES_PURSES").is_some() {
-        purses(live, &receipts.money_transfers);
-    }
     let mut moved: BTreeMap<&str, i128> = BTreeMap::new();
     for row in &receipts.money_transfers {
         let kind = match row.purpose {

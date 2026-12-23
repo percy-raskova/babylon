@@ -2,7 +2,7 @@
 //! strike or lost its rents to its lender, read from the organization's reading of the county's landlords.
 
 use babylon_practice_contract::{
-    CausalEvent, DecisionKind, EventDecision, LandlordPeriodBody, PeriodEventsError,
+    CausalEvent, DecisionKind, EventDecision, EventError, LandlordPeriodBody, PeriodEventsError,
 };
 
 use crate::material_world::MaterialWorldRegister;
@@ -18,7 +18,7 @@ pub(crate) struct HomesPeriodEvents {
 ///
 /// # Errors
 /// The event schema's refusal, or an ordinal past its range.
-pub(crate) fn homes_period_events(
+pub fn homes_period_events(
     opening: &MaterialWorldRegister,
     next: &MaterialWorldRegister,
     ordinal: u32,
@@ -48,9 +48,7 @@ pub(crate) fn homes_period_events(
         if body.writes().is_empty() {
             continue;
         }
-        let ordinal = ordinals
-            .next()
-            .ok_or(babylon_practice_contract::EventError::Arithmetic)?;
+        let ordinal = ordinals.next().ok_or(EventError::Arithmetic)?;
         filed.events.extend(body.event(ordinal)?);
         filed.decisions.push(EventDecision::from_body(
             body.digest(),

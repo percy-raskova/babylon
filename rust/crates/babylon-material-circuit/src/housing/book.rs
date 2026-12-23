@@ -14,12 +14,13 @@ use crate::{
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
+use std::result::Result as StdResult;
 
 const BPS: u128 = 10_000;
 /// Micro-units in a dollar.
 const MICROS: u128 = 1_000_000;
 
-type Result<T> = std::result::Result<T, MaterialCircuitError>;
+type Result<T> = StdResult<T, MaterialCircuitError>;
 
 /// The figures of a place's courts and fights, each a field of the place's node that a mod can change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -267,15 +268,15 @@ impl Payments {
     fn add(
         &mut self,
         kind: HousingPaymentKind,
-        payer: AccountId,
-        payee: AccountId,
+        debtor: AccountId,
+        creditor: AccountId,
         amount: i128,
     ) -> Result<()> {
         if amount < 0 {
             return Err(MaterialCircuitError::Arithmetic);
         }
         if amount > 0 {
-            let row = self.0.entry((kind, payer, payee)).or_insert(0);
+            let row = self.0.entry((kind, debtor, creditor)).or_insert(0);
             *row = row
                 .checked_add(amount)
                 .ok_or(MaterialCircuitError::Arithmetic)?;

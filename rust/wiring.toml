@@ -997,7 +997,7 @@ effect = "A won contract runs 58 periods (PF11): until its last period a call at
 id = "feature/homes-and-rent"
 kind = "feature"
 status = "live"
-producer = "rust/crates/babylon-material-circuit/src/housing/book.rs::HomesBook"
+producer = "rust/crates/babylon-material-circuit/src/housing/payments.rs::settle"
 consumer = "rust/crates/babylon-tick/src/material_replay.rs::Homes"
 effect = "Wayne's tenants pay rent out of each period's wages; those who cannot are filed on, ordered out and removed, and a household without a home goes without (ADR430)."
 

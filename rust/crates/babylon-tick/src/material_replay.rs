@@ -431,6 +431,18 @@ impl MaterialBaseInputs<'_> {
         Ok((effects, transition))
     }
 
+    /// The movement as the period opened, with the hours the period withheld.
+    fn movement(&self, transition: &MaterialCircuitTransition) -> Option<Movement> {
+        let opening = self.opening;
+        Movement::read(
+            opening.organizer_state()?,
+            opening.organizer_journal(),
+            opening.city_pd(),
+            self.forces,
+            &withheld_of(transition),
+        )
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -473,16 +485,7 @@ impl MaterialBaseInputs<'_> {
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
             // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
-            let mut homes = Homes::read(graph, context, composition, self.opening.state())?;
-            // What the organization did at a landlord's homes in the period before stands as this rent falls due.
-            if let (Some(homes), Some(act)) = (
-                &mut homes,
-                self.opening
-                    .organizer_state()
-                    .and_then(|state| state.tenant_act),
-            ) {
-                homes.tenants_act(act);
-            }
+            let mut homes = Homes::open(graph, context, composition, self.opening)?;
             let closed = self.close(
                 &*graph,
                 context,
@@ -519,19 +522,7 @@ impl MaterialBaseInputs<'_> {
                 self.catalog,
                 self.opening,
                 &transition,
-                self.opening
-                    .organizer_state()
-                    .and_then(|state| {
-                        Movement::read(
-                            state,
-                            self.opening.organizer_journal(),
-                            self.opening.city_pd(),
-                            self.forces,
-                            &withheld_of(&transition),
-                        )
-                    })
-                    .as_ref(),
-                &unhoused,
+                (self.movement(&transition).as_ref(), &unhoused),
             )?;
             class_writes.extend(home_writes);
             let mut world = self.opening.prepare_transition(
@@ -596,8 +587,10 @@ fn read_classes(
     catalog: &MaterialCatalog,
     opening: &MaterialWorldRegister,
     transition: &MaterialCircuitTransition,
-    movement: Option<&Movement>,
-    unhoused: &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+    (movement, unhoused): (
+        Option<&Movement>,
+        &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+    ),
 ) -> Result<ClassReadingClose, MaterialBaseError> {
     let refused = |error| MaterialBaseError::ClassReading(error);
     // The ledger stands in the register exactly where the graph carries the class layer; without

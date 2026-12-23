@@ -23,6 +23,7 @@ use crate::economic_catalog::{
 use crate::national_ages::NationalAgeReference;
 use crate::national_cohorts::NationalCohortReference;
 use crate::national_counties::NationalCountyReference;
+use crate::national_economy::homes::HomesOpening;
 use crate::national_household_allocation::{HouseholdAllocationError, HouseholdBudgetKey};
 use crate::national_households::NationalHouseholdReference;
 use crate::national_resident_allocation::AllocationError;
@@ -243,6 +244,16 @@ pub fn build_national_opening(
 }
 
 impl<'a> Builder<'a> {
+    /// The county's homes, with their landlords' money taken out of their owners'.
+    fn wire_homes(&mut self, companies: Option<&CompanyCapture>) -> Result<Option<HomesOpening>> {
+        crate::national_economy::homes::wire(
+            &mut self.opening,
+            &self.household_keys,
+            companies,
+            self.policy.homes.as_ref(),
+        )
+    }
+
     pub(super) fn finish(
         self,
         counties: &NationalCountyReference,
@@ -333,12 +344,7 @@ impl<'a> Builder<'a> {
             .transpose()
             .map_err(NationalOpeningError::Treasury)?;
         // The landlords' money comes out of their owners' (ADR430), before the detail counts the households' cash.
-        let homes = crate::national_economy::homes::wire(
-            &mut builder.opening,
-            &builder.household_keys,
-            companies.as_ref(),
-            policy.homes.as_ref(),
-        )?;
+        let homes = builder.wire_homes(companies.as_ref())?;
         // The background workplace rows report each site's cash after its opening transfer.
         let detail = super::detail::partition(&builder, &builder.aid)?;
         if policy.economy_adjustment {
@@ -618,7 +624,7 @@ pub(in crate::national_economy) fn sum_amount(left: Currency, right: Currency) -
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NationalOpening {
     /// The county's homes and their landlords, where the policy writes `[homes]` (ADR430).
-    pub homes: Option<crate::national_economy::homes::HomesOpening>,
+    pub homes: Option<HomesOpening>,
     pub companies: Option<CompanyCapture>,
     pub finances: Option<CompanyFinances>,
     pub representation: NationalGenerationWitness,

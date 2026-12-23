@@ -6,7 +6,8 @@ use babylon_circuit_worlds::{doubled, Household, Kind, Place, Workplace};
 use babylon_material_circuit::{
     self as engine, AccountId, CashTransferPurpose, FinalDemandPrincipalId, HomesBook, HomesGroup,
     HomesLandlord, HomesTenancy, HomesTerms, MaterialCircuitError, MaterialCircuitTransition,
-    MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, PeriodCloseInputs, StrikeEnd,
+    MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, PeriodCloseInputs, PeriodOrders,
+    StrikeEnd,
 };
 use std::collections::BTreeSet;
 
@@ -186,7 +187,7 @@ fn no_homes_close_as_before() {
     let period = period();
     let (none, homes) = close(&period, None).expect("the close");
     assert_eq!(homes, None);
-    let old = support::close(&period, &engine::PeriodOrders::none(1)).expect("the close");
+    let old = support::close(&period, &PeriodOrders::none(1)).expect("the close");
     assert_eq!(format!("{none:?}"), format!("{:?}", old.transition));
 }
 

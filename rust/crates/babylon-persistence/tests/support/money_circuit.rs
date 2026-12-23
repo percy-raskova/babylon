@@ -173,6 +173,7 @@ impl Flow {
             Self::MutualAid => "mutual aid",
             Self::Transport => "transport services",
             Self::TradeCredit => "bills between businesses",
+            Self::Rent => "rent and what landlords pay out of it",
         }
     }
 }

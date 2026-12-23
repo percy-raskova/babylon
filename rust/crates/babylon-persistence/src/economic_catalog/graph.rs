@@ -1,7 +1,7 @@
 //! Native instances use the ordinary BSL declaration/type admission path.
 
 use super::national::NationalSources;
-use super::{EconomicCatalogError, EconomicOpening};
+use super::{EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
 use crate::national_economy::homes::HomesOpening;
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
@@ -121,17 +121,7 @@ pub(super) fn national_seed(
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
     }
     for household in &opening.households {
-        let mut fields = vec![
-            attribute("household/persons", household.persons)?,
-            attribute("household/households", household.households)?,
-        ];
-        if let Some(homes) = &sources.homes {
-            fields.extend(
-                homes
-                    .household(household.principal_id)
-                    .map_err(EconomicCatalogError::NationalOpening)?,
-            );
-        }
+        let fields = household_fields(household, sources.homes.as_ref())?;
         nodes.push(node(scope, &household.subject, "HOUSEHOLD", fields)?);
     }
     for pool in &opening.staffing {
@@ -183,6 +173,25 @@ pub(super) fn national_seed(
         )?);
     }
     GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
+}
+
+/// A household's opening fields: its persons and households, and where the country has homes, whose they are.
+fn household_fields(
+    household: &EconomicHouseholdSeed,
+    homes: Option<&HomesOpening>,
+) -> Result<Vec<SeedAttribute>> {
+    let mut fields = vec![
+        attribute("household/persons", household.persons)?,
+        attribute("household/households", household.households)?,
+    ];
+    if let Some(homes) = homes {
+        fields.extend(
+            homes
+                .household(household.principal_id)
+                .map_err(EconomicCatalogError::NationalOpening)?,
+        );
+    }
+    Ok(fields)
 }
 
 /// The landlords, their court, and what joins them to their tenants, owners and lender (ADR430).

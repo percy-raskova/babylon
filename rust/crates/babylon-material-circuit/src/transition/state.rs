@@ -1832,9 +1832,7 @@ pub(crate) fn close_funded_production(
     }
     let agency = crate::agency_attendance::reserve(opening, state, agency_inputs, money_transfers)?;
     // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
-    let homes = homes
-        .map(|opened| crate::housing::settle(opened, state, costs, money_transfers))
-        .transpose()?;
+    let homes = crate::housing::settle(homes, state, costs, money_transfers)?;
     let mut markets = MarketTable::default();
     let mut lists = HouseholdLists::open(catalog, state, wage_accruals, &custom)?;
     let (household_demand, household_sale) = if catalog.market_clearing.is_some() {

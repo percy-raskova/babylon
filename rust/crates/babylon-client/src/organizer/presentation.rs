@@ -208,17 +208,11 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "No member works there: a call goes only where we have members."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
-        OrganizerRefusal::TenantsUnavailable => {
-            "This campaign keeps no landlords of the county, so there are no tenants to meet."
-        }
-        OrganizerRefusal::NotACountyLandlord => {
-            "That is not one landlord of the county we can organize against."
-        }
-        OrganizerRefusal::NoOrganizedTenants => {
-            "No home there is in the tenants' committee yet. Meet the tenants first."
-        }
-        OrganizerRefusal::RentStrikeStands => "A rent strike already stands there.",
-        OrganizerRefusal::NoRentStrike => "No rent strike stands there to end.",
+        OrganizerRefusal::TenantsUnavailable
+        | OrganizerRefusal::NotACountyLandlord
+        | OrganizerRefusal::NoOrganizedTenants
+        | OrganizerRefusal::RentStrikeStands
+        | OrganizerRefusal::NoRentStrike => super::tenants::refusal_words(value),
         OrganizerRefusal::StrikeUnderContract => {
             "Our contract covers that workplace: no call there until its last period has passed."
         }
@@ -251,6 +245,21 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::DoctrineLineMissing => {
             "Our declared line does not open this act. Declare a node that opens it first, in Doctrine and the State."
         }
+        OrganizerRefusal::CampaignUnavailable
+        | OrganizerRefusal::NoCampaign
+        | OrganizerRefusal::CampaignStanding
+        | OrganizerRefusal::PastFilingPeriod
+        | OrganizerRefusal::PetitionShort
+        | OrganizerRefusal::FilingFeeUncovered
+        | OrganizerRefusal::NoMemberToName
+        | OrganizerRefusal::CandidacyStands
+        | OrganizerRefusal::NoSeat => election_refusal(value),
+    }
+}
+
+/// Why an act of the election or of our seat cannot be ordered.
+const fn election_refusal(value: OrganizerRefusal) -> &'static str {
+    match value {
         OrganizerRefusal::CampaignUnavailable => {
             "No election is left to run in: the county holds none in this campaign."
         }
@@ -266,6 +275,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::NoMemberToName => "No member of ours to name for this.",
         OrganizerRefusal::CandidacyStands => "We already stand a candidate for this seat.",
         OrganizerRefusal::NoSeat => "We hold no seat to move a bill from.",
+        _ => "This ruling is unavailable under the current action contract.",
     }
 }
 

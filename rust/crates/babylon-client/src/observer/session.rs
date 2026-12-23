@@ -86,6 +86,9 @@ pub struct ObserverSession {
     pub(super) pending_request: Option<u64>,
     pub(super) next_request: u64,
     pub(crate) lifecycle: LifecycleState,
+    /// The small campaign that a first launch opens behind the title, when the player has none.
+    /// It is never the player's saved game.
+    placeholder: Option<CampaignId>,
 }
 
 impl ObserverSession {
@@ -112,7 +115,18 @@ impl ObserverSession {
             pending_request: None,
             next_request: 1,
             lifecycle: LifecycleState::new(),
+            placeholder: None,
         }
+    }
+
+    /// Mark the campaign of a first launch as one that the player never started.
+    pub(crate) const fn mark_placeholder(&mut self) {
+        self.placeholder = Some(self.campaign);
+    }
+
+    /// Whether the open campaign is the one that a first launch put behind the title.
+    pub(crate) fn is_placeholder(&self) -> bool {
+        self.placeholder == Some(self.campaign)
     }
 
     #[must_use]

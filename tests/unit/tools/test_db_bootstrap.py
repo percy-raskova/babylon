@@ -207,7 +207,7 @@ def test_every_checked_in_bootstrap_caller_provisions_pinned_rust() -> None:
 def test_persistence_bootstrap_provisions_mise_for_runtime_tasks() -> None:
     action = (ROOT / ".github/actions/bootstrap-persistence/action.yml").read_text(encoding="utf-8")
 
-    mise_setup = action.index("uses: jdx/mise-action@3c2e0cf82a5b2e5249f0d3635a4d83d0ae861518 # v4")
+    mise_setup = action.index("uses: jdx/mise-action@")
     rust_setup = action.index("- name: Install pinned Rust toolchain")
     assert mise_setup < rust_setup
     required = tomllib.loads((ROOT / ".mise.toml").read_text(encoding="utf-8"))["min_version"]

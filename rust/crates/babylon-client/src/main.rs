@@ -17,10 +17,12 @@ fn main() {
         }
         CliRequest::Windowed {
             initial_target,
+            first_launch,
             qualification_control,
             god_mode,
         } => AppMode::Windowed {
             initial_target,
+            first_launch,
             qualification_control,
             god_mode,
         },

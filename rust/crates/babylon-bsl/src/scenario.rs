@@ -5489,13 +5489,11 @@ mod tests {
     fn a_fractional_seed_into_an_int_field_is_refused_with_the_pinned_verbatim_message() {
         // The descriptor refactor (Train B item 3, deviation 1) drifted
         // every `attribute_value`-family message by two backticks and every
-        // gate stayed green — the one committed verbatim record,
-        // consciousness-ternary-conformance.bscn:101-106's comment quoting
-        // this exact refusal, is not executable. This assertion is the FULL
+        // gate stayed green, because the one verbatim record then was a
+        // scenario comment, which does not execute. This assertion is the FULL
         // string, not a substring: the descriptor self-quotes ("node `…`")
         // and the family's format strings name `{local}` bare, so the
-        // emitted bytes are the pre-Task-3 rendering the .bscn comment
-        // quotes. If this message's text ever changes again, this test — not
+        // emitted bytes are the pre-Task-3 rendering. If this message's text ever changes again, this test — not
         // a comment — is what goes red.
         let source = r"
 (scenario ft/verbatim-refusal
@@ -5631,8 +5629,8 @@ mod tests {
     // prelude forms were dispatched (a compiler-covered fact — four match
     // arms) but their THREADING into `prepare_rules`'s consumers had zero
     // executable backing behind a claim repeated in five normative places
-    // (§2.13, D157, `load_scenario_with_prelude`'s rustdoc, `load_prelude`'s
-    // rustdoc, `worldview.bscn`'s header). All six prior prelude tests are
+    // (§2.13, D157 and the rustdoc of `load_scenario_with_prelude` and
+    // `load_prelude` among them). All six prior prelude tests are
     // `defenum`-centric; these two close the other three admitted kinds. ----
 
     #[test]

@@ -1022,18 +1022,8 @@ fn inactive_class_receives_no_cost_modifier_write() {
 
 // ---- c07/c08 — the DG-2 readout (PUBLISH, the 2026-08-18 sitting) ----
 
-/// The tie world (the §8a row-1 copies-agree home), single-homed here.
+/// The tie world: three equal-weight organizations over one class.
 const SCENARIO_TIE: &str = include_str!("../content/scenarios/community-tie-conformance.bscn");
-const CONSCIOUSNESS_PACK: &str = include_str!("../content/rules/consciousness.bsl");
-/// The tie world consumes the shared `WorldView` registry through the
-/// declarations prelude (the consciousness suite's own Train-B seam,
-/// #591/D157).
-const WORLDVIEW_PRELUDE: &str = include_str!("../content/declarations/worldview.bscn");
-
-fn practice_worldview_prelude() -> String {
-    scenario::compose_declaration_preludes(&[ORGANIZATION_PRACTICE_PRELUDE, WORLDVIEW_PRELUDE])
-        .expect("the ordered organization and worldview preludes compose")
-}
 
 /// Step 4 (DG-2 landed): c07's contestation is the normalized Shannon
 /// entropy, bit-exact against the mirror — the divisor is the ENGINE's
@@ -1102,46 +1092,18 @@ fn dominant_tendency_breaks_ties_liberal_first() {
     );
 }
 
-/// §8a row 1's copies-agree test: ONE world holding a class AND a
-/// community at a three-way tie — BOTH readouts pick LIBERAL. The class
-/// side is the landed `tv-tie-all-true` witness (NodeId(13) by this
-/// file's declaration order — (0.333333p, 0.333333p, 0.333333p) seeded,
-/// its pack-era writes move l by one ulp, and the ruled 1e-6 tie order
-/// still picks LIBERAL); the community side's tie is COMPUTED exact (three
-/// equal-weight orgs, one per tendency: 0.5/1.5 per arm, bit-identical
-/// components). The mutation (swap the tie order in ONE pack) reds exactly
-/// this.
+/// An exact three-way tie: three equal-weight organizations, one per
+/// tendency, give bit-identical shares (0.5/1.5 each), and the ruled tie
+/// order picks LIBERAL.
 #[test]
-fn dominant_tendency_ties_match_the_class_surface_rule() {
-    let co_loaded = format!("{CONSCIOUSNESS_PACK}\n{PACK}");
-    let mut graph = HypergraphStore::new();
-    let mut sink = CollectingSink::default();
-    babylon_tick::run_once_into_with_prelude(
-        SCENARIO_TIE,
-        &practice_worldview_prelude(),
-        &co_loaded,
-        &mut graph,
-        &mut sink,
-    )
-    .expect("the tie world ticks under both packs");
-    // The community's readout: ConsciousnessTendency/LIBERAL is ordinal 0.
-    let comm = graph
-        .hyperedge_attribute(HyperedgeId(0), "community/dominant-tendency")
-        .expect("c08 wrote the tied community's readout");
+fn dominant_tendency_breaks_an_exact_three_way_tie_liberal_first() {
+    let graph = tick(SCENARIO_TIE, PACK);
+    let shares = ["revolutionary", "liberal", "fascist"]
+        .map(|share| he(&graph, 0, &format!("community/{share}")).to_bits());
+    assert_eq!(shares, [shares[0]; 3], "the three shares tie exactly");
     assert_eq!(
-        comm.to_bits(),
+        he(&graph, 0, "community/dominant-tendency").to_bits(),
         (0.0_f64).to_bits(),
         "c08: LIBERAL (ordinal 0)"
-    );
-    // The class surface's readout on the landed tie witness
-    // (tv-tie-all-true, NodeId(13) by declaration order): WorldView/LIBERAL
-    // is ordinal 1 (REVOLUTIONARY, LIBERAL, FASCIST — the ruled order).
-    let worldview = graph
-        .node_attribute(NodeId(13), "social-class/dominant-worldview")
-        .expect("p8 wrote the tied class's readout");
-    assert_eq!(
-        worldview.to_bits(),
-        (1.0_f64).to_bits(),
-        "p8: LIBERAL (WorldView ordinal 1) — the two readouts agree"
     );
 }

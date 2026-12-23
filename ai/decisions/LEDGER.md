@@ -157,6 +157,7 @@ re-deriving it, and cite the commit.
 | `archive/v0.3.7.1-george-jackson-validated` | 2025-12-11 | The first George Jackson bifurcation model with its empirical validation (ADR016). |
 | `archive/v0.2.3-rent-trinity` | 2026-01-30 | The Rent Trinity economics sprint. |
 | `archive/053-conservation-invariants` | 2026-05-06 | Conservation-invariant property tests. |
+| `966e0e8c2` (the last commit that holds them) | 2026-12-23 | Seven theory packs that never ran in the game, with their tests and worlds, under `rust/crates/babylon-tick/content/rules/`. Read them with `git show 966e0e8c2:<path>`. `consciousness.bsl`, `worldview.bsl` and `solidarity.bsl`: class orientation replaced them (ADR366). `class-dynamics.bsl`: it held no rule, and class is read as a hypergraph (ADR342). `imperial-rent.bsl`: rent in hours and a region that stops sending goods replaced it (ADR365, ADR392). `organization.bsl`: ADR232 barred its scalars, and the roster, the call and the State's forces replaced it (ADR344, ADR347, ADR349, ADR363). `production.bsl`: the national economy replaced it (ADR261, ADR313, ADR314). |
 | this ledger's PR | 2026-12-17 | `docs/agents/adrs/ADR-001` to `ADR-006` (a Python refactoring sequence, numbered apart from `ai/decisions`), the deleted web client's frontend prompts in `docs/agents/`, and the retired `.serena`, `.opencode`, `.specify`, `openwiki` and `.claude/agents/math-debugger.md` agent files. |
 
 ## 5. Every ADR

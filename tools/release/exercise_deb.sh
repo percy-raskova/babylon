@@ -31,7 +31,10 @@ grep -F 'sudo usermod -aG docker "$USER"' /tmp/refused
 groupmod --non-unique --gid "$(stat --format=%g /var/run/docker.sock)" docker
 usermod -aG docker player
 # The first launch fetches City PD's model, and the first period's odds come from it.
+# The database comes out of the package: the runner's Docker holds no copy, and none may be fetched.
+test -z "$(docker image ls --quiet babylon-postgres)"
 play --smoke --preset national-world --decision-model
+test -n "$(docker image ls --quiet babylon-postgres)"
 test -f /home/player/.local/share/babylon/mods/README.md
 # Playing wrote nothing under the installed files.
 # (The slim image drops documentation folders, so dpkg reports those files as missing.)
@@ -42,6 +45,7 @@ project="babylon-preview-$(id -u player)-${VERSION//./-}"
 test -n "$(docker ps --quiet --filter "label=com.docker.compose.project=$project")"
 apt-get remove --yes babylon
 test -z "$(docker ps --all --quiet --filter "label=com.docker.compose.project=$project")"
+test -z "$(docker image ls --quiet babylon-postgres)"
 # Removing the game keeps its saves; the guide says how to delete them.
 docker volume rm "${project}_saves"
 test ! -e /usr/bin/babylon

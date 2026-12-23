@@ -162,6 +162,7 @@ Keep unrelated user changes unchanged. Report an unrelated fault unless the owne
 ## Toolchain and host safety
 
 Use native libraries and `.mise.toml`, `mise.lock`, and `.python-version` pins (ADR252). Install with `mise install --locked` and `mise run install`.
+Before you add, pin or update anything Babylon fetches, read `docs/agents/dependencies.md`. `mise run check:pins` enforces it.
 Run Cargo from `rust/` to use `rust-toolchain.toml`. Reference tools use `mise exec -- uv run --frozen python` in the project `.venv`. The builder checks SQLite 3.53.1.
 
 Do not set `PYTHONPATH`. Run heavy gates uncapped and serially. Keep `BLAS=1`.

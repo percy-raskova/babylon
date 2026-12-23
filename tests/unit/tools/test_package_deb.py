@@ -11,6 +11,8 @@ import pytest
 from tools.release import package_deb as package
 from tools.release import package_linux
 
+IMAGE = "babylon-postgres:0123456789abcdef"
+
 
 def field(deb: Path, name: str) -> str:
     return subprocess.run(
@@ -31,7 +33,8 @@ def download(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (tree / "babylon").chmod(0o755)
     (tree / "README.md").write_text("the guide\n")
     (tree / "notices/LICENSING.md").write_text("the licences\n")
-    (tree / "release.json").write_text(json.dumps({"version": "0.4.0"}))
+    release = {"version": "0.4.0", "database_image": IMAGE}
+    (tree / "release.json").write_text(json.dumps(release))
     archive = tmp_path / "babylon-0.4.0-linux-x86_64.tar.gz"
     package_linux.archive_tree(tree, archive, 1_700_000_000)
     return archive
@@ -118,7 +121,11 @@ def test_the_package_changes_no_account_and_removing_it_keeps_saves(
     docker.chmod(0o755)
     environment = {"PATH": f"{docker.parent}:/usr/bin:/bin"}
     subprocess.run([str(scripts / "prerm"), "remove"], check=True, env=environment)
-    assert commands.read_text().splitlines()[1:] == ["stop --time 60 aaa", "rm aaa"]
+    assert commands.read_text().splitlines()[1:] == [
+        "stop --time 60 aaa",
+        "rm aaa",
+        f"image rm {IMAGE}",
+    ]
     assert "volume" not in commands.read_text()
     commands.unlink()
     subprocess.run([str(scripts / "prerm"), "failed-upgrade"], check=True, env=environment)

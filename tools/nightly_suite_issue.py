@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep one GitHub issue in step with the nightly full-suite result on dev.
+"""Keep one GitHub issue in step with a nightly result on dev: the full suite, or the release run.
 
 A red run opens the issue, or comments on the one already open. Either way
 the issue carries the ``red`` label (created if missing) and is pinned to the
@@ -8,6 +8,9 @@ closes it. A cancelled or skipped run changes nothing. The issue names the
 failed jobs and the failing tests from the Rust nextest report. Stdlib only;
 GitHub calls go through ``gh`` with the job's GITHUB_TOKEN (``gh api`` for
 REST, ``gh issue pin``/``unpin`` for pinning, which REST does not offer).
+
+The release run reports from a second workflow once it has ended, so ``SUITE_NAME`` names the suite and
+``SUITE_RUN_ID``, ``SUITE_RUN_ATTEMPT`` and ``SUITE_SHA`` name the run that ended.
 """
 
 from __future__ import annotations
@@ -21,20 +24,26 @@ import zipfile
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
-TITLE_PREFIX: Final = "Nightly full suite failing"
-TITLE: Final = f"{TITLE_PREFIX} on dev"
+DEFAULT_SUITE: Final = "full suite"
 LABEL: Final = "nightly-red"
 LABEL_COLOR: Final = "b60205"
 RED_LABEL: Final = "red"
 RED_LABEL_COLOR: Final = "d73a4a"
 LABELS: Final = (
-    (LABEL, LABEL_COLOR, "Nightly full suite is red"),
+    (LABEL, LABEL_COLOR, "A nightly run on dev is red"),
     (RED_LABEL, RED_LABEL_COLOR, "Red alert: a gate is failing on dev"),
 )
 MAX_LISTED: Final = 50
+# A job's result says "failure" for each of these; a whole run's conclusion tells them apart.
+RED_RESULTS: Final = frozenset({"failure", "timed_out", "startup_failure"})
 FAILED_CONCLUSIONS: Final = frozenset(
     {"failure", "timed_out", "cancelled", "startup_failure", "action_required"}
 )
+
+
+def title(suite: str) -> str:
+    """The issue's title, which also finds it again."""
+    return f"Nightly {suite} failing on dev"
 
 
 def failed_jobs(jobs: Iterable[Mapping[str, Any]]) -> list[str]:
@@ -59,10 +68,15 @@ def rust_failures(archive: bytes | None) -> tuple[list[str], int]:
 
 
 def render_failure(
-    run_url: str, sha: str, jobs: Sequence[str], tests: Sequence[str], test_count: int
+    suite: str,
+    run_url: str,
+    sha: str,
+    jobs: Sequence[str],
+    tests: Sequence[str],
+    test_count: int,
 ) -> str:
     """Render the issue body or comment for one red run."""
-    lines = [f"The nightly full suite failed on `dev` at `{sha}`.", "", f"Run: {run_url}", ""]
+    lines = [f"The nightly {suite} failed on `dev` at `{sha}`.", "", f"Run: {run_url}", ""]
     lines.append("Failed jobs:")
     lines.extend(f"- {name}" for name in jobs[:MAX_LISTED])
     if not jobs:
@@ -74,34 +88,31 @@ def render_failure(
             lines.append(
                 f"- and {test_count - min(len(tests), MAX_LISTED)} more in the run's report"
             )
-    lines += [
-        "",
-        "Rerun one failure locally with `mise run rust:test:q -- -E 'test(=NAME)'`.",
-        "This issue closes when a later nightly run is green.",
-    ]
+        lines += ["", "Rerun one locally with `mise run rust:test:q -- -E 'test(=NAME)'`."]
+    lines += ["", "This issue closes when a later nightly run is green."]
     return "\n".join(lines) + "\n"
 
 
-def render_recovery(run_url: str, sha: str) -> str:
+def render_recovery(suite: str, run_url: str, sha: str) -> str:
     """Render the closing comment for a green run."""
-    return f"The nightly full suite is green again on `dev` at `{sha}`.\n\nRun: {run_url}\n"
+    return f"The nightly {suite} is green again on `dev` at `{sha}`.\n\nRun: {run_url}\n"
 
 
 def plan(result: str, open_issue: int | None) -> str:
     """Choose one action: open, comment, close or none."""
     if result == "success":
         return "close" if open_issue is not None else "none"
-    if result == "failure":
+    if result in RED_RESULTS:
         return "comment" if open_issue is not None else "open"
     return "none"
 
 
-def find_open_issue(issues: Iterable[Mapping[str, Any]]) -> int | None:
+def find_open_issue(suite: str, issues: Iterable[Mapping[str, Any]]) -> int | None:
     """Return the oldest open tracking issue, ignoring pull requests."""
     numbers = [
         int(issue["number"])
         for issue in issues
-        if "pull_request" not in issue and str(issue.get("title", "")).startswith(TITLE_PREFIX)
+        if "pull_request" not in issue and issue.get("title") == title(suite)
     ]
     return min(numbers, default=None)
 
@@ -165,16 +176,17 @@ def _rust_report_archive(repo: str, run_id: str, sha: str) -> bytes | None:
 
 def main() -> int:
     repo = os.environ["GITHUB_REPOSITORY"]
-    run_id = os.environ["GITHUB_RUN_ID"]
-    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "1")
-    sha = os.environ["GITHUB_SHA"]
+    suite = os.environ.get("SUITE_NAME", DEFAULT_SUITE)
+    run_id = os.environ.get("SUITE_RUN_ID") or os.environ["GITHUB_RUN_ID"]
+    attempt = os.environ.get("SUITE_RUN_ATTEMPT") or os.environ.get("GITHUB_RUN_ATTEMPT", "1")
+    sha = os.environ.get("SUITE_SHA") or os.environ["GITHUB_SHA"]
     result = os.environ["SUITE_RESULT"]
     run_url = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run_id}"
 
     issues = _gh_json_lines(
         f"repos/{repo}/issues?state=open&labels={LABEL}&per_page=100", "--jq", ".[]"
     )
-    open_issue = find_open_issue(issues)
+    open_issue = find_open_issue(suite, issues)
     action = plan(result, open_issue)
     print(f"suite result={result} open issue={open_issue} action={action}")
     if action == "none":
@@ -184,7 +196,7 @@ def main() -> int:
         _gh_issue(repo, "unpin", str(open_issue))
         _gh(
             f"repos/{repo}/issues/{open_issue}/comments",
-            payload={"body": render_recovery(run_url, sha)},
+            payload={"body": render_recovery(suite, run_url, sha)},
         )
         _gh(
             "-X",
@@ -201,7 +213,7 @@ def main() -> int:
         ".jobs[] | {name, conclusion}",
     )
     tests, test_count = rust_failures(_rust_report_archive(repo, run_id, sha))
-    body = render_failure(run_url, sha, failed_jobs(jobs), tests, test_count)
+    body = render_failure(suite, run_url, sha, failed_jobs(jobs), tests, test_count)
     _ensure_labels(repo)
     if action == "comment":
         assert open_issue is not None
@@ -211,7 +223,7 @@ def main() -> int:
         return 0
     created = _gh(
         f"repos/{repo}/issues",
-        payload={"title": TITLE, "body": body, "labels": [LABEL, RED_LABEL]},
+        payload={"title": title(suite), "body": body, "labels": [LABEL, RED_LABEL]},
     )
     _gh_issue(repo, "pin", str(json.loads(created.stdout)["number"]))
     return 0

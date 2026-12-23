@@ -1,6 +1,9 @@
 services:
   babylon-pg:
-    build: ../docker/postgres
+    # The finished image that came with this download; the launcher loads it once. Docker never
+    # looks for it online, where anyone could publish the name.
+    image: '@DATABASE_IMAGE@'
+    pull_policy: never
     ports:
       - "127.0.0.1::5432"
     environment:

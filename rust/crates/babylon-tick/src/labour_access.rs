@@ -118,7 +118,7 @@ pub enum LabourAccessError {
 }
 
 /// A region's node and whether a rule limits it in the period in hand.
-struct Region {
+struct RegionLane {
     region: ForeignCounterpart,
     node: NodeId,
     limited: bool,
@@ -126,7 +126,7 @@ struct Region {
 
 /// What each region may send in the period in hand.
 pub(crate) struct LabourAccess {
-    regions: Vec<Region>,
+    regions: Vec<RegionLane>,
     limits: Vec<SharedCapacitySupply>,
 }
 
@@ -253,7 +253,7 @@ pub(crate) fn read(
                 grams_per_period: read(LIMIT_GRAMS).map_err(fail)?,
             });
         }
-        access.regions.push(Region {
+        access.regions.push(RegionLane {
             region,
             node,
             limited,

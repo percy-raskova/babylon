@@ -184,23 +184,20 @@ pub(super) fn reading(
         let _ = writeln!(text, "{}", region_line(row));
     }
     text.push('\n');
-    match losses(page).first() {
-        Some((_, first)) => {
-            let _ = writeln!(
+    if let Some((_, first)) = losses(page).first() {
+        let _ = writeln!(
                 text,
                 "AT HOME, SINCE THE FIRST BROKE AWAY\nEach figure is period {}'s, against period {}'s, the last before the break. Other things moved in that time too.",
                 page.period,
                 first.since.saturating_sub(1)
             );
-            for line in home_lines(first.home, page.home) {
-                let _ = writeln!(text, "{line}");
-            }
+        for line in home_lines(first.home, page.home) {
+            let _ = writeln!(text, "{line}");
         }
-        None => {
-            text.push_str("AT HOME\nNo region has broken away.\n");
-            for line in home_lines(page.home, page.home) {
-                let _ = writeln!(text, "{}", line.trim_end_matches(", as before"));
-            }
+    } else {
+        text.push_str("AT HOME\nNo region has broken away.\n");
+        for line in home_lines(page.home, page.home) {
+            let _ = writeln!(text, "{}", line.trim_end_matches(", as before"));
         }
     }
     text.push_str("\nWHERE HOUSEHOLDS TURN\n");

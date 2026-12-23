@@ -8,7 +8,7 @@
 //! enforces, and only a rule limits.
 //!
 //! So that the player can see what the loss does at home, one `COUNTRY` node holds what each close left there:
-//! the counties' people at work and what a person's needed goods cost. While a region is open its node keeps
+//! the counties' people at work, what a person paid for needed goods and how many went without. While a region is open its node keeps
 //! those measures of the last close beside its own shipment; once a rule limits it they stay as they stood, with
 //! the period in which the limit began and the imperial rent of the period before it.
 //!
@@ -53,17 +53,20 @@ pub const LIMITED_SINCE: &str = "region/limited-since";
 pub const OPEN_GRAMS: &str = "region/open-grams";
 /// The counties' people at work as the region's last open period closed.
 pub const OPEN_AT_WORK: &str = "region/open-at-work";
-/// What a person's needed goods cost in the region's last open period, in millionths of the currency unit.
-pub const OPEN_NEEDS_PRICE: &str = "region/open-needs-price";
+/// What a person paid for needed goods in the region's last open period, in millionths of the currency unit.
+pub const OPEN_NEEDS_PAID: &str = "region/open-needs-paid";
+/// The counties' people who went without a needed good in the region's last open period.
+pub const OPEN_WENT_WITHOUT: &str = "region/open-went-without";
 /// The classes' imperial rent in the region's last open period, in millionths of an hour.
 pub const OPEN_RENT: &str = "region/open-rent";
 /// The node type of the country's own measures.
 pub const COUNTRY: &str = "COUNTRY";
 /// The counties' people at work as the last period closed.
 pub const AT_WORK: &str = "country/at-work";
-/// What a person's needed goods cost in the last closed period, in millionths of the currency unit; 0 where
-/// nobody asked a shop for any.
-pub const NEEDS_PRICE: &str = "country/needs-price";
+/// What a person paid for needed goods in the last closed period, in millionths of the currency unit.
+pub const NEEDS_PAID: &str = "country/needs-paid";
+/// The counties' people who went without a needed good in the last closed period.
+pub const WENT_WITHOUT: &str = "country/went-without";
 /// The region's people as the last period closed.
 pub const PERSONS: &str = "region/persons";
 /// The hours they gave on the clock in it.
@@ -73,7 +76,7 @@ pub const HOURS_BACK: &str = "region/hours-back";
 /// The hours that the taxes the region's government collected in it would hire at the region's own wage.
 pub const STATE_HOURS: &str = "region/state-hours";
 /// The fields that only the engine writes.
-pub const ENGINE_FIELDS: [&str; 12] = [
+pub const ENGINE_FIELDS: [&str; 14] = [
     PERSONS,
     HOURS_GIVEN,
     HOURS_BACK,
@@ -82,10 +85,12 @@ pub const ENGINE_FIELDS: [&str; 12] = [
     LIMITED_SINCE,
     OPEN_GRAMS,
     OPEN_AT_WORK,
-    OPEN_NEEDS_PRICE,
+    OPEN_NEEDS_PAID,
+    OPEN_WENT_WITHOUT,
     OPEN_RENT,
     AT_WORK,
-    NEEDS_PRICE,
+    NEEDS_PAID,
+    WENT_WITHOUT,
 ];
 /// Who holds the region's government: a [`Holder`].
 pub const HOLDER: &str = "region/holder";
@@ -225,14 +230,18 @@ pub(crate) struct LabourAccess {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Home {
     at_work: u64,
-    needs_price: u64,
+    needs_paid: u64,
+    went_without: u64,
 }
 
 impl Home {
-    /// Read the counties' people at work and what a person's needed goods cost from a closed period's receipts.
+    /// Read the counties' people at work, what a person paid for needed goods and how many people went without from
+    /// a closed period's receipts.
     ///
-    /// The cost is each needed good's average posted price over the counties' orders of the period, weighted by
-    /// what they asked for, times what the counties' households needed of it, over their residents.
+    /// What is paid is the money that changed hands for units that came: a shop with almost nothing left sells its
+    /// last units very dear (ADR312), and a price on units that nobody got is no cost. A household's people who went
+    /// without are the largest share of any one needed good that went unmet, the fewest it could be, as the class
+    /// orientation counts them.
     /// A world without the regions' lanes has no country node, and reads zeros.
     pub(crate) fn read(
         access: &LabourAccess,
@@ -242,7 +251,8 @@ impl Home {
         if access.regions.is_empty() {
             return Ok(Self {
                 at_work: 0,
-                needs_price: 0,
+                needs_paid: 0,
+                went_without: 0,
             });
         }
         let counties: BTreeSet<_> = opening
@@ -260,41 +270,43 @@ impl Home {
                 at_work = at_work.checked_add(employed).ok_or_else(bad)?;
             }
         }
-        let mut persons = 0_u128;
+        let mut persons = BTreeMap::new();
         for row in &transition.household_lifecycle {
             if counties.contains(&row.principal_id) {
-                persons += u128::from(row.closing.persons().map_err(|_| bad())?);
+                let people = u128::from(row.closing.persons().map_err(|_| bad())?);
+                *persons.entry(row.principal_id).or_insert(0_u128) += people;
             }
         }
-        let mut asked: BTreeMap<_, (u128, u128)> = BTreeMap::new();
-        for row in &transition.household_demand {
-            if counties.contains(&row.principal_id) {
-                let price = u128::try_from(row.unit_price.micro_units()).map_err(|_| bad())?;
-                let quantity = u128::from(row.requested_quantity);
-                let good = asked.entry((row.good_id, row.unit_id)).or_default();
-                good.0 += quantity;
-                good.1 += quantity.checked_mul(price).ok_or_else(bad)?;
-            }
-        }
-        let mut needed: BTreeMap<_, u128> = BTreeMap::new();
+        let mut needed = BTreeSet::new();
+        let mut without: BTreeMap<_, u128> = BTreeMap::new();
         for row in &transition.household_consumption {
-            if counties.contains(&row.principal_id) {
-                *needed.entry((row.good_id, row.unit_id)).or_default() +=
-                    u128::from(row.required_quantity);
+            if row.required_quantity == 0 || !counties.contains(&row.principal_id) {
+                continue;
+            }
+            needed.insert((row.good_id, row.unit_id));
+            let people = persons.get(&row.principal_id).copied().unwrap_or(0);
+            let short = people
+                .checked_mul(u128::from(row.unmet_quantity))
+                .ok_or_else(bad)?
+                / u128::from(row.required_quantity);
+            let most = without.entry(row.principal_id).or_default();
+            *most = (*most).max(short.min(people));
+        }
+        let mut paid = 0_u128;
+        for row in &transition.household_demand {
+            if counties.contains(&row.principal_id) && needed.contains(&(row.good_id, row.unit_id))
+            {
+                let price = u128::try_from(row.unit_price.micro_units()).map_err(|_| bad())?;
+                paid += price
+                    .checked_mul(u128::from(row.fulfilled_quantity))
+                    .ok_or_else(bad)?;
             }
         }
-        let mut cost = 0_u128;
-        for (good, quantity) in needed {
-            let Some((units, spent)) = asked.get(&good).filter(|(units, _)| *units > 0) else {
-                continue;
-            };
-            // The needed units at the average price; money first, so that the division is the last step.
-            cost += quantity.checked_mul(*spent).ok_or_else(bad)? / units;
-        }
-        let needs_price = cost.checked_div(persons).unwrap_or(0);
+        let needs_paid = paid.checked_div(persons.values().sum()).unwrap_or(0);
         Ok(Self {
             at_work,
-            needs_price: u64::try_from(needs_price).map_err(|_| bad())?,
+            needs_paid: u64::try_from(needs_paid).map_err(|_| bad())?,
+            went_without: u64::try_from(without.values().sum::<u128>()).map_err(|_| bad())?,
         })
     }
 }
@@ -531,7 +543,11 @@ fn writes(
     .map_err(LabourAccessError::Country)?;
     let home = closed.home;
     let mut writes = Vec::new();
-    for (field, value) in [(AT_WORK, home.at_work), (NEEDS_PRICE, home.needs_price)] {
+    for (field, value) in [
+        (AT_WORK, home.at_work),
+        (NEEDS_PAID, home.needs_paid),
+        (WENT_WITHOUT, home.went_without),
+    ] {
         writes.push(
             material_staffing::typed_write(country, field, value)
                 .map_err(LabourAccessError::Country)?,
@@ -554,7 +570,8 @@ fn writes(
                 (LIMITED_SINCE, 0),
                 (OPEN_GRAMS, *grams),
                 (OPEN_AT_WORK, home.at_work),
-                (OPEN_NEEDS_PRICE, home.needs_price),
+                (OPEN_NEEDS_PAID, home.needs_paid),
+                (OPEN_WENT_WITHOUT, home.went_without),
             ]),
         }
         for (field, value) in fields {

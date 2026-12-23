@@ -2,7 +2,7 @@
 //! loss does at home.
 //!
 //! The reading and the period's news read one page of the organizer's snapshot, `AbroadPage`: customs' count of
-//! what each region sent, and the counties' people at work, the cost of a person's needed goods and the classes'
+//! what each region sent, and the counties' people at work, what a person paid for needed goods, how many went without and the classes'
 //! imperial rent, as the period closed and as each region's last open period closed. Where households stand is no
 //! public statistic, so the reading counts it from the class hypergraph, in the full view alone.
 use super::ui::OrganizerAction;
@@ -117,15 +117,10 @@ fn moved(before: String, now: String) -> String {
 }
 
 /// Life at home now against life at home before the first region broke away.
-fn home_lines(before: HomeMeasures, now: HomeMeasures) -> [String; 3] {
+fn home_lines(before: HomeMeasures, now: HomeMeasures) -> [String; 4] {
     let people = |home: HomeMeasures| human_numbers::grouped(home.at_work.into());
-    let price = |home: HomeMeasures| {
-        if home.needs_price_micros == 0 {
-            "not known".to_owned()
-        } else {
-            human_numbers::currency_to_cent(home.needs_price_micros.into())
-        }
-    };
+    let paid = |home: HomeMeasures| human_numbers::currency_to_cent(home.needs_paid_micros.into());
+    let without = |home: HomeMeasures| human_numbers::grouped(home.went_without.into());
     let rent =
         |home: HomeMeasures| human_numbers::micro_hours_to_hour(home.rent_micro_hours.into());
     [
@@ -134,8 +129,12 @@ fn home_lines(before: HomeMeasures, now: HomeMeasures) -> [String; 3] {
             moved(people(before), people(now))
         ),
         format!(
-            "What a person's needed goods cost a period · {}",
-            moved(price(before), price(now))
+            "What a person paid for the needed goods they got · {}",
+            moved(paid(before), paid(now))
+        ),
+        format!(
+            "People who went without a good they need · {}",
+            moved(without(before), without(now))
         ),
         format!(
             "Imperial rent, in hours of labour abroad · {}",

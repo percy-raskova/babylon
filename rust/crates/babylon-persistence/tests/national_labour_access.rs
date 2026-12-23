@@ -139,7 +139,7 @@ fn session(mods: &ModRules) -> Live {
 }
 
 /// The first period, before the mod's limits act: every region sends goods, and the home measures are of the size they should be.
-fn an_open_world(live: &Live) -> (BTreeMap<ForeignCounterpart, u64>, (u64, u64)) {
+fn an_open_world(live: &Live) -> (BTreeMap<ForeignCounterpart, u64>, [u64; 3]) {
     let sent = read(live, labour_access::SHIPPED_GRAMS);
     assert!(
         sent.values().all(|grams| *grams > 0),
@@ -148,10 +148,12 @@ fn an_open_world(live: &Live) -> (BTreeMap<ForeignCounterpart, u64>, (u64, u64))
     let since = read(live, labour_access::LIMITED_SINCE);
     assert!(since.values().all(|period| *period == 0), "{since:?}");
     let home = home(live);
-    // Of 330 million residents about half are at work, and a person's food and clothes cost a period from some
-    // tens to some hundreds of dollars.
-    assert!((100_000_000..250_000_000).contains(&home.0), "{home:?}");
-    assert!((10_000_000..5_000_000_000).contains(&home.1), "{home:?}");
+    // Of 330 million residents about half are at work, a person pays from some tens to some hundreds of dollars a
+    // period for food and clothes, and most go without none of them.
+    let [at_work, paid, without] = home;
+    assert!((100_000_000..250_000_000).contains(&at_work), "{home:?}");
+    assert!((10_000_000..5_000_000_000).contains(&paid), "{home:?}");
+    assert!(without < 165_000_000, "{home:?}");
     (sent, home)
 }
 
@@ -174,15 +176,16 @@ fn only_the_mods_regions_are_limited(live: &Live, before: &BTreeMap<ForeignCount
 /// A limited region keeps what stood in its last open period, and an open one goes on being measured.
 fn a_limited_region_keeps_its_last_open_period(
     live: &Live,
-    (sent_before, home_before): &(BTreeMap<ForeignCounterpart, u64>, (u64, u64)),
+    (sent_before, home_before): &(BTreeMap<ForeignCounterpart, u64>, [u64; 3]),
 ) {
-    let [since, open, sent, rent, at_work, price] = [
+    let [since, open, sent, rent, at_work, paid, without] = [
         labour_access::LIMITED_SINCE,
         labour_access::OPEN_GRAMS,
         labour_access::SHIPPED_GRAMS,
         labour_access::OPEN_RENT,
         labour_access::OPEN_AT_WORK,
-        labour_access::OPEN_NEEDS_PRICE,
+        labour_access::OPEN_NEEDS_PAID,
+        labour_access::OPEN_WENT_WITHOUT,
     ]
     .map(|field| read(live, field));
     let now = home(live);
@@ -197,7 +200,7 @@ fn a_limited_region_keeps_its_last_open_period(
             (
                 since[&region],
                 open[&region],
-                (at_work[&region], price[&region])
+                [at_work[&region], paid[&region], without[&region]]
             ),
             expected,
             "{region:?}"
@@ -288,18 +291,20 @@ fn no_region_breaks_away_at_the_opening() {
     assert!(police > fielded, "{police} hours of police to {fielded}");
 }
 
-/// The counties' people at work and what a person's needed goods cost, as the country's node keeps them.
-fn home(live: &Live) -> (u64, u64) {
+/// The counties' people at work, what a person paid for needed goods and the people who went without one, as the
+/// country's node keeps them.
+fn home(live: &Live) -> [u64; 3] {
     let graph = live.graph_session().graph();
     let countries = graph.nodes(labour_access::COUNTRY);
     let [country] = countries[..] else {
         panic!("one country: {countries:?}");
     };
     let read = |field| whole(graph.node_attribute(country, field).expect("the measure"));
-    (
+    [
         read(labour_access::AT_WORK),
-        read(labour_access::NEEDS_PRICE),
-    )
+        read(labour_access::NEEDS_PAID),
+        read(labour_access::WENT_WITHOUT),
+    ]
 }
 
 /// A table that the rules could not play is refused when the game is captured.

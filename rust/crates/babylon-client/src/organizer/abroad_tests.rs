@@ -14,12 +14,14 @@ const ABROAD: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Abr
 
 const BEFORE: HomeMeasures = HomeMeasures {
     at_work: 160_000_000,
-    needs_price_micros: 212_100_000,
+    needs_paid_micros: 212_100_000,
+    went_without: 9_400_000,
     rent_micro_hours: 780_000_000_000_000,
 };
 const NOW: HomeMeasures = HomeMeasures {
     at_work: 151_250_000,
-    needs_price_micros: 260_550_000,
+    needs_paid_micros: 260_550_000,
+    went_without: 31_000_000,
     rent_micro_hours: 420_000_000_000_000,
 };
 
@@ -84,7 +86,8 @@ fn the_period_a_region_breaks_away_names_it_and_what_changed_at_home() {
          SUB-SAHARAN AFRICA HAS BROKEN AWAY. It sent this country 280,000 tonnes last period and nothing in this one.\n\
          2 of 3 regions abroad have broken away. At home, since period 13:\n\
          People at work in the counties · 151,250,000, from 160,000,000\n\
-         What a person's needed goods cost a period · $260.55, from $212.10\n\
+         What a person paid for the needed goods they got · $260.55, from $212.10\n\
+         People who went without a good they need · 31,000,000, from 9,400,000\n\
          Imperial rent, in hours of labour abroad · 420,000,000, from 780,000,000"
     );
 }

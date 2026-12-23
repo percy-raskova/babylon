@@ -635,8 +635,14 @@ ADR364_seats_laws_and_the_county_election:
     count still values each relief household's units at the price in
     force whether or not the session paid them, so the standing vote
     counts relief the county does not pay, and a relief law won would pay
-    nothing while the bind holds. Whether the count reads relief as paid
-    is open for the Director. Runs: BABYLON_ELECTION_ROAD=larger or
+    nothing while the bind holds. The Director ruled on 2026-12-23 that this
+    stands: "Yes, promises count", answering "should a relief promise win
+    votes once the county stops paying? I suggest yes, which keeps races
+    winnable, as you chose". The count reads what a unit is promised, not
+    what the session paid, for a challenger's pledge and for the relief in
+    force alike. Where tested: babylon-practice-contract
+    tests/government/election.rs
+    (a_relief_promise_wins_votes_where_the_county_has_stopped_paying). Runs: BABYLON_ELECTION_ROAD=larger or
     petition, BABYLON_ELECTION_RELIEF_BPS=20000,
     BABYLON_ELECTION_FLOOR_CENTS=3600, BABYLON_TICK_PERIODS=58.
 

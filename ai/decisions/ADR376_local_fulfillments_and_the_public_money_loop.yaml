@@ -116,7 +116,9 @@ ADR376_local_fulfillments_and_the_public_money_loop:
     whose households buy more than 65,536 local hand-overs now closes
     instead of refusing.
 
-    R2's code is not merged. The readings of R3 were taken before the opening
+    R2's code is not merged here; ADR381 adopts it with the grants' cap set
+    right, and ADR382 finds where the private workplaces' cash of R3 came
+    from. The readings of R3 were taken before the opening
     was fitted to the game's own world. ADR373, ADR374 and ADR375 found what
     ran the regions abroad down.
   verification:

@@ -5,8 +5,10 @@
 //! its quiet periods; a workplace that employed nobody for three quiet periods is tested on what its buyers
 //! would pay and on whether the inputs of one batch can be had; its owner puts in the money from the owner's
 //! own spare; and the bound of the next period is reckoned again, so that a restarted workplace may hire at
-//! once. The money is capital: never paid back, never earnings. Where the policy asks, owners then put in the wages
-//! of a workplace without cash that the restart did not test (`restart_wages`), before the bound is reckoned again.
+//! once. The money is capital: never paid back, never earnings. Where the policy asks (ADR380), an owner whose spare
+//! covers a batch but not the whole plan puts in what it has, and the workplace restarts at that size. Where the
+//! policy asks, owners then put in the wages of a workplace without cash that the restart did not test
+//! (`restart_wages`), before the bound is reckoned again.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -59,8 +61,9 @@ enum LineTest {
     Idle,
     /// It pays, and its inputs cannot be had.
     Short,
-    /// It pays and its inputs can be had: its plan and what it would earn.
-    Open { plan: i128, earn: i128 },
+    /// It pays and its inputs can be had: its plan, what one batch of it costs over the same periods, and what
+    /// it would earn.
+    Open { plan: i128, batch: i128, earn: i128 },
 }
 
 /// One workplace that passed the sales test, with the figures its buyer reads.
@@ -73,6 +76,9 @@ pub(crate) struct Candidate {
     pub(crate) earn: i128,
     /// What its owner puts in: the plan less the cash it holds.
     pub(crate) money: i128,
+    /// The least an owner may put in: `money`, or where owners restart in part (ADR380) what the periods of
+    /// outlay of one batch of its cheapest open line cost, less the cash it holds, and never under one micro-unit.
+    pub(crate) least: i128,
 }
 
 /// What the restart's test found of one workplace.
@@ -88,6 +94,32 @@ struct Tried {
 pub(crate) fn money_to_put_in(plan: i128, cash: i128) -> Option<i128> {
     let money = plan.checked_sub(cash)?;
     (money > 0).then_some(money)
+}
+
+/// The least an owner may put in where owners restart in part (ADR380): what one batch of the cheapest open line
+/// costs over the periods of outlay, less the cash the workplace holds. Never nothing, because a restart moves
+/// money; never over the whole money.
+pub(super) fn least_to_put_in(money: i128, batch: i128, cash: i128) -> i128 {
+    batch.saturating_sub(cash).max(1).min(money)
+}
+
+/// Whether the catalog has an owner restart a workplace at the size its spare pays for (ADR380).
+pub(super) fn in_part(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|order| order.owners_restart_in_part)
+}
+
+/// What an owner puts in out of what is left of its spare, and takes out of it: the money asked, or all that is
+/// left where that is less, or nothing where it is under the least.
+pub(super) fn paid_out_of(left: &mut i128, money: i128, least: i128) -> i128 {
+    if *left < least {
+        return 0;
+    }
+    let paid = money.min(*left);
+    *left -= paid;
+    paid
 }
 
 /// The candidates in the order of what each would earn on the money put in, highest first; ties by site.
@@ -134,24 +166,22 @@ pub(crate) fn count(row: &mut WorkplaceStandingRow, made_or_sold: bool) -> Resul
 }
 
 /// Seat the candidates in order: each is bought by its owner when what is left of that owner's spare covers the
-/// money, and takes it out. A candidate whose owner cannot pay, or that has no owner, gets `None`.
+/// least it may put in; the owner puts in the money, or its spare where that is less, and it is taken out of the
+/// spare. A candidate whose owner cannot pay, or that has no owner, gets `None`.
 pub(crate) fn seat(
     candidates: &[Candidate],
     owner_of: impl Fn(SiteId) -> Option<AccountId>,
     spare: &mut BTreeMap<AccountId, i128>,
-) -> Vec<(SiteId, Option<AccountId>)> {
+) -> Vec<(SiteId, Option<(AccountId, i128)>)> {
     candidates
         .iter()
         .map(|candidate| {
-            let owner = owner_of(candidate.site).filter(|owner| {
-                spare
-                    .get(owner)
-                    .is_some_and(|left| *left >= candidate.money)
+            let seated = owner_of(candidate.site).and_then(|owner| {
+                let left = spare.get_mut(&owner)?;
+                let money = paid_out_of(left, candidate.money, candidate.least);
+                (money > 0).then_some((owner, money))
             });
-            if let Some(left) = owner.and_then(|owner| spare.get_mut(&owner)) {
-                *left -= candidate.money;
-            }
-            (candidate.site, owner)
+            (candidate.site, seated)
         })
         .collect()
 }
@@ -1199,11 +1229,12 @@ fn try_line(
                 .and_then(|spent| sales.checked_sub(spent))
         })
         .ok_or(arithmetic)?;
-    let plan = i128::from(batches)
-        .checked_mul(line.cost)
-        .and_then(|batch| batch.checked_mul(i128::from(outlay_periods)))
+    let batch = line
+        .cost
+        .checked_mul(i128::from(outlay_periods))
         .ok_or(arithmetic)?;
-    Ok(LineTest::Open { plan, earn })
+    let plan = i128::from(batches).checked_mul(batch).ok_or(arithmetic)?;
+    Ok(LineTest::Open { plan, batch, earn })
 }
 
 /// The test of one stopped workplace, line by line. No line pays: it fails. Lines pay and none is open: it fails
@@ -1234,7 +1265,7 @@ fn try_site(
         candidate: None,
     };
     let (mut plan, mut earn) = (0_i128, 0_i128);
-    let (mut pays, mut open) = (false, false);
+    let (mut pays, mut cheapest) = (false, None::<i128>);
     for line in &lines {
         match try_line(
             catalog,
@@ -1249,25 +1280,32 @@ fn try_site(
             LineTest::Short => pays = true,
             LineTest::Open {
                 plan: spent,
+                batch,
                 earn: gain,
             } => {
                 pays = true;
-                open = true;
+                cheapest = Some(cheapest.map_or(batch, |least| least.min(batch)));
                 plan = plan.checked_add(spent).ok_or(arithmetic)?;
                 earn = earn.checked_add(gain).ok_or(arithmetic)?;
             }
         }
     }
-    if !open {
+    let Some(batch) = cheapest else {
         tried.inputs_short = pays;
         return Ok(Some(tried));
-    }
+    };
+    let in_part = in_part(catalog);
     let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
     tried.candidate = money_to_put_in(plan, cash).map(|money| Candidate {
         site,
         plan,
         earn,
         money,
+        least: if in_part {
+            least_to_put_in(money, batch, cash)
+        } else {
+            money
+        },
     });
     Ok(Some(tried))
 }
@@ -1334,14 +1372,13 @@ pub(crate) fn restart_stopped(
     let mut candidates: Vec<Candidate> = tried.iter().filter_map(|row| row.candidate).collect();
     rank(&mut candidates);
     let seated = seat(&candidates, |site| tables.holder_of(site), &mut spares);
-    let seat_of: BTreeMap<SiteId, Option<AccountId>> =
-        first_by(&seated, |(site, _)| *site, |(_, owner)| *owner);
-    let money_of: BTreeMap<SiteId, i128> = first_by(&candidates, |row| row.site, |row| row.money);
+    let seat_of: BTreeMap<SiteId, Option<(AccountId, i128)>> =
+        first_by(&seated, |(site, _)| *site, |(_, seat)| *seat);
     let receipts = settle_tests(
         transition,
         standing,
         (&tried, &tables),
-        (&seat_of, &money_of),
+        &seat_of,
         &mut moved,
     )?;
     transition.adjustments.extend(receipts);
@@ -1395,21 +1432,16 @@ fn settle_tests(
     transition: &mut MaterialCircuitTransition,
     standing: &mut WorkplaceStanding,
     (tried, tables): (&[Tried], &CloseTables),
-    (seat_of, money_of): (
-        &BTreeMap<SiteId, Option<AccountId>>,
-        &BTreeMap<SiteId, i128>,
-    ),
+    seat_of: &BTreeMap<SiteId, Option<(AccountId, i128)>>,
     moved: &mut bool,
 ) -> Result<Vec<AdjustmentReceipt>> {
     let period = transition.state.period;
     let mut receipts = Vec::new();
     for row in tried {
-        let seat = seat_of.get(&row.site);
-        let money = money_of.get(&row.site).copied().unwrap_or(0);
-        let (test, owner) = match seat {
-            _ if row.candidate.is_none() => (RestartTest::Failed, None),
-            Some(Some(owner)) => (RestartTest::Restarted, Some(*owner)),
-            _ => (RestartTest::NoBuyer, tables.holder_of(row.site)),
+        let (test, owner, money) = match seat_of.get(&row.site) {
+            _ if row.candidate.is_none() => (RestartTest::Failed, None, 0),
+            Some(Some((owner, money))) => (RestartTest::Restarted, Some(*owner), *money),
+            _ => (RestartTest::NoBuyer, tables.holder_of(row.site), 0),
         };
         if test == RestartTest::Restarted {
             *moved = true;
@@ -1435,11 +1467,7 @@ fn settle_tests(
             test,
             inputs_short: row.inputs_short,
             owner,
-            money: Currency::from_micro_units(if test == RestartTest::Restarted {
-                money
-            } else {
-                0
-            }),
+            money: Currency::from_micro_units(money),
             batch_cost: Currency::from_micro_units(row.cost),
             turned: row.turned,
         }));
@@ -1499,6 +1527,7 @@ mod tests {
             plan: dollars(plan),
             earn: dollars(earn),
             money: dollars(money),
+            least: dollars(money),
         }
     }
 
@@ -1571,11 +1600,68 @@ mod tests {
         let candidates = [candidate(1, 80, 20, 40), candidate(2, 80, 10, 40)];
         let mut spare = BTreeMap::from([(owner, dollars(50))]);
         let seated = seat(&candidates, |_| Some(owner), &mut spare);
-        assert_eq!(seated, vec![(site(1), Some(owner)), (site(2), None)]);
+        assert_eq!(
+            seated,
+            vec![(site(1), Some((owner, dollars(40)))), (site(2), None)]
+        );
         assert_eq!(spare[&owner], dollars(10));
         // A workplace with no owner has no buyer.
         let mut spare = BTreeMap::from([(owner, dollars(500))]);
         assert_eq!(seat(&candidates, |_| None, &mut spare)[0], (site(1), None));
+    }
+
+    #[test]
+    fn an_owner_restarts_the_part_its_spare_covers() {
+        let owner = AccountId::Household(FinalDemandPrincipalId::from_bytes([7; 32]));
+        // $40 would run every batch turned away, and $5 one batch: the first gets its whole plan, the second the
+        // $10 that is left, and nothing is left for the third.
+        let candidates = [1, 2, 3].map(|byte| Candidate {
+            least: dollars(5),
+            ..candidate(byte, 80, 20, 40)
+        });
+        let mut spare = BTreeMap::from([(owner, dollars(50))]);
+        assert_eq!(
+            seat(&candidates, |_| Some(owner), &mut spare),
+            vec![
+                (site(1), Some((owner, dollars(40)))),
+                (site(2), Some((owner, dollars(10)))),
+                (site(3), None),
+            ]
+        );
+        assert_eq!(spare[&owner], 0);
+        // A spare under one batch's outlay restarts nothing, and stays with its owner.
+        let mut spare = BTreeMap::from([(owner, dollars(4))]);
+        assert_eq!(
+            seat(&candidates[..1], |_| Some(owner), &mut spare),
+            vec![(site(1), None)]
+        );
+        assert_eq!(spare[&owner], dollars(4));
+    }
+
+    #[test]
+    fn an_owner_pays_the_money_or_what_is_left_or_nothing() {
+        let mut left = 50;
+        assert_eq!(paid_out_of(&mut left, 40, 5), 40);
+        assert_eq!(paid_out_of(&mut left, 40, 5), 10);
+        assert_eq!((paid_out_of(&mut left, 40, 5), left), (0, 0));
+        // All or nothing where the least is the money.
+        let mut left = 39;
+        assert_eq!((paid_out_of(&mut left, 40, 40), left), (0, 39));
+    }
+
+    #[test]
+    fn the_least_an_owner_puts_in_is_one_batch_s_outlay_less_the_cash_held() {
+        assert_eq!(
+            least_to_put_in(dollars(40), dollars(8), dollars(3)),
+            dollars(5)
+        );
+        // Cash that covers a batch already still leaves something to put in, or the restart moves no money.
+        assert_eq!(least_to_put_in(dollars(40), dollars(8), dollars(9)), 1);
+        // One batch is the whole plan: the least is the money.
+        assert_eq!(
+            least_to_put_in(dollars(5), dollars(8), dollars(3)),
+            dollars(5)
+        );
     }
 
     #[test]
@@ -1757,6 +1843,11 @@ mod tests {
                     limits_share_the_margin: false,
                     restock_by_shares: false,
                     employers_move_pay: false,
+                    makers_close_the_gap_in_parts: false,
+                    owners_restart_in_part: false,
+                    public_grants_cover_shortfalls: false,
+                    payouts_without_period_cap: false,
+                    equipment_fund_counts_savings: false,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

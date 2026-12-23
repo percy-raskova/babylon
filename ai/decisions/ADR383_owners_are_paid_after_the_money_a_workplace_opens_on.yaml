@@ -1,0 +1,110 @@
+ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a workplace pays its owners only after the money it opens the next period on, at the wages of the day, so rising wages no longer shrink every crew
+  issue: PER-380
+  evidence_class: Derived (ADR266, whose cash floor is the opening's money of a period; Capital II ch. 15 and 17)
+  authority:
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "A slump is fine, a one-way slide
+      is not."
+    - >-
+      ADR266: owners are paid within the captured fraction and the cash
+      floor. The opening writes that floor as the money a workplace runs on.
+    - >-
+      ADR381 R3, which lets a workplace pay out all it earned above its
+      floor. This record says what that floor is once the crew has changed.
+    - >-
+      Marx, *Capital* II, ch. 15 and 17: a capital that turns over in
+      periods must hold the money of its next wages back, and a larger
+      production needs a larger sum of it.
+  context: |
+    A workplace pays its people and its services as a period opens, and it
+    pays its owners at the close, from what it has above a floor. The floor
+    is written at the opening as that day's payroll and never changes. Wages
+    do. While a period cap held earnings back (ADR266), a workplace kept some
+    of the difference by the cap's accident. ADR381 took the cap away.
+
+    From then on the floor bought fewer hours each time wages rose, and a
+    crew that had grown was never covered by it. Under `adjusted/tick-third`
+    the makers of machines in the Asian and Pacific region of the smaller
+    economies doubled their crews in the first eight periods, paid their
+    owners all of it, and at period 9 spent their last cash on the crews and
+    had none for the services the crews work with. The region's merchants
+    were asked for 24,800 million hours at period 32 and worked 12,500. At
+    that close they paid their owners 48.6 (thousand million dollars) and
+    kept 54.9, their floor, which bought half the hours it had bought at the
+    opening. Nothing they sold afterwards could bring the crew back.
+  decision: |
+    R1. Where the market policy takes the period cap away
+    (`payouts_without_period_cap`), a workplace holds back the money it opens
+    its next period on before it pays its owners, its captured floor at least.
+
+    R2. That is the larger of two sums. One is the money of the crew it has:
+    the wages of the hours it planned for the period, at the period's wages,
+    and the price of the services its standing plan takes. The other is the
+    money of the crew asked of it. For a maker this is the wages and services
+    of its standing plan, as far as its machines run it. For a merchant it is
+    the wages of the hours that handling everything asked of it would take,
+    as far as its room takes it (ADR385). A crew cut for want of money is
+    hired back out of what comes in, before the owners.
+
+    R3. Goods it uses up or sells are not counted. They are bought at the
+    close, out of the period's sales, down to the captured floor as before.
+
+    R4. A workplace whose need a public grant covers (ADR381) follows
+    ADR384.
+  measured: |
+    On the national economy, `national_adjusted_tick`, people of the
+    counties at work in millions at periods 13, 26, 39, 52, 65 and 78, with
+    ADR379 to ADR385 together: `adjusted/tick-third` 166.7, 164.4, 162.5,
+    155.4, 153.8, 151.5 (80 periods); `adjusted/tick-read` 167.1, 165.0,
+    162.4, 159.7 (55 periods). Before them: 153.2, 145.5, 141.8, 140.0,
+    135.4 and 154.1, 146.3, 143.3, 138.8, 136.1, 134.7. All open at 162.2.
+    With ADR384 but without ADR385 and the merchants' part of R1,
+    `adjusted/tick-third` had 160.8 at period 39. Work now dips and comes
+    back, by up to 5% over about ten periods, and each return is a little
+    lower than the one before: 166.7, 162.6 at period 37, 159.2 at 58, 155.5
+    at 71 and 153.9 at 79. The fall over 78 periods is 11 million where it
+    was 27. It is not over; what is left of it is for the next records.
+  alternatives_rejected:
+    - >-
+      Hold back what it paid its people and no more. It was run first. A workplace
+      whose crew was cut for want of money kept the small crew's wages and
+      paid the rest out, so it could not hire back. The counties' makers of
+      machines had 100,000 unsent orders at period 18, and 202 of the 1,100
+      million hours asked of them were cut for money while their owners were
+      paid.
+    - >-
+      Hold the crew's money back before goods are bought too, all of it, or
+      its part of a cash that does not pay both. Both were run. When stocks
+      ran out abroad, farms short of cash bought too little seed and fodder.
+      Where they made 39 million batches of food a period without that rule,
+      they made 24, every other period next to nothing, and it did not mend.
+    - >-
+      Hold back the whole cost of a period, goods with it. In the small test
+      world, which stands still, a workplace then held the money of its goods
+      twice, and the world shrank until it had saved it.
+    - >-
+      Raise the captured floors with the wage level: they would follow the
+      wages, and not the crew.
+    - >-
+      Put the opening's period cap back: it held back what a workplace
+      earned and not what it needed, and money piled up (ADR381).
+    - >-
+      Let a workplace borrow its wages: a sound business would pay interest
+      each period for money that it had earned and paid away.
+  consequences: |
+    A workplace that shrinks keeps its captured floors, so nothing is paid out
+    of the opening's money. Catalogs that do not set the flag keep every
+    byte; the flag and its version stay the ones of ADR381.
+  verification:
+    - tests/equipment_orders/fund.rs an_owner_is_paid_after_the_wages_of_the_standing_plan
+    - tests/small_world/running_money.rs a_workplace_short_of_the_money_it_opens_on_makes_it_good_before_its_owner_is_paid and a_balanced_world_stands_still_where_the_money_of_a_period_is_kept_first
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR266
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR381_a_grant_covers_what_a_public_workplace_needs
+    - ADR384_a_public_workplace_holds_the_money_of_its_next_crew
+    - ADR385_a_merchant_hires_no_more_hours_than_its_room_uses

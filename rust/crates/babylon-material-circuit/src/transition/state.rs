@@ -1863,6 +1863,8 @@ pub(crate) struct HouseholdSupportInputs<'a> {
     collections: &'a [CollectionResolveInput],
     aid: &'a [AidReceipt],
     agency: Option<PendingAgency>,
+    /// What the hours that were asked of each merchant would cost it in wages (ADR383).
+    handling: &'a BTreeMap<SiteId, i128>,
 }
 
 pub(crate) fn close_household_finance(
@@ -1906,7 +1908,7 @@ pub(crate) fn close_household_finance(
     )?;
     // Where the market policy asks, each workplace sets its fund for equipment aside before its owners are paid.
     crate::equipment::fund::set_aside(catalog, state, costs)?;
-    finance.distribute(catalog, state, costs, money_transfers)?;
+    finance.distribute(catalog, state, support.handling, costs, money_transfers)?;
     finance.follow_receipts(catalog, state)?;
     Ok((households, collections))
 }
@@ -1974,6 +1976,28 @@ fn close_support_parts(
         outbound.local_fulfillments = fulfillments;
         outbound.handling.extend(sale.handling);
     }
+    let handling = if crate::recurring::crews::asked_for(catalog) {
+        let hours = crate::recurring::firms::merchant_hours(
+            catalog,
+            &state,
+            Wanted {
+                demand: &funded.household_demand,
+                markets: &funded.markets,
+                services: &funded.services.markets,
+                procurement: &procurement,
+            },
+            &dispatches,
+            (&outbound.local_transfers, &outbound.local_fulfillments),
+            &BTreeMap::new(),
+            state
+                .period
+                .checked_add(1)
+                .ok_or(MaterialCircuitError::Arithmetic)?,
+        )?;
+        crate::recurring::crews::wage_bills(&state, &hours.asked)?
+    } else {
+        BTreeMap::new()
+    };
     let (households, collections) = close_household_finance(
         MaterialContext {
             catalog,
@@ -1988,6 +2012,7 @@ fn close_support_parts(
             collections: collection_inputs,
             aid: &aid_receipts,
             agency: funded.agency.take(),
+            handling: &handling,
         },
     )?;
     Ok(SupportClose {

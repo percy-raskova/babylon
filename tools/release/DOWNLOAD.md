@@ -6,8 +6,8 @@ Michigan economy observer campaigns. Advance four-week periods, inspect
 production and staffing, revisit history, and compare saved campaigns.
 
 **Prerequisites:** Debian 13 or Ubuntu 24.04 x86_64 desktop (glibc 2.39+), Python 3.12+,
-a working Vulkan graphics driver, and local Docker Engine with the Docker Compose
-plugin. Docker must be usable by your account: `docker info` and
+16 GB of memory, a working Vulkan graphics driver, and local Docker Engine with the
+Docker Compose plugin. Docker must be usable by your account: `docker info` and
 `docker compose version` should succeed. Other distributions are not qualified.
 
 On Debian 13, `sudo apt-get install docker.io docker-compose` gives you both;

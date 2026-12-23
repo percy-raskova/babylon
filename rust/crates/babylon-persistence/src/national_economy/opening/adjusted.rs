@@ -28,7 +28,11 @@ pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
 /// worked, so a struck workplace does not pay for services no one is at work to use (PER-395), and workplaces'
 /// standing orders for services served before anyone bids, so no workplace is outbid for its inputs (PER-395), and
 /// employers who move pay by a step: a cut where the workplace loses money and seekers would take its jobs, a
-/// raise where it cannot fill them (ADR323 PF4, PER-385).
+/// raise where it cannot fill them (ADR323 PF4, PER-385), makers who close the gap to their buffer in parts
+/// (ADR379), owners who restart a stopped workplace at the size they can pay (ADR380), operating grants that cover
+/// a provider's shortfall alone, the rest of a public account's budget offered to its household support, and
+/// owners paid without a period cap (ADR381), and workplaces that save for a machine only what they still lack
+/// (ADR382).
 /// It leaves `equipment_from_realized_surplus` and
 /// `public_budgets_follow_receipts` as they are, with every term the scenario wrote (the paying order, the
 /// shares, the reaches and the wants).
@@ -57,4 +61,9 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.services_serve_workplaces_first = true;
     policy.limits_share_the_margin = true;
     policy.employers_move_pay = true;
+    policy.makers_close_the_gap_in_parts = true;
+    policy.owners_restart_in_part = true;
+    policy.public_grants_cover_shortfalls = true;
+    policy.payouts_without_period_cap = true;
+    policy.equipment_fund_counts_savings = true;
 }

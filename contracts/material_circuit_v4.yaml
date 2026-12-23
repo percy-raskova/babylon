@@ -90,7 +90,8 @@ encoding:
     before every other version, then the bytes the same catalog writes without it; 13 is left to rule A5;
     a market policy that sets a rule of PER-379 writes its version right after 14's place, in rising order (15
     equipment from free cash, 16 equipment from any maker, 17 inputs follow labour, 18 equipment paid at
-    delivery, 19 equipment without the opening's ceiling, 20 equipment from realized surplus), before every other version, then the bytes the same catalog writes without it
+    delivery, 19 equipment without the opening's ceiling, 20 equipment from realized surplus), before every
+    other version, then the bytes the same catalog writes without it
 
 state_field_order:
   - period
@@ -213,7 +214,13 @@ catalog_row_field_order:
   # A market policy that sets services_serve_workplaces_first (PER-395) adds no tail either: it writes u16 39 after
   # version 38 where that is written and before every other version (catalog version 39), then the bytes the
   # same catalog writes without it.
-  # A market policy that sets mechanize_on_reinvest (PER-388) writes u16 40 after every flag version (36 to 39)
+  # A market policy that sets makers_close_the_gap_in_parts (ADR379) adds no tail either: it writes u16 43 after
+  # version 39 where that is written and before every other version (catalog version 43), then the bytes the same
+  # catalog writes without it.
+  # A market policy that sets owners_restart_in_part (ADR380) adds no tail either: it writes u16 44 after version 43
+  # where that is written and before every other version (catalog version 44), then the bytes the same catalog
+  # writes without it.
+  # A market policy that sets mechanize_on_reinvest (PER-388) writes u16 40 after every flag version (36 to 44)
   # where that is written and before every other version (catalog version 40), then the bytes the same catalog
   # writes without it, then a tail after every other tail: the count of its mechanization ranges as u32 and each
   # range's process_id, hours_cut_bps u16, cost_cut_bps u16 and max_steps u16, in process order; then the count of
@@ -529,6 +536,54 @@ market_clearing:
     receipt of test 4 (without cash) that names the owner, the money put in (0 when the owner put in nothing),
     the wages of one batch and the units turned away. When money went in, the bound of the next period is
     reckoned again. A catalog that does not set the flag puts in no wages
+  PER370_makers_close_the_gap_in_parts: >-
+    one asking and no stored field (ADR379). Where it is set, a maker of a stored good plans the output its buyers
+    took and still wait for, and one part in four (Designed) of what its closing stock lacks of its buffer, rounded
+    up; or, where its stock stands above the buffer, less one part in four of what it holds beyond it, rounded
+    down, and never under nothing. Batches are that output over the output of a batch, rounded up. A catalog that
+    does not set the flag plans the whole of what is lacking, less all that is beyond
+  PER370_owners_restart_in_part: >-
+    one asking and no stored field, read only where the restart is asked (ADR380). Where it is set, an owner whose
+    spare does not cover the money of a restart (the plan over the periods of outlay less the cash held) puts in
+    what is left of its spare, if that covers at least what one batch of the cheapest open line costs over the
+    same periods, less the cash held and never under one micro-unit. The workplaces are asked in the same order,
+    and each takes what it can before the next. The owners who put in the wages of a workplace without cash
+    (PER370_owners_put_in_wages) do the same, down to the wages of one batch less the cash held. The restart
+    receipt names the money put in. A catalog that does not set the flag puts in the whole money or nothing
+  PER380_public_grants_cover_shortfalls: >-
+    one asking and no stored field, allowed only where public budgets follow receipts or spend idle cash (ADR381).
+    From the second period a provider operating grant is offered no more than its workplace's cash lacks of the money
+    it plans its next crew on, its need of a period (the wages and inputs of its standing plan at their prices) and
+    the price of the machines that plan runs and it does not hold, read as its account funds, and a grant capped at
+    nothing writes no receipt. The money of the next crew (ADR384) is the larger of the payout floor and what the
+    standing plan pays as a period opens, in wages and services, as far as its machines run it. A workplace with such
+    a grant holds that money back at the close before it pays its owners, and not its need of a period beside it when
+    it saves for machines and buys them. What the grants leave of the budget of an account without a debt book is
+    offered to the account's household support rows in proportion to their amounts; an account with a book keeps it. A
+    catalog that sets the flag writes u16 45 after version 42 where that is written, else after every version before
+    it, and before every other version, then the bytes the same catalog writes without it. A catalog that does not set
+    the flag offers each row its share
+  PER380_payouts_without_period_cap: >-
+    one asking and no stored field (ADR381). Where it is set, a workplace pays its owners its captured fraction of
+    what it earned in the period after its fund for equipment, as far as its cash above its floor pays; the period cap
+    of its payout policy holds nothing back. Before it pays them it holds back the money it opens the next period on,
+    its captured floor at least (ADR383): the wages of the hours it planned for the period and the price of the
+    services its standing plan takes, or where that is more, the wages and services of a maker's standing plan as far
+    as its machines run it, or a merchant's wages for the hours that handling everything asked of it takes; a
+    workplace with a public operating grant that covers its need follows public_grants_cover_shortfalls. A merchant
+    then plans the hours of the goods asked of it as far as its room handles their mass in the next period, in the
+    proportion of those hours to that mass (ADR385). A catalog that sets the flag writes u16 46 after version 45 where
+    that is written, else after every version before it, and before every other version, then the bytes the same
+    catalog writes without it. A catalog that does not set the flag keeps the cap
+  PER370_equipment_fund_counts_savings: >-
+    one asking and no stored field, read only where the equipment fund is asked (ADR382). Where it is set, a
+    workplace's fund counts against the price of every machine its plan runs and it does not hold (on hand or on
+    order; those about to age out are not held where machines are ordered ahead), or of every machine it asks to
+    replace and to expand by where its plan runs all that are installed, the cash it held above the floor of its
+    equipment policy and its need of a period before the period's income: it sets aside only what they still
+    lack. A catalog that sets the flag writes u16 47 after version 46 where that is written, else after every
+    version before it, and before every other version, then the bytes the same catalog writes without it. A
+    catalog that does not set the flag sets aside up to their whole price in every period
   PER370_equipment_on_order_at_opening: >-
     one asking and no stored field, read once, where the opening is compiled into its first state; no close reads
     it. Each investment policy in the catalog's order whose process's cohorts, taken in the order wear takes them
@@ -1516,7 +1571,8 @@ financial_institutions:
   evidence_class: Designed
   field_order: [locations, ownership, distributions, taxes, public_budgets, public_allocations, contributions,
                 tail_if_extended, bills_if_billed]
-  bills: Written only under schema versions 27, 28, 33 and 34, which also always carry the tail, after it. A u32
+  bills: >-
+    Written only under schema versions 27, 28, 33 and 34, which also always carry the tail, after it. A u32
     count and one row a pair of maker and buyer, in (creditor, debtor) order, never empty; a state without bills is
     written under 22 to 26 (29 to 32 with techniques) as before. Row [creditor_site_id, debtor_site_id, due_i128,
     overdue_i128]: two distinct sites with accounts, neither part negative, not both 0. Version 27 has no lifecycle

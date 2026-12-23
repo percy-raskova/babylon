@@ -90,6 +90,42 @@ pub(crate) fn input_prices(
         .collect()
 }
 
+/// What a period costs each workplace with the machines its plan runs and it does not hold (ADR381, ADR382): its
+/// need of a period and the price of those machines.
+///
+/// # Errors
+/// As `of_sites`; what the reading of the plans' machines refuses.
+pub(crate) fn with_machines(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    let mut needs = of_sites(catalog, state)?;
+    for (site, plan) in super::investment::plan_needs(catalog, state)? {
+        let need = needs.entry(site).or_insert(0);
+        *need = need
+            .checked_add(plan.lacked)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    Ok(needs)
+}
+
+/// What each workplace keeps back of its cash above its floor for the next period when it buys machines or saves for
+/// them: its need of a period; where a public grant covers that need at the next open (ADR381), only what the money
+/// it plans its next crew on is more than its floor (ADR384).
+///
+/// # Errors
+/// As `of_sites`.
+pub(crate) fn kept_back(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    let mut needs = of_sites(catalog, state)?;
+    for (site, money) in crate::financial::follow::crew_money(catalog, state)? {
+        needs.insert(site, money.above_floor()?);
+    }
+    Ok(needs)
+}
+
 /// The need of a period of every site with a process: over its processes, the batches of the standing plan
 /// that its equipment can run in the next period, times what a batch costs in wages and in inputs at their
 /// prices. An input the site has no priced row for costs nothing.
@@ -99,6 +135,47 @@ pub(crate) fn input_prices(
 pub(crate) fn of_sites(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    of_plans(catalog, state, Counted::WagesAndInputs)
+}
+
+/// What the services cost that every site's standing plan takes in a period (ADR383). They are paid as the period
+/// opens, with the wages; the stocked inputs were bought at the close before, out of the sales.
+///
+/// # Errors
+/// As `of_sites`.
+pub(crate) fn of_services(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    of_plans(catalog, state, Counted::Services)
+}
+
+/// What every site's standing plan costs it as a period opens (ADR384): the wages of its hours and the services they
+/// take.
+///
+/// # Errors
+/// As `of_sites`.
+pub(crate) fn of_crews(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    of_plans(catalog, state, Counted::WagesAndServices)
+}
+
+/// What a reading of the plans counts of a batch's cost.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Counted {
+    WagesAndInputs,
+    WagesAndServices,
+    Services,
+}
+
+/// What every site's standing plan costs it in a period, as far as its equipment runs it.
+fn of_plans(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    counted: Counted,
 ) -> Result<BTreeMap<SiteId, i128>> {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(BTreeMap::new());
@@ -123,14 +200,18 @@ pub(crate) fn of_sites(
         .iter()
         .map(|row| (row.process_id, row.site_id))
         .collect();
-    for row in crate::technique::labour_rows(catalog, state)?.iter() {
+    let labour = crate::technique::labour_rows(catalog, state)?;
+    for row in labour.iter().filter(|_| counted != Counted::Services) {
         let Some(&site) = sites.get(&row.process_id) else {
             continue;
         };
         let wage = wages.get(&(site, row.unit_id)).copied().unwrap_or(0);
         add_cost(&mut per_batch, row.process_id, row.quantity_per_batch, wage)?;
     }
-    for row in &catalog.input_coefficients {
+    for row in catalog.input_coefficients.iter().filter(|row| {
+        counted == Counted::WagesAndInputs
+            || crate::services::is_service(catalog, row.good_id, row.unit_id)
+    }) {
         let Some(&site) = sites.get(&row.process_id) else {
             continue;
         };

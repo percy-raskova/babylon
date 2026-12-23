@@ -81,7 +81,7 @@ fn an_order_its_maker_did_not_send_is_withdrawn_and_funded_again() {
     assert_eq!(first.investment[0].admitted_units, 1);
     let second = babylon_material_circuit::advance_material_circuit(
         &catalog,
-        &with_the_plan_standing(first.state),
+        &with_a_plan_standing(first.state, 4),
     )
     .expect("the next close");
     let row = &second.investment[0];
@@ -128,8 +128,8 @@ fn what_was_retained_before_is_not_paid_out() {
     assert_eq!(paid_and_retained(&closed(&with)), (100, 300));
 }
 
-/// The state after a close with the plan of four batches standing again.
-fn with_the_plan_standing(mut state: MaterialCircuitState) -> MaterialCircuitState {
+/// The state after a close with a plan of `batches` standing again.
+fn with_a_plan_standing(mut state: MaterialCircuitState, batches: u64) -> MaterialCircuitState {
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         panic!("the world has money");
     };
@@ -138,7 +138,7 @@ fn with_the_plan_standing(mut state: MaterialCircuitState) -> MaterialCircuitSta
         .as_mut()
         .expect("the world has a recurring economy")
         .production[0]
-        .planned_batches = 4;
+        .planned_batches = batches;
     state
 }
 
@@ -155,7 +155,7 @@ fn funds_under_a_machines_price_add_up_to_one() {
     assert_eq!(first.investment[0].admitted_units, 0);
     let second = babylon_material_circuit::advance_material_circuit(
         &catalog,
-        &with_the_plan_standing(first.state),
+        &with_a_plan_standing(first.state, 4),
     )
     .expect("the next close");
     assert_eq!(paid_and_retained(&second), (0, 30));
@@ -234,4 +234,87 @@ fn money_is_conserved_under_the_fund() {
             .expect("the book totals")
     };
     assert_eq!(total(&world.state()), total(&closed(&world).state));
+}
+
+/// One machine that ends within the two periods ahead and a plan of `plan` batches, which one machine runs from 1
+/// to 2; no cash, a grant of 100, and an owner paid all that is left.
+fn with_a_machine_wearing_out(plan: u64, saves: bool) -> World {
+    let mut world = asking_for_a_machine(true);
+    world.cash = 0;
+    world.plan = plan;
+    world.service_left = Some(6);
+    world.rules.ahead = true;
+    world.rules.saves = saves;
+    world
+}
+
+#[test]
+fn a_workplace_that_counts_its_savings_puts_by_the_price_of_a_machine_that_wears_out() {
+    // ADR382: the plan runs the machine that ends, so its 20 is kept of the income and the machine is ordered.
+    let kept = closed(&with_a_machine_wearing_out(2, true));
+    assert_eq!(paid_and_retained(&kept), (80, 20));
+    assert_eq!(kept.investment[0].replacement_requested_units, 1);
+    assert_eq!(kept.investment[0].admitted_units, 1);
+    // Without the flag the owner takes it all, and no cash is left to replace the machine.
+    let paid_out = closed(&with_a_machine_wearing_out(2, false));
+    assert_eq!(paid_and_retained(&paid_out), (100, 0));
+    assert_eq!(paid_out.investment[0].replacement_requested_units, 1);
+    assert_eq!(paid_out.investment[0].admitted_units, 0);
+}
+
+#[test]
+fn nothing_is_put_by_for_a_machine_the_plan_leaves_idle() {
+    let closed = closed(&with_a_machine_wearing_out(0, true));
+    assert_eq!(paid_and_retained(&closed), (100, 0));
+}
+
+/// What a workplace holds after its owner was paid of the first period's grant, and what it is granted in the second.
+fn held_and_granted_next(world: &World) -> (i128, i128) {
+    let first = closed(world);
+    let held = support::cash(&first.state, support::buyer());
+    let state = with_a_plan_standing(first.state, world.plan);
+    let granted = babylon_material_circuit::advance_material_circuit(&world.catalog(), &state)
+        .expect("the second close")
+        .public_budgets
+        .iter()
+        .map(|row| row.paid.micro_units())
+        .sum();
+    (held, granted)
+}
+
+#[test]
+fn a_grant_covers_the_machine_that_wears_out_with_the_need_of_a_period() {
+    // ADR381: the plan's two batches cost an hour's wage each; a machine that ends costs its 20 on top.
+    let mut wearing = with_a_machine_wearing_out(2, false);
+    wearing.rules.covers = true;
+    wearing.wage = 3;
+    let mut lasting = wearing.clone();
+    lasting.service_left = None;
+    assert_eq!(held_and_granted_next(&lasting), (6, 6));
+    assert_eq!(held_and_granted_next(&wearing), (6, 26));
+}
+
+#[test]
+fn a_granted_workplace_holds_the_money_of_its_whole_plan_as_it_plans() {
+    // ADR384: the owner is paid after the wages of the standing plan's two batches, 3 each.
+    let mut world = with_a_machine_wearing_out(2, false);
+    world.service_left = None;
+    world.wage = 3;
+    world.rules.covers = true;
+    assert_eq!(paid_and_retained(&closed(&world)), (94, 6));
+    // Without grants that cover its need the owner takes it all, and the workplace plans its crew on nothing.
+    world.rules.covers = false;
+    assert_eq!(paid_and_retained(&closed(&world)), (100, 0));
+}
+
+#[test]
+fn an_owner_is_paid_after_the_wages_of_the_standing_plan() {
+    // ADR383: nobody worked in the period, and the plan's two batches will cost 3 each.
+    let mut world = with_a_machine_wearing_out(2, false);
+    world.service_left = None;
+    world.wage = 3;
+    world.rules.uncapped = true;
+    assert_eq!(paid_and_retained(&closed(&world)), (94, 6));
+    world.plan = 0;
+    assert_eq!(paid_and_retained(&closed(&world)), (100, 0));
 }

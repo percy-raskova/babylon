@@ -23,7 +23,7 @@ number below is Designed by this checker, because ADR343 gives the criterion in
 words only; each is named in its row and in ``THRESHOLDS``.
 
 usage: python3 -I tools/adr343_check.py --run A.jsonl --run B.jsonl --run C.jsonl \\
-    [--strike-on ON.log --strike-off OFF.log] [--abroad content/.../abroad.toml] \\
+    [--strike-on ON.log --strike-off OFF.log] [--defines content/.../defines.toml] \\
     [--periods 52] [--min-sessions 3] [--json-out report.json] [--markdown-out report.md]
 """
 
@@ -43,7 +43,7 @@ FAIL = "FAIL"
 ERROR = "ERROR"
 NOT_MEASURED = "NOT MEASURED"
 
-DEFAULT_ABROAD = Path("content/scenarios/national-rebuilt/abroad.toml")
+DEFAULT_DEFINES = Path("content/scenarios/national-rebuilt/defines.toml")
 
 # Criterion 2 (ADR343 G6, the Director's amended limits).
 WORST_TURN = -0.06
@@ -65,8 +65,12 @@ MOVE_AFTER = 2
 FADE = 0.05
 FADE_WINDOW = 4
 # Criterion 6 (Designed): the periphery survives when its members at work never
-# fall below SURVIVE of the opening.
+# fall below SURVIVE of the opening. A region is periphery when its hour is paid
+# below PERIPHERY_WAGE_BPS of the country's: the gap in pay is what sets the two
+# apart (ADR334 V4), and no region stands near the line (Russia 4,583, remaining
+# Europe 5,833).
 SURVIVE = 0.5
+PERIPHERY_WAGE_BPS = 5_000
 
 THRESHOLDS: dict[str, float | int] = {
     "worst_turn": WORST_TURN,
@@ -360,11 +364,14 @@ def criterion_5() -> Result:
     )
 
 
-def periphery_regions(abroad: Path) -> set[str]:
-    """The regions abroad whose output per worker falls below the periphery line of abroad.toml."""
-    table = tomllib.loads(abroad.read_text())["abroad"]["periphery_technique"]
-    line = int(table["periphery_below_bps"])
-    return {region for region, bps in table["output_per_worker_bps"].items() if int(bps) < line}
+def periphery_regions(defines: Path) -> set[str]:
+    """The regions abroad whose hour is paid below the periphery line of the country's."""
+    regions = tomllib.loads(defines.read_text())["counterpart"]
+    return {
+        region
+        for region, table in regions.items()
+        if int(table["wage_fraction_bps"]) < PERIPHERY_WAGE_BPS
+    }
 
 
 def criterion_6(record: Record, periods: int, periphery: set[str]) -> Result:
@@ -562,7 +569,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run", action="append", default=[], type=Path, help="a hold record")
     parser.add_argument("--strike-on", type=Path, help="output of the run with the stoppage")
     parser.add_argument("--strike-off", type=Path, help="output of the run without it")
-    parser.add_argument("--abroad", type=Path, default=DEFAULT_ABROAD)
+    parser.add_argument("--defines", type=Path, default=DEFAULT_DEFINES)
     parser.add_argument("--periods", type=int, default=52)
     parser.add_argument("--min-sessions", type=int, default=3)
     parser.add_argument("--json-out", type=Path)
@@ -574,7 +581,7 @@ def main(argv: list[str] | None = None) -> int:
         [load_record(path) for path in args.run],
         periods=args.periods,
         sessions_needed=args.min_sessions,
-        periphery=periphery_regions(args.abroad),
+        periphery=periphery_regions(args.defines),
         strike_on=load_strike(args.strike_on) if args.strike_on else None,
         strike_off=load_strike(args.strike_off) if args.strike_off else None,
     )

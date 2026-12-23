@@ -3394,7 +3394,9 @@ fn the_adjusted_country_is_read_on_the_tick() {
 /// `BABYLON_STRIKE_PERIODS` periods (three unless set); `BABYLON_STRIKE=off` runs the same periods without it,
 /// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
 /// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
-/// buyers. Nothing is asserted but that no period is refused and a workplace is found.
+/// buyers. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
+/// are off in both runs: they write each period's orders, members' dues among them, and a period takes its
+/// orders from one hand alone.
 #[test]
 #[ignore = "PER-395: a strike on the tick, about a minute a period; run twice, with and without the strike"]
 fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
@@ -3410,8 +3412,8 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     let striking = std::env::var("BABYLON_STRIKE").map_or(true, |text| text != "off");
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
-    let opening = captured_game();
-    let mut live = opened_session(captured_game(), &name);
+    let opening = captured_game_with_orders_given();
+    let mut live = opened_session(captured_game_with_orders_given(), &name);
     let mut readers = TickReaders::read(opening.opening(), live.catalog());
     drop(opening);
     readers.open(&live);
@@ -3441,12 +3443,32 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
 /// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS=on` adds bills
 /// between businesses (PER-393) for a measuring run.
 fn captured_game() -> CapturedEconomicCatalog {
+    captured_from(&game_defines())
+}
+
+/// The same country with the pay fight's weighings off, so that a run gives a period its orders.
+fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
+    const ON: &str = "pay_fight_weighings = true";
+    let defines = String::from_utf8(game_defines()).expect("the game's defines are text");
+    assert_eq!(defines.matches(ON).count(), 1, "the game's one switch");
+    captured_from(
+        defines
+            .replace(ON, "pay_fight_weighings = false")
+            .as_bytes(),
+    )
+}
+
+fn game_defines() -> Vec<u8> {
     let mut side = OPENING_GAME.to_vec();
     if std::env::var("BABYLON_TICK_BILLS").is_ok_and(|text| text == "on") {
         side.extend_from_slice(b"\n[credit]\nbills = true\n");
     }
-    let input = economic_catalog::national_catalog_input_for(&RecordedWorld::Game.defines(&side))
-        .expect("the game's defines parse");
+    RecordedWorld::Game.defines(&side)
+}
+
+fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {
+    let input =
+        economic_catalog::national_catalog_input_for(defines).expect("the game's defines parse");
     CapturedEconomicCatalog::capture_national_campaign(input, campaign())
         .expect("the national campaign")
 }
@@ -4778,7 +4800,7 @@ const DEMAND_TEXT_SHA256: &str = "dd10e41201f73a7e453beff9234563e454900bb86d88a2
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "4d54674d6951ef8ec93ecccd669a952f337e184c414694dcbfee97f8a34c7ded";
+    "06d178c8212809c6e1df4a7bf3b0c9478705b5972eb75826e690e22e9f731d5b";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5071,7 +5093,7 @@ fn cash_rows_of(
 /// compiles the switch alone. Round `k` compiles the mean of the tables so far and the mean of the money each
 /// household opened with and was paid at the last close; a round is still when the counties' totals of each product
 /// and the counties' households' money, and those of the places abroad, move less than 5,000 parts in a million. It
-/// rests after two still rounds in a row, at most 32 rounds after the first, and writes the second still round's
+/// rests after two still rounds in a row, at most 40 rounds after the first, and writes the second still round's
 /// text. Run it once, by name, in the background.
 #[test]
 #[ignore = "writes content/scenarios/national-rebuilt/opening-custom.toml; run once, by name"]
@@ -5108,12 +5130,15 @@ fn record_opening_demand(world: RecordedWorld) {
         let opening = &played.opening;
         let recorded = demand_record::table(opening, &played.reading);
         let paid = cash_rows_of(opening, &played.paid);
-        let next = table
-            .as_ref()
-            .map_or_else(|| recorded.clone(), |t| demand_record::mean(t, &recorded));
-        let next_cash = cash
-            .as_ref()
-            .map_or_else(|| paid.clone(), |c| demand_record::mean_cash(c, &paid));
+        let parts = demand_record::parts(round);
+        let next = table.as_ref().map_or_else(
+            || recorded.clone(),
+            |t| demand_record::mean(t, &recorded, parts),
+        );
+        let next_cash = cash.as_ref().map_or_else(
+            || paid.clone(),
+            |c| demand_record::mean_cash(c, &paid, parts),
+        );
         let still = match (&table, &cash) {
             (Some(t), Some(c)) => {
                 counties.still((t, &next), (c, &next_cash))

@@ -830,8 +830,7 @@ mod tests {
     }
     /// The game's input is the rebuilt country with the economy abroad's tables and the adjusted economy asked
     /// for, assembled by hand: defines, side file, abroad's tables and setting, a line apart. It
-    /// ends after period 260. The best stack holds the periphery technique, with its cap and
-    /// tribute, the ownership claims across a border and the pay fight's weighings.
+    /// ends after period 260. The best stack holds the ownership claims across a border and the pay fight's weighings.
     #[test]
     fn the_game_s_input_is_the_adjusted_country_on_twelve_trades() {
         let game = super::super::preset::national_game_catalog_input();
@@ -840,12 +839,10 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert!(policy.economy_adjustment);
-        let technique = policy
-            .periphery_technique
-            .as_ref()
-            .expect("the periphery technique");
-        assert_eq!(technique.factor_cap, Some(80_000));
-        assert!(technique.tribute_follows_factor);
+        assert!(
+            policy.periphery_technique.is_none(),
+            "abroad works the country's hours at its own wage (ADR334 V4)"
+        );
         assert!(policy.abroad_ownership.is_some());
         assert_eq!(
             policy.pay_fight_weighings,
@@ -901,7 +898,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "3357ddc30f84e673e04415954a308f04efe2d28ce96422b79d09b044597a779d"
+            "a4c8311a2e4342db1b7fc87c8a1405b6f77c1d020eddb60d80b1aeb74aa7ac13"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

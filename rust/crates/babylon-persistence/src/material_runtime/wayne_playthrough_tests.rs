@@ -1190,9 +1190,7 @@ impl Player {
             .as_ref()
             .map(|notice| notice.held.iter().map(|row| row.node.to_string()).collect())
             .unwrap_or_default();
-        // The county hearing comes first while it is open: a declaration resolved in the hearing's period
-        // is admitted and then refused at the close (`hearing.rs` counts the declaration's hours against
-        // the body's promised hours), and the campaign cannot advance again.
+        // The county hearing comes first while it is open: it meets once.
         if !self.heard {
             if let Some((choice, allocation)) = open(previews, "hearing-joint-minutes") {
                 self.heard = true;

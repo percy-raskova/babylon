@@ -8,6 +8,7 @@ use crate::production_projection::diagnostics::{Stage, Timing};
 use crate::ARCHIVE_WAKEUP_CHANNEL;
 use postgres::fallible_iterator::FallibleIterator as _;
 use postgres::Client;
+use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::time::Duration;
 use uuid::Uuid;
@@ -65,6 +66,14 @@ impl Display for JournalQueueError {
 }
 impl std::error::Error for JournalQueueError {}
 
+/// Whether the campaign's stored founding is not one this version of the game makes.
+const fn founded_by_another_version(cause: &JournalError) -> bool {
+    matches!(
+        cause,
+        JournalError::Observer(ObserverEconomyError::ScenarioMismatch)
+    )
+}
+
 /// The database owns coverage. This bounded bookmark only spreads one pass across batches.
 pub struct JournalQueue<'a> {
     listener: Client,
@@ -72,6 +81,9 @@ pub struct JournalQueue<'a> {
     writer: &'a MoneyJournalWriter,
     scope: Option<CampaignId>,
     after: Option<(Uuid, i64)>,
+    /// Campaigns this connection found founded on another version's content. Their founding is
+    /// stored and never changes, and each try rebuilds the whole of it before it refuses.
+    set_aside: BTreeSet<Uuid>,
     national_openings: Option<Vec<Uuid>>,
     cursor: Option<ObserverMaterialCursor>,
 }
@@ -97,6 +109,7 @@ impl<'a> JournalQueue<'a> {
             writer,
             scope,
             after: None,
+            set_aside: BTreeSet::new(),
             national_openings: None,
             cursor: None,
         })
@@ -105,7 +118,8 @@ impl<'a> JournalQueue<'a> {
     /// Publish at most eight uncovered periods. Zero ends this pass; the next call
     /// looks from the beginning so earlier missing coverage can be recovered.
     /// # Errors
-    /// A refused campaign is skipped for the rest of this pass. Discovery failures
+    /// A refused campaign is skipped for the rest of this pass, and for the rest of this
+    /// connection when another version of the game founded it. Discovery failures
     /// require a fresh connection, which starts a new pass from durable markers.
     pub fn publish_batch(&mut self) -> Result<usize, JournalQueueError> {
         use JournalQueueError::Discovery;
@@ -125,6 +139,10 @@ impl<'a> JournalQueue<'a> {
             let id: Uuid = row
                 .try_get(0)
                 .map_err(|_| Discovery(JournalError::Projection))?;
+            if self.set_aside.contains(&id) {
+                self.after = Some((id, i64::MAX));
+                continue;
+            }
             let stored: i64 = row
                 .try_get(1)
                 .map_err(|_| Discovery(JournalError::Projection))?;
@@ -135,6 +153,9 @@ impl<'a> JournalQueue<'a> {
                     .publish_with_cursor(self.observer, campaign, period, &mut self.cursor)
             {
                 self.after = Some((id, i64::MAX));
+                if founded_by_another_version(&cause) {
+                    self.set_aside.insert(id);
+                }
                 return Err(JournalQueueError::Publication {
                     campaign,
                     period,
@@ -280,4 +301,25 @@ pub(super) fn wait_for_hint(
         return Err(JournalError::Database);
     }
     Ok(notified)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::founded_by_another_version;
+    use crate::money_journal::JournalError;
+    use crate::observer_reader::ObserverEconomyError;
+
+    #[test]
+    fn only_another_version_s_founding_is_set_aside() {
+        assert!(founded_by_another_version(&JournalError::Observer(
+            ObserverEconomyError::ScenarioMismatch
+        )));
+        for passing in [
+            JournalError::Database,
+            JournalError::Observer(ObserverEconomyError::Database),
+            JournalError::Observer(ObserverEconomyError::TickAbsent),
+        ] {
+            assert!(!founded_by_another_version(&passing), "{passing:?}");
+        }
+    }
 }

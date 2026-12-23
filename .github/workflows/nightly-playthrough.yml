@@ -268,7 +268,7 @@ jobs:
             "" | 0* | *[!0-9]*) echo "periods must be a positive whole number" >&2; exit 2 ;;
           esac
           mkdir -p "$RUNNER_TEMP/report"
-          args=(--periods "$PLAYTHROUGH_PERIODS" --abroad content/scenarios/national-rebuilt/abroad.toml)
+          args=(--periods "$PLAYTHROUGH_PERIODS" --defines content/scenarios/national-rebuilt/defines.toml)
           for record in "$RECORDS"/playthrough-*/record.jsonl; do
             [ -s "$record" ] && args+=(--run "$record")
           done

@@ -169,6 +169,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR398](ADR398_a_maker_sells_on_a_bill_and_takes_the_loss.yaml) | 2026-12-23 | accepted | Businesses that are short of cash buy on bills in the shipped game, pay their makers before their owners, and leave the maker with the loss of a bill a period late |  |
 | [ADR391](ADR391_the_first_launch_fetches_city_pds_model.yaml) | 2026-12-23 | accepted | The first launch fetches City PD's decision model, and a computer that cannot run it keeps the rotation |  |
 | [ADR390](ADR390_babylon_ships_as_a_debian_package.yaml) | 2026-12-23 | accepted | Babylon ships as a Debian package built from the qualified download, and it changes no account and no save |  |
 | [ADR389](ADR389_a_want_pays_at_most_twice_its_posted_cost.yaml) | 2026-12-23 | accepted | In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money |  |

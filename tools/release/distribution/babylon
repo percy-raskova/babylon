@@ -22,7 +22,12 @@ def launch() -> int:
     except ImportError:
         print("Cannot load the preview launcher. Install libpq5; see README.md.", file=sys.stderr)
         return 1
-    return int(main(["--distribution", *sys.argv[1:]]))
+    from_menu = sys.argv[1:] == ["--from-menu"]
+    status = int(main(["--distribution", *([] if from_menu else sys.argv[1:])]))
+    if from_menu and status != 0:
+        # The menu's terminal window closes with the game, and would take the reason with it.
+        input("Press Enter to close this window.")
+    return status
 
 
 if __name__ == "__main__":

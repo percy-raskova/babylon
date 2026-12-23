@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Babylon
+Comment=Organize a county inside a working national economy
+Exec=/usr/bin/babylon --from-menu
+Icon=babylon
+Terminal=true
+Categories=Game;StrategyGame;Simulation;
+Keywords=strategy;simulation;economy;history;

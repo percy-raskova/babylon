@@ -1,0 +1,58 @@
+ADR390_babylon_ships_as_a_debian_package:
+  status: accepted
+  date: '2026-12-23'
+  title: Babylon ships as a Debian package built from the qualified download, and it changes no account and no save
+  issue: PER-366
+  partially_supersedes:
+    - ADR104_nix_bootstrap_installer
+  evidence_class: Engineering (no rule of the game changes)
+  authority:
+    - 'Director, 2026-12-23: "Make it a .deb".'
+  context: |
+    The build made one archive. A player had to install Docker, Compose,
+    Python and fourteen libraries by hand, then unpack a folder. The archive
+    held no mods folder, so a player had no place for the rules that the game
+    says they can add. ADR104 (after ADR094 and ADR095) planned a script that
+    installs Nix, and a Postgres that the game runs itself. Neither ships, and
+    the game has run on Docker's Postgres since.
+  decision: |
+    P1. The package holds the qualified archive's files, byte for byte, at
+    `/usr/lib/babylon`. It is built from the archive that passed its checks,
+    not from the source again. The archive stays as a second download.
+
+    P2. The package names what the game needs, with Debian 13's names first,
+    and `apt` installs them. It installs no copy of its own.
+
+    P3. The installed files are read-only. Everything the game writes is the
+    player's: the saves in a Docker volume for each account and version, the
+    logs and settings in the account's state and data folders, and the mods in
+    `~/.local/share/babylon/mods`, which the first launch makes with its
+    guide. City PD's optional model is looked for in `models` beside it.
+
+    P4. The package adds no account to the `docker` group, since that group is
+    equal to root. When access is missing, the game says which command gives
+    it, and what it means.
+
+    P5. Removing or replacing the package stops and removes that version's
+    database containers. It never removes a volume. The guide says how to
+    delete saves.
+
+    P6. Before a download is kept, a clean Debian 13 installs the package,
+    refuses an account without Docker access, plays a new Wayne game and
+    reopens it as an ordinary account, proves that no installed file changed,
+    removes the package and finds the saves still there.
+  alternatives_rejected:
+    - >-
+      The Nix install script of ADR104: a second package system on the
+      player's computer, for a game that one `apt` command can install.
+    - >-
+      Debian's own Postgres in place of the container: PostGIS, pgvector and
+      h3 need the pinned builds that the container holds, and a system service
+      would share its data with other programs.
+    - >-
+      Add the account to the `docker` group during installation: it would
+      give an account root without a word.
+  consequences: |
+    The first launch still builds the database image, so it needs the internet
+    and some minutes. A new version starts with no saves, as before, because
+    saves do not move between versions.

@@ -8,7 +8,7 @@ use super::super::ProductionProjectionError;
 use super::projection;
 use super::projection::{budgets, completed_totals};
 use crate::michigan_economy;
-use crate::production_observation::CompletedProductionLabor;
+use crate::production_observation::{CompletedProductionLabor, ProductionLaborAccount};
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CircuitAccounting;
@@ -493,7 +493,7 @@ fn hours_withheld_in_a_strike_stay_on_the_rolls_and_out_of_the_offer() {
         projection::project_labor_accounts(&catalog, &next, Some(&opening), Some(&receipt))
             .expect("the strikers' hours explain the difference");
     let site = michigan_economy::digest_hex(&member.site_id.as_bytes());
-    let closed = |rows: &[crate::production_observation::ProductionLaborAccount]| {
+    let closed = |rows: &[ProductionLaborAccount]| {
         rows.iter()
             .find(|row| row.site_id == site)
             .and_then(|row| row.completed.clone())

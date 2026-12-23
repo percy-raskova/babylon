@@ -3,7 +3,7 @@
 //! recorded odds, the committed decision keeps the roll, and the same odds roll the same way.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
@@ -13,7 +13,7 @@ use std::thread;
 use std::time::Duration;
 
 use babylon_bsl::structural_verbs::CollectingSink;
-use babylon_decision::{DecisionSettings, LaneConfig, LaneRunning, LaneStatus};
+use babylon_decision::{DecisionDevice, DecisionSettings, LaneConfig, LaneRunning, LaneStatus};
 use babylon_practice_contract::{
     CityPdActMass, CityPdCaseStatus, CityPdDecision, CityPdDecisionReceipt, CityPdRecordedOdds,
     OrganizerChoice, CITY_PD_WAIT_ACT,
@@ -183,7 +183,7 @@ impl StandIn {
             "#!/bin/sh\n[ \"$1\" = --list-devices ] && exit 0\nexec sleep 60\n",
         )
         .expect("the stand-in program");
-        fs::set_permissions(&server_binary, fs::Permissions::from_mode(0o755))
+        fs::set_permissions(&server_binary, Permissions::from_mode(0o755))
             .expect("a program that runs");
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
         let port = listener.local_addr().expect("the port").port();
@@ -266,7 +266,7 @@ fn a_model_that_is_too_slow_is_asked_once_and_the_settings_row_says_so() {
     }
     assert_eq!(slow.asked.try_iter().count(), 1, "one turn waited, no more");
     let changed = DecisionSettings {
-        device: babylon_decision::DecisionDevice::Cpu,
+        device: DecisionDevice::Cpu,
         ..DecisionSettings::default()
     };
     assert_eq!(host.city_pd_odds_under(changed, session.material()), None);

@@ -33,8 +33,8 @@ use crate::ProductionHouseholdKind;
 use babylon_tick::choice_receipt::ChoiceReceiptRef;
 use babylon_tick::material_world;
 use evidence::{
-    diagnostic_production_fields, EvidenceScope, EvidenceWriter, ProductionEvidenceDigest,
-    ProductionEvidenceError, DOMAIN, MAX_EVIDENCE_BYTES, MAX_ROWS, VERSION,
+    EvidenceScope, EvidenceWriter, ProductionEvidenceDigest, ProductionEvidenceError, DOMAIN,
+    MAX_EVIDENCE_BYTES, MAX_ROWS, VERSION,
 };
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -1409,7 +1409,7 @@ fn evidence_v17_census_covers_every_normalized_production_field() {
             .expect("the fixture set the optional field before this read"),
     };
     assert_eq!(
-        diagnostic_production_fields(scope.production)
+        evidence::diagnostic_production_fields(scope.production)
             .expect(
                 "the fixture call `diagnostic_production_fields` succeeds for the authored inputs"
             )

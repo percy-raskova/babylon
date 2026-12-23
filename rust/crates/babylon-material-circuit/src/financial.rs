@@ -35,7 +35,9 @@ pub use debt::{
     PublicDebtEvent, PublicDebtReceipt, PublicDebtTerms, DEBT_YEAR_PERIODS,
 };
 pub(crate) mod credit {
-    pub(crate) use super::bills::{asked_for, deal, draw, return_unsent, room, settle};
+    pub(crate) use super::bills::{
+        asked_for, deal, draw, return_unsent, room, settle, Lending, Owing,
+    };
 }
 
 pub use receipts::validate_distribution_receipts;

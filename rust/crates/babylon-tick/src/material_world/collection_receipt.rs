@@ -3,10 +3,10 @@ use super::MaterialWorldError;
 use super::ReceiptCursor;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, AidOutcome, AidReceipt, CashTransferPurpose, CircuitAccounting, CollectionOutcome,
-    CollectionReceipt, FinalDemandPrincipalId, HouseholdTimeAccounting, HouseholdTimeReceipt,
-    IncomeReceipt, MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
-    OrganizationAccountId, UnitId,
+    AccountId, AdjustmentReceipt, AidOutcome, AidReceipt, BillEvent, CashTransferPurpose,
+    CircuitAccounting, CollectionOutcome, CollectionReceipt, FinalDemandPrincipalId,
+    HouseholdTimeAccounting, HouseholdTimeReceipt, IncomeReceipt, MaterialCircuitState,
+    MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrganizationAccountId, UnitId,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -79,7 +79,7 @@ pub(super) fn validate(
     money: &[MoneyTransferReceipt],
     time: &[HouseholdTimeReceipt],
     income: &[IncomeReceipt],
-    aid: &[AidReceipt],
+    (aid, adjustments): (&[AidReceipt], &[AdjustmentReceipt]),
     period: u64,
 ) -> Result<()> {
     if rows.len() > 1 {
@@ -163,6 +163,16 @@ pub(super) fn validate(
                 .ok_or(MaterialWorldError::Arithmetic)?,
             0,
         )?;
+    }
+    // A bill written off is a maker's loss and its buyer's gain in the same lines (ADR398).
+    for row in adjustments {
+        if let AdjustmentReceipt::Bill(bill) = row {
+            if bill.event == BillEvent::WrittenOff {
+                let amount = bill.amount.micro_units();
+                add(&mut expected, AccountId::Site(bill.creditor), 0, amount)?;
+                add(&mut expected, AccountId::Site(bill.debtor), amount, 0)?;
+            }
+        }
     }
     for row in income {
         let (received, spent) = expected.remove(&row.account).unwrap_or_default();

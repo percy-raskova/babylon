@@ -233,7 +233,7 @@ fn a_bill_due_is_paid_at_the_open_before_wages() {
 }
 
 #[test]
-fn an_unpaid_bill_becomes_overdue_and_stays_owed() {
+fn an_unpaid_bill_becomes_overdue_and_is_written_off_a_period_later() {
     let fixture = fixture(true, 0);
     let opening = owing(&fixture, 400);
     let first = close(&fixture, &opening);
@@ -245,13 +245,61 @@ fn an_unpaid_bill_becomes_overdue_and_stays_owed() {
         support::dollars(400)
     );
     assert_eq!(moved(&first, CashTransferPurpose::TradeCredit), 0);
+    // Still nothing: the maker loses it and the buyer is rid of it, in their books and without a cent moving,
+    // and nobody sells to the buyer on terms in the period.
     let second = close(&fixture, &first.state);
+    assert_eq!(bills(&second), vec![(BillEvent::WrittenOff, 400 * MILLION)]);
     assert_eq!(moved(&second, CashTransferPurpose::TradeCredit), 0);
+    assert_eq!(economy(&second.state).financial.bills.len(), 0);
+    let statement = |site| {
+        let row = second
+            .income
+            .iter()
+            .find(|row| row.account == AccountId::Site(site))
+            .expect("the business has a statement");
+        (
+            row.statement.gift_income.micro_units(),
+            row.statement.gift_expense.micro_units(),
+        )
+    };
     assert_eq!(
-        economy(&second.state).financial.bills[0].overdue,
-        support::dollars(400)
+        statement(restock_support::supplier_site(0)),
+        (0, 400 * MILLION)
+    );
+    assert_eq!(
+        statement(restock_support::buyer_site(0)),
+        (400 * MILLION, 0)
     );
     assert_eq!(total(&opening), total(&second.state));
+    // A period later the buyer may buy on terms again.
+    let third = close(&fixture, &second.state);
+    assert!(bills(&third)
+        .iter()
+        .any(|&(event, _)| event == BillEvent::Drawn));
+}
+
+#[test]
+fn a_maker_that_owes_bills_itself_sells_on_terms_only_what_is_left_after_them() {
+    let mut fixture = fixture(true, 250);
+    fixture.supplier_cash = support::dollars(300);
+    let opening = with_bills(
+        &fixture,
+        vec![Bill {
+            overdue: support::dollars(120),
+            due: Currency::from_micro_units(0),
+            ..bill(
+                restock_support::buyer_site(0),
+                restock_support::supplier_site(0),
+                0,
+            )
+        }],
+    );
+    let closed = close(&fixture, &opening);
+    // The open takes the $120 first: $370 less ten hours' wages is $320 of the buyer's own and $180 is what the
+    // maker has left to lend, five units in all.
+    assert_eq!(bills(&closed)[0], (BillEvent::Paid, 120 * MILLION));
+    assert_eq!(admitted(&closed), 5);
+    assert_eq!(total(&opening), total(&closed.state));
 }
 
 #[test]

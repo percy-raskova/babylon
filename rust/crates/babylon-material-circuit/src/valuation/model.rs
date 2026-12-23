@@ -71,7 +71,9 @@ pub struct IncomeStatement {
     pub public_transfer_income: Currency,
     pub public_transfer_expense: Currency,
     pub distribution_income: Currency,
+    /// What was received without return: aid, and for a business the debt its makers wrote off (ADR398).
     pub gift_income: Currency,
+    /// What was given without return: aid, and for a business the bills it wrote off.
     pub gift_expense: Currency,
     pub agency_observation_labor_expense: Currency,
 }

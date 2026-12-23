@@ -28,6 +28,9 @@ ADR339_material_circuit_as_composable_phases:
     after 8 Jan" on the decision card "Choose when the 13-phase economy work
     starts": this record is corrected on paper now, touching no Wayne code,
     and code starts on 9 January. R1 records the correction.
+
+    On 2026-12-23 the Director answered the batch of design calls of
+    2026-12-22 by decision card. R2 records the answer for this record.
   context: |
     BSL sees the whole economy as one rule, `material/period`, whose body is
     the zero-argument builtin `(material-cycle)`
@@ -269,10 +272,11 @@ ADR339_material_circuit_as_composable_phases:
     R1.6 Credit. Today no balance falls below zero: bills between businesses
     move money only as an advance and its settlement, and ADR362's public
     debt only by transfers of existing cash. A claim holds no money, so the
-    money law weights it 0. A place holds a count of zero or more. If bank lending is built under PER-393 and a balance
-    can fall below zero, the account splits into a cash place and a
-    loan-book place, both zero or more, and lending becomes a term of the
-    money law that adds equal units to both; or the net moves to integer
+    money law weights it 0. A place holds a count of zero or more. If bank
+    lending is built under PER-393 and a balance can fall below zero, the
+    account splits into a cash place and a loan-book place, both zero or
+    more, and lending becomes a term of the money law that adds equal units
+    to both; or the net moves to integer
     tokens (Master, 2020, "Petri nets based on Lawvere theories"). Loan-book
     places take no part in the chokepoint read.
 
@@ -362,9 +366,10 @@ ADR339_material_circuit_as_composable_phases:
 
     Checked against these, the ruling holds under three conditions. First,
     the net is a typing of the existing rows and steps: content cannot
-    mint a place or a transition. Second, the laws are checks that refuse,
-    never rules that move a quantity, and the chokepoint read is a
-    deterministic reading of the closed period, as the class reading is.
+    mint a place or a transition (restated in R2.2). Second, the laws are
+    checks that refuse, never rules that move a quantity, and the
+    chokepoint read is a deterministic reading of the closed period, as
+    the class reading is.
     Third, footprints prove only that a swap of phases changes nothing:
     they declare no independence, so Amendment AJ's single declaration of
     parallel independence, the choices of different actors in one period,
@@ -385,6 +390,60 @@ ADR339_material_circuit_as_composable_phases:
     BSL phases and their footprints. Size: 4,000 to 5,500 lines and 10 to
     15 thread-days, with about five hours of cloud runs for each identity
     round.
+
+    R2. RULINGS, 2026-12-23.
+
+    R2.1 The rule that makes the chokepoint read felt. On the card "Choose
+    which rule makes a strike at a chokepoint matter in play" the Director
+    chose candidate (A) of R1.7(g), "Employer counts its starved sites".
+    The option read, verbatim: "PF7 adds what the stoppage starves at the
+    employer's other sites, so a chokepoint strike wins sooner. Reopens
+    your 10 Dec struck-site-only ruling (PER-404)." It reopens the ruling
+    of 2026-12-10 that PF7 counts the struck site's own lost profit only,
+    for this one addition; the rest of PER-404's firm-wide count stays
+    unruled.
+
+    As written here, PF7's count of what stoppages have cost the employer
+    within the last year adds, for each other site of the struck site's
+    owner that the stoppage starved in a period, that site's starved-period
+    cost, measured as PF7 measures a struck period: the site's mean profit
+    over its last thirteen periods in which it was neither struck nor
+    starved, less its profit in the starved period, never less than
+    nothing. A site is starved in a period when a place it draws on is in
+    that period's starve set (R1.7(b)). Where the owner holds only part of
+    a site, the owner's share of that cost counts, as an exact fraction,
+    and the comparison with a year of the ask stays exact. A place that
+    only lost part of its refills (R1.7(e)) adds nothing. The strike
+    forecast (ADR349) shows, before the call, which of the employer's sites
+    the stoppage would starve and when each runs dry (R1.7(d)), so the
+    player can choose the workplace by it. The rule is judged on outcomes:
+    the criteria of ADR343 pass over 52 periods under three session names,
+    and under each name some strike ends differently than it does without
+    the read, and shows so on an event page.
+
+    R2.2 The first condition of R1.8, restated. On 2026-12-18 the Director
+    ruled that Babylon is a state machine whose board only BSL changes,
+    that operations may change topology (add or remove classes, firms and
+    edges, with capital destruction and financial panics among them), and
+    that every operation keeps the world's invariants. Read literally, the
+    first condition ("content cannot mint a place or a transition") would
+    forbid such operations. Restated: content may add or remove places and
+    transitions only of the declared kinds, through operations whose
+    incidence the laws of decision 4 check, and it cannot mint a new kind.
+    Capital destroyed as goods enters a product's stock law as a declared
+    term, as wear does; capital devalued moves no token; a panic along
+    credit edges moves claims, which hold no money (R1.6). With the
+    condition so restated, the ruling of 2026-12-03 holds, since no new
+    mathematical kind enters.
+
+    R2.3 Timing. The ruling of 2026-12-18 builds its checks with the
+    card-system work after the 2027-01-08 build, and the Director's order
+    of 2026-12-22 puts the card system first and starts nothing before the
+    current build is playable. The phase split is how the economy's period
+    becomes BSL operations whose invariants are checked, so it starts with
+    the card system's BSL work after the current build, not on 9 January
+    as the card of 2026-12-14 put it. The chokepoint read and PF7's count
+    need no phases (R1.7(g)) and can come first in that work.
   alternatives: |
     Rebuild ADR051's adjunction layer in Rust. Rejected: the value-form map
     was an isomorphism, and the opposition registry measured quantities that
@@ -426,6 +485,8 @@ ADR339_material_circuit_as_composable_phases:
 
     The phases ship only with the chokepoint read and a rule that reads it
     (R1.7). Under the rules as built, the read alone changes no outcome.
+    (Revised 2026-12-23: the rule is PF7's count of the employer's starved
+    sites, R2.1.)
 
     THE_FORMALISM Part V stays unchanged as a historical record. A later
     edition can restate the value calculus against these phases.
@@ -456,13 +517,15 @@ ADR339_material_circuit_as_composable_phases:
       while the starve set is not, and a marked trap whose places run dry one
       by one while the group keeps stock.
     - A mutation test replaces the chokepoint read with an empty set and
-      shows that the targeting rule that reads it chooses differently in a
-      seeded run.
+      shows that PF7 gives way differently in a seeded run (revised
+      2026-12-23 from "the targeting rule that reads it chooses
+      differently"; see R2.1).
   related:
     - ADR051_lawverian_dialectics_refactor
     - ADR323_the_pay_fight
     - ADR342_class_as_a_hypergraph
     - ADR343_the_economy_is_good_enough_for_a_game
     - ADR344_city_pd_detains_known_organizers
+    - ADR349_a_call_where_the_organization_has_members
     - ADR361_oppositions_read_from_measured_sides
     - ADR362_a_short_county_chooses_creditors_or_city_pd

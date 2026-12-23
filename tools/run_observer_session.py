@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Literal
+from typing import TYPE_CHECKING, Final, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -24,8 +24,11 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 # The launcher runs as a script, so its own folder is on the path in a checkout and in the package.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import decision_model  # noqa: E402
+if TYPE_CHECKING:
+    from tools import decision_model
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import decision_model
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DEFINES = ROOT / "content" / "scenarios" / "michigan" / "defines.toml"

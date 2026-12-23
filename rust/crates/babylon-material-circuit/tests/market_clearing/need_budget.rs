@@ -131,3 +131,35 @@ fn a_short_need_raises_the_posted_price_of_the_next_period() {
         assert_eq!(offer.unit_price, support::dollars(5));
     }
 }
+
+/// Three accounts of a thousand households that each need a hundred units of a good at 4 dollars, of which the
+/// shop has two left, and as many of a second good, of which it has enough.
+fn two_units_left(unit_limit: bool) -> (MaterialCircuitState, MaterialCircuitTransition) {
+    let mut fixture = two_short_needs(true);
+    fixture.shelves[0].stock = 2;
+    fixture.shelves[1].stock = 300_000;
+    fixture.homes = 1_000;
+    fixture.unit_limit = unit_limit;
+    close(&fixture)
+}
+
+#[test]
+fn a_shops_last_units_cost_what_one_household_has_for_the_good() {
+    let (opening, closed) = two_units_left(true);
+    let last = market(&closed, 2);
+    assert_eq!((last.demand_at_quote, last.sold_quantity), (300_000, 2));
+    // A household's hundred units cost 400 dollars at the posted price.
+    assert_eq!(last.clearing_price, support::dollars(400));
+    // The rest of the budgets stays with the accounts, and the second good is bought as if the first were there.
+    let paid: i128 = (0..3)
+        .map(|account| spent(&opening, &closed.state, account))
+        .sum();
+    assert_eq!(paid, support::dollars(2 * 400 + 1_200_000).micro_units());
+}
+
+#[test]
+fn without_the_limit_a_shops_last_units_take_every_households_budget() {
+    let (_, closed) = two_units_left(false);
+    // Three budgets of 400,000 dollars on two units.
+    assert!(market(&closed, 2).clearing_price > support::dollars(390_000));
+}

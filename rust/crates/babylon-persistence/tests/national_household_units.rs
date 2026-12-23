@@ -3536,11 +3536,12 @@ fn adjusted_parts() -> Parts {
         .and(Parts::NO_PAYOUT_CAP)
         .and(Parts::FUND_COUNTS_SAVINGS)
         .and(Parts::WANT_BUDGET)
+        .and(Parts::UNIT_LIMIT)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
 /// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-/// 25, 26, 27, 28 and 29, and its supply ways are those of
+/// 25, 26, 27, 28, 29 and 30, and its supply ways are those of
 /// `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
@@ -3550,7 +3551,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget-unit-limit"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -4108,7 +4109,8 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "27" => Parts::NO_PAYOUT_CAP,
             "28" => Parts::FUND_COUNTS_SAVINGS,
             "29" => Parts::WANT_BUDGET,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 29"),
+            "30" => Parts::UNIT_LIMIT,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 30"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {
@@ -5266,6 +5268,20 @@ fn record_national_opening_demand() {
 
 /// The same record for the country a new national game plays, with its economy abroad and its rules: the
 /// table that paces its shops and services is the demand of the world it opens.
+///
+/// To record: change the rules, the numbers or the programs first, then run it alone from `rust/`, in the
+/// background. It takes no database, and a round takes about 45 seconds:
+///
+/// ```text
+/// cargo test --release -p babylon-persistence --test national_household_units --locked -- \
+///     --ignored --exact --nocapture record_game_opening_demand > record.log
+/// ```
+///
+/// It has settled when `grep 'still:' record.log` ends on two rounds that say `still: true` and the test passes:
+/// it then writes the file itself, and prints its new hash for `GAME_DEMAND_TEXT_SHA256`. It is running away, and is
+/// to be stopped, when the units of `grep 'scope .* foreign' record.log` keep growing round by round: abroad an
+/// hour's work makes as much as is asked, so more money there buys more at a lower price without end (ADR407 tells
+/// of a record that did). Money that the first period pays out, a program's among it, is counted by itself.
 #[test]
 #[ignore = "writes content/scenarios/national-rebuilt/opening-game.toml; run once, by name"]
 fn record_game_opening_demand() {

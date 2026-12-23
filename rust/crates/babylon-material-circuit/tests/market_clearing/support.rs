@@ -188,6 +188,10 @@ pub(crate) struct Fixture {
     pub need_budget: bool,
     /// A household's bid for a want does too (ADR389).
     pub want_budget: bool,
+    /// No unit costs an account more than one of its households spends on the good (ADR407).
+    pub unit_limit: bool,
+    /// The households of each account.
+    pub homes: u64,
     /// The retailer plans its handling with room (PER-370).
     pub plan_room: bool,
     /// The retailer plans the hours its offer holds back (PER-370).
@@ -226,6 +230,8 @@ impl Fixture {
             wage_taxes: vec![],
             need_budget: false,
             want_budget: false,
+            unit_limit: false,
+            homes: 1,
             plan_room: false,
             plan_held_back: false,
         }
@@ -364,6 +370,7 @@ impl Fixture {
                     payouts_without_period_cap: false,
                     equipment_fund_counts_savings: false,
                     households_budget_each_want: self.want_budget,
+                    households_limit_each_unit: self.unit_limit,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
@@ -438,7 +445,7 @@ impl Fixture {
             households.push(HouseholdCohort {
                 kind: HouseholdKind::Ordinary,
                 principal_id: account_at(index),
-                households: 1,
+                households: self.homes,
                 persons: self.wanted,
             });
             for shelf in &self.shelves {

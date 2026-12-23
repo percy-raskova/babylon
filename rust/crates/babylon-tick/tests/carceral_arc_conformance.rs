@@ -120,9 +120,7 @@ const CARCERAL_REGISTER: NodeId = NodeId(5);
 
 /// Both packs, concatenated — `RuleDiagnosticSession::new`/`prepare_rules` resolves
 /// the governed phase order regardless of concatenation order, so this
-/// order is arbitrary, matching
-/// `us_counties_lifecycle_demo_hashes_are_pinned`'s own `format!` idiom
-/// (`tick_goldens.rs`).
+/// order is arbitrary.
 fn joint_rule_src() -> String {
     format!("{DECOMPOSITION_RULE}\n{CONTROL_RATIO_RULE}")
 }

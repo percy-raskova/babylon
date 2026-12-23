@@ -1672,8 +1672,8 @@ fn load_ratio_defconst(
         // itself a `Ratio`, whose constructor already refused a
         // non-positive value (and the reader's `E-LEX-027` refused it
         // earlier still) — re-checking it would be provably redundant, the
-        // same class of already-guaranteed check D-4 of
-        // `content/rules/lifecycle.bsl` records rather than re-asserting.
+        // same class of already-guaranteed check that D-4 of the retired
+        // `lifecycle.bsl` recorded rather than re-asserted.
         if value.get() <= floor.get() {
             return Err(coded_err(
                 "E-LOAD-052",
@@ -3275,7 +3275,7 @@ mod tests {
     fn a_scaled_literal_seeds_correctly_into_each_unit_interval_type() {
         // Exact-bit pins, NOT a tolerance. A `< 1e-12` comparison here would
         // hide exactly the transcription error it would appear to absorb —
-        // the repo's own rule (`vitality_conformance.rs`). The conversion
+        // the repo's own rule. The conversion
         // CONTRACT `attribute_value_unit_interval`'s doc comment documents is
         // bit-for-bit IEEE-754, not approximately-equal.
         //
@@ -4535,7 +4535,7 @@ mod tests {
         // A scenario with NO defenum/enum-deffield forms loads exactly as
         // it did before this train — an untouched, empty `EnumRegistry`.
         // `tick_goldens.rs` re-proves this at the byte level for
-        // vitality-conformance.bscn on every run; this is the same claim
+        // the engine's smallest fixture on every run; this is the same claim
         // at the unit level, for the fixture this test module already uses.
         let mut first = MemoryGraph::new();
         let mut second = MemoryGraph::new();
@@ -5489,13 +5489,11 @@ mod tests {
     fn a_fractional_seed_into_an_int_field_is_refused_with_the_pinned_verbatim_message() {
         // The descriptor refactor (Train B item 3, deviation 1) drifted
         // every `attribute_value`-family message by two backticks and every
-        // gate stayed green — the one committed verbatim record,
-        // consciousness-ternary-conformance.bscn:101-106's comment quoting
-        // this exact refusal, is not executable. This assertion is the FULL
+        // gate stayed green, because the one verbatim record then was a
+        // scenario comment, which does not execute. This assertion is the FULL
         // string, not a substring: the descriptor self-quotes ("node `…`")
         // and the family's format strings name `{local}` bare, so the
-        // emitted bytes are the pre-Task-3 rendering the .bscn comment
-        // quotes. If this message's text ever changes again, this test — not
+        // emitted bytes are the pre-Task-3 rendering. If this message's text ever changes again, this test — not
         // a comment — is what goes red.
         let source = r"
 (scenario ft/verbatim-refusal
@@ -5631,8 +5629,8 @@ mod tests {
     // prelude forms were dispatched (a compiler-covered fact — four match
     // arms) but their THREADING into `prepare_rules`'s consumers had zero
     // executable backing behind a claim repeated in five normative places
-    // (§2.13, D157, `load_scenario_with_prelude`'s rustdoc, `load_prelude`'s
-    // rustdoc, `worldview.bscn`'s header). All six prior prelude tests are
+    // (§2.13, D157 and the rustdoc of `load_scenario_with_prelude` and
+    // `load_prelude` among them). All six prior prelude tests are
     // `defenum`-centric; these two close the other three admitted kinds. ----
 
     #[test]

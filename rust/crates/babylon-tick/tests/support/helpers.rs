@@ -14,8 +14,7 @@ use babylon_tick::TickReport;
 
 /// Accepts either a raw `u64` (the majority shape across existing
 /// conformance files, which wrap `NodeId(id)` at the call site) or a
-/// [`NodeId`] directly (the `HypergraphStore`-keyed shape, e.g.
-/// `territory_conformance.rs`'s own `heat(graph, id: NodeId)`), so
+/// [`NodeId`] directly (the `HypergraphStore`-keyed shape), so
 /// [`attribute`] below subsumes both without forcing every existing call
 /// site to change its id literals.
 ///
@@ -43,9 +42,8 @@ impl IntoNodeId for NodeId {
 /// Read one `f64` attribute, panicking with the node id and field name on
 /// a missing node or an honest-null unread field — the exact
 /// `graph.node_attribute(id, field).unwrap_or_else(|e| panic!(...))` idiom
-/// duplicated verbatim across every one of the 31 conformance/e2e files
-/// (e.g. `dispossession_conformance.rs:74`, `lifecycle_conformance.rs:181`,
-/// `metabolism_entropy_high_conformance.rs:37`). Generic over
+/// repeated across the conformance files (e.g.
+/// `dispossession_conformance.rs`). Generic over
 /// [`GraphSubstrate`] (the trait `node_attribute` is declared on, taking a
 /// [`NodeId`] regardless of the concrete store) so it subsumes both the
 /// `MemoryGraph`-keyed and `HypergraphStore`-keyed call sites, and, via
@@ -83,8 +81,7 @@ pub fn run_conformance<
 /// [`TickReport`] — the `fn run() -> (MemoryGraph, CollectingSink)` /
 /// `(HypergraphStore, CollectingSink)` shape shared across
 /// `dispossession_conformance.rs` and its five sibling
-/// `dispossession_*_conformance.rs` files, `lifecycle_conformance.rs`,
-/// `lifecycle_crisis_conformance.rs`, `vitality_conformance.rs`, and
+/// `dispossession_*_conformance.rs` files, and
 /// `decomposition_conformance.rs`'s own `HypergraphStore` variant.
 pub fn run_conformance_with_sink<
     G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy + Default,
@@ -99,10 +96,7 @@ pub fn run_conformance_with_sink<
 }
 
 /// Run once, keeping the [`TickReport`] and discarding the
-/// [`CollectingSink`] — the `fn run_production() -> (HypergraphStore,
-/// TickReport)` / `fn run_territory() -> (HypergraphStore, TickReport)`
-/// shape shared by `production_conformance.rs` and
-/// `territory_conformance.rs`, the third `run_*` variant genuinely found.
+/// [`CollectingSink`] — the third `run_*` variant.
 pub fn run_conformance_with_report<
     G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy + Default,
 >(
@@ -116,23 +110,10 @@ pub fn run_conformance_with_report<
     (graph, report)
 }
 
-/// One subject's expected value for one field — the pin-table row shape,
-/// pivoted from the byte-identical `struct Expected { name, id, pop_d,
-/// pop_p, ... }` (10 fields) duplicated verbatim across
-/// `lifecycle_conformance.rs` and `lifecycle_crisis_conformance.rs`
-/// (confirmed by a direct diff of the struct bodies) and independently
-/// renamed to `ExpectedTerritory` in `multi_rule_conformance.rs` (same
-/// fields, same order, confirmed field-identical by the same diff).
+/// One subject's expected value for one field: one row of a pin table.
 ///
-/// Kept LONG (one row per subject-field pair) rather than reproducing that
-/// domain-specific 8-field struct verbatim: the fixed field list (`pop_d`,
-/// `wealth_d_prime`, ...) is lifecycle/territory-specific, not a shape
-/// every future adopter shares — forcing every domain through that exact
-/// struct would be the "merge that papers over a real divergence" R2.1.2
-/// warns against. A future adopter with its own field set (metabolism's
-/// `biocapacity`/`max-biocapacity`, say) uses this same row shape with its
-/// own field-path strings; nothing about `ExpectedField` itself is
-/// lifecycle-specific.
+/// A row names its field path, so every pack can use this shape with its own
+/// fields.
 pub struct ExpectedField {
     pub name: &'static str,
     pub id: u64,
@@ -141,10 +122,8 @@ pub struct ExpectedField {
 }
 
 /// Assert every row of a pin table against a live substrate — the
-/// `for e in &EXPECTED { assert_eq!(attribute(&graph, e.id, "..."), e.pop_d,
-/// "{}: pop-d", e.name); ... }` idiom's body (`lifecycle_conformance.rs`
-/// lines 191-236), generalized over the field-name/value pair carried in
-/// each [`ExpectedField`] row instead of one hardcoded field per line.
+/// `for e in &EXPECTED { assert_eq!(...) }` idiom's body, over the field name
+/// and value that each [`ExpectedField`] row carries.
 ///
 /// **Tolerance policy (CLAUDE.md rule 4): exact, not epsilon.** Every
 /// existing pin-table test in this crate asserts `f64` equality with NO
@@ -180,11 +159,8 @@ pub fn assert_expected<G: GraphSubstrate>(graph: &G, expected: &[ExpectedField])
 
 /// The double-run-compare-hash idiom — `let a = run_once(scenario, rule)
 /// .expect("first run"); let b = run_once(scenario, rule).expect("second
-/// run"); assert_eq!(a.after, b.after);` — duplicated ~6 lines at a time
-/// 19+ times across this crate's conformance suites (e.g.
-/// `metabolism_entropy_high_conformance.rs:73-77`,
-/// `dispossession_conformance.rs:264-267`,
-/// `lifecycle_conformance.rs:332-335`).
+/// run"); assert_eq!(a.after, b.after);` — repeated across this crate's
+/// conformance suites (e.g. `dispossession_conformance.rs`).
 ///
 /// Returns the first run's [`TickReport`] so callers keep their own
 /// trailing assertion — `assert_eq!(report.fired, N)` at some call sites,

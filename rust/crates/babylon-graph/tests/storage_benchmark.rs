@@ -9,8 +9,8 @@
 //! ```
 //!
 //! **No committed scenario at production scale exists yet** (Phase 2/3
-//! content work is still ahead) — `two-classes.bscn` and
-//! `vitality-conformance.bscn` mint a handful of nodes each. The sizes below
+//! content work is still ahead) — the theory packs' conformance worlds mint a
+//! handful of nodes each. The sizes below
 //! are therefore illustrative, chosen to span a hundredfold range with
 //! hyperedge/member cardinalities in the shape a county-to-organization or
 //! class-to-sector relation would plausibly have (2-20 members), not

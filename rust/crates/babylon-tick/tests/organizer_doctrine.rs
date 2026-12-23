@@ -10,8 +10,8 @@ mod organizer_aid_fixture;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_practice_contract::{
-    EventPractice, OrganizerChoice, OrganizerDoctrineTerms, OrganizerOutcome, TreeKind, TreeNodeId,
-    DOCTRINE_ADOPTION_CELL, WORKPLACE_COMMITTEES,
+    EventPractice, OrganizerActParties, OrganizerChoice, OrganizerDoctrineTerms, OrganizerOutcome,
+    TreeKind, TreeNodeId, DOCTRINE_ADOPTION_CELL, WORKPLACE_COMMITTEES,
 };
 
 #[test]
@@ -63,7 +63,7 @@ fn a_declaration_and_its_upkeep_go_through_the_tick() {
     let events = babylon_practice_contract::organizer_receipt_events(
         receipt,
         None,
-        &babylon_practice_contract::OrganizerActParties::of(&config),
+        &OrganizerActParties::of(&config),
         accepted.commitment_id,
         0,
     )

@@ -8,13 +8,14 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     AgendaItemId, Band, EventCause, EventKind, EventLog, LiberalActKind, MeetingChoice, MemberRole,
     MembershipDecision, OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMember,
-    OrganizationMemberId, OrganizationWorkplace, OrganizerAidCashStatus, OrganizerAidSupportStatus,
-    OrganizerAllocation, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
-    OrganizerDoctrineTerms, OrganizerDuesTerms, OrganizerError, OrganizerMaterialSupport,
-    OrganizerMeetingChoiceBasis, OrganizerMeetingOrder, OrganizerOrganizationTerms,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodTimeResources, OrganizerReceipt,
-    OrganizerRefusal, OrganizerReviewConfig, OrganizerState, OrganizerStrikeTerms, PositionKey,
-    PublicContactRecord, ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
+    OrganizationMemberId, OrganizationWorkplace, OrganizerActParties, OrganizerAidCashStatus,
+    OrganizerAidSupportStatus, OrganizerAllocation, OrganizerChoice, OrganizerCommitment,
+    OrganizerConfig, OrganizerDoctrineTerms, OrganizerDuesTerms, OrganizerError,
+    OrganizerMaterialSupport, OrganizerMeetingChoiceBasis, OrganizerMeetingOrder,
+    OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerPeriodTimeResources, OrganizerReceipt, OrganizerRefusal, OrganizerReviewConfig,
+    OrganizerState, OrganizerStrikeTerms, PositionKey, PublicContactRecord,
+    ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
 };
 
 use super::agitation;
@@ -1033,7 +1034,7 @@ fn the_meeting_events_of_consecutive_periods_validate_in_one_log() {
             let act = practice_contract::organizer_receipt_events(
                 receipt,
                 None,
-                &practice_contract::OrganizerActParties::of(&config),
+                &OrganizerActParties::of(&config),
                 digest,
                 ordinal,
             )

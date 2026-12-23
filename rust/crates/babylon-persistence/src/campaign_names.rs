@@ -12,7 +12,7 @@
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::content_digest;
 use babylon_practice_contract::{EventActor, ForceKind, OrganizerConfig, OrganizerStrikeTerms};
-use postgres::{GenericClient, Row};
+use postgres::{Error, GenericClient, Row};
 
 use crate::identity::CampaignId;
 use crate::material_runtime::{MaterialRuntimeError, MaterialRuntimeFoundation};
@@ -298,10 +298,7 @@ pub(crate) fn validate(
 }
 
 /// The names stored rows hold, or none where a row is not canonical.
-pub(crate) fn decode(
-    actors: &[Row],
-    workplaces: &[Row],
-) -> Result<Option<CampaignNames>, postgres::Error> {
+pub(crate) fn decode(actors: &[Row], workplaces: &[Row]) -> Result<Option<CampaignNames>, Error> {
     let mut names = CampaignNames::default();
     for row in actors {
         let Some(actor) =

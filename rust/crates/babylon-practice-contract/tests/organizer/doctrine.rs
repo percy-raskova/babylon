@@ -4,12 +4,12 @@
 use super::{agitation, aid, support};
 use babylon_practice_contract::OrganizerInquiry;
 use babylon_practice_contract::{
-    DoctrineAdoption, DoctrineBook, EventActor, EventCause, EventCost, OrganizerChoice,
-    OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineTerms,
-    OrganizerError, OrganizerHearingMandate, OrganizerHearingOffer, OrganizerOutcome,
-    OrganizerPeriodJournal, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
-    OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod, StrikeLine, TreeKind,
-    TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
+    DoctrineAdoption, DoctrineBook, EventActor, EventCause, EventCost, OrganizerActParties,
+    OrganizerChoice, OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrinePayment,
+    OrganizerDoctrineTerms, OrganizerError, OrganizerHearingMandate, OrganizerHearingOffer,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
+    OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod,
+    StrikeLine, TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
     DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
     SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
 };
@@ -363,7 +363,7 @@ fn a_node_the_account_can_pay_is_declared_and_owes_its_exact_price() {
         babylon_practice_contract::organizer_receipt_events(
             receipt,
             entries,
-            &babylon_practice_contract::OrganizerActParties::of(&config),
+            &OrganizerActParties::of(&config),
             [7; 32],
             0,
         )
@@ -420,7 +420,7 @@ fn a_node_the_account_is_one_micro_short_of_is_not_declared_and_spends_nothing()
     let events = babylon_practice_contract::organizer_receipt_events(
         receipt,
         None,
-        &babylon_practice_contract::OrganizerActParties::of(&config),
+        &OrganizerActParties::of(&config),
         [7; 32],
         0,
     )
@@ -897,7 +897,7 @@ fn a_declaration_is_written_as_the_adoption_act_of_its_node() {
     let events = babylon_practice_contract::organizer_receipt_events(
         receipt,
         None,
-        &babylon_practice_contract::OrganizerActParties::of(&config),
+        &OrganizerActParties::of(&config),
         [7; 32],
         0,
     )

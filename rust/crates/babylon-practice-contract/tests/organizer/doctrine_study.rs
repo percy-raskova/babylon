@@ -3,7 +3,7 @@
 
 use super::{aid, doctrine, support};
 use babylon_practice_contract::{
-    DoctrineStudy, OrganizerChoice, OrganizerConfig, OrganizerDoctrinePayment,
+    DoctrineStudy, OrganizerActParties, OrganizerChoice, OrganizerConfig, OrganizerDoctrinePayment,
     OrganizerDoctrineStudy, OrganizerError, OrganizerOutcome, OrganizerPeriodJournal,
     OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerTimeUse, TreeKind,
     BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM, FROM_THE_MASSES_TO_THE_MASSES,
@@ -126,7 +126,7 @@ fn act(
     let events = babylon_practice_contract::organizer_receipt_events(
         &entries.receipts[0],
         Some(entries),
-        &babylon_practice_contract::OrganizerActParties::of(config),
+        &OrganizerActParties::of(config),
         [7; 32],
         0,
     )

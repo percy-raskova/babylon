@@ -21,7 +21,7 @@ use babylon_practice_contract::OrganizerOrganizationTerms;
 use babylon_practice_contract::OrganizerReportSharing;
 use babylon_practice_contract::OrganizerStrikeTerms;
 
-use super::city_pd::actor_id_of;
+use super::city_pd;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::AidReceiving;
@@ -258,8 +258,8 @@ pub(crate) fn assemble(
         .map_err(|_| EconomicCatalogError::Source(SourceArtifactKind::NationalGamePolicy))?;
     let donor = &aid.children[0];
     let (site, term) = donor_workplace(opening, donor)?;
-    let workplace_actor = actor_id_of(&key("wayne-workplace-committee"))?;
-    let neighborhood_actor = actor_id_of(&key("wayne-neighborhood-contact-group"))?;
+    let workplace_actor = city_pd::actor_id_of(&key("wayne-workplace-committee"))?;
+    let neighborhood_actor = city_pd::actor_id_of(&key("wayne-neighborhood-contact-group"))?;
     let ordinary_partner = |actor_id, label: String, partner_policy| OrganizerPartner {
         actor_id,
         authority_id: authority(campaign, actor_id),
@@ -319,7 +319,7 @@ pub(crate) fn assemble(
         organization_label: d.organization_label.clone(),
         hearing,
         review: None,
-        workplace_id: actor_id_of(&site.subject)?,
+        workplace_id: city_pd::actor_id_of(&site.subject)?,
         workplace_process_id: site.processes[0].process_id.as_bytes(),
         workplace_label: site.label.clone(),
         workplace_partner,
@@ -362,8 +362,8 @@ fn hearing(
     {
         return Err(EconomicCatalogError::Identity);
     }
-    let claimant_actor_id = actor_id_of(&key(CLAIMANTS_ASSEMBLY))?;
-    let contributor_id = actor_id_of(&claimant.subject)?;
+    let claimant_actor_id = city_pd::actor_id_of(&key(CLAIMANTS_ASSEMBLY))?;
+    let contributor_id = city_pd::actor_id_of(&claimant.subject)?;
     let participant = OrganizerParticipant {
         contributor_id,
         label: format!("{} members", terms.claimant_label),

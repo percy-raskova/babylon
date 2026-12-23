@@ -2,6 +2,7 @@
 //! formula behind an adoption of a node of the State's tree.
 use crate::navigation::GodMode;
 use crate::organizer::event_page::{self, PeriodRecord};
+use babylon_persistence::CampaignNames;
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, DecisionKind,
     DetentionDecisionBody, DetentionDraw, DrawOdds, DrawOutcomeOdds, EventActor, EventCause,
@@ -126,7 +127,7 @@ fn page(events: &[CausalEvent], decisions: &[EventDecision], god_mode: GodMode) 
             period: 15,
             events,
             decisions,
-            names: &babylon_persistence::CampaignNames::default(),
+            names: &CampaignNames::default(),
         },
         None,
         god_mode,

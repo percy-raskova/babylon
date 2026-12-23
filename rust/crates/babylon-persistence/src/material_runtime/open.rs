@@ -7,6 +7,7 @@ use super::{
     MaterialRuntimeError, MaterialRuntimeFoundation, NoTls, StoredMaterialTick,
     StoredTickReadSource,
 };
+use crate::campaign_names::CampaignNames;
 use crate::history_checkpoint;
 use crate::history_checkpoint::HistoryCheckpoint;
 use crate::production_projection::history::OrderHistory;
@@ -26,7 +27,7 @@ struct CapturedOpen {
     marker: Option<Row>,
     checkpoint: Option<CapturedRuntimeCheckpoint>,
     history: Option<Vec<u8>>,
-    names: crate::CampaignNames,
+    names: CampaignNames,
 }
 
 impl CapturedOpen {

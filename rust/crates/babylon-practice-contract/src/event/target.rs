@@ -1,10 +1,8 @@
 //! To whom or what each act is done (ADR420 K2, K4).
 
 use super::{EventActor, EventTarget};
-use crate::organizer::partner_for_choice;
 use crate::{
-    workplace_of, OrganizerChoice, OrganizerConfig, OrganizerInquiry, OrganizerReceipt,
-    OrganizerStrikeTerms,
+    OrganizerChoice, OrganizerConfig, OrganizerInquiry, OrganizerReceipt, OrganizerStrikeTerms,
 };
 
 /// Whom the organizer's acts can be done to: what the campaign fixes, and the call a withdrawal
@@ -51,7 +49,7 @@ impl<'a> OrganizerActParties<'a> {
                 OrganizerInquiry::WorkLost | OrganizerInquiry::MaintenanceReceived,
             ) => own_workplace_target(self.config),
             OrganizerChoice::CallStrike { workplace, .. } => {
-                workplace_of(self.config, workplace).map_or(itself, EventTarget::from)
+                crate::workplace_of(self.config, workplace).map_or(itself, EventTarget::from)
             }
             OrganizerChoice::WithdrawStrike => self
                 .standing_call
@@ -61,10 +59,12 @@ impl<'a> OrganizerActParties<'a> {
             | OrganizerChoice::RemoteAid
             | OrganizerChoice::Reinforce
             | OrganizerChoice::Hold
-            | OrganizerChoice::ResumeStanding => partner_for_choice(self.config, receipt.choice)
-                .map_or(itself, |partner| {
-                    EventTarget::Actor(EventActor::Organization(partner.actor_id))
-                }),
+            | OrganizerChoice::ResumeStanding => {
+                crate::organizer::partner_for_choice(self.config, receipt.choice)
+                    .map_or(itself, |partner| {
+                        EventTarget::Actor(EventActor::Organization(partner.actor_id))
+                    })
+            }
             OrganizerChoice::InviteToHearing(_) => {
                 self.config.hearing.as_ref().map_or(itself, |hearing| {
                     EventTarget::Actor(EventActor::Organization(hearing.claimant_actor_id))

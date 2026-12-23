@@ -20,7 +20,7 @@ use practice_contract::{
 
 use super::campaign::{self, CONTACT_HOURS, HOME_SEAT};
 use super::{agitation, growth};
-use babylon_practice_contract::{organizer_receipt_events, LawJurisdiction, OrganizerActParties};
+use babylon_practice_contract::{LawJurisdiction, OrganizerActParties};
 
 /// The holder of every seat as the game opens. A fixture.
 const INCUMBENTS: u64 = 900;
@@ -194,16 +194,18 @@ fn a_filing_without_affiliation_needs_its_petition_by_the_qualifying_period_and_
 
     // No fee: the filing resolves with an empty account, spends the act's hours and pays nothing.
     let filed = campaign::resolve(&config, &two_doors, filing(HOME_SEAT), 0);
-    let receipt = &filed.journal.receipts[0];
+    let journal = &filed.journal;
+    let receipt = &journal.receipts[0];
     assert_eq!(receipt.outcome, OrganizerOutcome::CandidacyFiled);
     assert_eq!(receipt.hours_spent, CONTACT_HOURS);
-    assert_eq!(filed.journal.campaign_payment, None, "no fee in its place");
+    assert_eq!(journal.campaign_payment, None, "no fee in its place");
     assert_eq!(candidacies(&filed.state), vec![(HOME_SEAT, WITHOUT)]);
     practice_contract::validate_organizer_period_entries(&config, &filed.journal)
         .expect("a filing without a fee owes none");
     let parties = OrganizerActParties::of(&config);
-    let events = organizer_receipt_events(receipt, Some(&filed.journal), &parties, [7; 32], 0)
-        .expect("the receipt's events");
+    let events =
+        practice_contract::organizer_receipt_events(receipt, Some(journal), &parties, [7; 32], 0)
+            .expect("the receipt's events");
     assert_eq!(
         events.act.cost,
         EventCost {

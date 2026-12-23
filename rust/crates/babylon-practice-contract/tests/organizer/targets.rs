@@ -1,11 +1,10 @@
 //! To whom or what each choice of the organizer is done (ADR420 K4).
 
 use babylon_practice_contract::{
-    own_workplace_target, EventActor, EventTarget, OrganizationMemberId, OrganizerActParties,
-    OrganizerChoice, OrganizerConfig, OrganizerEngagement, OrganizerHearingMandate,
-    OrganizerHearingOffer, OrganizerInquiry, OrganizerMemberHours, OrganizerOutcome,
-    OrganizerPartnerResponse, OrganizerReceipt, OrganizerStrikeTerms, Road, ENGAGEMENT_HAND_MAX,
-    ENGAGEMENT_PLAY_MAX,
+    EventActor, EventTarget, OrganizationMemberId, OrganizerActParties, OrganizerChoice,
+    OrganizerConfig, OrganizerEngagement, OrganizerHearingMandate, OrganizerHearingOffer,
+    OrganizerInquiry, OrganizerMemberHours, OrganizerOutcome, OrganizerPartnerResponse,
+    OrganizerReceipt, OrganizerStrikeTerms, Road, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX,
 };
 
 use super::{aid, hearing, support};
@@ -157,5 +156,8 @@ fn an_act_whose_other_side_the_campaign_does_not_keep_is_on_the_organization_its
     ] {
         assert_eq!(parties.target(&receipt(choice)), itself, "{choice:?}");
     }
-    assert_eq!(own_workplace_target(&config), itself);
+    assert_eq!(
+        babylon_practice_contract::own_workplace_target(&config),
+        itself
+    );
 }

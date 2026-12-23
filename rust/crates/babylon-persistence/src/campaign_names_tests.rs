@@ -1,4 +1,5 @@
-use super::*;
+use super::CampaignActor;
+use crate::material_runtime::MaterialRuntimeError;
 
 fn actor(id: u64, name: &str) -> CampaignActor {
     CampaignActor::organization(id, name)
@@ -8,12 +9,12 @@ fn actor(id: u64, name: &str) -> CampaignActor {
 fn an_actor_listed_twice_has_one_row_and_two_actors_never_share_an_id() {
     let twice = vec![actor(9, "Aid"), actor(2, "Committee"), actor(9, "Aid")];
     assert_eq!(
-        in_id_order(twice).expect("one actor, listed twice"),
+        super::in_id_order(twice).expect("one actor, listed twice"),
         [actor(2, "Committee"), actor(9, "Aid")]
     );
     for other in [actor(9, "Another"), CampaignActor::agency(9, "Aid")] {
         assert!(matches!(
-            in_id_order(vec![actor(9, "Aid"), other]),
+            super::in_id_order(vec![actor(9, "Aid"), other]),
             Err(MaterialRuntimeError::FoundationMismatch)
         ));
     }

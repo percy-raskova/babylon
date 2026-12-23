@@ -13,7 +13,7 @@ use babylon_practice_contract as practice_contract;
 use practice_contract::{
     CountyDebtOrder, EventActor, EventCost, EventPractice, GridCell, LawJurisdiction, LawValue,
     Lever, MembershipDecision, OrganizationDetentions, OrganizationMemberId, OrganizationWorkplace,
-    OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
+    OrganizerActParties, OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
     OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms, OrganizerError,
     OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome, OrganizerPartyTerms,
     OrganizerPeriodJournal, OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState,
@@ -542,7 +542,7 @@ fn a_filing_pays_the_fee_from_the_organizations_account() {
     let events = practice_contract::organizer_receipt_events(
         receipt,
         Some(&filed.journal),
-        &practice_contract::OrganizerActParties::of(&config),
+        &OrganizerActParties::of(&config),
         [7; 32],
         0,
     )
@@ -772,7 +772,7 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
         ),
     ];
     let config = support::config();
-    let parties = practice_contract::OrganizerActParties::of(&config);
+    let parties = OrganizerActParties::of(&config);
     for (choice, practice, expected) in cases {
         assert_eq!(
             practice_contract::organizer_choice_cell(choice),

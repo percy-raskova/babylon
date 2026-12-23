@@ -168,7 +168,7 @@ pub(super) fn control_visible(
 ) -> Option<bool> {
     match action {
         OrganizerAction::Inspect(OrganizerInspector::Meeting) => {
-            Some(!open.is_reading() && has_entry(client, session))
+            Some(open.lists_boards() && has_entry(client, session))
         }
         OrganizerAction::MeetingAnswer(item, _) => Some(
             open == OrganizerInspector::Meeting

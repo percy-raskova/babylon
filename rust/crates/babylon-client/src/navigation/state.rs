@@ -229,6 +229,13 @@ impl OrganizerInspector {
         !matches!(self, Self::Closed | Self::History)
     }
 
+    /// Whether the organizer's boards can be opened from here: from the board itself, and from All practices,
+    /// which lists them first.
+    #[must_use]
+    pub const fn lists_boards(self) -> bool {
+        !self.is_reading() || matches!(self, Self::Practices)
+    }
+
     /// The reading open over the board; [`Self::Closed`] while History shows.
     #[must_use]
     pub const fn reading(self) -> Self {

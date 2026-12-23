@@ -39,7 +39,7 @@ pub(super) fn control_visible(
     open: OrganizerInspector,
 ) -> Option<bool> {
     (action == OrganizerAction::Inspect(OrganizerInspector::Detention))
-        .then(|| !open.is_reading() && has_entry(client, session))
+        .then(|| open.lists_boards() && has_entry(client, session))
 }
 
 fn detentions(view: &OrganizerView) -> &[OrganizerDetentionNotice] {

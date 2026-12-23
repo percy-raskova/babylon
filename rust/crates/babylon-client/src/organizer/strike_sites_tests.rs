@@ -461,6 +461,33 @@ fn a_row_drafts_a_call_at_the_workplace_picked_and_the_card_names_it() {
     );
 }
 
+/// The reading says what the most a call wins is, so its row drafts that ask too, where it is none of the three
+/// every workplace has.
+#[test]
+fn a_row_drafts_the_most_that_a_call_wins_there() {
+    let mut forecast = winning();
+    forecast
+        .asks
+        .insert(1, ask(3, Some(2), (2, 3), Some(2), OTHER_PLANT));
+    forecast.asks[2].wins_after = None;
+    let mut app = fixture(
+        Some(notice(None)),
+        vec![ELSEWHERE],
+        vec![losing(), forecast],
+    );
+    act(&mut app, SITES);
+    assert_lines(
+        &known(&app),
+        &["The most a call wins here · 7.5% after 2 periods"],
+    );
+    let shown = strike_sites::shown_calls(app.world_mut());
+    assert!(shown.contains(&call(3, Some(ELSEWHERE))), "{shown:?}");
+    assert!(
+        !shown.contains(&call(3, None)),
+        "no ask wins at our own workplace: {shown:?}"
+    );
+}
+
 #[test]
 fn a_call_at_a_workplace_where_no_member_works_is_refused() {
     let app = both();

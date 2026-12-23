@@ -4090,6 +4090,31 @@ fn native_review_opens_the_authenticated_terms_before_confirm_can_submit() {
     assert!(!app.world().resource::<ObserverSession>().advance_pending());
 }
 
+/// All practices lists the boards first, and each opens from there as it does from the dispatch.
+#[test]
+fn a_board_opens_from_all_practices() {
+    let (mut app, _) = admitted_scene_fixture();
+    for board in [
+        OrganizerInspector::Doctrine,
+        OrganizerInspector::CountyLedger,
+    ] {
+        app.world_mut()
+            .write_message(OrganizerAction::Inspect(OrganizerInspector::Practices));
+        app.update();
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Practices
+        );
+        app.world_mut()
+            .write_message(OrganizerAction::Inspect(board));
+        app.update();
+        assert_eq!(support::position(&app).inspector(), board);
+        app.world_mut()
+            .write_message(OrganizerAction::CloseInspector);
+        app.update();
+    }
+}
+
 #[test]
 fn all_practices_exposes_nine_choices_without_selecting_or_reviewing_one() {
     let (mut app, draft) = admitted_scene_fixture();

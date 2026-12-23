@@ -1198,7 +1198,7 @@ pub(super) fn visible(
     }
     if action == OrganizerAction::Inspect(OrganizerInspector::Hearing) {
         return view == Some(Workspace::Organizer)
-            && !open.is_reading()
+            && open.lists_boards()
             && super::hearing::has_entry(client, session);
     }
     if action == OrganizerAction::DraftFromReport {
@@ -1249,6 +1249,9 @@ pub(super) fn visible(
             | OrganizerAction::OpenOrganizationWiki
     ) {
         return open.is_reading();
+    }
+    if matches!(action, OrganizerAction::Inspect(reading) if board::lists(reading)) {
+        return view == Some(Workspace::Organizer) && open.lists_boards();
     }
     // A tooltip link is followed from the board and from a reading alike.
     let from_a_reading_too = matches!(action, OrganizerAction::OpenWikiPage(_));

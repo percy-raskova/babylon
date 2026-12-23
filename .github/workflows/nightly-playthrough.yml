@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-playthrough
+  group: measure-business-credit
   cancel-in-progress: false
 
 env:
@@ -287,7 +287,7 @@ jobs:
             echo
             echo "Playthrough legs: $PLAYTHROUGH_RESULT; stoppage legs: $STOPPAGE_RESULT."
           } > "$RUNNER_TEMP/report/summary.md"
-          cat "$RUNNER_TEMP/report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/report/summary.md" | tee -a "$GITHUB_STEP_SUMMARY"
           red=false
           if [ "$status" -ne 0 ] || [ "$PLAYTHROUGH_RESULT" != success ] ||
             [ "$STOPPAGE_RESULT" != success ]; then

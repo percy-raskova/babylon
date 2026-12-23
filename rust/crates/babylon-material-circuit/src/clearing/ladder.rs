@@ -23,6 +23,10 @@ pub struct LadderBid {
     pub limit: Option<Currency>,
     /// The most the first rung, the need's, may spend (PER-378). `None` lets it spend the purse.
     pub need_budget: Option<Currency>,
+    /// The posted price of the market where what each want's rung may spend follows the price (ADR389): what it
+    /// asks costs at the posted price, more as the price rises, and never over twice that. `None` lets a want
+    /// spend all the money its reserve leaves.
+    pub wants_posted: Option<Currency>,
 }
 
 /// The price of a market and what each rung of each bid gets at it.
@@ -62,13 +66,37 @@ fn sum_units(rungs: &[u64]) -> Result<u64, MaterialCircuitError> {
     })
 }
 
+/// One rung read in micro-units.
+struct RungReading {
+    wanted: u64,
+    reserve: i128,
+    budget: Option<Budget>,
+}
+
+/// The most a rung may spend.
+#[derive(Clone, Copy)]
+enum Budget {
+    /// A need's: a sum that no price moves.
+    Need(i128),
+    /// A want's: it follows the price from the posted one.
+    Want { posted: i128 },
+}
+
+impl Budget {
+    /// What the rung may spend for `wanted` units at the price `p`.
+    fn at(self, wanted: u64, p: i128) -> Result<i128, MaterialCircuitError> {
+        match self {
+            Self::Need(sum) => Ok(sum),
+            Self::Want { posted } => super::budget::of_want(wanted, posted, p),
+        }
+    }
+}
+
 /// A bid read in micro-units, its limit read against the quote.
 struct Reading {
-    rungs: Vec<(u64, i128)>,
+    rungs: Vec<RungReading>,
     purse: i128,
     limit: Option<i128>,
-    /// The most the first rung may spend.
-    need_budget: Option<i128>,
 }
 
 impl Reading {
@@ -79,17 +107,22 @@ impl Reading {
         }
         let mut spent = 0_i128;
         let mut quantities = Vec::with_capacity(self.rungs.len());
-        for (at, &(wanted, reserve)) in self.rungs.iter().enumerate() {
+        for rung in &self.rungs {
+            let &RungReading {
+                wanted,
+                reserve,
+                budget,
+            } = rung;
             let left = self
                 .purse
                 .checked_sub(reserve)
                 .and_then(|left| left.checked_sub(spent))
                 .ok_or(MaterialCircuitError::Arithmetic)?;
-            // The need's rung spends no more than its budget, and a need the budget does not fill holds all of
-            // it: the rungs after it never see what its last unit left over. So every total still falls or
-            // stays as the price rises, and no want is reached in a short market that the posted price does
-            // not reach.
-            let budget = self.need_budget.filter(|_| at == 0);
+            // A rung with a budget spends no more than it, and one the budget does not fill holds all of it:
+            // the rungs after it never see what its last unit left over. A want's budget grows with the price
+            // and buys fewer units all the same. So every total still falls or stays as the price rises, and
+            // no rung is reached in a short market that the posted price does not reach.
+            let budget = budget.map(|budget| budget.at(wanted, p)).transpose()?;
             let room = budget.map_or(left, |budget| left.min(budget));
             let quantity = if room <= 0 {
                 0
@@ -117,25 +150,34 @@ fn read_bids(quote: i128, bids: &[LadderBid]) -> Result<Vec<Reading>, MaterialCi
     bids.iter()
         .map(|bid| {
             let purse = bid.purse.micro_units();
-            let need_budget = bid.need_budget.map(Currency::micro_units);
-            if purse < 0 || bid.rungs.is_empty() || need_budget.is_some_and(|budget| budget < 0) {
+            if purse < 0 || bid.rungs.is_empty() {
                 return Err(MaterialCircuitError::MarketClearingInvariant);
             }
             let mut rungs = Vec::with_capacity(bid.rungs.len());
             let mut last = 0_i128;
-            for rung in &bid.rungs {
+            for (at, rung) in bid.rungs.iter().enumerate() {
                 let reserve = rung.reserve.micro_units();
-                if reserve < last {
+                let budget = if at == 0 {
+                    bid.need_budget.map(|sum| Budget::Need(sum.micro_units()))
+                } else {
+                    bid.wants_posted.map(|posted| Budget::Want {
+                        posted: posted.micro_units(),
+                    })
+                };
+                if reserve < last || matches!(budget, Some(Budget::Need(sum)) if sum < 0) {
                     return Err(MaterialCircuitError::MarketClearingInvariant);
                 }
                 last = reserve;
-                rungs.push((rung.wanted, reserve));
+                rungs.push(RungReading {
+                    wanted: rung.wanted,
+                    reserve,
+                    budget,
+                });
             }
             Ok(Reading {
                 rungs,
                 purse,
                 limit: bid.limit.map(|limit| limit.micro_units().max(quote)),
-                need_budget,
             })
         })
         .collect()
@@ -234,6 +276,7 @@ pub(crate) fn one_rung(bids: &[rule::MarketBid]) -> Vec<LadderBid> {
             purse: bid.purse,
             limit: bid.limit,
             need_budget: None,
+            wants_posted: None,
         })
         .collect()
 }
@@ -318,6 +361,7 @@ mod tests {
             purse: Currency::from_micro_units(purse),
             limit: limit.map(Currency::from_micro_units),
             need_budget: None,
+            wants_posted: None,
         }
     }
 
@@ -373,6 +417,54 @@ mod tests {
         assert_eq!(quantities, vec![vec![2, 2]]);
     }
 
+    fn at_posted(bid: LadderBid, posted: i128) -> LadderBid {
+        LadderBid {
+            wants_posted: Some(Currency::from_micro_units(posted)),
+            ..bid
+        }
+    }
+
+    #[test]
+    fn a_want_a_little_short_costs_a_little_more() {
+        // One ticket of a hundred is missing. The household's purse holds a million times their posted cost.
+        let open = bid(1_000_000_000 * M, None, &[(0, 0), (100, 0)]);
+        let (price, quantities, asked) = run(99, 10 * M, &[at_posted(open.clone(), 10 * M)]);
+        assert_eq!((price, asked), (10_000_001, 100));
+        assert_eq!(quantities, vec![vec![0, 99]]);
+        // Ten in a hundred missing cost a fifth more; without the budget one missing takes the purse.
+        let (price, _, _) = run(90, 10 * M, &[at_posted(open.clone(), 10 * M)]);
+        assert!((12 * M..12_100_000).contains(&price), "{price}");
+        assert_eq!(run(99, 10 * M, &[open]).0, 10_000_000 * M + 1);
+    }
+
+    #[test]
+    fn a_want_never_spends_over_twice_its_posted_cost() {
+        // A thousand tickets at 10: half of them cost four times the posted price, 20,000 in all, and a
+        // tenth of them the same 20,000.
+        let open = at_posted(bid(1_000_000 * M, None, &[(0, 0), (1_000, 0)]), 10 * M);
+        for (supply, posted_times) in [(500, 4), (100, 20), (1, 1_000)] {
+            let (price, quantities, _) = run(supply, 10 * M, std::slice::from_ref(&open));
+            assert_eq!(quantities, vec![vec![0, supply]]);
+            let paid = price * i128::from(supply);
+            assert!(paid <= 20_000 * M, "{supply} units took {paid}");
+            assert!(price > posted_times * 9 * M, "{supply} units at {price}");
+        }
+    }
+
+    #[test]
+    fn a_comfort_outbids_a_need() {
+        // A rich household's comfort and a poor household's need ask a hundred each, and there are a hundred.
+        // The need spends what a hundred cost at the posted price; the comfort spends more as they grow dear.
+        let bids = [
+            at_posted(bid(1_000_000 * M, None, &[(0, 0), (100, 0)]), 10 * M),
+            budgeted(bid(1_000 * M, None, &[(100, 0)]), 1_000 * M),
+        ];
+        let (_, quantities, _) = run(100, 10 * M, &bids);
+        let (comfort, need) = (quantities[0][1], quantities[1][0]);
+        assert_eq!(comfort + need, 100);
+        assert!(comfort > need + 20, "{comfort} and {need}");
+    }
+
     #[test]
     fn a_need_cut_short_leaves_its_wants_no_more_than_the_posted_price_does() {
         // At the posted price of 10 the need takes 50 and the comfort reaches nothing with the 5 left. At 26
@@ -402,6 +494,25 @@ mod tests {
             last = asked;
         }
         assert!(last < 21);
+    }
+
+    #[test]
+    fn a_bid_with_a_budget_on_every_rung_asks_for_no_more_as_the_price_rises() {
+        let quote = Currency::from_micro_units(10 * M);
+        for purse in [120, 260, 997] {
+            let rungs = [(7, 0), (5, 100 * M), (9, 200 * M)];
+            let bids = [at_posted(
+                budgeted(bid(purse * M, None, &rungs), 70 * M),
+                10 * M,
+            )];
+            let mut last = u64::MAX;
+            for price in (10 * M..400 * M).step_by(333_331) {
+                let asked = demand_at_price(quote, &bids, Currency::from_micro_units(price))
+                    .expect("the demand");
+                assert!(asked <= last, "{asked} units at {price} after {last}");
+                last = asked;
+            }
+        }
     }
 
     #[test]

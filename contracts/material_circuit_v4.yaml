@@ -422,6 +422,16 @@ market_clearing:
     demand at the posted price of the market's receipt and in what the seller's next posted price and plan
     read as asked and not served. A business's bid is not changed. A catalog that does not set the flag lets
     the need's rung spend the purse
+  PER370_households_budget_each_want: >-
+    one asking and no stored field (ADR389). Where it is set, every rung of a household's bid after its need's,
+    a comfort's or a luxury's, at households' goods, utilities and local services alike, can pay at price p for
+    min(wanted, floor(min(budget, purse - reserve - spent on the rungs before it) / p)): budget is the whole
+    square root of (wanted x the seller's posted price) x (wanted x p), and no more than twice wanted x the
+    posted price. A rung that its budget does not fill holds all of it, so no total rises with the price. The
+    bid has no limit price, so P3 and P4 price the market as before, and what a want asked at the posted price
+    is as before. A catalog that sets the flag writes u16 48 after version 47 where that is written, else after
+    every version before it, and before every other version, then the bytes the same catalog writes without it.
+    A catalog that does not set the flag lets a want's rung spend what is left of the purse
   PER370_equipment_fund_before_payout: >-
     one asking and no stored field. At the close, after the taxes and the collections and before a workplace
     pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the

@@ -308,3 +308,32 @@ fn without_wants_the_stage_is_unchanged() {
     );
     assert!(closed.household_wants.is_empty() && closed.household_tiers.is_empty());
 }
+
+#[test]
+fn a_service_want_a_little_short_is_a_little_dear() {
+    // One household with 100,000 dollars wants 100 units of a local service that can do 99.
+    let price = |want_budget: bool| {
+        let mut fixture = ServiceFixture::new(&[support::dollars(100_000)], &[vec![(UTILITY, 10)]]);
+        fixture.household_wants = vec![(0, WantTier::Comfort, LOCAL, 100)];
+        fixture.local_capacity = 99;
+        fixture.want_budget = want_budget;
+        let closed = close(&fixture);
+        assert_eq!(
+            want_receipt(&closed, 0, LOCAL, WantTier::Comfort),
+            (100, 99)
+        );
+        let short = closed
+            .market_clearings
+            .iter()
+            .find(|row| row.moment == MarketMoment::LocalService)
+            .expect("the service was short");
+        (
+            short.quote_price.micro_units(),
+            short.clearing_price.micro_units(),
+        )
+    };
+    let (posted, paid) = price(true);
+    assert_eq!(paid, posted + 1);
+    let (posted, paid) = price(false);
+    assert!(paid > 100 * posted);
+}

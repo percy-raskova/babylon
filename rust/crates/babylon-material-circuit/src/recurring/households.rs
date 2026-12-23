@@ -401,6 +401,7 @@ pub(crate) fn sell_household_goods(
         lists,
         custom,
         need_budget: clearing::budget::asked_for(catalog),
+        want_budget: clearing::budget::asked_for_wants(catalog),
         inventory: inventory::take_inventory(state),
         stock_at,
     };
@@ -766,6 +767,8 @@ struct Selling<'a, 'c> {
     custom: &'a mut SharedCustom,
     /// Whether a bid for a need spends at most the posted cost of what it asks (PER-378).
     need_budget: bool,
+    /// Whether a bid for a want does too (ADR389).
+    want_budget: bool,
     /// The state's stocks while the moment's markets sell, taken once and published after the last sale:
     /// turning them into a ledger and back for every market is a square.
     inventory: InventoryLedger,
@@ -1095,7 +1098,7 @@ fn price_rungs(
             .ok_or(MaterialCircuitError::Arithmetic)?;
         if wanted > 0 && purse.micro_units() > 0 {
             let need_budget = if selling.need_budget {
-                Some(clearing::budget::of_need(
+                Some(clearing::budget::of_ask(
                     intent.requested_quantity,
                     first.quote,
                 )?)
@@ -1107,6 +1110,7 @@ fn price_rungs(
                 purse,
                 limit: None,
                 need_budget,
+                wants_posted: selling.want_budget.then_some(first.quote),
             });
             bidders.push((index, rungs));
         }
@@ -1744,6 +1748,7 @@ mod open_want_order_tests {
                 public_grants_cover_shortfalls: false,
                 payouts_without_period_cap: false,
                 equipment_fund_counts_savings: false,
+                households_budget_each_want: false,
                 public_debt: None,
                 household_shares: Vec::new(),
                 seller_reaches: Vec::new(),

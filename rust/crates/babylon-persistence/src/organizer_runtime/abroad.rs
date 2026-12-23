@@ -7,12 +7,13 @@
 
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_tick::labour_access;
+use babylon_tick::labour_access::{self, Cause, Holder};
 use serde::{Deserialize, Serialize};
+use std::result::Result as StdResult;
 
 use crate::runtime_session::RuntimeSessionErrorCode;
 
-type Result<T> = std::result::Result<T, RuntimeSessionErrorCode>;
+type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
 
 /// Life at home in one closed period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,23 +143,21 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
             cause: match read(labour_access::CAUSE)? {
                 0 => None,
                 code => Some(
-                    match labour_access::Cause::from_code(code)
-                        .ok_or(RuntimeSessionErrorCode::StorageRefused)?
-                    {
-                        labour_access::Cause::Movement => BreakCause::Movement,
-                        labour_access::Cause::RevolutionsAbroad => BreakCause::RevolutionsAbroad,
-                        labour_access::Cause::Instability => BreakCause::Instability,
+                    match Cause::from_code(code).ok_or(RuntimeSessionErrorCode::StorageRefused)? {
+                        Cause::Movement => BreakCause::Movement,
+                        Cause::RevolutionsAbroad => BreakCause::RevolutionsAbroad,
+                        Cause::Instability => BreakCause::Instability,
                     },
                 ),
             },
         })
     };
-    let holder = match labour_access::Holder::from_code(read(labour_access::HOLDER)?)
+    let holder = match Holder::from_code(read(labour_access::HOLDER)?)
         .ok_or(RuntimeSessionErrorCode::StorageRefused)?
     {
-        labour_access::Holder::OwnOwners => RegionHolder::OwnOwners,
-        labour_access::Holder::RulersOnACut => RegionHolder::RulersOnACut,
-        labour_access::Holder::WorkingPeople => RegionHolder::WorkingPeople,
+        Holder::OwnOwners => RegionHolder::OwnOwners,
+        Holder::RulersOnACut => RegionHolder::RulersOnACut,
+        Holder::WorkingPeople => RegionHolder::WorkingPeople,
     };
     Ok(RegionAbroad {
         region: EconomicLocation::Foreign(region),

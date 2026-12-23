@@ -48,7 +48,7 @@ use babylon_practice_contract::{
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use postgres::Config;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use super::DurableMaterialRuntime;
@@ -462,7 +462,7 @@ fn persons_by_corner(runtime: &DurableMaterialRuntime) -> Value {
             .iter()
             .zip(persons)
             .map(|(corner, persons)| ((*corner).to_owned(), json!(persons.round())))
-            .collect::<serde_json::Map<_, _>>()
+            .collect::<Map<_, _>>()
             .into()
     };
     json!({"country": named(places[0]), "wayne": named(places[1])})
@@ -547,8 +547,8 @@ fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value
         }
     }
     json!({
-        "hours": hours.iter().map(|(economy, hours)| ((*economy).to_owned(), json!(hours.to_string()))).collect::<serde_json::Map<_, _>>(),
-        "wages_micros": wages.iter().map(|(economy, wages)| ((*economy).to_owned(), json!(wages.to_string()))).collect::<serde_json::Map<_, _>>(),
+        "hours": hours.iter().map(|(economy, hours)| ((*economy).to_owned(), json!(hours.to_string()))).collect::<Map<_, _>>(),
+        "wages_micros": wages.iter().map(|(economy, wages)| ((*economy).to_owned(), json!(wages.to_string()))).collect::<Map<_, _>>(),
         "owner_payouts_across": payouts.iter().map(|((from, to), paid)| json!([from, to, paid.to_string()])).collect::<Vec<_>>(),
         "shortage_prices": shortage_prices(receipts),
     })
@@ -621,7 +621,7 @@ fn shortage_prices(receipts: &MaterialTickReceipts) -> Value {
                 "bidders": row.bidders,
                 "served": row.served_bidders,
                 "took_micros": took(kinds).to_string(),
-                "paid_micros": kinds.iter().map(|(kind, paid)| ((*kind).to_owned(), json!(paid.to_string()))).collect::<serde_json::Map<_, _>>(),
+                "paid_micros": kinds.iter().map(|(kind, paid)| ((*kind).to_owned(), json!(paid.to_string()))).collect::<Map<_, _>>(),
             })
         })
         .collect();

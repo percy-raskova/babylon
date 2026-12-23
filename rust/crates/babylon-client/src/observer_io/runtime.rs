@@ -751,7 +751,12 @@ pub(crate) fn admit_campaign(
         audit.reopened_ready(state, request_id)?;
     }
     refresh.bump();
-    if let Some(preference) = &reset.preference {
+    // The next launch reopens what the player started, never the first launch's placeholder.
+    if let Some(preference) = reset
+        .preference
+        .as_ref()
+        .filter(|_| !state.is_placeholder())
+    {
         if let Err(error) = crate::campaign_browser::write_preference(
             &preference.0,
             state.campaign,

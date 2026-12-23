@@ -7,7 +7,7 @@ use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 
 /// The hours of imperial rent on the class bodies, in millions, and the persons who sell labour power (the
-/// proletariat and the labour aristocracy) by corner.
+/// proletariat and the labour aristocracy) by corner, a person each: one county's movement turns thousands.
 pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
     const CORNERS: [(f64, &str); 5] = [
         (0.0, "unread"),
@@ -60,7 +60,7 @@ pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
         CORNERS
             .iter()
             .zip(persons)
-            .map(|((_, name), persons)| format!("{name} {:.1}m", persons / 1e6))
+            .map(|((_, name), persons)| format!("{name} {persons:.0}"))
             .collect::<Vec<_>>()
             .join(", ")
     )

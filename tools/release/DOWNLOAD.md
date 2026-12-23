@@ -36,17 +36,18 @@ libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-
 libx11-6 libxi6 libxrandr2 libxcursor1 libgomp1 libssl3t64 libvulkan1
 mesa-vulkan-drivers`.
 
-The first launch fetches City PD's decision model (1.9 GB), then downloads and
-builds the pinned PostgreSQL image. It can take several minutes. It needs
-internet access and several GB of free disk. Later launches reuse the model, the
-image and the database. You need no checkout, Rust compiler,
+The first launch fetches City PD's decision model (1.9 GB), which needs internet
+access and can take several minutes. Then it hands Docker the game's database, which
+came finished inside this download. Leave several GB of disk free. Later launches
+reuse the model and the database. You need no checkout, Rust compiler,
 mise, uv, pip installation, raw datasets, or separate asset download. The small
 Python launcher dependency set is included; Rust owns simulation and persistence.
 
 Choose **Continue** on the warning, then watch or skip the production card to
 reach the start menu. **New Game** starts the main game: Wayne in the national
-world. **Continue** enters the campaign that the launcher prepared or reopened
-when it is ready. **Load Game** lists saves with **Open** and **Compare**
+world. **Continue** reopens your last game, and stays
+closed until you have one.
+**Load Game** lists saves with **Open** and **Compare**
 controls. **Michigan · organizer control** and **Observer Campaigns** are smaller
 worlds for study, and **A test economy** is the smallest.
 
@@ -129,6 +130,19 @@ disk.
   `notices/assets/licenses/d1-2B-LFM-Open-License-1.0.txt`.
 - The program that runs it is **llama.cpp b13171** (37 MB), from
   `github.com/ggml-org/llama.cpp`, under the MIT licence.
+
+If a publisher takes its file down or replaces it, the launch says so and fetches
+an unchanged copy from the `model-copies` release of `github.com/percy-raskova/babylon`,
+held to the same SHA-256.
+
+## The database
+
+Saves live in a PostgreSQL database that Docker runs on your computer. Its image is
+part of this download: it was built, scanned for known vulnerabilities and played
+before release, and your computer neither builds nor fetches one. Fixes to it come
+with the next version of the game. `notices/docker/postgres/SOURCES.md` names its
+parts, their licences and where their source is, and
+`notices/database-image-packages.txt` lists every system package in it.
 
 ## Checks, saves and files
 

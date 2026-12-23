@@ -171,6 +171,27 @@ ADR392_a_rule_cuts_a_region_off:
     can register there: pole A the hours of the order (its police), pole B
     the hours of the movement.
 
+    B10. MEASURED, 2026-12-23, with nobody acting, 52 periods, three session
+    names. All six regions break away in each, in other orders:
+    - adjusted/national-tick: Africa south of the Sahara in 27, Mexico 28,
+      India 33, the other three 34. Counties' people at work: 153.4 million in
+      27, 72.6 million in 52.
+    - adjusted/tick-read: Africa 25, Mexico 26, Latin America 29, India 32,
+      the other two 33; 160.8 million in 25, 79.8 million in 52.
+    - adjusted/tick-third: Africa 28, India 30, three more 31, the last 32;
+      71.2 million in 52.
+    Imperial rent falls by about nine tenths between 26 and 52. The workers
+    who side with the order go from about 130 million to 8 to 13 million, and
+    62 to 66 million stand with nobody: no movement at home reaches them. That
+    is the Director's cascade of 2026-12-17, with its second half missing.
+    Before the first break the country keeps ADR343 G6 (worst 13 periods
+    -6.5%). After it the country does not: the worst turn is -5.8% to -11.6%
+    against 6%, and the worst 13 periods -32% to -38% against 15%. Without
+    breaks the worst 13 periods are -4.0%. With `police_bps` 400 in the first
+    of these games, Africa goes in 47 and the last region in 62.
+    OPEN: whether the G6 limits hold after a region breaks away, and when the
+    breaks should come, is the Director's. Nothing is tuned to hide the fall.
+
   alternatives_rejected:
     - >-
       Port the old pack's extraction and tribute: it moves wealth between

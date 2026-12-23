@@ -6,6 +6,7 @@ import io
 import json
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -56,6 +57,7 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
                 "schema": 1,
                 "version": "0.4.0",
                 "platform": "linux-x86_64",
+                "database_image": "babylon-postgres:0123456789abcdef",
             }
         )
     )
@@ -87,8 +89,11 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
     assert environment["BABYLON_D1_WEIGHTS"] == str(
         tmp_path / "data/babylon/models/d1-2B-Q8_0.gguf"
     )
-    assert len(calls) == 2
-    assert calls[0][0][:5] == [
+    # The image is already there, so the launch loads nothing; it never builds or fetches one.
+    assert [args[:3] for args, _ in calls][0] == ["docker", "image", "inspect"]
+    assert len(calls) == 3
+    assert "--build" not in calls[1][0]
+    assert calls[1][0][:5] == [
         "docker",
         "compose",
         "--project-name",
@@ -100,6 +105,36 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
         assert "COMPOSE_PROJECT_NAME" not in child_environment
         assert "BABYLON_PG_DATA" not in child_environment
         assert "PGPASSWORD" not in child_environment
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_a_first_launch_loads_the_database_that_came_with_the_download(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, present: bool
+) -> None:
+    image = "babylon-postgres:0123456789abcdef"
+    (tmp_path / "release.json").write_text(json.dumps({"database_image": image}))
+    calls: list[list[str]] = []
+
+    def run(args: list[str], **_kwargs: Any) -> Any:
+        calls.append(args)
+        missing = args[:3] == ["docker", "image", "inspect"] and not present
+        return launcher.subprocess.CompletedProcess(args, int(missing))
+
+    monkeypatch.setattr(launcher.subprocess, "run", run)
+    launcher.load_database_image(tmp_path, {})
+    assert calls[0][-1] == image
+    archive = str(tmp_path / "docker/database-image.tar.gz")
+    assert calls[1:] == ([] if present else [["docker", "load", "--quiet", "--input", archive]])
+
+
+@pytest.mark.parametrize("image", [None, "", "postgres:latest", "babylon-postgres:0123 --help"])
+def test_a_download_without_its_own_database_image_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, image: str | None
+) -> None:
+    (tmp_path / "release.json").write_text(json.dumps({"database_image": image}))
+    monkeypatch.setattr(launcher, "_run", lambda *_args: pytest.fail("Docker was asked"))
+    with pytest.raises(launcher.ObserverLaunchError, match="database image"):
+        launcher.load_database_image(tmp_path, {})
 
 
 @pytest.mark.parametrize("endpoint", ["tcp://host.example:2376", "ssh://host.example"])
@@ -310,6 +345,8 @@ def test_campaign_selection_and_new_preserve_existing_preference(tmp_path: Path)
     first = launcher.select_initial_target({}, state_file=state)
     assert isinstance(first, launcher.NewCampaignTarget)
     assert first.preset == "standard" and first.campaign.int != 0
+    # With no saved game the campaign only stands behind the title: Continue must not offer it.
+    assert first.first_launch
     assert not state.exists()
     state.write_text(f"{first.campaign}\n")
     assert launcher.select_initial_target({}, state_file=state) == launcher.OpenCampaignTarget(
@@ -321,6 +358,7 @@ def test_campaign_selection_and_new_preserve_existing_preference(tmp_path: Path)
     second = launcher.select_initial_target({}, state_file=state, new=True, preset="delayed")
     assert isinstance(second, launcher.NewCampaignTarget)
     assert second.campaign != first.campaign and second.preset == "delayed"
+    assert not second.first_launch
     assert state.read_text() == f"{first.campaign}\n"
 
 
@@ -495,7 +533,7 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
         initial_target=(
             launcher.OpenCampaignTarget(CAMPAIGN)
             if preset is None
-            else launcher._new_target(CAMPAIGN, preset)
+            else replace(launcher._new_target(CAMPAIGN, preset), first_launch=preset == "standard")
         ),
         mods_path=tmp_path / "my mods",
     )
@@ -515,6 +553,7 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
         [str(tmp_path / "client"), "--campaign", str(CAMPAIGN)]
         if preset is None
         else [str(tmp_path / "client"), "--new-campaign", str(CAMPAIGN), "--preset", preset]
+        + (["--first-launch"] if preset == "standard" else [])
     )
     assert runtime["stdin"] == fds[0] and client["stdout"] == fds[1]
     assert client["stdin"] == fds[2] and runtime["stdout"] == fds[3]
@@ -946,6 +985,7 @@ def test_first_launch_has_an_explicit_new_preset_but_saved_resume_cannot_overrid
     state = tmp_path / "campaign"
     target = launcher.select_initial_target({}, state_file=state, preset=preset)
     assert isinstance(target, launcher.NewCampaignTarget) and target.preset == preset
+    assert not target.first_launch
     state.write_text(f"{CAMPAIGN}\n")
     with pytest.raises(launcher.ObserverLaunchError, match="--preset applies only"):
         launcher.select_initial_target({}, state_file=state, preset=preset)

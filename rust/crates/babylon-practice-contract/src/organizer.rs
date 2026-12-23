@@ -11,7 +11,9 @@ pub use engagement::*;
 
 mod aid;
 mod campaign;
+mod prison_work;
 pub use campaign::*;
+pub use prison_work::*;
 mod doctrine;
 pub use doctrine::*;
 mod hearing;

@@ -55,6 +55,8 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::FileCandidacy { .. } => "File for a seat",
         OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood",
         OrganizerChoice::SendMembers { .. } => "Send the members' hours",
+        OrganizerChoice::SendToPrison { work: Some(_) } => "Send the members' hours to a prison",
+        OrganizerChoice::SendToPrison { work: None } => "Bring the members back from the prison",
         OrganizerChoice::MoveBill { .. } => "Move a bill",
     }
 }
@@ -122,6 +124,12 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         }
         OrganizerChoice::SendMembers { .. } => {
             "Send the members' contact hours to doors in our district, or back to their workplaces."
+        }
+        OrganizerChoice::SendToPrison { work: Some(_) } => {
+            "Send the members' contact hours to the people held in one prison, or to their families."
+        }
+        OrganizerChoice::SendToPrison { work: None } => {
+            "Bring the members' contact hours back to their workplaces."
         }
         OrganizerChoice::MoveBill { .. } => "Move a bill from our seat for the body's vote.",
         OrganizerChoice::Collect => "Pass the hat; household needs and consent come first.",
@@ -243,6 +251,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::NoMemberToName => "No member of ours to name for this.",
         OrganizerRefusal::CandidacyStands => "We already stand a candidate for this seat.",
         OrganizerRefusal::NoSeat => "We hold no seat to move a bill from.",
+        OrganizerRefusal::PrisonWorkUnavailable => "This campaign's world holds no prison.",
     }
 }
 
@@ -495,7 +504,8 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         | OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike
-        | OrganizerChoice::SendMembers { .. } => 0,
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. } => 0,
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
         }
@@ -992,7 +1002,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nResolves period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nResolves period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nResolves period {resolves}"),
-        OrganizerChoice::SendMembers { .. } => format!("A standing order; no organizer-hours\nResolves period {resolves}"),
+        OrganizerChoice::SendMembers { .. } | OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours\nResolves period {resolves}"),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
                 "Attempt the saved contact practice\nYour routine stays authorized"
@@ -1624,9 +1634,9 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
         | OrganizerChoice::CallStrike { .. } => "The neighborhood routine remains paused.",
-        OrganizerChoice::WithdrawStrike | OrganizerChoice::SendMembers { .. } => {
-            "Keeps the saved routine as it stands."
-        }
+        OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. } => "Keeps the saved routine as it stands.",
         OrganizerChoice::PauseStanding => {
             "Pauses the saved routine until you explicitly resume it."
         }
@@ -1895,6 +1905,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Events => super::events::TITLE,
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
+        OrganizerInspector::Prisons => super::prisons::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
@@ -2108,6 +2119,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);
+    }
+    if open == OrganizerInspector::Prisons {
+        inspector_body = super::prisons::reading(client, session, view_shown, god_mode);
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
@@ -3502,6 +3516,7 @@ mod tests {
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
             pay_cuts: None,
+            prison_work: None,
         }
     }
 

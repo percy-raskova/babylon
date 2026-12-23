@@ -343,6 +343,7 @@ mod tests {
             hours: vec![giver(0x21, 7, 5), giver(0x22, 8, 1)],
             households_reached: 3,
             at_doors: false,
+            at_prison: None,
         }];
         let uses = member_contact_uses(101, &contacts);
         assert_eq!(

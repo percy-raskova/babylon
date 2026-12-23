@@ -54,6 +54,7 @@ pub mod material_world;
 
 pub mod pay_step_events;
 
+pub mod prisons;
 pub mod profit_rate;
 
 mod phase_order;

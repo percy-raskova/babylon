@@ -28,7 +28,8 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::WithdrawStrike
-        | OrganizerChoice::SendMembers { .. } => theme::GRAY,
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. } => theme::GRAY,
     }
 }
 

@@ -10,6 +10,7 @@ mod action_style;
 mod amount_editor;
 mod archive_nav;
 mod draft;
+mod prisons;
 
 mod county;
 mod developments;
@@ -191,6 +192,7 @@ pub(crate) mod tests {
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
             pay_cuts: None,
+            prison_work: None,
         };
         (
             OrganizerClient {
@@ -525,6 +527,7 @@ pub(crate) mod tests {
         let snapshot = OrganizerSnapshot {
             county_review: None,
             government: None,
+            prisons: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1048,6 +1051,7 @@ pub(crate) mod tests {
                 OrganizerSnapshot {
                     county_review: None,
                     government: None,
+                    prisons: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1181,6 +1185,7 @@ pub(crate) mod tests {
                     OrganizerSnapshot {
                         county_review: None,
                         government: None,
+                        prisons: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

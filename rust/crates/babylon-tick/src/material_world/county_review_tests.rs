@@ -813,6 +813,7 @@ pub(super) fn organizer_for(
         permits_maintenance_report: false,
     };
     let config = OrganizerConfig {
+        prisons: None,
         doctrine: None,
         election: None,
         agitation: None,

@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{GamePrisons, NationalGamePolicy};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -63,18 +63,19 @@ pub fn national_catalog_input_for(
 }
 
 /// The country a new national game plays: the rebuilt country's defines, the opening's side file, the economy
-/// abroad's tables (`abroad.toml`, PER-378) and the setting that asks for the adjusted economy, joined a line
-/// apart, on the twelve trades.
+/// abroad's tables (`abroad.toml`, PER-378), the jails and prisons (`prisons.toml`, ADR450) and the setting that
+/// asks for the adjusted economy, joined a line apart, on the twelve trades.
 /// `national_catalog_input()` stays the shipped ten-trade world, which stored games still open as.
 /// The game ends after `NATIONAL_GAME_FINAL_PERIOD`.
 #[must_use]
 pub fn national_game_catalog_input() -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
-    // shape too: the four `include_bytes!` rows of the game's defines, one a line. Keep it.
+    // shape too: the five `include_bytes!` rows of the game's defines, one a line. Keep it.
     let rows: &[&[u8]] = &[
         include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/opening-game.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/abroad.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/prisons.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
     ];
     let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve);
@@ -127,7 +128,7 @@ pub fn national_class_game_catalog_input() -> Result<EconomicCatalogInput, Econo
 fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
     // shape: the fifteen `include_bytes!` rows of the shipped world, one a line, between
-    // `let rows` and its closing line. Keep it. (The game's four are the block above.)
+    // `let rows` and its closing line. Keep it. (The game's five are the block above.)
     let rows: &[(Kind, &[u8])] = &[
         (Kind::GraphDeclarations, include_bytes!("../../../../../content/scenarios/national/structure.bscn")),
         (Kind::Rules, include_bytes!("../../../../../content/scenarios/national/material-cycle.bsl")),
@@ -244,15 +245,25 @@ const NATIONAL_STRUCTURE: &[u8] =
 pub(super) enum ClassTheory {
     Left,
     Included,
+    /// Those, and the rules of the jails and prisons (ADR450 to ADR452).
+    AndPrisons,
 }
 
 impl ClassTheory {
     /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand.
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
-        if policy.is_some_and(|policy| policy.class_hypergraph) {
-            Self::Included
-        } else {
-            Self::Left
+        policy.map_or(Self::Left, |policy| {
+            Self::of(policy.class_hypergraph, policy.prisons.as_ref())
+        })
+    }
+
+    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand, and with the
+    /// prisons' rules exactly when the defines hold any prison: a world without one declares no such rule.
+    pub(super) const fn of(class_hypergraph: bool, prisons: Option<&GamePrisons>) -> Self {
+        match (class_hypergraph, prisons) {
+            (false, _) => Self::Left,
+            (true, None) => Self::Included,
+            (true, Some(_)) => Self::AndPrisons,
         }
     }
 }
@@ -260,6 +271,10 @@ impl ClassTheory {
 /// The theory rules on the class bodies, in the roster exactly when the class hypergraph is on.
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
+
+/// The rules of the jails and prisons (ADR450 to ADR452), in the roster where the defines hold any.
+pub(super) const PRISONS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/prisons.bsl");
 
 /// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
 /// rules on the class bodies when `classes` includes them (the class hypergraph of ADR342, declared only on the company
@@ -275,6 +290,10 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         if classes == ClassTheory::Included {
             rules.push(b'\n');
             rules.extend_from_slice(CLASS_THEORY);
+        }
+        if classes == ClassTheory::AndPrisons {
+            rules.push(b'\n');
+            rules.extend_from_slice(PRISONS);
         }
     }
     rules
@@ -332,7 +351,7 @@ mod tests {
     /// `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this file by its
     /// shape: every block from a line that opens `let rows` as a borrowed array, at the indentation
     /// of a function's body, to that block's closing line, and in it one path for each
-    /// `include_bytes!` row. It expects nineteen: the fifteen of the shipped world and the four
+    /// `include_bytes!` row. It expects 20: the fifteen of the shipped world and the five
     /// of the game's defines. Python tests of the PostgreSQL lane check the
     /// tool; this test lets a Rust gate see a change of the shape first.
     #[test]
@@ -349,6 +368,6 @@ mod tests {
                 inside = opens(line);
             }
         }
-        assert_eq!(rows, 19, "the rows that `national_input_paths` reads");
+        assert_eq!(rows, 20, "the rows that `national_input_paths` reads");
     }
 }

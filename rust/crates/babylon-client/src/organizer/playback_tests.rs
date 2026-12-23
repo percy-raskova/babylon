@@ -353,6 +353,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
         let snapshot = OrganizerSnapshot {
             county_review: None,
             government: None,
+            prisons: None,
             engagement: None,
             view: row.view,
             collection_resolutions: row.collection_resolutions,

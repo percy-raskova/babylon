@@ -1,0 +1,122 @@
+ADR451_half_inside_holds_and_support_outside_wins:
+  status: accepted
+  date: '2026-12-23'
+  title: The people held rise when rising carries more of them through than serving time, half of them organized holds the prison, and winning also takes support outside
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-23, "Inside and outside", answering "What should decide
+      how a prison uprising ends?" The other options were inside alone (half
+      organized wins, the old rule prison by prison) and the State always
+      retaking it. The reason given with the option: Attica was organized and the
+      State still stormed it. It matches the ruling of 2026-12-17 that a
+      first-world revolution takes the loss of peripheral labour and an organized
+      resistance at home.
+    - >-
+      Director, 2026-12-17: a class orients by whether it "rates its
+      probability of survival with a revolutionary movement as being higher than
+      the probability of survival of acquiescence to fascism".
+    - >-
+      The old rule (`content/rules/control-ratio.bsl`, ADR070): one officer
+      controls four (`carceral/control-capacity`), and half organized decides
+      between revolution and genocide (`carceral/revolution-threshold`).
+  context: |
+    The old rule had one crisis for the country, once there were more than four
+    prisoners a guard, and one test at its end. By the opening counts a place holds eight to
+    fifty people for each officer on duty, so by that test every prison is
+    always in crisis: what holds one is that most people serve their time
+    quietly. That consent is what the new rule measures.
+  decision: |
+    B1. WHEN A PRISON RISES. Once
+      organized people / (officers x 4)  >  officers for each person held now /
+      officers for each person held with every post filled at the opening.
+    The left side is survival by rising together: the organized over those the
+    officers can hold by force. The right side is survival by serving quietly:
+    the part of what people need that the officers there can still deliver
+    (doors, meals, yard, visits, care), at most all of it. A tie goes to the
+    order, so a prison with every post filled does not rise. No rule names a
+    period, and rising is no draw.
+    People who are alone rise as soon as that holds, often too few to keep what
+    they take. Where the organization's members give hours to study or to the
+    families, there is a line to the outside, and with it they wait until half
+    are organized and can hold the prison. The research puts the difference
+    between the strikes that held and those that broke in that line. It is the
+    organization's part inside: it does not start a rising, it lets people
+    choose their time.
+
+    B2. HOW ORGANIZING GROWS. By hours: those the organized give each other and
+    those of study sent from outside. Four of them reach one person, who joins
+    unless they are in already. Against them go the officers' hours of searches,
+    transfers and isolation, which find a member only as often as members stand
+    among the people held. Both are counts of meetings (ADR392 B3); no curve is
+    imposed. One seeded draw a prison a period says how the organizing went, as
+    abroad (ADR392 B4).
+
+    B3. HOW IT ENDS. While they hold the prison nobody searches the people held,
+    and the organized give each other days. One period on, fewer than half
+    organized cannot hold it and the State retakes it. Half or more hold it for
+    up to three periods. To retake it the State has to send one officer for
+    every four of them, a shift each. Outside stand the families who come, a day
+    each, and the hours the organization sends. Where the outside's hours are
+    the more, the State settles: no searches for a year, the length of a won
+    contract, and people go home until the officers it pays can serve the rest.
+    Where they are not by the last period, it retakes the prison.
+
+    B4. WHAT RETAKING COSTS. Lives. At Attica in September 1971 the State shot
+    dead 29 of the 1,281 people who had taken part; that part, 2.26%, is the
+    count the game uses. Those who were organized are moved to the other
+    prisons, and carry what they know with them.
+
+    B5. A SMALL OR EARLY RISING LOSES. As public money falls, prisons rise with
+    fewer organized, and most of those risings cannot be held. The player's work
+    is to keep the line, and to have half inside and enough families outside
+    before the money runs out.
+
+    B6. THE NUMBERS (Amendment AO). Prices are the game's own: 2 hours a period
+    from a member, 4 to win a person over, 8 to break up one person's organizing,
+    a shift of 8, a year's settlement. Four a guard and one half are the old
+    rule's. Four are new:
+    - `search_bps` 2,000: an hour in five of an officer's goes to breaking up
+      organizing. It decides whether organizing dies out or creeps up at the
+      opening's staffing: it stays small in most prisons and creeps up in the
+      few most crowded. One in five is what searches and escorts can take from a
+      post without closing it. The Department publishes no count of those hours.
+    - `opening_members_bps` 200: one person in fifty. It gives organizing a
+      start that can still fail; it claims no real group's size; nobody counts
+      organized people in prison.
+    - `rising_hours` 8: a day given to each other, not a visit's length. It lets
+      a rising that starts with one in five organized reach one half. A day is
+      what people have when nobody locks the doors. No record gives the hours.
+    - `hold_periods` 2: how long half can hold with too few outside. It gives the
+      player time to answer a rising with an act. Hunger strikes in California in
+      2011 and 2013 ran three weeks and two months. No rule of the State sets it.
+
+    B7. HOW IT IS SHOWN. Seriously. The news counts the people held, those who
+    rose, those who went home and those the State killed, and says who did it.
+    No real person is named. Nothing in the game says how an attack, an escape,
+    a weapon or a drug is made.
+
+    B8. A NEW OPPOSITION. People held and the officers who hold them stand on
+    two sides here, each measured in its own terms (B1). ADR361 asks for the
+    Director's approval before an opposition is registered, so none is: the
+    rule reads the two sides, and registering them waits.
+
+    B9. THE COUNTRY'S END. The old rule's terminal decision, revolution or
+    genocide for the whole country, is not reached from one prison. It waits for
+    the work on endings.
+  alternatives_rejected:
+    - >-
+      Four prisoners a guard as the crisis: every real prison is past it every day.
+    - >-
+      A draw for the uprising or its end: a mass act is no draw (Amendment AN).
+    - >-
+      A schedule or a chance a period: the Director wants causes.
+  consequences: |
+    The old pack stays out of the game. The rules use the phase slot it was
+    written for, `control-ratio`.
+  verification: |
+    babylon-tick tests/prison_uprisings.rs: a prison rises once rising carries
+    more through than serving time; with a line to the outside it waits until it
+    can be held; one that cannot be held is retaken; winning
+    also takes support outside; hours from outside carry the organizing inside;
+    a mod organizes a prison.

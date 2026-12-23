@@ -11,7 +11,8 @@ pub use crate::organizer_runtime::{
     OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
     OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview,
     OrganizerEngagementOffer, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
-    OrganizerSnapshot, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    OrganizerSnapshot, PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
+    CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 
 pub use babylon_practice_contract::{

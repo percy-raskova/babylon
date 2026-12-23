@@ -56,6 +56,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             continued: false,
             county_review: None,
             government: None,
+            prisons: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {
@@ -113,6 +114,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 won_contracts: Vec::new(),
                 pay_cuts: None,
                 county_forecast: Vec::new(),
+                prison_work: None,
             },
             pending: None,
             duration: CampaignDuration::Continuous,

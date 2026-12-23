@@ -406,7 +406,11 @@ pub(super) struct Control {
 }
 
 impl Control {
-    fn act(label: String, choice: OrganizerChoice, refusal: Option<OrganizerRefusal>) -> Self {
+    pub(super) fn act(
+        label: String,
+        choice: OrganizerChoice,
+        refusal: Option<OrganizerRefusal>,
+    ) -> Self {
         let label = match refusal {
             Some(refusal) => format!(
                 "{label}\nREFUSED: {}",
@@ -420,7 +424,7 @@ impl Control {
         }
     }
 
-    fn line(label: impl Into<String>) -> Self {
+    pub(super) fn line(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
             choice: None,

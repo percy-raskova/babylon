@@ -93,6 +93,7 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
         | OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. }
         | OrganizerChoice::MoveBill { .. } => None,
     }
 }
@@ -117,8 +118,8 @@ pub const fn organizer_choice_cell(choice: OrganizerChoice) -> Option<GridCell> 
             GridCell::ROW_BUILD_ORGANIZATION,
             GridCell::COLUMN_OTHER_ACTORS,
         ),
-        // The members' order manages the organization's own hours.
-        OrganizerChoice::SendMembers { .. } => (
+        // The members' orders manage the organization's own hours.
+        OrganizerChoice::SendMembers { .. } | OrganizerChoice::SendToPrison { .. } => (
             GridCell::ROW_MANAGE_RESOURCES,
             GridCell::COLUMN_ORGANIZATION,
         ),
@@ -155,6 +156,7 @@ pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
         | OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. }
         | OrganizerChoice::MoveBill { .. } => None,
     }
 }

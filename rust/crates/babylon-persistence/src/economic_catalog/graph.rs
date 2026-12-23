@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
 type Result<T> = StdResult<T, EconomicCatalogError>;
-fn attribute(field: &str, value: u64) -> Result<SeedAttribute> {
+pub(super) fn attribute(field: &str, value: u64) -> Result<SeedAttribute> {
     Ok(SeedAttribute {
         field: field.to_owned(),
         value: SeedValue::Integer(
@@ -35,7 +35,7 @@ pub(super) fn local<'a>(scope: &str, key: &'a StableElementKey) -> Result<&'a st
         _ => Err(EconomicCatalogError::Identity),
     }
 }
-fn node(
+pub(super) fn node(
     scope: &str,
     key: &StableElementKey,
     kind: &str,
@@ -157,6 +157,7 @@ pub(super) fn national_seed(
             scope, opening, sources,
         )?);
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
+        nodes.extend(super::prisons::nodes(scope, sources)?);
     }
     if city_pd.is_some() {
         nodes.push(node(

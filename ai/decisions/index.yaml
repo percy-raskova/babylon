@@ -70,7 +70,23 @@ meta:
   # Debian package (all mainline).
   # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
+  # ADR450-459 = jails and prisons, claimed 2026-12-23.
 decisions:
+  ADR450_people_held_are_counted_once:
+    title: Jails and prisons are workplaces that public agencies hold, and everyone held is counted once as they come and go
+    status: accepted
+    date: '2026-12-23'
+    file: ADR450_people_held_are_counted_once.yaml
+  ADR451_half_inside_holds_and_support_outside_wins:
+    title: The people held rise when rising carries more of them through than serving time, half of them organized holds the prison, and winning also takes support outside
+    status: accepted
+    date: '2026-12-23'
+    file: ADR451_half_inside_holds_and_support_outside_wins.yaml
+  ADR452_the_members_hours_reach_a_prison:
+    title: A standing order sends the members' contact hours to the people held in one jail or prison or to their families, and what a household loses to prison joins homes and rent by counts
+    status: accepted
+    date: '2026-12-23'
+    file: ADR452_the_members_hours_reach_a_prison.yaml
   ADR400_pay_cuts_are_the_countys_news:
     title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
     status: accepted

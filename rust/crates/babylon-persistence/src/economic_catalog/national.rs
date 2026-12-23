@@ -9,7 +9,7 @@ use crate::national_cohorts::NationalCohortReference;
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
-use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{GamePrisons, NationalGamePolicy};
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_household_refinement::NationalDetailPartition;
@@ -40,6 +40,8 @@ pub(super) struct NationalSources {
     pub(super) representation: NationalGenerationWitness,
     /// Whether the opening seeds the class hypergraph of ADR342 (the policy's one setting).
     pub(super) class_hypergraph: bool,
+    /// The jails and prisons (ADR450).
+    pub(super) prisons: Option<GamePrisons>,
     /// Authored foreground identities and counted background cohorts fixed at opening.
     pub(super) detail: NationalDetailPartition,
     cohorts: NationalCohortReference,
@@ -55,11 +57,7 @@ pub(super) struct NationalSources {
 impl NationalSources {
     /// Whether the roster holds the theory rules on the class bodies (ADR365).
     pub(super) const fn class_theory(&self) -> ClassTheory {
-        if self.class_hypergraph {
-            ClassTheory::Included
-        } else {
-            ClassTheory::Left
-        }
+        ClassTheory::of(self.class_hypergraph, self.prisons.as_ref())
     }
 }
 impl NationalSources {
@@ -150,6 +148,7 @@ impl NationalSources {
                 finances: opening.finances,
                 representation: opening.representation,
                 class_hypergraph: policy.class_hypergraph,
+                prisons: policy.prisons.clone(),
                 detail: opening.detail,
                 counties,
                 cohorts,

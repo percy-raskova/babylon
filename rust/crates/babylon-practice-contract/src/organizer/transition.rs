@@ -293,6 +293,7 @@ pub(super) fn intent_for_authorized_commitment(
         | OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. }
         | OrganizerChoice::MoveBill { .. } => (
             PracticeId::Organize,
             PracticeTargetTag::Organization,
@@ -338,7 +339,12 @@ pub(super) fn intent_for_authorized_commitment(
             digests
         } else if let OrganizerChoice::DeclareDoctrine { node } = commitment.command.choice {
             vec![node]
-        } else if super::campaign::act_hours(config, commitment.command.choice).is_some() {
+        } else if super::campaign::act_hours(config, commitment.command.choice).is_some()
+            || matches!(
+                commitment.command.choice,
+                OrganizerChoice::SendToPrison { .. }
+            )
+        {
             vec![super::contract::identity(
                 b"babylon.organizer-campaign-act.v1",
                 &commitment.command.choice,
@@ -660,6 +666,7 @@ fn partner_for_choice(
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. }
         | OrganizerChoice::MoveBill { .. } => None,
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => Some(&config.workplace_partner),
         OrganizerChoice::Hold | OrganizerChoice::ResumeStanding => {
@@ -1114,6 +1121,9 @@ pub fn resolve_organizer_practice_with_time(
     } else if let OrganizerChoice::SendMembers { to } = choice {
         super::campaign::send_members(config, &mut next, to, facts.period)?;
         receipt.outcome = OrganizerOutcome::MembersSent;
+    } else if let OrganizerChoice::SendToPrison { work } = choice {
+        next.prison_work = work;
+        receipt.outcome = OrganizerOutcome::MembersSent;
     } else if required > super::contract::committed_hours(config, config.controlled_actor_id)? {
         // A saved practice can lose eligibility between periods; no invented
         // resource refill or silent execution replaces missing commitments.
@@ -1328,6 +1338,7 @@ fn execute_practice(
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. }
         | OrganizerChoice::MoveBill { .. } => return Err(OrganizerError::InvalidCommitment),
     }
     Ok(())

@@ -25,6 +25,7 @@ use babylon_tick::class_orientation;
 use babylon_tick::class_reading;
 use babylon_tick::company_graph;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
+use babylon_tick::prisons;
 use babylon_tick::ContentRuleSource;
 use babylon_tick::TickReport;
 use std::collections::{BTreeMap, BTreeSet};
@@ -500,6 +501,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("county-review-cycle.bsl"),
         national.join("company-portfolio.bsl"),
         national.join("class-theory.bsl"),
+        national.join("prisons.bsl"),
     ]));
 
     let mut parsed_rule_count = 0_usize;
@@ -552,22 +554,18 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         production_ids.len(),
         "duplicate production rule ID"
     );
-    assert!(
-        production_ids.insert(STAFFING_COMPOSITION_ID.to_owned()),
-        "native staffing composition duplicates a production BSL rule ID"
-    );
-    assert!(
-        production_ids.insert(company_graph::EVIDENCE_RULE.to_owned()),
-        "native company evidence duplicates a production BSL rule ID"
-    );
-    assert!(
-        production_ids.insert(class_reading::CLASS_READING_ID.to_owned()),
-        "the native class reading duplicates a production BSL rule ID"
-    );
-    assert!(
-        production_ids.insert(class_orientation::CLASS_ORIENTATION_ID.to_owned()),
-        "the native class orientation duplicates a production BSL rule ID"
-    );
+    for native in [
+        STAFFING_COMPOSITION_ID,
+        company_graph::EVIDENCE_RULE,
+        prisons::EVIDENCE_RULE,
+        class_reading::CLASS_READING_ID,
+        class_orientation::CLASS_ORIENTATION_ID,
+    ] {
+        assert!(
+            production_ids.insert(native.to_owned()),
+            "the native identity {native} duplicates a production BSL rule ID"
+        );
+    }
     let fixture_effects = restricted_effects_of(CHOICE_FIXTURE);
     assert_eq!(fixture_effects.len(), 1, "the fixture has one recognizer");
     production_ids.extend(fixture_effects.keys().map(|(rule_id, _)| rule_id.clone()));

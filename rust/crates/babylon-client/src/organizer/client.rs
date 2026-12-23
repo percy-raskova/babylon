@@ -17,7 +17,7 @@ use babylon_persistence::runtime_session::{
     OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
     OrganizerCommitment, OrganizerEngagementOffer, OrganizerKnownAidPartner,
-    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerSnapshot, OrganizerView,
+    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerSnapshot, OrganizerView, PrisonsPage,
     RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
@@ -306,6 +306,8 @@ pub(crate) struct OrganizerClient {
     /// The county's government as the organization knows it at the viewed period (ADR364),
     /// absent for a game that holds none.
     pub(super) government: Option<CountyGovernmentPage>,
+    /// The jails and prisons at the viewed period (ADR450), absent for a world that holds none.
+    pub(super) prisons: Option<PrisonsPage>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -847,6 +849,7 @@ impl OrganizerClient {
         };
         self.install_county(snapshot.county_review);
         self.government = snapshot.government;
+        self.prisons = snapshot.prisons;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

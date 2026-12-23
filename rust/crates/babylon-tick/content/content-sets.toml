@@ -30,6 +30,12 @@ rule    = "company/portfolio-investment"
 sample  = "company/investment-portfolio"
 slot    = 0
 
+[[kernel_slot]]
+ordinal = 2
+rule    = "control-ratio/prison-p3-organizing"
+sample  = "control-ratio/organizing-inside"
+slot    = 0
+
 [[set]]
 id        = "carceral/arc"
 scenario  = "scenarios/carceral-arc-conformance.bscn"

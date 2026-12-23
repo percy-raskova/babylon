@@ -82,6 +82,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::organize_sites::spawn_rows(body);
                 crate::organizer::campaign::spawn_rows(body);
                 crate::organizer::government::spawn_rows(body);
+                crate::organizer::prisons::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {
                         ui::button(controls, "Report Archive", OrganizerAction::ArchiveReport);

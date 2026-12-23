@@ -297,6 +297,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::Campaign => {
             "The households our campaign reaches know the programme when the county counts.".into()
         }
+        PossibleBenefit::Prison => {
+            "People held organize on the hours we bring, and what families stand behind counts when a rising ends.".into()
+        }
         PossibleBenefit::WorkplaceInvestigation => {
             "What a call there would cost the employer and the strikers becomes known to us.".into()
         }
@@ -559,6 +562,26 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
+/// The uprisings that began, stand or ended this period, with the way to what our members can do.
+fn tell_prisons(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let notice = scope
+        .client
+        .view
+        .as_ref()
+        .and_then(|view| view.prison_work.as_ref());
+    let page = super::prisons::page_at(&scope.client, period);
+    let Some(news) = page.and_then(|page| super::prisons::news(page, notice)) else {
+        return;
+    };
+    let _ = writeln!(bulletin.copy, "{news}");
+    bulletin.link(
+        &scope.session,
+        period,
+        "Send our members' hours there".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Prisons)),
+    );
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -586,6 +609,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     for news in &pay_cuts.ours {
         let _ = writeln!(bulletin.copy, "{news}");
     }
+    tell_prisons(scope, dispatch.period, &mut bulletin);
     let _ = writeln!(
         bulletin.copy,
         "{}",

@@ -312,6 +312,12 @@ class TestTheManifestHasRowsAtAll:
                 "sample": "company/investment-portfolio",
                 "slot": 0,
             },
+            {
+                "ordinal": 2,
+                "rule": "control-ratio/prison-p3-organizing",
+                "sample": "control-ratio/organizing-inside",
+                "slot": 0,
+            },
         ]
 
 

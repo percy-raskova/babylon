@@ -1,6 +1,8 @@
 //! The rule pack's admission over the shipped national rules and declarations.
 use super::preset::{self, ClassTheory, NationalGraph};
 use super::rule_pack::{self, RulePackReason, RulePackRefusal};
+use crate::economic_catalog::SourceArtifactKind;
+use crate::national_economy::NationalGamePolicy;
 
 /// A mechanic a modder adds: each organization records the period it last saw.
 pub(crate) const MOD_RULE: &str = r#"(rule mod-test/organization-period
@@ -139,6 +141,41 @@ fn an_added_intrinsic_is_refused() {
     ))
     .expect_err("an intrinsic");
     assert_eq!(refusal.reason, RulePackReason::Intrinsic);
+}
+
+/// A mechanic a modder adds over the prisons: an officer holds six people by force, not four.
+const MOD_PRISON_RULE: &str = r#"(rule mod-test/armed-officers
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: an officer holds six people by force."
+  :fuel 64
+  (anchor :after metabolism)
+  (bindings
+    (binding period :tick)
+    (binding held :field prison/held))
+  (when (and (= period 1) (> held 0)))
+  (effects (update-node self prison/control-capacity (set 6))))
+"#;
+
+#[test]
+fn a_mod_may_change_the_prisons_of_the_game() {
+    let shipped =
+        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::AndPrisons);
+    let declarations =
+        std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
+    let mut pack = shipped.clone();
+    pack.push(b'\n');
+    pack.extend_from_slice(MOD_PRISON_RULE.as_bytes());
+    rule_pack::admit(&pack, &shipped, declarations, None).expect("a mod over the prisons");
+    let game = preset::national_game_catalog_input();
+    let policy = game
+        .sources
+        .iter()
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+        .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
+        .expect("the game's defines");
+    let prisons = policy.prisons.expect("the game's prisons");
+    assert_eq!(prisons.places.len(), rule_pack::PRISONS);
 }
 
 #[test]

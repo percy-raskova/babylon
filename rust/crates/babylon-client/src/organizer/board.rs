@@ -500,7 +500,7 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
 }
 
 /// Every board of the organization: the way in to its line, its strikes, its campaigns and the county.
-const BOARDS: [(&str, OrganizerInspector); 15] = [
+const BOARDS: [(&str, OrganizerInspector); 16] = [
     (super::doctrine::TITLE, OrganizerInspector::Doctrine),
     ("Wayne hearing", OrganizerInspector::Hearing),
     (super::meeting::TITLE, OrganizerInspector::Meeting),
@@ -515,6 +515,7 @@ const BOARDS: [(&str, OrganizerInspector); 15] = [
     (super::campaign::TITLE, OrganizerInspector::Campaign),
     (super::government::TITLE, OrganizerInspector::Government),
     (super::election_notice::TITLE, OrganizerInspector::Election),
+    (super::prisons::TITLE, OrganizerInspector::Prisons),
     ("County ledger", OrganizerInspector::CountyLedger),
     ("Household roster", OrganizerInspector::CountyRoster),
     ("County session", OrganizerInspector::CountySession),
@@ -969,6 +970,7 @@ pub(super) fn install(app: &mut App) {
     super::organize_sites::install(app);
     super::campaign::install(app);
     super::government::install(app);
+    super::prisons::install(app);
     super::government_read::install(app);
     app.add_systems(
         Update,

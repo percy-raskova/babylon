@@ -1,0 +1,91 @@
+ADR450_people_held_are_counted_once:
+  status: accepted
+  date: '2026-12-23'
+  title: Jails and prisons are workplaces that public agencies hold, and everyone held is counted once as they come and go
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-23: "Then we need to build out those systems. I agree.
+      We should start parallel agents for each of those 3 systems to get
+      working on them. And then we can integrate them." Prisons are one of the
+      three, with homes and rent (ADR430s) and farmland and soil (ADR440s).
+    - >-
+      Director, design record of 2026-10-25 (`docs/gameplay/2026-10-25-porch-02.md`,
+      "Gap 3 Resolved"): people who are arrested go to the county's jail and,
+      once convicted, to a prison elsewhere in the state; the old penal
+      suppression rule of `territory` is never reused.
+    - >-
+      `docs/gameplay/research/22-carceral-pipeline-prison-organizing-and-lumpen-solidarity.md`:
+      the people held are conserved, there is no prisoner class, and the line to
+      the outside is what separated the strikes that held from those that broke.
+    - >-
+      Director, 2026-12-17: everything built is wired into the live game.
+      Director, 2026-12-18: only BSL changes the state.
+  context: |
+    City PD can detain a member for some periods (ADR344, ADR347). Nobody
+    else in the game is ever held, though 32,411 people were in Michigan's
+    prisons at the end of 2025 and about 1,480 at most in Wayne County's jail.
+    The old rule on prisons (`content/rules/control-ratio.bsl`) counted one
+    prisoner class and one guard class for the whole country and never ran in
+    the national game.
+  decision: |
+    A1. THE PLACES. One `PRISON` node for Wayne County's jail and one for each
+    of Michigan's 26 state prisons, named, in its own county, with the public
+    agency that holds it: the county for the jail, the State for the prisons.
+    `content/scenarios/national-rebuilt/prisons.toml` holds them with their
+    sources. Other states come as more rows of the same table.
+
+    A2. WHO IS HELD. A count of people on the place, `prison/held`. The people
+    held stay in their class and in their household group: the country's
+    persons already hold them (8.2 million live in group quarters), so a place
+    counts persons and never adds any. There is no prisoner class.
+
+    A3. HOW THEY MOVE. Each period, in whole persons: the police take people
+    from the street into the jail; the jail lets part of its people go home and
+    sends the rest on to prison; the other counties' courts and parole send
+    theirs; a prison lets people go as their terms end. The prisons share out
+    those who arrive by one running sum, so no share leaves a remainder. A place
+    that its people hold takes nobody in: those bound for it wait a period and
+    are shared out again. What
+    was held, plus who came, less who left, is what is held: a test closes 30
+    periods on it, and another the real game.
+
+    A4. WHO PAYS. Public money. The engine measures the hours of public work
+    paid for in the last period, in the county for the jail and in the state for
+    the prisons, beside those of the first period. As that part falls, so do the
+    officers at work and the hours of the police who make arrests. The people
+    the police meet are those out of work, so arrests also rise and fall with
+    unemployment. The same measure decides both, so a county that goes broke
+    arrests fewer people and holds the ones it has with fewer officers.
+
+    A5. THE COUNTS. Observed: the people in state prison, those who came and
+    left in 2025, the officers' posts and the empty ones, each prison's staff
+    and yearly money, prison sentences from Wayne, the jail's people, posts and
+    average stay. Derived, since no public table gives them by prison: posts and
+    officers by each prison's staff, and people held by staff and by people held
+    for each officer on duty (2021). They sum to the State's totals. The Vera
+    Institute's county data is not used: its licence bars a public repository
+    from passing it on.
+
+    A6. ONE RULE ON DETENTION. City PD's detention of the player's members stays
+    as it is (ADR344, ADR347). These nodes hold everyone else, in counts.
+  alternatives_rejected:
+    - >-
+      A prisoner class or role: the research and ADR342 keep people in the class
+      they live by. Being held does not change who owns what.
+    - >-
+      A count of prisoners added to the country's persons: they are in it already.
+    - >-
+      One aggregate prison for the state: a rising is one prison's, and what it
+      takes to hold one differs from place to place.
+  consequences: |
+    The State's own budget is not in the game yet, so a prison's money is shown
+    and its officers follow the state's public hours. When state accounts come
+    (after 2027-01-08), `prison/public-hours` moves to that account.
+    A household does not yet lose the wage of a person who is taken: the count
+    is there for it, and ADR452 says how it joins homes and rent.
+  verification: |
+    babylon-tick tests/prison_uprisings.rs: everyone held is counted once as
+    they move; less public money leaves fewer officers and fewer arrests.
+    babylon-persistence tests/national_prisons.rs: the game holds the people the
+    counts give and loses none; prisons that cannot be played are refused.

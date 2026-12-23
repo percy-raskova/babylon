@@ -315,6 +315,54 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
     governed_attribution("control-ratio/c02-publish-census", RuleRole::Mechanic),
     governed_attribution("control-ratio/c03-crisis", RuleRole::Recognizer),
     governed_attribution("control-ratio/c04-terminal", RuleRole::Recognizer),
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/measured",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR450",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p1-doors",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR450",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p2-custody",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR450",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p3-organizing",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR451",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p4-rising",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR451",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p5-ending",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR451",
+    },
     governed_attribution("decomposition/p01-la-census", RuleRole::Mechanic),
     governed_attribution("decomposition/p02-superwage-warning", RuleRole::Mechanic),
     governed_attribution("decomposition/p03-trigger", RuleRole::Mechanic),
@@ -1795,13 +1843,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 31);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 37);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            25
+            31
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1830,6 +1878,15 @@ mod tests {
                 }
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
+                "control-ratio/measured" => (EvidenceClass::Derived, "2026-12-23", "ADR450"),
+                "control-ratio/prison-p1-doors" | "control-ratio/prison-p2-custody" => {
+                    (EvidenceClass::Designed, "2026-12-23", "ADR450")
+                }
+                "control-ratio/prison-p3-organizing"
+                | "control-ratio/prison-p4-rising"
+                | "control-ratio/prison-p5-ending" => {
+                    (EvidenceClass::Designed, "2026-12-23", "ADR451")
+                }
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),
                 "material/period" => (EvidenceClass::Designed, "2026-09-12", "ADR261"),
                 "organizer/organizer-practice" | "organizer/organizer-products" => {

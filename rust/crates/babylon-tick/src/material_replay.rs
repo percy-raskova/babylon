@@ -17,6 +17,7 @@ use crate::material_world::{
     ClassHoursRegister, CountyReviewRegister, EngagementOffer, MaterialWorldError,
     MaterialWorldRegister, PayFightAsks, PayFightRegister, PreparedMaterialWorld,
 };
+use crate::prisons::{self, PrisonError};
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
@@ -74,6 +75,8 @@ pub enum MaterialBaseError {
     /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
     ClassOrientation(ClassOrientationError),
     Company(CompanyGraphError),
+    /// The jails and prisons (ADR450).
+    Prisons(PrisonError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -117,6 +120,11 @@ impl From<MaterialCircuitError> for MaterialBaseError {
         Self::World(error.into())
     }
 }
+impl From<PrisonError> for MaterialBaseError {
+    fn from(error: PrisonError) -> Self {
+        Self::Prisons(error)
+    }
+}
 impl From<MaterialStaffingError> for MaterialBaseError {
     fn from(error: MaterialStaffingError) -> Self {
         Self::Staffing(error)
@@ -127,6 +135,7 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) world: PreparedMaterialWorld,
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
+    pub(crate) prison_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts; empty unless the graph carries the class layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -510,6 +519,13 @@ impl MaterialBaseInputs<'_> {
                     })
                     .as_ref(),
             )?;
+            let prison_writes = prisons::publish(
+                graph,
+                context,
+                self.opening.state(),
+                &transition,
+                self.opening.organizer_journal(),
+            )?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -520,23 +536,33 @@ impl MaterialBaseInputs<'_> {
                 class_hours,
             )?;
             let world = world.with_pay_steps(pay_steps);
-            let company_writes = world
-                .register()
-                .company_portfolios()
-                .map(|register| portfolios::publish(graph, context, register))
-                .transpose()
-                .map_err(MaterialBaseError::Company)?
-                .unwrap_or_default();
+            let company_writes = write_companies(graph, context, &world)?;
             Ok(MaterialBaseClose {
                 world,
                 staffing: effects,
                 company_writes,
+                prison_writes,
                 class_writes,
                 sanctuary,
                 informants,
             })
         }
     }
+}
+
+/// Write the portfolios that the period closed on; nothing where the world keeps no company.
+fn write_companies(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    world: &PreparedMaterialWorld,
+) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    Ok(world
+        .register()
+        .company_portfolios()
+        .map(|register| portfolios::publish(graph, context, register))
+        .transpose()
+        .map_err(MaterialBaseError::Company)?
+        .unwrap_or_default())
 }
 
 /// The hours withheld by order in one closed period (ADR323), in member order.

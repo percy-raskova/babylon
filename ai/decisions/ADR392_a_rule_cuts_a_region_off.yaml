@@ -53,6 +53,20 @@ ADR392_a_rule_cuts_a_region_off:
     economy and from ADR366. Without a movement that has proven itself they
     turn to fascism, or are stranded. That is the ruling's second half.
 
+    A7. The player sees it. The engine keeps, on each region's node, what
+    stood in the region's last open period: what it sent, the counties'
+    people at work, what a person's needed goods cost and the classes'
+    imperial rent. A `COUNTRY` node holds the first two of the last closed
+    period. The period's news names a region that breaks away and says what
+    changed at home since the first one did; the board The world abroad lists
+    every region and, in the full view, where the county's households stand.
+    Customs, employment and prices are public, so the news needs no fog. A
+    household's orientation is not (ADR366), so only the full view counts it.
+
+    A8. The old pack `content/rules/imperial-rent.bsl` is deleted with its
+    worlds and tests: it never ran in the game, and this rule and ADR365
+    replace it. The ledger's section 4 says where to read it.
+
     A6. The shipped game names no region yet. When the periphery breaks away
     in it, and how much, is the Director's to choose.
   alternatives_rejected:

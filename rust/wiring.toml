@@ -235,7 +235,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/labour-access.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/labour-access.bsl"
-effect = "From the period the scenario names, a region abroad sends the country only the named part of its goods (ADR392); the class screen's imperial rent falls with it."
+effect = "From the period the scenario names, a region abroad sends the country only the named part of its goods (ADR392); the class screen's imperial rent falls with it, and the period's news says so (feature/world-abroad)."
 
 [[subsystem]]
 id = "rule/michigan/material-cycle"
@@ -1074,6 +1074,14 @@ status = "live"
 producer = "rust/crates/babylon-client/src/classes/visuals.rs::periphery_root"
 consumer = "rust/crates/babylon-client/src/classes/living.rs::trace"
 effect = "Each class with imperial rent above zero (ADR365, the class bodies' `imperial_rent_micros`) has a red tendril reaching in from beyond the edge of the class graph: as wide where it meets the class as the rent on the scale of hours, writhing as far as its share of the heaviest flow of hours. The note under the graph says what the tendrils carry."
+
+[[subsystem]]
+id = "feature/world-abroad"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/labour_access.rs::publish"
+consumer = "rust/crates/babylon-client/src/organizer/abroad.rs::news"
+effect = "The period's news names a region abroad that breaks away, with what it sent before, and says how the counties' jobs, the cost of a person's needed goods and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions; in the full view it also counts where the county's households stand."
 
 [[subsystem]]
 id = "feature/class-webs"

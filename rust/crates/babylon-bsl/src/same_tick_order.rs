@@ -181,7 +181,7 @@ const DISPOSITION_OWNER: &str = "Director";
 const DISPOSITION_DATE: &str = "2026-08-23";
 const DISPOSITION_ADR: &str = "ADR224";
 const GOVERNED_E058_CARDINALITY: usize = 13;
-const GOVERNED_E059_CARDINALITY: usize = 11;
+const GOVERNED_E059_CARDINALITY: usize = 10;
 const CONDITIONAL_SET: EarliestWriterSemantics = EarliestWriterSemantics {
     unconditional: false,
     has_set: true,
@@ -2441,15 +2441,15 @@ mod tests {
             &e058_writers
         ));
 
-        let rent_pool = diagnose_same_rank(IMPERIAL_RENT_BSL)
+        let active = diagnose_same_rank(DECOMPOSITION_BSL)
             .unreset_fan_ins
             .into_iter()
-            .find(|finding| finding.field == "institution/rent-pool")
-            .expect("the governed rent-pool finding must remain present");
+            .find(|finding| finding.field == GOVERNED_E059_DISPOSITIONS[0].field)
+            .expect("the first governed finding must remain present");
         let mut duplicate_e059 = GOVERNED_E059_DISPOSITIONS.to_vec();
         duplicate_e059[GOVERNED_E059_CARDINALITY - 1] = GOVERNED_E059_DISPOSITIONS[0];
         assert!(!e059_table_is_valid(&duplicate_e059));
-        assert!(!e059_is_disposed_with(&duplicate_e059, &rent_pool));
+        assert!(!e059_is_disposed_with(&duplicate_e059, &active));
     }
 
     #[test]
@@ -2483,11 +2483,11 @@ mod tests {
         ));
 
         let original_e059 = GOVERNED_E059_DISPOSITIONS[0];
-        let rent_pool = diagnose_same_rank(IMPERIAL_RENT_BSL)
+        let active = diagnose_same_rank(DECOMPOSITION_BSL)
             .unreset_fan_ins
             .into_iter()
             .find(|finding| finding.field == original_e059.field)
-            .expect("the governed rent-pool finding must remain present");
+            .expect("the first governed finding must remain present");
         let mut stale_e059 = GOVERNED_E059_DISPOSITIONS.to_vec();
         stale_e059[0] = GovernedE059Disposition {
             field: "retired/field",
@@ -2498,7 +2498,7 @@ mod tests {
             observed_e059_inventory(),
             governed_e059_inventory(&stale_e059)
         );
-        assert!(!e059_is_disposed_with(&stale_e059, &rent_pool));
+        assert!(!e059_is_disposed_with(&stale_e059, &active));
     }
 
     #[test]
@@ -2522,14 +2522,14 @@ mod tests {
 
     #[test]
     fn an_allowed_writer_subset_keeps_the_shared_wealth_disposition_stable() {
-        for source in [DECOMPOSITION_BSL, PRODUCTION_BSL, IMPERIAL_RENT_BSL] {
+        for source in [DECOMPOSITION_BSL, PRODUCTION_BSL] {
             let diagnosis = diagnose_same_rank(source);
             let wealth = diagnosis
                 .unreset_fan_ins
                 .iter()
                 .find(|finding| finding.field == "social-class/wealth")
                 .expect("each pack must exercise its governed wealth writer subset");
-            assert!(wealth.writers.len() < 7, "the row is a strict superset");
+            assert!(wealth.writers.len() < 5, "the row is a strict superset");
             assert!(diagnosis.into_enforced_result().is_ok());
         }
     }

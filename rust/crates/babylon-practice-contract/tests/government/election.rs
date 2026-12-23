@@ -2016,6 +2016,39 @@ fn a_reached_household_on_relief_votes_for_county_relief_that_pays_its_unit_more
     );
 }
 
+/// The Director's ruling of 23 December 2026 ("Yes, promises count"): a relief promise wins votes once the county
+/// has stopped paying. A county whose account pays no crew and no unit in the period that closed holds the same
+/// count over its relief roll: a unit is worth the price in force, paid or not, and the promised rise is won in full.
+#[test]
+fn a_relief_promise_wins_votes_where_the_county_has_stopped_paying() {
+    let paying = usual();
+    let mut stopped = usual();
+    stopped.pay.clear();
+    let promise = |county: &County| {
+        slate(
+            ORGANIZATION,
+            vec![county_relief(UNIT_PRICE + 20 * DOLLAR)],
+            all_seats(),
+            everybody(county),
+        )
+    };
+    let held = count(&stopped, &[promise(&stopped)]);
+    assert_eq!(
+        row(&held, 1, RELIEF),
+        row(&count(&paying, &[promise(&paying)]), 1, RELIEF),
+        "what the county paid last period does not move the relief roll's count"
+    );
+    assert_eq!(figures(row(&held, 1, RELIEF)), (10, 10, 0, 10, 0));
+    for seat in &held.seats {
+        assert_eq!(
+            (seat.votes_for(ORGANIZATION), seat.winner),
+            (10, ORGANIZATION),
+            "seat {}: the promise takes the seat",
+            seat.seat
+        );
+    }
+}
+
 /// The race is won by reach, and lost without it: relief reaching some of the roll moves those
 /// it reached, and the payroll and the relief roll the campaign did not reach keep the holder.
 #[test]

@@ -26,9 +26,11 @@
 //!   its status under the register there, and the rate of its floor there, for the whole year. A
 //!   later step of a floor and the end of a row are not read.
 //! - **Relief is the units a household holds**, at the unit price. Units the county left unpaid in
-//!   the period that closed are not taken off. A programme's county relief pays the same units at
-//!   its own price where that is higher (the Director's ruling of 19 December 2026: a county race
-//!   is winnable through county relief). A household that holds no unit gains nothing from it.
+//!   the period that closed are not taken off, so a promise of relief wins votes once the county has
+//!   stopped paying (the Director's ruling of 23 December 2026: "Yes, promises count"). A
+//!   programme's county relief pays the same units at its own price where that is higher (the
+//!   Director's ruling of 19 December 2026: a county race is winnable through county relief). A
+//!   household that holds no unit gains nothing from it.
 //! - **The order of the count** is the seats by number, and in a seat the roster's rows in their
 //!   order. Where a group's hours run out inside one row of one district, the households nobody
 //!   reached and the households reached are admitted in proportion, an exact tie going to those

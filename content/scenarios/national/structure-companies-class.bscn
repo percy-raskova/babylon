@@ -87,4 +87,15 @@
   (deffield class-body/comforts-before currency extensive)
   (deffield class-body/strike-pay-before currency extensive)
   (deffield class-body/movement-hours-before real extensive)
-  (deffield class-body/repression-hours-before real extensive))
+  (deffield class-body/repression-hours-before real extensive)
+  ; Food stamps (ADR404). What a close leaves on a county's household for the rule vitality/food-stamps, in
+  ; whole dollars and living persons, and what the rule decides: the dollars owed at the next close, and the
+  ; persons they cover. A new game seeds none of them.
+  (deffield household/needs-cost int extensive)
+  (deffield household/food-cost int extensive)
+  (deffield household/income int extensive)
+  (deffield household/savings int extensive)
+  (deffield household/children int extensive)
+  (deffield household/out-of-work int extensive)
+  (deffield household/food-stamps real extensive)
+  (deffield household/food-stamps-persons int extensive))

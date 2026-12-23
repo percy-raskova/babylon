@@ -1,0 +1,98 @@
+ADR404_food_stamps_go_on_when_the_benefit_ends:
+  status: accepted
+  date: '2026-12-23'
+  title: The country's fund pays food stamps to a county's household whose income does not cover its needs, and a BSL rule decides who and how much
+  issue: PER-405
+  evidence_class: Derived; the program's limit of three periods and the limit on savings are Observed law
+  authority:
+    - >-
+      ADR376 and ADR381: the national fund and its programs. A laid-off
+      person's weekly benefit ends after 26 weeks, and the county's own food
+      support stops when the county has no money.
+    - >-
+      The Director's ruling that BSL is required because moddability is part
+      of the game: the rule that decides is content.
+    - >-
+      Food and Nutrition Act of 2008, sections 5 (income and savings), 6 (the
+      work rule) and 8 (the benefit).
+  context: |
+    When a place loses its work for longer than half a year, the game paid its
+    people nothing: the benefit had ended, and the county was broke. In a
+    52-turn game that emptied Nantucket and half of Martha's Vineyard once
+    hunger could kill. In fact food stamps go on. They are federal, and the
+    county's money has nothing to do with them.
+  decision: |
+    D1. A program `food_stamps` joins the game's scenario (`game.toml`), paid
+    from the fund at the open of a period in the same rank as the others. It
+    names no recipients: each close is given the claims the rule decided (a
+    fourth kind of terms, `FoodAid`).
+
+    D2. The close leaves six counts on the node of each household that lives in
+    a county: what its needs cost at the prices its sellers post, the part that
+    is food, its income after tax and without these stamps, its savings, its
+    children, and its jobless past the program's limit of periods.
+
+    D3. `vitality/food-stamps` (`food-stamps.bsl`) decides. A household is owed
+    what its income lacks of the cost of its needs, and never more than its
+    food costs. A household with savings over 3,000 dollars a home, the federal
+    limit, is owed nothing.
+
+    D4. The work rule. A person jobless for more than three periods is left out
+    of the count that the stamps cover, unless a child is in their care. The
+    game knows no parents, so each child under 16 keeps one jobless adult
+    covered. Someone jobless since the game opened has no layoff on record and
+    counts as past the limit.
+
+    D5. The stamps are money. A household buys food first (ADR312), so they go
+    to food. They reach the class orientation as every program does, through
+    the social wage, with no term of their own.
+  why_not_the_laws_formula: |
+    The law pays the cost of a cheap diet less three tenths of income, because
+    it takes food to be about a third of what a household needs. In the game
+    food is about four fifths of the cost of needs. On the game's own country
+    the law's formula would pay between 186 and 226 million people, 44 to 76
+    billion dollars a period. The country in fact paid 42.1 million people and
+    7.8 billion a period in fiscal 2025. What a household lacks is the same idea in the game's own
+    measure, and it is smaller.
+  measured: |
+    Reckoned on the game's country with nobody acting, before the rule was
+    wired: 274 of 1,900 household pools, 52 million people and 3.9 billion
+    dollars in turn 1; nobody in turn 2; 17 thousand people in turn 3; 330
+    thousand people and 0.02 billion in turn 6.
+  sources:
+    - https://www.ers.usda.gov/topics/food-nutrition-assistance/supplemental-nutrition-assistance-program-snap/key-statistics-and-research
+    - https://public-inspection.federalregister.gov/2026-22944.pdf
+  limits: |
+    A household in the game is a pool of many homes with one income. A pool
+    whose people get by on average is owed nothing, though some of its homes
+    are poor. So in ordinary times the game pays far fewer people than the
+    42 million the country pays. It pays when a whole pool falls short, which
+    is when hunger would come.
+  left_out:
+    - >-
+      The states' own variations: looser limits on income and savings, and
+      waivers of the work rule.
+    - >-
+      Certificates of work and of being unfit for it, and the higher savings
+      limit for the old and disabled.
+    - >-
+      The count of three months in any 36. Three periods after a new layoff
+      are covered each time.
+    - >-
+      The dependencies. Guam and the Virgin Islands have food stamps, and are
+      paid them as a yearly sum (ADR403).
+  owed:
+    - >-
+      The 52-turn reading with ADR395 and ADR403, on the change by which a
+      shop short of staff or room covers every need before it sells extras.
+  alternatives_rejected:
+    - >-
+      A program of a fixed amount a person: it would pay those who lack
+      nothing.
+    - >-
+      Decide it in the engine: a mod, a card or a later government could not
+      cut it or widen it.
+  consequences: |
+    A place that loses its work keeps eating for as long as the fund has
+    money. The fund pays more in a slump, when its taxes fall, so a deep slump
+    cuts every program by the same share.

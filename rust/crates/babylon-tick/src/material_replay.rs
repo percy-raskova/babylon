@@ -9,6 +9,7 @@ use crate::causal_events::ClosedPay;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours;
+use crate::food_stamps::{self, FoodStampsError};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -49,9 +50,9 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
-    OrderReceipt, OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError,
-    PeriodOrders, UnitId, WithheldReceipt,
+    CollectionResolveInput, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
+    PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -74,6 +75,13 @@ pub enum MaterialBaseError {
     /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
     ClassOrientation(ClassOrientationError),
     Company(CompanyGraphError),
+    /// What a household needs, or the food stamps it is owed, did not cross the period boundary (ADR404).
+    FoodStamps(Box<FoodStampsError>),
+    /// A BSL rule other than `vitality/food-stamps` could write who is owed them, or any rule the evidence.
+    FoodStampsFieldOwner {
+        rule_id: String,
+        field: String,
+    },
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -117,6 +125,11 @@ impl From<MaterialCircuitError> for MaterialBaseError {
         Self::World(error.into())
     }
 }
+impl From<FoodStampsError> for MaterialBaseError {
+    fn from(error: FoodStampsError) -> Self {
+        Self::FoodStamps(Box::new(error))
+    }
+}
 impl From<MaterialStaffingError> for MaterialBaseError {
     fn from(error: MaterialStaffingError) -> Self {
         Self::Staffing(error)
@@ -127,6 +140,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) world: PreparedMaterialWorld,
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
+    /// The writes of what each household needs and has; empty unless the graph has food stamps (ADR404).
+    pub(crate) need_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts; empty unless the graph carries the class layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -151,6 +166,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) county_government: Option<&'a CountyGovernmentTerms>,
     /// City PD's recorded model odds for this period (Amendment AN), when the host asked.
     pub(crate) city_pd_odds: Option<&'a CityPdRecordedOdds>,
+    /// The good that is food; only a graph with food stamps reads it (ADR404).
+    pub(crate) food: Option<GoodId>,
 }
 impl MaterialBaseInputs<'_> {
     fn agency_inputs(
@@ -430,6 +447,26 @@ impl MaterialBaseInputs<'_> {
         Ok((effects, transition, Vec::new()))
     }
 
+    /// The voluntary collections the organizer's accepted order asks for; none without an organizer.
+    fn collection_inputs(&self) -> Result<Vec<CollectionResolveInput>, MaterialBaseError> {
+        match (
+            self.opening.organizer_config(),
+            self.opening.organizer_state(),
+        ) {
+            (Some(config), Some(organizer)) => {
+                Ok(crate::material_world::organizer_collection::input(
+                    self.catalog,
+                    config,
+                    organizer,
+                    self.commitment,
+                    self.opening.state(),
+                )?)
+            }
+            (None, None) if self.commitment.is_none() => Ok(vec![]),
+            _ => Err(MaterialWorldError::Wire.into()),
+        }
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -449,28 +486,14 @@ impl MaterialBaseInputs<'_> {
             )?;
             let aid_inputs = self.aid_inputs()?;
             let agency_inputs = self.agency_inputs(context.resolver)?;
-            let collection_inputs = match (
-                self.opening.organizer_config(),
-                self.opening.organizer_state(),
-            ) {
-                (Some(config), Some(organizer)) => {
-                    crate::material_world::organizer_collection::input(
-                        self.catalog,
-                        config,
-                        organizer,
-                        self.commitment,
-                        self.opening.state(),
-                    )?
-                }
-                (None, None) if self.commitment.is_none() => vec![],
-                _ => return Err(MaterialWorldError::Wire.into()),
-            };
+            let collection_inputs = self.collection_inputs()?;
             let previous = self.opening.company_portfolios();
             let selections = previous
                 .map(|register| portfolios::selections(graph, context, register))
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
+            let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
             let closed = self.close(
                 &*graph,
                 context,
@@ -481,6 +504,7 @@ impl MaterialBaseInputs<'_> {
                     previous,
                     selections: &selections,
                     standing: None,
+                    food_aid: &food_aid,
                 },
             )?;
             let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
@@ -488,6 +512,14 @@ impl MaterialBaseInputs<'_> {
             transition
                 .resident_workforce_attrition
                 .clone_from(&effects.attrition);
+            let need_writes = food_stamps::publish(
+                graph,
+                context,
+                composition,
+                self.catalog,
+                &transition,
+                self.food,
+            )?;
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
             let (class_writes, class_hours, sanctuary, informants) = read_classes(
@@ -531,6 +563,7 @@ impl MaterialBaseInputs<'_> {
                 world,
                 staffing: effects,
                 company_writes,
+                need_writes,
                 class_writes,
                 sanctuary,
                 informants,
@@ -822,6 +855,9 @@ pub struct MaterialReplaySession<G> {
     /// The county's government terms (ADR364): captured definitions, held beside the register as
     /// the catalog is, never in its bytes.
     county_government: Option<CountyGovernmentTerms>,
+    /// The good that is food (ADR404): captured content, held beside the register as the catalog is, never in
+    /// its bytes.
+    food: Option<GoodId>,
 }
 /// Fully prepared candidate; dropping it publishes nothing.
 pub struct PreparedMaterialTick<G> {
@@ -905,7 +941,14 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             venue_sources,
             forces: Box::default(),
             county_government: None,
+            food: None,
         })
+    }
+    /// The session told which good is food, which a graph with food stamps needs (ADR404).
+    #[must_use]
+    pub const fn with_food(mut self, food: GoodId) -> Self {
+        self.food = Some(food);
+        self
     }
 
     /// The session with the state and federal forces its admission recomputed (ADR347 E.2).
@@ -1121,6 +1164,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 orders,
                 county_government: self.county_government.as_ref(),
                 city_pd_odds,
+                food: self.food,
             },
         )?;
         if self.material.city_pd().map(|pd| &pd.config)

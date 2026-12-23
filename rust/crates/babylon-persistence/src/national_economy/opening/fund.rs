@@ -246,6 +246,7 @@ pub(super) fn recipients(
             ),
             GameProgramRecipients::EarningOrResidenceAtOpening => key.earning() || key.collective(),
             GameProgramRecipients::CollectiveResidenceAtOpening => key.collective(),
+            GameProgramRecipients::NamedByRule => false,
             GameProgramRecipients::DependencyAtOpening => {
                 key.pooled_external()
                     && matches!(household.location, EconomicLocation::Dependency(_))
@@ -629,6 +630,9 @@ fn compile_program(
                 amounts,
             )
         }
+        &GameProgramTerms::DecidedByRule { jobless_periods } => {
+            (PublicProgramTerms::FoodAid { jobless_periods }, ids, vec![])
+        }
         GameProgramTerms::YearlyByDependency { a_year } => {
             let mut kept = Vec::new();
             let mut amounts = Vec::new();
@@ -654,7 +658,7 @@ fn compile_program(
             )
         }
     };
-    if recipients.is_empty() {
+    if recipients.is_empty() && game.recipients != GameProgramRecipients::NamedByRule {
         return Ok(None);
     }
     Ok(Some(Compiled {

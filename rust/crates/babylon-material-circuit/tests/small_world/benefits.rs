@@ -3,10 +3,11 @@
 
 use super::support::{self, Fund, Push, Snapshot, World, LAID_OFF, NO_EARNER, UTILITY};
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, LayoffRecord, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitState, MaterialCircuitTransition, MonetaryCircuit, PublicProgram,
-    PublicProgramKey, PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment,
-    StaffingMemberBinding, TaxReceipt,
+    close_material_period_with_inputs, AccountId, CircuitAccounting, FoodAidClaim,
+    LaborCapacityRow, LayoffRecord, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    MaterialCircuitTransition, MonetaryCircuit, PeriodCloseInputs, PublicProgram, PublicProgramKey,
+    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, StaffingMemberBinding,
+    TaxReceipt,
 };
 
 /// The benefits world with the fund's per-person benefit alone: no after-layoff program, which the
@@ -283,6 +284,51 @@ fn a_program_and_a_standing_row_of_one_rank_are_cut_together() {
         .expect("the standing row has a receipt");
     assert_eq!(fund_row.paid.micro_units(), usd(240));
     assert_eq!(closed.public_programs[0].paid.micro_units(), usd(240));
+}
+
+/// ADR404: a close given a claim of food aid pays it from the fund, among the programs, and a claim with no
+/// program to pay it is refused.
+#[test]
+fn a_claim_of_food_aid_is_paid_from_the_fund() {
+    let (catalog, mut state) = per_person_fund().build();
+    let household = support::supported();
+    let claims = [FoodAidClaim {
+        recipient: household,
+        covered_persons: 1,
+        due: support::dollars(3),
+    }];
+    let inputs = PeriodCloseInputs {
+        food_aid: &claims,
+        ..PeriodCloseInputs::none()
+    };
+    assert_eq!(
+        close_material_period_with_inputs(&catalog, &state, &inputs).err(),
+        Some(MaterialCircuitError::PublicProgramInvariant)
+    );
+    first_program(&mut state).terms = PublicProgramTerms::FoodAid { jobless_periods: 3 };
+    first_program(&mut state).recipients.clear();
+    let paid = |inputs: &PeriodCloseInputs<'_>| {
+        let next = state
+            .labor
+            .iter()
+            .filter(|row| row.period == state.period)
+            .map(|row| LaborCapacityRow {
+                period: state.period + 1,
+                ..row.clone()
+            })
+            .collect();
+        let closed = close_material_period_with_inputs(&catalog, &state, inputs)
+            .expect("the period closes")
+            .finish_with_labor(&catalog, next)
+            .expect("the same people work on");
+        closed
+            .public_programs
+            .iter()
+            .map(|row| (row.recipient, row.covered_persons, row.paid.micro_units()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(paid(&inputs), [(household, 1, usd(3))]);
+    assert_eq!(paid(&PeriodCloseInputs::none()), []);
 }
 
 fn refused(mutate: impl FnOnce(&mut MaterialCircuitState)) {

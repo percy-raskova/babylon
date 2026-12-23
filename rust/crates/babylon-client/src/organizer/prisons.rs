@@ -4,7 +4,7 @@
 //! The reading and the period's news read one page of the organizer's snapshot, `PrisonsPage`. Who is held, the
 //! officers and an uprising are public. How many are organized inside is not: the reading shows it in the full view
 //! alone, and at the place where our own members work.
-use super::campaign::{self, Control};
+use super::campaign::Control;
 #[cfg(test)]
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
@@ -13,6 +13,7 @@ use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
+use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::{OrganizerView, PrisonRow, PrisonStanding, PrisonsPage};
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerPrisonHours, OrganizerPrisonNotice, OrganizerPrisonWork,
@@ -111,7 +112,7 @@ fn for_each_officer(row: &PrisonRow) -> String {
         .checked_div(row.officers.into())
         .map_or_else(
             || "no officer at work".into(),
-            |tenths| format!("{}.{} for each officer at work", tenths / 10, tenths % 10),
+            |tenths| format!("{}.{} for each officer", tenths / 10, tenths % 10),
         )
 }
 
@@ -218,7 +219,7 @@ pub(super) fn news(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -
 fn place_lines(text: &mut String, row: &PrisonRow, name: &str, inside: bool) {
     let _ = write!(
         text,
-        "\n{name} · {} held, {} · {} officers for {} posts",
+        "\n{name} · {} held, {} · {} of {} posts filled",
         count(row.held),
         for_each_officer(row),
         count(row.officers),
@@ -343,7 +344,7 @@ pub(super) fn reading(
         );
     }
     let _ = write!(text, "\n\nHOW IT GOES\n{HOW}");
-    text.push_str("\n\nEach order below is drafted for review; nothing is sent until the review.");
+    text.push_str("\n\nOUR ORDERS\nAn order stands until we change it and takes no organizer's hours. Each one below is drafted for review; nothing is sent until the review.");
     text
 }
 
@@ -378,7 +379,7 @@ fn controls(client: &OrganizerClient, session: &ObserverSession) -> Vec<Control>
             let label = if standing == Some(work) {
                 format!("{words} · the order that stands")
             } else {
-                format!("{words} · a standing order, no hours")
+                words.to_owned()
             };
             controls.push(act(
                 label,
@@ -404,6 +405,36 @@ pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
     ));
 }
 
+/// Lays each place's orders side by side under its name.
+fn spawn_controls(commands: &mut Commands, panel: Entity, controls: Vec<Control>) {
+    commands
+        .entity(panel)
+        .despawn_related::<Children>()
+        .with_children(|panel| {
+            let mut controls = controls.into_iter().peekable();
+            while let Some(control) = controls.next() {
+                let Some(choice) = control.choice else {
+                    panel.spawn(ui::text(control.label, 15.0, theme::PAPER));
+                    continue;
+                };
+                let mut orders = vec![(control.label, choice)];
+                while let Some(Control {
+                    label,
+                    choice: Some(choice),
+                    ..
+                }) = controls.next_if(|next| next.choice.is_some())
+                {
+                    orders.push((label, choice));
+                }
+                panel.spawn(ui::row()).with_children(|row| {
+                    for (label, choice) in orders {
+                        ui::button(row, &label, OrganizerAction::Choose(choice));
+                    }
+                });
+            }
+        });
+}
+
 /// Rebuilds the controls when what they would say changes. Drafting an order changes the draft and not the page, so it
 /// rebuilds nothing and the pressed control keeps focus.
 pub(super) fn sync_rows(
@@ -418,7 +449,7 @@ pub(super) fn sync_rows(
             continue;
         }
         rows.shown = Some(shown.clone());
-        campaign::spawn_controls(&mut commands, panel, shown.clone());
+        spawn_controls(&mut commands, panel, shown.clone());
     }
 }
 

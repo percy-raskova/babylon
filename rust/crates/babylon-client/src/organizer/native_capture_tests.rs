@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use crate::atlas::CountyAtlas;
 use crate::campaign_browser::CampaignBrowserPlugin;
+use crate::kit_surface::KitClientPlugin;
 use crate::map::MapPlugin;
 use crate::map_economy_lens::MapLens;
 use crate::navigation::{support, MapRail, NavigationSnapshot, Overlay, Popover};
@@ -791,6 +792,7 @@ fn install_native_app(
             // The command app's navigation already added the state machinery.
             .disable::<StatesPlugin>(),
     )
+    .add_plugins(KitClientPlugin::default())
     .add_plugins(VisualAssetsPlugin)
     .add_plugins(MapPlugin)
     .add_plugins(ObserverFocusPlugin)
@@ -938,6 +940,41 @@ fn fixture_based_native_election_screens() {
                 joined_period: 1,
             }],
         });
+    });
+}
+
+#[test]
+#[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
+fn fixture_based_native_prisons_board() {
+    use super::closing_report_tests::prisons_tests as fixture;
+    use babylon_practice_contract::{OrganizerPrisonHours, OrganizerPrisonWork};
+    let label = "1366x768-standard";
+    let mut steps = VecDeque::from([
+        Step::Size(UVec2::new(1366, 768), false),
+        Step::GodMode(GodMode::Off),
+        Step::Tour(true),
+        Step::Named("Skip [Esc]", Activation::Keyboard),
+        Step::Tour(false),
+        Step::Capture(format!("{label}-board")),
+        Step::Organizer(
+            OrganizerAction::Inspect(OrganizerInspector::Prisons),
+            Activation::Pointer,
+        ),
+        Step::Inspector(OrganizerInspector::Prisons),
+    ]);
+    for (index, y) in [0.0, 700.0, 1400.0, 2800.0].iter().enumerate() {
+        steps.push_back(Step::Scroll(*y));
+        steps.push_back(Step::Capture(format!("{label}-prisons-{}", index + 1)));
+    }
+    steps.push_back(Step::Unchanged);
+    run_capture_with(steps, &["26"], |client| {
+        let work = OrganizerPrisonWork {
+            prison: 6,
+            to: OrganizerPrisonHours::Families,
+        };
+        let (page, notice) = fixture::every_place(3, work);
+        client.prisons = Some(page);
+        client.view.as_mut().expect("the fixture view").prison_work = Some(notice);
     });
 }
 

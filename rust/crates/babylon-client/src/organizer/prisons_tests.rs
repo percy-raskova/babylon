@@ -57,6 +57,44 @@ fn notice(work: Option<OrganizerPrisonWork>) -> OrganizerPrisonNotice {
     }
 }
 
+/// Every place of the game at `period`, for a picture of the board: one has risen, one is settled and one retaken.
+pub(in super::super) fn every_place(
+    period: u64,
+    work: OrganizerPrisonWork,
+) -> (PrisonsPage, OrganizerPrisonNotice) {
+    let names = include_str!("../../../../../content/scenarios/national-rebuilt/prisons.toml")
+        .lines()
+        .filter_map(|line| {
+            Some(
+                line.strip_prefix("name = \"")?
+                    .strip_suffix('"')?
+                    .to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let prisons = (1_u16..)
+        .zip(&names)
+        .map(|(prison, _)| {
+            let standing = match prison {
+                9 => PrisonStanding::Risen,
+                14 => PrisonStanding::Settled,
+                21 => PrisonStanding::Retaken,
+                _ => PrisonStanding::Quiet,
+            };
+            let mut row = row(prison, standing, period);
+            row.officers = row.officers.saturating_sub(u64::from(prison) * 2);
+            row.family_hours = if prison == work.prison { 54 } else { 0 };
+            row
+        })
+        .collect();
+    let notice = OrganizerPrisonNotice {
+        names,
+        work: Some(work),
+        has_members_to_send: true,
+    };
+    (PrisonsPage { period, prisons }, notice)
+}
+
 fn news(period: u64, row: PrisonRow) -> Option<String> {
     let page = PrisonsPage {
         period,
@@ -194,7 +232,7 @@ fn the_board_opens_the_reading_where_the_world_holds_a_prison() {
     for line in [
         "HELD IN PERIOD 3\n2,681 people in 2 places · 870 officers at work for 1,105 posts",
         "They go to their workplaces or to doors, not to a prison.",
-        "North Prison · 1,200 held, 10.0 for each officer at work · 120 officers for 180 posts · 40 came, 30 \
+        "North Prison · 1,200 held, 10.0 for each officer · 120 of 180 posts filled · 40 came, 30 \
          went home\n   Held by its people since period 3; 640 rose\n   Hours given by people outside · 1,300, \
          against 1,280 of force to end it\nWayne County Jail · 1,481 held",
         "153 taken in",

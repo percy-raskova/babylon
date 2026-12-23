@@ -324,6 +324,28 @@ impl fmt::Display for CliError {
 
 impl std::error::Error for CliError {}
 
+/// What a first launch says of the player's saves. It stands only behind the title of a window
+/// that founds a campaign, and only it names an earlier game's version.
+fn resolve_first_launch(
+    named: bool,
+    earlier_version: Option<String>,
+    founds_in_window: bool,
+) -> Result<Option<FirstLaunch>, CliError> {
+    if named && !founds_in_window {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{FIRST_LAUNCH_FLAG} needs {NEW_CAMPAIGN_FLAG} and the campaign window"),
+        ));
+    }
+    if earlier_version.is_some() && !named {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{EARLIER_GAME_FLAG} needs {FIRST_LAUNCH_FLAG}"),
+        ));
+    }
+    Ok(named.then_some(FirstLaunch { earlier_version }))
+}
+
 /// Parse the full argument vector (already excluding the program name) into one
 /// [`CliRequest`]. Refuses loudly — never guesses — on an unknown command
 /// word, a malformed campaign identity, a missing value, or a malformed
@@ -375,18 +397,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             format!("{GOD_MODE_FLAG} applies only to the campaign window"),
         ));
     }
-    if first_launch && (headless || new_campaign.is_none()) {
-        return Err(CliError::at(
-            concat!(file!(), ":", line!()),
-            format!("{FIRST_LAUNCH_FLAG} needs {NEW_CAMPAIGN_FLAG} and the campaign window"),
-        ));
-    }
-    if earlier_version.is_some() && !first_launch {
-        return Err(CliError::at(
-            concat!(file!(), ":", line!()),
-            format!("{EARLIER_GAME_FLAG} needs {FIRST_LAUNCH_FLAG}"),
-        ));
-    }
+    let founds = !headless && new_campaign.is_some();
+    let first_launch = resolve_first_launch(first_launch, earlier_version, founds)?;
     if small_world || small_world_script.is_some() {
         return small_world_request(
             small_world,
@@ -407,7 +419,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
         }
         return Ok(CliRequest::Windowed {
             initial_target: windowed_target(campaign, new_campaign, preset)?,
-            first_launch: first_launch.then_some(FirstLaunch { earlier_version }),
+            first_launch,
             qualification_control: qualification_control
                 .map(|raw| control_path(raw, "qualification control socket"))
                 .transpose()?,

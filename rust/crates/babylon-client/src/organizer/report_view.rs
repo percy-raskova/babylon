@@ -6,7 +6,7 @@ use super::{
 };
 use crate::observer::ObservationContext;
 use crate::observer_ui::ObserverFontRole;
-use crate::organizer::ui;
+use crate::organizer::{action_style, ui};
 use crate::visit_history::position::ReadingRegion;
 use babylon_interface::kit::card_table as lay_out;
 use babylon_interface::theme::{CardStock, ColorToken, PrintedStock, SheetLight};
@@ -61,11 +61,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 board::all_practices(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Review)))
                     .with_children(|review| {
-                        review.spawn((
-                            ui::text("", 19.0, theme::PAPER),
-                            TextPart::Review,
-                            ObserverFocusTarget::reading(None),
-                        ));
+                        ruling_sheet(review);
                     });
                 direction(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Receipts)))
@@ -75,7 +71,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 body.spawn((
                     lay_out::upright(lay_out::file(0.0), 0.0),
                     ImageNode::default(),
-                    ReadingSheet,
+                    ReadingSheet::Board,
                     DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
                 ))
                 .with_child((
@@ -214,9 +210,14 @@ pub(super) fn reset_reading(
     }
 }
 
-/// What the reading of a board is printed on.
-#[derive(Component)]
-struct ReadingSheet;
+/// What a reading is printed on.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+enum ReadingSheet {
+    /// The reading of the open board.
+    Board,
+    /// The ruling under review, on the paper of its own practice.
+    Order,
+}
 
 /// The paper a board's reading comes on: a report that reached us is a cutting, and what the State and
 /// the county keep is on their own forms. Every other reading is written on the plate itself.
@@ -237,11 +238,20 @@ const fn stock(board: OrganizerInspector) -> Option<CardStock> {
 fn lay_reading(
     scope: Scope,
     mut commands: Commands,
-    mut sheets: Query<(Entity, &Children, Option<&PrintedStock>, &mut Node), With<ReadingSheet>>,
+    mut sheets: Query<(
+        Entity,
+        &ReadingSheet,
+        &Children,
+        Option<&PrintedStock>,
+        &mut Node,
+    )>,
     mut inks: Query<&mut TextColor>,
 ) {
-    let wanted = stock(scope.position.inspector());
-    for (sheet, children, printed, mut node) in &mut sheets {
+    for (sheet, of, children, printed, mut node) in &mut sheets {
+        let wanted = match of {
+            ReadingSheet::Board => stock(scope.position.inspector()),
+            ReadingSheet::Order => Some(action_style::stock(scope.client.choice())),
+        };
         if printed.map(|printed| printed.stock) == wanted {
             continue;
         }
@@ -270,6 +280,22 @@ fn lay_reading(
             }
         }
     }
+}
+
+/// The ruling under review, as a card of its own practice.
+fn ruling_sheet(review: &mut ChildSpawnerCommands) {
+    review
+        .spawn((
+            lay_out::upright(lay_out::file(0.0), 0.0),
+            ImageNode::default(),
+            ReadingSheet::Order,
+            DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
+        ))
+        .with_child((
+            ui::text("", 19.0, theme::PAPER),
+            TextPart::Review,
+            ObserverFocusTarget::reading(None),
+        ));
 }
 
 #[derive(Component)]

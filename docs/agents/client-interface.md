@@ -222,7 +222,8 @@ an ink on the plate is the ink in the file. A label stands on a slip of the same
 painter of your own.
 
 - A line of news goes in `workspace_copy::bulletin`. Write one plain sentence on what happened, and
-  leave the figures to the board that holds them.
+  leave the figures to the board that holds them (ADR410 L10). `partner_copy::plain` tells a report
+  in a sentence, for the dispatch and for the county's panel.
 - A new practice takes an arm in `action_style::choice`, `glyph` and `stock`. Its card, its glyph and
   its accent follow on every page.
 - Words on a board are `ui::text` in `theme::PAPER`, with `ObserverFontRole::Display` for a heading. A

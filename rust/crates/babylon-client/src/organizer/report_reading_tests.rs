@@ -115,7 +115,7 @@ fn inquiry_dispatch_opens_its_exact_answer_beside_a_newer_automatic_report() {
     let dispatch = part(&mut app, TextPart::Aftermath);
     let text = &app.world().get::<Text>(dispatch).expect("dispatch").0;
     assert!(
-        text.contains("Output: 67,890 kg"),
+        text.contains("12,345 labor-hours of work made 67,890 kg."),
         "acquired answer belongs in dispatch: {text}"
     );
     app.world_mut().write_message(OrganizerAction::Follow(link));
@@ -330,10 +330,14 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
             .expect("actual World development text reads earned organizer knowledge")
     };
     let text = &app.world().get::<Text>(summary).expect("World summary").0;
-    assert!(text.contains("Work and output · observed P2, received P3 · Requested inquiry"));
-    assert!(text.contains("Reduced work · observed P3, received P3 · Automatic report"));
-    assert!(text.contains("67,890 kg") && text.contains("4,567 labor-hours"));
-    assert!(text.contains("Source: Workplace Committee"));
+    assert!(
+        text.contains(": 12,345 labor-hours of work made 67,890 kg. (Period 2)"),
+        "{text}"
+    );
+    assert!(
+        text.contains(": work fell to 4,567 labor-hours from 12,345. (Period 3)"),
+        "{text}"
+    );
     assert!(
         app.world().resource::<ObserverFrame>().0.is_none(),
         "no broad production source needed"

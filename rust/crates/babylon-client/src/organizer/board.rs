@@ -19,17 +19,18 @@ use crate::observer_ui::{ObserverCommand, ObserverFontRole};
 use crate::production::ProductionCommand;
 use crate::ui::{self as widgets, Interaction};
 use crate::visit_history::position::ReadingRegion;
-use crate::visual_assets::{SurfaceKind, VisualAssetId, VisualAssets};
+use crate::visual_assets::{VisualAssetId, VisualAssets};
+use babylon_interface::kit::{card_table as lay_out, CardCue, CardMotion, Pose};
+use babylon_interface::theme::{
+    CardStock, ColorToken, Glyph, PrintedGlyph, PrintedStock, SheetLight,
+};
 use babylon_persistence::runtime_session::OrganizerChoice;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
+use widgets::Stand;
 use workspace::ChoiceAvailability;
 
-const PAPER: Color = Color::srgb_u8(229, 217, 191);
-const PAPER_LIGHT: Color = Color::srgb_u8(246, 235, 212);
-const RUST: Color = Color::srgb_u8(145, 64, 40);
-const PRINT: Color = Color::srgb_u8(38, 38, 34);
-const RAIL: Color = Color::srgb_u8(31, 36, 34);
+use crate::observer_theme::{PRINT, PRINT_RED as RUST};
 
 #[derive(Component)]
 pub(crate) struct Overlay;
@@ -43,10 +44,14 @@ pub(crate) struct DecisionDeck;
 pub(super) struct ComparisonCard(usize);
 #[derive(Component)]
 struct BulletinLinks;
+/// A practice printed as a ticket, and how it stands. The ticket chosen lies in the light and stands out
+/// from the others; one that cannot be taken up now is turned a little and lies in the shade.
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+#[require(PrintedStock = PrintedStock { stock: CardStock::Ticket, light: SheetLight::Shaded }, CardMotion = CardMotion::lying(Pose::FLAT))]
+pub(super) struct PracticeTicket(pub(super) Stand);
+/// The glyph of the practice a comparison card offers.
 #[derive(Component)]
-struct StockPaper;
-#[derive(Component)]
-pub(super) struct PaperAction;
+struct CardGlyph(usize);
 #[derive(Component)]
 struct DispatchPanel;
 #[derive(Component)]
@@ -63,6 +68,19 @@ enum CardField {
     Title,
     Terms,
     Status,
+}
+
+/// A glyph in the ink of a printed sheet, `side` pixels square.
+pub(super) fn glyph(glyph: Glyph, side: f32) -> impl Bundle {
+    (
+        lay_out::glyph_place(side),
+        PrintedGlyph {
+            glyph,
+            ink: ColorToken::Print,
+        },
+        DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
+        Pickable::IGNORE,
+    )
 }
 
 fn kicker(parent: &mut ChildSpawnerCommands, label: &str, color: Color) {
@@ -134,12 +152,11 @@ fn masthead(root: &mut ChildSpawnerCommands) {
             right: px(0),
             height: px(102),
             padding: UiRect::axes(px(18), px(2)),
-            border: UiRect::bottom(px(2)),
             row_gap: px(2),
             ..ui::column()
         },
-        BackgroundColor(theme::INK),
-        BorderColor::all(theme::YELLOW),
+        widgets::plate(),
+        DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
     ))
     .with_children(|bar| {
         bar.spawn(Node {
@@ -195,12 +212,11 @@ fn dossier(root: &mut ChildSpawnerCommands) {
             // The dispatch panel, its foot and a gap stand below.
             bottom: px(DISPATCH_HEIGHT + 26.0),
             padding: UiRect::all(px(12)),
-            border: UiRect::top(px(3)),
             row_gap: px(6),
             ..ui::column()
         },
-        BackgroundColor(RAIL),
-        BorderColor::all(theme::COPPER),
+        widgets::plate(),
+        DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         Name::new("wayne.situation"),
     ))
     .with_children(|panel| {
@@ -320,27 +336,12 @@ fn deck(root: &mut ChildSpawnerCommands) {
             bottom: px(12),
             padding: UiRect::all(px(12)),
             row_gap: px(6),
-            border: UiRect::top(px(4)),
             ..ui::column()
         },
-        BackgroundColor(PAPER),
-        BorderColor::all(RUST),
+        widgets::sheet(),
+        DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
     ))
     .with_children(|deck| {
-        deck.spawn((
-            StockPaper,
-            ImageNode::default(),
-            DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(0),
-                right: px(0),
-                top: px(0),
-                bottom: px(0),
-                ..default()
-            },
-            Pickable::IGNORE,
-        ));
         deck.spawn(Node {
             align_items: AlignItems::Center,
             column_gap: px(8),
@@ -393,44 +394,38 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
                 ..default()
             },
         ));
-    let direction = ui::button(
+    ui::button(
         bar,
         "Direction / routine",
         OrganizerAction::Inspect(OrganizerInspector::Direction),
     );
-    bar.commands().entity(direction).insert(PaperAction);
-    let practices = ui::button(
+    ui::button(
         bar,
         "All practices",
         OrganizerAction::Inspect(OrganizerInspector::Practices),
     );
-    bar.commands().entity(practices).insert(PaperAction);
-    let details = ui::button(
+    ui::button(
         bar,
         "Details",
         OrganizerAction::Inspect(OrganizerInspector::Practices),
     );
-    bar.commands().entity(details).insert(PaperAction);
-    let report = ui::button(
+    ui::button(
         bar,
         super::closing_report::TITLE,
         OrganizerAction::Inspect(OrganizerInspector::ClosingReport),
     );
-    bar.commands().entity(report).insert(PaperAction);
     // Beside the report: at the verdict period the player may choose to play on (ADR370).
-    let keep = ui::button(
+    ui::button(
         bar,
         super::closing_report::KEEP_PLAYING,
         OrganizerAction::KeepPlaying,
     );
-    bar.commands().entity(keep).insert(PaperAction);
     let review = ui::button(bar, "Review choice", OrganizerAction::Review);
     bar.commands()
         .entity(review)
-        .insert((PaperAction, Name::new("wayne.review")));
+        .insert(Name::new("wayne.review"));
     // Beside the review: the accepted ruling waiting for the next period can be withdrawn.
-    let withdraw = ui::button(bar, "Withdraw ruling", OrganizerAction::Withdraw);
-    bar.commands().entity(withdraw).insert(PaperAction);
+    ui::button(bar, "Withdraw ruling", OrganizerAction::Withdraw);
 }
 
 fn comparison_cards(pair: &mut ChildSpawnerCommands) {
@@ -440,6 +435,7 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
     {
         pair.spawn((
             widgets::pressable(),
+            PracticeTicket::default(),
             ComparisonCard(i),
             ActionButton(OrganizerAction::Choose(choice)),
             ObserverFocusTarget::action(None),
@@ -448,18 +444,23 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
                 flex_grow: 1.0,
                 flex_shrink: 0.0,
                 min_width: px(0),
-                padding: UiRect::axes(px(12), px(7)),
-                border: UiRect::left(px(4)),
+                padding: UiRect::axes(px(24), px(16)),
                 row_gap: px(3),
                 ..ui::column()
             },
-            BackgroundColor(PAPER_LIGHT),
-            BorderColor::all(RUST),
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|card| {
+            card.spawn(glyph(super::action_style::glyph(choice), 40.0))
+                .insert(CardGlyph(i))
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.position_type = PositionType::Absolute;
+                    node.right = px(22);
+                    node.top = px(16);
+                });
             card.spawn((
-                ui::text("", 12.0, RUST),
+                ui::text("", 12.0, PRINT),
                 CardLine {
                     slot: i,
                     field: CardField::Status,
@@ -549,12 +550,11 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             height: px(DISPATCH_HEIGHT),
             max_height: px(DISPATCH_HEIGHT),
             padding: UiRect::all(px(13)),
-            border: UiRect::top(px(4)),
             row_gap: px(6),
             ..ui::column()
         },
-        BackgroundColor(RAIL),
-        BorderColor::all(theme::YELLOW),
+        widgets::plate(),
+        DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
     ))
     .with_children(|panel| {
         panel
@@ -578,9 +578,11 @@ pub(super) fn all_practices(body: &mut ChildSpawnerCommands) {
         .with_children(|list| {
             // The dispatch's boards stand under the period's news, so the page of what we can do opens on them.
             boards(list);
-            for choice in ALL_PRACTICES {
-                ui::spawn_approach(list, choice);
-            }
+            list.spawn(lay_out::spread(14.0)).with_children(|tickets| {
+                for choice in ALL_PRACTICES {
+                    ui::spawn_approach(tickets, choice);
+                }
+            });
         });
 }
 
@@ -590,9 +592,9 @@ fn paint_cards(
         &ComparisonCard,
         &mut ActionButton,
         Ref<Interaction>,
-        &mut BackgroundColor,
-        &mut BorderColor,
+        &mut PracticeTicket,
     )>,
+    mut glyphs: Query<(&CardGlyph, &mut PrintedGlyph)>,
     mut texts: Query<(&CardLine, &mut Text)>,
     mut costs: Query<(&CardCost, &mut TextSpan)>,
 ) {
@@ -604,35 +606,29 @@ fn paint_cards(
         || scope.view.is_changed()
         || cards
             .iter()
-            .any(|(_, _, interaction, _, _)| interaction.is_changed()))
+            .any(|(_, _, interaction, _)| interaction.is_changed()))
     {
         return;
     }
     let choices = workspace::comparison(&scope.client, &scope.session);
-    let mut pointer_cues = ["", ""];
-    for (slot, mut button, interaction, mut bg, mut border) in &mut cards {
+    for (slot, mut button, _, mut ticket) in &mut cards {
         if let Some(choices) = &choices {
             let choice = &choices.alternatives[slot.0];
             button.set_if_neq(ActionButton(OrganizerAction::Choose(choice.choice)));
-            let selected = choice.choice == choices.draft_choice;
-            let hovered = *interaction != Interaction::None;
-            pointer_cues[slot.0] = match *interaction {
-                Interaction::Hovered => "HOVER   /   ",
-                Interaction::Pressed => "PRESSED   /   ",
-                Interaction::None => "",
+            let stand = if choice.choice == choices.draft_choice {
+                Stand::Chosen
+            } else if choice.availability == ChoiceAvailability::Reviewable {
+                Stand::Ready
+            } else {
+                Stand::Shut
             };
-            bg.set_if_neq(BackgroundColor(if hovered || selected {
-                PAPER_LIGHT
-            } else {
-                PAPER
-            }));
-            let available = choice.availability == ChoiceAvailability::Reviewable;
-            let accent = super::action_style::choice(choice.choice);
-            border.set_if_neq(BorderColor::all(if available {
-                accent.with_alpha(if selected || hovered { 1.0 } else { 0.65 })
-            } else {
-                Color::srgb_u8(142, 129, 103)
-            }));
+            ticket.set_if_neq(PracticeTicket(stand));
+            for (of, mut printed) in &mut glyphs {
+                let glyph = super::action_style::glyph(choice.choice);
+                if of.0 == slot.0 && printed.glyph != glyph {
+                    printed.glyph = glyph;
+                }
+            }
         }
     }
     let deck = choices.as_ref().zip(scope.client.view.as_ref());
@@ -678,8 +674,7 @@ fn paint_cards(
                             "ALTERNATIVE"
                         };
                         format!(
-                            "{}{status}   /   P{}   /   {}",
-                            pointer_cues[field.slot],
+                            "{status}   /   P{}   /   {}",
                             term.captured_period,
                             copy::availability(term.availability)
                         )
@@ -688,6 +683,57 @@ fn paint_cards(
             },
         );
         value.set_if_neq(Text::new(next));
+    }
+}
+
+type MovedTickets = Or<(
+    Changed<Interaction>,
+    Changed<PracticeTicket>,
+    Changed<ActionButton>,
+)>;
+
+type LaidTicket = (
+    &'static Interaction,
+    &'static PracticeTicket,
+    &'static ActionButton,
+    &'static mut PrintedStock,
+    &'static mut CardMotion,
+    &'static mut Node,
+    Has<ComparisonCard>,
+);
+
+/// Lays each ticket as it stands: lit and lifted under the pointer, lit and forward when it is chosen.
+fn lay_tickets(mut tickets: Query<LaidTicket, MovedTickets>, mut commands: Commands) {
+    for (interaction, ticket, button, mut printed, mut motion, mut node, drafted) in &mut tickets {
+        let shut = ticket.0 == Stand::Shut;
+        let chosen = ticket.0 == Stand::Chosen;
+        let under = !shut && *interaction != Interaction::None;
+        let light = if chosen || under {
+            SheetLight::Lit
+        } else {
+            SheetLight::Shaded
+        };
+        let stock = match button.0 {
+            // The period's own work is drawn up on tickets, whatever it is.
+            OrganizerAction::Choose(choice) if !drafted => super::action_style::stock(choice),
+            _ => printed.stock,
+        };
+        if printed.stock != stock {
+            node.padding = stock.panel_margins();
+        }
+        printed.set_if_neq(PrintedStock { stock, light });
+        let lifted = Pose::FLAT.at(0.0, -4.0);
+        let pose = match (shut, chosen, *interaction) {
+            (true, ..) => Pose::FLAT.turned(-0.4),
+            (_, _, Interaction::Pressed) => Pose::FLAT.at(0.0, 2.0),
+            (_, _, Interaction::Hovered) => lifted,
+            (_, true, Interaction::None) => Pose::FLAT.at(0.0, -2.0),
+            _ => Pose::FLAT,
+        };
+        if pose == lifted && motion.destination() != lifted {
+            commands.trigger(CardCue::Lifted);
+        }
+        motion.send(pose);
     }
 }
 
@@ -919,33 +965,6 @@ fn paint_portraits(
     }
 }
 
-fn print_paper(
-    assets: Option<Res<VisualAssets>>,
-    mut paper: Query<&mut ImageNode, With<StockPaper>>,
-) {
-    let Some(assets) = assets else {
-        return;
-    };
-    if !assets.is_changed() {
-        return;
-    }
-    for mut image in &mut paper {
-        *image = ImageNode::from_atlas_image(
-            assets.surface_atlas.clone(),
-            TextureAtlas {
-                layout: assets.surface_layout.clone(),
-                index: SurfaceKind::Paper.index(),
-            },
-        )
-        .with_mode(NodeImageMode::Tiled {
-            tile_x: true,
-            tile_y: true,
-            stretch_value: 1.0,
-        })
-        .with_color(Color::WHITE.with_alpha(0.16));
-    }
-}
-
 fn fit_scene(
     decks: Query<&ComputedNode, With<DecisionDeck>>,
     mut scenes: Query<&mut Node, With<SceneRoot>>,
@@ -964,6 +983,7 @@ fn fit_scene(
 
 pub(super) fn install(app: &mut App) {
     super::resource_hud::install(app);
+    super::contact_table::install(app);
     super::processing_feedback::install(app);
     super::strike_sites::install(app);
     super::organize_sites::install(app);
@@ -974,11 +994,10 @@ pub(super) fn install(app: &mut App) {
         Update,
         (
             fit_scene,
-            paint_cards,
+            (paint_cards, lay_tickets).chain(),
             close_cards,
             paint_bulletin,
             paint_history_links,
-            print_paper,
             paint_portraits,
         )
             .in_set(ObserverSet::Paint),

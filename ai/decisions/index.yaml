@@ -106,6 +106,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR391_the_first_launch_fetches_city_pds_model.yaml
+  ADR410_the_game_is_played_on_the_organizers_table:
+    title: Every screen is one table under one lamp, and each kind of card is made of its own material
+    status: accepted
+    date: '2026-12-23'
+    file: ADR410_the_game_is_played_on_the_organizers_table.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

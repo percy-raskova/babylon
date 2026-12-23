@@ -173,6 +173,7 @@ see how much.
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
+| [ADR410](ADR410_the_game_is_played_on_the_organizers_table.yaml) | 2026-12-23 | accepted | Every screen is one table under one lamp, and each kind of card is made of its own material |  |
 | [ADR402](ADR402_babylon_keeps_a_copy_of_city_pds_model.yaml) | 2026-12-23 | accepted | Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone |  |
 | [ADR401](ADR401_a_release_carries_its_finished_parts.yaml) | 2026-12-23 | accepted | A download carries its database image finished and scanned, the release run is rehearsed every night, and one gate holds every pin |  |
 | [ADR400](ADR400_pay_cuts_are_the_countys_news.yaml) | 2026-12-23 | accepted | The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay |  |

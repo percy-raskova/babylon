@@ -20,7 +20,9 @@ use crate::small_world::rules::{
 use crate::small_world::scene::SceneShown;
 use crate::small_world::table::Grouping;
 use crate::small_world::{controls, scene};
+use crate::ui::{Block, Interaction as Hand};
 use babylon_circuit_worlds::{Kind, Place, Workplace, World as BabylonWorld};
+use babylon_interface::theme::Rise;
 use bevy::asset::AssetPlugin;
 use bevy::camera::NormalizedRenderTarget;
 use bevy::image::ImagePlugin;
@@ -773,12 +775,11 @@ fn the_switch_stands_at_the_end_of_the_pager_s_row() -> TestResult {
             Columns::Money
         };
         assert_eq!(app.world().resource::<PanelView>().columns, columns);
-        let edge = app
+        let block = app
             .world()
-            .get::<Node>(switch)
-            .map(|node| node.border.left)
-            .ok_or("no switch node")?;
-        assert_eq!(edge, if hours_shown { px(3) } else { px(1) });
+            .get::<Block>(switch)
+            .ok_or("the switch is no block")?;
+        assert_eq!(block.drawing(Hand::None).rise == Rise::Latched, hours_shown);
         let all = texts(&mut app);
         assert_eq!(all.contains(&TO_THE_HOUR_LINE.to_owned()), hours_shown);
         assert_eq!(all.contains(&TO_THE_CENT_LINE.to_owned()), !hours_shown);
@@ -1332,8 +1333,8 @@ fn the_rail_has_the_rules_tab_only_for_rules_shown() -> TestResult {
     assert_eq!(display(&mut app, Lower::Shocks), Some(Display::None));
     assert_eq!(display(&mut app, Lower::Rules), Some(Display::Flex));
     let world = app.world_mut();
-    let node = world.get::<Node>(tab).ok_or("tab has no node")?;
-    assert_eq!(node.border.left, px(3));
+    let block = world.get::<Block>(tab).ok_or("the tab is no block")?;
+    assert_eq!(block.drawing(Hand::None).rise, Rise::Latched);
     let lower = world
         .query::<(Entity, &LowerBody)>()
         .iter(world)
@@ -1400,10 +1401,8 @@ fn every_shown_rule_turns_on_from_the_next_period_and_holds() -> TestResult {
         );
         let entity = rule_button(&mut app, *rule)?;
         let world = app.world_mut();
-        let node = world.get::<Node>(entity).ok_or("no node")?;
-        assert_eq!(node.border.left, px(3));
-        let border = world.get::<BorderColor>(entity).ok_or("no border")?;
-        assert_eq!(border.left, crate::observer_theme::YELLOW);
+        let block = world.get::<crate::ui::Block>(entity).ok_or("no block")?;
+        assert_eq!(block.stand, crate::ui::Stand::Chosen);
         let row = world.get::<ChildOf>(entity).ok_or("no row")?.parent();
         let mut inside = Vec::new();
         texts_under(world, row, &mut inside);

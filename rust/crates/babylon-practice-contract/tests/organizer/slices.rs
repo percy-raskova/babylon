@@ -916,7 +916,7 @@ fn the_organization_may_call_only_where_its_roster_holds_members() {
 /// player sees; a call elsewhere is not; once the last period has passed, it may call there again.
 #[test]
 fn the_organization_calls_no_stoppage_where_its_contract_runs() {
-    let (config, mut first, _, _, _) = slices_at_two_workplaces();
+    let (config, mut first, journal, _, _) = slices_at_two_workplaces();
     let own = config.strike.expect("the campaign offers a call");
     let resolves = practice_contract::preview_organizer(
         &config,
@@ -946,6 +946,13 @@ fn the_organization_calls_no_stoppage_where_its_contract_runs() {
     book.contracts = vec![contract];
     practice_contract::validate_organizer_pair(&config, &first.state)
         .expect("a book with a running contract is valid");
+    assert_eq!(
+        practice_contract::organizer_view(&config, &first.state, &journal, ORGANIZATION)
+            .expect("the view")
+            .won_contracts,
+        vec![contract],
+        "the organization sees what its call won"
+    );
     assert_eq!(
         refusal(&first.state, call_at(None)),
         Some(OrganizerRefusal::StrikeUnderContract),

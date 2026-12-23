@@ -6,13 +6,13 @@ use crate::economic_catalog::{
 };
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::grain::OpeningHouseholdAllocation;
-use crate::national_economy::{GameWages, ResidentWorkplaceSource};
+use crate::national_economy::{GameWages, ResidentWorkplaceSource, ResidentWorkplaceTarget};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_resident_allocation::{ResidentAttendanceMode, ResidentWorkplaceAllocation};
 
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
-use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
 use babylon_kernel::economic_location::EconomicLocation;
 
 use crate::economic_catalog::EconomicOpening;
@@ -28,6 +28,38 @@ use babylon_material_circuit::{
     StaffingWorkSource,
 };
 use std::collections::BTreeMap;
+
+/// The name of a county's workplace. The game names it in words; the shipped ten-trade world keeps the bytes its
+/// saved games open as.
+fn workplace_label(
+    trades: TradeSet,
+    target: &ResidentWorkplaceTarget,
+    county_name: &str,
+) -> String {
+    if let ResidentWorkplaceSource::Representative(key) = &target.source {
+        return format!(
+            "representative {} — {county_name}/{:?}",
+            target.function.source_key(),
+            key.position
+        );
+    }
+    if trades == TradeSet::Twelve {
+        let trade = target.function.label();
+        // A county holds one such place beside the private workplaces of the same trade.
+        let owner = if target.source == ResidentWorkplaceSource::HouseholdEnterprise {
+            "households' own"
+        } else {
+            target.ownership.words()
+        };
+        format!("{county_name}: {trade} ({owner})")
+    } else {
+        format!(
+            "{county_name}: {} ({})",
+            target.function.source_key(),
+            target.ownership.source_code()
+        )
+    }
+}
 
 pub(super) fn domestic(
     builder: &mut Builder<'_>,
@@ -79,18 +111,7 @@ pub(super) fn domestic(
             .county(county.geoid())
             .map_err(|_| NationalOpeningError::SourceScope)?
             .name();
-        let mut label = format!(
-            "{county_name}: {} ({})",
-            target.function.source_key(),
-            target.ownership.source_code()
-        );
-        if let ResidentWorkplaceSource::Representative(key) = &target.source {
-            label = format!(
-                "representative {} — {county_name}/{:?}",
-                target.function.source_key(),
-                key.position
-            );
-        }
+        let label = workplace_label(builder.policy.trades, target, county_name);
         let context = ActorContext {
             site_id: target.site_id,
             function: target.function,

@@ -181,16 +181,22 @@ pub(super) fn reset_reading(
     if *prior == next {
         return;
     }
+    let another_board = prior.inspector != next.inspector;
     *prior = next;
-    if scope.position.inspector() != OrganizerInspector::Evidence {
+    let evidence = scope.position.inspector() == OrganizerInspector::Evidence;
+    if !(evidence || another_board) {
         return;
     }
     for (entity, part, parent) in &texts {
         if matches!(part, TextPart::InspectorBody) {
             if let Ok(mut position) = positions.get_mut(parent.parent()) {
+                // Every board opens at its first line, wherever the last one was left. Going back restores the
+                // place a board was left at, after this.
                 position.0 = Vec2::ZERO;
             }
-            focus.set(entity, FocusCause::Navigated);
+            if evidence {
+                focus.set(entity, FocusCause::Navigated);
+            }
         }
     }
 }

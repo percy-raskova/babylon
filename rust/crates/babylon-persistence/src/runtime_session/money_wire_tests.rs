@@ -110,6 +110,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 county_workplaces: Vec::new(),
                 investigated_workplaces: Vec::new(),
                 organizing_demands: Vec::new(),
+                won_contracts: Vec::new(),
                 county_forecast: Vec::new(),
             },
             pending: None,

@@ -74,9 +74,9 @@ fn the_notice_opens_once_on_each_seat_s_rows_and_the_nominees() {
     );
     assert!(body.starts_with(election_notice::QUESTION), "{body}");
     for line in [
-        "Totals · organization 900900, which holds the body on the larger party's line · 70 votes · us on the larger party's line · 40 votes",
-        "Won by organization 900900, which holds the body",
-        "Nominees · seat 1 on the larger party's line: organization 900900, which holds the body",
+        "Totals · the incumbents on the larger party's line · 70 votes · us on the larger party's line · 40 votes",
+        "Won by the incumbents",
+        "Nominees · seat 1 on the larger party's line: the incumbents",
         "  1 row of the district not known: a row of the count is not held: the organization has not contacted this position, nor reached or investigated it at its workplace",
     ] {
         assert!(body.lines().any(|found| found == line), "{line:?} is missing: {body}");

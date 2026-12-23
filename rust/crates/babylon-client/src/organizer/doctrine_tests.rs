@@ -144,7 +144,7 @@ fn the_four_trunks_show_every_node_as_not_held_with_what_it_asks_and_grants() {
             "   Excludes · nothing",
             "   Cost to adopt · 8 hours and $200.00",
             "   Upkeep · 2 hours a period",
-            "   Grants · tag base-area",
+            "   Grants · base area",
         ],
     );
     assert_in_order(
@@ -153,7 +153,7 @@ fn the_four_trunks_show_every_node_as_not_held_with_what_it_asks_and_grants() {
             "1 · Workplace committees · not held",
             "   Requires · nothing",
             "   Excludes · Labour aristocracy thesis",
-            "   Grants · opens Strike; Strike may aim at a labor process; tag ",
+            "   Grants · opens Strike; Strike may aim at a labor process; ",
         ],
     );
 }

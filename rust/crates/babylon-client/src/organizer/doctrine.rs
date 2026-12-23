@@ -152,7 +152,7 @@ fn grant_words(grant: &NodeGrant) -> String {
         NodeGrant::ValidTarget { practice, target } => {
             format!("{} may aim at {}", practice.label(), target_words(*target))
         }
-        NodeGrant::SetsTag(tag) => format!("tag {}", tag.as_str()),
+        NodeGrant::SetsTag(tag) => tag.as_str().replace('-', " "),
     }
 }
 

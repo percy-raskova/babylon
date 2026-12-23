@@ -15,8 +15,9 @@
 //! never silently as zero hours.
 
 use babylon_material_circuit::{
-    CapacitySupply, CircuitAccounting, EquipmentCohortId, GoodId, InstallationId, MaterialCatalog,
-    MaterialCircuitState, ProcessId, RollingProcessSupply, UnitId,
+    CapacitySupply, CircuitAccounting, EquipmentCohortId, EquipmentDefinition,
+    EquipmentDefinitionId, GoodId, InstallationId, MaterialCatalog, MaterialCircuitState,
+    ProcessId, ProductiveEquipment, RollingProcessSupply, UnitId,
 };
 use babylon_recorded_labor::{
     self as labor, Book, LaborBasis, LaborId, LaborNode, Position, RecordedLaborError,
@@ -425,6 +426,72 @@ fn hours_micro(hours: u64) -> Result<u128, RecipeHoursError> {
         .ok_or(RecipeHoursError::Arithmetic)
 }
 
+/// What the recipes read of the catalog and the opening, by the process, each row met once: a country has tens of
+/// thousands of processes, and a scan of every row for each took half a minute at each opening of a game.
+struct RowsByProcess<'a> {
+    /// The hours a batch takes.
+    hours: BTreeMap<ProcessId, u128>,
+    /// The definition of the equipment a process runs on.
+    equipment: BTreeMap<ProcessId, &'a EquipmentDefinition>,
+    /// What a unit of each definition takes to install.
+    installation: BTreeMap<EquipmentDefinitionId, Vec<(GoodKey, u64)>>,
+    /// The batches a period installed at the opening.
+    capacity: BTreeMap<ProcessId, u128>,
+}
+
+impl<'a> RowsByProcess<'a> {
+    fn read(
+        catalog: &'a MaterialCatalog,
+        opening: &MaterialCircuitState,
+    ) -> Result<Self, RecipeHoursError> {
+        let mut hours = BTreeMap::new();
+        for row in &catalog.labor_coefficients {
+            add(
+                &mut hours,
+                row.process_id,
+                hours_micro(row.quantity_per_batch)?,
+            )?;
+        }
+        let content = catalog.equipment_content();
+        let mut installation = BTreeMap::<_, Vec<_>>::new();
+        for row in content.into_iter().flat_map(|c| &c.installation_inputs) {
+            installation
+                .entry(row.definition_id)
+                .or_default()
+                .push(((row.good_id, row.unit_id), row.quantity_per_equipment_unit));
+        }
+        Ok(Self {
+            hours,
+            equipment: content.map_or_else(BTreeMap::new, equipment_of),
+            installation,
+            capacity: installed_capacity(catalog, opening)?,
+        })
+    }
+}
+
+/// The definition each process's first binding names.
+fn equipment_of(content: &ProductiveEquipment) -> BTreeMap<ProcessId, &EquipmentDefinition> {
+    let mut definitions = BTreeMap::new();
+    for definition in &content.definitions {
+        definitions.entry(definition.id).or_insert(definition);
+    }
+    let mut equipment = BTreeMap::new();
+    for binding in &content.bindings {
+        if let Some(definition) = definitions.get(&binding.definition_id) {
+            equipment.entry(binding.process_id).or_insert(*definition);
+        }
+    }
+    equipment
+}
+
+fn add<K: Ord>(sums: &mut BTreeMap<K, u128>, key: K, amount: u128) -> Result<(), RecipeHoursError> {
+    let sum = sums.entry(key).or_default();
+    *sum = sum
+        .checked_add(amount)
+        .ok_or(RecipeHoursError::Arithmetic)?;
+    Ok(())
+}
+
 /// Every process's recipe from the catalog, weighted by the capacity installed in `opening`.
 ///
 /// # Errors
@@ -433,20 +500,12 @@ pub(crate) fn recipes_of(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
 ) -> Result<Vec<Recipe>, RecipeHoursError> {
-    let content = catalog.equipment_content();
+    let rows = RowsByProcess::read(catalog, opening)?;
     catalog
         .process_outputs
         .iter()
         .map(|output| {
             let process = output.process_id;
-            let hours = catalog
-                .labor_coefficients
-                .iter()
-                .filter(|c| c.process_id == process)
-                .try_fold(0_u128, |sum, c| {
-                    sum.checked_add(hours_micro(c.quantity_per_batch)?)
-                        .ok_or(RecipeHoursError::Arithmetic)
-                })?;
             let first = catalog
                 .input_coefficients
                 .partition_point(|c| c.process_id < process);
@@ -455,39 +514,23 @@ pub(crate) fn recipes_of(
                 .take_while(|c| c.process_id == process)
                 .map(|c| ((c.good_id, c.unit_id), c.quantity_per_batch))
                 .collect();
-            let installed = content
-                .and_then(|content| {
-                    let binding = content.bindings.iter().find(|b| b.process_id == process)?;
-                    let definition = content
-                        .definitions
-                        .iter()
-                        .find(|d| d.id == binding.definition_id)?;
-                    Some((content, definition))
+            let installed = rows
+                .equipment
+                .get(&process)
+                .map(|definition| -> Result<Installed, RecipeHoursError> {
+                    let machine = (
+                        (definition.equipment_good_id, definition.equipment_unit_id),
+                        1,
+                    );
+                    let materials = rows.installation.get(&definition.id);
+                    Ok(Installed {
+                        per_unit: std::iter::once(machine)
+                            .chain(materials.into_iter().flatten().copied())
+                            .collect(),
+                        hours_micro: hours_micro(definition.installation_hours_per_unit)?,
+                        service_batches_per_unit: definition.service_batches_per_unit,
+                    })
                 })
-                .map(
-                    |(content, definition)| -> Result<Installed, RecipeHoursError> {
-                        let machine = (
-                            (definition.equipment_good_id, definition.equipment_unit_id),
-                            1,
-                        );
-                        let per_unit = std::iter::once(machine)
-                            .chain(
-                                content
-                                    .installation_inputs
-                                    .iter()
-                                    .filter(|i| i.definition_id == definition.id)
-                                    .map(|i| {
-                                        ((i.good_id, i.unit_id), i.quantity_per_equipment_unit)
-                                    }),
-                            )
-                            .collect();
-                        Ok(Installed {
-                            per_unit,
-                            hours_micro: hours_micro(definition.installation_hours_per_unit)?,
-                            service_batches_per_unit: definition.service_batches_per_unit,
-                        })
-                    },
-                )
                 .transpose()?;
             let upkeep = catalog
                 .maintenance_binding
@@ -506,8 +549,8 @@ pub(crate) fn recipes_of(
                 process,
                 output: (output.good_id, output.unit_id),
                 output_per_batch: output.quantity_per_batch,
-                weight: installed_capacity(catalog, opening, process)?,
-                hours_micro: hours,
+                weight: rows.capacity.get(&process).copied().unwrap_or(1),
+                hours_micro: rows.hours.get(&process).copied().unwrap_or(0),
                 inputs,
                 installed,
                 upkeep,
@@ -516,44 +559,44 @@ pub(crate) fn recipes_of(
         .collect()
 }
 
-/// Batches a period of a process's capacity installed at the opening: its cohorts' units times the rate of its
-/// equipment, or its nameplate; 1 for a process that has neither.
+/// Batches a period of each process's capacity installed at the opening: its cohorts' units times the rate of its
+/// equipment, or its nameplate. A process that has neither has no row, and counts for 1.
 fn installed_capacity(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
-    process: ProcessId,
-) -> Result<u128, RecipeHoursError> {
+) -> Result<BTreeMap<ProcessId, u128>, RecipeHoursError> {
+    let mut capacity = BTreeMap::new();
     let CapacitySupply::Rolling(supply) = &catalog.capacity_policy else {
-        return Ok(1);
+        return Ok(capacity);
     };
     match &supply.processes {
-        RollingProcessSupply::CapturedNameplate(rows) => Ok(rows
-            .iter()
-            .find(|r| r.process_id == process)
-            .map_or(1, |r| u128::from(r.batches_per_period))),
+        RollingProcessSupply::CapturedNameplate(rows) => {
+            for row in rows {
+                capacity
+                    .entry(row.process_id)
+                    .or_insert_with(|| u128::from(row.batches_per_period));
+            }
+        }
         RollingProcessSupply::Equipment(content) => {
-            let Some(binding) = content.bindings.iter().find(|b| b.process_id == process) else {
-                return Ok(1);
-            };
-            let rate = content
-                .definitions
-                .iter()
-                .find(|d| d.id == binding.definition_id)
-                .map_or(0, |d| u128::from(d.batches_per_unit_per_period));
-            opening
-                .capacity_reservations
-                .equipment
-                .cohorts
-                .iter()
-                .filter(|c| c.process_id == process)
-                .try_fold(0_u128, |sum, c| {
-                    u128::from(c.units)
-                        .checked_mul(rate)
-                        .and_then(|batches| sum.checked_add(batches))
-                        .ok_or(RecipeHoursError::Arithmetic)
-                })
+            let equipment = equipment_of(content);
+            for binding in &content.bindings {
+                capacity.entry(binding.process_id).or_insert(0);
+            }
+            for cohort in &opening.capacity_reservations.equipment.cohorts {
+                if !capacity.contains_key(&cohort.process_id) {
+                    continue;
+                }
+                let rate = equipment
+                    .get(&cohort.process_id)
+                    .map_or(0, |d| u128::from(d.batches_per_unit_per_period));
+                let batches = u128::from(cohort.units)
+                    .checked_mul(rate)
+                    .ok_or(RecipeHoursError::Arithmetic)?;
+                add(&mut capacity, cohort.process_id, batches)?;
+            }
         }
     }
+    Ok(capacity)
 }
 
 #[cfg(test)]

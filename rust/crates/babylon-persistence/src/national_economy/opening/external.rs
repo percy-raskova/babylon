@@ -121,6 +121,12 @@ fn add(
             process_id: None,
         };
         let subject = actors::subject(location, function.source_key());
+        // In words where the game plays, as `actors::domestic` names a county's.
+        let trade = if builder.policy.trades == TradeSet::Twelve {
+            function.label()
+        } else {
+            function.source_key()
+        };
         actors::site(
             builder,
             context,
@@ -129,7 +135,7 @@ fn add(
                 source_ownership: None,
                 key: "bounded-counterpart-function".into(),
             },
-            format!("{label}: {}", function.source_key()),
+            format!("{label}: {trade}"),
         )?;
         staffing(builder, site_id, subject, employed[index], reserve[index])?;
     }

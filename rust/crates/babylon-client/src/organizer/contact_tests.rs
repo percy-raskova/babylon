@@ -98,7 +98,7 @@ fn the_board_opens_the_table_with_its_question_and_the_deal() {
         "{text}"
     );
     assert!(
-        text.contains("The State: 3 patrols, 1 investigators"),
+        text.contains("The State: 3 patrols, 1 investigator,"),
         "{text}"
     );
     assert!(shown(&mut app, "Load or unload"));

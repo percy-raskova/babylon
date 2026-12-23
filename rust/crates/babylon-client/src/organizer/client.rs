@@ -193,14 +193,14 @@ pub(super) fn hearing_update(
         if review.period == view.period
             && previous.is_none_or(|last| last.hearing_review.as_ref() != Some(review))
         {
-            return Some("The county review report arrived. Read the period dispatch.");
+            return Some("The county review report arrived. Read it on Wayne hearing.");
         }
     }
     if let Some(receipt) = &view.hearing_receipt {
         if receipt.period == view.period
             && previous.is_none_or(|last| last.hearing_receipt.as_ref() != Some(receipt))
         {
-            return Some("Wayne hearing minutes arrived. Read the period dispatch.");
+            return Some("Wayne hearing minutes arrived. Read them on Wayne hearing.");
         }
     }
     let hearing = super::hearing::invitation(view)?;

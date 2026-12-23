@@ -201,6 +201,13 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         {
             "No named party; the act addresses a hex".into()
         }
+        _ if matches!(
+            choice.benefit,
+            PossibleBenefit::Doctrine | PossibleBenefit::DoctrineStudy
+        ) =>
+        {
+            "Our own organization alone".into()
+        }
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
         (Some(target), Some(partner), None) if partner.subject != Some(target.subject) => {
             format!("At {} · with {}", target.label, partner.label)
@@ -339,13 +346,22 @@ pub(super) fn compact_terms(view: &OrganizerView, choice: &PracticeChoice) -> St
     if choice.benefit == PossibleBenefit::Agitation {
         return format!("{cost}\n{}", readiness(view, choice.choice));
     }
-    let mut compact = format!(
-        "{cost}\nTarget: {} · Partner: {}",
-        choice.target.map_or("unavailable", |target| target.label),
+    // A choice names the parties it has: one with no partner, or no target, says nothing of it.
+    let parties: Vec<_> = [
+        choice
+            .target
+            .map(|target| format!("Target: {}", target.label)),
         choice
             .partner
-            .map_or("unavailable", |partner| partner.label)
-    );
+            .map(|partner| format!("Partner: {}", partner.label)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut compact = cost.to_owned();
+    if !parties.is_empty() {
+        let _ = write!(compact, "\n{}", parties.join(" · "));
+    }
     // An aid choice shows what its recipient shared before the player selects it.
     if let Some(report) = aid_food_report(view, choice) {
         let _ = write!(compact, "\n{report}");
@@ -410,6 +426,28 @@ impl Bulletin {
         }
     }
 
+    fn encounters(&mut self, session: &ObserverSession, period: u64, rows: &DispatchRows) {
+        for row in &rows.encounters {
+            let _ = writeln!(
+                self.copy,
+                "CITY PD VISIT · PERIOD {}\nA public venue check-in records City PD visiting {}. Organizer presence and police knowledge remain unknown.",
+                row.encounter.resolve_period, row.subject.label
+            );
+            self.link(
+                session,
+                period,
+                "Public venue record".into(),
+                Destination::Detail(row.destination),
+            );
+            self.link(
+                session,
+                period,
+                row.subject.label.into(),
+                Destination::Subject(row.subject.subject),
+            );
+        }
+    }
+
     fn rows(
         &mut self,
         session: &ObserverSession,
@@ -454,6 +492,8 @@ impl Bulletin {
                 Destination::Detail(row.destination),
             );
         }
+        // A visit by the police stands before the partners' reports, which can run long.
+        self.encounters(session, period, rows);
         for row in &rows.reports {
             let observation = row.observation;
             if let OrganizerReport::Partner { facts, .. } = &observation.report {
@@ -478,25 +518,6 @@ impl Bulletin {
                 period,
                 format!("Read {}", presentation::report_caption(observation)),
                 Destination::Detail(row.destination),
-            );
-        }
-        for row in &rows.encounters {
-            let _ = writeln!(
-                self.copy,
-                "CITY PD VISIT · PERIOD {}\nA public venue check-in records City PD visiting {}. Organizer presence and police knowledge remain unknown.",
-                row.encounter.resolve_period, row.subject.label
-            );
-            self.link(
-                session,
-                period,
-                "Public venue record".into(),
-                Destination::Detail(row.destination),
-            );
-            self.link(
-                session,
-                period,
-                row.subject.label.into(),
-                Destination::Subject(row.subject.subject),
             );
         }
     }
@@ -553,8 +574,22 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
             && dispatch.current.encounters.is_empty(),
         ..Bulletin::default()
     };
-    bulletin.copy = presentation::dispatch_practices(&dispatch);
-    bulletin.copy.push('\n');
+    let live = scope
+        .client
+        .view
+        .as_ref()
+        .filter(|view| view.period == dispatch.period);
+    for news in live.map(super::strike_sites::won_news).unwrap_or_default() {
+        let _ = writeln!(bulletin.copy, "{news}");
+    }
+    let _ = writeln!(
+        bulletin.copy,
+        "{}",
+        presentation::dispatch_practices(&dispatch)
+    );
+    if let Some(news) = live.and_then(super::strike_sites::standing_news) {
+        let _ = writeln!(bulletin.copy, "{news}");
+    }
     let unlinked = scope.client.aid_resolutions.iter().filter(|resolution| {
         !dispatch
             .current

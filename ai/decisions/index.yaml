@@ -65,7 +65,18 @@ meta:
   # ADR381 = grants cover what a public workplace needs; ADR382 = the equipment fund counts
   # what was saved; ADR383 = owners are paid after the money a workplace opens on; ADR384 = a public
   # workplace holds the money of its next crew; ADR385 = a merchant hires for its room (all mainline).
+  # ADR386 = hours abroad are the country's own again (mainline).
 decisions:
+  ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it:
+    title: Opening a saved game proves the last period whole and, of the periods before it, only what the organizer's record is rebuilt from
+    status: accepted
+    date: '2026-12-23'
+    file: ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it.yaml
+  ADR386_hours_abroad_are_the_countrys_own_again:
+    title: In the adjusted economy a workplace abroad works the same hours a batch as at home, at its region's lower wage; the periphery technique, its hours cap, its tribute and its smaller basket leave the game
+    status: accepted
+    date: '2026-12-23'
+    file: ADR386_hours_abroad_are_the_countrys_own_again.yaml
   ADR385_a_merchant_hires_no_more_hours_than_its_room_uses:
     title: In the adjusted economy a merchant plans hours only for the goods its room can handle, so crews no longer stand idle in the shops while farms and factories find no workers
     status: accepted

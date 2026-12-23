@@ -2511,8 +2511,14 @@ fn paint_button_markers(
             (false, false) => " · UNAVAILABLE",
             (true, false) => "",
         };
-        for child in children.iter() {
+        for (at, child) in children.iter().enumerate() {
             if let Ok(mut text) = markers.get_mut(child) {
+                // A marker that heads its card has a line of its own, with no label before it to part from.
+                let marker = if at == 0 {
+                    marker.trim_start_matches(" · ")
+                } else {
+                    marker
+                };
                 text.set_if_neq(Text::new(marker));
             }
         }

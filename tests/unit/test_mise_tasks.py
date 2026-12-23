@@ -732,6 +732,24 @@ def test_rust_cache_is_source_keyed_bounded_and_published_only_by_dev() -> None:
     assert save["with"]["key"] == "${{ steps.cargo-cache.outputs.cache-primary-key }}"
 
 
+def test_the_published_cargo_cache_holds_dependencies_alone() -> None:
+    """Every workspace crate is named by the step that drops its outputs before the payload is measured."""
+    steps = yaml.safe_load(CI_WORKFLOW.read_text())["jobs"]["rust-gate"]["steps"]
+    names = [step.get("name") for step in steps]
+    trim = names.index("Keep only the dependencies in the cargo cache")
+    assert names.index("Rust validation") < trim < names.index("Measure cargo cache payload")
+    # Only the run that publishes trims, and only once everything it checks has passed.
+    assert steps[trim]["if"] == (
+        "github.event_name == 'push' && github.ref == 'refs/heads/dev' && "
+        "success() && steps.cargo-cache.outputs.cache-hit != 'true'"
+    )
+    crates = [path.parent.name for path in (REPOSITORY_ROOT / "rust/crates").glob("*/Cargo.toml")]
+    assert crates
+    assert [name for name in crates if not name.startswith(("babylon-", "bsl-"))] == []
+    for pattern in ("babylon-*", "bsl-*", "libbabylon_*", "libbsl_*"):
+        assert f"'{pattern}'" in steps[trim]["run"]
+
+
 def test_rustdoc_remains_hosted_and_blocking_after_single_pass_refactor() -> None:
     """The local no-doc gate stays separate from the hosted Rustdoc contract."""
     tasks = _tasks()

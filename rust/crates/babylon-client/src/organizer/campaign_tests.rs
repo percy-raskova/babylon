@@ -359,8 +359,8 @@ fn the_board_opens_the_campaign_with_each_seat_the_cycle_s_dates_and_the_periods
                 cycle.qualifying_closes,
                 cycle.qualifying_closes - LIVE
             ),
-            "Seat 1 · organization 900900, which holds the body · on the larger party's line · seated in period 1 · term ends in period 53",
-            "Seat 9 · organization 900900, which holds the body · on the smaller party's line · seated in period 1 · term ends in period 53",
+            "Seats 1 to 8, 10 to 15 · the incumbents · on the larger party's line · seated in period 1 · term ends in period 53",
+            "Seat 9 · the incumbents · on the smaller party's line · seated in period 1 · term ends in period 53",
             "Seat 1 · us · in the larger party's primary · filed in period 2",
             "We have declared no campaign. Declaring one pledges a programme and opens filing, the canvass and the members' door order.",
             "Hours · 16 hours free for the next period · each act of the campaign takes 8 hours; the members' door order takes none",
@@ -401,8 +401,8 @@ fn the_known_view_names_what_it_does_not_hold_and_the_full_view_holds_every_row(
     assert_lines(
         &full_body,
         &[
-            "Totals · organization 900900, which holds the body on the larger party's line · 70 votes · us on the larger party's line · 40 votes",
-            "Nominees · seat 1 on the larger party's line: organization 900900, which holds the body",
+            "Totals · the incumbents on the larger party's line · 70 votes · us on the larger party's line · 40 votes",
+            "Nominees · seat 1 on the larger party's line: the incumbents",
         ],
     );
     assert!(

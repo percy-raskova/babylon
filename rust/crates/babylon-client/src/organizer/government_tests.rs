@@ -137,7 +137,7 @@ fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preem
         &body,
         &[
             "0 ayes · 15 nays · FAILED",
-            "  Seat 1 · organization 900900, which holds the body · nay",
+            "  Seat 1 · the incumbents · nay",
             "Not known: the county's ledger is not held: the organization holds no seat; a seat opens it.",
         ],
     );

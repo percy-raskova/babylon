@@ -31,6 +31,7 @@ use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_ui::ObserverCommand;
 use crate::observer_ui::ObserverFrame;
 use crate::ui::Interaction;
+use crate::visit_history::position::ReadingRegion;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 use babylon_persistence::runtime_session::OrganizerGiftConsent;
@@ -1718,7 +1719,8 @@ fn native_workspace_dossier_attributes_each_agreement_to_its_partner() {
             detail
                 .0
                 .lines()
-                .any(|line| line.contains(partner) && line.contains("Agreement · periods 0–1")),
+                .any(|line| line.contains(partner)
+                    && line.contains("Agreement lapsed · periods 0–1")),
             "each agreement must retain its disclosed partner: {}",
             detail.0
         );
@@ -1925,6 +1927,93 @@ fn native_workspace_paper_actions_preserve_admission_and_readable_labels() {
             }
         }
     }
+}
+
+/// Every board of the dispatch panel stands in its scrolling reading, so a full panel scrolls to each of them; one
+/// outside it is pushed past the panel's foot, where no wheel or pointer reaches.
+#[test]
+fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
+    let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+    app.update();
+    let boards = [
+        OrganizerInspector::Doctrine,
+        OrganizerInspector::Hearing,
+        OrganizerInspector::Meeting,
+        OrganizerInspector::StrikeFund,
+        OrganizerInspector::StrikeSites,
+        OrganizerInspector::OrganizeSites,
+        OrganizerInspector::Contact,
+        OrganizerInspector::Detention,
+        OrganizerInspector::Campaign,
+        OrganizerInspector::Government,
+        OrganizerInspector::Election,
+        OrganizerInspector::CountyLedger,
+        OrganizerInspector::CountyRoster,
+        OrganizerInspector::CountySession,
+        OrganizerInspector::FoodRun,
+    ];
+    let world = app.world_mut();
+    let reading = world
+        .query::<(Entity, &ReadingRegion)>()
+        .iter(world)
+        .find_map(|(entity, region)| {
+            (*region == ReadingRegion::OrganizerDispatch).then_some(entity)
+        })
+        .expect("the dispatch reading");
+    let buttons: Vec<_> = world
+        .query::<(Entity, &ActionButton)>()
+        .iter(world)
+        .map(|(entity, button)| (entity, button.0))
+        .collect();
+    let mut ancestors = world.query::<&ChildOf>();
+    for board in boards {
+        assert!(
+            buttons.iter().any(|(button, action)| {
+                *action == OrganizerAction::Inspect(board)
+                    && ancestors
+                        .query(world)
+                        .iter_ancestors(*button)
+                        .any(|parent| parent == reading)
+            }),
+            "{board:?} is outside the dispatch reading"
+        );
+    }
+    let overflow = world
+        .get::<Node>(reading)
+        .expect("the reading's node")
+        .overflow;
+    assert_eq!(overflow, Overflow::scroll_y());
+}
+
+#[test]
+fn the_news_of_another_period_opens_at_its_first_line() {
+    let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+    app.update();
+    let world = app.world_mut();
+    let reading = world
+        .query::<(Entity, &ReadingRegion)>()
+        .iter(world)
+        .find_map(|(entity, region)| {
+            (*region == ReadingRegion::OrganizerDispatch).then_some(entity)
+        })
+        .expect("the dispatch reading");
+    let left_at = ScrollPosition(Vec2::new(0.0, 40.0));
+    let offset = |app: &App| app.world().get::<ScrollPosition>(reading).map(|at| at.0.y);
+    *app.world_mut()
+        .get_mut::<ScrollPosition>(reading)
+        .expect("a scroll position") = left_at;
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .set_changed();
+    app.update();
+    assert_eq!(offset(&app), Some(40.0), "the same period keeps its place");
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.viewed_tick += 1;
+        session.durable_tick = session.viewed_tick;
+    }
+    app.update();
+    assert_eq!(offset(&app), Some(0.0));
 }
 
 #[test]
@@ -2697,6 +2786,7 @@ fn navigation_view() -> OrganizerView {
         investigated_workplaces: Vec::new(),
         organizing_demands: Vec::new(),
         county_forecast: Vec::new(),
+        won_contracts: Vec::new(),
     }
 }
 

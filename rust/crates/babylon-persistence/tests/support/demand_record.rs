@@ -19,7 +19,7 @@ pub const BAND_PPM: u128 = 2_000;
 /// Pairs of this many units or fewer are not held to the band.
 pub const SMALL: u64 = 1_000;
 /// The most rounds the recorder plays after the first.
-pub const MAX_ROUNDS: usize = 32;
+pub const MAX_ROUNDS: usize = 40;
 /// A round is still when a total or the counties' money moves less than this many parts in a million of the first
 /// (R30: the rest is on totals).
 pub const STILL_PPM: u128 = 5_000;
@@ -426,17 +426,38 @@ pub const GAME_NOTE: &str =
 # `record_game_opening_demand` of `national_household_units` and never by hand.
 ";
 
-/// The mean of two tables, pair by pair, rounded down; a pair one of them lacks counts 0 there.
-pub fn mean(first: &Table, second: &Table) -> Table {
+/// The rounds whose record counts as much as every round before it, enough for an opening to settle. After them a
+/// round weighs less each time.
+const HALVING_ROUNDS: usize = 24;
+
+/// The parts a round's mean is made of, the last of them the round's own record and the others the table it
+/// compiled with: two through `HALVING_ROUNDS`, one more a round after. A demand that swings between rounds as
+/// wide as it did at the start then still comes to rest, on the mean of its swing.
+pub const fn parts(round: usize) -> u64 {
+    if round <= HALVING_ROUNDS {
+        2
+    } else {
+        (round - HALVING_ROUNDS) as u64 + 2
+    }
+}
+
+/// The mean of two tables, pair by pair, rounded down, the second as one part of `parts`; a pair one of them
+/// lacks counts 0 there.
+pub fn mean(first: &Table, second: &Table, parts: u64) -> Table {
     first
         .keys()
         .chain(second.keys())
         .map(|pair| {
-            let sum = u128::from(first.get(pair).copied().unwrap_or(0))
-                + u128::from(second.get(pair).copied().unwrap_or(0));
-            (pair.clone(), u64::try_from(sum / 2).unwrap_or(u64::MAX))
+            let of = |table: &Table| table.get(pair).copied().unwrap_or(0);
+            (pair.clone(), weighed(of(first), of(second), parts))
         })
         .collect()
+}
+
+/// `second` as one part of `parts` and `first` as the others, rounded down.
+fn weighed(first: u64, second: u64, parts: u64) -> u64 {
+    let sum = u128::from(first) * u128::from(parts - 1) + u128::from(second);
+    u64::try_from(sum / u128::from(parts)).unwrap_or(u64::MAX)
 }
 
 /// The mean of the money a round opened with and the money its close paid, household by household, rounded down.
@@ -445,13 +466,14 @@ pub fn mean(first: &Table, second: &Table) -> Table {
 pub fn mean_cash(
     first: &BTreeMap<String, u64>,
     second: &BTreeMap<String, u64>,
+    parts: u64,
 ) -> BTreeMap<String, u64> {
     first
         .keys()
         .chain(second.keys())
         .map(|name| {
             let of = |cash: &BTreeMap<String, u64>| cash.get(name).copied().unwrap_or(0);
-            (name.clone(), of(first).midpoint(of(second)))
+            (name.clone(), weighed(of(first), of(second), parts))
         })
         .collect()
 }
@@ -811,7 +833,7 @@ pub fn sha_hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_still, mean, Table};
+    use super::{is_still, mean, parts, weighed, Table, HALVING_ROUNDS, MAX_ROUNDS};
 
     fn table(rows: &[(&str, &'static str, u64)]) -> Table {
         rows.iter()
@@ -824,15 +846,34 @@ mod tests {
         let first = table(&[("a", "food", 5), ("b", "food", 0)]);
         let second = table(&[("a", "food", 8), ("b", "food", 1)]);
         assert_eq!(
-            mean(&first, &second),
+            mean(&first, &second, 2),
             table(&[("a", "food", 6), ("b", "food", 0)])
         );
         let lone_a = table(&[("a", "food", 5)]);
         let lone_b = table(&[("b", "food", 9)]);
         assert_eq!(
-            mean(&lone_a, &lone_b),
+            mean(&lone_a, &lone_b, 2),
             table(&[("a", "food", 2), ("b", "food", 4)])
         );
+    }
+
+    #[test]
+    fn a_demand_that_swings_comes_to_rest_on_the_mean_of_its_swing() {
+        let mut held = 1_000_000_u64;
+        for round in 1..=MAX_ROUNDS {
+            let recorded = if round % 2 == 0 { 1_030_000 } else { 970_000 };
+            let next = weighed(held, recorded, parts(round));
+            let still = is_still(u128::from(held), u128::from(next));
+            assert!(
+                round < HALVING_ROUNDS + 5 || still,
+                "round {round}: {held} to {next}"
+            );
+            held = next;
+        }
+        assert!(held.abs_diff(1_000_000) < 5_000, "{held}");
+        let first = table(&[("a", "food", 9)]);
+        let second = table(&[("a", "food", 1)]);
+        assert_eq!(mean(&first, &second, 4), table(&[("a", "food", 7)]));
     }
 
     #[test]

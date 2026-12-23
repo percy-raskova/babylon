@@ -19,8 +19,11 @@
 //! answers a known-only key is refused and never held. The wiki page of a class is a page of
 //! the full view alone.
 //!
-//! The client asks only while one of those places shows, and the reading turns from the class
-//! values when the place or the view changes. The graph of the observation the reading turned
+//! The client asks while one of those places shows, and while the organizing home of an organizer
+//! campaign shows in the known-only view: the first read of a session admits the campaign's
+//! founding, so it runs while the player reads the period's news, and the hypergraph stands
+//! ready when it opens. The reading turns from the class values when the place or the view
+//! changes. The graph of the observation the reading turned
 //! from stays in memory, so the same committed observation is not read from the database
 //! twice: the page a class tooltip opens, and the way back to the workspace, show it at once.
 //! Nothing of it stays when its view ends.
@@ -340,6 +343,10 @@ impl Pending {
 struct Worker {
     source: Source,
     pending: Option<Pending>,
+    /// The reader of a session whose cache holds none: an organizer campaign's. Its clones
+    /// share one admission of the campaign's founding, which takes the longest part of the
+    /// first read, so the reads of later periods find it done.
+    own_reader: Option<ObserverEconomyReader>,
 }
 
 impl Default for Worker {
@@ -347,7 +354,27 @@ impl Default for Worker {
         Self {
             source: read,
             pending: None,
+            own_reader: None,
         }
+    }
+}
+
+impl Worker {
+    /// The reader of the next read: the session's, else the worker's own, which `connect`
+    /// makes once. A session that has a reader needs no second admission kept beside its own.
+    fn reader(
+        &mut self,
+        shared: Option<ObserverEconomyReader>,
+        connect: impl FnOnce() -> Option<ObserverEconomyReader>,
+    ) -> Option<ObserverEconomyReader> {
+        if shared.is_some() {
+            self.own_reader = None;
+            return shared;
+        }
+        if self.own_reader.is_none() {
+            self.own_reader = connect();
+        }
+        self.own_reader.clone()
     }
 }
 
@@ -387,6 +414,14 @@ fn asks_for_classes(session: &ObserverSession, position: &Navigation) -> bool {
             && session.phase == SessionPhase::Complete)
 }
 
+/// Whether the organizing home shows in an organizer campaign's own view: the class hypergraph is
+/// one press away, and its first read is long.
+fn reads_ahead(session: &ObserverSession, position: &Navigation) -> bool {
+    session.organizer_enabled
+        && position.perspective() == Perspective::PlayerKnowledge
+        && position.workspace() == Some(Workspace::Organizer)
+}
+
 /// The county whose class values the client shows: Wayne in the Classes workspace and in the
 /// closing report, else, in the full view, the county of the class page the wiki shows. The
 /// wiki page is a panel of the map's dossier rail, so no two of them show together.
@@ -395,7 +430,7 @@ fn county_shown(
     position: &Navigation,
     wiki: Option<&WikiNavigation>,
 ) -> Option<CountyGeoid> {
-    if asks_for_classes(session, position) {
+    if asks_for_classes(session, position) || reads_ahead(session, position) {
         return Some(wayne());
     }
     if position.perspective() != Perspective::FullObserver || !position.shows_dossier() {
@@ -460,7 +495,9 @@ fn follow(
         worker.pending = None;
     }
     if let (Some(key), None) = (&reading.key, &reading.result) {
-        let reader = cache.as_deref().and_then(ObservationCache::full_reader);
+        let shared = cache.as_deref().and_then(ObservationCache::full_reader);
+        // Without a reader, `read` answers with the refusal of the connection it tries.
+        let reader = worker.reader(shared, || ObserverEconomyReader::from_observer_env().ok());
         worker.pending = Some(Pending::start(worker.source, reader, key));
     }
 }
@@ -575,7 +612,7 @@ pub(crate) mod support {
 mod tests {
     use babylon_persistence::observer_reader::{
         ClassNode, ClassOrientation, ClassRelation, CountyClassGraph, ObserverEconomyError,
-        ObserverEconomyReader, PublicClassGraph,
+        ObserverEconomyReader, ObserverVisibility, PublicClassGraph,
     };
     use bevy::prelude::*;
 
@@ -747,6 +784,32 @@ mod tests {
     }
 
     #[test]
+    fn an_organizer_campaign_keeps_one_reader_for_every_period() {
+        let connect = || {
+            ObserverEconomyReader::connect(
+                &"host=127.0.0.1 port=5432 dbname=babylon user=babylon_observer"
+                    .parse()
+                    .expect("the authored literal parses as the declared type"),
+                ObserverVisibility::FullObserver,
+            )
+            .ok()
+        };
+        let mut worker = Worker::default();
+        assert!(worker.reader(None, connect).is_some());
+        assert!(
+            worker
+                .reader(None, || panic!("a second reader admits the founding again"))
+                .is_some(),
+            "the read of the next period takes the reader of the first"
+        );
+        assert!(worker.reader(connect(), || None).is_some());
+        assert!(
+            worker.own_reader.is_none(),
+            "a session's own reader leaves no second admission in memory"
+        );
+    }
+
+    #[test]
     fn the_history_rail_keeps_the_reading() {
         let mut app = app_at(At::in_game_at(Place::CLASSES), answers);
         reading::settle(&mut app);
@@ -780,6 +843,33 @@ mod tests {
         reading::observe(&mut app, 1);
         support::show(&mut app, Place::CLASSES);
         app
+    }
+
+    #[test]
+    fn the_organizing_home_reads_the_hypergraph_ahead_in_the_player_s_view() {
+        let mut app = app_at(At::in_game_at(Place::MAP), answers);
+        support::view(&mut app, Perspective::PlayerKnowledge);
+        reading::observe(&mut app, 1);
+        let home = Place::Organizer(OrganizerInspector::Closed);
+        support::show(&mut app, home);
+        app.update();
+        assert_eq!(reading(&app).key(), None, "an observer campaign reads none");
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .organizer_enabled = true;
+        reading::settle(&mut app);
+        assert_eq!(
+            reading(&app).graph_at(1),
+            Some(&ClassGraph::Public(public(1)))
+        );
+        support::show(&mut app, Place::CLASSES);
+        app.update();
+        assert_eq!(
+            reading(&app).words(),
+            None,
+            "the workspace opens on the graph"
+        );
+        assert!(!in_flight(&app));
     }
 
     #[test]

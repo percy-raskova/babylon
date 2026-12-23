@@ -659,6 +659,25 @@ pub fn encode_material_circuit_state(
     encode_canonical_state(catalog.catalog_digest(), &canonical)
 }
 
+/// Admit one state: its canonical form, validated once, and that form's bytes. The state is what
+/// [`decode_material_circuit_state`] reads from the bytes, without reading them back.
+///
+/// # Errors
+/// As [`encode_material_circuit_state`].
+pub fn admit_material_circuit_state(
+    catalog: &MaterialCatalog,
+    state: MaterialCircuitState,
+) -> Result<(MaterialCircuitState, Vec<u8>), MaterialCircuitError> {
+    let canonical = transition::canonical_owned(catalog, state)?;
+    let bytes = encode_canonical_state(catalog.catalog_digest(), &canonical)?;
+    debug_assert_eq!(
+        decode_material_circuit_state(catalog, &bytes).as_ref(),
+        Ok(&canonical),
+        "an admitted state reads back from its bytes"
+    );
+    Ok((canonical, bytes))
+}
+
 fn encode_canonical_state(
     catalog_digest: [u8; 32],
     canonical: &MaterialCircuitState,

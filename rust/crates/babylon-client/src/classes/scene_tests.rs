@@ -124,12 +124,16 @@ fn label_words(app: &mut App) -> Vec<String> {
 
 fn note_text(app: &mut App) -> String {
     let world = app.world_mut();
-    world
-        .query_filtered::<&Text, With<SceneNote>>()
+    let lines = world
+        .query_filtered::<&Children, With<SceneNote>>()
         .single(world)
-        .expect("one note of the scene")
-        .0
-        .clone()
+        .expect("one note of the scene");
+    lines
+        .iter()
+        .filter_map(|line| world.get::<Text>(line))
+        .map(|text| text.0.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn camera_active(app: &mut App) -> bool {
@@ -624,10 +628,7 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
         note.ends_with("No one reads Public revenue in Wayne this period"),
         "{note}"
     );
-    assert!(
-        note.starts_with("Arrows meet at the county's production"),
-        "{note}"
-    );
+    assert!(note.starts_with("What the arrows show"), "{note}");
     let world = app.world_mut();
     let mut labels = world.query_filtered::<&DeclaredSurface, With<NodeLabel>>();
     assert!(labels

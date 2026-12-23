@@ -659,11 +659,11 @@ fn label_bundle(caption: String, anchor: Option<Vec3>, order: usize, color: Colo
         Node {
             position_type: PositionType::Absolute,
             max_width: px(270),
-            padding: UiRect::axes(px(8), px(5)),
-            border: UiRect::bottom(px(2)),
+            padding: UiRect::axes(px(10), px(5)),
+            border: UiRect::left(px(4)),
             ..default()
         },
-        BackgroundColor(theme::INK.with_alpha(0.96)),
+        BackgroundColor(theme::INK.with_alpha(0.92)),
         BorderColor::all(color),
         ZIndex(5),
         Visibility::Hidden,

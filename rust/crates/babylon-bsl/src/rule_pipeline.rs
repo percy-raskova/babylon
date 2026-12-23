@@ -1907,7 +1907,7 @@ mod kind_mixing_wiring_tests {
     fn governed_attribution_mismatch_cannot_mask_an_e_parse_defect() {
         let ctx = load_ctx();
         let err = super::load_rule(
-            r#"(rule economics/fundamental-theorem
+            r#"(rule economics/class-fundamental-theorem
   :role mechanic :evidence designed :material-basis "x" :fuel 64
   (bindings)
   (effects (update-node self organization/budget (unset 1))))"#,
@@ -1922,7 +1922,7 @@ mod kind_mixing_wiring_tests {
     fn governed_attribution_mismatch_cannot_mask_an_e_type_defect() {
         let ctx = load_ctx();
         let err = super::load_rule(
-            r#"(rule economics/fundamental-theorem
+            r#"(rule economics/class-fundamental-theorem
   :role mechanic :evidence designed :material-basis "x" :fuel 64
   (bindings
     (binding budget :field organization/budget)
@@ -1939,7 +1939,7 @@ mod kind_mixing_wiring_tests {
     fn a_well_typed_governed_attribution_mismatch_reaches_the_load_gate() {
         let ctx = load_ctx();
         let err = super::load_rule(
-            r#"(rule economics/fundamental-theorem
+            r#"(rule economics/class-fundamental-theorem
   :role mechanic :evidence designed :material-basis "x" :fuel 8
   (bindings)
   (effects))"#,

@@ -13,7 +13,35 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 from tools.release import package_linux as package
+
+IMAGE = "babylon-postgres:0123456789abcdef"
+
+
+def saved_image(folder: Path, names: list[str]) -> Path:
+    """What `save_database_image.sh` leaves, with a stand-in for the image's layers."""
+    folder.mkdir()
+    manifest = json.dumps([{"Config": "blobs/sha256/aa", "RepoTags": names, "Layers": []}]).encode()
+    with tarfile.open(folder / "database-image.tar.gz", "w:gz") as archive:
+        for name, content in (("blobs/sha256/aa", b"{}"), ("manifest.json", manifest)):
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+    (folder / "database-image-packages.txt").write_text("musl-1.2.6-r3 x86_64 {musl} (MIT)\n")
+    return folder
+
+
+@pytest.mark.parametrize(
+    "names",
+    [[], ["babylon-pg:ci"], ["babylon-postgres:latest"], [IMAGE, "babylon-postgres:other"]],
+)
+def test_a_database_image_is_known_by_its_own_digest_alone(
+    tmp_path: Path, names: list[str]
+) -> None:
+    folder = saved_image(tmp_path / "image", names)
+    with pytest.raises(ValueError, match="named by its digest"):
+        package.database_image_name(folder / "database-image.tar.gz")
 
 
 def test_distribution_contains_the_complete_pinned_statewide_authority(
@@ -33,8 +61,20 @@ def test_distribution_contains_the_complete_pinned_statewide_authority(
         version="0.4.0",
         source_sha="a" * 40,
         binaries_dir=binaries,
+        database_image=saved_image(tmp_path / "image", [IMAGE]),
         wheel_cache=tmp_path / "wheels",
     )
+    # The player's computer loads the finished image: the download holds nothing to build it from.
+    compose = yaml.safe_load((destination / "distribution/compose.yaml").read_text())
+    service = compose["services"]["babylon-pg"]
+    assert (service["image"], service["pull_policy"]) == (IMAGE, "never")
+    assert "build" not in service
+    assert not list(destination.rglob("Dockerfile"))
+    assert json.loads((destination / "release.json").read_text())["database_image"] == IMAGE
+    assert (destination / "docker/database-image.tar.gz").read_bytes() == (
+        tmp_path / "image/database-image.tar.gz"
+    ).read_bytes()
+    assert (destination / "notices/database-image-packages.txt").is_file()
     content = destination / "content/scenarios/michigan"
     manifest = json.loads((content / "statewide-sources.json").read_text())
     for filename, pin in (

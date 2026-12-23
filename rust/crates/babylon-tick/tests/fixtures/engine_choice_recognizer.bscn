@@ -1,0 +1,22 @@
+; ENGINE FIXTURE, not game content: one class on which a finite `choose` and
+; its adjacent recognizer run (Amendment AJ, ADR248). It was the pilot pack
+; `struggle-spark` until 2026-12-23.
+(scenario struggle/spark-conformance
+  (defvocabulary NodeType (SOCIAL_CLASS))
+  (defenum StruggleSparkOutcome (EXCESSIVE_FORCE NO_INCIDENT))
+
+  (deffield social-class/repression-faced intensity intensive)
+  (deffield social-class/agitation-backfire intensity intensive)
+  (deffield social-class/last-incident-known int intensive)
+  (deffield social-class/last-incident-tick int extensive)
+
+  ; Designed fixture coefficients. `spark-scale` keeps repression × scale in
+  ; [0,1] for the declared Intensity carrier before explicit Mass quantization.
+  (defconst struggle/spark-scale 0.5c)
+  (defconst struggle/backfire-step 0.2c)
+
+  (node workers NodeType/SOCIAL_CLASS
+    (social-class/repression-faced 0.5i)
+    (social-class/agitation-backfire 0.1i)
+    (social-class/last-incident-known 0)
+    (social-class/last-incident-tick -1)))

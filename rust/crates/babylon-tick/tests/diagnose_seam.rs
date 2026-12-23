@@ -24,8 +24,8 @@
 
 use babylon_tick::ContentRuleSource;
 
-const SCENARIO: &str = include_str!("../content/scenarios/two-classes.bscn");
-const RULE: &str = include_str!("../content/rules/fundamental-theorem.bsl");
+const SCENARIO: &str = include_str!("fixtures/engine_smallest_world.bscn");
+const RULE: &str = include_str!("fixtures/engine_smallest_rule.bsl");
 
 /// One explicit `deffield` re-declaring D32's implicit `<edge-type>/
 /// strength` field — the same shape `babylon_tick::lib`'s own internal
@@ -117,7 +117,7 @@ fn a_clean_content_set_diagnoses_empty() {
         SCENARIO,
         None,
         &[ContentRuleSource {
-            source_id: "rules/fundamental-theorem.bsl",
+            source_id: "rules/engine_smallest_rule.bsl",
             source: RULE,
         }],
     );
@@ -219,7 +219,7 @@ fn duplicate_rule_ids_across_sources_are_one_structured_e_load_001() {
 #[test]
 fn duplicate_rule_ids_suppress_phase_diagnostics_in_both_source_orders() {
     let regular = ContentRuleSource {
-        source_id: "rules/fundamental-theorem.bsl",
+        source_id: "rules/engine_smallest_rule.bsl",
         source: RULE,
     };
     let duplicate = ContentRuleSource {

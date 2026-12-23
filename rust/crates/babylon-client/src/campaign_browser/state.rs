@@ -55,8 +55,9 @@ use crate::observer_ui::{
 };
 use crate::production::ProductionNavigation;
 use crate::ui;
-use crate::ui::Interaction;
+use crate::ui::{Block, Interaction, Stand};
 use crate::workforce;
+use babylon_interface::theme::ColorToken;
 use babylon_persistence::production_observation::ProductionProcess;
 use bevy::tasks;
 use bevy::text::LineBreak;
@@ -229,18 +230,15 @@ pub(crate) fn button(
 ) {
     parent
         .spawn((
-            ui::pressable(),
+            ui::block(ColorToken::Chrome3),
             BrowserButton(command),
             ObserverFocusTarget::action(None),
             Node {
-                padding: UiRect::axes(px(10), px(8)),
-                border: UiRect::all(px(2)),
-                border_radius: BorderRadius::ZERO,
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(px(12), px(8)),
                 flex_shrink: 0.0,
                 ..default()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::PAPER),
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ))
         .with_child(text(label, 13.0, theme::PAPER));
@@ -365,12 +363,9 @@ pub(crate) fn setup(mut commands: Commands, menu: Query<Entity, With<ObserverCam
                 row_gap: px(10),
                 flex_direction: FlexDirection::Column,
                 overflow: Overflow::clip(),
-                border: UiRect::all(px(2)),
-                border_radius: BorderRadius::ZERO,
                 ..default()
             },
-            BackgroundColor(theme::INK),
-            BorderColor::all(theme::YELLOW),
+            ui::plate(),
             ZIndex(21),
             Visibility::Hidden,
             ComparisonPanel,
@@ -1208,8 +1203,7 @@ pub(crate) fn paint(
 pub(crate) struct BrowserButtonAppearance {
     command: &'static BrowserButton,
     interaction: Ref<'static, Interaction>,
-    background: &'static mut BackgroundColor,
-    border: &'static mut BorderColor,
+    block: &'static mut Block,
 }
 
 pub(crate) fn paint_buttons(
@@ -1236,20 +1230,16 @@ pub(crate) fn paint_buttons(
             _ => false,
         };
         let selected = matches!(button.command.0, CampaignBrowserCommand::ComparisonSection(section) if section == browser.comparison_section);
-        let background = if !disabled && (*button.interaction == Interaction::Pressed || selected) {
-            theme::BLUE
+        let stand = if disabled {
+            Stand::Shut
+        } else if selected {
+            Stand::Chosen
         } else {
-            theme::PANEL
+            Stand::Ready
         };
-        let border = if disabled {
-            theme::GRAY
-        } else if *button.interaction == Interaction::None && !selected {
-            theme::PAPER
-        } else {
-            theme::YELLOW
-        };
-        button.background.set_if_neq(BackgroundColor(background));
-        button.border.set_if_neq(BorderColor::all(border));
+        button
+            .block
+            .set_if_neq(Block::new(ColorToken::Chrome3).standing(stand));
     }
 }
 
@@ -2897,8 +2887,7 @@ mod tests {
                 BrowserButton(CampaignBrowserCommand::Compare),
                 ObserverFocusTarget::action(None),
                 Interaction::Hovered,
-                BackgroundColor(theme::PANEL),
-                BorderColor::all(theme::PAPER),
+                Block::new(ColorToken::Chrome3),
             ))
             .id();
         app.update();
@@ -2937,10 +2926,11 @@ mod tests {
                 .available
         );
         assert_eq!(
-            *app.world()
-                .get::<BorderColor>(compare)
-                .expect("the fixture world holds the addressed component"),
-            BorderColor::all(theme::GRAY)
+            app.world()
+                .get::<Block>(compare)
+                .expect("the control is a block")
+                .stand,
+            Stand::Shut
         );
     }
 
@@ -3058,8 +3048,7 @@ mod tests {
                 BrowserButton(CampaignBrowserCommand::Open),
                 ObserverFocusTarget::action(None),
                 Interaction::Hovered,
-                BackgroundColor(theme::PANEL),
-                BorderColor::all(theme::PAPER),
+                Block::new(ColorToken::Chrome3),
             ))
             .id();
         app.update();
@@ -3070,10 +3059,11 @@ mod tests {
                 .available
         );
         assert_eq!(
-            *app.world()
-                .get::<BorderColor>(button)
-                .expect("the fixture world holds the addressed component"),
-            BorderColor::all(theme::YELLOW)
+            app.world()
+                .get::<Block>(button)
+                .expect("the control is a block")
+                .stand,
+            Stand::Ready
         );
         app.world_mut()
             .resource_mut::<ObserverSession>()
@@ -3087,10 +3077,11 @@ mod tests {
                 .available
         );
         assert_eq!(
-            *app.world()
-                .get::<BorderColor>(button)
-                .expect("the fixture world holds the addressed component"),
-            BorderColor::all(theme::YELLOW)
+            app.world()
+                .get::<Block>(button)
+                .expect("the control is a block")
+                .stand,
+            Stand::Ready
         );
         assert_eq!(
             *app.world()

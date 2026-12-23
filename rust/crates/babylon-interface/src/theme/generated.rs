@@ -13,13 +13,13 @@ pub enum ThemeId {
 /// A colour token of the design system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColorToken {
-    /// Dead space behind every plate and the page ground. Play: `palette::FIELD`. Observer: `observer_theme::INK`.
+    /// The table under everything: dead space behind every plate and the page ground. Play: the charcoal of the game's own illustrations. Observer: a cold steel.
     Field,
-    /// Fill of plates, cards and resting keys. Play: `palette::MUTED_DARK`. Observer: `observer_theme::PANEL`.
+    /// Fill of plates, cards and resting keys.
     Plate,
     /// Hovered rows, table headers and key faces: one step above `plate`. New in this system.
     PlateRaised,
-    /// Fill of a plate that floats over the live map, so the map reads through dead space. From the dossier card: `FIELD.with_alpha(0.93)`.
+    /// Fill of a plate that floats over the live map, so the map reads through dead space.
     PlateGlass,
     /// The flat veil an overlay lays over the whole window while the world is not live: pause menu, settings, comparison. No blur. Never set text on it: a plate sits on it. New in this system.
     Scrim,
@@ -29,29 +29,29 @@ pub enum ColorToken {
     Shadow,
     /// Specular edge: the 2px top band of a chrome bar and the top and left bevel of a key.
     Chrome1,
-    /// Bright steel: upper band of chrome bars, top and left bevel of plates and cards. Play: `DESIGN_BIBLE` 9b muted light. Observer: `observer_theme::GRAY`.
+    /// Bright brass: upper band of chrome bars, top and left bevel of plates and cards.
     Chrome2,
-    /// Mid steel: lower band of chrome bars, bottom and right bevel of keys, any border that must be seen (3:1 on `field` and `plate`). New in this system.
+    /// Mid brass: lower band of chrome bars, bottom and right bevel of keys, any border that must be seen (3:1 on `field` and `plate`). New in this system.
     Chrome3,
-    /// Dark steel: bottom and right bevel of plates, hairline dividers, hatch lines. Play: `palette::DIM`. Observer value new in this system. Decoration only: never text, never the only edge of a control.
+    /// Dark brass: bottom and right bevel of plates, hairline dividers, hatch lines. Decoration only: never text, never the only edge of a control.
     Chrome4,
-    /// Text and icons on `chrome-1`, `chrome-2` and `chrome-3` bars. Play: `DESIGN_BIBLE` 9b selection text.
+    /// Text and icons on `chrome-1`, `chrome-2` and `chrome-3` bars.
     OnChrome,
-    /// Titles and body text on `field`, `plate`, `plate-raised` and `crimson-deep`. Play: `palette::BONE`. Observer: `observer_theme::PAPER`.
+    /// Titles and body text on `field`, `plate`, `plate-raised` and `crimson-deep`. Play: bone.
     Ink,
     /// Secondary text and field labels on `field`, `plate` and `plate-raised`.
     InkMuted,
-    /// Citations, unknown-page links and disabled labels on `field`, `plate` and `plate-raised`. New: it replaces `palette::DIM` text, which reads at 1.9:1.
+    /// Citations, unknown-page links and disabled labels on `field`, `plate` and `plate-raised`.
     InkFaint,
-    /// Selection, action, focus ring and section labels; text on `field`, `plate` and `plate-raised`. Play: `palette::GOLD`. Observer: `observer_theme::YELLOW`. Gold means act or selected, never decoration.
+    /// Selection, action, focus ring and section labels; text on `field`, `plate` and `plate-raised`. Play: lamplight. Gold means act or selected, never decoration.
     Gold,
     /// Text and icons on a `gold` fill: the inverse-video selection bar and the one primary key.
     OnGold,
-    /// Critical frames, rules, icons and display text of 24px and larger on `field` and `plate`. Play value reads at 3.3:1 on `plate`: never small text. Play: `palette::CRIMSON`. Observer: `observer_theme::RED`.
+    /// Critical frames, rules, icons and display text of 24px and larger on `field` and `plate`. Play value reads at 3.6:1 on `plate`: never small text.
     Crimson,
-    /// Small crimson text (a critical value, a warning line) on `field`, `plate` and `plate-raised`. New: `observer_theme::RED` lightened one step so it reads at 4.6:1 on `plate-raised`.
+    /// Small crimson text (a critical value, a warning line) on `field`, `plate` and `plate-raised`.
     CrimsonInk,
-    /// Fill of a critical bar or tab that carries `ink` text. From the cover palette: `--luxe-arterial`.
+    /// Fill of a critical bar or tab that carries `ink` text. The arterial red of the illustrations.
     CrimsonDeep,
     /// Living labour time, in hours. Bone. Shown beside money, never converted into it.
     StreamHours,
@@ -59,23 +59,39 @@ pub enum ColorToken {
     StreamGoods,
     /// Money. It runs against the other two streams.
     StreamMoney,
-    /// Evidence chip Observed, always with the code OB. Text and mark on `plate`. `DESIGN_BIBLE` 9b green bright.
+    /// Evidence chip Observed, always with the code OB. Text and mark on `plate`.
     EvObserved,
-    /// Evidence chip Derived, always with the code DR. `observer_theme::BLUE`.
+    /// Evidence chip Derived, always with the code DR.
     EvDerived,
-    /// Evidence chip Calibrated, always with the code CA. `observer_theme::COPPER`.
+    /// Evidence chip Calibrated, always with the code CA.
     EvCalibrated,
     /// Evidence chip Designed, always with the code DS.
     EvDesigned,
-    /// Flow arrows and map folds inside icons. Marks only: 3.4:1 on `plate`. Play: `palette::ROYAL`.
+    /// Flow arrows and map folds inside icons. Marks only.
     Royal,
-    /// Fill of the material-provenance mark. Marks only. `palette::GREEN_DARK`.
+    /// Fill of the material-provenance mark. Marks only.
     GreenDark,
+    /// Household time, invitations and the acts that bring people in, always beside a word or an icon.
+    Violet,
+    /// The printed sheets on the table: handbills, tickets and the decision deck. Both themes: paper is paper.
+    Paper,
+    /// A sheet at rest behind another, and the band of a paper row.
+    PaperShade,
+    /// Ink printed on `paper` and `form`.
+    Print,
+    /// The second ink on `paper`: a rule, a stamp, a cost that cannot be met. Reads at 5.7:1 on `paper`.
+    PrintRed,
+    /// Small secondary print on `paper`.
+    PrintMuted,
+    /// The State's own paper: case files, orders and forms.
+    Form,
+    /// Ink printed on `form`: the State's blue-black.
+    FormInk,
 }
 
 impl ColorToken {
     /// Every colour token of the design system in file order.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 37] = [
         Self::Field,
         Self::Plate,
         Self::PlateRaised,
@@ -105,6 +121,14 @@ impl ColorToken {
         Self::EvDesigned,
         Self::Royal,
         Self::GreenDark,
+        Self::Violet,
+        Self::Paper,
+        Self::PaperShade,
+        Self::Print,
+        Self::PrintRed,
+        Self::PrintMuted,
+        Self::Form,
+        Self::FormInk,
     ];
 
     /// The token's name in the design system.
@@ -140,6 +164,14 @@ impl ColorToken {
             Self::EvDesigned => "ev-designed",
             Self::Royal => "royal",
             Self::GreenDark => "green-dark",
+            Self::Violet => "violet",
+            Self::Paper => "paper",
+            Self::PaperShade => "paper-shade",
+            Self::Print => "print",
+            Self::PrintRed => "print-red",
+            Self::PrintMuted => "print-muted",
+            Self::Form => "form",
+            Self::FormInk => "form-ink",
         }
     }
 
@@ -147,31 +179,37 @@ impl ColorToken {
     #[must_use]
     pub const fn rgba(self, theme: ThemeId) -> [u8; 4] {
         let (play, observer) = match self {
-            Self::Field | Self::Well => ([26, 0, 0, 255], [17, 21, 27, 255]),
-            Self::Plate => ([32, 32, 32, 255], [32, 41, 50, 255]),
-            Self::PlateRaised => ([43, 43, 43, 255], [44, 56, 68, 255]),
-            Self::PlateGlass => ([26, 0, 0, 237], [17, 21, 27, 237]),
-            Self::Scrim => ([26, 0, 0, 214], [17, 21, 27, 214]),
+            Self::Field | Self::Well => ([20, 16, 14, 255], [17, 21, 27, 255]),
+            Self::Plate => ([35, 28, 24, 255], [32, 41, 50, 255]),
+            Self::PlateRaised => ([49, 40, 31, 255], [44, 56, 68, 255]),
+            Self::PlateGlass => ([20, 16, 14, 237], [17, 21, 27, 237]),
+            Self::Scrim => ([20, 16, 14, 214], [17, 21, 27, 214]),
             Self::Shadow => ([0, 0, 0, 255], [0, 0, 0, 255]),
-            Self::Chrome1 | Self::Ink | Self::StreamHours => {
-                ([232, 232, 232, 255], [241, 234, 217, 255])
-            }
-            Self::Chrome2 | Self::InkMuted | Self::EvDesigned => {
-                ([192, 192, 192, 255], [186, 194, 200, 255])
-            }
-            Self::Chrome3 => ([138, 138, 138, 255], [127, 139, 151, 255]),
-            Self::Chrome4 => ([64, 64, 64, 255], [70, 82, 94, 255]),
-            Self::OnChrome | Self::OnGold => ([0, 0, 0, 255], [17, 21, 27, 255]),
-            Self::InkFaint => ([150, 150, 150, 255], [152, 163, 174, 255]),
-            Self::Gold | Self::StreamMoney => ([255, 215, 0, 255], [216, 189, 99, 255]),
-            Self::Crimson | Self::StreamGoods => ([220, 20, 60, 255], [241, 91, 76, 255]),
-            Self::CrimsonInk => ([243, 102, 90, 255], [246, 133, 122, 255]),
-            Self::CrimsonDeep => ([139, 10, 26, 255], [139, 10, 26, 255]),
-            Self::EvObserved => ([50, 205, 50, 255], [50, 205, 50, 255]),
-            Self::EvDerived => ([84, 188, 212, 255], [84, 188, 212, 255]),
-            Self::EvCalibrated => ([234, 161, 108, 255], [234, 161, 108, 255]),
-            Self::Royal => ([65, 105, 225, 255], [84, 188, 212, 255]),
-            Self::GreenDark => ([34, 139, 34, 255], [34, 139, 34, 255]),
+            Self::Chrome1 => ([243, 232, 207, 255], [241, 234, 217, 255]),
+            Self::Chrome2 => ([205, 189, 152, 255], [186, 194, 200, 255]),
+            Self::Chrome3 => ([148, 131, 95, 255], [127, 139, 151, 255]),
+            Self::Chrome4 => ([75, 63, 51, 255], [70, 82, 94, 255]),
+            Self::OnChrome | Self::OnGold => ([26, 18, 12, 255], [17, 21, 27, 255]),
+            Self::Ink | Self::StreamHours => ([240, 230, 208, 255], [241, 234, 217, 255]),
+            Self::InkMuted | Self::EvDesigned => ([201, 188, 162, 255], [186, 194, 200, 255]),
+            Self::InkFaint => ([169, 155, 130, 255], [152, 163, 174, 255]),
+            Self::Gold | Self::StreamMoney => ([238, 180, 60, 255], [216, 189, 99, 255]),
+            Self::Crimson | Self::StreamGoods => ([223, 52, 58, 255], [241, 91, 76, 255]),
+            Self::CrimsonInk => ([245, 127, 109, 255], [246, 133, 122, 255]),
+            Self::CrimsonDeep => ([142, 18, 24, 255], [142, 18, 24, 255]),
+            Self::EvObserved => ([127, 191, 106, 255], [127, 191, 106, 255]),
+            Self::EvDerived => ([124, 192, 198, 255], [124, 192, 198, 255]),
+            Self::EvCalibrated => ([227, 154, 92, 255], [227, 154, 92, 255]),
+            Self::Royal => ([109, 148, 201, 255], [84, 188, 212, 255]),
+            Self::GreenDark => ([76, 138, 74, 255], [76, 138, 74, 255]),
+            Self::Violet => ([190, 162, 214, 255], [190, 162, 214, 255]),
+            Self::Paper => ([236, 223, 198, 255], [236, 223, 198, 255]),
+            Self::PaperShade => ([214, 198, 164, 255], [214, 198, 164, 255]),
+            Self::Print => ([29, 24, 21, 255], [29, 24, 21, 255]),
+            Self::PrintRed => ([165, 27, 31, 255], [165, 27, 31, 255]),
+            Self::PrintMuted => ([92, 79, 64, 255], [92, 79, 64, 255]),
+            Self::Form => ([186, 195, 183, 255], [186, 195, 183, 255]),
+            Self::FormInk => ([26, 37, 46, 255], [26, 37, 46, 255]),
         };
         match theme {
             ThemeId::Play => play,

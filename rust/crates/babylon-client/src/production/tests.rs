@@ -3562,7 +3562,6 @@ fn production_labels_and_inspector_show_actual_function_and_preserve_source_code
                 &scene_context,
                 Vec3::ZERO,
                 true,
-                Color::WHITE,
                 parent,
             );
         })

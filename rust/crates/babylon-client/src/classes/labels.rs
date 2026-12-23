@@ -9,8 +9,8 @@
 //! one kit missing-state frame with the words of [`scene::words`], and no number (UI-07).
 //!
 //! One more kit text, in the lower left corner of the overlay, holds the scene's note
-//! ([`SceneNote`]): what the arrows show, what the known-only view's public reading withholds,
-//! and the classes no household stands in, which have no node and no label.
+//! ([`SceneNote`]): the way to what the arrows show, what the known-only view's public reading
+//! withholds, and the classes no household stands in, which have no node and no label.
 //!
 //! The rate of profit stands in the upper left corner ([`profit`]) where the reading holds one.
 //!
@@ -26,8 +26,10 @@
 //! at a point: the root, and the absolute box ([`pinned`]) of a label or of the line of the
 //! empty classes.
 
-use babylon_interface::kit::{missing_state, TooltipAnchor};
-use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12};
+use babylon_interface::kit::{card_table, missing_state, TooltipAnchor};
+use babylon_interface::theme::{
+    text, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12, SPACE_4,
+};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
@@ -98,8 +100,8 @@ pub(crate) struct NodeLabel {
 #[derive(Resource, Debug, Default, PartialEq)]
 pub(crate) struct PinnedLabel(pub(crate) Option<(String, Rect)>);
 
-/// The note of the scene: what its arrows show, what its reading withholds, and the classes no
-/// household stands in this period.
+/// The note of the scene: the way to what its arrows show, what its reading withholds, and the
+/// classes no household stands in this period.
 #[derive(Component)]
 pub(crate) struct SceneNote;
 
@@ -187,28 +189,54 @@ fn spawn_label(
     ));
 }
 
-/// Spawns the note of the scene in the lower left corner of the overlay.
+/// Spawns the note of the scene in the lower left corner of the overlay. It stands in the corner as a
+/// file of its own lines, and the first opens the box that says how to read the arrows.
 fn spawn_note(
     commands: &mut Commands,
     root: Entity,
-    note: &str,
+    scene: &ClassScene,
     theme: Theme,
     fonts: &InterfaceFonts,
 ) {
-    commands.spawn((
-        OverlayPart,
-        SceneNote,
-        text::text(
-            &theme,
-            fonts,
-            TypeStyle::Caption,
-            ColorToken::InkMuted,
-            note,
-        ),
-        pinned(px(SPACE_12), px(SPACE_12)),
-        Pickable::IGNORE,
-        ChildOf(root),
-    ));
+    let arrows = scene.flows_note().is_some();
+    let note = scene.note();
+    if !arrows && note.is_none() {
+        return;
+    }
+    commands
+        .spawn((
+            OverlayPart,
+            SceneNote,
+            card_table::cornered(card_table::file(SPACE_4), SPACE_12),
+            Pickable::IGNORE,
+            ChildOf(root),
+        ))
+        .with_children(|lines| {
+            if arrows {
+                lines.spawn((
+                    text::text(
+                        &theme,
+                        fonts,
+                        TypeStyle::BodySmStrong,
+                        ColorToken::Gold,
+                        "What the arrows show",
+                    ),
+                    TooltipAnchor(Tip::Arrows.key()),
+                ));
+            }
+            if let Some(note) = note {
+                lines.spawn((
+                    text::text(
+                        &theme,
+                        fonts,
+                        TypeStyle::Caption,
+                        ColorToken::InkMuted,
+                        &note,
+                    ),
+                    Pickable::IGNORE,
+                ));
+            }
+        });
 }
 
 /// What the overlay shows, and the kit's look to show it in.
@@ -259,8 +287,8 @@ fn fill(
             for node in scene.into_iter().flat_map(|scene| &scene.nodes) {
                 spawn_label(&mut commands, root, node, theme, fonts);
             }
-            if let Some(note) = scene.and_then(ClassScene::note) {
-                spawn_note(&mut commands, root, &note, theme, fonts);
+            if let Some(scene) = scene {
+                spawn_note(&mut commands, root, scene, theme, fonts);
             }
             if let Some(capital) = content.reading.graph().and_then(ClassGraph::capital) {
                 let panel = profit::spawn(&mut commands, root, capital, theme, fonts);

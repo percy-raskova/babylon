@@ -588,10 +588,10 @@ impl ClassScene {
         Some(note)
     }
 
-    /// The overlay's note: what the arrows show, what the public reading withholds and which
-    /// classes no household stands in, one line each; `None` when there is nothing to say.
+    /// The overlay's note: what the public reading withholds and which classes no household stands
+    /// in, one line each; `None` when there is nothing to say. What the arrows show is told by a box.
     pub(crate) fn note(&self) -> Option<String> {
-        let lines: Vec<String> = [self.flows_note(), self.withheld_note(), self.empty_note()]
+        let lines: Vec<String> = [self.withheld_note(), self.empty_note()]
             .into_iter()
             .flatten()
             .collect();

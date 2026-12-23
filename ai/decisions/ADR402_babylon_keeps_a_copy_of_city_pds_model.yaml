@@ -1,0 +1,53 @@
+ADR402_babylon_keeps_a_copy_of_city_pds_model:
+  status: accepted
+  date: '2026-12-23'
+  title: Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone
+  issue: PER-366
+  evidence_class: Engineering (no rule of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-23, asked whether to publish a copy of the model:
+      "Yes, let's use it", first on Cloudflare R2, and then: "Use GitHub for
+      now, it's fine."
+    - ADR391 for the pinned files, ADR401 for the rule that a digest proves a
+      file and does not keep it.
+  context: |
+    The first launch fetches City PD's model and the program that runs it
+    from their publishers. A digest shows that a file changed, and brings
+    back no file that was deleted. The model's publisher had already put
+    another file under the same name.
+  decision: |
+    C1. The `model-copies` release of this repository holds both files
+    unchanged, with both licences and a notice of their origin. It is a
+    prerelease, never the latest release, and its title says that it is no
+    version of the game.
+
+    C2. The game asks the publisher first. It turns to the copy only when the
+    publisher refuses the address for good or sends another file. A lost line
+    or a server in trouble keeps to the publisher, since the next launch goes
+    on from there. The copy is held to the same size and SHA-256.
+
+    C3. `COPIES` in `tools/decision_model.py` is the only place that names
+    the copy's address. Each file's name there begins with its digest, so a
+    new pin never replaces a file that an older game asks for. To move the
+    copy to another store, upload the files there and change that line. Keep
+    the release, because games already installed ask for it.
+
+    C4. `model-copies.yml` checks the copy every week by fetching it as a
+    player does, and uploads what is missing after a pin changes on `dev`.
+  alternatives_rejected:
+    - >-
+      Cloudflare R2 now: players need an address on a domain in the
+      Director's account, and the upload needs keys that somebody has to
+      renew. C3 leaves it open.
+    - >-
+      Ask the copy first: the publisher's address works today, and its
+      download count is the thanks that it gets.
+    - >-
+      Put the model in the package: ADR391 says why not.
+  consequences: |
+    A deleted or replaced file costs a player nothing. The project now
+    distributes the model, so its licence travels with it (LFM Open License
+    v1.0, section 4), with its limit on commercial use by companies that take
+    in $10 million a year or more. Each new pin adds about 1.9 GB to the
+    release, and old ones stay.

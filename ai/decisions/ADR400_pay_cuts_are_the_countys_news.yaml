@@ -1,0 +1,79 @@
+ADR400_pay_cuts_are_the_countys_news:
+  status: accepted
+  date: '2026-12-23'
+  title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
+  issue: PER-385
+  evidence_class: Designed (what is told and how it is grouped; every figure is the record's own)
+  authority:
+    - >-
+      Director, 2026-12-23, on the list of what is built and not in the game,
+      whose fifth row was "Pay cuts: they happen every turn, but never show in
+      the news": "work that into it, as well as all of those other 5".
+    - >-
+      "Events on the agenda", approved 2026-11-27 (ADR327), E4: "The material
+      layer is public record, so a material event is news for everyone, with
+      its public figures." E5: an event is an item for the organization where
+      its people or place are in reach and it is the first of its kind or a
+      larger one; any other record of the kind "is added to the open page with
+      its count and its age", with no score and no chosen number.
+    - >-
+      ADR323, PF4 (employers move pay by A15) and PF15 (every act of the pay
+      fight leaves a record with its cause and raises news).
+    - >-
+      ADR340, D2: capital acts through the same act schema as the player; a
+      cut is the capital strike practice, outside the player's grid.
+  context: |
+    The adjusted economy has moved pay since PER-371. The first
+    close of a new game cut pay at 2,598 workplaces of the counties, five of
+    them in Wayne County. The engine decided each step, wrote the new rate and
+    dropped its receipt, so no event and no line of the game said that
+    anybody's pay had been cut.
+
+    Filing every step would add about 5,300 events and two megabytes to each
+    period's record, and a page of events nobody could read.
+  decision: |
+    R1. THE RECORD. The steps of pay at the workplaces of the organization's
+    county, its own among them, are acts of their businesses in the period's
+    causal events, after every other event. A step anywhere else is no event:
+    the successor holds each workplace's new rate, so nothing is lost.
+
+    R2. THE READING. The organizer's view carries the cuts of the close. Each
+    one in the county is a row: the rate of the closed period, the rate from
+    the next, the rate the campaign opened with, and the people at work there
+    for it. The cuts of the other counties are counted, workplaces and people.
+    The rows are read from the closed register and the period's receipts, so a
+    game that is opened again tells the same news and stores nothing for it.
+
+    R3. WHAT THE NEWS SAYS. It orders by reach and by what is new, as E5 does.
+    A cut where our members work is told whole, each time, at the head of the
+    news, with what a call there would win. A workplace's first cut is told by
+    its rates and its people. The workplaces that cut again are counted,
+    and those whose pay has fallen furthest since the campaign opened are told
+    by their people, the rate they are down to and that fall. The rest of the country is one line. A line
+    names three workplaces and counts the others, which bounds the line and
+    hides nothing: Where to organize states the cut at every workplace.
+
+    R4. WHERE IT LEADS. The news links Where to strike for a cut where our
+    members work and Where to organize for any other in the county, and both
+    boards state the cut under the workplace. Where to organize lists the
+    workplaces that cut pay at the close first, those of the most people before
+    the rest.
+  alternatives_rejected:
+    - >-
+      File every step of the country: 5,300 events a period, unread.
+    - >-
+      Tell only cuts above a size: every step is 2.5% of the rate (ADR323,
+      call 38), so a size would tell nothing apart, and E5 allows no chosen
+      number.
+    - >-
+      Tell raises too: a raise follows from a shortage of hands and asks
+      nothing of the organization. The record files it in the county.
+    - >-
+      Stop play for a cut: E6 leaves that to the player, kind by kind, and that
+      setting is not built.
+  related:
+    - ADR323_the_pay_fight
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR340_events_are_the_schema_agenda_items_god_mode_pages
+    - ADR349_a_call_where_the_organization_has_members
+    - ADR360_organize_at_a_county_workplace

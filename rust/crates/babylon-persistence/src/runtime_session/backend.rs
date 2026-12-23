@@ -509,7 +509,10 @@ mod defines_tests {
         assert!(text.contains(
             "\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n"
         ));
-        assert!(text.ends_with("\nmechanize_on_reinvest = true\n"));
+        let switched = text
+            .find("\nmechanize_on_reinvest = true\n")
+            .expect("businesses mechanize in the game (ADR396)");
+        assert!(text[switched..].contains("\n[mechanization]\n"));
         assert!(captured.organizer_config().is_some());
         assert_eq!(
             captured.view().duration,

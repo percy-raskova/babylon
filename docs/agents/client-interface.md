@@ -213,6 +213,20 @@ call `table_room::boards` for the next one.
 screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact, `organizer/doctrine_tips.rs`
 for the lines and `Tip::Arrows` in
 `classes/tooltip.rs` for the class arrows. Keep on the screen only what the player cannot undo.
+**Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
+painter of your own.
+
+- A line of news goes in `workspace_copy::bulletin`. Write one plain sentence on what happened, and
+  leave the figures to the board that holds them.
+- A new practice takes an arm in `action_style::choice`, `glyph` and `stock`. Its card, its glyph and
+  its accent follow on every page.
+- Words on a board are `ui::text` in `theme::PAPER`, with `ObserverFontRole::Display` for a heading. A
+  control is `ui::button`. Words on a printed sheet are `theme::PRINT`.
+- A reading that takes a sheet of its own takes an arm in `report_view.rs`, where the paper is chosen.
+- A flow, a class or an owner in the class hypergraph takes its colour from `visuals::medium_colour`
+  or `scene::class_colour`. A new medium takes a named colour in `observer_theme.rs`.
+- A colour that means something new is a token in `tokens.json`, and
+  `tools/generate_interface_theme.py` writes it into the kit.
 
 **Menu list.** `MenuListSelection` on the list root is the one selection. `RowUnavailable` on a
 row is the one switch for its availability. Do not write `InteractionDisabled` on a row: the

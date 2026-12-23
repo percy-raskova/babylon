@@ -1,26 +1,29 @@
+//! A finite `choose` and its adjacent recognizer load as one typed pair, and
+//! the forecast reads the recognizer's exact preimage (Amendment AJ, ADR248).
+
 use babylon_bsl::probability::TICKET_DENOMINATOR;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_tick::ContentRuleSource;
 
-const SCENARIO: &str = include_str!("../content/scenarios/struggle-spark-conformance.bscn");
-const RULES: &str = include_str!("../content/rules/struggle-spark.bsl");
+const SCENARIO: &str = include_str!("fixtures/engine_choice_recognizer.bscn");
+const RULES: &str = include_str!("fixtures/engine_choice_recognizer.bsl");
 
 fn sources() -> [ContentRuleSource<'static>; 1] {
     [ContentRuleSource {
-        source_id: "rules/struggle-spark.bsl",
+        source_id: "rules/engine_choice_recognizer.bsl",
         source: RULES,
     }]
 }
 
 fn scenario() -> ContentRuleSource<'static> {
     ContentRuleSource {
-        source_id: "scenarios/struggle-spark-conformance.bscn",
+        source_id: "scenarios/engine_choice_recognizer.bscn",
         source: SCENARIO,
     }
 }
 
 #[test]
-fn pilot_loads_as_one_adjacent_typed_kernel_projection_pair() {
+fn the_fixture_loads_as_one_adjacent_typed_kernel_projection_pair() {
     let analysis = babylon_tick::analyze_content_set_sources(scenario(), &[], &sources())
         .expect("the fixture call `analyze_content_set_sources` succeeds for the authored inputs");
     assert_eq!(analysis.rules.len(), 2);
@@ -31,7 +34,7 @@ fn pilot_loads_as_one_adjacent_typed_kernel_projection_pair() {
 }
 
 #[test]
-fn pilot_likelihood_is_the_exact_recognizer_preimage_not_authored_payload() {
+fn the_likelihood_is_the_exact_recognizer_preimage_not_authored_payload() {
     let likelihoods = babylon_tick::forecast_event_likelihoods(
         SCENARIO,
         None,

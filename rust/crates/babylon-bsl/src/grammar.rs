@@ -712,10 +712,8 @@ fn check_one_verbs_field_inits(
         // `defvocabulary` yet — `prepare_rules` (`babylon-tick/src/
         // lib.rs`) threads whatever the scenario declared, which today is
         // always `None`. It becomes reachable the day a real content set
-        // opts in — Task 10's `organization-foundation.bscn` (the
-        // Organization foundation plan) is the first one that will. Live
-        // today for this crate's own direct callers (`check_
-        // field_init_owners`'s unit tests below drive it with a
+        // opts in. Live today for this crate's own direct callers
+        // (`check_field_init_owners`'s unit tests below drive it with a
         // hand-built `ClosedVocabulary`), and for whenever that content
         // lands.
         let (owner_kind, owner_member) =

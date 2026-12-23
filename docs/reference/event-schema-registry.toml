@@ -1,5 +1,10 @@
 ### Event-schema registry — BSL `emit` payloads, tiered by evidence class.
 ###
+### Historical snapshot of 2026-09-01. Its loader and its test left with the
+### Python engine, so nothing checks it. The packs `vitality.bsl`,
+### `solidarity.bsl`, `struggle-spark.bsl` and `lifecycle.bsl` that it cites
+### were retired on 2026-12-23: read them with `git show fef962acd:<path>`.
+###
 ### Theme 7 of the BSL refactor program (C-1 rescope, 2026-08-18). Loaded by
 ### `babylon.sentinels.event_schema_registry.registry.load_registry`; synced
 ### against `EVENT_BUILDERS` by `babylon.sentinels.event_schema_registry.sync`

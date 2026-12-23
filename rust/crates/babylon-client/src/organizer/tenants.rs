@@ -148,8 +148,8 @@ fn append_landlord(
         "\n{}, {} let · rent {} a period, {} asked for an empty one\nBehind on rent · {} · filed on {}, ordered out {}, put out {} this period",
         homes(row.homes),
         human_numbers::grouped(u128::from(row.let_homes)),
-        human_numbers::currency_to_cent(row.sitting_rent_micros),
-        human_numbers::currency_to_cent(row.asking_rent_micros),
+        human_numbers::currency_to_dollar(row.sitting_rent_micros),
+        human_numbers::currency_to_dollar(row.asking_rent_micros),
         homes(row.behind),
         human_numbers::grouped(u128::from(row.filed)),
         human_numbers::grouped(u128::from(row.ordered)),
@@ -161,7 +161,7 @@ fn append_landlord(
         let _ = write!(
             text,
             "\nIts mortgage · {} a period, the rent of {}",
-            human_numbers::currency_to_cent(row.mortgage_due_micros),
+            human_numbers::currency_to_dollar(row.mortgage_due_micros),
             homes(needs)
         );
     } else {
@@ -176,7 +176,7 @@ fn append_landlord(
             text,
             "\nRENT STRIKE · {} withholding, {} put aside, {} so far",
             homes(row.striking),
-            human_numbers::currency_to_cent(row.withheld_micros),
+            human_numbers::currency_to_dollar(row.withheld_micros),
             match row.strike_periods {
                 1 => "1 period".to_owned(),
                 periods => format!("{periods} periods"),
@@ -224,11 +224,10 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
         );
     }
     let _ = write!(text, "\n\n{ACTS}");
-    for many in [false, true] {
-        for landlord in view.county_landlords.iter().filter(|row| row.many == many) {
-            append_landlord(&mut text, known(view, landlord.landlord), landlord);
-        }
+    for landlord in view.county_landlords.iter().filter(|row| row.many) {
+        append_landlord(&mut text, known(view, landlord.landlord), landlord);
     }
+    text.push_str("\n\nLANDLORDS WE CAN ORGANIZE AGAINST");
     text
 }
 
@@ -273,10 +272,16 @@ pub(super) fn landlord_panel(decision: &EventDecision) -> Option<String> {
     )
 }
 
+/// What the rows show: the hours of a visit, and each landlord with its figures once a period has closed.
+type Shown = (
+    u64,
+    Vec<(OrganizerCountyLandlord, Option<OrganizerLandlord>)>,
+);
+
 /// The panel that holds one row of acts for each landlord with one door to knock at.
 #[derive(Component, Default)]
 pub(super) struct LandlordRows {
-    shown: Option<(u64, Vec<OrganizerCountyLandlord>)>,
+    shown: Option<Shown>,
 }
 
 /// The panel of rows, empty until a view names the county's landlords.
@@ -288,7 +293,7 @@ pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
     ));
 }
 
-/// Rebuilds the rows when the view names other landlords or other hours.
+/// Rebuilds the rows when the view names other landlords, other figures of theirs or other hours.
 fn sync_rows(
     client: Res<OrganizerClient>,
     mut panels: Query<(Entity, &mut LandlordRows)>,
@@ -296,7 +301,8 @@ fn sync_rows(
 ) {
     let shown = client.view.as_ref().map(|view| {
         let rows = view.county_landlords.iter().filter(|row| !row.many);
-        (view.contact_hours, rows.cloned().collect::<Vec<_>>())
+        let rows = rows.map(|row| (row.clone(), known(view, row.landlord).cloned()));
+        (view.contact_hours, rows.collect::<Vec<_>>())
     });
     for (panel, mut rows) in &mut panels {
         if rows.shown == shown {
@@ -308,17 +314,25 @@ fn sync_rows(
             continue;
         };
         commands.entity(panel).with_children(|panel| {
-            for row in landlords {
-                spawn_row(panel, row, *hours);
+            for (row, figures) in landlords {
+                spawn_row(panel, row, figures.as_ref(), *hours);
             }
         });
     }
 }
 
-fn spawn_row(panel: &mut ChildSpawnerCommands, row: &OrganizerCountyLandlord, hours: u64) {
+/// One landlord: its name and figures, and under them what we can do at its homes.
+fn spawn_row(
+    panel: &mut ChildSpawnerCommands,
+    row: &OrganizerCountyLandlord,
+    figures: Option<&OrganizerLandlord>,
+    hours: u64,
+) {
     let landlord = row.landlord;
+    let mut reading = String::new();
+    append_landlord(&mut reading, figures, row);
     panel.spawn(ui::column()).with_children(|entry| {
-        entry.spawn(ui::text(row.label.clone(), 15.0, theme::PAPER));
+        entry.spawn(ui::text(reading.trim_start(), 15.0, theme::PAPER));
         entry.spawn(ui::row()).with_children(|acts| {
             for (label, choice) in [
                 (

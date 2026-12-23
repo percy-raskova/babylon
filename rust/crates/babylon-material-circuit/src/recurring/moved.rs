@@ -26,6 +26,7 @@ use babylon_kernel::currency::Currency;
 
 use super::firms::{self, Accepted, Market, StockKey};
 use crate::clearing::MarketMoment;
+use crate::financial::credit::Owing;
 use crate::{
     CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState, OrderId,
     OutboundOrderId, ReplenishmentPolicy, SiteId,
@@ -208,6 +209,7 @@ impl Pass {
     fn round(
         &mut self,
         state: &MaterialCircuitState,
+        owing: &Owing,
         policies: &[ReplenishmentPolicy],
     ) -> Result<bool> {
         let mut asks: BTreeMap<StockKey, Vec<(StockKey, usize, u64)>> = BTreeMap::new();
@@ -229,7 +231,9 @@ impl Pass {
                 .collect();
             let asking = buyers.entry(key.0).or_insert_with(Asking::new);
             for (&(index, seller), part) in open.iter().zip(split(wanting.unmet, &weights)) {
-                asking.purse = asking.purse.min(firms::spendable(state, &policies[index])?);
+                asking.purse = asking
+                    .purse
+                    .min(firms::spendable(state, owing, &policies[index])?);
                 asking.rows.push((key, index, seller));
                 asking.parts.push(part);
                 asking.quotes.push(self.quotes[&seller].micro_units());
@@ -296,7 +300,7 @@ pub(super) fn move_unmet(
     let mut pass = Pass::read(policies, accepted, &moving, market)?;
     // A round that moves something either ends a maker or sells every ask, so the makers bound the rounds.
     for _ in 0..=moving.open.len() {
-        if !pass.round(state, policies)? {
+        if !pass.round(state, &accepted.owing, policies)? {
             break;
         }
     }

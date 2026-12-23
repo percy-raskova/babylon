@@ -34,6 +34,8 @@ use std::time::{Duration, Instant};
 use strike_reading::StrikeReading;
 use uuid::Uuid;
 
+#[path = "support/bills_reading.rs"]
+mod bills_reading;
 #[path = "support/capacity_chain.rs"]
 mod capacity_chain;
 #[path = "support/country_bands.rs"]
@@ -3440,8 +3442,8 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     }
 }
 
-/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS=on` adds bills
-/// between businesses (PER-393) for a measuring run.
+/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
+/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands.
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
 }
@@ -3459,11 +3461,23 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
 }
 
 fn game_defines() -> Vec<u8> {
-    let mut side = OPENING_GAME.to_vec();
-    if std::env::var("BABYLON_TICK_BILLS").is_ok_and(|text| text == "on") {
-        side.extend_from_slice(b"\n[credit]\nbills = true\n");
+    let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
+        .expect("the game's defines are text");
+    let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
+        return defines.into_bytes();
+    };
+    let (on, off) = ("\nbills = true\n", "\nbills = false\n");
+    assert_eq!(
+        defines.matches(on).count() + defines.matches(off).count(),
+        1,
+        "the game's one switch of bills"
+    );
+    match asked.as_str() {
+        "on" => defines.replace(off, on),
+        "off" => defines.replace(on, off),
+        other => panic!("BABYLON_TICK_BILLS is on or off, not {other}"),
     }
-    RecordedWorld::Game.defines(&side)
+    .into_bytes()
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {

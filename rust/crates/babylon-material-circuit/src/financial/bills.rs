@@ -152,23 +152,75 @@ fn plus(a: Currency, b: i128) -> Result<Currency> {
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 
-/// A maker's payroll floor: the highest cash floor of its own restocking rows, which the opening sets to the
-/// maker's payroll; nothing for a maker that restocks nothing.
-fn payroll_floor(policies: &[ReplenishmentPolicy], maker: SiteId) -> i128 {
-    policies
-        .iter()
-        .filter(|p| p.buyer_site_id == maker)
-        .map(|p| p.cash_floor.micro_units())
-        .max()
-        .unwrap_or(0)
-        .max(0)
+/// What each business owes on its bills, due and overdue. The makers are paid at the next open before wages, so
+/// money a business owes on bills is not money it can plan on, keep for machines or pay its owners (ADR398).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Owing(BTreeMap<SiteId, i128>);
+
+impl Owing {
+    /// What the state's bills add up to, by debtor.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn of(bills: &[Bill]) -> Result<Self> {
+        let mut rows = BTreeMap::new();
+        for bill in bills {
+            let sum = rows.entry(bill.debtor).or_insert(0_i128);
+            *sum = sum
+                .checked_add(owed(bill)?)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        Ok(Self(rows))
+    }
+
+    /// What `site` owes.
+    pub(crate) fn by(&self, site: SiteId) -> i128 {
+        self.0.get(&site).copied().unwrap_or(0)
+    }
+
+    /// What is left of `cash` once `site` has paid its bills; under nothing where they are more than it holds.
+    pub(crate) fn after_bills(&self, site: SiteId, cash: i128) -> i128 {
+        cash.saturating_sub(self.by(site))
+    }
 }
 
-/// What a maker may extend this buyer on terms now: its cash above its payroll floor, nothing where the buyer owes
-/// it an overdue bill or the maker is the buyer. Credit extended earlier in the pass has already left its cash.
+/// What the makers of a restocking pass keep of their cash before they sell on terms.
+#[derive(Debug)]
+pub(crate) struct Lending {
+    /// The money each maker opens its next period on (ADR383), its captured payroll floor at least.
+    keeps: BTreeMap<SiteId, i128>,
+}
+
+impl Lending {
+    /// Read as the pass begins.
+    ///
+    /// # Errors
+    /// What the reading of the crews refuses.
+    pub(crate) fn of(
+        catalog: &MaterialCatalog,
+        state: &MaterialCircuitState,
+        policies: &[ReplenishmentPolicy],
+    ) -> Result<Self> {
+        let mut keeps = if crate::recurring::crews::asked_for(catalog) {
+            crate::recurring::crews::standing(catalog, state)?
+        } else {
+            BTreeMap::new()
+        };
+        for policy in policies {
+            let kept = keeps.entry(policy.buyer_site_id).or_insert(0);
+            *kept = policy.cash_floor.micro_units().max(*kept);
+        }
+        Ok(Self { keeps })
+    }
+}
+
+/// What a maker may extend this buyer on terms now: its cash above what it opens its next period on and owes on
+/// its own bills, nothing where the buyer owes it an overdue bill or the maker is the buyer. Credit extended
+/// earlier in the pass has already left its cash.
 pub(crate) fn room(
     state: &MaterialCircuitState,
-    policies: &[ReplenishmentPolicy],
+    lending: &Lending,
+    owing: &Owing,
     maker: SiteId,
     buyer: SiteId,
 ) -> Result<i128> {
@@ -185,7 +237,8 @@ pub(crate) fn room(
         return Ok(0);
     }
     let cash = economy.book.cash(AccountId::Site(maker))?.micro_units();
-    Ok(cash.saturating_sub(payroll_floor(policies, maker)).max(0))
+    let kept = lending.keeps.get(&maker).copied().unwrap_or(0);
+    Ok(owing.after_bills(maker, cash).saturating_sub(kept).max(0))
 }
 
 /// Deal `room` over the buyers' `shortfalls` in proportion, rounded down, the units of money left over one each to

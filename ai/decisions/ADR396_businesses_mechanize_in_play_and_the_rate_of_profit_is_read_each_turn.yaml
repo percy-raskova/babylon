@@ -66,15 +66,20 @@ ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn:
     fundamental theorem (ADR365) read from the side of capital.
   measured: |
     A pair of runs on the real tick with nobody acting, session
-    `adjusted/national-tick`, with mechanization and without. At period 32 of
-    52: 1,606 businesses have mechanized, in 2,975 steps, the first at
-    period 9 to 12. The counties' people at work are 148.8 million against
-    153.3 (162.6 at the opening). The worst turn is -3.8 per cent (-2.4
-    without) and the worst year -8.2 (-6.5), inside ADR343's 6 and 15.
-    Hours held as machines and stock for each hour worked are 4.78 against
-    4.61. The world's rate of profit is 6.6 per cent against 5.5: the
-    exploitation of labour rises with the composition and so far outweighs
-    it, which is the first of the counteracting causes of chapter 14.
+    `adjusted/national-tick`, 52 periods, with mechanization and without. At
+    the end 2,208 businesses have mechanized, in 5,826 steps, the first at
+    period 9 to 12. The counties' people at work are 135.8 million against
+    151.6 (162.6 at the opening). The worst turn is -3.8 per cent (-2.4
+    without), the worst year -8.2 (-6.5), and the lowest of the first 26
+    periods -7.2 (-5.3), inside ADR343's 6, 15 and 15. Hours held as machines
+    and stock for each hour worked are 5.06 against 4.65. The world's rate of
+    profit does not move one way: the pair stays within 0.3 points to period
+    29, the mechanized run is higher at 30 to 34 by up to 1.1, lower in most
+    of 44 to 51 by up to 0.7, and higher again at 52 (6.2 per cent against
+    5.9).
+    The composition rises throughout; the exploitation of labour rises with it
+    and in some periods outweighs it, the first of the counteracting causes of
+    chapter 14. Four years are too short to call either the tendency.
   alternatives_rejected:
     - >-
       Work out the rate in the reader or the client: the game would show a

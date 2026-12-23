@@ -3664,6 +3664,69 @@ fn a_buyer_abroad_can_order_from_every_region() {
     assert!(trading > 500, "{trading} buyers of a good abroad");
 }
 
+/// ADR395: under the setting a buyer in a dependency that takes a stored good from its own place can also order
+/// it from three makers in the counties and one in every region abroad, a unit each, and asks no more in all.
+#[test]
+fn a_buyer_in_a_dependency_can_order_from_the_counties_and_the_regions() {
+    #[derive(Default)]
+    struct Ways {
+        asked: u64,
+        own: u64,
+        counties: Vec<u64>,
+        regions: BTreeMap<EconomicLocation, u64>,
+    }
+    let ways = |opening: &EconomicOpening| {
+        let places: BTreeMap<SiteId, EconomicLocation> = opening
+            .sites
+            .iter()
+            .map(|site| (site.site_id, site.location))
+            .collect();
+        let mut found: BTreeMap<_, Ways> = BTreeMap::new();
+        for row in &opening.policies.replenishment {
+            let at = places[&row.buyer_site_id];
+            if !matches!(at, EconomicLocation::Dependency(_)) {
+                continue;
+            }
+            let ways = found
+                .entry((row.buyer_site_id, row.good_id, row.unit_id))
+                .or_default();
+            ways.asked += row.maximum_purchase;
+            match places[&row.supplier_site_id] {
+                from if from == at => ways.own += row.maximum_purchase,
+                EconomicLocation::County(_) => ways.counties.push(row.maximum_purchase),
+                from @ EconomicLocation::Foreign(_) => {
+                    *ways.regions.entry(from).or_default() += row.maximum_purchase;
+                }
+                other @ EconomicLocation::Dependency(_) => {
+                    panic!("a dependency buys from {other:?}")
+                }
+            }
+        }
+        found
+    };
+    let with = ways(captured_with_adjustment(Adjustment::On).opening());
+    let without = ways(captured_with_adjustment(Adjustment::Off).opening());
+    let mut reached = 0;
+    for (key, ways) in &with {
+        let Some(before) = without.get(key).filter(|before| before.own > 0) else {
+            continue;
+        };
+        assert_eq!(ways.asked, before.asked, "a buyer asks no more in all");
+        assert!(before.counties.is_empty() && before.regions.is_empty());
+        assert!(ways.counties.iter().all(|&units| units <= 2));
+        assert!(
+            ways.counties.len() <= 6,
+            "three makers for each of two needs"
+        );
+        assert!(ways.regions.values().all(|&units| units <= 2));
+        reached += usize::from(ways.counties.len() >= 3 && ways.regions.len() == 12);
+    }
+    assert!(
+        reached > 100,
+        "{reached} buyers of a good in the dependencies"
+    );
+}
+
 /// The money of a compiled opening: every account's cash and every reserve.
 fn compiled_money(compiled: &CompiledEconomicOpening) -> i128 {
     let CircuitAccounting::Monetary(economy) = &compiled.state.accounting else {

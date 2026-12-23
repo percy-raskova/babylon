@@ -38,6 +38,8 @@ OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 # The runtime's database statement timeout is 120 seconds. EOF/Stop gets time
 # to finish a transaction before any exact-child termination is attempted.
 RUNTIME_SHUTDOWN_GRACE_SECONDS = 150
+# The name that tools/release/package_linux.py gives the image: the start of its own digest.
+DATABASE_IMAGE = re.compile(r"babylon-postgres:[0-9a-f]{16}")
 RUNTIME_SESSION_PROTOCOL_VERSION: int = 24
 ADVANCE_STAGES = (
     "preparing_commitments",
@@ -86,6 +88,37 @@ def distribution_compose(root: Path) -> list[str]:
         "--env-file",
         "/dev/null",
     ]
+
+
+def load_database_image(root: Path, environment: Mapping[str, str]) -> None:
+    """Give Docker the finished database image that came with this download, once.
+
+    The image was built, scanned and played before release (ADR401), so the player's computer builds and
+    fetches nothing. Its name carries its own digest: a changed image has another name.
+    """
+    try:
+        manifest = json.loads((root / "release.json").read_text(encoding="utf-8"))
+        image = manifest["database_image"]
+        if not isinstance(image, str) or DATABASE_IMAGE.fullmatch(image) is None:
+            raise ValueError("invalid database image name")
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise ObserverLaunchError("cannot read this distribution's database image") from error
+    inspect = ["docker", "image", "inspect", "--format", "{{.Id}}", image]
+    try:
+        present = subprocess.run(
+            inspect, cwd=root, env=dict(environment), capture_output=True, timeout=30, check=False
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ObserverLaunchError("Docker does not answer") from error
+    if present.returncode == 0:
+        return
+    print("Setting up the game's database. This happens once.", file=sys.stderr, flush=True)
+    _run(
+        ["docker", "load", "--quiet", "--input", str(root / "docker" / "database-image.tar.gz")],
+        root,
+        environment,
+        "loading the game's database",
+    )
 
 
 def player_data(environment: Mapping[str, str]) -> Path:
@@ -216,11 +249,11 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
         common[variable] = str(base / "babylon-preview" / version)
     try:
         compose = distribution_compose(root)
+        load_database_image(root, common)
         _run(
             [
                 *compose,
                 "up",
-                "--build",
                 "--detach",
                 "--wait",
                 "--wait-timeout",
@@ -245,8 +278,7 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
             raise ValueError("Docker did not return one loopback port")
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         raise ObserverLaunchError(
-            "cannot prepare this preview's local Docker database. The first launch of a version"
-            " needs the internet; the lines above say what stopped it."
+            "cannot prepare this preview's local Docker database; the lines above say what stopped it."
         ) from error
     parameters = _target_parameters(DEFAULT_RUNTIME_DSN)
     parameters["port"] = match[1]

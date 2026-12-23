@@ -173,6 +173,8 @@ see how much.
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
+| [ADR402](ADR402_babylon_keeps_a_copy_of_city_pds_model.yaml) | 2026-12-23 | accepted | Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone |  |
+| [ADR401](ADR401_a_release_carries_its_finished_parts.yaml) | 2026-12-23 | accepted | A download carries its database image finished and scanned, the release run is rehearsed every night, and one gate holds every pin |  |
 | [ADR400](ADR400_pay_cuts_are_the_countys_news.yaml) | 2026-12-23 | accepted | The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay |  |
 | [ADR391](ADR391_the_first_launch_fetches_city_pds_model.yaml) | 2026-12-23 | accepted | The first launch fetches City PD's decision model, and a computer that cannot run it keeps the rotation |  |
 | [ADR390](ADR390_babylon_ships_as_a_debian_package.yaml) | 2026-12-23 | accepted | Babylon ships as a Debian package built from the qualified download, and it changes no account and no save |  |

@@ -127,7 +127,7 @@ def test_container_image_scan_is_blocking_and_fail_closed() -> None:
     )
     scan = next(step for step in job["steps"] if step.get("name") == "Scan the built image")
 
-    # A cached layer would hide what a first launch installs today.
+    # A cached layer would hide what this download ships today.
     build = next(step for step in job["steps"] if "bake-action@" in step.get("uses", ""))
     assert "babylon-pg.no-cache=true" in build["with"]["set"]
     assert "cache-from" not in build["with"]["set"]
@@ -142,6 +142,56 @@ def test_container_image_scan_is_blocking_and_fail_closed() -> None:
         "exit-code": "1",
         "cache": "true",
     }
+
+
+@pytest.mark.parametrize(
+    ("workflow_name", "scan_job", "package_job"),
+    [("main.yml", "trivy-image", "native-package"), ("debian-package.yml", "image", "package")],
+)
+def test_the_package_ships_the_very_image_that_passed_the_scan(
+    workflow_name: str, scan_job: str, package_job: str
+) -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows" / workflow_name).read_text())["jobs"]
+    names = [step.get("name") for step in jobs[scan_job]["steps"]]
+    order = [
+        "Build babylon-pg with every published fix",
+        "Scan the built image",
+        "Write the scanned image for the download",
+        "Hand the scanned image to the package",
+    ]
+    assert [name for name in names if name in order] == order
+    scan, hand_over = jobs[scan_job]["steps"][-3], jobs[scan_job]["steps"][-1]
+    assert all("if" not in step for step in jobs[scan_job]["steps"])
+    assert scan["with"]["image-ref"] == "babylon-pg:ci"
+    assert scan_job in jobs[package_job]["needs"]
+    steps = {step.get("name"): step for step in jobs[package_job]["steps"]}
+    taken = steps["Take the scanned database image"]["with"]
+    assert taken["name"] == hand_over["with"]["name"] == "database-image"
+    assert f"--database-image {taken['path']}" in steps["Assemble the versioned download"]["run"]
+
+
+def test_the_nightly_rehearsal_starts_the_release_run_and_reports_it() -> None:
+    path = ROOT / ".github/workflows/nightly-release-run.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    triggers = _triggers(workflow)
+    assert set(triggers) == {"schedule", "workflow_dispatch", "workflow_run"}
+    assert triggers["workflow_run"] == {
+        "workflows": [_workflow()["name"]],
+        "types": ["completed"],
+    }
+    assert workflow["permissions"] == {}
+    start, report = workflow["jobs"]["start"], workflow["jobs"]["report"]
+    assert start["permissions"] == {"actions": "write"}
+    assert "workflows/main.yml/dispatches" in start["steps"][0]["run"]
+    assert "-f ref=dev" in start["steps"][0]["run"]
+    # Only a run on dev itself speaks for dev: a release pull request has its own checks.
+    assert "github.event.workflow_run.event == 'workflow_dispatch'" in report["if"]
+    assert "github.event.workflow_run.head_branch == 'dev'" in report["if"]
+    assert report["permissions"] == {"actions": "read", "contents": "read", "issues": "write"}
+    checkout, step = report["steps"]
+    assert checkout["with"] == {"ref": "dev", "persist-credentials": False}
+    assert step["run"] == "python3 tools/nightly_suite_issue.py"
+    assert step["env"]["SUITE_NAME"] == "release run"
 
 
 def test_retired_ai_suite_has_no_qualification_job() -> None:
@@ -164,7 +214,10 @@ def test_workflow_emits_every_qualification_context_once() -> None:
     assert len(names) == len(set(names))
     assert set(names) == set(expected)
     for job_id, job in jobs.items():
-        if job_id != "event-contract":
+        if job_id == "native-package":
+            # The package carries the image that passed the scan, so a failed scan stops it.
+            assert job["needs"] == ["event-contract", "trivy-image"]
+        elif job_id != "event-contract":
             assert job["needs"] == ["event-contract"]
 
 

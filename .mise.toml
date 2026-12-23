@@ -92,7 +92,8 @@ description = "One-shot bootstrap for a fresh clone: toolchain + deps + hooks + 
 run = """
 set -e
 mise install --locked
-rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
+CHANNEL="$(sed -n 's/^channel = "\\(.*\\)"$/\\1/p' rust/rust-toolchain.toml)"
+rustup toolchain install "$CHANNEL" --profile minimal --component rustfmt --component clippy
 uv sync --frozen
 uv run --frozen python tools/install_git_hooks.py
 mise run db:up
@@ -137,7 +138,7 @@ run = "uv run yamllint -c .yamllint.yaml ."
 
 [tasks."lint:md"]
 description = "Lint Markdown files"
-run = "npx markdownlint --config .markdownlint.yaml '**/*.md' --ignore 'CHANGELOG.md' --ignore 'brainstorm/**' --ignore '.venv/**'"
+run = "uv run --frozen pre-commit run markdownlint --all-files"
 
 [tasks.check]
 description = "Canonical non-mutating local gate: hosted static checks plus governance, ADR catalog, and unit tests"
@@ -145,7 +146,7 @@ depends = ["check:static", "check:governance-mass", "check:adr-catalog", "test:u
 
 [tasks."check:static"]
 description = "Hosted Fast Gate leaves, reusable locally without source rewrites or reference data"
-depends = ["check:hygiene", "check:decisions-ledger", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
+depends = ["check:hygiene", "check:decisions-ledger", "check:pins", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
 
 [tasks."check:full-local"]
 description = "Canonical check plus workstation data-path and reference-catalog probes"
@@ -162,6 +163,13 @@ depends = ["lint:check", "format:check", "typecheck"]
 [tasks."check:lock"]
 description = "Verify uv.lock matches project metadata without frozen-mode masking"
 run = "env -u UV_FROZEN uv lock --check"
+
+[tasks."check:pins"]
+description = "Pin gate: toolchain, actions, images, system packages, player downloads and Dependabot cover (docs/agents/dependencies.md)"
+run = [
+  "tools/check_release_pins.sh",
+  "uv run --frozen python tools/check_dependency_pins.py",
+]
 
 [tasks."check:hygiene"]
 description = "Repo-hygiene gate: root allowlist, ignore-consistency, blob sizes (program 14)"

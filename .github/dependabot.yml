@@ -79,7 +79,11 @@ updates:
   # Run a day after the Python batch so each ecosystem gets its own CI queue.
   # ==========================================================================
   - package-ecosystem: "github-actions"
-    directory: "/"
+    # "/" reads only .github/workflows. The composite actions need their own entry: without it they
+    # stayed three releases behind the workflows until December 2026.
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
       day: "tuesday"
@@ -128,6 +132,28 @@ updates:
     ignore:
       - dependency-name: "postgis/postgis"
         update-types: ["version-update:semver-major"]
+
+  # ==========================================================================
+  # Commit hooks that uv.lock does not pin — monthly, one pull request.
+  # ==========================================================================
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+      time: "09:00"
+      timezone: "America/New_York"
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(deps-dev)"
+    labels:
+      - "dependencies"
+    groups:
+      hooks-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
 
   # ==========================================================================
   # Rust workspace (cargo) — ADR181 R6: 355 locked crates previously had no

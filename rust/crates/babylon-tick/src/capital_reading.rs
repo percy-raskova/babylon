@@ -227,7 +227,7 @@ pub enum CapitalReadingError {
     /// A body carries no readable scope.
     Scope(NodeId),
     /// The hours of the workplaces could not be summed.
-    Hours(ProfitRateError),
+    Hours(Box<ProfitRateError>),
     /// A sum leaves its exact range.
     Arithmetic,
     Effect {
@@ -235,6 +235,10 @@ pub enum CapitalReadingError {
         message: String,
     },
     Audit(ContractError),
+}
+
+fn hours_refused(error: ProfitRateError) -> CapitalReadingError {
+    CapitalReadingError::Hours(Box::new(error))
 }
 
 impl std::fmt::Display for CapitalReadingError {
@@ -399,7 +403,7 @@ fn by_county(
             .or_default()
             .0
             .add(hours)
-            .map_err(CapitalReadingError::Hours)?;
+            .map_err(hours_refused)?;
     }
     let moves =
         PlaceMoves::new(receipts.adjustments).map_err(|_| CapitalReadingError::Arithmetic)?;
@@ -441,7 +445,7 @@ pub fn apply_capital_reading(
         let mut hours = SiteCapital::default();
         let mut people = 0_u64;
         for (_, (sites, employed)) in counties.iter().filter(|(county, _)| scope.holds(**county)) {
-            hours.add(sites).map_err(CapitalReadingError::Hours)?;
+            hours.add(sites).map_err(hours_refused)?;
             people = people
                 .checked_add(*employed)
                 .ok_or(CapitalReadingError::Arithmetic)?;

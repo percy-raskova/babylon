@@ -122,10 +122,10 @@ impl ClassGraph {
 
     /// The rate of profit of the period, the same in both views; `None` for a period kept before the
     /// capital bodies were seeded.
-    pub(crate) const fn capital(&self) -> Option<&CapitalReading> {
+    pub(crate) fn capital(&self) -> Option<&CapitalReading> {
         match self {
-            Self::Full(graph) => graph.capital.as_ref(),
-            Self::Public(graph) => graph.capital.as_ref(),
+            Self::Full(graph) => graph.capital.as_deref(),
+            Self::Public(graph) => graph.capital.as_deref(),
         }
     }
 

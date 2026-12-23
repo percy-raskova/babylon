@@ -302,7 +302,7 @@ pub struct CountyClassGraph {
     pub links: Vec<ClassLink>,
     /// The rate of profit of the world, the country, abroad and the home county, whatever the county
     /// (ADR396); `None` for a period kept before the capital bodies were seeded.
-    pub capital: Option<CapitalReading>,
+    pub capital: Option<Box<CapitalReading>>,
 }
 
 /// The least count of units over which a sum is a public statistic.
@@ -370,7 +370,7 @@ pub struct PublicClassGraph {
     pub links: Vec<PublicClassLink>,
     /// The rate of profit of the world, the country, abroad and the home county (ADR396): sums over
     /// whole economies, which name no workplace.
-    pub capital: Option<CapitalReading>,
+    pub capital: Option<Box<CapitalReading>>,
 }
 
 /// One stored membership: the member's local name, its `f64` fields as stored bits, and its
@@ -997,7 +997,7 @@ pub fn aggregate(
             })
         },
         links,
-        capital: capital_bodies::read(&stored.capital)?,
+        capital: capital_bodies::read(&stored.capital)?.map(Box::new),
     })
 }
 
@@ -1086,7 +1086,7 @@ pub fn aggregate_public(
             companies
         },
         links,
-        capital: capital_bodies::read(&stored.capital)?,
+        capital: capital_bodies::read(&stored.capital)?.map(Box::new),
     })
 }
 

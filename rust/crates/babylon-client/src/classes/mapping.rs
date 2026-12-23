@@ -965,7 +965,7 @@ pub(crate) mod fixture {
                 link(Ownership, Owner("forge-motor".into()), 3_500),
                 link(Ownership, Rest, 9_000),
             ],
-            capital: Some(profit::fixture::capital()),
+            capital: Some(Box::new(profit::fixture::capital())),
         }
     }
 

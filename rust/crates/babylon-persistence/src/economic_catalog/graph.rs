@@ -70,6 +70,43 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
         .collect()
 }
 
+/// The county a workplace stands in, as a number, where the capital reading counts it (ADR396); 0 for a workplace
+/// abroad or in a dependency.
+fn county_fips(location: EconomicLocation) -> Result<u64> {
+    match location {
+        EconomicLocation::County(county) => county
+            .geoid()
+            .as_str()
+            .parse()
+            .map_err(|_| EconomicCatalogError::Identity),
+        EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => Ok(0),
+    }
+}
+
+/// What a workplace's node holds at the opening: the hours it did not keep, its county where the graph carries the
+/// class layer, and what the stop rule remembers of it where people look for work in their place.
+fn workplace_fields(
+    location: EconomicLocation,
+    unretained_hours: u64,
+    class_layer: bool,
+    seeks_in_place: bool,
+) -> Result<Vec<SeedAttribute>> {
+    let mut fields = vec![attribute(
+        "business/previous-unretained-labor-hours",
+        unretained_hours,
+    )?];
+    if class_layer {
+        fields.push(attribute("business/county-fips", county_fips(location)?)?);
+    }
+    if seeks_in_place {
+        // The stop rule's memory (PER-371): free, with nothing counted.
+        for field in STANDING_FIELDS {
+            fields.push(attribute(field, 0)?);
+        }
+    }
+    Ok(fields)
+}
+
 pub(super) fn national_seed(
     scope: &str,
     opening: &EconomicOpening,
@@ -105,28 +142,12 @@ pub(super) fn national_seed(
         let pool = pools
             .get(&site.subject)
             .ok_or(EconomicCatalogError::Opening("absent workplace memory"))?;
-        let mut fields = vec![attribute(
-            "business/previous-unretained-labor-hours",
+        let fields = workplace_fields(
+            site.location,
             pool.previous_unretained_hours,
-        )?];
-        if sources.class_hypergraph {
-            // Where the capital reading counts the workplace (ADR396).
-            let fips = match site.location {
-                EconomicLocation::County(county) => county
-                    .geoid()
-                    .as_str()
-                    .parse()
-                    .map_err(|_| EconomicCatalogError::Identity)?,
-                EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => 0,
-            };
-            fields.push(attribute("business/county-fips", fips)?);
-        }
-        if seeks_in_place {
-            // What the stop rule remembers of a workplace (PER-371): free, with nothing counted.
-            for field in STANDING_FIELDS {
-                fields.push(attribute(field, 0)?);
-            }
-        }
+            sources.class_hypergraph,
+            seeks_in_place,
+        )?;
         nodes.push(node(scope, &site.subject, "BUSINESS", fields)?);
     }
     if sites != pools.keys().copied().collect() {

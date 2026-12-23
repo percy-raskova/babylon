@@ -266,8 +266,8 @@ fn a_graph_without_capital_bodies_is_left_alone() {
     let effects = fixture
         .read(&sites, &receipts())
         .expect("a graph without the bodies reads nothing");
-    assert!(effects.writes().is_empty());
-    assert!(effects.into_audit_receipts().is_empty());
+    assert_eq!(effects.writes(), []);
+    assert_eq!(effects.into_audit_receipts(), []);
 }
 
 #[test]

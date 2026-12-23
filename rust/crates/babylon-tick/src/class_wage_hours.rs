@@ -70,7 +70,7 @@ pub enum WageHoursError {
     /// A household's window left its range.
     Window(ClassHoursError),
     /// The workplaces' hours of capital could not be read from the ledger's fold.
-    Capital(ProfitRateError),
+    Capital(Box<ProfitRateError>),
 }
 
 /// Each household's window totals this period: the hours back through wages and the wages of its last
@@ -120,7 +120,7 @@ pub fn read_carried(
         .ok_or(WageHoursError::Claim(ClaimError::Arithmetic))?;
     let capital =
         capital_reading::read_sites(catalog, &view, transition, &edges, &closing, commanded)
-            .map_err(WageHoursError::Capital)?;
+            .map_err(|error| WageHoursError::Capital(Box::new(error)))?;
     add_visits(&mut households, &transition.agency_attendance)?;
     let slices = period_slices(&households, &transition.wage_accruals)?;
     let next =

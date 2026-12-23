@@ -303,35 +303,9 @@ fn a_service_where_people_were_let_go_and_a_plan_of_nothing_where_people_work_ar
     );
 }
 
-/// One worker's row at `site`: at work at the open and at the close.
-fn staffed(site: SiteId, open: u64, close: u64) -> StaffingMemberReceipt {
-    let force = open.max(close);
-    StaffingMemberReceipt {
-        period: 3,
-        pool_id: StaffingPoolId::from_bytes(site.as_bytes()),
-        site_id: site,
-        unit_id: UnitId::from_bytes([8; 32]),
-        member: StaffingMemberBinding::try_new(
-            StaffingMemberId::from_bytes(site.as_bytes()),
-            FinalDemandPrincipalId::from_bytes([5; 32]),
-            "county:26163".parse().expect("the fixture county parses"),
-            force,
-        )
-        .expect("the fixture member is admitted"),
-        hours_per_person: 160,
-        opening_employed: open,
-        opening_reserve: force - open,
-        hires: close.saturating_sub(open),
-        separations: open.saturating_sub(close),
-        closing_employed: close,
-        closing_reserve: force - close,
-        next_opening_hours: close * 160,
-    }
-}
-
 #[test]
 fn a_step_taken_shows_at_once_and_one_long_in_use_only_where_people_went() {
-    let (paid, came, shed, grew) = (site(1), site(2), site(3), site(4));
+    let (paid, came, shed, kept) = (site(1), site(2), site(3), site(4));
     let step = |stage| ProductionTechniqueStep {
         process_id: "process".to_owned(),
         stage,
@@ -339,7 +313,7 @@ fn a_step_taken_shows_at_once_and_one_long_in_use_only_where_people_went() {
         hours_after: 90,
     };
     let mut receipts = test_support::material_receipts(3);
-    receipts.staffing_members = vec![staffed(shed, 10, 9), staffed(grew, 9, 10)];
+    receipts.staffing_members = vec![staffed(shed, 10, 9), staffed(kept, 10, 10)];
     let causes = super::project(
         &receipts,
         |_, _| None,
@@ -348,7 +322,7 @@ fn a_step_taken_shows_at_once_and_one_long_in_use_only_where_people_went() {
             (paid, step(ProductionTechniqueStage::PaidFor)),
             (came, step(ProductionTechniqueStage::CameIn)),
             (shed, step(ProductionTechniqueStage::InUse)),
-            (grew, step(ProductionTechniqueStage::InUse)),
+            (kept, step(ProductionTechniqueStage::InUse)),
         ],
     );
     let expected = |site, stage| ProductionWorkplaceCause {

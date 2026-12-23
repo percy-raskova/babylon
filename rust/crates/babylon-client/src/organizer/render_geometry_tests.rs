@@ -338,7 +338,11 @@ fn the_county_entry_buttons_leave_the_period_dispatch_sixty_pixels_at_the_standa
         .iter(world)
         .filter(|(text, _)| labels.contains(&text.0.as_str()))
         .count();
-    assert_eq!(shown, labels.len(), "all four entry buttons are spawned");
+    assert_eq!(
+        shown,
+        2 * labels.len(),
+        "the dispatch and All practices each hold all four entry buttons"
+    );
     assert!(
         height >= 60.0,
         "the period dispatch keeps {height} px; it needs at least 60"

@@ -276,6 +276,11 @@ fn assert_round_trip(
     )
     .expect("bound bytes satisfy full external canonical admission");
     assert_eq!(&reopened, register);
+    let rebound = register
+        .clone()
+        .with_city_pd_resolver(catalog, &fixture.resolver)
+        .expect("an admitted register takes the destination graph's resolver");
+    assert_eq!(&rebound, register);
 }
 
 #[test]
@@ -352,6 +357,12 @@ fn compatible_foreign_catalog_bindings_match_full_material_readmission() {
                 MaterialCircuitError::WireDomain
             )),
             "readmission must actually capture the foreign catalog identity",
+        );
+        assert_eq!(
+            register
+                .clone()
+                .with_city_pd_resolver(&fixture.catalog, &fixture.resolver),
+            Err(MaterialWorldError::Wire),
         );
     }
 }

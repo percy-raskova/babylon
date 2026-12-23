@@ -283,6 +283,31 @@ fn report_answers_render_initially_and_last_evidence_is_reachable_at_actual_inte
     }
 }
 
+/// A board left half way down does not open the next one there.
+#[test]
+fn each_board_opens_at_its_first_line() {
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    let body = part(&mut app, TextPart::InspectorBody);
+    let reading = app
+        .world()
+        .get::<ChildOf>(body)
+        .expect("the boards' reading")
+        .parent();
+    let offset = |app: &App| app.world().get::<ScrollPosition>(reading).map(|at| at.0.y);
+    support::show(&mut app, Place::Organizer(OrganizerInspector::Practices));
+    settle(&mut app);
+    app.world_mut()
+        .get_mut::<ScrollPosition>(reading)
+        .expect("a scroll position")
+        .0
+        .y = 40.0;
+    settle(&mut app);
+    assert_eq!(offset(&app), Some(40.0), "an open board keeps its place");
+    support::show(&mut app, Place::Organizer(OrganizerInspector::Doctrine));
+    settle(&mut app);
+    assert_eq!(offset(&app), Some(0.0));
+}
+
 #[test]
 fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stale_facts() {
     let mut app = tests::measured_board(UVec2::new(1366, 768), 1.0, false, false);

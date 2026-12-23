@@ -20,9 +20,9 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast,
-    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
-    ORGANIZER_MAX_ASKED_STEPS,
+    OrganizationContract, OrganizerChoice, OrganizerStrikeAskForecast,
+    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
+    OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
 };
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -80,17 +80,14 @@ pub(super) fn control_visible(
     }
 }
 
-/// The first bytes of an id, in hex: the view names no workplace but our own, and no household group.
-fn id_words(id: &[u8; 32]) -> String {
-    id[..4].iter().fold(String::new(), |mut words, byte| {
-        let _ = write!(words, "{byte:02x}");
-        words
-    })
-}
-
-/// The first bytes of a workplace's site, in hex.
+/// The first bytes of a workplace's site, in hex: the view names no workplace but our own.
 pub(super) fn site_words(terms: OrganizerStrikeTerms) -> String {
-    id_words(&terms.site_id)
+    terms.site_id[..4]
+        .iter()
+        .fold(String::new(), |mut words, byte| {
+            let _ = write!(words, "{byte:02x}");
+            words
+        })
 }
 
 /// The words for a workplace a call names: ours by its label, another by the label the campaign
@@ -208,13 +205,27 @@ pub(super) fn outcome_words(ask: &OrganizerStrikeAskForecast) -> String {
     }
 }
 
+/// A household group's number at a workplace, in the order the forecast lists the groups there: the view names no
+/// group.
+fn group_number(ask: &OrganizerStrikeAskForecast, household: &[u8; 32]) -> usize {
+    let mut seen = Vec::new();
+    for decider in &ask.deciders {
+        if !seen.contains(&&decider.household) {
+            seen.push(&decider.household);
+        }
+    }
+    seen.iter()
+        .position(|group| *group == household)
+        .map_or(0, |at| at + 1)
+}
+
 /// Who a decider is: a member share of a household group, the rest of a group beside its share, or a group
 /// deciding whole.
 fn decider_words(
     ask: &OrganizerStrikeAskForecast,
     decider: &OrganizerStrikeDeciderForecast,
 ) -> String {
-    let group = id_words(&decider.household);
+    let group = group_number(ask, &decider.household);
     match decider.members {
         Some(members) => format!(
             "Our members, {} {} of household group {group}",
@@ -232,7 +243,7 @@ fn decider_words(
         {
             format!("The rest of household group {group}")
         }
-        None => format!("Household group {group}, deciding whole"),
+        None => format!("Household group {group}, deciding as one"),
     }
 }
 
@@ -342,6 +353,38 @@ fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
     period_lines(text, ask, shown);
 }
 
+/// What a call at a workplace can win, in a line above its figures.
+fn verdict(row: &OrganizerStrikeForecast) -> String {
+    let sure = row
+        .asks
+        .iter()
+        .filter_map(|ask| {
+            Some((
+                ask.asked_steps,
+                ask.wins_after?.max(ask.wins_after_full_only?),
+            ))
+        })
+        .max_by_key(|(steps, _)| *steps);
+    if let Some((steps, after)) = sure {
+        return format!(
+            "The most a call wins here · {} after {}",
+            super::presentation::asked_percent(steps),
+            periods(after)
+        );
+    }
+    if row
+        .asks
+        .iter()
+        .any(|ask| ask.wins_after.or(ask.wins_after_full_only).is_some())
+    {
+        return "No ask is sure to win here now. One may, by how a part stoppage goes.".into();
+    }
+    format!(
+        "No ask wins here now. {} lists the county's other workplaces.",
+        super::organize_sites::TITLE
+    )
+}
+
 /// One workplace's forecast, or what is missing where the view carries none for it.
 fn append_workplace(
     text: &mut String,
@@ -359,9 +402,10 @@ fn append_workplace(
     };
     let _ = write!(
         text,
-        "\n\n{}{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
+        "\n\n{}{}\n{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
         workplace_name(view, workplace),
         if workplace.is_none() { " · our workplace" } else { "" },
+        verdict(row),
         human_numbers::currency_to_cent(row.strikers_pay_micros),
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::currency(row.rate_micros_per_hour),
@@ -379,6 +423,77 @@ fn append_workplace(
     }
     for ask in &row.asks {
         ask_line(text, ask, shown);
+    }
+}
+
+/// What a won call pays, and for how long.
+fn contract_words(view: &OrganizerView, contract: &OrganizationContract) -> String {
+    let place = view
+        .county_workplaces
+        .iter()
+        .find(|row| {
+            (row.workplace.site_id, row.workplace.unit_id) == (contract.site_id, contract.unit_id)
+        })
+        .map_or(&view.workplace_label, |row| &row.label);
+    format!(
+        "{place}: {} more an hour, from period {} through {}",
+        human_numbers::currency(contract.rise_micros_per_hour),
+        contract.from_period,
+        contract.last_period
+    )
+}
+
+/// The calls the employer gave way to in the period the view is of, for the period's news: a won raise holds from
+/// the period after.
+pub(super) fn won_news(view: &OrganizerView) -> Vec<String> {
+    view.won_contracts
+        .iter()
+        .filter(|contract| Some(contract.from_period) == view.period.checked_add(1))
+        .map(|contract| {
+            format!(
+                "WE WON THE STRIKE. The employer gave way.\n{}.",
+                contract_words(view, contract)
+            )
+        })
+        .collect()
+}
+
+/// How the standing call goes, for the period's news: what is asked, and what stoppages there have cost the
+/// employer of what makes it give way, where the view carries a forecast there.
+pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {
+    let call = view.strike.and_then(|notice| notice.call)?;
+    let mut news = format!(
+        "OUR CALL STANDS at {} since period {}: {} more an hour.",
+        workplace_name(view, call.workplace),
+        call.called_period,
+        super::presentation::asked_percent(call.asked_steps)
+    );
+    let figures = forecast_at(view, call.workplace).and_then(|row| {
+        let ask = row
+            .asks
+            .iter()
+            .find(|ask| ask.asked_steps == call.asked_steps)?;
+        Some((row.employer_count_micros, ask.year_of_ask_micros))
+    });
+    if let Some((lost, gives_way)) = figures {
+        let _ = write!(
+            news,
+            " Stoppages there have cost the employer {} within the year; it gives way past {}.",
+            human_numbers::currency_to_cent(lost),
+            human_numbers::currency_to_cent(gives_way)
+        );
+    }
+    Some(news)
+}
+
+/// The contracts we have won and the raise each holds.
+fn append_won(text: &mut String, view: &OrganizerView) {
+    if view.won_contracts.is_empty() {
+        return;
+    }
+    text.push_str("\n\nWhat our calls have won:");
+    for contract in &view.won_contracts {
+        let _ = write!(text, "\n{}", contract_words(view, contract));
     }
 }
 
@@ -431,6 +546,7 @@ pub(super) fn reading(
         }
     }
     append_standing(&mut text, view);
+    append_won(&mut text, view);
     let _ = write!(text, "\n\n{PREMISES}");
     if shown == Shown::Full {
         let _ = write!(text, "\n\n{RULES}");

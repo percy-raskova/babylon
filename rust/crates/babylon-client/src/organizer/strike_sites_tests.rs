@@ -10,7 +10,7 @@ use crate::organizer::{
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
 use babylon_practice_contract::{
-    OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizationContract, OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
     OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
     OrganizerStrikeTerms,
 };
@@ -260,14 +260,16 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
         &body,
         &[
             "Fixture workplace · our workplace",
+            "No ask wins here now. Where to organize lists the county's other workplaces.",
             "W, the strikers' pay · $1,000.00 a period: 40 hours on the rolls at $25.00 an hour",
             "L, the employer's loss · $380.00 a period with every waged hour there withheld",
             "L against W · the employer loses $0.38 for each $1 of pay the strikers give up",
             "Ask 2.5% (1 step) · the employer gives way after 3 periods of full stoppage · hours are withheld there 1 period with no strike pay, 2 periods with our fund · LOSES",
-            "  Household group 0a0a0a0a, deciding whole · 40 hours a period · out 1 period with no strike pay, 2 periods with our fund",
+            "  Household group 1, deciding as one · 40 hours a period · out 1 period with no strike pay, 2 periods with our fund",
             "  Hours withheld each period, with our fund · 40 · 40",
             "  The employer's count at each close · $380.00 · $760.00",
             "Another workplace of our members (site 15151515)",
+            "The most a call wins here · 10% after 2 periods",
             "L against W · the employer loses $3.00 for each $1 of pay the strikers give up",
             "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods",
             "  The employer's count at each close · $3,125.00 · $6,125.00 · $9,125.00",
@@ -278,6 +280,49 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
     assert!(
         !body.contains("RULES · FULL VIEW") && !body.contains("Read from ·"),
         "the known view shows the forecast without its inputs: {body}"
+    );
+}
+
+/// The period's news opens with a win, and says how a standing call goes; the board keeps what we have won.
+#[test]
+fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
+    let mut app = both();
+    let news = |app: &mut App| painted(app, |part| matches!(part, TextPart::Aftermath));
+    assert!(!news(&mut app).contains("STRIKE") && !news(&mut app).contains("OUR CALL"));
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.strike = Some(notice(Some(OrganizerStrikeCall {
+            asked_steps: 4,
+            called_period: 2,
+            workplace: Some(ELSEWHERE),
+            line: None,
+        })));
+        let place = view.strike_forecast[0].workplace;
+        view.won_contracts = vec![OrganizationContract::won(
+            place.site_id,
+            place.unit_id,
+            view.period + 1,
+            1_250_000,
+        )
+        .expect("a contract of one term")];
+    }
+    app.update();
+    app.update();
+    let text = news(&mut app);
+    assert!(
+        text.starts_with("WE WON THE STRIKE. The employer gave way.\nFixture workplace: $1.25 more an hour, from period 4 through "),
+        "{text}"
+    );
+    assert!(
+        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $4,160.00."),
+        "{text}"
+    );
+    assert!(
+        known(&app).contains(
+            "What our calls have won:\nFixture workplace: $1.25 more an hour, from period 4"
+        ),
+        "the board keeps what we have won"
     );
 }
 
@@ -366,8 +411,9 @@ fn a_part_stoppage_shows_who_stops_and_the_employers_count_both_ways() {
     assert_lines(
         &body,
         &[
+            "No ask is sure to win here now. One may, by how a part stoppage goes.",
             "Ask 20% (8 steps) · the employer gives way after 3 periods of full stoppage · hours are withheld there 0 periods with no strike pay, 13 periods with our fund · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit",
-            "  Our members, 1 household of household group 0c0c0c0c · 10 hours a period · out 0 periods with no strike pay, 13 periods with our fund",
+            "  Our members, 1 household of household group 1 · 10 hours a period · out 0 periods with no strike pay, 13 periods with our fund",
             "  1 other decider there, 30 hours a period, never stops",
             "  Hours withheld each period, with our fund · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10",
             "  The employer's count at each close, if a part stoppage makes no profit · $1,000.00 · $2,000.00 · $3,000.00 · $4,000.00 · $5,000.00 · $6,000.00 · $7,000.00 · $8,000.00 · $9,000.00 · $10,000.00 · $11,000.00 · $12,000.00 · $13,000.00",
@@ -377,7 +423,7 @@ fn a_part_stoppage_shows_who_stops_and_the_employers_count_both_ways() {
     // The full view names every decider, the rest of the group too.
     assert_lines(
         &reading(&app, Perspective::FullObserver, GodMode::On),
-        &["  The rest of household group 0c0c0c0c · 30 hours a period · out 0 periods with no strike pay, 0 periods with our fund"],
+        &["  The rest of household group 1 · 30 hours a period · out 0 periods with no strike pay, 0 periods with our fund"],
     );
 }
 

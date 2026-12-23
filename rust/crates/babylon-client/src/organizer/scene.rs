@@ -168,8 +168,14 @@ impl OrganizerScene {
                         to,
                         kind: RelationKind::Agreement,
                         label: format!(
-                            "Agreement · periods {}–{}",
-                            agreement.valid_from_period, agreement.valid_through_period
+                            "Agreement{} · periods {}–{}",
+                            if agreement.valid_through_period < view.period {
+                                " lapsed"
+                            } else {
+                                ""
+                            },
+                            agreement.valid_from_period,
+                            agreement.valid_through_period
                         ),
                     });
                 }
@@ -305,6 +311,7 @@ mod tests {
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
+            won_contracts: Vec::new(),
         }
     }
 
@@ -416,7 +423,16 @@ mod tests {
             .iter()
             .map(|relation| relation.label.as_str())
             .collect::<Vec<_>>();
-        assert!(labels.iter().any(|label| label.starts_with("Agreement")));
+        assert!(labels.contains(&"Agreement · periods 0–1"));
+        let mut later = view.clone();
+        later.period = 2;
+        assert!(
+            OrganizerScene::from_disclosure(&later, &OrganizerBodyDisclosure::Unavailable)
+                .relations
+                .iter()
+                .any(|relation| relation.label == "Agreement lapsed · periods 0–1"),
+            "an agreement whose periods have passed says so"
+        );
         assert!(labels.contains(&"Authorized routine contact"));
         assert!(labels.contains(&"Earned contact · period 1"));
         for (label, kind) in [

@@ -1273,11 +1273,7 @@ impl MaterialReplaySession<HypergraphStore> {
         // Never adopt another graph session's resolved dossier handles, even
         // when its resolver manifest happens to match this one.
         let material = if material.city_pd().is_some() {
-            MaterialWorldRegister::decode_external_with_resolver(
-                &self.catalog,
-                material.canonical_bytes().to_vec(),
-                self.graph.stable_resolver(),
-            )?
+            material.with_city_pd_resolver(&self.catalog, self.graph.stable_resolver())?
         } else {
             material
         };

@@ -1719,7 +1719,8 @@ fn native_workspace_dossier_attributes_each_agreement_to_its_partner() {
             detail
                 .0
                 .lines()
-                .any(|line| line.contains(partner) && line.contains("Agreement · periods 0–1")),
+                .any(|line| line.contains(partner)
+                    && line.contains("Agreement lapsed · periods 0–1")),
             "each agreement must retain its disclosed partner: {}",
             detail.0
         );
@@ -1935,6 +1936,7 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
     let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
     app.update();
     let boards = [
+        OrganizerInspector::Doctrine,
         OrganizerInspector::Hearing,
         OrganizerInspector::Meeting,
         OrganizerInspector::StrikeFund,
@@ -2784,6 +2786,7 @@ fn navigation_view() -> OrganizerView {
         investigated_workplaces: Vec::new(),
         organizing_demands: Vec::new(),
         county_forecast: Vec::new(),
+        won_contracts: Vec::new(),
     }
 }
 

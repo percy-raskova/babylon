@@ -1335,6 +1335,10 @@ pub fn organizer_view(
             .organization
             .as_ref()
             .map_or_else(Vec::new, |book| book.organizing_demands.clone()),
+        won_contracts: state
+            .organization
+            .as_ref()
+            .map_or_else(Vec::new, |book| book.contracts.clone()),
         total_observation_count,
         observations,
         total_receipt_count,

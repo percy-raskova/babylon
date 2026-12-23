@@ -21,8 +21,9 @@ use super::{
     OrganizerDoctrineStudy, OrganizerDoctrineTerms,
 };
 use super::{
-    OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
-    OrganizerOrganizationTerms, OrganizerOrganizingDemand, OrganizerStateNodeUse,
+    OrganizationBook, OrganizationContract, OrganizerMeetingNotice, OrganizerMeetingOrder,
+    OrganizerMeetingReceipt, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
+    OrganizerStateNodeUse,
 };
 use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
@@ -1223,6 +1224,10 @@ pub struct OrganizerView {
     /// written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub organizing_demands: Vec<OrganizerOrganizingDemand>,
+    /// The contracts the organization has won (ADR348 R5), in workplace, unit and period order: what a call won
+    /// and the periods it holds. Left off the wire where the campaign keeps no book or has won none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub won_contracts: Vec<OrganizationContract>,
 }
 
 impl OrganizerView {

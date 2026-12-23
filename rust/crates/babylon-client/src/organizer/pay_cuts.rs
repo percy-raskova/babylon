@@ -4,7 +4,7 @@
 //! A close can cut pay at most workplaces of the county, period after period, so the news is ordered by reach and
 //! by what is new, as E5 orders it. A cut where our members work is told whole, each time. A workplace's first cut
 //! is told by its rates. A workplace that cut before is counted with the others that did, and the ones whose pay
-//! has fallen furthest are named. The rest of the country is one line. Every figure is the committed view's: the
+//! has fallen furthest are told by what they are down to. The rest of the country is one line. Every figure is the committed view's: the
 //! client divides two of its rates for a share and computes nothing else.
 use super::strike_sites;
 use super::workspace::DispatchDestination;
@@ -169,6 +169,19 @@ fn total(rows: &[&OrganizerPayCut]) -> String {
     format!("{} people", human_numbers::grouped(sum))
 }
 
+/// A workplace that cut pay before: its people, the rate they are down to and the fall since the campaign opened.
+fn cut_again(view: &OrganizerView, cut: &OrganizerPayCut) -> String {
+    let fall = since_opening(cut).map_or_else(String::new, |tenths| {
+        format!(", {} less than when the campaign opened", share(tenths))
+    });
+    format!(
+        "{}, {} down to {} an hour{fall}",
+        short_name(view, cut.workplace),
+        people(cut.workers),
+        human_numbers::currency_to_cent(cut.new_rate_micros_per_hour),
+    )
+}
+
 /// The county's cuts where we have no members: the first cuts by their rates, those of the most people first; then
 /// the workplaces that cut again, those whose pay has fallen furthest first.
 fn county_lines(view: &OrganizerView, cuts: &[&OrganizerPayCut]) -> Vec<String> {
@@ -197,13 +210,9 @@ fn county_lines(view: &OrganizerView, cuts: &[&OrganizerPayCut]) -> Vec<String> 
     }
     if !again.is_empty() {
         lines.push(format!(
-            "PAY CUT AGAIN at {} in the county, {} in all. Under what they paid when the campaign opened: {}.",
+            "PAY CUT AGAIN at {} in the county: {}.",
             workplaces(again.len() as u128),
-            total(&again),
-            list(&again, |cut| {
-                let fall = since_opening(cut).map_or_else(|| "not under it".into(), share);
-                format!("{} {fall}", short_name(view, cut.workplace))
-            })
+            list(&again, |cut| cut_again(view, cut))
         ));
     }
     lines

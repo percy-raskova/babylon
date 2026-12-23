@@ -5,9 +5,10 @@
 use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
+use crate::organizer::workspace::DispatchDestination;
 use crate::organizer::{
-    organize_sites, pay_cuts, presentation, strike_sites, workspace,
-    workspace::DispatchDestination, OrganizerClient, OrganizerInspector,
+    organize_sites, pay_cuts, presentation, strike_sites, workspace, OrganizerClient,
+    OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
 use babylon_practice_contract::{
@@ -372,7 +373,7 @@ fn with_pay_cuts(cuts: OrganizerPayCuts) -> App {
 }
 
 /// The period's news tells a cut where our members work whole, with what a call there would win; names the county's
-/// first cuts by their rates; counts the workplaces that cut again and names the deepest; and gives the rest of the
+/// first cuts by their rates; counts the workplaces that cut again and tells the deepest; and gives the rest of the
 /// country a line. It leads to the board that answers each.
 #[test]
 fn the_dispatch_tells_who_cut_pay_and_leads_to_the_board_that_answers_it() {
@@ -397,7 +398,7 @@ fn the_dispatch_tells_who_cut_pay_and_leads_to_the_board_that_answers_it() {
             "PAY CUT WHERE OUR MEMBERS WORK. Fixture workplace cut the pay of 14,000 people from $20.00 to $19.50 an hour, a cut of 2.5%. Pay there is 7.1% under what it was when the campaign opened. No call there is sure to win now.",
             "PAY CUT WHERE OUR MEMBERS WORK. Another workplace of our members (site 15151515) cut the pay of 1 person from $20.00 to $19.50 an hour, a cut of 2.5%. A call there now would win up to 10%.",
             "FIRST PAY CUT at 2 workplaces in the county: Transport, 5,589 people from $36.04 to $35.14 an hour, a cut of 2.5%; Retail, 900 people from $16.00 to $15.60 an hour, a cut of 2.5%.",
-            "PAY CUT AGAIN at 4 workplaces in the county, 1,000 people in all. Under what they paid when the campaign opened: Mills 17.1%; Hospitals 12.3%; Schools 7.4%; 1 more, 400 people.",
+            "PAY CUT AGAIN at 4 workplaces in the county: Mills, 300 people down to $16.58 an hour, 17.1% less than when the campaign opened; Hospitals, 200 people down to $17.55 an hour, 12.3% less than when the campaign opened; Schools, 100 people down to $18.53 an hour, 7.4% less than when the campaign opened; 1 more, 400 people.",
             "In the rest of the country, 2,649 workplaces cut the pay of 1,234,567 people.",
         ],
     );

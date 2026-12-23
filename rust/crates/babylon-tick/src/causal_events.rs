@@ -28,7 +28,7 @@ use babylon_practice_contract::{
 };
 
 use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
-use crate::pay_step_events::pay_step_events;
+use crate::pay_step_events;
 
 /// What a close decided about pay.
 #[derive(Clone, Copy, Debug, Default)]
@@ -235,7 +235,7 @@ fn push_pay_events(
         .iter()
         .filter(|step| county.contains(&(step.site_id, step.unit_id)))
     {
-        let ActEvents { act, outcome } = pay_step_events(step, *ordinal)?;
+        let ActEvents { act, outcome } = pay_step_events::pay_step_events(step, *ordinal)?;
         push(events, ordinal, act)?;
         if let Some(outcome) = outcome {
             push(events, ordinal, outcome)?;

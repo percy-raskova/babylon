@@ -6,6 +6,7 @@ import io
 import json
 import os
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -344,6 +345,8 @@ def test_campaign_selection_and_new_preserve_existing_preference(tmp_path: Path)
     first = launcher.select_initial_target({}, state_file=state)
     assert isinstance(first, launcher.NewCampaignTarget)
     assert first.preset == "standard" and first.campaign.int != 0
+    # With no saved game the campaign only stands behind the title: Continue must not offer it.
+    assert first.first_launch
     assert not state.exists()
     state.write_text(f"{first.campaign}\n")
     assert launcher.select_initial_target({}, state_file=state) == launcher.OpenCampaignTarget(
@@ -355,6 +358,7 @@ def test_campaign_selection_and_new_preserve_existing_preference(tmp_path: Path)
     second = launcher.select_initial_target({}, state_file=state, new=True, preset="delayed")
     assert isinstance(second, launcher.NewCampaignTarget)
     assert second.campaign != first.campaign and second.preset == "delayed"
+    assert not second.first_launch
     assert state.read_text() == f"{first.campaign}\n"
 
 
@@ -529,7 +533,7 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
         initial_target=(
             launcher.OpenCampaignTarget(CAMPAIGN)
             if preset is None
-            else launcher._new_target(CAMPAIGN, preset)
+            else replace(launcher._new_target(CAMPAIGN, preset), first_launch=preset == "standard")
         ),
         mods_path=tmp_path / "my mods",
     )
@@ -549,6 +553,7 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
         [str(tmp_path / "client"), "--campaign", str(CAMPAIGN)]
         if preset is None
         else [str(tmp_path / "client"), "--new-campaign", str(CAMPAIGN), "--preset", preset]
+        + (["--first-launch"] if preset == "standard" else [])
     )
     assert runtime["stdin"] == fds[0] and client["stdout"] == fds[1]
     assert client["stdin"] == fds[2] and runtime["stdout"] == fds[3]
@@ -980,6 +985,7 @@ def test_first_launch_has_an_explicit_new_preset_but_saved_resume_cannot_overrid
     state = tmp_path / "campaign"
     target = launcher.select_initial_target({}, state_file=state, preset=preset)
     assert isinstance(target, launcher.NewCampaignTarget) and target.preset == preset
+    assert not target.first_launch
     state.write_text(f"{CAMPAIGN}\n")
     with pytest.raises(launcher.ObserverLaunchError, match="--preset applies only"):
         launcher.select_initial_target({}, state_file=state, preset=preset)

@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 from uuid import UUID, uuid4
@@ -359,6 +359,8 @@ class NewCampaignTarget:
         "national-world-classes",
         "national-economy",
     ]
+    # The player has no saved game: the campaign only stands behind the title.
+    first_launch: bool = False
 
 
 @dataclass(frozen=True)
@@ -424,7 +426,7 @@ def select_initial_target(
                 raise ObserverLaunchError("saved campaign preference is oversized")
             selected = state_file.read_text(encoding="ascii").strip()
         except FileNotFoundError:
-            return _new_target(uuid4(), preset)
+            return replace(_new_target(uuid4(), preset), first_launch=preset is None)
         except (OSError, UnicodeError) as error:
             raise ObserverLaunchError("cannot read saved campaign preference") from error
     if preset is not None:
@@ -1174,6 +1176,8 @@ def run_pair(
                 "--preset",
                 initial_target.preset,
             ]
+            if initial_target.first_launch:
+                client_args.append("--first-launch")
         else:
             client_args = [str(client_binary), "--campaign", str(initial_target.campaign)]
         if qualification_control is not None:

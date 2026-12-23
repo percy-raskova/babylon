@@ -22,8 +22,10 @@
 //!   the SAME local action helper as pointer input. That helper must revalidate
 //!   current availability and scope. This is an activation attempt, including
 //!   for a focused control that became disabled, so its normal denial can show.
-//! - Shell world shortcuts must honor `blocks_world_shortcuts()`. Other raw key
-//!   handlers (notably browser Enter) must honor `claimed(key)`. Stopping a
+//! - Shell world shortcuts must honor `claimed(key)`: a focused button keeps Enter,
+//!   Space and the reading keys, and a focused note keeps every key. Movement of the
+//!   map must honor `blocks_world_shortcuts()`. Other raw key handlers (notably
+//!   browser Enter) must honor `claimed(key)`. Stopping a
 //!   `FocusedInput` event does not consume Bevy's raw `ButtonInput` resource.
 //! - Owners retain existing Escape/close routes. Do not add a second action enum,
 //!   synthesize `Interaction::Pressed`, or use displayed text to restore focus.

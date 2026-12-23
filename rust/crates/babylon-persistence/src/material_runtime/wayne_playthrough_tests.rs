@@ -614,6 +614,14 @@ fn prepared_receipts(
         &receipts,
     )
     .map_err(|error| format!("the workplaces' statements: {error:?}"))?;
+    // The full view closes every workplace's hours from the same pair, a strike's withheld hours included.
+    crate::production_projection::validate_completed_labor(
+        runtime.session().catalog(),
+        runtime.session().material().state(),
+        candidate.material().register().state(),
+        &receipts,
+    )
+    .map_err(|error| format!("the workplaces' hours: {error:?}"))?;
     Ok((receipts, candidate.identity().receipt_digest()))
 }
 

@@ -8,6 +8,7 @@ mod tests;
 #[path = "labor/projection.rs"]
 mod projection;
 
+pub(super) use attendance::withheld_hours;
 pub(super) use projection::project_labor_accounts;
 use projection::{add_time, Budgets, Principal, Totals};
 

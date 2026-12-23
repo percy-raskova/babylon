@@ -810,13 +810,15 @@ fn spawn_drawers(commands: &mut Commands) {
     }
 }
 
-fn spawn_observer_campaign_route(panel: &mut ChildSpawnerCommands) {
+/// The way to the whole economy of this same game: the full view, which god mode opens to an organizer.
+fn spawn_full_view_route(panel: &mut ChildSpawnerCommands) {
     panel.spawn(block_label(
-        "The full economy network requires an Observer campaign. Observer Campaigns opens a separate saved world. Your organizer world is preserved; return through Load Game.",
+        crate::observer_controls::FULL_VIEW_ROUTE,
         12.0,
         theme::GRAY,
     ));
     panel.spawn(row()).with_children(|bar| {
+        button(bar, "Full view [K]", ObserverCommand::Perspective);
         button(
             bar,
             "Observer Campaigns",
@@ -852,7 +854,7 @@ fn spawn_lens_controls(panel: &mut ChildSpawnerCommands) {
             ObserverCommand::Readiness,
         );
     });
-    spawn_observer_campaign_route(panel);
+    spawn_full_view_route(panel);
     panel.spawn(block_label(
         "Network / industry and its trading neighbors",
         12.0,
@@ -1812,7 +1814,13 @@ fn menu_shortcuts(
     }
 }
 
-fn world_shortcuts(keys: &ButtonInput<KeyCode>, commands: &mut MessageWriter<ObserverCommand>) {
+/// The keys of the live world. A focused button keeps Enter, Space and the reading keys, a focused
+/// note keeps every key, and the rest stay the world's, so a click on a button takes no key away.
+fn world_shortcuts(
+    keys: &ButtonInput<KeyCode>,
+    claimed: &ObserverKeyboardClaim,
+    commands: &mut MessageWriter<ObserverCommand>,
+) {
     for (key, command) in [
         (KeyCode::Space, ObserverCommand::TogglePlay),
         (KeyCode::Enter, ObserverCommand::Step),
@@ -1854,7 +1862,7 @@ fn world_shortcuts(keys: &ButtonInput<KeyCode>, commands: &mut MessageWriter<Obs
             ObserverCommand::Lens(EconomyMetric::Establishments),
         ),
     ] {
-        if keys.just_pressed(key) {
+        if keys.just_pressed(key) && !claimed.claimed(key) {
             commands.write(command);
         }
     }
@@ -1920,10 +1928,10 @@ pub(crate) fn keyboard(
             }
         }
     }
+    world_shortcuts(&keys, &claimed, &mut commands);
     if claimed.blocks_world_shortcuts() {
         return;
     }
-    world_shortcuts(&keys, &mut commands);
     if position.workspace() == Some(Workspace::Map)
         && !claimed.claimed(KeyCode::ArrowLeft)
         && (keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::ArrowRight))
@@ -3348,6 +3356,24 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_focused_button_keeps_enter_and_leaves_the_view_key_to_the_world() {
+        let (mut app, window, target) = focused_shell(false, ObserverCommand::Classes);
+        let drain = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Messages<ObserverCommand>>()
+                .drain()
+                .collect::<Vec<_>>()
+        };
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(target, FocusCause::Navigated);
+        focus_key(&mut app, window, KeyCode::KeyK);
+        assert_eq!(drain(&mut app), [ObserverCommand::Perspective]);
+        focus_key(&mut app, window, KeyCode::Enter);
+        assert_eq!(drain(&mut app), [ObserverCommand::Classes]);
+    }
+
+    #[test]
     fn dismissed_time_drawer_refuses_both_late_pointer_and_keyboard_requests() {
         let (mut app, _, target) = focused_shell(false, ObserverCommand::TogglePlay);
         crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
@@ -3379,7 +3405,7 @@ pub(crate) mod tests {
             .add_systems(
                 Update,
                 |keys: Res<ButtonInput<KeyCode>>, mut commands: MessageWriter<ObserverCommand>| {
-                    world_shortcuts(&keys, &mut commands);
+                    world_shortcuts(&keys, &ObserverKeyboardClaim::default(), &mut commands);
                 },
             );
         app.world_mut()

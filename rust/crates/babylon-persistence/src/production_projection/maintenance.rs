@@ -215,6 +215,15 @@ fn maintenance_hours(
     ) {
         return Ok(available);
     }
+    // Hours withheld in a strike stay on the rolls and out of the offer.
+    let available = available
+        .checked_sub(
+            super::labor::withheld_hours(prior, receipt)?
+                .get(&(binding.provider_site_id, binding.labor_unit_id))
+                .copied()
+                .unwrap_or(0),
+        )
+        .ok_or(ProductionProjectionError::State)?;
     let mut rows = receipt.labor_use.iter().filter(|row| {
         row.site_id == binding.provider_site_id && row.unit_id == binding.labor_unit_id
     });

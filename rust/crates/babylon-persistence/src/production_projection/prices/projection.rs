@@ -4,6 +4,7 @@ use super::ProductionGoodsPriceAccount;
 
 use super::{flows, model};
 
+use super::super::outbound::{self, CompletedPeriod};
 use super::super::{lifecycle, ProductionProjectionError};
 
 use babylon_material_circuit::{
@@ -240,13 +241,15 @@ pub(in crate::production_projection) fn project_with_labels(
     current: &MaterialCircuitState,
     prior: Option<&MaterialCircuitState>,
     receipts: Option<&MaterialTickReceipts>,
+    period: Option<&CompletedPeriod>,
     labels: impl Fn(GoodId, UnitId) -> Option<(String, String)>,
 ) -> Result<Vec<ProductionGoodsPriceAccount>> {
+    let mut own = None;
     match (prior, receipts) {
         (None, None) if current.period == 1 => {}
         (Some(prior), Some(receipts)) => {
-            let orders = lifecycle::join(catalog, prior, current, receipts)?;
-            validate(catalog, prior, current, receipts, &orders)?;
+            let period = outbound::completed(period, &mut own, catalog, prior, current, receipts)?;
+            validate(catalog, prior, current, receipts, &period.orders)?;
         }
         _ => return Err(ProductionProjectionError::History),
     }

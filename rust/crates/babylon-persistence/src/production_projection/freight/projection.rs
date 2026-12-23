@@ -2,7 +2,7 @@
 
 use super::{aid, rolling};
 
-use super::super::outbound::OutboundFact;
+use super::super::outbound::{CompletedPeriod, OutboundFact};
 use super::super::ProductionProjectionError;
 
 use crate::production_observation::{
@@ -226,7 +226,7 @@ pub(in crate::production_projection) fn project_freight_capacity_accounts(
     Vec<ProductionFreightCapacityAccount>,
     Vec<ProductionFreightOrderDefinition>,
 )> {
-    project_with_labels(material_catalog, state, opening, receipt, |id| {
+    project_with_labels(material_catalog, state, opening, receipt, None, |id| {
         catalog.corridor_label(id).map(str::to_owned)
     })
 }
@@ -236,6 +236,7 @@ pub(in crate::production_projection) fn project_with_labels(
     state: &MaterialCircuitState,
     opening: Option<&MaterialCircuitState>,
     receipt: Option<&MaterialTickReceipts>,
+    period: Option<&CompletedPeriod>,
     label: impl Fn(CorridorId) -> Option<String>,
 ) -> Result<(
     Vec<ProductionFreightCapacityAccount>,
@@ -245,14 +246,18 @@ pub(in crate::production_projection) fn project_with_labels(
     let principals = participants(catalog, state)?;
     let completed = match (opening, receipt) {
         (None, None) if state.period == 1 => None,
-        (Some(prior), Some(receipt)) => Some(completed_reservations(
-            catalog,
-            prior,
-            state,
-            receipt,
-            &current,
-            &principals,
-        )?),
+        (Some(prior), Some(receipt)) => {
+            let mut own = None;
+            let period = outbound::completed(period, &mut own, catalog, prior, state, receipt)?;
+            Some(completed_reservations(
+                catalog,
+                (prior, state),
+                receipt,
+                &period.facts,
+                &current,
+                &principals,
+            )?)
+        }
         _ => return Err(ProductionProjectionError::History),
     };
     let has_completed = completed.is_some();
@@ -348,9 +353,9 @@ pub(in crate::production_projection) fn capacity_order(
 
 pub(in crate::production_projection) fn completed_reservations(
     catalog: &MaterialCatalog,
-    prior: &MaterialCircuitState,
-    current: &MaterialCircuitState,
+    (prior, current): (&MaterialCircuitState, &MaterialCircuitState),
     receipt: &MaterialTickReceipts,
+    facts: &[OutboundFact],
     current_budgets: &Budgets,
     principals: &BTreeMap<CorridorId, Participants>,
 ) -> Result<CompletedReservations> {
@@ -360,7 +365,6 @@ pub(in crate::production_projection) fn completed_reservations(
     ) {
         return Err(ProductionProjectionError::State);
     }
-    let facts = outbound::completed_facts(catalog, prior, current, receipt)?;
     let mut reservations = Reservations::new();
     let mut orders = Vec::new();
     // A completed zero principal remains visible even after all finite orders finish.
@@ -371,7 +375,7 @@ pub(in crate::production_projection) fn completed_reservations(
     let merchants: BTreeMap<_, _> = catalog.merchants.iter().map(|r| (r.site_id, r)).collect();
     let dispatches: BTreeMap<_, _> = receipt.dispatches.iter().map(|r| (r.order_id, r)).collect();
     for fact in facts {
-        let order = capacity_order(&fact)?;
+        let order = capacity_order(fact)?;
         if fact.transport != Some(SupplierTransport::Staged) && !merchants.contains_key(&fact.site)
         {
             continue;

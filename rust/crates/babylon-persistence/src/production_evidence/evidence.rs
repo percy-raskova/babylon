@@ -731,6 +731,8 @@ pub(crate) fn validate_collection_bounds(rows: &ProductionSnapshot) -> Result<()
             BoundReason::Routes | BoundReason::PhysicalRoutes => {
                 babylon_material_circuit::MAX_SUPPLIER_ROUTES
             }
+            // One shipment row an order in flight: the country's orders bound them, and grow as it is played.
+            BoundReason::Freight => babylon_material_circuit::MAX_MATERIAL_ORDER_PRINCIPALS,
             _ => MAX_ROWS,
         };
         check_bound(reason, count, maximum)?;

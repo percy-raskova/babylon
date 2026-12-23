@@ -126,6 +126,7 @@ fn actual_direct_cost_quote_joins_produced_and_released_quantities() {
         next.register().state(),
         Some(prior.state()),
         Some(&receipt),
+        None,
         |_, _| Some(("good".to_owned(), "units".to_owned())),
     )
     .expect("the fixture projection accepts the authored input");

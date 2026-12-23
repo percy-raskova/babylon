@@ -446,3 +446,60 @@ fn monetary_attendance_cannot_relabel_actual_production_as_idle_or_handling() {
         );
     }
 }
+
+/// A strike leaves the strikers' hours on the rolls that the period opened with and takes them out of the hours
+/// offered to work, so the account closes with them unused.
+#[test]
+fn hours_withheld_in_a_strike_stay_on_the_rolls_and_out_of_the_offer() {
+    let (mut opening, next, mut receipt, catalog) =
+        committed_pair(crate::production_projection::recurring_fixture::materials());
+    let whole = projection::project_labor_accounts(&catalog, &next, Some(&opening), Some(&receipt))
+        .expect("the fixture projection accepts the authored input");
+    let member = receipt.member_labor_use[0].clone();
+    let period = opening.period;
+    let CircuitAccounting::Monetary(economy) = &mut opening.accounting else {
+        panic!("the recurring fixture keeps monetary books");
+    };
+    economy
+        .member_labor
+        .iter_mut()
+        .find(|row| row.period == period && row.member_id == member.member_id)
+        .expect("the member stands on the opening rolls")
+        .available_hours += 5;
+    opening
+        .labor
+        .iter_mut()
+        .find(|row| {
+            row.period == period && (row.site_id, row.unit_id) == (member.site_id, member.unit_id)
+        })
+        .expect("the workplace stands on the opening rolls")
+        .available += 5;
+    assert_eq!(
+        projection::project_labor_accounts(&catalog, &next, Some(&opening), Some(&receipt)),
+        Err(ProductionProjectionError::History),
+        "hours that no one worked and no one withheld"
+    );
+    receipt
+        .withheld
+        .push(babylon_material_circuit::WithheldReceipt {
+            period,
+            member_id: member.member_id,
+            site_id: member.site_id,
+            payee: member.payee,
+            rolls_hours: member.available_hours + 5,
+            withheld_hours: 5,
+        });
+    let struck =
+        projection::project_labor_accounts(&catalog, &next, Some(&opening), Some(&receipt))
+            .expect("the strikers' hours explain the difference");
+    let site = michigan_economy::digest_hex(&member.site_id.as_bytes());
+    let closed = |rows: &[crate::production_observation::ProductionLaborAccount]| {
+        rows.iter()
+            .find(|row| row.site_id == site)
+            .and_then(|row| row.completed.clone())
+            .expect("the workplace closed its period")
+    };
+    let (before, after) = (closed(&whole), closed(&struck));
+    assert_eq!(after.used, before.used);
+    assert_eq!(after.unused, before.unused + 5);
+}

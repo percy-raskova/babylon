@@ -124,6 +124,7 @@ fn project(pair: &Pair) -> Result<Option<CompletedMaterialBalance>, ProductionPr
         &pair.1,
         Some(&pair.0),
         Some(&pair.2),
+        None,
         |good, unit| {
             Some((
                 michigan_economy::digest_hex(&good.as_bytes()),
@@ -138,7 +139,7 @@ fn validate(pair: &Pair) -> Result<PeriodOrders, ProductionProjectionError> {
 }
 
 fn facts(pair: &Pair) -> Result<Vec<OutboundFact>, ProductionProjectionError> {
-    super::super::outbound::completed_facts(&pair.3, &pair.0, &pair.1, &pair.2)
+    super::super::outbound::complete(&pair.3, &pair.0, &pair.1, &pair.2).map(|period| period.facts)
 }
 
 fn record(history: &mut OrderHistory, pair: &Pair, orders: &PeriodOrders) {
@@ -276,7 +277,7 @@ fn foundation_is_absent_but_committed_quiet_and_empty_accounts_are_present() {
     });
     let catalog = MaterialCatalog::try_new(catalog).expect("valid definitions");
     assert_eq!(
-        balance::project_with_labels(&catalog, &state, None, None, |_, _| None),
+        balance::project_with_labels(&catalog, &state, None, None, None, |_, _| None),
         Ok(None)
     );
     let balance = complete(&pair((catalog, state)));
@@ -302,12 +303,16 @@ fn exact_units_and_sites_never_merge_even_when_labels_match() {
         })
         .collect();
     let (prior, current, receipt, catalog) = pair((catalog, state));
-    let balance =
-        balance::project_with_labels(&catalog, &current, Some(&prior), Some(&receipt), |_, _| {
-            Some(("material".to_owned(), "unit".to_owned()))
-        })
-        .expect("the fixture projection accepts the authored input")
-        .expect("the nested fixture result is present");
+    let balance = balance::project_with_labels(
+        &catalog,
+        &current,
+        Some(&prior),
+        Some(&receipt),
+        None,
+        |_, _| Some(("material".to_owned(), "unit".to_owned())),
+    )
+    .expect("the fixture projection accepts the authored input")
+    .expect("the nested fixture result is present");
     assert_eq!(balance.rows.len(), 3);
     let keys: BTreeSet<_> = balance
         .rows
@@ -775,7 +780,7 @@ fn incomplete_or_nonadjacent_history_is_never_a_zero_account() {
         (None, Some(&actual.2)),
     ] {
         assert_eq!(
-            balance::project_with_labels(&actual.3, &actual.1, prior, receipt, |_, _| None),
+            balance::project_with_labels(&actual.3, &actual.1, prior, receipt, None, |_, _| None),
             Err(ProductionProjectionError::History)
         );
     }
@@ -861,9 +866,14 @@ fn unknown_unit_metadata_refuses_instead_of_inventing_a_label() {
     });
     let (prior, current, receipt, catalog) = pair((catalog, state));
     assert_eq!(
-        balance::project_with_labels(&catalog, &current, Some(&prior), Some(&receipt), |_, _| {
-            None
-        }),
+        balance::project_with_labels(
+            &catalog,
+            &current,
+            Some(&prior),
+            Some(&receipt),
+            None,
+            |_, _| { None }
+        ),
         Err(ProductionProjectionError::Content)
     );
     assert_eq!(

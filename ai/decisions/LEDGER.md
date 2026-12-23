@@ -169,6 +169,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR388](ADR388_opening_a_saved_game_reads_its_last_periods_alone.yaml) | 2026-12-23 | accepted | Opening a saved game reads the last period and the one before it, and stands on the last period's register for everything older |  |
 | [ADR387](ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it.yaml) | 2026-12-23 | accepted | Opening a saved game proves the last period whole and, of the periods before it, only what the organizer's record is rebuilt from |  |
 | [ADR386](ADR386_hours_abroad_are_the_countrys_own_again.yaml) | 2026-12-23 | accepted | In the adjusted economy a workplace abroad works the same hours a batch as at home, at its region's lower wage; the periphery technique, its hours cap, its tribute and its smaller basket leave the game |  |
 | [ADR385](ADR385_a_merchant_hires_no_more_hours_than_its_room_uses.yaml) | 2026-12-22 | accepted | In the adjusted economy a merchant plans hours only for the goods its room can handle, so crews no longer stand idle in the shops while farms and factories find no workers |  |

@@ -1,9 +1,10 @@
 # Download and run the Linux preview
 
 Download `babylon-<version>-linux-x86_64.tar.gz` and its adjacent `.sha256`
-file from this release. This preview includes the Wayne organizer campaign and
-Michigan economy observer campaigns. Advance four-week periods, inspect
-production and staffing, revisit history, and compare saved campaigns.
+file from this release. You lead an organization in Wayne County, Michigan, inside
+a working national economy. Each turn is a four-week period. You organize
+workplaces, call strikes, stand candidates and meet the police, and the
+verdict comes at period 260. You can keep playing past it.
 
 **Prerequisites:** Debian 13 or Ubuntu 24.04 x86_64 desktop (glibc 2.39+), Python 3.12+,
 16 GB of memory, a working Vulkan graphics driver, and local Docker Engine with the
@@ -35,17 +36,38 @@ mise, uv, pip installation, raw datasets, or separate asset download. The small
 Python launcher dependency set is included; Rust owns simulation and persistence.
 
 Choose **Continue** on the warning, then watch or skip the production card to
-reach the Liberty start menu. **Continue** enters the campaign the launcher
-prepared or reopened when ready. **New Game** starts the Wayne organizer
-campaign. **Load Game** lists saves with **Open** and **Compare** controls.
-**Observer Campaigns** offers alternative scenarios.
+reach the start menu. **New Game** starts the main game: Wayne in the national
+world. **Continue** enters the campaign that the launcher prepared or reopened
+when it is ready. **Load Game** lists saves with **Open** and **Compare**
+controls. **Michigan · organizer control** and **Observer Campaigns** are smaller
+worlds for study, and **A test economy** is the smallest.
+
+A new game takes about a minute to open. An interface tour opens the first time
+and can be replayed from Settings.
+
+## Your first turns
+
+1. Read the period's news in the panel at the lower right. Scroll it to reach
+   the boards. **All practices** lists the same boards first.
+2. Open **Doctrine and the State** and declare the line that your organization
+   follows. The line decides what your organization can do.
+3. Choose one practice for the period. **Review choice** shows its terms, then
+   **Confirm ruling** submits it. A draft submits nothing.
+4. Press Enter to advance four weeks. The news says what happened.
+5. Open **Where to organize** to see the county's workplaces and what a call would
+   win at each. Draft a contact at one, and keep at it for some periods.
+   **Agitate** raises how ready people there are to stop work.
+6. Open **Where to strike** once your members work there. The first line for
+   each workplace says the most that a call wins. A strike can last several
+   periods, and the **Strike fund** pays the members who stop.
+7. **Campaign**, **Election notice** and **Government** cover county elections.
+   **Meet the State** opens when the police come.
 
 **Settings** controls audio, interface size, and reduced motion.
 **Quit** closes the game.
 
-The start menu loops **The Purge**. The production card plays its own fanfare.
+The start menu plays its own theme until you enter the campaign.
 **Next in-game track** in Settings selects a recording for the campaign.
-The menu theme continues until you enter the campaign.
 
 | Key | Action |
 | --- | --- |

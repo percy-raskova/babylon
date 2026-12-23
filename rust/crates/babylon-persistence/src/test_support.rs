@@ -222,14 +222,10 @@ pub(crate) fn ledger_world() -> (
     let catalog = session.catalog().clone();
     let ledger = ClassHoursRegister::open(&catalog, session.material().state())
         .expect("the opening's ledger opens");
-    let opening = session
-        .material()
-        .clone()
-        .with_class_hours(
-            &catalog,
-            ledger,
-            Some(session.graph_session().stable_resolver()),
-        )
+    // The world is opened without the organizer: its period closes without an organizer's turn, and a register
+    // that drops the organizer its campaign opened with is refused.
+    let opening = MaterialWorldRegister::try_new(&catalog, 0, session.material().state().clone())
+        .and_then(|world| world.with_class_hours(&catalog, ledger, None))
         .expect("the opening ledger fits");
     let close = opening
         .prepare_next(&catalog)

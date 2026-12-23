@@ -266,7 +266,7 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             || "Collection terms unknown.".into(),
             |row| {
                 format!(
-                    "Voluntary gift up to {} currency after protected needs.",
+                    "Voluntary gift up to {} after protected needs.",
                     crate::human_numbers::currency(match choice.allocation {
                         OrganizerAllocation::Collection { target_cash_micros } =>
                             target_cash_micros,

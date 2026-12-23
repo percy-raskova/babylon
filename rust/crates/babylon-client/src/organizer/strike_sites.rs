@@ -33,8 +33,8 @@ pub(super) const TITLE: &str = "Where to strike";
 /// The decision question the reading answers (UI-10).
 pub(super) const QUESTION: &str = "Where do we call a stoppage, and would it win?";
 
-/// The asks the reading's controls draft at each workplace: the three the board's cards offer
-/// (the Director's ruling of 2026-12-09).
+/// The asks the reading's controls draft at every workplace: the three the board's cards offer
+/// (the Director's ruling of 2026-12-09). [`offered_asks`] adds the most that a call wins there.
 const ASKS: [u16; 3] = [1, 4, ORGANIZER_MAX_ASKED_STEPS];
 
 /// The forecast's premises, as ADR349 R5 states them on the screen.
@@ -66,7 +66,7 @@ pub(super) fn control_visible(
 ) -> Option<bool> {
     match action {
         OrganizerAction::Inspect(OrganizerInspector::StrikeSites) => {
-            Some(!open.is_reading() && has_entry(client, session))
+            Some(open.lists_boards() && has_entry(client, session))
         }
         OrganizerAction::Choose(OrganizerChoice::CallStrike { workplace, .. })
             if open == OrganizerInspector::StrikeSites =>
@@ -353,10 +353,9 @@ fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
     period_lines(text, ask, shown);
 }
 
-/// What a call at a workplace can win, in a line above its figures.
-fn verdict(row: &OrganizerStrikeForecast) -> String {
-    let sure = row
-        .asks
+/// The most a call is sure to win at a workplace, in steps, and the periods it takes.
+fn most_won(row: &OrganizerStrikeForecast) -> Option<(u16, u32)> {
+    row.asks
         .iter()
         .filter_map(|ask| {
             Some((
@@ -364,8 +363,22 @@ fn verdict(row: &OrganizerStrikeForecast) -> String {
                 ask.wins_after?.max(ask.wins_after_full_only?),
             ))
         })
-        .max_by_key(|(steps, _)| *steps);
-    if let Some((steps, after)) = sure {
+        .max_by_key(|(steps, _)| *steps)
+}
+
+/// The asks a workplace's controls draft, the least first: the three every place has, and the most that the
+/// forecast is sure a call wins there, so what the reading says can be won can be called.
+fn offered_asks(row: Option<&OrganizerStrikeForecast>) -> Vec<u16> {
+    let mut asks = ASKS.to_vec();
+    asks.extend(row.and_then(most_won).map(|(steps, _)| steps));
+    asks.sort_unstable();
+    asks.dedup();
+    asks
+}
+
+/// What a call at a workplace can win, in a line above its figures.
+fn verdict(row: &OrganizerStrikeForecast) -> String {
+    if let Some((steps, after)) = most_won(row) {
         return format!(
             "The most a call wins here · {} after {}",
             super::presentation::asked_percent(steps),
@@ -541,7 +554,7 @@ pub(super) fn reading(
     if view.strike_forecast.is_empty() {
         text.push_str("\n\nThe forecast · not known. It is read from the receipts of the period that closed, and the world disclosed none for this period. Before the first close there is none.");
     } else {
-        for workplace in places(view) {
+        for (workplace, _) in places(view) {
             append_workplace(&mut text, view, workplace, shown);
         }
     }
@@ -559,7 +572,8 @@ pub(super) fn reading(
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ShownPlaces {
     period: u64,
-    places: Vec<Option<OrganizerStrikeTerms>>,
+    /// Each place with the asks its row drafts.
+    places: Vec<(Option<OrganizerStrikeTerms>, Vec<u16>)>,
 }
 
 /// The panel that holds one row of calls for each place the reading lists.
@@ -577,13 +591,14 @@ pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
     ));
 }
 
-/// The places a call may be put, our own first, as the view lists them.
-fn places(view: &OrganizerView) -> Vec<Option<OrganizerStrikeTerms>> {
+/// The places a call may be put, our own first, as the view lists them, each with the asks its row drafts.
+fn places(view: &OrganizerView) -> Vec<(Option<OrganizerStrikeTerms>, Vec<u16>)> {
     if view.strike.is_none() {
         return Vec::new();
     }
     std::iter::once(None)
         .chain(view.other_strike_workplaces.iter().copied().map(Some))
+        .map(|workplace| (workplace, offered_asks(forecast_at(view, workplace))))
         .collect()
 }
 
@@ -607,16 +622,16 @@ pub(super) fn sync_rows(
             commands.entity(panel).despawn_related::<Children>();
             continue;
         };
-        let names: Vec<(Option<OrganizerStrikeTerms>, String)> = places(view)
+        let entries: Vec<_> = places(view)
             .into_iter()
-            .map(|workplace| (workplace, workplace_name(view, workplace)))
+            .map(|(workplace, asks)| (workplace, workplace_name(view, workplace), asks))
             .collect();
         commands
             .entity(panel)
             .despawn_related::<Children>()
             .with_children(|panel| {
-                for (workplace, name) in names {
-                    spawn_row(panel, workplace, &name);
+                for (workplace, name, asks) in entries {
+                    spawn_row(panel, workplace, &name, &asks);
                 }
             });
     }
@@ -626,11 +641,12 @@ fn spawn_row(
     panel: &mut ChildSpawnerCommands,
     workplace: Option<OrganizerStrikeTerms>,
     name: &str,
+    asks: &[u16],
 ) {
     panel.spawn(ui::column()).with_children(|entry| {
         entry.spawn(ui::text(format!("Call at {name}"), 15.0, theme::PAPER));
         entry.spawn(ui::row()).with_children(|calls| {
-            for asked_steps in ASKS {
+            for &asked_steps in asks {
                 ui::button(
                     calls,
                     &ask_words(asked_steps),

@@ -72,7 +72,7 @@ pub(super) fn control_visible(
 ) -> Option<bool> {
     match action {
         OrganizerAction::Inspect(OrganizerInspector::Campaign) => {
-            Some(!open.is_reading() && has_entry(client, session))
+            Some(open.lists_boards() && has_entry(client, session))
         }
         OrganizerAction::Choose(choice)
             if drafts(choice) && open == OrganizerInspector::Campaign =>

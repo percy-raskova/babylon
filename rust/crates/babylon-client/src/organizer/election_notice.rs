@@ -56,7 +56,7 @@ pub(super) fn control_visible(
     open: OrganizerInspector,
 ) -> Option<bool> {
     (action == OrganizerAction::Inspect(OrganizerInspector::Election))
-        .then(|| !open.is_reading() && has_entry(client, session))
+        .then(|| open.lists_boards() && has_entry(client, session))
 }
 
 /// Whether `next`, the page of the live period `period`, holds a count that is news in that period

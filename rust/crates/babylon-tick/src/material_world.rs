@@ -106,10 +106,8 @@ pub use engagement::EngagementOffer;
 mod register;
 
 pub use adjustment_receipt::{PlaceMoves, ADJUSTMENT_BYTES, MAX_ADJUSTMENTS_PER_PERIOD};
-pub use agency_paid_receipt::{validate_committed_nonpaid, AgencyPaidReceipt};
-pub use city_pd::{
-    CityPdAttempt, CityPdRegister, CityPdRegisterError, DecodedCityPdAttemptEvidence,
-};
+pub use agency_paid_receipt::AgencyPaidReceipt;
+pub use city_pd::{CityPdAttempt, CityPdRegister, CityPdRegisterError};
 pub use county_government::county_body_as_it_stands;
 pub use county_law::register_of as county_law_register;
 pub use county_review::{
@@ -120,12 +118,10 @@ use register::ReceiptCursor;
 #[cfg(test)]
 use register::{bounded_bytes, RECEIPT_DOMAIN};
 pub use register::{
-    decode_city_pd_attempt_evidence, decode_material_organizer_evidence, decode_material_receipts,
-    encode_material_receipts, nominal_material_world_hash,
+    decode_material_receipts, encode_material_receipts, nominal_material_world_hash,
     nominal_material_world_hash_from_register_digest, receipt_row_limit,
-    validate_retained_collection, ClassHoursReference, DecodedMaterialOrganizerEvidence,
-    MaterialReceiptHandle, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister,
-    PreparedMaterialWorld, SharedCanonicalBytes, CLASS_HOURS_REFERENCE_DOMAIN,
-    MAX_MATERIAL_TICK_RECEIPT_BYTES, MAX_MATERIAL_WORLD_REGISTER_BYTES, RECEIPT_FAMILY_COUNT,
-    RECEIPT_ROW_BYTES,
+    validate_retained_collection, ClassHoursReference, MaterialReceiptHandle, MaterialTickReceipts,
+    MaterialWorldError, MaterialWorldRegister, PreparedMaterialWorld, SharedCanonicalBytes,
+    CLASS_HOURS_REFERENCE_DOMAIN, MAX_MATERIAL_TICK_RECEIPT_BYTES,
+    MAX_MATERIAL_WORLD_REGISTER_BYTES, RECEIPT_FAMILY_COUNT, RECEIPT_ROW_BYTES,
 };

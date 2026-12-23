@@ -7,8 +7,6 @@ use crate::organizer_runtime::{ClosedFundReceipts, OrganizerBodyAttribution};
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
-use babylon_tick::material_world::DecodedCityPdAttemptEvidence;
-use babylon_tick::material_world::DecodedMaterialOrganizerEvidence;
 
 use super::observer_endpoints::AuthenticatedPreviousMaterialTick;
 
@@ -2292,6 +2290,20 @@ pub(crate) fn read_authenticated_material_tick<'w>(
         .authenticate(client, source, campaign, tick, authority)
 }
 
+/// The lookups through `$2`, whole from `$3` on and, before it, only the front that links each to the one
+/// before (ADR388): a period's identities take some 14 MB, and a load reads the last period's alone.
+fn lookup_query(source: StoredTickReadSource) -> String {
+    format!(
+        "SELECT m.resolve_tick,CASE WHEN m.resolve_tick>=$3 THEN m.lookup_delta_bytes
+         ELSE substring(m.lookup_delta_bytes FROM 1 FOR {}) END
+         FROM {} m JOIN {} c ON c.campaign_id=m.campaign_id AND c.resolve_tick=m.resolve_tick
+         WHERE m.campaign_id=$1::uuid AND m.resolve_tick>=1 AND m.resolve_tick<=$2 ORDER BY m.resolve_tick",
+        material_storage::LOOKUP_LINK_BYTES,
+        source.relation(StoredTickRelation::MaterialTick),
+        source.relation(StoredTickRelation::TickCommit),
+    )
+}
+
 // Preserve original cold contract: consecutive lookup metadata through the
 // requested marker, then only that period's full canonical envelope. No older
 // state/receipt/envelope is decoded here. One local table is live at a time.
@@ -2306,13 +2318,9 @@ pub(crate) fn read_material_lookup(
         return Err(MaterialRuntimeError::InvalidCheckpoint);
     }
     let tick_sql = i64::try_from(tick).map_err(|_| MaterialRuntimeError::Bounds)?;
-    let query = format!(
-        "SELECT m.resolve_tick,m.lookup_delta_bytes FROM {} m JOIN {} c ON c.campaign_id=m.campaign_id AND c.resolve_tick=m.resolve_tick WHERE m.campaign_id=$1::uuid AND m.resolve_tick>=1 AND m.resolve_tick<=$2 ORDER BY m.resolve_tick",
-        source.relation(StoredTickRelation::MaterialTick),
-        source.relation(StoredTickRelation::TickCommit)
-    );
-    let parameters: &[&(dyn postgres::types::ToSql + Sync)] = &[campaign.as_uuid(), &tick_sql];
-    let mut rows = client.query_raw(&query, parameters.iter().copied())?;
+    let parameters: &[&(dyn postgres::types::ToSql + Sync)] =
+        &[campaign.as_uuid(), &tick_sql, &tick_sql];
+    let mut rows = client.query_raw(&lookup_query(source), parameters.iter().copied())?;
     admit_lookup_chain(
         || rows.next().map_err(MaterialRuntimeError::from),
         tick,
@@ -2322,6 +2330,7 @@ pub(crate) fn read_material_lookup(
     .map(|(current, _)| current)
 }
 
+/// The lookups of `tick` and of the period before it, on the links that lead to them.
 pub(crate) fn capture_material_lookup(
     client: &mut impl GenericClient,
     source: StoredTickReadSource,
@@ -2332,12 +2341,11 @@ pub(crate) fn capture_material_lookup(
         return Err(MaterialRuntimeError::InvalidCheckpoint);
     }
     let tick_sql = i64::try_from(tick).map_err(|_| MaterialRuntimeError::Bounds)?;
-    let query = format!(
-        "SELECT m.resolve_tick,m.lookup_delta_bytes FROM {} m JOIN {} c ON c.campaign_id=m.campaign_id AND c.resolve_tick=m.resolve_tick WHERE m.campaign_id=$1::uuid AND m.resolve_tick>=1 AND m.resolve_tick<=$2 ORDER BY m.resolve_tick",
-        source.relation(StoredTickRelation::MaterialTick),
-        source.relation(StoredTickRelation::TickCommit),
-    );
-    Ok(client.query(&query, &[campaign.as_uuid(), &tick_sql])?)
+    let prior = tick_sql - 1;
+    Ok(client.query(
+        &lookup_query(source),
+        &[campaign.as_uuid(), &tick_sql, &prior],
+    )?)
 }
 
 pub(crate) fn admit_archive_lookup(
@@ -2363,17 +2371,23 @@ pub(crate) fn admit_lookup_chain(
         if u64::try_from(row.try_get::<_, i64>(0)?).ok() != Some(expected) {
             return Err(MaterialRuntimeError::InvalidCheckpoint);
         }
-        let decoded = material_storage::read_period_lookup(
-            opening,
-            expected,
-            row.try_get(1)?,
-            LookupAnchor::Previous(chain),
-        )?;
-        chain = decoded.chain;
-        if expected == tick {
-            tail = Some(decoded);
-        } else if retain_prior && expected.checked_add(1) == Some(tick) {
-            prior = Some(decoded);
+        let is_prior = retain_prior && expected.checked_add(1) == Some(tick);
+        if expected == tick || is_prior {
+            let decoded = material_storage::read_period_lookup(
+                opening,
+                expected,
+                row.try_get(1)?,
+                LookupAnchor::Previous(chain),
+            )?;
+            chain = decoded.chain;
+            if is_prior {
+                prior = Some(decoded);
+            } else {
+                tail = Some(decoded);
+            }
+        } else {
+            chain =
+                material_storage::follow_period_lookup(opening, expected, row.try_get(1)?, chain)?;
         }
         expected = expected
             .checked_add(1)
@@ -2417,14 +2431,6 @@ pub(crate) struct CapturedMaterialTick {
     choices: CapturedChoiceReceiptRows,
     archive: CapturedArchiveReceiptRows,
     marker: Option<Row>,
-}
-
-/// Purpose-limited evidence from an authenticated original committed period.
-/// No historical private graph handles are decoded or adopted.
-pub(crate) struct CommittedVenuePeriod {
-    pub(crate) material_organizer: DecodedMaterialOrganizerEvidence,
-    pub(crate) city_pd: Option<DecodedCityPdAttemptEvidence>,
-    pub(crate) receipt_bytes: Vec<u8>,
 }
 
 impl CapturedMaterialTick {
@@ -2648,120 +2654,6 @@ impl CapturedMaterialTick {
             closed_fund,
         })
     }
-}
-
-/// The rows of one original period that hold the venue's evidence: its register, its receipts, and the identity
-/// and the marker that bind them.
-pub(crate) struct CapturedVenuePeriod {
-    package: Row,
-    marker: Option<Row>,
-}
-
-impl CapturedVenuePeriod {
-    pub(super) fn capture(
-        client: &mut impl GenericClient,
-        campaign: CampaignId,
-        tick: u64,
-    ) -> Result<Self, MaterialRuntimeError> {
-        let source = StoredTickReadSource::Runtime;
-        let tick = i64::try_from(tick).map_err(|_| MaterialRuntimeError::Bounds)?;
-        let package = client
-            .query_opt(
-                &format!(
-                    "SELECT identity_bytes, register_storage_bytes, receipt_storage_bytes
-                     FROM {} WHERE campaign_id=$1::uuid AND resolve_tick=$2",
-                    source.relation(StoredTickRelation::MaterialTick)
-                ),
-                &[campaign.as_uuid(), &tick],
-            )?
-            .ok_or(MaterialRuntimeError::InvalidCheckpoint)?;
-        Ok(Self {
-            package,
-            marker: capture_marker(client, source, campaign, tick)?,
-        })
-    }
-
-    /// Reads the period's venue evidence under `admitted`, its identity on the chain that ends at the
-    /// authenticated tail. The world hash binds the register, the receipt digest the receipts, and the marker
-    /// the identity. The rows the evidence does not read (the graph, the events, the choices) keep their own
-    /// digests and are proved by whoever reads them: a load that proved every one of them took minutes in a
-    /// long campaign.
-    pub(crate) fn admit(
-        self,
-        admitted: &IdentifiedMaterialTick,
-        authority: MaterialReadAuthority<'_, '_>,
-        decoded: &DecodedPeriodLookup,
-    ) -> Result<CommittedVenuePeriod, MaterialRuntimeError> {
-        let tick = admitted.resolve_tick();
-        let identity = IdentifiedMaterialTick::decode(&self.package.try_get::<_, Vec<u8>>(0)?)?;
-        if &identity != admitted || !marker_names(self.marker.as_ref(), &identity)? {
-            return Err(MaterialRuntimeError::InvalidCheckpoint);
-        }
-        let register_storage: Vec<u8> = self.package.try_get(1)?;
-        let receipt_storage: Vec<u8> = self.package.try_get(2)?;
-        drop(self.package);
-        // The venue's evidence needs no ledger: the period is read from its stored form, under the digest
-        // its package carries, which the world hash below binds (PER-412).
-        let crate::state_storage::RestoredRegister {
-            bytes: register_bytes,
-            digest: register_digest,
-            ..
-        } = crate::state_storage::restore_register(
-            authority.opening,
-            &register_storage,
-            &decoded.lookup,
-            decoded.chain,
-            None,
-        )
-        .map_err(material_storage::Error::State)?;
-        let (receipt_bytes, receipts) =
-            crate::receipt_storage::decode_admitted(&receipt_storage, &decoded.lookup)
-                .map_err(material_storage::Error::from)?;
-        if receipts.resolve_tick != tick
-            || content_digest::sha256_of(&receipt_bytes) != identity.receipt_digest()
-            || babylon_tick::material_world::nominal_material_world_hash_from_register_digest(
-                identity.graph_world_after(),
-                register_digest,
-            ) != identity.result_world_hash()
-        {
-            return Err(MaterialRuntimeError::InvalidCheckpoint);
-        }
-        let material_organizer = babylon_tick::material_world::decode_material_organizer_evidence(
-            authority.catalog,
-            &register_bytes,
-        )?;
-        let city_pd =
-            babylon_tick::material_world::decode_city_pd_attempt_evidence(&register_bytes)?;
-        if material_organizer.completed_tick != tick
-            || !authority.opening.accepts_historical_authority(
-                material_organizer.organizer.as_ref().map(|row| &row.0),
-                material_organizer
-                    .public_venue
-                    .as_ref()
-                    .map(|venue| &venue.policy),
-                city_pd.as_ref().map(|pd| &pd.config),
-            )
-        {
-            return Err(MaterialRuntimeError::InvalidCheckpoint);
-        }
-        Ok(CommittedVenuePeriod {
-            material_organizer,
-            city_pd,
-            receipt_bytes,
-        })
-    }
-}
-
-/// Whether the period's marker stands and names `identity`.
-fn marker_names(
-    row: Option<&Row>,
-    identity: &IdentifiedMaterialTick,
-) -> Result<bool, MaterialRuntimeError> {
-    let Some(row) = row else {
-        return Ok(false);
-    };
-    Ok(row.try_get::<_, i16>(0)? == 4
-        && row.try_get::<_, Vec<u8>>(1)? == identity.tick_content_hash().as_bytes())
 }
 
 // Only runtime authority can authenticate organizer inputs. The player uses

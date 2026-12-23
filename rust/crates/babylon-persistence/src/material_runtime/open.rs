@@ -131,16 +131,7 @@ pub(super) fn restore<C>(
     };
     let sources = stored
         .as_ref()
-        .map(|stored| {
-            reconstruct_sources(
-                &mut client,
-                campaign,
-                captured.tick,
-                &foundation,
-                &lookup,
-                stored,
-            )
-        })
+        .map(|stored| reconstruct_sources(&mut client, campaign, captured.tick, stored))
         .transpose()?;
     let history = restore_history(
         &foundation,
@@ -219,20 +210,8 @@ fn reconstruct_sources(
     client: &mut Client,
     campaign: CampaignId,
     tick: u64,
-    foundation: &MaterialRuntimeFoundation,
-    lookup: &OpeningRegister,
     stored: &StoredMaterialTick<'_>,
 ) -> Result<Vec<AdmittedPublicVenueSource>, MaterialRuntimeError> {
-    let scope = foundation.graph.stable_resolver().scenario_scope();
-    let components = MaterialComponentIdentity::from_foundation(&foundation.graph_foundation);
-    let authority = MaterialReadAuthority::cold(
-        scope,
-        foundation.digest(),
-        &components,
-        lookup,
-        foundation.material_catalog(),
-        foundation.graph.stable_resolver(),
-    );
     let mut transaction = client
         .build_transaction()
         .isolation_level(IsolationLevel::RepeatableRead)
@@ -244,11 +223,8 @@ fn reconstruct_sources(
     let sources = super::venue_restore::reconstruct_sources(
         &mut transaction,
         campaign,
-        &foundation.register,
         &stored.register,
         &stored.identity,
-        authority,
-        stored.lookup_chain,
     )?;
     transaction.commit()?;
     Ok(sources)

@@ -139,20 +139,12 @@ impl OpeningRegister {
     pub const fn digest(&self) -> [u8; 32] {
         self.digest
     }
-    pub(crate) fn accepts_city_pd(&self, register: &MaterialWorldRegister) -> bool {
-        register.city_pd().map(|pd| &pd.config) == self.city_pd_config.as_ref()
+    /// Whether a later register keeps the organizer, the venue and City PD the campaign opened with.
+    pub(crate) fn accepts_authority(&self, register: &MaterialWorldRegister) -> bool {
+        register.organizer_config() == self.organizer_config.as_ref()
+            && register.city_pd().map(|pd| &pd.config) == self.city_pd_config.as_ref()
             && register.public_venue().map(|venue| &venue.policy)
                 == self.public_venue_policy.as_ref()
-    }
-    pub(crate) fn accepts_historical_authority(
-        &self,
-        organizer: Option<&OrganizerConfig>,
-        venue: Option<&PublicVenuePolicy>,
-        city_pd: Option<&CityPdConfig>,
-    ) -> bool {
-        organizer == self.organizer_config.as_ref()
-            && venue == self.public_venue_policy.as_ref()
-            && city_pd == self.city_pd_config.as_ref()
     }
     #[must_use]
     pub fn lookup(&self) -> &TypedLookup {
@@ -615,7 +607,7 @@ pub fn encode_register_with_opening(
     current: &MaterialWorldRegister,
     lookup: &TypedLookup,
 ) -> Result<EncodedState, StorageError> {
-    if !opening.accepts_city_pd(current) {
+    if !opening.accepts_authority(current) {
         return Err(StorageError::ParentMismatch);
     }
     // A register read from its stored form has no ledger to name.
@@ -974,7 +966,7 @@ pub(crate) fn decode_admitted_with_resolver(
         }
     }
     .map_err(|_| StorageError::Canonical)?;
-    if !opening.accepts_city_pd(&register) {
+    if !opening.accepts_authority(&register) {
         return Err(StorageError::ParentMismatch);
     }
     Ok(register)
@@ -989,7 +981,7 @@ pub(crate) fn decode_against_admitted(
     expected_lookup_chain: [u8; 32],
     witness: &MaterialWorldRegister,
 ) -> Result<(), StorageError> {
-    if !opening.accepts_city_pd(witness) {
+    if !opening.accepts_authority(witness) {
         return Err(StorageError::ParentMismatch);
     }
     let bytes = witness.canonical_bytes();

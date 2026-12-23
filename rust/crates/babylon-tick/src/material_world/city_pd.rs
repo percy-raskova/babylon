@@ -69,15 +69,6 @@ pub struct CityPdAttempt {
     pub receipt: CityPdReceipt,
 }
 
-/// Handle-free original decision evidence; never an admitted live register.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodedCityPdAttemptEvidence {
-    pub config: CityPdConfig,
-    pub cases: Vec<CityPdCase>,
-    pub last_decision: CityPdDecisionReceipt,
-    pub attempts: Vec<CityPdAttempt>,
-}
-
 /// What the City PD decides on at a close beside its register: the detention subject the period
 /// named, the State's forces as the period left them and the recorded odds' roll, when there is one.
 #[derive(Clone, Copy)]
@@ -1127,103 +1118,6 @@ fn decode_funding(bytes: &[u8]) -> Result<AgencyObservationFundingReceipt, CityP
         return Err(CityPdRegisterError::Framing);
     }
     Ok(value)
-}
-
-pub(crate) fn decode_attempt_evidence(
-    bytes: &[u8],
-) -> Result<Option<DecodedCityPdAttemptEvidence>, CityPdRegisterError> {
-    if bytes == [0] {
-        return Ok(None);
-    }
-    let mut cursor = Cursor { bytes, position: 0 };
-    // The State's tree and the detention record follow the attempts; this view reads neither.
-    let tails = match cursor.array::<1>()? {
-        [1] => 0,
-        [2] => 1,
-        [3] => 2,
-        _ => return Err(CityPdRegisterError::Framing),
-    };
-    let config = babylon_practice_contract::decode_city_pd_config(cursor.section()?)
-        .map_err(|_| CityPdRegisterError::Framing)?;
-    let mut prior_id = None;
-    for _ in 0..cursor.count()? {
-        let id = u64::from_be_bytes(cursor.array()?);
-        let key = StableElementKey::from_canonical_bytes(cursor.section()?)
-            .map_err(|_| CityPdRegisterError::Binding)?;
-        let digest = content_digest::sha256_of(
-            &key.canonical_bytes()
-                .map_err(|_| CityPdRegisterError::Binding)?,
-        );
-        if id
-            != u64::from_be_bytes(
-                digest[..8]
-                    .try_into()
-                    .map_err(|_| CityPdRegisterError::Binding)?,
-            )
-            || prior_id.is_some_and(|prior| prior >= id)
-        {
-            return Err(CityPdRegisterError::Binding);
-        }
-        prior_id = Some(id);
-    }
-    let mut prior_case = None;
-    let mut cases = Vec::new();
-    for _ in 0..cursor.count()? {
-        let case = babylon_practice_contract::decode_city_pd_case(cursor.section()?)
-            .map_err(|_| CityPdRegisterError::History)?;
-        if prior_case.is_some_and(|prior| prior >= case.case_id) {
-            return Err(CityPdRegisterError::History);
-        }
-        prior_case = Some(case.case_id);
-        cases.push(case);
-    }
-    // The original dossier frame remains opaque; it is not reconstructed into
-    // handles or adopted by this purpose-specific historical view.
-    let _dossier = cursor.section()?;
-    let last_decision = babylon_practice_contract::decode_city_pd_decision(cursor.section()?)
-        .map_err(|_| CityPdRegisterError::Decision)?;
-    let mut attempts = Vec::new();
-    for _ in 0..cursor.count()? {
-        let decision = babylon_practice_contract::decode_city_pd_decision(cursor.section()?)
-            .map_err(|_| CityPdRegisterError::History)?;
-        let funding = decode_funding(cursor.section()?)?;
-        let receipt = babylon_practice_contract::decode_city_pd_receipt(cursor.section()?)
-            .map_err(|_| CityPdRegisterError::History)?;
-        let CityPdDecision::Selected(intent) = &decision.decision else {
-            return Err(CityPdRegisterError::History);
-        };
-        if intent.intent_id != receipt.intent_id
-            || intent.actor_id != config.actor_id
-            || intent.authority_id != config.authority_id
-            || intent.campaign_id != config.campaign_id
-            || intent.resolve_period != receipt.resolve_period
-        {
-            return Err(CityPdRegisterError::History);
-        }
-        validate_funding(&config, intent, &funding, &receipt)?;
-        attempts.push(CityPdAttempt {
-            decision,
-            funding,
-            receipt,
-        });
-    }
-    for _ in 0..tails {
-        cursor.section()?;
-    }
-    if cursor.position != bytes.len()
-        || attempts.windows(2).any(|rows| {
-            (rows[0].receipt.resolve_period, rows[0].receipt.intent_id)
-                >= (rows[1].receipt.resolve_period, rows[1].receipt.intent_id)
-        })
-    {
-        return Err(CityPdRegisterError::Framing);
-    }
-    Ok(Some(DecodedCityPdAttemptEvidence {
-        config,
-        cases,
-        last_decision,
-        attempts,
-    }))
 }
 
 #[cfg(test)]

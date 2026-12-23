@@ -563,11 +563,14 @@ fn spawn_hud_readings(bar: &mut ChildSpawnerCommands) {
     bar.spawn((
         label("", 12.0, theme::YELLOW),
         ObserverText::Status,
+        // Two notices beside the pause line take four lines of this width. It starts at the row's top, so a
+        // longer one runs down over the scene and never up over the buttons.
         Node {
-            width: px(190),
-            max_width: px(190),
+            width: px(340),
+            max_width: px(340),
             min_width: px(0),
             flex_shrink: 0.0,
+            align_self: AlignSelf::FlexStart,
             ..default()
         },
     ));

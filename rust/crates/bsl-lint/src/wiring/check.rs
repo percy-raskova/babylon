@@ -14,7 +14,8 @@
 //! is itself a reached rule file. Anchors must resolve (rule c), and a crate
 //! neither binary links must not claim to be live (rule d). The floating
 //! ratchet (rule e, [`ratchet`]) holds the floating rows level or falling
-//! against a base registry.
+//! against a base registry. A floating row must not wait for a pull request
+//! that has merged (rule f, [`landed`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -27,6 +28,7 @@ use crate::finding::{Finding, Severity};
 use crate::repo::Repo;
 use crate::wiring::entries;
 use crate::wiring::entries::{Entry, Kind, REGISTRY_PATH};
+use crate::wiring::landed;
 use crate::wiring::nation_guard;
 use crate::wiring::ratchet;
 use crate::wiring::source_index::SourceIndex;
@@ -100,6 +102,17 @@ pub fn survey(repo: &Repo, roots: &[String]) -> Result<Survey, String> {
         for breach in ratchet::check(&entries, &base)? {
             context.fail(breach.line, breach.what, &breach.fix);
         }
+    }
+    for stale in landed::check(&root, &entries) {
+        context.fail(
+            stale.line,
+            format!(
+                "subsystem `{}` waits for PR #{}, which has merged",
+                stale.id, stale.request
+            ),
+            "set status = \"live\" with its consumer if the game reaches it now, or say what it \
+             still waits for",
+        );
     }
     let members = workspace::load(&root)?;
     let closure = workspace::game_closure(&members);

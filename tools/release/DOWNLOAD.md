@@ -32,11 +32,13 @@ The game also comes as `babylon-<version>-linux-x86_64.tar.gz`, which needs no
 installation. Extract it and run `./babylon` in its folder. Install what it needs
 first: on Debian 13, `sudo apt install docker.io docker-cli docker-compose python3
 libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0
-libx11-6 libxi6 libxrandr2 libxcursor1 libvulkan1 mesa-vulkan-drivers`.
+libx11-6 libxi6 libxrandr2 libxcursor1 libgomp1 libssl3t64 libvulkan1
+mesa-vulkan-drivers`.
 
-The first launch downloads and builds the pinned PostgreSQL image and can take
-several minutes. It needs internet access and several GB of free disk. Later
-launches reuse that image and database. You need no checkout, Rust compiler,
+The first launch fetches City PD's decision model (1.9 GB), then downloads and
+builds the pinned PostgreSQL image. It can take several minutes. It needs
+internet access and several GB of free disk. Later launches reuse the model, the
+image and the database. You need no checkout, Rust compiler,
 mise, uv, pip installation, raw datasets, or separate asset download. The small
 Python launcher dependency set is included; Rust owns simulation and persistence.
 
@@ -68,6 +70,17 @@ and can be replayed from Settings.
 7. **Campaign**, **Election notice** and **Government** cover county elections.
    **Meet the State** opens when the police come.
 
+The map and the pages show what your organization knows. Press K for the full
+view of the same game: every workplace, trade and money flow in the country. The
+first full view of a game takes a minute or more to load. Press K again to return.
+
+City PD weighs which workplace to visit with a small decision model that runs on
+your own computer. Nothing about your game leaves it. The model runs on the
+graphics card when it can, or on the processor. **Settings** turns it off, picks
+where it runs and says how it is doing. When the model is off, missing or too slow
+for your computer, City PD goes through its cases in turn. A saved game keeps
+every decision, so it opens the same without the model.
+
 **Settings** controls audio, interface size, and reduced motion.
 **Quit** closes the game.
 
@@ -79,6 +92,7 @@ The start menu plays its own theme until you enter the campaign.
 | Enter / Space | During play: advance one four-week period / play or pause |
 | P / M | During play: production view / map |
 | H | During play: history |
+| K | During play: what your organization knows / the full view of the whole economy |
 | [ / ] | During play: previous / next committed period |
 | Escape | During play: return to the start menu |
 | N on the title home page | New Game: Wayne organizer campaign |
@@ -99,11 +113,28 @@ The first launch makes the folder `~/.local/share/babylon/mods` with a guide in
 it. A new national game adds the rules of every `.bsl` file there. A saved game
 keeps the rules that it started with.
 
+## City PD's decision model
+
+The first launch fetches two files into `~/.local/share/babylon/models`, checks
+each against its pinned SHA-256 and shows how much has arrived. Press Ctrl+C there
+to play without the model for now; the next launch goes on from where it stopped.
+Every version of the game uses the same two files. Delete the folder to free the
+disk.
+
+- The model is **d1-2B** (`d1-2B-Q8_0.gguf`, 1.85 GB) by Liquid AI, from
+  `huggingface.co/LiquidAI/d1-2B-GGUF`, under the LFM Open License v1.0. The use is
+  free, with one limit: a company that takes in $10 million a year or more may not
+  use the model commercially. The licence is in
+  `notices/assets/licenses/d1-2B-LFM-Open-License-1.0.txt`.
+- The program that runs it is **llama.cpp b13171** (37 MB), from
+  `github.com/ggml-org/llama.cpp`, under the MIT licence.
+
 ## Checks, saves and files
 
 For a check without a window, run `babylon --smoke`. It creates a campaign,
 commits one period, restarts the runtime, reopens that state without reading the
 defines file, and verifies it through the native reader. This does not test your GPU.
+Add `--decision-model` to fetch City PD's model first and require its answer.
 
 Saves live in the `saves` Docker volume belonging to the isolated Compose project
 `babylon-preview-<uid>-<version-with-hyphens>`. The database binds an automatically
@@ -129,7 +160,7 @@ docker volume ls --filter name=babylon-preview
 docker volume rm <volume-name>
 ```
 
-Your mods, settings and logs stay in `~/.local/share/babylon`,
+Your mods, City PD's model, settings and logs stay in `~/.local/share/babylon`,
 `~/.local/share/babylon-preview` and `~/.local/state/babylon-preview` until you
 delete those folders.
 

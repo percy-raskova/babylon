@@ -13,6 +13,7 @@ use babylon_tick::material_world::MaterialTickReceipts;
 
 use serde::{Deserialize, Serialize};
 
+use super::super::outbound::CompletedPeriod;
 use super::super::ProductionProjectionError;
 
 use super::super::lifecycle::PeriodOrders;
@@ -113,13 +114,20 @@ pub(in crate::production_projection) fn project_material_balance(
     prior: Option<&MaterialCircuitState>,
     receipt: Option<&MaterialTickReceipts>,
 ) -> Result<Option<CompletedMaterialBalance>, ProductionProjectionError> {
-    project_with_labels(material_catalog, current, prior, receipt, |good, unit| {
-        catalog
-            .goods()
-            .iter()
-            .find(|row| row.id() == good && row.unit_id() == unit)
-            .map(|row| (row.label.clone(), row.unit_key.clone()))
-    })
+    project_with_labels(
+        material_catalog,
+        current,
+        prior,
+        receipt,
+        None,
+        |good, unit| {
+            catalog
+                .goods()
+                .iter()
+                .find(|row| row.id() == good && row.unit_id() == unit)
+                .map(|row| (row.label.clone(), row.unit_key.clone()))
+        },
+    )
 }
 
 pub(in crate::production_projection) fn project_with_labels(
@@ -127,6 +135,7 @@ pub(in crate::production_projection) fn project_with_labels(
     current: &MaterialCircuitState,
     prior: Option<&MaterialCircuitState>,
     receipt: Option<&MaterialTickReceipts>,
+    period: Option<&CompletedPeriod>,
     labels: impl Fn(GoodId, UnitId) -> Option<(String, String)>,
 ) -> Result<Option<CompletedMaterialBalance>, ProductionProjectionError> {
     let maintenance = super::super::maintenance::completed(catalog, current, prior, receipt)?;
@@ -141,11 +150,13 @@ pub(in crate::production_projection) fn project_with_labels(
         }
         _ => return Err(ProductionProjectionError::History),
     };
-    super::super::outbound::completed_facts(catalog, prior, current, receipt)?;
+    let mut own = None;
+    let joined =
+        &super::super::outbound::completed(period, &mut own, catalog, prior, current, receipt)?
+            .orders;
     super::super::services::validate(catalog, prior, current, receipt)?;
     let equipment = super::super::equipment::validate(catalog, prior, current, receipt)?;
     let processes = process_map(catalog)?;
-    let joined = super::super::lifecycle::join(catalog, prior, current, receipt)?;
     let orders = order_map(joined.deliveries.values().map(|(before, _)| before))?;
     let mut ledger = inventory_ledger(prior, current)?;
     add_production(catalog, prior, receipt, &processes, &mut ledger)?;
@@ -155,7 +166,7 @@ pub(in crate::production_projection) fn project_with_labels(
         current,
         receipt,
         &orders,
-        &joined,
+        joined,
         &mut ledger,
     )?;
     add_final_demand(prior, receipt, &mut ledger)?;

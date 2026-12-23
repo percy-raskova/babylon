@@ -1,6 +1,6 @@
 //! Committed merchant handling and finite county demand, without allocation.
 
-use super::outbound::OutboundFact;
+use super::outbound::{CompletedPeriod, OutboundFact};
 use super::ProductionProjectionError;
 
 use crate::production_observation::{
@@ -44,6 +44,7 @@ pub(super) fn project_merchants(
         prior,
         receipt,
         history,
+        None,
         |g, u| {
             catalog
                 .goods()
@@ -60,17 +61,19 @@ pub(super) fn project_with_labels(
     prior: Option<&MaterialCircuitState>,
     receipt: Option<&MaterialTickReceipts>,
     history: &OrderHistory,
+    period: Option<&CompletedPeriod>,
     labels: impl Fn(GoodId, UnitId) -> Option<(String, String)>,
 ) -> Result<(
     Vec<ProductionMerchantHandlingAccount>,
     Vec<ProductionFinalDemandAccount>,
 )> {
+    let mut own = None;
     let completed = match (prior, receipt) {
         (None, None) if current.period == 1 => None,
         (Some(prior), Some(receipt)) => Some((
             prior,
             receipt,
-            outbound::completed_facts(catalog, prior, current, receipt)?,
+            &outbound::completed(period, &mut own, catalog, prior, current, receipt)?.facts,
         )),
         _ => return Err(ProductionProjectionError::History),
     };

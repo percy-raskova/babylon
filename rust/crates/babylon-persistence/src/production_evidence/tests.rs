@@ -13,10 +13,6 @@ use babylon_tick::replay_session::ReplayCommitDisposition;
 use serde_json::Value;
 
 use super::evidence;
-use super::evidence::{
-    diagnostic_production_fields, EvidenceScope, EvidenceWriter, ProductionEvidenceDigest,
-    ProductionEvidenceError, DOMAIN, MAX_EVIDENCE_BYTES, MAX_ROWS, VERSION,
-};
 use crate::identity::CampaignId;
 use crate::material_envelope::CommittedMaterialTickEnvelope;
 use crate::michigan_content::MichiganContentPreset;
@@ -36,6 +32,10 @@ use crate::GoodsPriceReason;
 use crate::ProductionHouseholdKind;
 use babylon_tick::choice_receipt::ChoiceReceiptRef;
 use babylon_tick::material_world;
+use evidence::{
+    EvidenceScope, EvidenceWriter, ProductionEvidenceDigest, ProductionEvidenceError, DOMAIN,
+    MAX_EVIDENCE_BYTES, MAX_ROWS, VERSION,
+};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::io;
@@ -1218,6 +1218,20 @@ fn supplier_route_disclosure_exceeds_generic_rows_without_truncation() {
     );
 }
 
+/// A country played for a year has more shipments on the way than the bound of the other collections: 70,985 at
+/// period 13 of the game that found this.
+#[test]
+fn a_played_country_discloses_every_shipment_on_the_way() {
+    let mut observation = committed();
+    let rows = observation
+        .production
+        .as_mut()
+        .expect("the fixture set the optional field before this borrow");
+    let template = rows.freight[0].clone();
+    rows.freight = vec![template; evidence::MAX_ROWS + 5_449];
+    evidence::validate_collection_bounds(rows).expect("the country's orders bound its shipments");
+}
+
 #[test]
 fn supplier_route_disclosure_refuses_above_admitted_source_capacity() {
     let mut observation = committed();
@@ -1395,7 +1409,7 @@ fn evidence_v17_census_covers_every_normalized_production_field() {
             .expect("the fixture set the optional field before this read"),
     };
     assert_eq!(
-        diagnostic_production_fields(scope.production)
+        evidence::diagnostic_production_fields(scope.production)
             .expect(
                 "the fixture call `diagnostic_production_fields` succeeds for the authored inputs"
             )

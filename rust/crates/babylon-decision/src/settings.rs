@@ -127,12 +127,17 @@ impl DecisionSettings {
 
 /// What the lane is actually running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum LaneRunning {
     Cpu,
     Gpu,
     /// No model: disabled, or it could not start. City PD uses its rotation.
     Off,
+    /// The model's files are not on this computer. City PD uses its rotation.
+    NotInstalled,
+    /// The model took too long to answer here, so it is not asked again until the next launch or a
+    /// change of its settings. City PD uses its rotation.
+    TooSlow,
 }
 
 /// The lane's report for the settings row, written by the host each time it

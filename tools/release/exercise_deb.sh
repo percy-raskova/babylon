@@ -30,7 +30,8 @@ grep -F 'sudo usermod -aG docker "$USER"' /tmp/refused
 # The container's docker group has the number that the host's socket carries.
 groupmod --non-unique --gid "$(stat --format=%g /var/run/docker.sock)" docker
 usermod -aG docker player
-play --smoke --preset national-world
+# The first launch fetches City PD's model, and the first period's odds come from it.
+play --smoke --preset national-world --decision-model
 test -f /home/player/.local/share/babylon/mods/README.md
 # Playing wrote nothing under the installed files.
 # (The slim image drops documentation folders, so dpkg reports those files as missing.)

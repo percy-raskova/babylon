@@ -27,6 +27,31 @@ impl MemberUses {
     }
 }
 
+/// The hours that people withheld by order in the period (ADR323), by workplace and unit of time. A strike
+/// leaves them on the rolls the period opened with, and out of what the receipts offer to work.
+pub(in crate::production_projection) fn withheld_hours(
+    opening: &MaterialCircuitState,
+    receipt: &MaterialTickReceipts,
+) -> Result<BTreeMap<Principal, u64>> {
+    let mut result = BTreeMap::new();
+    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+        return Ok(result);
+    };
+    let units: BTreeMap<_, _> = economy
+        .employment
+        .iter()
+        .map(|row| (row.member_id, (row.site_id, row.unit_id)))
+        .collect();
+    for row in &receipt.withheld {
+        let key = *units
+            .get(&row.member_id)
+            .ok_or(ProductionProjectionError::History)?;
+        let total = result.entry(key).or_insert(0);
+        *total = super::add_time(*total, row.withheld_hours, 1)?;
+    }
+    Ok(result)
+}
+
 pub(super) fn reconcile(
     opening: &MaterialCircuitState,
     receipt: &MaterialTickReceipts,
@@ -47,6 +72,17 @@ pub(super) fn reconcile(
         .filter(|r| r.period == opening.period)
         .map(|r| (r.member_id, r.available_hours))
         .collect();
+    let by_order: BTreeMap<_, _> = receipt
+        .withheld
+        .iter()
+        .map(|row| (row.member_id, row.withheld_hours))
+        .collect();
+    let withheld = withheld_hours(opening, receipt)?;
+    let offered = |rolls: u64, withheld: Option<&u64>| {
+        rolls
+            .checked_sub(withheld.copied().unwrap_or(0))
+            .ok_or(ProductionProjectionError::History)
+    };
     let mut member_uses = BTreeMap::<Principal, MemberUses>::new();
     for row in &receipt.member_labor_use {
         let term = terms
@@ -57,7 +93,11 @@ pub(super) fn reconcile(
         if row.period != opening.period
             || (row.site_id, row.unit_id, row.payee, row.compensation)
                 != (term.site_id, term.unit_id, term.payee, term.compensation)
-            || row.available_hours != hours.get(&row.member_id).copied().unwrap_or(0)
+            || row.available_hours
+                != offered(
+                    hours.get(&row.member_id).copied().unwrap_or(0),
+                    by_order.get(&row.member_id),
+                )?
         {
             return Err(ProductionProjectionError::History);
         }
@@ -84,7 +124,11 @@ pub(super) fn reconcile(
             .ok_or(ProductionProjectionError::Arithmetic)?;
         if !seen.insert(key)
             || row.period != opening.period
-            || row.available_hours != available.get(&key).copied().unwrap_or(0)
+            || row.available_hours
+                != offered(
+                    available.get(&key).copied().unwrap_or(0),
+                    withheld.get(&key),
+                )?
             || row.available_hours != members.available
             || row.used_hours != physical.used
             || (

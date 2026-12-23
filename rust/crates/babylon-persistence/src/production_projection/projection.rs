@@ -7,9 +7,13 @@ use super::{
     merchants, metadata, outbound, prices, routes, sites,
 };
 
+use super::material_balance::CompletedMaterialBalance;
+use super::prices::ProductionGoodsPriceAccount;
 use crate::economic_catalog::EconomicProjectionView;
 use crate::production_observation::{
-    ProductionFreight, ProductionPhysicalEdge, ProductionRoadSource, ProductionSnapshot,
+    ProductionFinalDemandAccount, ProductionFreight, ProductionFreightCapacityAccount,
+    ProductionFreightOrderDefinition, ProductionMerchantHandlingAccount, ProductionPhysicalEdge,
+    ProductionRoadSource, ProductionSnapshot,
 };
 
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
@@ -46,6 +50,83 @@ impl ProductionProjectionError {
             _ => Self::State,
         }
     }
+}
+
+/// Where the snapshot's numbers come from, for its reader.
+fn provenance(view: &EconomicProjectionView<'_>) -> Vec<String> {
+    vec![
+        format!("Designed {} economic circuit.",view.duration),
+        "Recipes, opening stock, purchase policies, workforce schedules and capacity quantities are Designed.".into(),
+        "Source annual-average jobs are separate from current modeled employed and reserve persons; households and workplace members are aggregate cohorts.".into(),
+        "Events disclose this selected period. Earlier committed receipts remain available through historical observations.".into(),
+        "Household stock, consumption, service needs and service satisfaction are separate accounts. Delivery alone does not prove payment or consumption.".into(),
+        format!("Captured source/compiler/policy authority sha256:{}",michigan_economy::digest_hex(&view.source_digest)),
+    ]
+}
+
+/// What moved between the sites and the households over the period, and the terms it moved on.
+struct Circulation {
+    goods_price_accounts: Vec<ProductionGoodsPriceAccount>,
+    material_balance: Option<CompletedMaterialBalance>,
+    freight_capacity_accounts: Vec<ProductionFreightCapacityAccount>,
+    freight_order_definitions: Vec<ProductionFreightOrderDefinition>,
+    merchant_handling_accounts: Vec<ProductionMerchantHandlingAccount>,
+    final_demand_accounts: Vec<ProductionFinalDemandAccount>,
+}
+
+/// The accounts that all read the period's orders, over one join of them.
+fn circulation(
+    metadata: &Metadata<'_>,
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    prior: Option<&MaterialCircuitState>,
+    done: Option<&MaterialTickReceipts>,
+    order_history: &OrderHistory,
+    tick: u64,
+) -> Result<Circulation> {
+    let period = diagnostics::timed_projection(Stage::LifecycleOrders, tick, || {
+        prior
+            .zip(done)
+            .map(|(prior, done)| outbound::complete(catalog, prior, state, done))
+            .transpose()
+    })?;
+    let period = period.as_ref();
+    let goods_price_accounts = diagnostics::timed_projection(Stage::Prices, tick, || {
+        prices::project_with_labels(catalog, state, prior, done, period, |g, u| {
+            metadata.labels(g, u)
+        })
+    })?;
+    let material_balance = diagnostics::timed_projection(Stage::MaterialBalance, tick, || {
+        material_balance::project_with_labels(catalog, state, prior, done, period, |g, u| {
+            metadata.labels(g, u)
+        })
+    })?;
+    let (freight_capacity_accounts, freight_order_definitions) =
+        diagnostics::timed_projection(Stage::FreightCapacity, tick, || {
+            freight::project_with_labels(catalog, state, prior, done, period, |id| {
+                metadata.capacity_label(id)
+            })
+        })?;
+    let (merchant_handling_accounts, final_demand_accounts) =
+        diagnostics::timed_projection(Stage::Merchants, tick, || {
+            merchants::project_with_labels(
+                catalog,
+                state,
+                prior,
+                done,
+                order_history,
+                period,
+                |g, u| metadata.labels(g, u),
+            )
+        })?;
+    Ok(Circulation {
+        goods_price_accounts,
+        material_balance,
+        freight_capacity_accounts,
+        freight_order_definitions,
+        merchant_handling_accounts,
+        final_demand_accounts,
+    })
 }
 
 /// Quantities and completed witnesses come only from the authenticated register pair.
@@ -106,26 +187,7 @@ pub(crate) fn project_economic_current(
                 metadata.labels(g, u)
             })
         })?;
-    let goods_price_accounts = diagnostics::timed_projection(Stage::Prices, tick, || {
-        prices::project_with_labels(catalog, state, prior, done, |g, u| metadata.labels(g, u))
-    })?;
-    let material_balance = diagnostics::timed_projection(Stage::MaterialBalance, tick, || {
-        material_balance::project_with_labels(catalog, state, prior, done, |g, u| {
-            metadata.labels(g, u)
-        })
-    })?;
-    let (freight_capacity_accounts, freight_order_definitions) =
-        diagnostics::timed_projection(Stage::FreightCapacity, tick, || {
-            freight::project_with_labels(catalog, state, prior, done, |id| {
-                metadata.capacity_label(id)
-            })
-        })?;
-    let (merchant_handling_accounts, final_demand_accounts) =
-        diagnostics::timed_projection(Stage::Merchants, tick, || {
-            merchants::project_with_labels(catalog, state, prior, done, order_history, |g, u| {
-                metadata.labels(g, u)
-            })
-        })?;
+    let circulation = circulation(&metadata, catalog, state, prior, done, order_history, tick)?;
     let sites = diagnostics::timed_projection(Stage::Sites, tick, || {
         sites::project(&metadata, catalog, state, done)
     })?;
@@ -137,22 +199,32 @@ pub(crate) fn project_economic_current(
     })?;
     let (physical_edges, road_source) = physical_context(&metadata);
     Ok(ProductionSnapshot {
-
-        scenario_label:view.preset_id.to_owned(), duration:view.duration,
-        content_authority_sha256:michigan_economy::digest_hex(&view.source_digest),
-        physical_edges,road_source,sites,routes,physical_routes,freight,freight_capacity_accounts,freight_order_definitions,events,
-        merchant_handling_accounts,final_demand_accounts,household_accounts,household_service_accounts,
-        goods_price_accounts,maintenance_account,labor_accounts,material_balance,
-        staffing_accounts:vec![],observed_contexts:vec![],national_observed_contexts:vec![],process_attributions:vec![],
+        scenario_label: view.preset_id.to_owned(),
+        duration: view.duration,
+        content_authority_sha256: michigan_economy::digest_hex(&view.source_digest),
+        physical_edges,
+        road_source,
+        sites,
+        routes,
+        physical_routes,
+        freight,
+        freight_capacity_accounts: circulation.freight_capacity_accounts,
+        freight_order_definitions: circulation.freight_order_definitions,
+        events,
+        merchant_handling_accounts: circulation.merchant_handling_accounts,
+        final_demand_accounts: circulation.final_demand_accounts,
+        household_accounts,
+        household_service_accounts,
+        goods_price_accounts: circulation.goods_price_accounts,
+        maintenance_account,
+        labor_accounts,
+        material_balance: circulation.material_balance,
+        staffing_accounts: vec![],
+        observed_contexts: vec![],
+        national_observed_contexts: vec![],
+        process_attributions: vec![],
         workplace_causes,
-        provenance:vec![
-            format!("Designed {} economic circuit.",view.duration),
-            "Recipes, opening stock, purchase policies, workforce schedules and capacity quantities are Designed.".into(),
-            "Source annual-average jobs are separate from current modeled employed and reserve persons; households and workplace members are aggregate cohorts.".into(),
-            "Events disclose this selected period. Earlier committed receipts remain available through historical observations.".into(),
-            "Household stock, consumption, service needs and service satisfaction are separate accounts. Delivery alone does not prove payment or consumption.".into(),
-            format!("Captured source/compiler/policy authority sha256:{}",michigan_economy::digest_hex(&view.source_digest)),
-        ],
+        provenance: provenance(&view),
     })
 }
 

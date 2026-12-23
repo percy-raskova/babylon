@@ -89,6 +89,7 @@ fn assert_aid_projection(routed: bool, cash_micros: i128) {
             current,
             Some(&prior),
             Some(&receipts),
+            None,
             |_| Some("Shared route capacity".to_owned()),
         )
         .expect("the fixture projection accepts the authored input");

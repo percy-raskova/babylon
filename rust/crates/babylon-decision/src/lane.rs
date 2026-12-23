@@ -10,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::settings::{self, DecisionDevice, DecisionSettings, LaneRunning, LaneStatus};
+use crate::settings::{DecisionDevice, DecisionSettings, LaneRunning, LaneStatus};
 
 /// How long a server may take to load its weights and answer `/health`.
 const START_TIMEOUT: Duration = Duration::from_secs(180);
@@ -24,6 +24,8 @@ pub struct LaneConfig {
     pub weights: PathBuf,
     pub port: u16,
     pub cpu_threads: u32,
+    /// Where the lane reports to the settings row; `None` reports nowhere.
+    pub status_file: Option<PathBuf>,
 }
 
 /// The running lane.
@@ -61,11 +63,16 @@ impl Lane {
     /// asked device, else the CPU. Writes and returns the status.
     pub fn ensure(&mut self, settings: &DecisionSettings) -> LaneStatus {
         let status = self.reconcile(settings);
-        if let Some(path) = settings::status_path() {
-            // The status is a report for the menu; failing to write it never stops play.
-            let _ = status.write_to(&path);
-        }
+        self.report(&status);
         status
+    }
+
+    /// Write `status` for the settings row. It is a report for the menu, so a failed write never
+    /// stops play.
+    pub fn report(&self, status: &LaneStatus) {
+        if let Some(path) = &self.config.status_file {
+            let _ = status.write_to(path);
+        }
     }
 
     fn reconcile(&mut self, settings: &DecisionSettings) -> LaneStatus {
@@ -118,7 +125,10 @@ impl Lane {
         let (layers, placement) = match device {
             LaneRunning::Gpu => ("99", self.gpu_device()?),
             // Keep the CPU lane off the GPU entirely.
-            LaneRunning::Cpu | LaneRunning::Off => ("0", "none".to_owned()),
+            LaneRunning::Cpu
+            | LaneRunning::Off
+            | LaneRunning::NotInstalled
+            | LaneRunning::TooSlow => ("0", "none".to_owned()),
         };
         let mut command = Command::new(&self.config.server_binary);
         command
@@ -206,7 +216,7 @@ const fn name(device: LaneRunning) -> &'static str {
     match device {
         LaneRunning::Cpu => "CPU",
         LaneRunning::Gpu => "GPU",
-        LaneRunning::Off => "nothing",
+        LaneRunning::Off | LaneRunning::NotInstalled | LaneRunning::TooSlow => "nothing",
     }
 }
 

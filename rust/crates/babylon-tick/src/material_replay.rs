@@ -8,7 +8,7 @@ pub(crate) mod portfolios;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours::{self, HouseholdWageHours};
-use crate::farmland::{self, FarmlandError, Harvest};
+use crate::farmland::{self, Farmland, FarmlandError, Harvest};
 use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
@@ -460,6 +460,19 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
+    /// Write what the farms of each place made in the closed period onto its land (ADR440).
+    fn record_harvests(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        farmland: &Farmland,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Vec<AuditReceipt>, FarmlandError> {
+        let period = self.opening.completed_tick() + 1;
+        let harvests = Harvest::read(farmland, self.labor, self.catalog, transition, period)?;
+        farmland::publish(graph, context, farmland, &harvests)
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -526,14 +539,9 @@ impl MaterialBaseInputs<'_> {
             )?;
             let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
                 .map_err(MaterialBaseError::LabourAccess)?;
-            let harvests = Harvest::read(
-                &farmland,
-                composition,
-                self.catalog,
-                &transition,
-                self.opening.completed_tick() + 1,
-            )
-            .map_err(MaterialBaseError::Farmland)?;
+            let land_writes = self
+                .record_harvests(graph, context, &farmland, &transition)
+                .map_err(MaterialBaseError::Farmland)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -562,8 +570,6 @@ impl MaterialBaseInputs<'_> {
                 world.register().completed_tick(),
             )
             .map_err(MaterialBaseError::LabourAccess)?;
-            let land_writes = farmland::publish(graph, context, &farmland, &harvests)
-                .map_err(MaterialBaseError::Farmland)?;
             Ok(MaterialBaseClose {
                 world,
                 staffing: effects,

@@ -266,6 +266,24 @@ fn shares(total: u64, weights: &[u64]) -> Vec<u64> {
     shares
 }
 
+/// One territory for each county of the campaign.
+fn county_nodes(sources: &NationalSources) -> Result<Vec<NodeSeed>> {
+    let mut nodes = Vec::new();
+    for county in sources.counties.counties() {
+        let geoid = county.geoid();
+        let code = geoid
+            .as_str()
+            .parse()
+            .map_err(|_| EconomicCatalogError::Identity)?;
+        nodes.push(NodeSeed {
+            local_name: format!("county-{geoid}"),
+            node_type: "TERRITORY".to_owned(),
+            attributes: vec![attribute("territory/county-fips", code)?],
+        });
+    }
+    Ok(nodes)
+}
+
 pub(super) fn national_seed(
     scope: &str,
     opening: &EconomicOpening,
@@ -274,20 +292,7 @@ pub(super) fn national_seed(
     city_pd: Option<&CityPdConfig>,
 ) -> Result<GraphSeed> {
     let mut nodes = company_nodes(scope, sources.companies.as_ref())?;
-    for county in sources.counties.counties() {
-        let geoid = county.geoid();
-        nodes.push(NodeSeed {
-            local_name: format!("county-{geoid}"),
-            node_type: "TERRITORY".to_owned(),
-            attributes: vec![attribute(
-                "territory/county-fips",
-                geoid
-                    .as_str()
-                    .parse()
-                    .map_err(|_| EconomicCatalogError::Identity)?,
-            )?],
-        });
-    }
+    nodes.extend(county_nodes(sources)?);
     let seeks_in_place = opening.seeks_in_place();
     let pools: BTreeMap<_, _> = opening.staffing.iter().map(|r| (&r.workplace, r)).collect();
     if pools.len() != opening.staffing.len() {

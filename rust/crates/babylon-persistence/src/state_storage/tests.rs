@@ -2894,7 +2894,16 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
         matches!(schema::sections(&unnamed), Err(StorageError::Trailing)),
         "the version without books has none"
     );
-    // The books follow the rows of the techniques and the frontiers where the version names those too.
+}
+
+/// The books follow the rows of the techniques and the frontiers where the version names those too.
+#[test]
+fn debt_books_follow_the_techniques_and_the_grounds() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    let books = debt::tests::books();
     let rows = technique_rows(&[(41, 3, 0, 700_000_000, 0)]);
     let frontiers = frontier_rows(&[(43, 3, 5)]);
     let (stepped, _, _) = with_techniques(

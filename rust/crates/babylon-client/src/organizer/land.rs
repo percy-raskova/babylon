@@ -154,8 +154,8 @@ struct Side {
     hours_factor: u64,
 }
 
-fn side(page: &LandPage, abroad: bool) -> Side {
-    let places = || page.places.iter().filter(|place| place.abroad() == abroad);
+fn side<'a>(places: impl Iterator<Item = &'a LandPlace> + Clone) -> Side {
+    let places = || places.clone();
     let sum = |read: fn(&LandPlace) -> u64| places().map(|row| u128::from(read(row))).sum::<u128>();
     let made = sum(|row| row.made);
     let weighted: u128 = places()
@@ -187,7 +187,8 @@ fn more_work(hours_factor: u64) -> String {
 
 /// The country's lines, in the news and at the head of the reading.
 fn home_lines(page: &LandPage) -> String {
-    let (home, abroad) = (side(page, false), side(page, true));
+    let home = side(page.places.iter().filter(|place| !place.abroad()));
+    let abroad = side(page.places.iter().filter(|place| place.abroad()));
     format!(
         "This country's fields lost {} of soil in the period, and {} can come back in that time. {}\nThe food it \
          bought abroad cost other people {} of theirs.",

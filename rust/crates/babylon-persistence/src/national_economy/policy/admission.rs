@@ -1049,11 +1049,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let equipment = equipment(raw.equipment, &commodities, trades)?;
     let (source_digest, grain_identity_policy_digest) =
         source_digests(source, raw.companies.as_ref())?;
-    let abroad_politics = abroad_politics(raw.abroad.as_mut())?;
-    let land = admit_optional(raw.land, super::land::RawLand::admit)?;
-    if land.is_some() && abroad_politics.is_none() {
-        return Err(Error::Profile("land without abroad.politics".to_owned()));
-    }
     Ok(NationalGamePolicy {
         companies: companies(raw.companies, raw.schema_version)?,
         grain,
@@ -1104,8 +1099,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
-        abroad_politics,
-        land,
+        abroad_politics: abroad_politics(raw.abroad.as_mut())?,
+        land: admit_optional(raw.land, super::land::RawLand::admit)?,
         credit: admit_credit(raw.credit)?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
@@ -1576,6 +1571,11 @@ fn household_time(
 }
 
 fn validate_globals(raw: &RawPolicy) -> Result<(), Error> {
+    let politics = |abroad: &RawAbroad| abroad.politics.is_some();
+    if raw.land.is_some() && !raw.abroad.as_ref().is_some_and(politics) {
+        // The farmland stands only beside the politics abroad (ADR440).
+        return Err(Error::Profile("land without abroad.politics".to_owned()));
+    }
     if raw.evidence_class != "Designed" {
         return Err(Error::Evidence);
     }

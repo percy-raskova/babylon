@@ -105,21 +105,20 @@ const fn is_native(effect: &EffectSignature) -> bool {
 /// check reads how many nodes a query can meet from the world's own nodes, and bare declarations have none; a world
 /// with regions has one for each (ADR392) and one for each place's land (ADR440), and a rule may sum over them.
 fn with_regions(declarations: &str) -> Cow<'_, str> {
-    let mut nodes = String::new();
-    for region in ForeignCounterpart::ALL {
-        if declarations.contains("(deffield region/code ") {
+    let mut names = Vec::new();
+    if declarations.contains("(deffield region/code ") {
+        names.extend(ForeignCounterpart::ALL.map(|region| {
             let name = region.as_str().replace('_', "-");
-            nodes += &format!("\n  (node {name} NodeType/REGION)");
-        }
+            format!("\n  (node {name} NodeType/REGION)")
+        }));
     }
     if declarations.contains("(deffield land/code ") {
         // The state codes, the Caribbean's among them, and the regions'.
-        for code in
-            (1..=CARIBBEAN).chain((1..=ForeignCounterpart::ALL.len() as u64).map(|r| ABROAD + r))
-        {
-            nodes += &format!("\n  (node land-{code} NodeType/LAND)");
-        }
+        let abroad = (1..=ForeignCounterpart::ALL.len() as u64).map(|region| ABROAD + region);
+        let codes = (1..=CARIBBEAN).chain(abroad);
+        names.extend(codes.map(|code| format!("\n  (node land-{code} NodeType/LAND)")));
     }
+    let nodes = names.concat();
     match declarations.trim_end().strip_suffix(')') {
         Some(open) if !nodes.is_empty() => Cow::Owned(format!("{open}{nodes})")),
         _ => Cow::Borrowed(declarations),

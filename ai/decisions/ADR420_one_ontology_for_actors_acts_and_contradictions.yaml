@@ -1,0 +1,222 @@
+ADR420_one_ontology_for_actors_acts_and_contradictions:
+  status: accepted
+  date: '2026-12-23'
+  title: Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too
+  issue: PER-425
+  evidence_class: Designed (a vocabulary for what exists; no new mathematical primitive)
+  authority:
+    - >-
+      Director, 2026-12-23 17:04Z: "I think we really need to think about
+      organizations as agents and how they act in the game, how businesses
+      act, like making almost like an ontology of Babylon that like the state
+      that's in memory maps onto, as well as the database. A unified game
+      ontology, conducive to our card game."
+    - >-
+      Director, 2026-12-23 17:25Z, on the design "Babylon's game ontology"
+      and its four recommendations (R1 to R4 below): "Go with all four".
+    - >-
+      Director, 2026-12-23 17:25Z, on the design's line that an organization
+      can hold organizations: "this is what makes an organization more like
+      an institution" (R5).
+    - >-
+      Director, 2026-12-23 17:30Z, told that building this waited for her
+      playtest: "you can build it in parallel with the rest" (R6).
+    - >-
+      The organization design of 2026-08-11 (ADR196): one `ORGANIZATION` node
+      type for every organization, kind as content, institutionality computed
+      and never a type.
+    - >-
+      Director, 2026-11-18: "we need classes and groups of people to act as
+      agents in the economy".
+    - ADR328 and ADR329 (Amendment AN) for dice; ADR340 for the one act schema.
+  context: |
+    Read on dev at 79104bd10, from the code and its records. Nothing was run.
+
+    In the national game no company or workplace is an organization: a
+    workplace is a `BUSINESS` node and an owner is a `COMPANY` node. The
+    owner that answers for a workplace is worked out only when a strike needs
+    it (`Employer` in the pay fight). An employer that refuses a strike
+    leaves no record that names it.
+
+    `CausalEvent.target` is empty in every act that the game files. One
+    organization can carry up to five identities: its node key, a number, a
+    campaign row, an account and a 32-byte practice target. Three numbers are
+    typed by hand and joined by a name table. The database has no table of
+    actors or of what belongs to what, and an act is packed bytes, so a query
+    cannot join an act to its organization.
+  decision: |
+    THE RULINGS
+
+    R1. A BUSINESS ACTS THROUGH ITS OWNER. The owner is the company with the
+    largest claim on a workplace or, where no company has one, the
+    workplace's own owners: the pay fight's `Employer`, unchanged. A company
+    is an organization of kind business. Small owners of one trade in one
+    place are a group. A workplace is where an owner acts and is never an
+    actor. Its cash, prices and hiring stay with it, as its owner's rules.
+
+    R2. CONTRADICTIONS ARE MEASURED INSIDE AN ORGANIZATION TOO. The readings
+    of ADR361 O2 are also taken over an organization's parts, at every level
+    of K3. They are watched at first: no decision reads one until the
+    Director has seen them in play and rules on it. This is the ruling that
+    ADR361 O10 asks for on nesting, and on nothing else that O10 lists.
+
+    R3. THREE MORE OPPOSITIONS ARE ADMITTED (ADR361 O9). Each has the poles
+    and the decision that the rule named already compares. Its exact measures
+    are fixed in ADR361's own work, and the rule keeps deciding as it does.
+      - The owner against its strikers. A: a year of what is asked. B: what
+        stoppages there cost it within the year. B leads: it gives way
+        (ADR323 PF7).
+      - The police against the organization. A: paid police hours spent
+        against it (R). B: hours its members gave (O). The ratio O / R, at
+        most 1, discounts what the movement provides when a member household
+        orients (ADR366).
+      - A region's government against its movement. A: police hours times
+        hours back. B: movement hours times hours given. B leads: a region
+        whose rulers live on a cut of what leaves breaks away (ADR392 B1 and
+        B2, once it merges).
+
+    R4. NAMES COME BEFORE CARDS. Step 1 of the build order comes before the
+    card system's next stage. This moves the ruling of 2026-12-22 ("Cards
+    first") by one step. The rest of that order stands.
+
+    R5. HOLDING ORGANIZATIONS MAKES ONE MORE LIKE AN INSTITUTION. The more
+    organizations it holds, the more it works like one. The game counts this
+    from its parts and never stores it as a type. As read by Claude and told
+    to the Director, this adds to the August ruling and replaces none of it:
+    the four ties to a bloc (consent, people, money, protection) still say
+    which side an institution serves. How parts weigh against the four ties
+    is open.
+
+    R6. BUILDING STARTS NOW, beside the other open work. It no longer waits
+    for the Director's playtest. Card stages still do.
+
+    THE ONTOLOGY
+
+    K1. ACTORS. An organization decides as one authority. It may roll dice,
+    only where its rules leave it a choice. A group is many people counted
+    together, such as the households of one class in one place. It decides by
+    its own arithmetic and never rolls.
+
+    K2. WHAT IS ACTED ON. Another actor, a workplace, a place (hex, county,
+    state, country, region) or a thing (goods, money, hours, machines), which
+    somebody always holds. Class, nation, workforce and coalition are
+    groupings: members with amounts, read from the books. A grouping does not
+    act; its members do.
+
+    K3. PART OF. One relation at every scale: a local in a union, a precinct
+    in a department, an agency in a state, a county in a state. An
+    organization has at most one parent. Allies join a coalition, which makes
+    neither a part of the other. A workplace is under its owner by the shares
+    the register keeps, so no retired edge returns. Amounts add up from the
+    parts. Rates are worked out again from the amounts.
+
+    K4. ONE ACT RECORD. Who, which practice, to whom or what, where, at what
+    cost, from which causes, with what result. A refusal is an act. The card,
+    the BSL rule, the event in memory and the database row are four views of
+    this record. News keeps to acts in the player's reach (ADR400), because
+    the country's pay steps alone are about 5,300 a period.
+
+    K5. ONE SHEET FOR EVERY ORGANIZATION. An aim, what it knows, a menu that
+    always holds a wait, its limits, and how it chooses. City PD's sheet
+    (`babylon-decision/src/city_pd.rs`) is the pattern.
+
+    K6. LAWS A TEST CAN FAIL.
+      - Zoom: the balance is the same at every level of K3, and the gap never
+        grows when parts are added into wholes. What it loses is the
+        contradiction inside the parts. The proof is the triangle inequality.
+      - Some and all: "some part goes along" and "every part goes along" are
+        the left and right adjoints of reading a whole's answer at its parts
+        (Lawvere 1969). Over a whole with parts they agree exactly when it is
+        undivided.
+      - Parts add up: totals taken in one step or in several are equal.
+      - Dice: odds sum to exactly one, depend only on the actor's own sheet,
+        and replay from the same seed (Lawvere 1962).
+      - Storage: the readable tables of K7, rebuilt from the saved state,
+        give the same rows.
+    The gap and the balance are Babylon's own measure and claim no Lawverian
+    derivation (ADR361). Levels, Aufhebung and the adjoint cylinder stay out.
+
+    K7. THE DATABASE. The saved state stays a packed snapshot. Three readable
+    tables go beside it: actors, part of, and acts with a column for each
+    field of K4.
+
+    THE BUILD ORDER. Building starts now (R6), with one pull request a step.
+    Each step leaves a playable game.
+      1. One name for everybody: one id and one row for each actor, and a
+         target on every act. No rule changes.
+      2. Businesses act: companies become organizations, and their refusals,
+         cuts, closures and investments become acts.
+      3. One sheet for every agent. City PD's watch-or-detain reads its
+         opposition (ADR361 R1.1).
+      4. Holding and splitting: locals, branches and coalitions, with the
+         graph-shape verbs that the cards need.
+      5. The big ones open up: public agencies (ADR331), then the states and
+         movements inside each region abroad (ADR334, ADR392 B9).
+    The card stages wait for the Director's playtest and build on these steps.
+  map: |
+    Kind; in memory on dev; in the database; state.
+      - The player's and the aid organizations; `ORGANIZATION` node, three
+        with typed ids; snapshot and `organization_state_v1`; split.
+      - City PD; node, number, agency account, payroll workplace; the same
+        with no shared key; split.
+      - State and federal police; a number; nothing by name; missing.
+      - County government; two actors and a public account; the account;
+        split.
+      - Company; `COMPANY` node; `economic_company_v1`; split.
+      - Workplace; `BUSINESS` node; accounts and membership; matching, with
+        the wrong name.
+      - Small owners; worked out when a strike needs them; nothing; missing.
+      - Union, church, newspaper, bank, landlord; nothing but a strike line
+        for unions; nothing; missing.
+      - Party; two ballot lines; nothing; missing.
+      - Region abroad; a list of places; a place label; missing.
+      - Nation; nothing; nothing; missing.
+      - Household groups; node and circuit cohort; accounts; matching, with
+        one stale copy (`household/persons`).
+      - Class, workforce, owners; hyperedges; snapshot only; no table.
+      - Ties between organizations; two `CONTACT` edges that nothing reads;
+        `organization_territory_v1`, empty; dead.
+      - Acts; `CausalEvent` with no target; `causal_event_v1`, packed; split.
+      - Oppositions; nothing; nothing; missing (ADR361).
+      - Money, goods, hours; one account type; accounts and journal;
+        matching.
+  alternatives_rejected:
+    - >-
+      Make each workplace its own actor: less to change, but then nobody can
+      shut one plant to break a strike at another.
+    - >-
+      Take schema.org's `LocalBusiness`: it is an organization and a place at
+      once, which is the confusion that R1 ends.
+    - >-
+      Drop double entry, as the REA accounting model does: the two-sided
+      journal works, and conservation rests on it.
+  consequences: |
+    When their steps are built, these go: the separate `COMPANY` type; the
+    three typed ids and their name table; `organization_state_v1` and its
+    field table, folded into the actors table; the empty
+    `organization_territory_v1`; the `CONTACT` edge; the split between the
+    county's two actors; one of the two law registers; the stale household
+    count; and `ai/ontology.yaml`, a glossary of the Python game.
+
+    One conflict is left for step 2. ADR314 replaced the companies' weighted
+    draw on investment with a ranking by rate of profit. The live rule
+    `company/portfolio-investment` still draws. Step 2 follows ADR314.
+  verification:
+    - >-
+      This record changes no code. The zoom law was checked on 19,947 random
+      cases, and the some-and-all law on every map of up to four parts into
+      three wholes. Both held. Each step's own PR carries the tests of K6
+      that it needs.
+  amends:
+    - ADR361 O9 and O10, only as R2 and R3 say.
+  related:
+    - ADR196_org_vocabulary_ceremony
+    - ADR314_how_the_economy_adjusts
+    - ADR323_the_pay_fight
+    - ADR329_amendment_an_storms_and_dice
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted
+    - ADR334_the_world_outside_design_approved_holders_franchise_cast
+    - ADR340_events_are_the_schema_agenda_items_god_mode_pages
+    - ADR342_class_as_a_hypergraph
+    - ADR361_oppositions_read_from_measured_sides
+    - ADR366_class_orientation_from_what_each_household_survives_on

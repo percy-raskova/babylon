@@ -1,0 +1,32 @@
+; ENGINE FIXTURE, not game content: classes that share two communities, and
+; one register node that carries the rules whose subject is every community.
+;
+; `alpha` is in both communities. `gamma` is not active, so no rule counts it.
+(scenario ft/hyperedges
+  (defvocabulary NodeType (INSTITUTION SOCIAL_CLASS))
+  (defvocabulary HyperedgeType (COMMUNITY))
+  (defenum Lead (SPLIT ALONE))
+
+  (deffield institution/register int extensive)
+  (deffield social-class/active int extensive)
+  (deffield social-class/weight real extensive)
+  (deffield social-class/cost-factor real intensive)
+  (deffield community/member-count int extensive)
+  (deffield community/weight-sum real extensive)
+  (deffield community/mean-weight real intensive)
+  (deffield community/entropy-term real intensive)
+  (deffield community/lead enum Lead)
+  (deffield community/factor coefficient intensive)
+  (deffield community/heat coefficient intensive)
+
+  (node register NodeType/INSTITUTION (institution/register 1))
+  (node alpha NodeType/SOCIAL_CLASS (social-class/active 1) (social-class/weight 0.75c))
+  (node beta NodeType/SOCIAL_CLASS (social-class/active 1) (social-class/weight 0.25c))
+  (node gamma NodeType/SOCIAL_CLASS (social-class/active 0) (social-class/weight 0.5c))
+
+  (hyperedge wide HyperedgeType/COMMUNITY (members alpha beta gamma))
+  (hyperedge-attr wide community/factor 0.5c)
+  (hyperedge-attr wide community/heat 0.5c)
+  (hyperedge narrow HyperedgeType/COMMUNITY (members alpha gamma))
+  (hyperedge-attr narrow community/factor 0.75c)
+  (hyperedge-attr narrow community/heat 0.25c))

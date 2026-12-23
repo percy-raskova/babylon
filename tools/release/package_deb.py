@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.release.package_linux import (  # noqa: E402
     BINARIES,
+    DATABASE_IMAGE_PATTERN,
     VERSION_PATTERN,
     copy_file,
     digest,
@@ -119,7 +120,10 @@ def control(version: str, libc: str, installed_kib: int) -> str:
 
 def lay_out(tree: Path, staging: Path) -> str:
     """Lay the unpacked download out as the package's files; the package's version."""
-    version = json.loads((tree / "release.json").read_text(encoding="utf-8"))["version"]
+    release = json.loads((tree / "release.json").read_text(encoding="utf-8"))
+    version, image = release["version"], release["database_image"]
+    if not isinstance(image, str) or re.fullmatch(DATABASE_IMAGE_PATTERN, image) is None:
+        raise ValueError("the download has no database image")
     if not isinstance(version, str) or re.fullmatch(VERSION_PATTERN, version) is None:
         raise ValueError("the download has no canonical version")
     installed = staging / INSTALL_ROOT
@@ -153,7 +157,10 @@ def lay_out(tree: Path, staging: Path) -> str:
     )
     prerm = (DISTRIBUTION / "prerm").read_text(encoding="utf-8")
     (debian / "prerm").write_text(
-        prerm.replace("@PROJECT_VERSION@", version.replace(".", "-")), encoding="utf-8"
+        prerm.replace("@PROJECT_VERSION@", version.replace(".", "-")).replace(
+            "@DATABASE_IMAGE@", image
+        ),
+        encoding="utf-8",
     )
     for path in staging.rglob("*"):
         if path.is_symlink():

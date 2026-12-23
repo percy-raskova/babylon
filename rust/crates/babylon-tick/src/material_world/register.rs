@@ -48,6 +48,7 @@ use babylon_material_circuit::HouseholdTierReceipt;
 use babylon_material_circuit::HouseholdWantReceipt;
 use babylon_material_circuit::MarketClearingReceipt;
 use babylon_material_circuit::OrganizationPaymentReceipt;
+use babylon_material_circuit::PayStepReceipt;
 use babylon_material_circuit::PeriodOrders;
 use babylon_material_circuit::PublicAccountId;
 use babylon_material_circuit::PublicProgramReceipt;
@@ -1504,6 +1505,7 @@ impl MaterialWorldRegister {
             organization_household_pay,
             forces: *forces,
             landlords: Vec::new(),
+            pay_steps: Vec::new(),
         })
     }
 
@@ -1713,12 +1715,27 @@ pub struct PreparedMaterialWorld {
     forces: StateForces,
     /// What the public sees of the county's landlords at this close (ADR430), for the organizer's record.
     landlords: Vec<OrganizerLandlord>,
+    /// Each employer's step of pay at the close (PF4), in site and unit order: what the period's causal
+    /// events and its news read. The successor holds the new rates; the steps are no part of its bytes.
+    pay_steps: Vec<PayStepReceipt>,
 }
 
 impl PreparedMaterialWorld {
     /// Hold the close's reading of the county's landlords until the organizer's period is resolved.
     pub(crate) fn read_landlords(&mut self, landlords: Vec<OrganizerLandlord>) {
         self.landlords = landlords;
+    }
+    /// The candidate with the steps of pay its close's staffing decided.
+    #[must_use]
+    pub(crate) fn with_pay_steps(mut self, pay_steps: Vec<PayStepReceipt>) -> Self {
+        self.pay_steps = pay_steps;
+        self
+    }
+    /// Each employer's step of pay at the close (PF4), in site and unit order; empty where no employer moved
+    /// its pay.
+    #[must_use]
+    pub fn pay_steps(&self) -> &[PayStepReceipt] {
+        &self.pay_steps
     }
     /// The state and federal forces the State's tree reads this close (ADR347 C.2).
     #[must_use]

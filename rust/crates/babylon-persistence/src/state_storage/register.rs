@@ -12,7 +12,8 @@ use super::offers;
 use babylon_material_circuit::MaterialCatalog;
 
 use babylon_tick::material_world::{
-    MaterialWorldRegister, SharedCanonicalBytes, MAX_MATERIAL_WORLD_REGISTER_BYTES,
+    self, MaterialWorldRegister, OpeningPay, SharedCanonicalBytes,
+    MAX_MATERIAL_WORLD_REGISTER_BYTES,
 };
 
 use super::layout::Layout;
@@ -79,6 +80,7 @@ pub struct OpeningRegister {
     city_pd_config: Option<CityPdConfig>,
     organizer_config: Option<OrganizerConfig>,
     public_venue_policy: Option<PublicVenuePolicy>,
+    pay: OpeningPay,
     // STYLE-EXCEPTION(EXC-04): cloned opening readers share one parsed section table.
     pub(super) sections: Arc<[Section]>,
     // STYLE-EXCEPTION(EXC-04): cloned opening readers share one interned lookup.
@@ -106,6 +108,7 @@ impl OpeningRegister {
             city_pd_config: register.city_pd().map(|pd| pd.config.clone()),
             organizer_config: register.organizer_config().cloned(),
             public_venue_policy: register.public_venue().map(|venue| venue.policy.clone()),
+            pay: material_world::opening_pay(register),
             bytes,
             sections: parsed.into(),
             // STYLE-EXCEPTION(EXC-04): the opening register owns one lookup for every clone.
@@ -138,6 +141,11 @@ impl OpeningRegister {
     #[must_use]
     pub const fn digest(&self) -> [u8; 32] {
         self.digest
+    }
+    /// The rates the campaign opened with at the workplaces of its organization's county.
+    #[must_use]
+    pub(crate) const fn pay(&self) -> &OpeningPay {
+        &self.pay
     }
     /// Whether a later register keeps the organizer, the venue and City PD the campaign opened with.
     pub(crate) fn accepts_authority(&self, register: &MaterialWorldRegister) -> bool {

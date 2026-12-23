@@ -32,18 +32,25 @@ repos:
   # ==========================================================================
   # RUFF - Linting and Formatting
   # ==========================================================================
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    # Keep the commit hook on the same patch release as the uv-locked CI tool.
-    rev: v0.16.6
+  # Ruff, Commitizen and yamllint run from uv.lock, the version CI uses. A second
+  # pin here fell behind it (docs/agents/dependencies.md).
+  - repo: local
     hooks:
       - id: ruff
         name: ruff (lint)
-        args: [--fix, --exit-non-zero-on-fix]
+        entry: uv run --frozen ruff check --force-exclude --fix --exit-non-zero-on-fix
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
         # Policy v11 is an immutable cross-repository byte contract. Its exact
         # inventory, hashes, syntax, and behavior have their own executable law.
         exclude: ^\.codex/host/
       - id: ruff-format
         name: ruff (format)
+        entry: uv run --frozen ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
         exclude: ^\.codex/host/
 
   # ==========================================================================
@@ -144,11 +151,12 @@ repos:
   # ==========================================================================
   # COMMITIZEN - Conventional Commits
   # ==========================================================================
-  - repo: https://github.com/commitizen-tools/commitizen
-    rev: v4.18.0
+  - repo: local
     hooks:
       - id: commitizen
         name: commitizen (commit message)
+        entry: uv run --frozen cz check --allow-abort --commit-msg-file
+        language: system
         stages: [commit-msg]
 
   # ==========================================================================
@@ -283,12 +291,13 @@ repos:
   # ==========================================================================
   # YAML LINTING - Advanced YAML validation
   # ==========================================================================
-  - repo: https://github.com/adrienverge/yamllint
-    rev: v1.38.0
+  - repo: local
     hooks:
       - id: yamllint
         name: yamllint (yaml lint)
-        args: [-c, .yamllint.yaml]
+        entry: uv run --frozen yamllint -c .yamllint.yaml
+        language: system
+        types: [yaml]
 
   # ==========================================================================
   # DOCUMENTATION LINTING - RST and Markdown

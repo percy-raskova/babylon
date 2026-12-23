@@ -89,6 +89,10 @@ constraint-dependencies = [
   # GHSA-cx6f-vjhg-g3cc: reject vulnerable activation prompt expansion.
   "virtualenv>=21.14.13",
 ]
+# CVE-2026-144963 and CVE-2026-144966 are fixed in docutils 0.23.1. Sphinx 9.1 caps docutils below 0.23,
+# and Sphinx 9.2 needs Python 3.13. The documentation builds the same on 0.23. Remove this row when
+# the project moves to Python 3.13.
+override-dependencies = ["docutils>=0.23.1,<0.24"]
 
 [tool.hatch.build.targets.wheel]
 # babylon lives under src/ (src-layout): map src/babylon -> babylon in the

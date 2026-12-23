@@ -158,6 +158,11 @@ const NESTED_GUARDED_RESET_FAN_IN: &str = r#"
   (effects (update-node self social-class/lagged (add source))))
 "#;
 
+/// The engine's own recognizer fixture. No game rule projects a kernel, and a
+/// recognizer is default-deny, so this file holds the one governed rule and
+/// allowance that no production content uses.
+const CHOICE_FIXTURE: &str = include_str!("fixtures/engine_choice_recognizer.bsl");
+
 const MAX_PRODUCTION_RULE_PACK_FILES: usize = 64;
 const MAX_PRODUCTION_RULE_DIR_ENTRIES: usize = 128;
 const MAX_FORMS_PER_RULE_PACK: usize = 256;
@@ -248,6 +253,25 @@ fn governed_restricted_effects() -> BTreeMap<(String, &'static str), BTreeSet<St
         by_rule.entry(key).or_default().insert(effect);
     }
     by_rule
+}
+
+/// The effects of every rule in `source` whose role is default-deny.
+fn restricted_effects_of(source: &str) -> BTreeMap<(String, &'static str), BTreeSet<StaticEffect>> {
+    let mut restricted = BTreeMap::new();
+    for form in reader::read_all(source.as_bytes()).expect("the fixture parses") {
+        let contract =
+            causal_contract::parse_rule_contract(&form).expect("the fixture rule has a contract");
+        if contract.role == RuleRole::Mechanic {
+            continue;
+        }
+        let effects = causal_contract::effect_footprint(&form)
+            .expect("the fixture rule has a bounded footprint")
+            .iter()
+            .map(footprint_effect)
+            .collect();
+        restricted.insert((contract.rule_id, role_name(contract.role)), effects);
+    }
+    restricted
 }
 
 fn run(scenario: &str, rule: &str) -> (TickReport, HypergraphStore) {
@@ -550,7 +574,18 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         production_ids.insert(homes::HOMES_ID.to_owned()),
         "the native homes step duplicates a production BSL rule ID"
     );
+    let fixture_effects = restricted_effects_of(CHOICE_FIXTURE);
+    assert_eq!(fixture_effects.len(), 1, "the fixture has one recognizer");
+    production_ids.extend(fixture_effects.keys().map(|(rule_id, _)| rule_id.clone()));
     assert_eq!(production_ids, governed_ids);
+    for (key, effects) in fixture_effects {
+        assert!(
+            production_restricted_effects
+                .insert(key.clone(), effects)
+                .is_none(),
+            "a production rule took the fixture's identity: {key:?}"
+        );
+    }
     let mut governed_effect_sets = governed_restricted_effects();
     for key in production_restricted_effects.keys() {
         governed_effect_sets.entry(key.clone()).or_default();

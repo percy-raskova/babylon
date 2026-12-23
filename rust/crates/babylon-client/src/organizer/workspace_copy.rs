@@ -591,6 +591,10 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     for news in live.map(super::strike_sites::won_news).unwrap_or_default() {
         let _ = writeln!(bulletin.copy, "{news}");
     }
+    let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
+    for news in &pay_cuts.ours {
+        let _ = writeln!(bulletin.copy, "{news}");
+    }
     let _ = writeln!(
         bulletin.copy,
         "{}",
@@ -598,6 +602,17 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     );
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         let _ = writeln!(bulletin.copy, "{news}");
+    }
+    for news in &pay_cuts.others {
+        let _ = writeln!(bulletin.copy, "{news}");
+    }
+    for (caption, board) in pay_cuts.boards {
+        bulletin.link(
+            &scope.session,
+            dispatch.period,
+            caption.into(),
+            Destination::Detail(board),
+        );
     }
     let unlinked = scope.client.aid_resolutions.iter().filter(|resolution| {
         !dispatch

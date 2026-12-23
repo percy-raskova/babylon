@@ -60,7 +60,7 @@ use babylon_practice_contract::OrganizerReport;
 use babylon_practice_contract::OrganizerTimeBindingMode;
 use babylon_practice_contract::PeriodEventsError;
 use babylon_practice_contract::ORGANIZER_SCHEMA_VERSION;
-use babylon_tick::causal_events;
+use babylon_tick::causal_events::{self, ClosedPay};
 use babylon_tick::material_replay::{
     MaterialCommitError, MaterialReplayError, MaterialReplaySession, PreparedMaterialTick,
 };
@@ -822,7 +822,7 @@ fn a_receipt_naming_an_order_the_period_does_not_hold_is_refused() {
             candidate.material().register(),
             &babylon_practice_contract::StateForces::default(),
             None,
-            None
+            ClosedPay::default(),
         )
         .map(|events| events.events().len()),
         Err(PeriodEventsError::UnrecordedDecision(

@@ -58,14 +58,11 @@
 //! `graph: Option<&dyn GraphSubstrate>` parameter, threaded alongside the
 //! already-threaded `types`/`enums` registries (never alone), and
 //! `tick.rs::collect_pass` passes `Some(graph)` from its own live Pass-1
-//! borrow. `territory/p3-spillover`'s `inflow` binding
-//! (`content/rules/territory.bsl`) is the first `:expr` body containing a
-//! query form (`exists`+`fold`+`field-of`) to clear the real
-//! `run_once_into` driver end to end. Filed as register row D130
-//! (`docs/reference/bsl-language.rst`). This file's four vectors are
-//! untouched and still valid as written — none of them needed the fix,
-//! since each routes its own query forms through a guard/effect operand
-//! by design, not through a `:expr` binding.
+//! borrow. The retired pack `territory.bsl` first put a query form
+//! (`exists`+`fold`+`field-of`) in an `:expr` body; shape A in a binding
+//! below keeps that proof. Filed as register row D130
+//! (`docs/reference/bsl-language.rst`). The other four vectors route their
+//! query forms through a guard or an effect operand.
 //!
 //! # Provenance
 //!
@@ -218,6 +215,71 @@ fn shape_a_heat_spillover_reads_pre_tick_neighbour_state() {
         0.38125_f64.to_bits(),
         "t3: 0.375 + 0.125*0.05 = 0.38125, reading t2's PRE-tick heat"
     );
+}
+
+// ============================================ Shape A in a binding
+
+/// Shape A with its query forms inside an `:expr` binding (register row
+/// D130) instead of an effect operand. A binding resolves for every subject
+/// before the guard runs, so this world gives heat to every place, and all
+/// its numbers are dyadic: the chain `t0 - t1 - t2 - t3`, and `alone`, which
+/// has no neighbour and takes the branch without a fold.
+const BINDING_SCENARIO: &str = r"
+(scenario territory/spillover-in-a-binding
+  (defvocabulary NodeType (TERRITORY))
+  (defvocabulary EdgeType (ADJACENCY))
+  (deffield territory/heat coefficient extensive)
+  (defconst territory/heat-spillover-rate 0.5c)
+  (node t0 NodeType/TERRITORY (territory/heat 0.25c))
+  (node t1 NodeType/TERRITORY (territory/heat 0.5c))
+  (node t2 NodeType/TERRITORY (territory/heat 0.125c))
+  (node t3 NodeType/TERRITORY (territory/heat 0.375c))
+  (node alone NodeType/TERRITORY (territory/heat 0.5c))
+  (edge EdgeType/ADJACENCY t0 t1 1.0c)
+  (edge EdgeType/ADJACENCY t1 t2 1.0c)
+  (edge EdgeType/ADJACENCY t2 t3 1.0c))
+";
+
+const RULE_SPILLOVER_IN_A_BINDING: &str = r#"
+(rule territory/spillover-in-a-binding-e2e
+  :role mechanic :evidence derived :material-basis "exists, fold and field-of inside an :expr binding read the live graph (D130)"
+  :fuel 512
+  (bindings
+    (binding heat :field territory/heat)
+    (binding rate :const territory/heat-spillover-rate)
+    (binding inflow :expr
+      (if (exists (neighbors self EdgeType/ADJACENCY :any NodeType/TERRITORY) #t)
+          (* (fold sum (neighbors self EdgeType/ADJACENCY :any NodeType/TERRITORY)
+                   (field-of it territory/heat))
+             rate)
+          (- 0 0c))))
+  (when #t)
+  (effects (update-node self territory/heat (set (+ heat inflow)))))
+"#;
+
+#[test]
+fn shape_a_in_an_expr_binding_reads_pre_tick_neighbour_state() {
+    let mut graph = HypergraphStore::new();
+    let mut sink = CollectingSink::default();
+    babylon_tick::run_once_into(
+        BINDING_SCENARIO,
+        RULE_SPILLOVER_IN_A_BINDING,
+        &mut graph,
+        &mut sink,
+    )
+    .expect("the query forms must load and run inside a binding");
+    for (id, heat) in [
+        (0, 0.5_f64),
+        (1, 0.6875),
+        (2, 0.5625),
+        (3, 0.4375),
+        (4, 0.5),
+    ] {
+        let read = graph
+            .node_attribute(NodeId(id), "territory/heat")
+            .expect("every place has heat");
+        assert_eq!(read.to_bits(), heat.to_bits(), "t{id}");
+    }
 }
 
 // ============================================================ Shape B

@@ -1,3 +1,26 @@
+## v0.6.0 (2026-12-23)
+
+### What is new in play
+
+- The news says who cut pay in the county, how many people it hit and from what rate
+  to what. A cut where our members work leads, with what a strike call there would win.
+- Businesses put their surplus into machines that need fewer hours, where that makes
+  their goods cheaper at the wage they pay. The class screen shows the rate of profit
+  of the world, the country, the county and abroad, and the jobs machines took.
+- A region abroad can break away, over what happens inside it. The news says why it
+  left and what that does to jobs, prices and imperial rent at home, and a board, The
+  world abroad, shows how near each region is.
+- The first launch highlights New Game, and Continue names the version that holds an
+  earlier game.
+
+### Install and save
+
+- The package carries its database finished, so the first launch builds nothing.
+- If the publisher of City PD's model takes it down, the first launch fetches our copy.
+
+Games saved in `v0.5.0` do not open in this version. Installing it removes 0.5.0 and
+keeps those saves; install 0.5.0 again to play them.
+
 ## v0.5.0 (2026-12-23)
 
 ### A game to play

@@ -25,6 +25,8 @@ pub const HEADLESS_FLAG: &str = "--headless";
 pub const CAMPAIGN_FLAG: &str = "--campaign";
 /// Request a new campaign with an explicit identity; never reinterpret an Open.
 pub const NEW_CAMPAIGN_FLAG: &str = "--new-campaign";
+/// The player has no saved game, so the new campaign is only what the title opens behind it.
+pub const FIRST_LAUNCH_FLAG: &str = "--first-launch";
 /// Scenario preset, valid only alongside [`NEW_CAMPAIGN_FLAG`].
 pub const PRESET_FLAG: &str = "--preset";
 /// Explicit local control socket for automated windowed qualification only.
@@ -92,6 +94,7 @@ options:
   --small-world  open a test economy in this window; not Wayne, not saved.
   --campaign    open an existing canonical campaign UUID; falls back to BABYLON_CAMPAIGN_ID.
   --new-campaign create an absent campaign with this canonical UUID.
+  --first-launch the player has no saved game: Continue stays closed until one starts.
   --god-mode    on or off; falls back to BABYLON_GOD_MODE, then to [debug]
                 god_mode in the settings file, then on. On, every campaign
                 may switch to the full view, an organizer campaign included.
@@ -264,6 +267,8 @@ pub enum CliRequest {
     Windowed {
         /// Submitted through the normal lifecycle Switch path after Hello.
         initial_target: RuntimeSessionTarget,
+        /// The player has no saved game yet, from [`FIRST_LAUNCH_FLAG`].
+        first_launch: bool,
         /// Disabled in ordinary play; the owned harness supplies this private socket.
         qualification_control: Option<PathBuf>,
         /// The global debug setting, from [`GOD_MODE_FLAG`] or [`GOD_MODE_ENV`]. `None` when
@@ -328,6 +333,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
     let mut campaign: Option<String> = None;
     let mut new_campaign: Option<String> = None;
     let mut preset: Option<String> = None;
+    let mut first_launch = false;
     let mut qualification_control: Option<String> = None;
     let mut god_mode: Option<String> = None;
     let mut small_world = false;
@@ -338,6 +344,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
         match word.as_str() {
             HEADLESS_FLAG => headless = true,
             SMALL_WORLD_FLAG => small_world = true,
+            FIRST_LAUNCH_FLAG => first_launch = true,
             SMALL_WORLD_SCRIPT_FLAG => {
                 read_flag_value(&mut small_world_script, &word, &mut iter)?;
             }
@@ -361,6 +368,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             format!("{GOD_MODE_FLAG} applies only to the campaign window"),
         ));
     }
+    if first_launch && (headless || new_campaign.is_none()) {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{FIRST_LAUNCH_FLAG} needs {NEW_CAMPAIGN_FLAG} and the campaign window"),
+        ));
+    }
     if small_world || small_world_script.is_some() {
         return small_world_request(
             small_world,
@@ -381,6 +394,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
         }
         return Ok(CliRequest::Windowed {
             initial_target: windowed_target(campaign, new_campaign, preset)?,
+            first_launch,
             qualification_control: qualification_control
                 .map(|raw| control_path(raw, "qualification control socket"))
                 .transpose()?,
@@ -965,6 +979,33 @@ mod tests {
                 CliRequest::Windowed { initial_target: RuntimeSessionTarget::New { campaign_id, preset }, qualification_control: None, .. }
                 if campaign_id == CAMPAIGN && preset == expected
             ));
+        }
+    }
+
+    #[test]
+    fn a_first_launch_is_a_new_campaign_that_the_player_never_started() {
+        let request = parse(os(&[NEW_CAMPAIGN_FLAG, CAMPAIGN, FIRST_LAUNCH_FLAG]));
+        assert!(matches!(
+            request,
+            Ok(CliRequest::Windowed {
+                first_launch: true,
+                initial_target: RuntimeSessionTarget::New { .. },
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(os(&[NEW_CAMPAIGN_FLAG, CAMPAIGN])),
+            Ok(CliRequest::Windowed {
+                first_launch: false,
+                ..
+            })
+        ));
+        for refused in [
+            vec![FIRST_LAUNCH_FLAG],
+            vec![CAMPAIGN_FLAG, CAMPAIGN, FIRST_LAUNCH_FLAG],
+            vec![SMALL_WORLD_FLAG, FIRST_LAUNCH_FLAG],
+        ] {
+            assert!(parse(os(&refused)).is_err(), "{refused:?}");
         }
     }
 

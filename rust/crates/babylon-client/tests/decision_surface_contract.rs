@@ -17,6 +17,7 @@ use bevy::image::ImagePlugin;
 use bevy::prelude::*;
 use bevy::render::texture::TexturePlugin;
 use bevy::time::TimeUpdateStrategy;
+use bevy::ui::DeprecatedInteraction;
 use bevy::window::ExitCondition;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -638,10 +639,7 @@ fn observer_view_does_not_expose_unauthenticated_aid_as_visible_choices() {
         .filter_map(|(_, parent)| {
             let mut above = Some(parent.parent());
             while let Some(entity) = above {
-                if world
-                    .get::<bevy::ui::DeprecatedInteraction>(entity)
-                    .is_some()
-                {
+                if world.get::<DeprecatedInteraction>(entity).is_some() {
                     return above;
                 }
                 above = world.get::<ChildOf>(entity).map(ChildOf::parent);

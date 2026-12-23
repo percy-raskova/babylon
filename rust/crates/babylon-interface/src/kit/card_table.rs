@@ -1,8 +1,8 @@
 //! How cards are laid out: ranks, files, and the places that wait for a card.
 
 use bevy::prelude::{
-    percent, px, AlignContent, AlignItems, AlignSelf, BackgroundColor, BorderColor, Bundle,
-    FlexDirection, FlexWrap, JustifyContent, Node, PositionType, UiRect,
+    AlignContent, AlignItems, AlignSelf, BackgroundColor, BorderColor, Bundle, FlexDirection,
+    FlexWrap, JustifyContent, Node, PositionType, UiRect, Val,
 };
 use bevy::ui::Overflow;
 
@@ -13,10 +13,10 @@ use crate::theme::{ColorToken, Theme, ThemedBackground, ThemedBorder, STROKE_FRA
 #[must_use]
 pub fn rank(gap: f32) -> Node {
     Node {
-        column_gap: px(gap.max(0.0)),
+        column_gap: Val::Px(gap.max(0.0)),
         align_items: AlignItems::Center,
         flex_shrink: 0.0,
-        min_width: px(0),
+        min_width: Val::Px(0.0),
         ..Node::default()
     }
 }
@@ -26,9 +26,9 @@ pub fn rank(gap: f32) -> Node {
 pub fn file(gap: f32) -> Node {
     Node {
         flex_direction: FlexDirection::Column,
-        row_gap: px(gap),
-        min_width: px(0),
-        min_height: px(0),
+        row_gap: Val::Px(gap),
+        min_width: Val::Px(0.0),
+        min_height: Val::Px(0.0),
         ..Node::default()
     }
 }
@@ -39,9 +39,9 @@ pub fn spread(gap: f32) -> Node {
     Node {
         flex_wrap: FlexWrap::Wrap,
         align_content: AlignContent::FlexStart,
-        column_gap: px(gap),
-        row_gap: px(gap),
-        min_height: px(0),
+        column_gap: Val::Px(gap),
+        row_gap: Val::Px(gap),
+        min_height: Val::Px(0.0),
         ..Node::default()
     }
 }
@@ -51,10 +51,10 @@ pub fn spread(gap: f32) -> Node {
 pub fn backdrop(inset: f32) -> Node {
     Node {
         position_type: PositionType::Absolute,
-        left: px(inset),
-        right: px(inset),
-        top: px(inset),
-        bottom: px(inset),
+        left: Val::Px(inset),
+        right: Val::Px(inset),
+        top: Val::Px(inset),
+        bottom: Val::Px(inset),
         ..Node::default()
     }
 }
@@ -64,7 +64,7 @@ pub fn backdrop(inset: f32) -> Node {
 pub fn filling(node: Node) -> Node {
     Node {
         flex_grow: 1.0,
-        flex_basis: px(0),
+        flex_basis: Val::Px(0.0),
         ..node
     }
 }
@@ -92,7 +92,7 @@ pub fn footed(node: Node) -> Node {
 pub fn scrolling(node: Node) -> Node {
     Node {
         overflow: Overflow::scroll_y(),
-        padding: UiRect::axes(px(6), px(12)),
+        padding: UiRect::axes(Val::Px(6.0), Val::Px(12.0)),
         ..node
     }
 }
@@ -101,7 +101,7 @@ pub fn scrolling(node: Node) -> Node {
 #[must_use]
 pub fn high(node: Node, height: f32) -> Node {
     Node {
-        height: px(height),
+        height: Val::Px(height),
         flex_shrink: 0.0,
         ..node
     }
@@ -111,7 +111,7 @@ pub fn high(node: Node, height: f32) -> Node {
 #[must_use]
 pub fn wide(node: Node, width: f32) -> Node {
     Node {
-        width: px(width),
+        width: Val::Px(width),
         flex_shrink: 0.0,
         ..node
     }
@@ -121,7 +121,7 @@ pub fn wide(node: Node, width: f32) -> Node {
 #[must_use]
 pub fn upright(node: Node, height: f32) -> Node {
     Node {
-        min_height: px(height),
+        min_height: Val::Px(height),
         flex_shrink: 0.0,
         ..node
     }
@@ -141,15 +141,15 @@ pub fn standing_full(node: Node) -> Node {
 pub fn stretched(node: Node) -> Node {
     Node {
         align_items: AlignItems::Stretch,
-        min_height: px(0),
+        min_height: Val::Px(0.0),
         ..node
     }
 }
 
 fn place(width: f32, height: f32) -> Node {
     Node {
-        width: px(width),
-        height: px(height),
+        width: Val::Px(width),
+        height: Val::Px(height),
         flex_shrink: 0.0,
         ..Node::default()
     }
@@ -184,7 +184,7 @@ pub fn glyph_place(side: f32) -> Node {
 pub fn empty_place(theme: &Theme) -> impl Bundle {
     (
         Node {
-            border: UiRect::all(px(STROKE_FRAME)),
+            border: UiRect::all(Val::Px(STROKE_FRAME)),
             ..card_place()
         },
         BackgroundColor(theme.color(ColorToken::Field)),
@@ -204,8 +204,8 @@ pub fn lane(theme: &Theme, deciding: bool) -> impl Bundle {
     };
     (
         Node {
-            padding: UiRect::all(px(8)),
-            border: UiRect::all(px(stroke)),
+            padding: UiRect::all(Val::Px(8.0)),
+            border: UiRect::all(Val::Px(stroke)),
             ..filling(file(6.0))
         },
         BackgroundColor(theme.color(face)),
@@ -219,11 +219,11 @@ pub fn lane(theme: &Theme, deciding: bool) -> impl Bundle {
 #[must_use]
 pub fn stamp_box() -> Node {
     Node {
-        padding: UiRect::axes(px(22), px(4)),
-        border: UiRect::all(px(5)),
-        margin: UiRect::left(px(16)),
+        padding: UiRect::axes(Val::Px(22.0), Val::Px(4.0)),
+        border: UiRect::all(Val::Px(5.0)),
+        margin: UiRect::left(Val::Px(16.0)),
         flex_shrink: 0.0,
-        max_width: percent(40),
+        max_width: Val::Percent(40.0),
         ..Node::default()
     }
 }

@@ -4,7 +4,7 @@ use bevy::prelude::{
     Added, ChildSpawnerCommands, Commands, Component, Entity, Node, Query, Res, UiRect, Val,
 };
 
-use crate::kit::card_face::{print_back, print_face, print_strip};
+use crate::kit::card_face;
 use crate::kit::{card_table, CardFaceSpec, CardMotion, Pose, Press, Stroke};
 use crate::theme::{
     CardBack, CardPrints, CardStock, ColorToken, Glyph, InterfaceFonts, PrintedGlyph, Theme,
@@ -63,12 +63,12 @@ fn faces(rank: &mut ChildSpawnerCommands, press: Press<'_>) {
             small_print: small_print.to_owned(),
         };
         rank.spawn(card_table::card_place()).with_children(|place| {
-            print_face(place, press, &spec, CardMotion::lying(Pose::FLAT));
+            card_face::print_face(place, press, &spec, CardMotion::lying(Pose::FLAT));
         });
         if stock == CardStock::Form {
             rank.spawn(card_table::strip_place())
                 .with_children(|place| {
-                    print_strip(place, press, &spec, CardMotion::lying(Pose::FLAT));
+                    card_face::print_strip(place, press, &spec, CardMotion::lying(Pose::FLAT));
                 });
         }
     }
@@ -98,7 +98,13 @@ pub(super) fn lay(
             page.spawn(card_table::rank(14.0)).with_children(|rank| {
                 for back in [CardBack::Red, CardBack::Steel] {
                     rank.spawn(card_table::card_place()).with_children(|place| {
-                        print_back(place, press, back, 1.0, CardMotion::lying(Pose::FLAT));
+                        card_face::print_back(
+                            place,
+                            press,
+                            back,
+                            1.0,
+                            CardMotion::lying(Pose::FLAT),
+                        );
                     });
                 }
                 rank.spawn(card_table::filling(card_table::spread(10.0)))
@@ -120,7 +126,7 @@ pub(super) fn lay(
 
 #[cfg(test)]
 mod tests {
-    use super::super::test_support::{count, page_app};
+    use super::super::test_support;
     use super::super::GalleryPage;
     use crate::kit::CardDrawing;
     use crate::theme::{CardStock, Glyph, PrintedGlyph, Theme};
@@ -128,10 +134,13 @@ mod tests {
     #[test]
     fn the_page_shows_every_stock_both_backs_and_every_glyph() {
         for theme in [Theme::play(), Theme::observer()] {
-            let mut app = page_app(theme, GalleryPage::Cards);
+            let mut app = test_support::page_app(theme, GalleryPage::Cards);
             // Every stock, one strip and two backs.
-            assert_eq!(count::<CardDrawing>(&mut app), CardStock::ALL.len() + 3);
-            assert!(count::<PrintedGlyph>(&mut app) >= Glyph::ALL.len());
+            assert_eq!(
+                test_support::count::<CardDrawing>(&mut app),
+                CardStock::ALL.len() + 3
+            );
+            assert!(test_support::count::<PrintedGlyph>(&mut app) >= Glyph::ALL.len());
         }
     }
 }

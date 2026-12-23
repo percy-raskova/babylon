@@ -20,8 +20,6 @@ use babylon_practice_contract::{
 };
 use std::fmt::Write as _;
 
-pub(super) mod table;
-
 /// The reading's title, as the board's control names it.
 pub(super) const TITLE: &str = "Meet the State";
 
@@ -62,9 +60,9 @@ pub(crate) enum ContactControl {
 pub(crate) struct ContactTable {
     /// The period and deck the table was set for; a new offer clears it.
     dealt: Option<(u64, [u8; 32])>,
-    stage: ContactStage,
+    pub(super) stage: ContactStage,
     /// Deck positions of the loaded hand, in the order loaded.
-    hand: Vec<u8>,
+    pub(super) hand: Vec<u8>,
     /// Our acts so far, as hand positions or [`ENGAGEMENT_PASS`].
     plays: Vec<u8>,
 }
@@ -101,7 +99,11 @@ impl ContactTable {
         }
     }
 
-    fn progress(&self, offer: &OrganizerEngagementOffer, auto: bool) -> Option<EngagementProgress> {
+    pub(super) fn progress(
+        &self,
+        offer: &OrganizerEngagementOffer,
+        auto: bool,
+    ) -> Option<EngagementProgress> {
         if self.hand.is_empty() {
             return None;
         }
@@ -156,7 +158,7 @@ impl ContactTable {
 }
 
 /// The offer the live period deals, if the organizer can fight now.
-fn live_offer<'a>(
+pub(super) fn live_offer<'a>(
     client: &'a OrganizerClient,
     session: &ObserverSession,
 ) -> Option<&'a OrganizerEngagementOffer> {
@@ -201,7 +203,7 @@ pub(super) fn hand_line(engagement: &OrganizerEngagement) -> String {
 }
 
 /// A card in the words the table uses: strength as a word, people as a number.
-fn card_words(card: &EngagementCard) -> String {
+pub(super) fn card_words(card: &EngagementCard) -> String {
     let people = match card.people {
         0 => String::new(),
         1 => " · 1 person".into(),
@@ -221,7 +223,7 @@ fn counted<N: std::fmt::Display + PartialEq + From<u8>>(count: N, noun: &str) ->
     format!("{count} {noun}{plural}")
 }
 
-fn state_words(offer: &OrganizerEngagementOffer) -> String {
+pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
     let state = &offer.state;
     let open_files = state.cases.iter().filter(|case| case.open).count();
     let closed = state.cases.len() - open_files;
@@ -246,7 +248,7 @@ fn state_words(offer: &OrganizerEngagementOffer) -> String {
 }
 
 /// How the fight is decided, and what sealing the hand does.
-const RULES: &str = "Street is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here; a sealed hand is final, with no starting over. Or leave it to the engine with the same dice.";
+pub(super) const RULES: &str = "Street is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here; a sealed hand is final, with no starting over. Or leave it to the engine with the same dice.";
 
 fn append_deck(text: &mut String, table: &ContactTable, offer: &OrganizerEngagementOffer) {
     let _ = writeln!(
@@ -286,7 +288,7 @@ fn lane_line(progress: &EngagementProgress, lane: EngagementLane) -> String {
     )
 }
 
-fn append_last_draw(text: &mut String, progress: &EngagementProgress) {
+pub(super) fn append_last_draw(text: &mut String, progress: &EngagementProgress) {
     let Some(draw) = progress
         .turns
         .iter()
@@ -315,7 +317,7 @@ fn append_last_draw(text: &mut String, progress: &EngagementProgress) {
 /// What the fight means for the class orientation: whether the organization came through the
 /// State's action, which proves the provision it brings its members' households (ADR366 R5). The
 /// Word lane decides only whether a survival the street already showed is read as one.
-fn proof_line(result: &EngagementResult) -> &'static str {
+pub(super) fn proof_line(result: &EngagementResult) -> &'static str {
     if result.came_through() {
         "The State failed here and the county saw it: this proves what we provide, so our members' households can count on it."
     } else if matches!(
@@ -331,7 +333,7 @@ fn proof_line(result: &EngagementResult) -> &'static str {
 }
 
 /// How the county reads the fight, and what each side lost by it.
-fn outcome_lines(result: &EngagementResult) -> String {
+pub(super) fn outcome_lines(result: &EngagementResult) -> String {
     let mut text = match result.word {
         EngagementWord::Won => "the county reads it our way",
         EngagementWord::Even => "neither story carries",

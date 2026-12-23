@@ -16,7 +16,10 @@ use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
 use crate::production::ProductionCommand;
+use crate::ui::Block;
+use crate::ui::Stand;
 use crate::visual_assets::{MapSymbol, VisualAssets};
+use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSiteRole};
 use bevy::ecs::system::SystemParam;
@@ -179,7 +182,7 @@ fn workplace_group(
     let symbol = target.group.kind;
     panel
         .spawn((
-            crate::ui::block(babylon_interface::theme::ColorToken::Chrome3),
+            crate::ui::block(ColorToken::Chrome3),
             crate::decision_surface::DeclaredSurface::new(
                 crate::decision_surface::SurfaceId::ObserverProduction,
             ),
@@ -192,15 +195,11 @@ fn workplace_group(
                 ..default()
             },
         ))
-        .insert(
-            crate::ui::Block::new(babylon_interface::theme::ColorToken::Chrome3).standing(
-                if selected {
-                    crate::ui::Stand::Chosen
-                } else {
-                    crate::ui::Stand::Ready
-                },
-            ),
-        )
+        .insert(Block::new(ColorToken::Chrome3).standing(if selected {
+            Stand::Chosen
+        } else {
+            Stand::Ready
+        }))
         .observe(pointer)
         .observe(keyboard)
         .with_children(|row| {

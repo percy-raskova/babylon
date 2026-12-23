@@ -10,12 +10,15 @@ use super::reading;
 use super::rules::{self, RULES_SHOWN};
 use super::scene::{SceneCommand, SceneRunner, SceneShown, BAR_HEIGHT, HEADER_HEIGHT, RAIL_WIDTH};
 use super::table::{self, Grouping, HoursTable, Table};
+use crate::decision_surface::DeclaredSurface;
+use crate::decision_surface::SurfaceId;
 use crate::human_numbers;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::palette::{BONE, GOLD};
 use crate::ui::{self, Block, Stand};
 use babylon_circuit_worlds::{Lasts, PeriodResult, Place, Places, Shock, ShockBook, ShockError};
+use babylon_interface::theme::ColorToken;
 use bevy::ecs::system::SystemParam;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -327,10 +330,8 @@ pub(super) fn spawn_pressed<B: Bundle>(
 ) {
     parent
         .spawn((
-            ui::block(babylon_interface::theme::ColorToken::Chrome3),
-            crate::decision_surface::DeclaredSurface::new(
-                crate::decision_surface::SurfaceId::SmallWorld,
-            ),
+            ui::block(ColorToken::Chrome3),
+            DeclaredSurface::new(SurfaceId::SmallWorld),
             kind,
             Node {
                 height: px(BUTTON_HEIGHT),

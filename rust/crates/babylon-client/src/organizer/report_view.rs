@@ -55,7 +55,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 .with_children(|controls| {
                     ui::button(controls, "Confirm ruling", OrganizerAction::Confirm);
                 });
-            crate::organizer::contact::table::spawn(panel);
+            crate::organizer::contact_table::spawn(panel);
             ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerInspector, |body| {
                 board::all_practices(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Review)))

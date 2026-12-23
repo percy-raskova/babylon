@@ -8,11 +8,14 @@ use super::state::{
 };
 use super::{company, freight_rail, grouping, household, industry};
 use crate::atlas::CountyAtlas;
+use crate::decision_surface::DeclaredSurface;
+use crate::decision_surface::SurfaceId;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_performance::RenderMode;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::ui::{self, Block, Stand};
+use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
 use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::{
@@ -172,10 +175,8 @@ pub(super) fn control(
         _ => None,
     };
     let mut button = parent.spawn((
-        ui::block(babylon_interface::theme::ColorToken::Chrome3),
-        crate::decision_surface::DeclaredSurface::new(
-            crate::decision_surface::SurfaceId::ObserverProduction,
-        ),
+        ui::block(ColorToken::Chrome3),
+        DeclaredSurface::new(SurfaceId::ObserverProduction),
         focus,
         Target {
             scope: scope.clone(),

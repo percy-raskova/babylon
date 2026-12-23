@@ -4,7 +4,7 @@
 //! rise is drawn, not laid out: a block that goes down keeps its box, so nothing around it moves and the
 //! pointer never falls off it.
 
-use super::cut_frame::{is_outside, token_bytes, CutImage, CutSlice, TRANSPARENT};
+use super::cut_frame::{self, CutImage, CutSlice, TRANSPARENT};
 use super::{ColorToken, ThemeId};
 
 /// How far a block stands up, in whole pixels. It says the block's state without colour.
@@ -91,14 +91,14 @@ pub fn draw_block(spec: CutBlockSpec, theme: ThemeId) -> CutImage {
     // The face is as high as the box less the headroom, and slides down as the block goes down.
     let part = side - HEADROOM;
     let top = HEADROOM - spec.rise.pixels();
-    let edge = token_bytes(spec.edge, theme);
+    let edge = cut_frame::token_bytes(spec.edge, theme);
     let face = printed(
-        token_bytes(spec.face, theme),
-        token_bytes(spec.wash.0, theme),
+        cut_frame::token_bytes(spec.face, theme),
+        cut_frame::token_bytes(spec.wash.0, theme),
         spec.wash.1,
     );
-    let lit = printed(face, token_bytes(ColorToken::Ink, theme), 16);
-    let under = printed(edge, token_bytes(ColorToken::Shadow, theme), 72);
+    let lit = printed(face, cut_frame::token_bytes(ColorToken::Ink, theme), 16);
+    let under = printed(edge, cut_frame::token_bytes(ColorToken::Shadow, theme), 72);
     // Whether a pixel lies in the outline of the face moved down by `down`.
     let inside = |x: u16, y: u16, down: u16| {
         y >= down && y - down < part && !outside_part(x, y - down, side, part)
@@ -122,7 +122,7 @@ pub fn draw_block(spec: CutBlockSpec, theme: ThemeId) -> CutImage {
 /// Whether a pixel of the face's box, `width` by `height`, lies in a cut corner.
 fn outside_part(x: u16, y: u16, width: u16, height: u16) -> bool {
     if width == height {
-        return is_outside(x, y, width, CUT);
+        return cut_frame::is_outside(x, y, width, CUT);
     }
     x + y < CUT || (width - 1 - x) + (height - 1 - y) < CUT
 }

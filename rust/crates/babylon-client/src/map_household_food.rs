@@ -4,6 +4,7 @@ use super::{
     Selection,
 };
 use crate::cli;
+use crate::decision_surface::DeclaredSurface;
 use crate::decision_surface::SurfaceId;
 use crate::human_numbers;
 use crate::navigation::Workspace;
@@ -12,6 +13,7 @@ use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::observer_theme as theme;
 use crate::production::ProductionCommand;
 use crate::visual_assets::{MapSymbol, VisualAssets};
+use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::national_economy;
@@ -340,10 +342,8 @@ fn food_button(
     focus.available = true;
     let description = format!("{county_name} · {caption_text}");
     let mut button = panel.spawn((
-        crate::ui::block(babylon_interface::theme::ColorToken::Chrome3),
-        crate::decision_surface::DeclaredSurface::new(
-            crate::decision_surface::SurfaceId::ObserverProduction,
-        ),
+        crate::ui::block(ColorToken::Chrome3),
+        DeclaredSurface::new(crate::decision_surface::SurfaceId::ObserverProduction),
         Name::new(description.clone()),
         focus,
         target,

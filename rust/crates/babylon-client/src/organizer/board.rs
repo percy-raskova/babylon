@@ -27,6 +27,7 @@ use babylon_interface::theme::{
 use babylon_persistence::runtime_session::OrganizerChoice;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
+use widgets::Stand;
 use workspace::ChoiceAvailability;
 
 use crate::observer_theme::{PRINT, PRINT_RED as RUST};
@@ -47,7 +48,7 @@ struct BulletinLinks;
 /// from the others; one that cannot be taken up now is turned a little and lies in the shade.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 #[require(PrintedStock = PrintedStock { stock: CardStock::Ticket, light: SheetLight::Shaded }, CardMotion = CardMotion::lying(Pose::FLAT))]
-pub(super) struct PracticeTicket(pub(super) widgets::Stand);
+pub(super) struct PracticeTicket(pub(super) Stand);
 /// The glyph of the practice a comparison card offers.
 #[derive(Component)]
 struct CardGlyph(usize);
@@ -615,11 +616,11 @@ fn paint_cards(
             let choice = &choices.alternatives[slot.0];
             button.set_if_neq(ActionButton(OrganizerAction::Choose(choice.choice)));
             let stand = if choice.choice == choices.draft_choice {
-                widgets::Stand::Chosen
+                Stand::Chosen
             } else if choice.availability == ChoiceAvailability::Reviewable {
-                widgets::Stand::Ready
+                Stand::Ready
             } else {
-                widgets::Stand::Shut
+                Stand::Shut
             };
             ticket.set_if_neq(PracticeTicket(stand));
             for (of, mut printed) in &mut glyphs {
@@ -704,8 +705,8 @@ type LaidTicket = (
 /// Lays each ticket as it stands: lit and lifted under the pointer, lit and forward when it is chosen.
 fn lay_tickets(mut tickets: Query<LaidTicket, MovedTickets>, mut commands: Commands) {
     for (interaction, ticket, button, mut printed, mut motion, mut node, drafted) in &mut tickets {
-        let shut = ticket.0 == widgets::Stand::Shut;
-        let chosen = ticket.0 == widgets::Stand::Chosen;
+        let shut = ticket.0 == Stand::Shut;
+        let chosen = ticket.0 == Stand::Chosen;
         let under = !shut && *interaction != Interaction::None;
         let light = if chosen || under {
             SheetLight::Lit
@@ -982,7 +983,7 @@ fn fit_scene(
 
 pub(super) fn install(app: &mut App) {
     super::resource_hud::install(app);
-    super::contact::table::install(app);
+    super::contact_table::install(app);
     super::processing_feedback::install(app);
     super::strike_sites::install(app);
     super::organize_sites::install(app);

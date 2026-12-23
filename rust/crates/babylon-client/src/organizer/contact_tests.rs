@@ -5,18 +5,20 @@ use super::super::super::{self as ui, tests, ActionButton, OrganizerAction};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::contact::ContactControl;
-use crate::organizer::{contact, OrganizerClient, OrganizerInspector};
+use crate::organizer::{contact, contact_table, OrganizerClient, OrganizerInspector};
+use babylon_interface::theme::InterfaceThemePlugin;
 use babylon_persistence::runtime_session::{OrganizerChoice, RuntimeSessionRequest};
 use babylon_practice_contract::{OrganizerAgitationNotice, ENGAGEMENT_UNUSED};
 use bevy::prelude::*;
+use contact_table::Boards;
 
 const CONTACT: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Contact);
 
 /// The admitted fixture at its live period, dealt an engagement at our workplace.
 fn dealt() -> App {
     let (mut app, _) = tests::admitted_scene_fixture();
-    app.add_plugins(babylon_interface::theme::InterfaceThemePlugin::headless());
-    contact::table::install(&mut app);
+    app.add_plugins(InterfaceThemePlugin::headless());
+    contact_table::install(&mut app);
     let period = app
         .world()
         .resource::<OrganizerClient>()
@@ -142,7 +144,7 @@ fn the_boards_lie_under_the_head_of_the_page() {
     let mut app = dealt();
     let world = app.world_mut();
     let boards = world
-        .query_filtered::<&ZIndex, With<contact::table::Boards>>()
+        .query_filtered::<&ZIndex, With<Boards>>()
         .single(world)
         .expect("one table");
     assert!(

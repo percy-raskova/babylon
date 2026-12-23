@@ -3,6 +3,7 @@
 use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::tab_navigation::TabNavigationPlugin;
 use bevy::input_focus::{InputDispatchPlugin, InputFocusPlugin};
+use bevy::prelude::Time;
 use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Update};
 use bevy::ui_widgets::ButtonPlugin;
 
@@ -77,7 +78,7 @@ impl Plugin for KitPlugin {
                 ),
             );
         app.init_resource::<Motion>()
-            .init_resource::<bevy::prelude::Time>()
+            .init_resource::<Time>()
             .add_systems(
                 Update,
                 card_motion::move_cards.after(InterfaceSystems::Follow),

@@ -6,9 +6,9 @@
 //! a word set beside a stroke of ink that grows heavier with it, and never a figure.
 
 use bevy::prelude::{
-    percent, px, AlignItems, Alpha, BorderColor, ChildSpawnerCommands, Component, Entity,
-    FlexDirection, ImageNode, JustifyContent, Node, Overflow, Pickable, PositionType, TextLayout,
-    UiRect,
+    AlignItems, Alpha, BorderColor, ChildSpawnerCommands, Component, Entity, FlexDirection,
+    ImageNode, JustifyContent, Node, Overflow, Pickable, PositionType, Text, TextFont, TextLayout,
+    UiRect, Val,
 };
 use bevy::text::{FontSize, FontSource, FontWeight, LineBreak, LineHeight};
 use bevy::ui::FocusPolicy;
@@ -176,12 +176,12 @@ fn line(
         Hand::Typed => FontSource::default(),
     };
     (
-        bevy::prelude::Text::new(words),
-        bevy::prelude::TextFont {
+        Text::new(words),
+        TextFont {
             font,
             font_size: FontSize::Px(size),
             weight: FontWeight(600),
-            ..bevy::prelude::TextFont::default()
+            ..TextFont::default()
         },
         LineHeight::RelativeToFont(1.0),
         bevy::prelude::TextColor(press.theme.color(ink)),
@@ -196,10 +196,10 @@ fn line(
 fn slot(setting: &Setting, top: f32, height: f32) -> Node {
     Node {
         position_type: PositionType::Absolute,
-        left: px(setting.margins.0),
-        right: px(setting.margins.1),
-        top: px(top),
-        height: px(height),
+        left: Val::Px(setting.margins.0),
+        right: Val::Px(setting.margins.1),
+        top: Val::Px(top),
+        height: Val::Px(height),
         ..Node::default()
     }
 }
@@ -248,7 +248,7 @@ pub fn print_face(
                     } else {
                         JustifyContent::FlexStart
                     },
-                    padding: UiRect::left(px(if spec.stock == CardStock::Handbill {
+                    padding: UiRect::left(Val::Px(if spec.stock == CardStock::Handbill {
                         6.0
                     } else {
                         2.0
@@ -287,9 +287,9 @@ fn print_foot(card: &mut ChildSpawnerCommands, press: Press, spec: &CardFaceSpec
     card.spawn((
         Node {
             flex_direction: FlexDirection::Column,
-            row_gap: px(3),
-            border: UiRect::top(px(rule)),
-            padding: UiRect::top(px(2)),
+            row_gap: Val::Px(3.0),
+            border: UiRect::top(Val::Px(rule)),
+            padding: UiRect::top(Val::Px(2.0)),
             ..slot(set, set.foot - 4.0, CARD_HEIGHT - set.foot - 12.0)
         },
         BorderColor::all(press.theme.color(set.ink)),
@@ -300,8 +300,8 @@ fn print_foot(card: &mut ChildSpawnerCommands, press: Press, spec: &CardFaceSpec
         foot.spawn((
             Node {
                 align_items: AlignItems::Center,
-                height: px(21),
-                column_gap: px(5),
+                height: Val::Px(21.0),
+                column_gap: Val::Px(5.0),
                 ..Node::default()
             },
             still(),
@@ -312,8 +312,8 @@ fn print_foot(card: &mut ChildSpawnerCommands, press: Press, spec: &CardFaceSpec
                 mark.color = press.theme.color(set.ink);
                 row.spawn((
                     Node {
-                        width: px(21),
-                        height: px(21),
+                        width: Val::Px(21.0),
+                        height: Val::Px(21.0),
                         flex_shrink: 0.0,
                         ..Node::default()
                     },
@@ -348,8 +348,8 @@ fn print_foot(card: &mut ChildSpawnerCommands, press: Press, spec: &CardFaceSpec
         if let Some((stroke, _)) = &spec.strength {
             foot.spawn((
                 Node {
-                    width: percent(100),
-                    height: px(10),
+                    width: Val::Percent(100.0),
+                    height: Val::Px(10.0),
                     align_items: AlignItems::Center,
                     ..Node::default()
                 },
@@ -357,8 +357,8 @@ fn print_foot(card: &mut ChildSpawnerCommands, press: Press, spec: &CardFaceSpec
             ))
             .with_child((
                 Node {
-                    width: percent(100),
-                    height: px(stroke.height()),
+                    width: Val::Percent(100.0),
+                    height: Val::Px(stroke.height()),
                     ..Node::default()
                 },
                 bevy::prelude::BackgroundColor(press.theme.color(set.stroke)),
@@ -381,10 +381,10 @@ fn print_foot(card: &mut ChildSpawnerCommands, press: Press, spec: &CardFaceSpec
 fn body() -> Node {
     Node {
         position_type: PositionType::Absolute,
-        left: px(0),
-        top: px(0),
-        width: px(CARD_WIDTH),
-        height: px(CARD_HEIGHT),
+        left: Val::Px(0.0),
+        top: Val::Px(0.0),
+        width: Val::Px(CARD_WIDTH),
+        height: Val::Px(CARD_HEIGHT),
         ..Node::default()
     }
 }
@@ -398,8 +398,8 @@ fn sheet(card: &mut ChildSpawnerCommands, press: Press, image: ImageNode) {
     shade.color = press.theme.color(ColorToken::Shadow).with_alpha(SHADE);
     card.spawn((
         Node {
-            left: px(4),
-            top: px(5),
+            left: Val::Px(4.0),
+            top: Val::Px(5.0),
             ..body()
         },
         shade,
@@ -417,8 +417,8 @@ pub fn print_back(
     motion: CardMotion,
 ) -> Entity {
     let small = |node: Node| Node {
-        width: px(CARD_WIDTH * scale),
-        height: px(CARD_HEIGHT * scale),
+        width: Val::Px(CARD_WIDTH * scale),
+        height: Val::Px(CARD_HEIGHT * scale),
         ..node
     };
     let image = press.prints.back(back);
@@ -429,8 +429,8 @@ pub fn print_back(
         .with_children(|card| {
             card.spawn((
                 Node {
-                    left: px(2),
-                    top: px(3),
+                    left: Val::Px(2.0),
+                    top: Val::Px(3.0),
                     ..small(body())
                 },
                 shade,
@@ -451,7 +451,7 @@ pub fn print_strip(
 ) -> Entity {
     let set = setting(spec.stock);
     let strip = Node {
-        height: px(CARD_STRIP),
+        height: Val::Px(CARD_STRIP),
         overflow: Overflow::clip(),
         ..body()
     };
@@ -462,7 +462,7 @@ pub fn print_strip(
             card.spawn((
                 Node {
                     align_items: AlignItems::Center,
-                    padding: UiRect::left(px(4)),
+                    padding: UiRect::left(Val::Px(4.0)),
                     ..slot(&set, set.name.0, set.name.1)
                 },
                 still(),
@@ -493,8 +493,8 @@ pub fn print_strip(
                     ));
                     row.spawn((
                         Node {
-                            width: px(64),
-                            height: px(stroke.height()),
+                            width: Val::Px(64.0),
+                            height: Val::Px(stroke.height()),
                             ..Node::default()
                         },
                         bevy::prelude::BackgroundColor(press.theme.color(set.stroke)),

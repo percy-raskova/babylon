@@ -4,14 +4,12 @@
 //! A press on a card in the deck loads it or takes it out of the hand, and a press on a card in a sealed
 //! hand plays it.
 
-use super::super::ui::{
-    self, ActionButton, DetailControls, OrganizerAction, OrganizerInspectorRoot,
+use super::contact::{self, ContactControl, ContactStage, ContactTable, QUESTION};
+use super::ui::{
+    self, ActionButton, DetailControls, OrganizerAction, OrganizerInspectorRoot, ScrollHint,
+    TextPart,
 };
-use super::super::{OrganizerClient, OrganizerInspector};
-use super::{
-    live_offer, outcome_lines, proof_line, site_name, state_words, ContactControl, ContactStage,
-    ContactTable, QUESTION,
-};
+use super::{OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::kit_surface::KitSurface;
 use crate::navigation::Navigation;
@@ -20,15 +18,16 @@ use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverFontRole, ObserverUiState};
-use crate::ui::{pressable, Interaction};
+use crate::ui::{self as widgets, Interaction};
 use crate::visit_history::position::ReadingRegion;
-use babylon_interface::kit::card_face::{print_back, print_face, print_strip};
+use babylon_interface::kit::card_face;
 use babylon_interface::kit::card_table as lay_out;
 use babylon_interface::kit::{
     CardCue, CardDrawing, CardFaceSpec, CardMotion, Gait, Motion, Pose, Press, Stroke, CARD_HEIGHT,
 };
 use babylon_interface::theme::{CardBack, CardPrints, CardStock, Glyph, InterfaceFonts, Theme};
 use babylon_persistence::runtime_session::OrganizerEngagementOffer;
+use babylon_practice_contract::EngagementResult;
 use babylon_practice_contract::{
     EngagementAct, EngagementCard, EngagementCardKind, EngagementLane, EngagementOutcome,
     EngagementProgress, EngagementRound, EngagementSide, EngagementStatus, EngagementStrength,
@@ -83,7 +82,7 @@ pub(super) struct PlayCard {
 
 /// The boards of the table, under everything on it.
 #[derive(Component)]
-pub(in crate::organizer) struct Boards;
+pub(super) struct Boards;
 
 fn lay_boards(prints: Option<Res<CardPrints>>, mut boards: Query<&mut ImageNode, With<Boards>>) {
     let Some(prints) = prints.filter(DetectChanges::is_changed) else {
@@ -169,7 +168,7 @@ fn face(card: &EngagementCard, prints: &ContactPrints) -> CardFaceSpec {
 }
 
 /// Spawns the table beside the reading, once.
-pub(in crate::organizer) fn spawn(panel: &mut ChildSpawnerCommands) {
+pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
     panel.spawn((
         lay_out::backdrop(14.0),
         ImageNode::default(),
@@ -213,7 +212,7 @@ fn rail(rail: &mut ChildSpawnerCommands) {
     ] {
         ui::button(rail, label, OrganizerAction::Contact(control));
     }
-    rail.spawn((ui::text("", 13.0, theme::YELLOW), ui::TextPart::Message));
+    rail.spawn((ui::text("", 13.0, theme::YELLOW), TextPart::Message));
 }
 
 /// What the table is printed with.
@@ -246,7 +245,7 @@ pub(super) fn lay(
     mut focus: ResMut<InputFocus>,
 ) {
     let open = position.inspector() == OrganizerInspector::Contact;
-    let offer = live_offer(&client, &session).filter(|_| open);
+    let offer = contact::live_offer(&client, &session).filter(|_| open);
     for (entity, mut felt) in &mut felts {
         let next = offer.map(|_| client.contact.clone());
         if felt.laid == next {
@@ -264,7 +263,7 @@ pub(super) fn lay(
             let place = client
                 .view
                 .as_ref()
-                .map_or("", |view| site_name(view, offer.site));
+                .map_or("", |view| contact::site_name(view, offer.site));
             let mut deal = Deal {
                 printer: &printer,
                 offer,
@@ -353,7 +352,7 @@ impl Deal<'_> {
         let press = self.printer.press();
         let entity = parent
             .spawn((
-                pressable(),
+                widgets::pressable(),
                 ActionButton(OrganizerAction::Contact(ContactControl::Pick(position))),
                 PlayCard {
                     position,
@@ -362,11 +361,11 @@ impl Deal<'_> {
                 },
                 ObserverFocusTarget::action(None),
                 lay_out::card_place(),
-                Name::new(super::card_words(card)),
+                Name::new(contact::card_words(card)),
                 DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
             ))
             .with_children(|place| {
-                print_face(place, press, &spec, motion);
+                card_face::print_face(place, press, &spec, motion);
             })
             .id();
         self.hand.push((position, entity));
@@ -511,12 +510,17 @@ impl Deal<'_> {
                     if seen {
                         let spec = self.face(card);
                         hand.spawn(lay_out::strip_place()).with_children(|place| {
-                            print_strip(place, press, &spec, CardMotion::lying(Pose::FLAT));
+                            card_face::print_strip(
+                                place,
+                                press,
+                                &spec,
+                                CardMotion::lying(Pose::FLAT),
+                            );
                         });
                     } else {
                         hand.spawn(lay_out::small_place(BACK_SCALE))
                             .with_children(|place| {
-                                print_back(
+                                card_face::print_back(
                                     place,
                                     press,
                                     CardBack::Steel,
@@ -636,7 +640,7 @@ impl Deal<'_> {
                     };
                     let spec = self.face(card);
                     cards.spawn(lay_out::strip_place()).with_children(|place| {
-                        print_strip(place, press, &spec, motion);
+                        card_face::print_strip(place, press, &spec, motion);
                     });
                 }
             });
@@ -682,7 +686,7 @@ impl Deal<'_> {
 const BACK_SCALE: f32 = 0.3;
 
 /// How the fight came out: a stamp, and what it means in words.
-fn outcome(felt: &mut ChildSpawnerCommands, result: &babylon_practice_contract::EngagementResult) {
+fn outcome(felt: &mut ChildSpawnerCommands, result: &EngagementResult) {
     let color = match result.outcome {
         EngagementOutcome::Clean => theme::GREEN,
         EngagementOutcome::Costly => theme::YELLOW,
@@ -706,8 +710,8 @@ fn outcome(felt: &mut ChildSpawnerCommands, result: &babylon_practice_contract::
             });
             row.spawn(lay_out::filling(lay_out::file(6.0)))
                 .with_children(|words| {
-                    words.spawn(ui::text(proof_line(result), 16.0, theme::PAPER));
-                    words.spawn(ui::text(outcome_lines(result), 14.0, theme::GRAY));
+                    words.spawn(ui::text(contact::proof_line(result), 16.0, theme::PAPER));
+                    words.spawn(ui::text(contact::outcome_lines(result), 14.0, theme::GRAY));
                 });
         });
 }
@@ -722,7 +726,7 @@ pub(super) fn paint_rail(
     if position.inspector() != OrganizerInspector::Contact {
         return;
     }
-    let words = live_offer(&client, &session).map_or_else(
+    let words = contact::live_offer(&client, &session).map_or_else(
         || {
             "No engagement is dealt at the live period. Return Live, in a campaign that plays agitation."
                 .to_owned()
@@ -731,7 +735,7 @@ pub(super) fn paint_rail(
             let table = &client.contact;
             match (table.stage, table.progress(offer, false)) {
                 (ContactStage::Fighting, Some(progress)) => standing(&progress),
-                _ => format!("{}\n\n{}", state_words(offer), super::RULES),
+                _ => format!("{}\n\n{}", contact::state_words(offer), contact::RULES),
             }
         },
     );
@@ -764,7 +768,7 @@ fn standing(progress: &EngagementProgress) -> String {
         words.push('\n');
     }
     words.push('\n');
-    super::append_last_draw(&mut words, progress);
+    contact::append_last_draw(&mut words, progress);
     if now.is_some() {
         words.push_str(
             "\nPress a card to play it. Pass to wait out the round. A pass in Approach refuses battle.",
@@ -810,7 +814,7 @@ fn make_room(
     position: Navigation,
     mut inspectors: Query<&mut Node, Inspector>,
     mut readings: Query<(Entity, &ReadingRegion, &mut Node), Without<OrganizerInspectorRoot>>,
-    mut hints: Query<(&ui::ScrollHint, &mut Node), Hint>,
+    mut hints: Query<(&ScrollHint, &mut Node), Hint>,
 ) {
     let at_table = position.inspector() == OrganizerInspector::Contact;
     let (side, foot) = if at_table {
@@ -853,7 +857,7 @@ fn follow_motion(ui: Option<Res<ObserverUiState>>, mut motion: ResMut<Motion>) {
     motion.set_if_neq(next);
 }
 
-pub(in crate::organizer) fn install(app: &mut App) {
+pub(super) fn install(app: &mut App) {
     load_prints(app);
     app.init_resource::<Motion>().add_systems(
         Update,

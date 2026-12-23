@@ -5,7 +5,7 @@
 //! pressed, stays latched while it is the choice made, and lies flat while it is shut. The rise says the
 //! state, so no state is told by colour alone.
 
-use super::{pressable, Interaction};
+use super::{self as ui, Interaction};
 use crate::observer_theme as theme;
 use babylon_interface::theme::{
     cut_images, ColorToken, CutBlockSpec, InterfaceSystems, Rise, ThemedCutBlock,
@@ -87,7 +87,7 @@ pub(crate) struct BlockLabel;
 pub(crate) fn block(accent: ColorToken) -> impl Bundle {
     let block = Block::new(accent);
     (
-        pressable(),
+        ui::pressable(),
         block,
         cut_images::block(block.drawing(Interaction::None)),
     )

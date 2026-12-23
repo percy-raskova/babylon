@@ -16,6 +16,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::palette::FIELD;
 use crate::ui::{self, Block, Stand};
+use babylon_interface::theme::ColorToken;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use hypergraph_rs_bevy::Motion;
@@ -357,7 +358,7 @@ fn spawn_bar(commands: &mut Commands) {
 
 fn spawn_button(row: &mut ChildSpawnerCommands, kind: SceneButton, caption: &str) {
     row.spawn((
-        ui::block(babylon_interface::theme::ColorToken::Chrome3),
+        ui::block(ColorToken::Chrome3),
         crate::decision_surface::DeclaredSurface::new(
             crate::decision_surface::SurfaceId::SmallWorld,
         ),

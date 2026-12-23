@@ -1,5 +1,6 @@
 //! Stable anchored callout layout; no animation or game action is attached.
 
+use babylon_interface::theme::ColorToken;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -79,7 +80,7 @@ fn step(index: usize, client: &OrganizerClient) -> Step {
 pub(super) fn control(parent: &mut ChildSpawnerCommands, label: &str, control: TourControl) {
     parent
         .spawn((
-            crate::ui::block(babylon_interface::theme::ColorToken::EvDerived),
+            crate::ui::block(ColorToken::EvDerived),
             Hovered::default(),
             control,
             ObserverFocusTarget::action(None),

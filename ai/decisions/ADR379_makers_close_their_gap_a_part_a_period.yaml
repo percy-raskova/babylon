@@ -36,7 +36,16 @@ ADR379_makers_close_their_gap_a_part_a_period:
     holds the plan between the two: never more than what was taken, waits and
     is lacking, and never nothing where the old rule would plan something.
   measured: |
-    MEASURED379
+    Alone it does not hold work up: `adjusted/tick-third` stood at 146.5
+    million people at work in the counties at period 26, against 145.5
+    without it. It takes the swing out of the makers' plans, which the other
+    records need. On the national economy, `national_adjusted_tick`, people
+    of the counties at work in millions at periods 13, 26, 39, 52, 65 and
+    78, with ADR379 to ADR385 together: `adjusted/tick-third` 166.7, 164.4,
+    162.5, 155.4, 153.8, 151.5 (80 periods); `adjusted/tick-read` 167.1,
+    165.0, 162.4, 159.7 (55 periods). Before them: 153.2, 145.5, 141.8,
+    140.0, 135.4 and 154.1, 146.3, 143.3, 138.8, 136.1, 134.7. All open at
+    162.2.
   alternatives_rejected:
     - >-
       A larger buffer: it makes the swing larger, because the plan answers

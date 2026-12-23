@@ -64,7 +64,11 @@ ADR381_a_grant_covers_what_a_public_workplace_needs:
     nothing back. ADR383 says what the floor of a workplace that has grown
     is.
   measured: |
-    MEASURED381
+    With ADR379 and ADR380, `adjusted/tick-third` had 162.5 million people
+    at work in the counties at period 13, 154.4 at 26 and 151.9 at 41;
+    without the three, 153.2, 145.5 and about 141.8. The worst turn went
+    from 5.2% to 2.5%. ADR383's `measured` has the readings of the whole
+    set.
   alternatives_rejected:
     - >-
       A grant for wages and inputs alone. It was run first: a public

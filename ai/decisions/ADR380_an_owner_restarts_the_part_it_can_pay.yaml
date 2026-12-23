@@ -40,7 +40,11 @@ ADR380_an_owner_restarts_the_part_it_can_pay:
     R3. The restart's receipt names the money put in, as before. The test,
     the owner's floor and the rank do not change.
   measured: |
-    MEASURED380
+    Read with ADR379 and ADR381: `adjusted/tick-third` held 162.5 million at
+    work in the counties at period 13 and 151.9 at period 41, where the same
+    session without them held 153.2 and 141.8 at period 39. The part of it
+    that is this rule was not run alone. ADR383's `measured` has the
+    readings of the whole set.
   alternatives_rejected:
     - >-
       Restart each workplace at one batch and let it grow from its earnings:

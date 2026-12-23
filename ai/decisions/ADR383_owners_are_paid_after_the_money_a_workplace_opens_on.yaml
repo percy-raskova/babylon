@@ -55,7 +55,18 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
     R4. A workplace whose need a public grant covers (ADR381) follows
     ADR384.
   measured: |
-    MEASURED383
+    On the national economy, `national_adjusted_tick`, people of the
+    counties at work in millions at periods 13, 26, 39, 52, 65 and 78, with
+    ADR379 to ADR385 together: `adjusted/tick-third` 166.7, 164.4, 162.5,
+    155.4, 153.8, 151.5 (80 periods); `adjusted/tick-read` 167.1, 165.0,
+    162.4, 159.7 (55 periods). Before them: 153.2, 145.5, 141.8, 140.0,
+    135.4 and 154.1, 146.3, 143.3, 138.8, 136.1, 134.7. All open at 162.2.
+    With ADR384 but without ADR385 and the merchants' part of R1,
+    `adjusted/tick-third` had 160.8 at period 39. Work now dips and comes
+    back, by up to 5% over about ten periods, and each return is a little
+    lower than the one before: 166.7, 162.6 at period 37, 159.2 at 58, 155.5
+    at 71 and 153.9 at 79. The fall over 78 periods is 11 million where it
+    was 27. It is not over; what is left of it is for the next records.
   alternatives_rejected:
     - >-
       Hold back what it paid its people and no more. It was run first. A workplace

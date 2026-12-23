@@ -44,7 +44,12 @@ ADR385_a_merchant_hires_no_more_hours_than_its_room_uses:
 
     R3. What it sells, its prices and its room do not change.
   measured: |
-    MEASURED385
+    In `adjusted/tick-third` the counties had 166.7 million people at work
+    at period 13, 164.4 at 26 and 162.5 at 39, against 165.9, 162.8 and
+    160.8 without it and the merchants' part of ADR383. Abroad the farms
+    made 42 to 45 million batches a period through period 20 and no region's
+    food stock reached zero. ADR383's `measured` has the readings of the
+    whole set.
   alternatives_rejected:
     - >-
       Let the shortage stand as a cap by money: it cut the shops with the

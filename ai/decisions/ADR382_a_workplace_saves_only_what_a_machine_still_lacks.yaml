@@ -62,7 +62,12 @@ ADR382_a_workplace_saves_only_what_a_machine_still_lacks:
 
     R3. When and where a company expands does not change.
   measured: |
-    MEASURED382
+    With ADR379 to ADR381, `adjusted/tick-third` had 164.1 million people at
+    work in the counties at period 13, 161.8 at 26 and 160.1 at 39 before
+    R2; without this record 162.5, 154.4 and about 152. It still slid after
+    period 45, to 149.8 at 52 and 130.2 at 70, because worn machines were
+    not replaced; R2 answers that part. ADR383's `measured` has the readings
+    of the whole set.
   alternatives_rejected:
     - >-
       Save only for the machines the standing plan runs. It was run first.

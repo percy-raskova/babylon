@@ -45,7 +45,12 @@ ADR384_a_public_workplace_holds_the_money_of_its_next_crew:
 
     R3. When it buys machines or saves for them it keeps the same sum back.
   measured: |
-    MEASURED384
+    Before it the public workplaces of the counties worked 914 million hours
+    at period 4 of the 1,490 they opened with; with it 1,500 or more at
+    every period read. In `adjusted/tick-third` 165.9 million people of the
+    counties were at work at period 13, 162.8 at 26 and 160.8 at 39, against
+    162.8, 160.9 and 159.4 without it and ADR383. ADR383's `measured` has
+    the readings of the whole set.
   alternatives_rejected:
     - >-
       Let the bound on hiring count the grant that is to come: the budget is

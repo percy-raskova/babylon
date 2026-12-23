@@ -158,12 +158,12 @@ fn an_added_intrinsic_is_refused() {
     assert_eq!(refusal.reason, RulePackReason::Intrinsic);
 }
 
-/// The class theory brings a rule that declares `floor` (ADR392): a mod is still admitted beside it, and an
+/// The rules of the regions abroad declare `floor` (ADR392): a mod is still admitted beside it, and an
 /// intrinsic of its own is still refused.
 #[test]
 fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
     let shipped =
-        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::Included);
+        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::AndAbroad);
     assert!(std::str::from_utf8(&shipped)
         .expect("the shipped rules are text")
         .contains("(intrinsic "));

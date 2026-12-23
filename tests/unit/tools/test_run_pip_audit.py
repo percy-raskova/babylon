@@ -12,6 +12,7 @@ shipped ``security/pip-audit-ignores.toml`` itself satisfies the policy.
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -23,7 +24,8 @@ import pytest
 TOOLS_DIR = Path(__file__).resolve().parents[3] / "tools"
 sys.path.insert(0, str(TOOLS_DIR))
 
-from run_pip_audit import (  # type: ignore[import-not-found]  # noqa: E402
+import run_pip_audit  # type: ignore[import-not-found]  # noqa: E402
+from run_pip_audit import (  # noqa: E402
     DEFAULT_IGNORES_FILE,
     build_ignore_vuln_args,
     build_pip_audit_command,
@@ -103,18 +105,22 @@ class TestPolicyParsing:
             "GHSA-aaaa-bbbb-cccc",
         ]
 
-    def test_command_uses_uv_by_default(self, tmp_path: Path) -> None:
+    def test_command_audits_the_exported_lock_by_default(self, tmp_path: Path) -> None:
         policy_path = tmp_path / "ignores.toml"
         policy_path.write_text(VALID_TOML)
         entries = get_ignore_entries(load_ignores_file(policy_path))
 
-        command = build_pip_audit_command(entries, no_uv=False)
+        command = build_pip_audit_command(entries, Path("locked.txt"))
 
         assert command == [
             "uv",
             "run",
             "--frozen",
             "pip-audit",
+            "--disable-pip",
+            "--require-hashes",
+            "--requirement",
+            "locked.txt",
             "--ignore-vuln",
             "CVE-2026-3219",
             "--ignore-vuln",
@@ -126,10 +132,38 @@ class TestPolicyParsing:
         policy_path.write_text(VALID_TOML)
         entries = get_ignore_entries(load_ignores_file(policy_path))
 
-        command = build_pip_audit_command(entries, no_uv=True)
+        command = build_pip_audit_command(entries, None)
 
         assert command[:2] == ["pip-audit", "--ignore-vuln"]
         assert "uv" not in command
+
+    def test_the_audit_covers_packages_that_ci_does_not_install(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        commands: list[list[str]] = []
+
+        def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 1 if "pip-audit" in command else 0)
+
+        monkeypatch.setattr(run_pip_audit.subprocess, "run", run)
+
+        assert run_pip_audit.run_audit([], no_uv=False) == 1
+        export, audit = commands
+        assert {"--frozen", "--all-groups", "--all-extras"} <= set(export)
+        assert audit[audit.index("--requirement") + 1] == export[-1]
+
+    def test_a_failed_export_audits_nothing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        commands: list[list[str]] = []
+
+        def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 2)
+
+        monkeypatch.setattr(run_pip_audit.subprocess, "run", run)
+
+        assert run_pip_audit.run_audit([], no_uv=False) == 2
+        assert len(commands) == 1
 
     def test_empty_ignores_file_is_valid_with_zero_flags(self, tmp_path: Path) -> None:
         policy_path = tmp_path / "ignores.toml"

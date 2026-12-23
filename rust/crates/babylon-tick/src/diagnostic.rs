@@ -113,17 +113,15 @@ mod tests {
     use std::fmt::Write as _;
     use std::process::Command;
 
-    const SCENARIO: &str =
-        include_str!("../content/scenarios/vitality-lifecycle-combined-conformance.bscn");
-    const VITALITY: &str = include_str!("../content/rules/vitality.bsl");
-    const LIFECYCLE: &str = include_str!("../content/rules/lifecycle.bsl");
-    const STRUGGLE_SPARK_SCENARIO: &str =
-        include_str!("../content/scenarios/struggle-spark-conformance.bscn");
-    const STRUGGLE_SPARK_RULES: &str = include_str!("../content/rules/struggle-spark.bsl");
-    const STRUGGLE_SPARK_EXCESSIVE_FORCE_SEED: i64 = 2;
-    const STRUGGLE_SPARK_EXCESSIVE_FORCE_TICKET: u64 = 1_146_489_467_234_058_882;
-    const STRUGGLE_SPARK_NO_INCIDENT_SEED: i64 = 0;
-    const STRUGGLE_SPARK_NO_INCIDENT_TICKET: u64 = 17_919_240_830_411_110_681;
+    const SCENARIO: &str = include_str!("../tests/fixtures/engine_two_files.bscn");
+    const FIRST_FILE: &str = include_str!("../tests/fixtures/engine_two_files_vitality.bsl");
+    const LATER_FILE: &str = include_str!("../tests/fixtures/engine_two_files_lifecycle.bsl");
+    const CHOICE_SCENARIO: &str = include_str!("../tests/fixtures/engine_choice_recognizer.bscn");
+    const CHOICE_RULES: &str = include_str!("../tests/fixtures/engine_choice_recognizer.bsl");
+    const CHOICE_EXCESSIVE_FORCE_SEED: i64 = 2;
+    const CHOICE_EXCESSIVE_FORCE_TICKET: u64 = 1_146_489_467_234_058_882;
+    const CHOICE_NO_INCIDENT_SEED: i64 = 0;
+    const CHOICE_NO_INCIDENT_TICKET: u64 = 17_919_240_830_411_110_681;
 
     const ATOMICITY_SCENARIO: &str = r"
 (scenario tick/atomicity-probe
@@ -256,7 +254,7 @@ mod tests {
     const ENVELOPE_MARKER: &str = "PER18_TICK_ENVELOPE=";
 
     fn rule_src() -> String {
-        format!("{VITALITY}\n{LIFECYCLE}")
+        format!("{FIRST_FILE}\n{LATER_FILE}")
     }
 
     /// Fixed replay namespace for reproducible diagnostic fixtures.
@@ -301,26 +299,26 @@ mod tests {
         }
     }
 
-    fn run_struggle_spark_with<B: PreparedEventBatchSink>(
+    fn run_choice_with<B: PreparedEventBatchSink>(
         seed: i64,
         publisher: &mut B,
     ) -> (TickReport, RuleDiagnosticSession<HypergraphStore>) {
         let mut session = RuleDiagnosticSession::new(
-            STRUGGLE_SPARK_SCENARIO,
+            CHOICE_SCENARIO,
             None,
-            STRUGGLE_SPARK_RULES,
+            CHOICE_RULES,
             HypergraphStore::new(),
             test_session(),
             babylon_kernel::replay::ReplaySeed::new(0),
         )
-        .expect("the governed Struggle spark pilot loads");
+        .expect("the choice fixture loads");
         let resolver = StableElementResolver::seal(
             &session.graph,
             &session.prepared.scenario_scope,
             &session.prepared.node_content_ids,
             &session.prepared.hyperedge_content_ids,
         )
-        .expect("the pilot topology has stable replay identities");
+        .expect("the fixture topology has stable replay identities");
         let replay_session =
             ReplaySessionId::try_from("per281/runtime-live").expect("fixed replay identity");
         let report = crate::run_prepared_tick_with(
@@ -335,15 +333,15 @@ mod tests {
             1,
             |_boundary, graph: &HypergraphStore| graph.state_hash(),
         )
-        .expect("the pilot tick succeeds");
+        .expect("the fixture tick succeeds");
         (report, session)
     }
 
     #[test]
-    fn struggle_spark_realizes_material_change_as_a_receipted_choice() {
+    fn a_choice_realizes_material_change_with_a_receipt() {
         let mut event_sink = CollectingSink::default();
         let (excessive, excessive_session) =
-            run_struggle_spark_with(STRUGGLE_SPARK_EXCESSIVE_FORCE_SEED, &mut event_sink);
+            run_choice_with(CHOICE_EXCESSIVE_FORCE_SEED, &mut event_sink);
         assert_ne!(excessive.before, excessive.after);
         assert_eq!(excessive.choice_receipts.len(), 1);
         let choice = &excessive.choice_receipts[0];
@@ -352,7 +350,7 @@ mod tests {
         assert_eq!(choice.sample(), "struggle/spark");
         assert_eq!(choice.slot(), 0);
         assert_eq!(choice.selected_outcome(), "EXCESSIVE_FORCE");
-        assert_eq!(choice.draw_ticket(), STRUGGLE_SPARK_EXCESSIVE_FORCE_TICKET);
+        assert_eq!(choice.draw_ticket(), CHOICE_EXCESSIVE_FORCE_TICKET);
         assert_eq!(choice.branches().len(), 2);
         assert_eq!(choice.branches()[0].mass.nanounits(), 250_000_000);
         assert_eq!(choice.branches()[1].mass.nanounits(), 750_000_000);
@@ -408,10 +406,9 @@ mod tests {
     }
 
     #[test]
-    fn struggle_spark_no_op_is_a_receipted_choice() {
+    fn a_no_op_branch_is_a_receipted_choice() {
         let mut no_event_sink = CollectingSink::default();
-        let (no_incident, _) =
-            run_struggle_spark_with(STRUGGLE_SPARK_NO_INCIDENT_SEED, &mut no_event_sink);
+        let (no_incident, _) = run_choice_with(CHOICE_NO_INCIDENT_SEED, &mut no_event_sink);
         assert_eq!(no_incident.before, no_incident.after);
         assert_eq!(no_incident.choice_receipts.len(), 1);
         assert_eq!(
@@ -420,7 +417,7 @@ mod tests {
         );
         assert_eq!(
             no_incident.choice_receipts[0].draw_ticket(),
-            STRUGGLE_SPARK_NO_INCIDENT_TICKET
+            CHOICE_NO_INCIDENT_TICKET
         );
         assert_eq!(no_incident.committed_events.len(), 0);
         assert_eq!(no_event_sink.events.len(), 0);
@@ -430,10 +427,10 @@ mod tests {
     fn removing_the_external_event_sink_cannot_change_the_material_trajectory() {
         let mut retained = CollectingSink::default();
         let (retained_report, retained_session) =
-            run_struggle_spark_with(STRUGGLE_SPARK_EXCESSIVE_FORCE_SEED, &mut retained);
+            run_choice_with(CHOICE_EXCESSIVE_FORCE_SEED, &mut retained);
         let mut discarded = DiscardingBatchSink::default();
         let (discarded_report, discarded_session) =
-            run_struggle_spark_with(STRUGGLE_SPARK_EXCESSIVE_FORCE_SEED, &mut discarded);
+            run_choice_with(CHOICE_EXCESSIVE_FORCE_SEED, &mut discarded);
 
         assert_eq!(retained_report.after, discarded_report.after);
         assert_eq!(retained_report.world_after, discarded_report.world_after);
@@ -465,14 +462,14 @@ mod tests {
     #[test]
     fn a_post_selection_publication_failure_exposes_no_state_event_or_receipt() {
         let mut session = RuleDiagnosticSession::new(
-            STRUGGLE_SPARK_SCENARIO,
+            CHOICE_SCENARIO,
             None,
-            STRUGGLE_SPARK_RULES,
+            CHOICE_RULES,
             HypergraphStore::new(),
             test_session(),
             babylon_kernel::replay::ReplaySeed::new(0),
         )
-        .expect("the governed Struggle spark pilot loads");
+        .expect("the choice fixture loads");
         let before = session
             .graph
             .encode_state()
@@ -486,7 +483,7 @@ mod tests {
             &session.prepared.node_content_ids,
             &session.prepared.hyperedge_content_ids,
         )
-        .expect("the pilot topology has stable replay identities");
+        .expect("the fixture topology has stable replay identities");
         let replay_session =
             ReplaySessionId::try_from("per281/runtime-live").expect("fixed replay identity");
         let mut publisher = RejectingBatchSink::default();
@@ -497,7 +494,7 @@ mod tests {
             &mut publisher,
             RngSeedContext {
                 session: &replay_session,
-                seed: ReplaySeed::new(STRUGGLE_SPARK_EXCESSIVE_FORCE_SEED),
+                seed: ReplaySeed::new(CHOICE_EXCESSIVE_FORCE_SEED),
             },
             &resolver,
             1,

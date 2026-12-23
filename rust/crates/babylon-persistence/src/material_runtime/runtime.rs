@@ -615,7 +615,7 @@ pub struct DurableMaterialRuntime {
     pub(super) config: Config,
     pub(super) campaign: CampaignId,
     pub(super) session: MaterialReplaySession<HypergraphStore>,
-    pub(super) lookup: OpeningRegister,
+    pub(crate) lookup: OpeningRegister,
     pub(super) lookup_chain: [u8; 32],
     pub(super) tail: Option<IdentifiedMaterialTick>,
     pub(super) tail_envelope_digest: Option<[u8; 32]>,

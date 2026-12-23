@@ -5,8 +5,8 @@
 
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
-use crate::causal_events::ClosedPay;
 use crate::capital_reading::{self, CapitalReadingError, CapitalReceipts};
+use crate::causal_events::ClosedPay;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours;

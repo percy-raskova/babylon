@@ -88,8 +88,6 @@
   (deffield class-body/strike-pay-before currency extensive)
   (deffield class-body/movement-hours-before real extensive)
   (deffield class-body/repression-hours-before real extensive)
-  ; The county a workplace stands in; 0 where it stands in none of the country's counties.
-  (deffield business/county-fips int extensive)
   ; Capital's own nodes (ADR396): the world, the country, everything outside its counties, and the
   ; county the game is played in. The capital reading writes the first nine sums each period, fresh,
   ; over the workplaces that make goods, in whole hours of work and never in money: hours worked

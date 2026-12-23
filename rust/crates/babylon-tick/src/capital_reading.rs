@@ -22,7 +22,7 @@
 //! part of an hour dropped, because the world's micro-hours of one period pass 2^53.
 
 use crate::material_staffing::{
-    self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
+    self, MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingNodeBinding,
 };
 use crate::material_world::PlaceMoves;
 use crate::profit_rate::{self, Holders, ProfitRateError};
@@ -37,6 +37,7 @@ use babylon_bsl::structural_verbs::{
 use babylon_bsl::types::{BslType, FieldKind};
 use babylon_bsl::write_log::{CollectingWriteLog, WriteRecord};
 use babylon_graph::substrate::{GraphError, GraphSubstrate, NodeId};
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     technique, AdjustmentReceipt, MaterialCatalog, MaterialCircuitTransition, ProcessId, SiteId,
     StaffingMemberReceipt,
@@ -218,12 +219,14 @@ pub struct CapitalReceipts<'a> {
 pub enum CapitalReadingError {
     /// A field the reading writes or reads is undeclared or has another type.
     FieldDeclaration(&'static str),
-    /// A workplace node did not resolve, or its county could not be read.
+    /// A body's county could not be read.
     Node(MaterialStaffingError),
     Graph(GraphError),
     StoredValue(IdentityCodecError),
     /// The reading names a workplace no staffing binding owns.
     UnknownWorkplace(SiteId),
+    /// A workplace's people live in more than one place, so it stands in none.
+    Unplaced(SiteId),
     /// A body carries no readable scope.
     Scope(NodeId),
     /// The hours of the workplaces could not be summed.
@@ -261,8 +264,6 @@ impl From<EvalError> for CapitalReadingError {
 const BODY: &str = "CAPITAL_BODY";
 const SCOPE: &str = "capital-body/scope";
 const COUNTY_FIPS: &str = "capital-body/county-fips";
-/// The county a workplace stands in; 0 for one outside the country's counties.
-const SITE_COUNTY: &str = "business/county-fips";
 
 /// Every sum the reading writes to a body.
 const SUMS: [(&str, BslType); 9] = [
@@ -278,10 +279,7 @@ const SUMS: [(&str, BslType); 9] = [
 ];
 
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<(), CapitalReadingError> {
-    for (field, ty) in SUMS
-        .into_iter()
-        .chain([(COUNTY_FIPS, BslType::Int), (SITE_COUNTY, BslType::Int)])
-    {
+    for (field, ty) in SUMS.into_iter().chain([(COUNTY_FIPS, BslType::Int)]) {
         if !context.types.fields.get(field).is_some_and(|declaration| {
             declaration.ty == ty && declaration.kind == FieldKind::Extensive
         }) {
@@ -374,23 +372,40 @@ impl CapitalReadingEffects {
 /// The hours and people of each county's producing workplaces, 0 for those in no county.
 type ByCounty = BTreeMap<u64, (SiteCapital, u64)>;
 
+/// The county a workplace stands in, 0 for one outside the country's counties: where its people live, since the
+/// opening gives every workplace people of its own place alone. `None` for people of more than one place, or none.
+fn county_of(binding: &StaffingNodeBinding) -> Result<Option<u64>, CapitalReadingError> {
+    let mut place = None;
+    for member in binding.members() {
+        let residence = member.member().residence();
+        if place.is_some_and(|known| known != residence) {
+            return Ok(None);
+        }
+        place = Some(residence);
+    }
+    match place {
+        Some(EconomicLocation::County(county)) => county
+            .geoid()
+            .as_str()
+            .parse()
+            .map(Some)
+            .map_err(|_| CapitalReadingError::Arithmetic),
+        Some(EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_)) => Ok(Some(0)),
+        None => Ok(None),
+    }
+}
+
 fn by_county(
-    graph: &impl GraphSubstrate,
-    context: StaffingEffectContext<'_>,
     composition: &StaffingComposition,
     receipts: CapitalReceipts<'_>,
 ) -> Result<ByCounty, CapitalReadingError> {
     let mut counties = BTreeMap::new();
     for row in composition.bindings() {
         let site = row.pool().site_id();
-        if !receipts.sites.contains_key(&site) {
-            continue;
+        if receipts.sites.contains_key(&site) {
+            let county = county_of(row)?.ok_or(CapitalReadingError::Unplaced(site))?;
+            counties.insert(site, county);
         }
-        let node = material_staffing::resolve_node(graph, context, row.subject(), "BUSINESS")
-            .map_err(CapitalReadingError::Node)?;
-        let county = material_staffing::read_stock(graph, node, SITE_COUNTY, &context)
-            .map_err(CapitalReadingError::Node)?;
-        counties.insert(site, county);
     }
     let mut totals = ByCounty::new();
     for (site, hours) in receipts.sites {
@@ -438,7 +453,7 @@ pub fn apply_capital_reading(
         return Ok(CapitalReadingEffects::default());
     }
     validate_fields(context)?;
-    let counties = by_county(graph, context, composition, receipts)?;
+    let counties = by_county(composition, receipts)?;
     let mut pending = Vec::with_capacity(bodies.len().saturating_mul(SUMS.len()));
     for body in bodies {
         let scope = scope_of(graph, context, body)?;

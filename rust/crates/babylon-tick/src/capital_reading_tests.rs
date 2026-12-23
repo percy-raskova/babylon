@@ -30,12 +30,12 @@ use std::fmt::Write as _;
 const SCOPE: &str = "economy/national-world";
 const DECLARATIONS: &str =
     include_str!("../../../../content/scenarios/national/structure-companies-class.bscn");
-/// Each workplace and the county it stands in, 0 for none.
-const WORKPLACES: [(&str, u64); 4] = [
-    ("plant", 26163),
-    ("mill", 26163),
-    ("farm", 6019),
-    ("factory-abroad", 0),
+/// Each workplace and the place its people live in.
+const WORKPLACES: [(&str, &str); 4] = [
+    ("plant", "county:26163"),
+    ("mill", "county:26163"),
+    ("farm", "county:06019"),
+    ("factory-abroad", "foreign:canada"),
 ];
 const BODIES: [(&str, &str, u64); 4] = [
     ("world", "WORLD", 0),
@@ -60,9 +60,10 @@ fn member(index: usize) -> StaffingMemberBinding {
     StaffingMemberBinding::try_new(
         StaffingMemberId::from_bytes([byte; 32]),
         FinalDemandPrincipalId::from_bytes([byte; 32]),
-        "county:26163"
+        WORKPLACES[index]
+            .1
             .parse::<EconomicLocation>()
-            .expect("the fixture county parses"),
+            .expect("the fixture place parses"),
         10,
     )
     .expect("the fixture member is admitted")
@@ -110,12 +111,9 @@ impl Fixture {
             .strip_suffix(")\n")
             .expect("the declarations are one form")
             .to_owned();
-        for (name, county) in WORKPLACES {
-            write!(
-                source,
-                "\n(node {name} NodeType/BUSINESS (business/county-fips {county}))"
-            )
-            .expect("writing to a string cannot fail");
+        for (name, _) in WORKPLACES {
+            write!(source, "\n(node {name} NodeType/BUSINESS)")
+                .expect("writing to a string cannot fail");
         }
         for (tag, scope, county) in bodies {
             write!(

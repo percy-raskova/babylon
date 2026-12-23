@@ -40,7 +40,9 @@ ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn:
     held as machines and stock (K), hours on the clock, and the hours that
     machines took over since the opening. They come from the fold that the
     class layer's ledger already makes each period, so nothing is counted
-    twice and the turn takes no longer.
+    twice. A workplace is of the place its people live in, since the opening
+    gives it people of its own place alone; a county on each workplace's node
+    would put the graph past its size limit.
 
     R3. `economics/rate-of-profit`, a BSL rule beside the fundamental
     theorem, works out what the sums come to: s = L - v, r = s / (K + v),

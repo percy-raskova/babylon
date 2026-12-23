@@ -1,6 +1,8 @@
 //! The soil lens (ADR440): each county reads its state's land, and what the page does not say stays unknown.
-use super::*;
-use babylon_persistence::runtime_session::LandPlace;
+use super::project;
+use crate::map_economy_lens::{CountyLensReading, LensUnavailable};
+use babylon_persistence::observer_reader::ObserverCountyEconomy;
+use babylon_persistence::runtime_session::{LandPage, LandPlace};
 
 fn county(geoid: &str) -> ObserverCountyEconomy {
     ObserverCountyEconomy {

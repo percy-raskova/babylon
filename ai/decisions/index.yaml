@@ -68,7 +68,13 @@ meta:
   # ADR386 = hours abroad are the country's own again (mainline).
   # ADR387 and ADR388 = opening a saved game; ADR389 = the budget of a want; ADR390 = the
   # Debian package (all mainline).
+  # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
 decisions:
+  ADR400_pay_cuts_are_the_countys_news:
+    title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
+    status: accepted
+    date: '2026-12-23'
+    file: ADR400_pay_cuts_are_the_countys_news.yaml
   ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it:
     title: Opening a saved game proves the last period whole and, of the periods before it, only what the organizer's record is rebuilt from
     status: accepted

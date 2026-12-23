@@ -18,15 +18,20 @@ mod organizer_aid_fixture;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::currency::Currency;
-use babylon_material_circuit::{Employer, GaveWay, HouseholdDecision, Stoppage, StrikeCall};
+use babylon_material_circuit::{
+    Employer, GaveWay, HouseholdDecision, LaborCompensation, PayStepCause, PayStepReceipt,
+    Stoppage, StrikeCall,
+};
 use babylon_practice_contract::{
-    CausalEvent, EventCause, EventError, EventKind, EventLog, EventPractice, OrganizerChoice,
-    OrganizerConfig, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerStrikeCall,
-    OrganizerStrikeTerms, PeriodEvents, PeriodEventsError, PracticeId, StateForces,
+    CausalEvent, EventActor, EventCause, EventError, EventKind, EventLog, EventPractice,
+    OrganizerChoice, OrganizerConfig, OrganizerOrganizationTerms, OrganizerOutcome,
+    OrganizerPayCuts, OrganizerStrikeCall, OrganizerStrikeTerms, PeriodEvents, PeriodEventsError,
+    PracticeId, StateForces,
 };
 use babylon_tick::causal_events;
 use babylon_tick::material_world::{
-    self, MaterialWorldRegister, PayFightOutcomes, PayFightRegister, StrikeForecastReceipts,
+    self, MaterialTickReceipts, MaterialWorldRegister, PayCutReceipts, PayFightOutcomes,
+    PayFightRegister, StrikeForecastReceipts,
 };
 
 use crate::organizer_aid_fixture::{Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
@@ -192,6 +197,139 @@ fn the_forecast_of_a_call_is_read_from_the_close_and_changes_nothing() {
         Ok(Vec::new()),
         "receipts of another period read nothing"
     );
+}
+
+/// The period's receipts with every wage of the workplaces in `raised` twice what the fixture pays, so that the
+/// close reads as one that halved it.
+fn receipts_of_a_cut(candidate: &Candidate, raised: &[u8]) -> MaterialTickReceipts {
+    let mut receipts =
+        material_world::decode_material_receipts(candidate.material().receipt_bytes())
+            .expect("the period's receipts read back");
+    for row in &mut receipts.member_labor_use {
+        if raised
+            .iter()
+            .any(|site| organizer_aid_fixture::site(*site) == row.site_id)
+        {
+            row.compensation = LaborCompensation::Wage(Currency::from_micro_units(2));
+        }
+    }
+    receipts
+}
+
+/// The news of pay cuts is read from the closed world's register and the rates its period was paid at: a cut in the
+/// organization's county is a row beside the rate the campaign opened with, the counties' others are counted, and a
+/// close that cut nothing says so. Receipts of another period read nothing.
+#[test]
+fn the_cuts_of_pay_are_read_from_the_close_and_change_nothing() {
+    let session = session(Some(PayFightRegister::opening()));
+    let opening = material_world::opening_pay(session.material());
+    let candidate = prepare(&session, None);
+    let register = candidate.material().register();
+    let digest = register.digest();
+    let read = |receipts: &MaterialTickReceipts| {
+        material_world::pay_cuts(register, &PayCutReceipts::of(receipts), &opening)
+            .expect("the cuts read")
+    };
+    assert_eq!(
+        read(&receipts_of_a_cut(&candidate, &[])),
+        Some(OrganizerPayCuts::default()),
+        "the close moved no pay"
+    );
+    let mut receipts = receipts_of_a_cut(&candidate, &[1, 2]);
+    let news = read(&receipts).expect("a world with an organizer and money");
+    let [cut] = news.county.as_slice() else {
+        panic!("one cut in the organization's county: {news:?}");
+    };
+    assert_eq!(Some(cut.workplace), organizer().strike);
+    assert_eq!(
+        (
+            cut.old_rate_micros_per_hour,
+            cut.new_rate_micros_per_hour,
+            cut.opening_rate_micros_per_hour,
+            cut.workers
+        ),
+        (2, 1, 1, 1),
+        "the fixture's one person there works its four hours for the lower rate"
+    );
+    assert_eq!(
+        (news.elsewhere_workplaces, news.elsewhere_workers),
+        (1, 2),
+        "a workplace the campaign does not list as its county's is counted with the country"
+    );
+    let answers = |news: &OrganizerPayCuts, receipts: &MaterialTickReceipts| {
+        material_world::pay_cuts_answer(register, &PayCutReceipts::of(receipts), news)
+    };
+    assert!(answers(&news, &receipts));
+    assert!(
+        !answers(
+            &OrganizerPayCuts {
+                county: Vec::new(),
+                ..news.clone()
+            },
+            &receipts
+        ),
+        "a disclosure that leaves a cut out is refused"
+    );
+    assert_eq!(
+        register.digest(),
+        digest,
+        "reading the cuts changes nothing"
+    );
+    receipts.resolve_tick += 1;
+    assert_eq!(
+        read(&receipts),
+        None,
+        "receipts of another period read nothing"
+    );
+}
+
+/// A step of pay at a workplace of the organization's county is an act of its business in the period's events, and
+/// the last of them; a step anywhere else in the country is no event.
+#[test]
+fn a_step_of_pay_is_an_event_in_the_organizations_county_alone() {
+    let session = session(Some(PayFightRegister::opening()));
+    let candidate = prepare(&session, None);
+    let step = |site: u8, cause| PayStepReceipt {
+        period: 1,
+        site_id: organizer_aid_fixture::site(site),
+        unit_id: organizer_aid_fixture::hours(),
+        old_rate: Currency::from_micro_units(40),
+        new_rate: Currency::from_micro_units(39),
+        cause,
+    };
+    let events = |steps: &[PayStepReceipt]| {
+        causal_events::material_period_events(
+            session.material(),
+            candidate.material().register(),
+            &StateForces::default(),
+            None,
+            None,
+            steps,
+        )
+        .expect("the period keeps its events")
+    };
+    let without = events(&[]);
+    let with = events(&[step(1, PayStepCause::Cut), step(2, PayStepCause::Cut)]);
+    let (before, added) = with.events().split_at(without.events().len());
+    assert_eq!(
+        before,
+        without.events(),
+        "the steps follow every other event"
+    );
+    let [act, outcome] = added else {
+        panic!("one act and its outcome: {added:?}");
+    };
+    assert_eq!(
+        act.actor,
+        Some(EventActor::Business(
+            organizer_aid_fixture::site(1).as_bytes()
+        ))
+    );
+    assert_eq!(
+        act.practice,
+        Some(EventPractice::Practice(PracticeId::CapitalStrike))
+    );
+    assert_eq!(outcome.writes, vec!["business/pay-step/Cut/40->39"]);
 }
 
 /// The fixture's campaign keeping an organization book: its own household group, the roster's organizer, is a
@@ -543,6 +681,7 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         &StateForces::default(),
         Some(&accepted),
         Some(&stops),
+        &[],
     )
     .expect("the period of the call keeps its events");
     let mut sink = CollectingSink::default();
@@ -560,6 +699,7 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         &StateForces::default(),
         None,
         Some(&won),
+        &[],
     )
     .expect("the struck period keeps its events, citing the call of the period before");
     (first, second)
@@ -672,6 +812,7 @@ fn a_call_withdrawn_in_the_period_still_causes_what_its_stoppage_won() {
         &StateForces::default(),
         Some(&accepted),
         Some(&won),
+        &[],
     )
     .expect("the call that stood at the opening is the cause");
     assert_eq!(events.earlier_causes(), [act]);
@@ -692,6 +833,7 @@ fn an_outcome_of_the_pay_fight_with_no_call_to_cite_is_refused() {
             &StateForces::default(),
             None,
             Some(&stray),
+            &[],
         )
         .map(|events| events.events().len()),
         Err(PeriodEventsError::Event(

@@ -6,11 +6,13 @@ use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{
-    presentation, strike_sites, workspace, OrganizerClient, OrganizerInspector,
+    organize_sites, pay_cuts, presentation, strike_sites, workspace,
+    workspace::DispatchDestination, OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizationContract, OrganizerCountyWorkplace, OrganizerPayCut, OrganizerPayCuts,
+    OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
     OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
     OrganizerStrikeTerms,
 };
@@ -324,6 +326,124 @@ fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
         ),
         "the board keeps what we have won"
     );
+}
+
+/// A workplace of the county where we have no members, named by `id`.
+fn county_place(id: u8) -> OrganizerStrikeTerms {
+    OrganizerStrikeTerms {
+        site_id: [id; 32],
+        unit_id: [12; 32],
+    }
+}
+
+/// A cut of pay from `old` to `new` cents an hour at a workplace that opened the campaign at `opening`.
+fn pay_cut(
+    workplace: OrganizerStrikeTerms,
+    [old, new, opening]: [i128; 3],
+    workers: u64,
+) -> OrganizerPayCut {
+    OrganizerPayCut {
+        workplace,
+        old_rate_micros_per_hour: old * 10_000,
+        new_rate_micros_per_hour: new * 10_000,
+        opening_rate_micros_per_hour: opening * 10_000,
+        workers,
+    }
+}
+
+fn with_pay_cuts(cuts: OrganizerPayCuts) -> App {
+    let mut app = both();
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.county_workplaces = [(0x31, "Retail"), (0x32, "Transport"), (0x33, "Schools")]
+            .into_iter()
+            .chain([(0x34, "Hospitals"), (0x35, "Mills"), (0x36, "Offices")])
+            .map(|(id, trade)| OrganizerCountyWorkplace {
+                workplace: county_place(id),
+                label: format!("Fixture County: {trade}"),
+            })
+            .collect();
+        view.pay_cuts = Some(cuts);
+    }
+    app.update();
+    app.update();
+    app
+}
+
+/// The period's news tells a cut where our members work whole, with what a call there would win; names the county's
+/// first cuts by their rates; counts the workplaces that cut again and names the deepest; and gives the rest of the
+/// country a line. It leads to the board that answers each.
+#[test]
+fn the_dispatch_tells_who_cut_pay_and_leads_to_the_board_that_answers_it() {
+    let mut app = with_pay_cuts(OrganizerPayCuts {
+        county: vec![
+            pay_cut(OWN, [2_000, 1_950, 2_100], 14_000),
+            pay_cut(ELSEWHERE, [2_000, 1_950, 2_000], 1),
+            pay_cut(county_place(0x31), [1_600, 1_560, 1_600], 900),
+            pay_cut(county_place(0x32), [3_604, 3_514, 3_604], 5_589),
+            pay_cut(county_place(0x33), [1_900, 1_853, 2_000], 100),
+            pay_cut(county_place(0x34), [1_800, 1_755, 2_000], 200),
+            pay_cut(county_place(0x35), [1_700, 1_658, 2_000], 300),
+            pay_cut(county_place(0x36), [1_950, 1_901, 2_000], 400),
+        ],
+        elsewhere_workplaces: 2_649,
+        elsewhere_workers: 1_234_567,
+    });
+    let text = painted(&mut app, |part| matches!(part, TextPart::Aftermath));
+    assert_lines(
+        &text,
+        &[
+            "PAY CUT WHERE OUR MEMBERS WORK. Fixture workplace cut the pay of 14,000 people from $20.00 to $19.50 an hour, a cut of 2.5%. Pay there is 7.1% under what it was when the campaign opened. No call there is sure to win now.",
+            "PAY CUT WHERE OUR MEMBERS WORK. Another workplace of our members (site 15151515) cut the pay of 1 person from $20.00 to $19.50 an hour, a cut of 2.5%. A call there now would win up to 10%.",
+            "FIRST PAY CUT at 2 workplaces in the county: Transport, 5,589 people from $36.04 to $35.14 an hour, a cut of 2.5%; Retail, 900 people from $16.00 to $15.60 an hour, a cut of 2.5%.",
+            "PAY CUT AGAIN at 4 workplaces in the county, 1,000 people in all. Under what they paid when the campaign opened: Mills 17.1%; Hospitals 12.3%; Schools 7.4%; 1 more, 400 people.",
+            "In the rest of the country, 2,649 workplaces cut the pay of 1,234,567 people.",
+        ],
+    );
+    let ours = text.find("PAY CUT WHERE OUR").expect("our cut");
+    let county = text.find("FIRST PAY CUT").expect("the county's");
+    assert!(ours < county, "a cut where our members work leads: {text}");
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    assert_eq!(
+        pay_cuts::news(view).boards,
+        vec![
+            (
+                "Where to strike",
+                DispatchDestination::Inspector(OrganizerInspector::StrikeSites)
+            ),
+            (
+                "Where to organize",
+                DispatchDestination::Inspector(OrganizerInspector::OrganizeSites)
+            )
+        ]
+    );
+    assert_lines(
+        &known(&app),
+        &["Pay there · cut at the close from $20.00 to $19.50 an hour, a cut of 2.5%, for 14,000 people; 7.1% under what it was when the campaign opened"],
+    );
+    assert_lines(
+        &organize_sites::reading(
+            client,
+            app.world().resource::<ObserverSession>(),
+            Perspective::PlayerKnowledge,
+            GodMode::Off,
+        ),
+        &["Pay there · cut at the close from $36.04 to $35.14 an hour, a cut of 2.5%, for 5,589 people"],
+    );
+}
+
+/// A close that cut nobody's pay is no news, and neither is one the view does not hold.
+#[test]
+fn a_close_with_no_pay_cut_is_no_news() {
+    for mut app in [both(), with_pay_cuts(OrganizerPayCuts::default())] {
+        let text = painted(&mut app, |part| matches!(part, TextPart::Aftermath));
+        assert!(
+            !text.contains("PAY CUT") && !text.contains("rest of the country"),
+            "{text}"
+        );
+    }
 }
 
 #[test]

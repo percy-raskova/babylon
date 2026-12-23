@@ -821,7 +821,8 @@ fn a_receipt_naming_an_order_the_period_does_not_hold_is_refused() {
             candidate.material().register(),
             &babylon_practice_contract::StateForces::default(),
             None,
-            None
+            None,
+            &[],
         )
         .map(|events| events.events().len()),
         Err(PeriodEventsError::UnrecordedDecision(

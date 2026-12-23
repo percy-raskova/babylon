@@ -76,12 +76,13 @@ fn workplaces(count: u128) -> String {
     )
 }
 
-/// How far `new` is under `old`, in tenths of a percent rounded down: `None` where it is not under it.
+/// How far `new` is under `old`, in tenths of a percent to the nearest: `None` where it is not under it.
 fn tenths_under(old: i128, new: i128) -> Option<i128> {
     if old <= 0 || new >= old {
         return None;
     }
-    old.checked_sub(new)?.checked_mul(1_000)?.checked_div(old)
+    let halves = old.checked_sub(new)?.checked_mul(2_000)?.checked_div(old)?;
+    Some((halves + 1) / 2)
 }
 
 fn share(tenths: i128) -> String {

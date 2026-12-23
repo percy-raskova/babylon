@@ -56,8 +56,9 @@ pub(crate) const MOST_PARTICLES: u32 = 12;
 /// the figure.
 pub(crate) const PARTICLE_LAP_SECONDS: f32 = 3.0;
 /// How far beyond the extent of the layout a tendril of imperial rent is rooted, as a multiple
-/// of the extent. The camera fits the layout alone, so the root lies past the edge of the view.
-pub(crate) const PERIPHERY_REACH: f32 = 1.8;
+/// of the extent. The camera fits the layout alone, so the root lies past
+/// the edge of the sheet, also in a wide window.
+pub(crate) const PERIPHERY_REACH: f32 = 3.0;
 /// How far the root of a won raise's tendril is turned about the axis from the root of its
 /// class's rent, in radians, so the gold tendril and the red one part.
 ///

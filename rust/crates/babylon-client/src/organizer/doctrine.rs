@@ -15,8 +15,7 @@
 //! when the committed organizer view says City PD has used it on the organization; every other
 //! node is "Not known to us" (percy's ruling under PER-403). The client receives no holding of
 //! the State in either view, so the full view keeps the same rule and says so.
-use super::ui::{self, DetailControls, OrganizerAction};
-use super::{OrganizerClient, OrganizerInspector};
+use super::OrganizerClient;
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
@@ -28,7 +27,6 @@ use babylon_practice_contract::{
     GENDER_STRAND, LABOUR_ARISTOCRACY_THESIS, OPPRESSED_NATIONS, SERVE_THE_PEOPLE,
     SOCIAL_INVESTIGATION, THIRTY_FOR_FORTY, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
-use bevy::prelude::*;
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -38,35 +36,74 @@ pub(super) const TITLE: &str = "Doctrine and the State";
 pub(super) const QUESTION: &str =
     "Which line do we declare, and what can the police do to us now, as far as we know?";
 
-/// The trunks in the order the Director's ruling of 2026-12-09 names them, each by the slug of
-/// its root. The catalog names no trunk, so the heading of each is here.
-const TRUNKS: [(&str, &str); 4] = [
-    (SOCIAL_INVESTIGATION, "MASS LINE"),
-    (BINDING_MEETINGS, "DEMOCRATIC CENTRALISM"),
-    (
-        LABOUR_ARISTOCRACY_THESIS,
-        "ANTI-IMPERIALIST LINE · excludes trade-union economism",
-    ),
-    (
-        WORKPLACE_COMMITTEES,
-        "TRADE-UNION ECONOMISM · excludes the anti-imperialist line",
-    ),
+/// One trunk of the doctrine tree. The catalog names no trunk, so its heading is here.
+pub(super) struct Trunk {
+    /// The slug of the node it starts at.
+    pub(super) root: &'static str,
+    pub(super) name: &'static str,
+    /// The trunk it closes, if any.
+    pub(super) excludes: Option<&'static str>,
+}
+
+/// The trunks in the order the Director's ruling of 2026-12-09 names them.
+pub(super) const TRUNKS: [Trunk; 4] = [
+    Trunk {
+        root: SOCIAL_INVESTIGATION,
+        name: "MASS LINE",
+        excludes: None,
+    },
+    Trunk {
+        root: BINDING_MEETINGS,
+        name: "DEMOCRATIC CENTRALISM",
+        excludes: None,
+    },
+    Trunk {
+        root: LABOUR_ARISTOCRACY_THESIS,
+        name: "ANTI-IMPERIALIST LINE",
+        excludes: Some("excludes trade-union economism"),
+    },
+    Trunk {
+        root: WORKPLACE_COMMITTEES,
+        name: "TRADE-UNION ECONOMISM",
+        excludes: Some("excludes the anti-imperialist line"),
+    },
 ];
 
 const NOT_PLAYED: &str = "This campaign does not play the doctrine tree. Our organization keeps no doctrine holding here, so every node below is not held, and this page offers no act to declare one.";
 
-const HOW_TO_DECLARE: &str = "Declaring a node is this period's ruling: choose it below, review it and confirm it. It resolves next period and replaces the routine once. Our own organizer hours pay for it, after the upkeep of what we hold. A node that costs more hours than that is studied: each declaration of it puts in what the period leaves, the hours are kept toward it, and the declaration that pays the last hour adopts it. The meeting's struggle draws on the same hours.";
+/// How a node is declared, a sentence to a line.
+pub(super) const HOW_TO_DECLARE: [&str; 5] = [
+    "Declaring a node is this period's ruling: choose it below, review it and confirm it.",
+    "It resolves next period and replaces the routine once.",
+    "Our own organizer hours pay for it, after the upkeep of what we hold.",
+    "A node that costs more hours than that is studied: each declaration of it puts in what the period leaves, the hours are kept toward it, and the declaration that pays the last hour adopts it.",
+    "The meeting's struggle draws on the same hours.",
+];
 
-const DOCTRINE_RULES: &str = "The anti-imperialist line and trade-union economism exclude each other: holding a node of one closes the other trunk. A node changes which acts and targets we have, never a number. Where the tree is played, agitation and the strike need a held node that opens them. Upkeep is paid each period from our organizer hours before the period's act. A node whose upkeep is not paid lapses, and every node that requires it lapses with it. A node that costs money is paid from the organization's own account in the period its last hour is paid. If the account cannot pay it then, it waits, and the hours studied are kept. Hours studied toward a node stay with it while we do other work or study another node, and while a node we lack blocks it.";
+/// What holding a node does.
+pub(super) const WHAT_A_LINE_DOES: [&str; 3] = [
+    "The anti-imperialist line and trade-union economism exclude each other: holding a node of one closes the other trunk.",
+    "A node changes which acts and targets we have, never a number.",
+    "Where the tree is played, agitation and the strike need a held node that opens them.",
+];
 
-const STATE_QUESTION: &str = "What can the police do to us now, as far as we know?";
+/// What a node takes, and what happens when it is not paid.
+pub(super) const WHAT_A_LINE_TAKES: [&str; 5] = [
+    "Upkeep is paid each period from our organizer hours before the period's act.",
+    "A node whose upkeep is not paid lapses, and every node that requires it lapses with it.",
+    "A node that costs money is paid from the organization's own account in the period its last hour is paid.",
+    "If the account cannot pay it then, it waits, and the hours studied are kept.",
+    "Hours studied toward a node stay with it while we do other work or study another node, and while a node we lack blocks it.",
+];
 
-const STATE_RULE: &str = "The State adopts the next node when what City PD documents of us has grown and its force's paid hours cover the cost. We see a node once it has been used against us.";
+pub(super) const STATE_QUESTION: &str = "What can the police do to us now, as far as we know?";
 
-const FULL_VIEW_NOTE: &str = "FULL VIEW · The client does not receive the State's holding, so this page keeps the known-only rule: it names a node only once City PD has used it on us. An adoption shows on its period's page of events.";
+pub(super) const STATE_RULE: &str = "The State adopts the next node when what City PD documents of us has grown and its force's paid hours cover the cost. We see a node once it has been used against us.";
+
+pub(super) const FULL_VIEW_NOTE: &str = "FULL VIEW · The client does not receive the State's holding, so this page keeps the known-only rule: it names a node only once City PD has used it on us. An adoption shows on its period's page of events.";
 
 /// The view the reading is of: this campaign's view of the live period.
-fn live_view<'a>(
+pub(super) fn live_view<'a>(
     client: &'a OrganizerClient,
     session: &ObserverSession,
 ) -> Option<&'a OrganizerView> {
@@ -157,7 +194,7 @@ fn grant_words(grant: &NodeGrant) -> String {
 }
 
 /// The nodes of the trunk that starts at the root `root`, each after its parent.
-fn trunk<'a>(catalog: &'a TreeCatalog, root: &str) -> Vec<&'a TreeNode> {
+pub(super) fn trunk<'a>(catalog: &'a TreeCatalog, root: &str) -> Vec<&'a TreeNode> {
     let mut line = Vec::new();
     let mut next = catalog.nodes().find(|node| node.id.as_str() == root);
     while let Some(node) = next {
@@ -314,12 +351,11 @@ pub(super) fn declaration_terms(choice: OrganizerChoice) -> String {
     declared_node(choice).map_or_else(
         || "This names no node of the doctrine tree".into(),
         |node| {
-            let grants: Vec<String> = node.grants.iter().map(grant_words).collect();
             format!(
                 "Cost to adopt · {} of our own organizer hours\nUpkeep · {} a period, before the period's act\nGrants · {}",
                 cost_words(node.cost),
                 cost_words(node.upkeep),
-                grants.join("; ")
+                grants(&node)
             )
         },
     )
@@ -362,21 +398,6 @@ pub(super) fn declares(
     )
 }
 
-/// The reading's controls: one for each node, in trunk order. Each drafts the declaration of
-/// its node; the draft is then reviewed and confirmed like every other ruling.
-pub(super) fn spawn_choices(body: &mut ChildSpawnerCommands) {
-    let catalog = practice_contract::doctrine_tree_catalog();
-    body.spawn((ui::column(), DetailControls(OrganizerInspector::Doctrine)))
-        .with_children(|panel| {
-            for (root, _) in TRUNKS {
-                for node in trunk(&catalog, root) {
-                    let choice = declaration(node);
-                    ui::button(panel, label(choice), OrganizerAction::Choose(choice));
-                }
-            }
-        });
-}
-
 /// Why a declaration is blocked, in the reading's words.
 fn blocked_words(
     notice: &OrganizerDoctrineNotice,
@@ -404,7 +425,8 @@ fn blocked_words(
     }
 }
 
-fn standing_words(view: &OrganizerView, node: &TreeNode) -> String {
+/// How `node` stands, in the reading's words.
+pub(super) fn standing_words(view: &OrganizerView, node: &TreeNode) -> String {
     let Some(notice) = &view.doctrine else {
         return "not held".into();
     };
@@ -428,23 +450,44 @@ fn standing_words(view: &OrganizerView, node: &TreeNode) -> String {
     }
 }
 
-fn append_node(text: &mut String, place: usize, node: &TreeNode, view: &OrganizerView) {
+/// What a node asks and gives, a line each.
+pub(super) fn node_terms(node: &TreeNode) -> [String; 5] {
+    [
+        format!("Requires · {}", names(&node.requires)),
+        format!("Excludes · {}", names(&node.excludes)),
+        format!("Cost to adopt · {}", cost_words(node.cost)),
+        format!("Upkeep · {} a period", cost_words(node.upkeep)),
+        format!("Grants · {}", grants(node)),
+    ]
+}
+
+/// What a node opens to us.
+pub(super) fn grants(node: &TreeNode) -> String {
     let grants: Vec<String> = node.grants.iter().map(grant_words).collect();
+    grants.join("; ")
+}
+
+/// What a node takes, on one line.
+pub(super) fn price(node: &TreeNode) -> String {
+    format!(
+        "{} to adopt · {} a period",
+        cost_words(node.cost),
+        cost_words(node.upkeep)
+    )
+}
+
+fn append_node(text: &mut String, place: usize, node: &TreeNode, view: &OrganizerView) {
     let _ = write!(
         text,
-        "\n{place} · {} · {}\n   Requires · {}\n   Excludes · {}\n   Cost to adopt · {}\n   Upkeep · {} a period\n   Grants · {}",
+        "\n{place} · {} · {}\n   {}",
         node_name(&node.id),
         standing_words(view, node),
-        names(&node.requires),
-        names(&node.excludes),
-        cost_words(node.cost),
-        cost_words(node.upkeep),
-        grants.join("; ")
+        node_terms(node).join("\n   ")
     );
 }
 
 /// What we hold and what it takes, or that the campaign does not play the tree.
-fn line_words(view: &OrganizerView) -> String {
+pub(super) fn line_words(view: &OrganizerView) -> String {
     let Some(notice) = &view.doctrine else {
         return NOT_PLAYED.into();
     };
@@ -467,40 +510,55 @@ fn line_words(view: &OrganizerView) -> String {
         }
     }
     format!(
-        "{held}{study} Upkeep takes {} of our {} a period. {HOW_TO_DECLARE}",
+        "{held}{study} Upkeep takes {} of our {} a period.",
         human_numbers::grouped(u128::from(notice.upkeep_hours)),
         hours(notice.hours_available)
+    )
+}
+
+/// What every organization can do before it declares anything.
+pub(super) fn base_words() -> String {
+    let base: Vec<String> = DOCTRINE_BASE_PRACTICES
+        .iter()
+        .map(|(practice, target)| format!("{} {}", practice.label(), target_words(*target)))
+        .collect();
+    format!(
+        "With no doctrine, every organization has: {}.",
+        base.join("; ")
     )
 }
 
 fn append_doctrine(text: &mut String, view: &OrganizerView) {
     let _ = write!(
         text,
-        "OUR LINE · read at period {}\n{}\n",
+        "OUR LINE · read at period {}\n{}",
         view.period,
         line_words(view)
     );
-    let base: Vec<String> = DOCTRINE_BASE_PRACTICES
-        .iter()
-        .map(|(practice, target)| format!("{} {}", practice.label(), target_words(*target)))
-        .collect();
-    let _ = write!(
-        text,
-        "With no doctrine, every organization has: {}.",
-        base.join("; ")
-    );
+    if view.doctrine.is_some() {
+        let _ = write!(text, " {}", HOW_TO_DECLARE.join(" "));
+    }
+    let _ = write!(text, "\n{}", base_words());
     let catalog = practice_contract::doctrine_tree_catalog();
-    for (root, heading) in TRUNKS {
-        let _ = write!(text, "\n\n{heading}");
-        for (index, node) in trunk(&catalog, root).into_iter().enumerate() {
+    for found in TRUNKS {
+        let _ = write!(text, "\n\n{}", found.name);
+        if let Some(excludes) = found.excludes {
+            let _ = write!(text, " · {excludes}");
+        }
+        for (index, node) in trunk(&catalog, found.root).into_iter().enumerate() {
             append_node(text, index + 1, node, view);
         }
     }
-    let _ = write!(text, "\n\n{DOCTRINE_RULES}");
+    let _ = write!(
+        text,
+        "\n\n{} {}",
+        WHAT_A_LINE_DOES.join(" "),
+        WHAT_A_LINE_TAKES.join(" ")
+    );
 }
 
 /// The slugs of the State's tree in line order: the catalog's nodes by their depth.
-fn state_line() -> Vec<TreeNodeId> {
+pub(super) fn state_line() -> Vec<TreeNodeId> {
     let catalog = practice_contract::state_tree_catalog();
     let mut line: Vec<&TreeNode> = catalog.nodes().collect();
     line.sort_by_key(|node| (catalog.depth(&node.id), &node.id));

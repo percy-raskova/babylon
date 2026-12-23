@@ -41,6 +41,7 @@ const fn words(stock: CardStock) -> (&'static str, &'static str) {
         CardStock::Clipping => ("Clipping", "A report"),
         CardStock::Bill => ("Bill", "Before a body"),
         CardStock::Index => ("Index", "What we ask"),
+        CardStock::Pamphlet => ("Pamphlet", "A line"),
     }
 }
 

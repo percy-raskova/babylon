@@ -100,7 +100,7 @@ fn news(period: u64, row: PrisonRow) -> Option<String> {
         period,
         prisons: vec![row],
     };
-    prisons::news(&page, Some(&notice(None)))
+    prisons::news(&page, Some(&notice(None))).pop()
 }
 
 #[test]
@@ -161,9 +161,8 @@ fn the_news_tells_three_uprisings_and_counts_the_rest() {
         prison: 2,
         to: OrganizerPrisonHours::Study,
     };
-    let news = prisons::news(&page, Some(&notice(Some(ours)))).expect("news");
-    let lines: Vec<_> = news.lines().collect();
-    assert_eq!(lines.len(), 4, "{news}");
+    let lines = prisons::news(&page, Some(&notice(Some(ours))));
+    assert_eq!(lines.len(), 4, "{lines:?}");
     assert!(lines[0].starts_with("The people held at North Prison have risen"));
     assert!(lines[1].contains("Wayne County Jail"));
     assert!(lines[2].contains("Prison 4 still hold it"));

@@ -168,8 +168,8 @@ fn uprising(period: u64, row: &PrisonRow, place: &str) -> Option<String> {
 const TOLD: usize = 3;
 
 /// The period's news from the jails and prisons: the place where our members work first, then the uprisings with the
-/// most people, and a count of the rest. None where no uprising began, stands or ended in it.
-pub(super) fn news(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -> Option<String> {
+/// most people, and a count of the rest. Empty where no uprising began, stands or ended in it.
+pub(super) fn news(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -> Vec<String> {
     let ours = notice
         .and_then(|notice| notice.work)
         .map(|work| work.prison);
@@ -213,7 +213,7 @@ pub(super) fn news(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -
         .collect();
         lines.push(format!("Elsewhere, {}.", groups.join(", ")));
     }
-    (!lines.is_empty()).then(|| lines.join("\n"))
+    lines
 }
 
 fn place_lines(text: &mut String, row: &PrisonRow, name: &str, inside: bool) {

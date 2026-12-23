@@ -3953,8 +3953,11 @@ fn dated_report_navigation_keeps_its_observed_and_acquired_period_and_rejects_ol
             .find_map(|(part, text)| matches!(part, TextPart::Aftermath).then(|| text.0.clone()))
             .expect("period dispatch")
     };
-    assert!(dispatch.contains("observed P2, acquired P3"), "{dispatch}");
-    assert!(!dispatch.contains("observed P1, acquired P2"), "{dispatch}");
+    assert!(
+        dispatch.contains("2 labor-hours of work made 777 kg. (Period 2)"),
+        "{dispatch}"
+    );
+    assert!(!dispatch.contains("(Period 1)"), "{dispatch}");
     *app.world_mut()
         .get_mut::<Interaction>(button)
         .expect("dispatch target") = Interaction::Pressed;
@@ -4195,7 +4198,7 @@ fn disclosed_visit_is_period_filtered_and_uses_existing_archive_navigation() {
     app.update();
     let text = aftermath(&mut app);
     assert!(
-        !text.contains("CITY PD VISIT · PERIOD 2"),
+        !text.contains("CITY PD VISIT"),
         "old encounter in the current dispatch: {text}"
     );
     press_named(&mut app, "Practice history");

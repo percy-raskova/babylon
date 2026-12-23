@@ -157,6 +157,7 @@ pub(super) fn national_seed(
             scope, opening, sources,
         )?);
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
+        nodes.extend(super::class_graph::capital_bodies()?);
     }
     if city_pd.is_some() {
         nodes.push(node(

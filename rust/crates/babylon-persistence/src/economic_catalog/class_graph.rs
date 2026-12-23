@@ -277,6 +277,72 @@ pub(super) fn class_bodies(scope: &str, opening: &EconomicOpening) -> Result<Vec
     Ok(nodes)
 }
 
+/// The county the game is played in, whose capital stands on a node of its own.
+const HOME_COUNTY: u64 = 26163;
+
+/// The `CAPITAL_BODY` nodes (ADR396), each `capital-body-<scope>`: the world, the country, everything
+/// outside its counties, and the home county. Every sum and rate is written whole, zero until the first
+/// period's reading.
+///
+/// # Errors
+/// `Arithmetic` when a value leaves its range.
+pub(super) fn capital_bodies() -> Result<Vec<NodeSeed>> {
+    [
+        ("world", "WORLD", 0),
+        ("country", "COUNTRY", 0),
+        ("abroad", "ABROAD", 0),
+        ("county-26163", "COUNTY", HOME_COUNTY),
+    ]
+    .into_iter()
+    .map(|(tag, member, fips)| {
+        let mut attributes = vec![
+            SeedAttribute {
+                field: "capital-body/scope".to_owned(),
+                value: SeedValue::Enum {
+                    enum_type: "CapitalScope".to_owned(),
+                    member: member.to_owned(),
+                },
+            },
+            integer("capital-body/county-fips", fips)?,
+        ];
+        for field in CAPITAL_AMOUNTS {
+            attributes.push(integer(field, 0)?);
+        }
+        Ok(NodeSeed {
+            local_name: format!("capital-body-{tag}"),
+            node_type: "CAPITAL_BODY".to_owned(),
+            attributes,
+        })
+    })
+    .collect()
+}
+
+/// Every amount the capital reading and `economics/rate-of-profit` write to a capital body.
+const CAPITAL_AMOUNTS: [&str; 22] = [
+    "capital-body/hours-worked",
+    "capital-body/hours-used",
+    "capital-body/hours-paid",
+    "capital-body/hours-advanced",
+    "capital-body/hours-attended",
+    "capital-body/hours-replaced",
+    "capital-body/people",
+    "capital-body/workplaces",
+    "capital-body/workplaces-mechanized",
+    "capital-body/surplus-hours",
+    "capital-body/profit-rate",
+    "capital-body/composition",
+    "capital-body/exploitation",
+    "capital-body/jobs-replaced",
+    "capital-body/profit-rate-before",
+    "capital-body/composition-before",
+    "capital-body/exploitation-before",
+    "capital-body/jobs-replaced-before",
+    "capital-body/profit-rate-first",
+    "capital-body/composition-first",
+    "capital-body/exploitation-first",
+    "capital-body/periods-read",
+];
+
 #[cfg(test)]
 #[path = "class_graph_tests.rs"]
 mod tests;

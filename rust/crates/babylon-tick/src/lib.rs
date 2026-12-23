@@ -23,6 +23,7 @@
     reason = "the error carries the full authored refusal context"
 )]
 
+pub mod capital_reading;
 pub mod causal_events;
 #[cfg(test)]
 mod causal_events_tests;

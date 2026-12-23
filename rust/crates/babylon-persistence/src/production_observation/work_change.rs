@@ -5,7 +5,7 @@
 use super::{ProductionSite, ProductionSnapshot, ProductionStaffingAccount};
 use crate::{
     ProductionHiringLimit, ProductionHouseholdAccount, ProductionRestartOutcome,
-    ProductionWorkplaceCause,
+    ProductionTechniqueStage, ProductionTechniqueStep, ProductionWorkplaceCause,
 };
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -130,9 +130,25 @@ const fn outcome_name(outcome: ProductionRestartOutcome) -> &'static str {
     }
 }
 
+/// A step to a technique of fewer hours a batch, in words.
+fn technique_words(step: &ProductionTechniqueStep) -> String {
+    let (before, after) = (grouped(step.hours_before), grouped(step.hours_after));
+    match step.stage {
+        ProductionTechniqueStage::PaidFor => format!(
+            "chose machines that make a batch in {after} hours in place of {before}, and waits for them"
+        ),
+        ProductionTechniqueStage::CameIn => {
+            format!("its new machines are in, and make a batch in {after} hours in place of {before}")
+        }
+        ProductionTechniqueStage::InUse => {
+            format!("its machines make a batch in {after} hours that took {before} at the start")
+        }
+    }
+}
+
 /// What acted on one workplace, in words; empty when nothing did.
 fn cause_words(cause: &ProductionWorkplaceCause) -> Vec<String> {
-    let mut words = Vec::new();
+    let mut words: Vec<String> = cause.techniques.iter().map(technique_words).collect();
     if let Some(stop) = &cause.stop {
         if stop.could_not_pay {
             words.push("could not pay all its people".to_owned());
@@ -218,6 +234,8 @@ struct Rules {
     plans_fell: u64,
     services: u64,
     short: u64,
+    /// Workplaces that chose machines of fewer hours a batch, got them, or let people go while they use them.
+    machines: [u64; 3],
 }
 
 impl Rules {
@@ -236,6 +254,26 @@ impl Rules {
         self.plans_fell += u64::from(!cause.plans_fell.is_empty());
         self.services += u64::from(!cause.services_fell.is_empty());
         self.short += u64::from(!cause.inputs_short.is_empty());
+        for (count, stage) in self.machines.iter_mut().zip([
+            ProductionTechniqueStage::PaidFor,
+            ProductionTechniqueStage::CameIn,
+            ProductionTechniqueStage::InUse,
+        ]) {
+            *count += u64::from(cause.techniques.iter().any(|step| step.stage == stage));
+        }
+    }
+
+    /// The machines that take over work; `None` where no workplace of the scope has any this close.
+    fn machines_line(&self) -> Option<String> {
+        let [chose, came_in, in_use] = self.machines;
+        (chose + came_in + in_use > 0).then(|| {
+            format!(
+                "Machines in place of workers: {} workplaces chose machines that need fewer hours, {} got theirs, and {} that already use them let people go.",
+                grouped(chose),
+                grouped(came_in),
+                grouped(in_use)
+            )
+        })
     }
 
     fn line(&self) -> String {
@@ -469,6 +507,7 @@ pub fn work_change_lines(
         kinds_line(&sites, &by_site),
         rules.line(),
     ];
+    lines.extend(rules.machines_line());
     lines.extend(workplace_lines(&sites, &by_site, &causes));
     if !matches!(scope, WorkChangeScope::Workplace(_)) {
         lines.push(households_line(production, scope));

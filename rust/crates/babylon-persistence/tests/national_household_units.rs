@@ -4864,6 +4864,7 @@ impl RecordedWorld {
                 side,
                 include_bytes!("../../../../content/scenarios/national-rebuilt/abroad.toml"),
                 include_bytes!("../../../../content/scenarios/national-rebuilt/game.toml"),
+                include_bytes!("../../../../content/scenarios/national-rebuilt/mechanization.toml"),
             ]
             .join(&b'\n'),
         }

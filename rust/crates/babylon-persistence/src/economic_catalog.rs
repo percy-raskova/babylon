@@ -25,7 +25,7 @@ pub(crate) mod rule_pack_tests;
 
 pub use preset::{
     national_catalog_input, national_catalog_input_for, national_class_game_catalog_input,
-    national_game_catalog_input, national_mechanized_game_catalog_input,
+    national_game_catalog_input, national_unmechanized_game_catalog_input,
     NATIONAL_GAME_FINAL_PERIOD,
 };
 mod session;

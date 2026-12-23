@@ -163,6 +163,7 @@ pub(crate) fn project_economic_current(
                 receipt,
                 |g, u| metadata.labels(g, u),
                 |process| batches.get(&process).copied(),
+                super::causes::techniques(catalog, prior.unwrap_or(state), state)?,
             )
         }
         None => Vec::new(),

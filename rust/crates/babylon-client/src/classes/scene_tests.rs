@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use babylon_interface::kit::missing_state::MissingState;
+use babylon_interface::theme::{ColorToken, ThemedBackground};
 use babylon_persistence::observer_reader::{
     ClassRelation, ObserverEconomyError, ObserverEconomyReader,
 };
@@ -672,6 +674,16 @@ fn the_founding_period_shows_its_words_over_the_hidden_graph_of_another_period()
     assert_eq!(count::<NodeLabel>(&mut app), 0);
     assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
     assert_eq!(count::<NodeBall>(&mut app), 11, "the parts stay spawned");
+    let world = app.world_mut();
+    let under = world
+        .query_filtered::<&ThemedBackground, With<MissingState>>()
+        .single(world)
+        .expect("a plate under the words");
+    assert_eq!(
+        under.0,
+        ColorToken::Plate,
+        "pale words do not stand on the pale sheet"
+    );
 
     reading::observe(&mut app, 1);
     draw(&mut app);

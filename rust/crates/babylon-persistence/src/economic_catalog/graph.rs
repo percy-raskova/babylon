@@ -71,8 +71,8 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
         .collect()
 }
 
-/// The regions abroad whose goods pass a lane of their own (ADR392), each with the period in which the scenario
-/// takes its labour away, 0 for never; and beside them the country's own measures.
+/// The regions abroad whose goods pass a lane of their own (ADR392), each with who holds it and the movement and
+/// prices that its politics open with; and beside them the country's own measures.
 fn region_nodes(
     scope: &str,
     opening: &EconomicOpening,

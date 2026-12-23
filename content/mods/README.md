@@ -49,15 +49,16 @@ of Europe, 9 Latin America and the Caribbean, 10 West Asia and North Africa,
 writes that field, and a mod can only read it. To limit a region, set
 `region/limited` to 1 and `region/limit-grams` to the most it may send in a
 period. The limit holds until a rule sets `region/limited` to 0. Anchor the rule
-`:after imperial-rent`, before the period's goods move:
+`:after metabolism`: it runs once the period has closed, and the next period's
+goods move under it:
 
 ```lisp
 (rule my-mod/china-stops-shipping
   :role mechanic
   :evidence designed
-  :material-basis "From period 26 China sends the country nothing."
+  :material-basis "From period 27 China sends the country nothing."
   :fuel 64
-  (anchor :after imperial-rent)
+  (anchor :after metabolism)
   (bindings
     (binding period :tick)
     (binding code :field region/code))

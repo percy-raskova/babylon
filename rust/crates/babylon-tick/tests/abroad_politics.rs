@@ -52,6 +52,11 @@ struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
 
 impl World {
     fn open(name: &str, regions: &[Region]) -> Self {
+        Self::with_mod(name, regions, "")
+    }
+
+    fn with_mod(name: &str, regions: &[Region], added: &str) -> Self {
+        let rules = format!("{RULES}\n{added}");
         let mut scenario = STRUCTURE
             .trim_end()
             .strip_suffix(')')
@@ -78,7 +83,7 @@ impl World {
         }
         scenario.push(')');
         let id = ReplaySessionId::try_from(name).expect("a stable name");
-        let forms = rule_pipeline::split_content(RULES)
+        let forms = rule_pipeline::split_content(&rules)
             .expect("the rules split")
             .1
             .into_iter()
@@ -89,7 +94,7 @@ impl World {
         let session = ReplayTickSession::new(
             &scenario,
             None,
-            RULES,
+            &rules,
             HypergraphStore::default(),
             id.clone(),
             ReplaySeed::new(319),
@@ -100,7 +105,7 @@ impl World {
             RefDigest::from_bytes(foundation.reference_bundle_digest()),
             MaterialState::try_new(foundation).expect("the material state"),
         )
-        .expect("the shipped rules are admitted");
+        .expect("the rules are admitted");
         Self(session, id)
     }
 
@@ -204,6 +209,34 @@ fn a_government_that_cannot_pay_its_police_falls() {
     let mut world = World::open("abroad/instability", &[broke]);
     world.close(1);
     assert_eq!((world.read(HOLDER), world.read(CAUSE)), (vec![3], vec![3]));
+}
+
+/// A mod writes the same fields once a period has closed, and the next period's rules start from what it wrote.
+#[test]
+fn a_mod_moves_a_region_for_the_next_period() {
+    const MOD: &str = r#"(rule mod-test/moves-two
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: the first region is limited, and the second gets a movement."
+  :fuel 128
+  (anchor :after metabolism)
+  (bindings
+    (binding period :tick)
+    (binding code :field region/code))
+  (when (= period 1))
+  (effects
+    (update-node self region/limited (set (if (= code 1) 1 0)))
+    (update-node self region/limit-grams (set (if (= code 1) 5 0)))
+    (update-node self region/members (set (if (= code 2) 400000 0)))))
+"#;
+    let mut world = World::with_mod("abroad/mod", &[DRAINED; 3], MOD);
+    world.close(1);
+    assert_eq!(world.read(HOLDER), [2, 2, 2]);
+    assert_eq!(world.read(MEMBERS), [0, 400_000, 0]);
+    world.close(2);
+    assert_eq!(world.read(LIMITED), [1, 1, 0]);
+    assert_eq!(world.read(LIMIT_GRAMS), [5, 0, 0]);
+    assert_eq!(world.read(HOLDER), [2, 3, 2]);
 }
 
 /// A period's organizing wins nobody, what the meetings come to, or twice that; the arrests are the same in each.

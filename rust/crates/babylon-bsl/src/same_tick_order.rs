@@ -2309,7 +2309,7 @@ mod tests {
 
     /// Refusal 2 can fire on any multi-writer field in any pack. This audit
     /// started with W2's 13 solo packs and two co-loads, then grew with the
-    /// Imperial Rent, Vitality Attrition, and Community packs plus Community's
+    /// Vitality Attrition and Community packs plus Community's
     /// two committed co-loads. The header-only `class-dynamics.bsl` is not a
     /// legal content set until it gains a rule. The current findings are the
     /// exact input to ADR224's governed E059 table: complementary or
@@ -2319,8 +2319,8 @@ mod tests {
     fn refusal_2_inventory_over_the_whole_landed_corpus() {
         assert_eq!(
             AUDITED_SOLO_PACKS.len(),
-            16,
-            "sixteen landed rule-bearing packs are auditable as solo content sets"
+            15,
+            "fifteen landed rule-bearing packs are auditable as solo content sets"
         );
 
         let mut got: Vec<(&str, String)> = Vec::new();
@@ -2359,7 +2359,7 @@ mod tests {
     #[test]
     fn governed_tables_have_exact_cardinality_unique_keys_and_provenance() {
         assert_eq!(GOVERNED_E058_DISPOSITIONS.len(), 13);
-        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 11);
+        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 10);
         assert!(e058_table_is_valid(GOVERNED_E058_DISPOSITIONS));
         assert!(e059_table_is_valid(GOVERNED_E059_DISPOSITIONS));
 

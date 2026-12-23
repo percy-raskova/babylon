@@ -101,12 +101,12 @@ const MOD: &str = r#"(rule mod-test/shut-two
   :evidence designed
   :material-basis "A test mod: from period 2 China sends the country a quarter and Mexico nothing."
   :fuel 128
-  (anchor :after imperial-rent)
+  (anchor :after metabolism)
   (bindings
     (binding period :tick)
     (binding shipped :field region/shipped-grams)
     (binding code :field region/code))
-  (when (and (= period 2) (or (= code 2) (= code 3))))
+  (when (and (= period 1) (or (= code 2) (= code 3))))
   (effects
     (update-node self region/limited (set 1))
     (update-node self region/limit-grams (set (if (= code 3) (floor (/ (* shipped 2500) 10000)) 0)))))
@@ -114,9 +114,9 @@ const MOD: &str = r#"(rule mod-test/shut-two
 (rule mod-test/india-organizes
   :role mechanic
   :evidence designed
-  :material-basis "A test mod: in period 2 half of India's people are in its movement."
+  :material-basis "A test mod: after period 2 half of India's people are in its movement."
   :fuel 128
-  (anchor :after imperial-rent)
+  (anchor :after metabolism)
   (bindings
     (binding period :tick)
     (binding persons :field region/persons)

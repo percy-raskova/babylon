@@ -1,9 +1,70 @@
-//! The politics of the regions abroad as a period closed (ADR392), as lines of print for a play of the game.
+//! The politics of the regions abroad as a period closed (ADR392), and what the country lives on from them, as lines
+//! of print for a play of the game.
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
+
+/// The hours of imperial rent on the class bodies, in millions, and the persons who sell labour power (the
+/// proletariat and the labour aristocracy) by corner.
+pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
+    const CORNERS: [(f64, &str); 5] = [
+        (0.0, "unread"),
+        (1.0, "liberal"),
+        (2.0, "revolutionary"),
+        (3.0, "fascist"),
+        (4.0, "stranded"),
+    ];
+    let graph = live.graph_session().graph();
+    let rent: f64 = graph
+        .nodes("CLASS_BODY")
+        .into_iter()
+        .map(|body| {
+            graph
+                .node_attribute(body, "class-body/imperial-rent")
+                .expect("a class body's rent")
+        })
+        .sum();
+    let mut persons = [0.0; CORNERS.len()];
+    for class in graph.hyperedges("CLASS") {
+        let relation = graph
+            .hyperedge_attribute(class, "class/relation")
+            .expect("a class's relation");
+        if relation > 1.0 {
+            continue;
+        }
+        for member in graph.members_of(class).expect("the class's members") {
+            let read = |field| graph.membership_attribute(class, member, field);
+            let amount = |field| read(field).expect("the orientation's field");
+            if read("class/corner").is_err() {
+                continue;
+            }
+            let without = amount("class/without");
+            for (corner, count) in [
+                ("class/corner", amount("class/persons") - without),
+                ("class/corner-without", without),
+            ] {
+                let at = CORNERS
+                    .iter()
+                    .position(|(code, _)| code.total_cmp(&amount(corner)).is_eq())
+                    .expect("a corner's code");
+                persons[at] += count;
+            }
+        }
+    }
+    format!(
+        "RENT {} {:.1}m hours; {}",
+        live.completed_tick(),
+        rent / 1e12,
+        CORNERS
+            .iter()
+            .zip(persons)
+            .map(|((_, name), persons)| format!("{name} {:.1}m", persons / 1e6))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
 
 /// One line a region whose rulers live on a cut of what leaves, broken away or not: the movement's hours over the
 /// police's, the part of its hours that wages bring back, its members, the hours sent to it, and what broke it. The

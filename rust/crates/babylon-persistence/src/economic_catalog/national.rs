@@ -55,13 +55,9 @@ pub(super) struct NationalSources {
 }
 
 impl NationalSources {
-    /// Whether the roster holds the theory rules on the class bodies (ADR365).
+    /// Whether the roster holds the theory rules on the class bodies (ADR365) and those on the regions abroad (ADR392).
     pub(super) const fn class_theory(&self) -> ClassTheory {
-        if self.class_hypergraph {
-            ClassTheory::Included
-        } else {
-            ClassTheory::Left
-        }
+        ClassTheory::of(self.class_hypergraph, self.abroad_politics.as_ref())
     }
 }
 impl NationalSources {

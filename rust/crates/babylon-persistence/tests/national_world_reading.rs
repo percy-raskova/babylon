@@ -267,64 +267,10 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
     }
 }
 
-/// The hours of imperial rent on the class bodies, in millions, and the persons who sell labour power (the
-/// proletariat and the labour aristocracy) by corner.
+/// The imperial rent and where the country's workers stand, what each region sent, and the regions' politics.
 fn print_rent(live: &MaterialReplaySession<HypergraphStore>) {
-    const CORNERS: [(f64, &str); 5] = [
-        (0.0, "unread"),
-        (1.0, "liberal"),
-        (2.0, "revolutionary"),
-        (3.0, "fascist"),
-        (4.0, "stranded"),
-    ];
+    eprintln!("{}", region_politics::rent_line(live));
     let graph = live.graph_session().graph();
-    let rent: f64 = graph
-        .nodes("CLASS_BODY")
-        .into_iter()
-        .map(|body| {
-            graph
-                .node_attribute(body, "class-body/imperial-rent")
-                .expect("a class body's rent")
-        })
-        .sum();
-    let mut persons = [0.0; CORNERS.len()];
-    for class in graph.hyperedges("CLASS") {
-        let relation = graph
-            .hyperedge_attribute(class, "class/relation")
-            .expect("a class's relation");
-        if relation > 1.0 {
-            continue;
-        }
-        for member in graph.members_of(class).expect("the class's members") {
-            let read = |field| graph.membership_attribute(class, member, field);
-            let amount = |field| read(field).expect("the orientation's field");
-            if read("class/corner").is_err() {
-                continue;
-            }
-            let without = amount("class/without");
-            for (corner, count) in [
-                ("class/corner", amount("class/persons") - without),
-                ("class/corner-without", without),
-            ] {
-                let at = CORNERS
-                    .iter()
-                    .position(|(code, _)| code.total_cmp(&amount(corner)).is_eq())
-                    .expect("a corner's code");
-                persons[at] += count;
-            }
-        }
-    }
-    eprintln!(
-        "RENT {} {:.1}m hours; {}",
-        live.completed_tick(),
-        rent / 1e12,
-        CORNERS
-            .iter()
-            .zip(persons)
-            .map(|((_, name), persons)| format!("{name} {:.1}m", persons / 1e6))
-            .collect::<Vec<_>>()
-            .join(", ")
-    );
     let mut regions: Vec<_> = graph
         .nodes("REGION")
         .into_iter()

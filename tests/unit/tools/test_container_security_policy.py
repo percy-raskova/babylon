@@ -587,7 +587,7 @@ def test_final_image_copies_only_staged_extension_artifacts() -> None:
 def test_entrypoint_switches_directly_to_su_exec_after_root_bootstrap() -> None:
     dockerfile = _dockerfile()
 
-    assert 'apk add --no-cache "su-exec>=0.3-r0"' in dockerfile
+    assert "apk add --no-cache su-exec;" in dockerfile
     assert (
         "--mount=type=bind,source=patch-entrypoint.awk,"
         "target=/tmp/patch-entrypoint.awk,readonly" in dockerfile
@@ -894,8 +894,9 @@ def test_build_contract_is_pinned_and_verified_but_not_byte_reproducible() -> No
     for claim in (
         "digest-pinned base",
         "checksum-pinned source archives",
-        "least final-stage runtime package revisions",
-        "Each is a floor, not an exact revision",
+        "takes every fix",
+        "an exact revision breaks the build",
+        "no player builds it",
         "behavioral version checks",
         "does not claim byte-identical image rebuilds",
         "APK packages are repository-resolved",
@@ -905,15 +906,12 @@ def test_build_contract_is_pinned_and_verified_but_not_byte_reproducible() -> No
     assert "$DOCKER_PG_LLVM_DEPS" in dockerfile
 
 
-def test_final_image_floors_available_high_severity_security_fixes() -> None:
-    install = _dockerfile().split("apk add --no-cache ", 2)[2].split(";", 1)[0]
-    packages = [entry.strip().strip('"') for entry in install.split("\\\n")]
-
-    for package in ("giflib>=5.2.2-r2", "libcrypto3>=3.5.10-r0", "libssl3>=3.5.10-r0"):
-        assert package in packages
-    # Alpine drops a package's old revision when it publishes the next, and a player's first launch
-    # installs from this list, so an exact revision would refuse every new installation from then on.
-    assert all(re.fullmatch(r"[a-z0-9_-]+>=[0-9][^=]*-r[0-9]+", entry) for entry in packages)
+def test_final_image_takes_every_published_fix_and_names_no_package_version() -> None:
+    final = _dockerfile().split(f"FROM {POSTGIS_ALPINE}\n", 1)[1]
+    # The upgrade covers the package that a list would miss, as `musl-utils` was missed.
+    assert "apk upgrade --no-cache;" in final
+    # Alpine drops a package's old revision when it publishes the next.
+    assert re.search(r"apk add [^;]*=", _dockerfile()) is None
 
 
 def test_trivy_policy_retains_only_the_root_bootstrap_shape_exception() -> None:

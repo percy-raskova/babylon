@@ -79,7 +79,9 @@ ADR386_hours_abroad_are_the_countrys_own_again:
     41, 38, 40 and 35.
 
     These runs opened on a record of eight rounds. The file in the game is
-    the rested record.
+    the rested record, of 29. A run of 26 periods on it (`adjusted/tick-third`)
+    has 167.3 million at work in the counties at period 13 and 165.7 at 26;
+    its worst turn is -1.2 per cent and its worst year -1.0.
   alternatives_rejected:
     - >-
       Keep the longer hours and call them measured: they are worked out from

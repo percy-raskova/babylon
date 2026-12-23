@@ -339,13 +339,22 @@ pub(super) fn compact_terms(view: &OrganizerView, choice: &PracticeChoice) -> St
     if choice.benefit == PossibleBenefit::Agitation {
         return format!("{cost}\n{}", readiness(view, choice.choice));
     }
-    let mut compact = format!(
-        "{cost}\nTarget: {} · Partner: {}",
-        choice.target.map_or("unavailable", |target| target.label),
+    // A choice names the parties it has: one with no partner, or no target, says nothing of it.
+    let parties: Vec<_> = [
+        choice
+            .target
+            .map(|target| format!("Target: {}", target.label)),
         choice
             .partner
-            .map_or("unavailable", |partner| partner.label)
-    );
+            .map(|partner| format!("Partner: {}", partner.label)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let mut compact = cost.to_owned();
+    if !parties.is_empty() {
+        let _ = write!(compact, "\n{}", parties.join(" · "));
+    }
     // An aid choice shows what its recipient shared before the player selects it.
     if let Some(report) = aid_food_report(view, choice) {
         let _ = write!(compact, "\n{report}");

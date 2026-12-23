@@ -12,7 +12,7 @@ use crate::national_resident_allocation::{ResidentAttendanceMode, ResidentWorkpl
 
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
-use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
 use babylon_kernel::economic_location::EconomicLocation;
 
 use crate::economic_catalog::EconomicOpening;
@@ -79,11 +79,17 @@ pub(super) fn domestic(
             .county(county.geoid())
             .map_err(|_| NationalOpeningError::SourceScope)?
             .name();
-        let mut label = format!(
-            "{county_name}: {} ({})",
-            target.function.source_key(),
-            target.ownership.source_code()
-        );
+        // The game names a workplace in words; the shipped ten-trade world keeps the bytes its saved games open as.
+        let mut label = if builder.policy.trades == TradeSet::Twelve {
+            let (trade, owner) = (target.function.label(), target.ownership.words());
+            format!("{county_name}: {trade} ({owner})")
+        } else {
+            format!(
+                "{county_name}: {} ({})",
+                target.function.source_key(),
+                target.ownership.source_code()
+            )
+        };
         if let ResidentWorkplaceSource::Representative(key) = &target.source {
             label = format!(
                 "representative {} — {county_name}/{:?}",

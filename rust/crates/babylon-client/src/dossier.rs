@@ -66,7 +66,7 @@ pub(crate) const fn pending_label(reason: ArchiveDossierPending) -> &'static str
 pub(crate) const fn unavailable_label(reason: ArchiveDossierUnavailable) -> &'static str {
     match reason {
         ArchiveDossierUnavailable::FoundationHasNoPage => {
-            "The campaign foundation has no published Archive page"
+            "Nothing is on record yet. The first pages come with the first period"
         }
         ArchiveDossierUnavailable::SubjectNotDisclosed => {
             "This subject is not disclosed in this observation"

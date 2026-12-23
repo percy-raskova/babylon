@@ -1227,7 +1227,7 @@ mod tests {
         // them the business-services and energy sites the strike forecast reads (ADR349), and the
         // household-services enterprise whose owner and family do its work: its wage rows employ no one at the
         // opening and take on helpers in play.
-        assert_eq!(own.label, "Wayne County: food (5)");
+        assert_eq!(own.label, "Wayne County: Food (private)");
         assert_eq!(organizer.county_workplaces.len(), 25);
         let named = |prefix: [u8; 4]| {
             organizer

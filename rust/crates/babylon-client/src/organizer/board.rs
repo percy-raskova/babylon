@@ -192,7 +192,8 @@ fn dossier(root: &mut ChildSpawnerCommands) {
             right: px(16),
             width: percent(26),
             top: px(107),
-            bottom: px(266),
+            // The dispatch panel, its foot and a gap stand below.
+            bottom: px(DISPATCH_HEIGHT + 26.0),
             padding: UiRect::all(px(12)),
             border: UiRect::top(px(3)),
             row_gap: px(6),
@@ -499,6 +500,9 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
     }
 }
 
+/// The dispatch panel's height: the period's news, and three rows of the boards under it.
+const DISPATCH_HEIGHT: f32 = 310.0;
+
 fn dispatch_panel(root: &mut ChildSpawnerCommands) {
     root.spawn((
         Overlay,
@@ -508,8 +512,8 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             right: px(16),
             bottom: px(12),
             width: percent(26),
-            height: px(240),
-            max_height: px(240),
+            height: px(DISPATCH_HEIGHT),
+            max_height: px(DISPATCH_HEIGHT),
             padding: UiRect::all(px(13)),
             border: UiRect::top(px(4)),
             row_gap: px(6),
@@ -522,58 +526,7 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
         panel
             .spawn((ui::text("", 23.0, theme::PAPER), PeriodTitle))
             .insert(ObserverFontRole::Display);
-        ui::button(
-            panel,
-            "Wayne hearing",
-            OrganizerAction::Inspect(OrganizerInspector::Hearing),
-        );
-        ui::button(
-            panel,
-            super::meeting::TITLE,
-            OrganizerAction::Inspect(OrganizerInspector::Meeting),
-        );
-        ui::button(
-            panel,
-            super::strike_fund::TITLE,
-            OrganizerAction::Inspect(OrganizerInspector::StrikeFund),
-        );
-        ui::button(
-            panel,
-            super::strike_sites::TITLE,
-            OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
-        );
-        ui::button(
-            panel,
-            super::organize_sites::TITLE,
-            OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
-        );
-        ui::button(
-            panel,
-            super::contact::TITLE,
-            OrganizerAction::Inspect(OrganizerInspector::Contact),
-        );
-        ui::button(
-            panel,
-            super::detention::TITLE,
-            OrganizerAction::Inspect(OrganizerInspector::Detention),
-        );
-        for (label, reading) in [
-            (super::campaign::TITLE, OrganizerInspector::Campaign),
-            (super::government::TITLE, OrganizerInspector::Government),
-            (super::election_notice::TITLE, OrganizerInspector::Election),
-        ] {
-            ui::button(panel, label, OrganizerAction::Inspect(reading));
-        }
-        panel.spawn(ui::row()).with_children(|views| {
-            for (label, inspector) in [
-                ("County ledger", OrganizerInspector::CountyLedger),
-                ("Household roster", OrganizerInspector::CountyRoster),
-                ("County session", OrganizerInspector::CountySession),
-                ("Food run", OrganizerInspector::FoodRun),
-            ] {
-                ui::button(views, label, OrganizerAction::Inspect(inspector));
-            }
-        });
+        // The boards stand in the reading with the period's news, so a panel of any height scrolls to every one of them.
         ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerDispatch, |reading| {
             reading.spawn((
                 ui::text("", 15.0, theme::PAPER),
@@ -581,6 +534,29 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
                 ObserverFocusTarget::reading(None),
             ));
             reading.spawn((ui::row(), BulletinLinks));
+            reading.spawn(ui::row()).with_children(|boards| {
+                for (label, board) in [
+                    ("Wayne hearing", OrganizerInspector::Hearing),
+                    (super::meeting::TITLE, OrganizerInspector::Meeting),
+                    (super::strike_fund::TITLE, OrganizerInspector::StrikeFund),
+                    (super::strike_sites::TITLE, OrganizerInspector::StrikeSites),
+                    (
+                        super::organize_sites::TITLE,
+                        OrganizerInspector::OrganizeSites,
+                    ),
+                    (super::contact::TITLE, OrganizerInspector::Contact),
+                    (super::detention::TITLE, OrganizerInspector::Detention),
+                    (super::campaign::TITLE, OrganizerInspector::Campaign),
+                    (super::government::TITLE, OrganizerInspector::Government),
+                    (super::election_notice::TITLE, OrganizerInspector::Election),
+                    ("County ledger", OrganizerInspector::CountyLedger),
+                    ("Household roster", OrganizerInspector::CountyRoster),
+                    ("County session", OrganizerInspector::CountySession),
+                    ("Food run", OrganizerInspector::FoodRun),
+                ] {
+                    ui::button(boards, label, OrganizerAction::Inspect(board));
+                }
+            });
         });
     });
 }
@@ -836,7 +812,11 @@ fn paint_bulletin(
         return;
     }
     for mut panel in &mut panels {
-        let height = if next.compact { Val::Auto } else { px(240) };
+        let height = if next.compact {
+            Val::Auto
+        } else {
+            px(DISPATCH_HEIGHT)
+        };
         if panel.height != height {
             panel.height = height;
         }

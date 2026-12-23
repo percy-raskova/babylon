@@ -31,6 +31,7 @@ use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_ui::ObserverCommand;
 use crate::observer_ui::ObserverFrame;
 use crate::ui::Interaction;
+use crate::visit_history::position::ReadingRegion;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 use babylon_persistence::runtime_session::OrganizerGiftConsent;
@@ -1925,6 +1926,61 @@ fn native_workspace_paper_actions_preserve_admission_and_readable_labels() {
             }
         }
     }
+}
+
+/// Every board of the dispatch panel stands in its scrolling reading, so a full panel scrolls to each of them; one
+/// outside it is pushed past the panel's foot, where no wheel or pointer reaches.
+#[test]
+fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
+    let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+    app.update();
+    let boards = [
+        OrganizerInspector::Hearing,
+        OrganizerInspector::Meeting,
+        OrganizerInspector::StrikeFund,
+        OrganizerInspector::StrikeSites,
+        OrganizerInspector::OrganizeSites,
+        OrganizerInspector::Contact,
+        OrganizerInspector::Detention,
+        OrganizerInspector::Campaign,
+        OrganizerInspector::Government,
+        OrganizerInspector::Election,
+        OrganizerInspector::CountyLedger,
+        OrganizerInspector::CountyRoster,
+        OrganizerInspector::CountySession,
+        OrganizerInspector::FoodRun,
+    ];
+    let world = app.world_mut();
+    let reading = world
+        .query::<(Entity, &ReadingRegion)>()
+        .iter(world)
+        .find_map(|(entity, region)| {
+            (*region == ReadingRegion::OrganizerDispatch).then_some(entity)
+        })
+        .expect("the dispatch reading");
+    let buttons: Vec<_> = world
+        .query::<(Entity, &ActionButton)>()
+        .iter(world)
+        .map(|(entity, button)| (entity, button.0))
+        .collect();
+    let mut ancestors = world.query::<&ChildOf>();
+    for board in boards {
+        assert!(
+            buttons.iter().any(|(button, action)| {
+                *action == OrganizerAction::Inspect(board)
+                    && ancestors
+                        .query(world)
+                        .iter_ancestors(*button)
+                        .any(|parent| parent == reading)
+            }),
+            "{board:?} is outside the dispatch reading"
+        );
+    }
+    let overflow = world
+        .get::<Node>(reading)
+        .expect("the reading's node")
+        .overflow;
+    assert_eq!(overflow, Overflow::scroll_y());
 }
 
 #[test]

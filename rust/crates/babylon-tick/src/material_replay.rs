@@ -567,18 +567,15 @@ impl MaterialBaseInputs<'_> {
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
-            let region_writes = labour_access::publish(
-                graph,
-                context,
-                &access,
-                &Closed {
-                    shipped: &shipped,
-                    lives: &lives,
-                    home,
-                },
-                world.register().completed_tick(),
-            )
-            .map_err(MaterialBaseError::LabourAccess)?;
+            let (shipped, lives) = (shipped.as_slice(), lives.as_slice());
+            let closed = Closed {
+                shipped,
+                lives,
+                home,
+            };
+            let period = world.register().completed_tick();
+            let region_writes = labour_access::publish(graph, context, &access, &closed, period)
+                .map_err(MaterialBaseError::LabourAccess)?;
             Ok(MaterialBaseClose {
                 world,
                 staffing: effects,

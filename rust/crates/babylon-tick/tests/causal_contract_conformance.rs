@@ -556,30 +556,19 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         production_ids.len(),
         "duplicate production rule ID"
     );
-    assert!(
-        production_ids.insert(STAFFING_COMPOSITION_ID.to_owned()),
-        "native staffing composition duplicates a production BSL rule ID"
-    );
-    assert!(
-        production_ids.insert(company_graph::EVIDENCE_RULE.to_owned()),
-        "native company evidence duplicates a production BSL rule ID"
-    );
-    assert!(
-        production_ids.insert(labour_access::EVIDENCE_RULE.to_owned()),
-        "the native measure of shipments duplicates a production BSL rule ID"
-    );
-    assert!(
-        production_ids.insert(farmland::EVIDENCE_RULE.to_owned()),
-        "the native measure of harvests duplicates a production BSL rule ID"
-    );
-    assert!(
-        production_ids.insert(class_reading::CLASS_READING_ID.to_owned()),
-        "the native class reading duplicates a production BSL rule ID"
-    );
-    assert!(
-        production_ids.insert(class_orientation::CLASS_ORIENTATION_ID.to_owned()),
-        "the native class orientation duplicates a production BSL rule ID"
-    );
+    for (native, what) in [
+        (STAFFING_COMPOSITION_ID, "staffing composition"),
+        (company_graph::EVIDENCE_RULE, "company evidence"),
+        (labour_access::EVIDENCE_RULE, "measure of shipments"),
+        (farmland::EVIDENCE_RULE, "measure of harvests"),
+        (class_reading::CLASS_READING_ID, "class reading"),
+        (class_orientation::CLASS_ORIENTATION_ID, "class orientation"),
+    ] {
+        assert!(
+            production_ids.insert(native.to_owned()),
+            "the native {what} duplicates a production BSL rule ID"
+        );
+    }
     let fixture_effects = restricted_effects_of(CHOICE_FIXTURE);
     assert_eq!(fixture_effects.len(), 1, "the fixture has one recognizer");
     production_ids.extend(fixture_effects.keys().map(|(rule_id, _)| rule_id.clone()));

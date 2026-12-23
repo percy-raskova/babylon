@@ -2919,7 +2919,7 @@ fn debt_books_follow_the_techniques_and_the_grounds() {
         .position(|id| *id == layout::TECHNIQUES)
         .expect("the techniques' section");
     assert_eq!(
-        ids[index..index + 4],
+        ids[index..index + 5],
         [
             layout::TECHNIQUES,
             layout::FRONTIERS,

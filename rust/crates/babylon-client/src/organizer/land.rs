@@ -7,7 +7,7 @@ use super::ui::OrganizerAction;
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
-use crate::observer_map3d::money_map::region_name;
+use crate::observer_map3d::money_map;
 use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_persistence::runtime_session::{LandPage, LandPlace};
 use std::fmt::Write as _;
@@ -115,7 +115,7 @@ pub(crate) fn place_name(code: u64) -> &'static str {
     }
     let region = |region: &ForeignCounterpart| code == 100 + *region as u64;
     if let Some(region) = ForeignCounterpart::ALL.iter().find(|row| region(row)) {
-        return region_name(*region);
+        return money_map::region_name(*region);
     }
     usize::try_from(code)
         .ok()

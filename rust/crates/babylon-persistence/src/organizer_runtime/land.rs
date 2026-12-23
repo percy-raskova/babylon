@@ -6,11 +6,12 @@
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_tick::farmland;
 use serde::{Deserialize, Serialize};
+use std::result::Result as StdResult;
 
-use super::abroad::whole;
+use super::abroad;
 use crate::runtime_session::RuntimeSessionErrorCode;
 
-type Result<T> = std::result::Result<T, RuntimeSessionErrorCode>;
+type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
 
 /// One place's farmland as a period closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +59,7 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<La
         .nodes(farmland::LAND)
         .into_iter()
         .map(|node| {
-            let read = |field| whole(graph, node, field);
+            let read = |field| abroad::whole(graph, node, field);
             let acres = read(farmland::ACRES)?;
             Ok(LandPlace {
                 code: read(farmland::CODE)?,

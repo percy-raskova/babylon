@@ -2,6 +2,7 @@ use super::builder_keys::{
     self, RawFund, RawHandling, RawKeys, RawLuxuryScale, RawMapBasis, RawOpeningCustom,
     RawPlaceGrant, RawProgram, RawWant,
 };
+use super::land::RawLand;
 use super::{
     GameAbroadPolitics, GameCommodity, GameCreditPolicy, GameDependencyProfile,
     GameEquipmentPolicy, GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
@@ -86,7 +87,7 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
-    land: Option<super::land::RawLand>,
+    land: Option<RawLand>,
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
@@ -1100,7 +1101,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut())?,
-        land: admit_optional(raw.land, super::land::RawLand::admit)?,
+        land: admit_optional(raw.land, RawLand::admit)?,
         credit: admit_credit(raw.credit)?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,

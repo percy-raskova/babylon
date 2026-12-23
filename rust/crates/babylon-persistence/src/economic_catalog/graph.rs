@@ -2,9 +2,10 @@
 
 use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicOpening};
-use crate::national_economy::commodity_good_id;
 use crate::national_economy::companies::CompanyCapture;
-use crate::national_economy::{GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant};
+use crate::national_economy::{
+    self, GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant,
+};
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
@@ -176,7 +177,7 @@ fn land_rows(
     let Some(land) = &sources.land else {
         return Ok((Vec::new(), Vec::new()));
     };
-    let food = commodity_good_id("food");
+    let food = national_economy::commodity_good_id("food");
     let recipes: BTreeSet<_> = opening
         .recipes
         .iter()

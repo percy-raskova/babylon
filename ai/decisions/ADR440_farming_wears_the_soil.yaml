@@ -24,7 +24,9 @@ ADR440_farming_wears_the_soil:
     The old pack `metabolism.bsl` wore a "biocapacity" number on test
     territories. It never ran in the game: the game had no land for it to
     wear. Its shape was right (soil comes back at a pace, use takes it, a
-    part of what is taken is gone for good) and this record keeps it.
+    part of what is taken is gone for good) and this record keeps it. The
+    pack leaves the game's content with this record; LEDGER.md section 4 says
+    where to read it.
 
     The game's farms are workplaces of the food trade. They hold no land and
     make the same food from the same hours for ever, so the country could

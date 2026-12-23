@@ -4,6 +4,7 @@ use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainPolicy;
 
 use super::admission;
+use super::GameLand;
 use babylon_practice_contract::OrganizerSharingBasis;
 use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
@@ -115,7 +116,7 @@ pub struct NationalGamePolicy {
     /// absent: every region is held by its own owners, no movement is open, and none breaks away.
     pub abroad_politics: Option<GameAbroadPolitics>,
     /// Each place's farmland and what working it does (`[land]`, ADR440). `None` when absent: no soil wears.
-    pub land: Option<super::GameLand>,
+    pub land: Option<GameLand>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
     pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven

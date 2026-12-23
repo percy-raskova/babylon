@@ -378,7 +378,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-09-12",
         adr: "ADR261",
     },
-    governed_attribution("metabolism/biocapacity-update", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "metabolism/soil",
         role: RuleRole::Mechanic,
@@ -1838,13 +1837,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 32);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 31);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            26
+            25
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS

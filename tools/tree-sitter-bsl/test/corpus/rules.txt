@@ -1,5 +1,5 @@
 ==================================================
-Fundamental theorem (content/rules/fundamental-theorem.bsl — ABRIDGED: :material-basis truncated, header comment cut)
+Fundamental theorem (tests/fixtures/engine_smallest_rule.bsl — ABRIDGED: :material-basis truncated, header comment cut)
 ==================================================
 
 ; W_c > V_c: while core wages exceed the value core labour produces, the

@@ -9,13 +9,13 @@ use babylon_bsl::types::FieldKind;
 use babylon_bsl::reader;
 use babylon_bsl::scenario;
 use babylon_bsl::scenario::LoadedScenario;
+use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_bsl::typecheck;
 use babylon_graph::memory::MemoryGraph;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::content_digest;
 use babylon_practice_contract::{PracticeId, VerbMode, VerbStem};
 use serde_json::Value;
-use std::path::Path;
 
 const PRACTICE_PRELUDE: &str = include_str!("../content/declarations/organization-practice.bscn");
 const PRACTICE_SCENARIO: &str =
@@ -23,47 +23,6 @@ const PRACTICE_SCENARIO: &str =
 const PRACTICE_SCHEMA: &str = include_str!("../../../../contracts/practice_budget_topology.yaml");
 const VECTOR_CORPUS: &str =
     include_str!("../../../../contracts/practice_budget_topology_vectors.jsonl");
-
-const PROMOTED_FIELDS: [&str; 6] = [
-    "organization/kind",
-    "organization/active",
-    "organization/cadre-level",
-    "organization/cohesion",
-    "organization/consciousness-tendency",
-    "organization/action-budget",
-];
-
-const PROMOTED_SCENARIOS: [(&str, &str); 11] = [
-    ("organization/foundation", "organization-foundation.bscn"),
-    (
-        "community/carrier-collision",
-        "community-carrier-collision-conformance.bscn",
-    ),
-    ("community/conformance", "community-conformance.bscn"),
-    (
-        "community/cost-modifier",
-        "community-cost-modifier-conformance.bscn",
-    ),
-    (
-        "community/decay-arc",
-        "community-decay-arc-conformance.bscn",
-    ),
-    (
-        "community/degenerate",
-        "community-degenerate-conformance.bscn",
-    ),
-    ("community/empty", "community-empty-conformance.bscn"),
-    ("community/floor", "community-floor-conformance.bscn"),
-    (
-        "community/solidarity-seam",
-        "community-solidarity-seam-conformance.bscn",
-    ),
-    ("community/tie", "community-tie-conformance.bscn"),
-    (
-        "consciousness/ternary-conformance",
-        "consciousness-ternary-conformance.bscn",
-    ),
-];
 
 fn load_contract(prelude: &str, scenario: &str) -> LoadedScenario {
     let mut graph = MemoryGraph::new();
@@ -263,6 +222,45 @@ fn action_budget_is_intensive_and_aggregation_law_is_pinned() {
     }
 }
 
+/// A rule reads a field and an enum that only the prelude declares, through
+/// both one-shot entry points: the scenario itself holds neither.
+#[test]
+fn a_rule_runs_on_fields_that_only_the_prelude_declares() {
+    let rule = r#"
+(rule organization/spend-a-turn
+  :role mechanic :evidence derived :material-basis "engine probe: a prelude field and a prelude enum in one rule"
+  :fuel 32
+  (bindings
+    (binding tendency :field organization/consciousness-tendency)
+    (binding budget :field organization/action-budget))
+  (when (= tendency ConsciousnessTendency/REVOLUTIONARY))
+  (effects (update-node self organization/action-budget (sub budget))))
+"#;
+    let mut graph = MemoryGraph::new();
+    let mut sink = CollectingSink::default();
+    let into = babylon_tick::run_once_into_with_prelude(
+        PRACTICE_SCENARIO,
+        PRACTICE_PRELUDE,
+        rule,
+        &mut graph,
+        &mut sink,
+    )
+    .expect("the rule reads the prelude's declarations");
+    assert_eq!(into.fired, 1);
+    let organization = graph.nodes("ORGANIZATION")[0];
+    assert!(graph
+        .node_attribute(organization, "organization/action-budget")
+        .is_ok_and(|budget| budget.to_bits() == 0.0_f64.to_bits()));
+
+    let one_shot = babylon_tick::run_once_with_prelude(PRACTICE_SCENARIO, PRACTICE_PRELUDE, rule)
+        .expect("the one-shot form reads them too");
+    assert_eq!((one_shot.before, one_shot.after), (into.before, into.after));
+    assert!(
+        babylon_tick::run_once(PRACTICE_SCENARIO, rule).is_err(),
+        "without the prelude nothing declares the fields"
+    );
+}
+
 #[test]
 fn prelude_composition_is_ordered_and_bounded() {
     let first = "(defenum A (ONE))\n";
@@ -303,41 +301,6 @@ fn prelude_composition_is_ordered_and_bounded() {
             compose_declaration_preludes(&[invalid]).is_err(),
             "{invalid:?}"
         );
-    }
-}
-
-#[test]
-fn all_promoted_scenarios_use_the_shared_prelude() {
-    let content_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("content");
-    let manifest =
-        std::fs::read_to_string(content_root.join("content-sets.toml")).expect("content manifest");
-    for (set_id, scenario_path) in PROMOTED_SCENARIOS {
-        let scenario = std::fs::read_to_string(content_root.join("scenarios").join(scenario_path))
-            .expect("promoted scenario");
-        assert!(manifest.contains(&format!("id        = \"{set_id}\"")));
-        let row_start = manifest
-            .find(&format!("id        = \"{set_id}\""))
-            .expect("manifest row");
-        let row = &manifest[row_start..];
-        let row_end = row[1..]
-            .find("[[set]]")
-            .map_or(row.len(), |index| index + 1);
-        assert!(
-            row[..row_end].contains("declarations/organization-practice.bscn"),
-            "{set_id}"
-        );
-        for enum_name in ["OrgKind", "ConsciousnessTendency"] {
-            assert!(
-                !scenario.contains(&format!("(defenum {enum_name} ")),
-                "{set_id}"
-            );
-        }
-        for field in PROMOTED_FIELDS {
-            assert!(
-                !scenario.contains(&format!("(deffield {field} ")),
-                "{set_id}: {field}"
-            );
-        }
     }
 }
 

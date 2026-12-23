@@ -13,6 +13,12 @@ are recoverable from Git at `3b6ea836dd658e9f92bf6cbb3f42ec074cea6f10`.
 Those citations describe provenance, not the current game's parameter authority.
 
 Current authored numeric values live in
-`content/scenarios/michigan/defines.toml` under ADR258. In particular,
-`production.bsl` still uses a 52-week labor denominator as conformance content;
-it needs an explicit period conversion before future game admission.
+`content/scenarios/michigan/defines.toml` under ADR258.
+
+Twelve packs that later rules replaced were deleted on 2026-12-23: class
+dynamics, community, consciousness, the first fundamental theorem, lifecycle,
+organization, production, solidarity, struggle spark, territory, vitality and
+worldview. `ai/decisions/LEDGER.md` section 4 says where to read them and what
+replaced each one. Comments in the remaining files still name them as
+provenance. The engine's own fixtures are not content: they live in
+`tests/fixtures/`.

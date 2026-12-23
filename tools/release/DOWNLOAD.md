@@ -135,10 +135,11 @@ delete those folders.
 
 The installed files are in `/usr/lib/babylon`. There `release.json` records the
 version, exact source commit/link, binary hashes, and launcher dependency hashes.
-In that folder, `sha256sum --check SHA256SUMS` verifies all files. Project, font, audio-rendering and Rust dependency notices are under
-`notices/`; Python dependency notices are in their bundled `.dist-info` directories.
-The original theme music is included with its author's distribution permission.
-Road source attribution is in `content/scenarios/michigan/NOTICE`.
+In that folder, `sha256sum --check SHA256SUMS` verifies all files. Project, font,
+audio-rendering and Rust dependency notices are under `notices/`; Python
+dependency notices are in their bundled `.dist-info` directories. The original
+theme music is included with its author's distribution permission. Road source
+attribution is in `content/scenarios/michigan/NOTICE`.
 
 The release's `release-provenance.json` links the tested downloads to the main
 release commit and its GitHub qualification run. The source commit recorded

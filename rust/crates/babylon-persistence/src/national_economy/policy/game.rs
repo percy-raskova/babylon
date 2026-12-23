@@ -9,7 +9,7 @@ use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
-use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_kernel::H3CellId;
 
@@ -467,6 +467,10 @@ pub enum GameProgramTerms {
         wage_share_bps: u16,
         half_periods: u16,
     },
+    /// Each dependency named is owed this sum a year, dealt over the people it opens with (ADR403).
+    YearlyByDependency {
+        a_year: BTreeMap<UsDependency, Currency>,
+    },
 }
 
 /// Who a program pays at the opening.
@@ -475,6 +479,8 @@ pub enum GameProgramRecipients {
     NoEarnerAtOpening,
     EarningOrResidenceAtOpening,
     CollectiveResidenceAtOpening,
+    /// The working household of each dependency the program's terms name.
+    DependencyAtOpening,
 }
 
 /// One public program of the scenario.

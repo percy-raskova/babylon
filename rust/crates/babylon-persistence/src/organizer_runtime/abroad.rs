@@ -104,7 +104,7 @@ pub struct AbroadPage {
 }
 
 /// The stored whole number of a node's field.
-fn whole(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<u64> {
+pub(super) fn whole(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<u64> {
     let value = graph
         .node_attribute(node, field)
         .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;

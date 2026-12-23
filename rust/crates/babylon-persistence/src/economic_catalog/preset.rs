@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy};
+use crate::national_economy::NationalGamePolicy;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -63,18 +63,19 @@ pub fn national_catalog_input_for(
 }
 
 /// The country a new national game plays: the rebuilt country's defines, the opening's side file, the economy
-/// abroad's tables (`abroad.toml`, PER-378) and the setting that asks for the adjusted economy, joined a line
+/// abroad's tables (`abroad.toml`, PER-378), the farmland (`land.toml`, ADR440) and the setting that asks for the adjusted economy, joined a line
 /// apart, on the twelve trades.
 /// `national_catalog_input()` stays the shipped ten-trade world, which stored games still open as.
 /// The game ends after `NATIONAL_GAME_FINAL_PERIOD`.
 #[must_use]
 pub fn national_game_catalog_input() -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
-    // shape too: the four `include_bytes!` rows of the game's defines, one a line. Keep it.
+    // shape too: the five `include_bytes!` rows of the game's defines, one a line. Keep it.
     let rows: &[&[u8]] = &[
         include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/opening-game.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/abroad.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/land.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
     ];
     let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve);
@@ -127,7 +128,7 @@ pub fn national_class_game_catalog_input() -> Result<EconomicCatalogInput, Econo
 fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
     // shape: the fifteen `include_bytes!` rows of the shipped world, one a line, between
-    // `let rows` and its closing line. Keep it. (The game's four are the block above.)
+    // `let rows` and its closing line. Keep it. (The game's five are the block above.)
     let rows: &[(Kind, &[u8])] = &[
         (Kind::GraphDeclarations, include_bytes!("../../../../../content/scenarios/national/structure.bscn")),
         (Kind::Rules, include_bytes!("../../../../../content/scenarios/national/material-cycle.bsl")),
@@ -239,30 +240,39 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
 }
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
-/// Whether the national roster holds the theory rules on the class bodies, and the rules on the regions abroad.
+/// Which theory rules the national roster holds: those on the class bodies, and with them those on the regions
+/// abroad and on the soil.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ClassTheory {
-    Left,
-    /// The theory rules on the class bodies.
-    Included,
-    /// Those, and the rules by which a region abroad breaks away (ADR392).
-    AndAbroad,
+pub(super) struct ClassTheory {
+    classes: bool,
+    abroad: bool,
+    land: bool,
 }
 
 impl ClassTheory {
+    /// No theory rule.
+    pub(super) const LEFT: Self = Self::of(false, false, false);
+
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
-        policy.map_or(Self::Left, |policy| {
-            Self::of(policy.class_hypergraph, policy.abroad_politics.as_ref())
+        policy.map_or(Self::LEFT, |policy| {
+            Self::of(
+                policy.class_hypergraph,
+                policy.abroad_politics.is_some(),
+                policy.land.is_some(),
+            )
         })
     }
 
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand, and with the
-    /// regions' rules exactly when the defines give the regions a politics: a world without one may hold no region.
-    pub(super) const fn of(class_hypergraph: bool, politics: Option<&GameAbroadPolitics>) -> Self {
-        match (class_hypergraph, politics) {
-            (false, _) => Self::Left,
-            (true, None) => Self::Included,
-            (true, Some(_)) => Self::AndAbroad,
+    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand; with the
+    /// regions' rules exactly when the defines give the regions a politics (ADR392), since a world without one may
+    /// hold no region; and with the soil's when they give the places land too (ADR440): the settings admit
+    /// land only beside a politics.
+    pub(super) const fn of(class_hypergraph: bool, politics: bool, land: bool) -> Self {
+        Self {
+            classes: class_hypergraph,
+            abroad: class_hypergraph && politics,
+            // The regions' file declares the rounding that the soil's rule uses, and a roster declares it once.
+            land: class_hypergraph && politics && land,
         }
     }
 }
@@ -276,6 +286,9 @@ pub(super) const CLASS_THEORY: &[u8] =
 pub(super) const LABOUR_ACCESS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
 
+/// The rule by which farming wears the soil (ADR440), in the roster where the defines give the places land.
+pub(super) const SOIL: &[u8] = include_bytes!("../../../../../content/scenarios/national/soil.bsl");
+
 /// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
 /// rules on the class bodies when `classes` includes them (the class hypergraph of ADR342, declared only on the company
 /// graph).
@@ -287,13 +300,17 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
-        if classes != ClassTheory::Left {
+        if classes.classes {
             rules.push(b'\n');
             rules.extend_from_slice(CLASS_THEORY);
         }
-        if classes == ClassTheory::AndAbroad {
+        if classes.abroad {
             rules.push(b'\n');
             rules.extend_from_slice(LABOUR_ACCESS);
+        }
+        if classes.land {
+            rules.push(b'\n');
+            rules.extend_from_slice(SOIL);
         }
     }
     rules
@@ -320,7 +337,7 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
     if matches(Kind::GraphDeclarations, NATIONAL_STRUCTURE)
         && matches(
             Kind::Rules,
-            &national_material_rules(NationalGraph::OperatingSites, ClassTheory::Left),
+            &national_material_rules(NationalGraph::OperatingSites, ClassTheory::LEFT),
         )
     {
         for source in &mut input.sources {
@@ -351,7 +368,7 @@ mod tests {
     /// `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this file by its
     /// shape: every block from a line that opens `let rows` as a borrowed array, at the indentation
     /// of a function's body, to that block's closing line, and in it one path for each
-    /// `include_bytes!` row. It expects nineteen: the fifteen of the shipped world and the four
+    /// `include_bytes!` row. It expects twenty: the fifteen of the shipped world and the five
     /// of the game's defines. Python tests of the PostgreSQL lane check the
     /// tool; this test lets a Rust gate see a change of the shape first.
     #[test]
@@ -368,6 +385,6 @@ mod tests {
                 inside = opens(line);
             }
         }
-        assert_eq!(rows, 19, "the rows that `national_input_paths` reads");
+        assert_eq!(rows, 20, "the rows that `national_input_paths` reads");
     }
 }

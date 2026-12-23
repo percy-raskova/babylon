@@ -516,6 +516,7 @@ const BOARDS: [(&str, OrganizerInspector); 16] = [
     (super::government::TITLE, OrganizerInspector::Government),
     (super::election_notice::TITLE, OrganizerInspector::Election),
     (super::abroad::TITLE, OrganizerInspector::Abroad),
+    (super::land::TITLE, OrganizerInspector::Land),
     ("County ledger", OrganizerInspector::CountyLedger),
     ("Household roster", OrganizerInspector::CountyRoster),
     ("County session", OrganizerInspector::CountySession),

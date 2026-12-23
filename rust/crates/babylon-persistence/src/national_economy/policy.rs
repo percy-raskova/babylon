@@ -2,9 +2,12 @@
 
 mod admission;
 mod builder_keys;
+mod land;
 
 #[path = "policy/game.rs"]
 mod game;
+
+pub use land::{GameLand, GameLandPlace};
 
 pub use game::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCityPdPolicy, GameCommodity,

@@ -5,7 +5,9 @@ use super::{
 };
 use crate::national_economy::NationalGamePolicy;
 
-use super::{collection_preview, material_preview, AbroadPage, OrganizerCollectionPreview};
+use super::{
+    collection_preview, material_preview, AbroadPage, LandPage, OrganizerCollectionPreview,
+};
 
 use babylon_practice_contract::{
     CountyReviewProjection, OrganizerCommand, OrganizerCommitment, OrganizerPreview, OrganizerView,
@@ -130,6 +132,10 @@ pub struct OrganizerSnapshot {
     /// a world whose graph holds no region, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abroad: Option<AbroadPage>,
+    /// The farmland of the country and of the regions abroad, and what its last harvest took from it (ADR440).
+    /// Absent for a world whose farms stand on none, and on a disclosure made from a register alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land: Option<LandPage>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -380,6 +386,7 @@ pub(crate) fn captured_organizer_snapshot(
         county_review: super::county_review::projection(catalog, register, journal)?,
         government: None,
         abroad: None,
+        land: None,
         engagement: None,
         view,
         pending,
@@ -816,6 +823,7 @@ impl DurableMaterialRuntime {
         )?;
         snapshot.body_scope.source = Some(source);
         snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
+        snapshot.land = super::land::read(graph_session.graph(), snapshot.view.period)?;
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

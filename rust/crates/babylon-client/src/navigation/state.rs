@@ -190,6 +190,8 @@ pub enum OrganizerInspector {
     /// The regions abroad: what each sends the country, which are cut off, and what the loss does at home
     /// (ADR392).
     Abroad,
+    /// The land: how much soil each place's farming has left, and whose soil the country's food comes from (ADR440).
+    Land,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

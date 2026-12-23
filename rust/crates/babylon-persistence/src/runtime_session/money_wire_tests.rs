@@ -57,6 +57,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             county_review: None,
             government: None,
             abroad: None,
+            land: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {

@@ -410,6 +410,22 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: "ADR261",
     },
     governed_attribution("metabolism/biocapacity-update", RuleRole::Mechanic),
+    GovernedRuleAttribution {
+        rule_id: "metabolism/soil",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR440",
+    },
+    GovernedRuleAttribution {
+        rule_id: "metabolism/worked",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR440",
+    },
     governed_attribution("organization/p0-territory-inbox-reset", RuleRole::Mechanic),
     governed_attribution("organization/p1-presence-attribution", RuleRole::Mechanic),
     governed_attribution("organization/p1-rooted-work", RuleRole::Mechanic),
@@ -1874,13 +1890,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 77);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 79);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            71
+            73
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1917,6 +1933,8 @@ mod tests {
                 }
                 "imperial-rent/shipped" => (EvidenceClass::Derived, "2026-12-17", "ADR392"),
                 "material/period" => (EvidenceClass::Designed, "2026-09-12", "ADR261"),
+                "metabolism/soil" => (EvidenceClass::Designed, "2026-12-23", "ADR440"),
+                "metabolism/worked" => (EvidenceClass::Derived, "2026-12-23", "ADR440"),
                 "organizer/organizer-practice" | "organizer/organizer-products" => {
                     (EvidenceClass::Designed, "2026-09-13", "ADR262")
                 }

@@ -14,6 +14,7 @@
 //! `WORLD_POLITICS=police_bps:400,recruit_hours:6` sets numbers of `[abroad.politics]` (ADR392) under `game`;
 //! `WORLD_POLITICS=police_bps:10000` holds every region. Under `game`, each close also prints the imperial rent of
 //! the class bodies, the persons who sell labour power by corner, what each region sent and its politics.
+//! `WORLD_LAND_PACE=<millionths>` sets the pace of the soil (ADR440) under `game`; 0 wears none.
 //! `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`);
 //! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
 //! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
@@ -36,6 +37,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use babylon_practice_contract::OrderedPracticeActionBatch;
+use babylon_tick::farmland;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -197,6 +199,17 @@ fn with_politics(defines: Vec<u8>) -> Vec<u8> {
     text.into_bytes()
 }
 
+/// The defines with the pace of `[land]` (ADR440) that `WORLD_LAND_PACE` sets, in millionths; 0 wears no soil.
+fn with_land(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(pace) = std::env::var("WORLD_LAND_PACE") else {
+        return defines;
+    };
+    let text = String::from_utf8(defines).expect("the defines are text");
+    assert!(text.contains("\npace_ppm = 4000\n"), "the game's pace");
+    text.replace("\npace_ppm = 4000\n", &format!("\npace_ppm = {pace}\n"))
+        .into_bytes()
+}
+
 /// The adjusted country is captured as the campaign captures it.
 fn adjusted_capture(defines: &[u8]) -> CapturedEconomicCatalog {
     let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
@@ -267,6 +280,59 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
     }
 }
 
+/// What the farmland of the country and of the regions abroad lost, what a batch costs in hours on it, and the soil
+/// of the places that wear fastest, of Michigan and of the regions.
+fn print_land(live: &MaterialReplaySession<HypergraphStore>) {
+    let graph = live.graph_session().graph();
+    let mut lands: Vec<_> = graph
+        .nodes(farmland::LAND)
+        .into_iter()
+        .map(|node| {
+            let read = |field| graph.node_attribute(node, field).expect("a land's field");
+            [
+                farmland::CODE,
+                farmland::SOIL,
+                farmland::HOURS_FACTOR,
+                farmland::BATCHES,
+                farmland::TONS_LOST,
+                farmland::TONS_LOST_FOR_OTHERS,
+                farmland::OPEN_BATCHES,
+                farmland::CEILING,
+            ]
+            .map(read)
+        })
+        .collect();
+    lands.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    for (name, abroad) in [("home", false), ("abroad", true)] {
+        let of = |field: usize| -> f64 {
+            let rows = lands.iter().filter(|row| (row[0] > 100.0) == abroad);
+            rows.map(|row| row[field]).sum()
+        };
+        let toil: f64 = lands
+            .iter()
+            .filter(|row| (row[0] > 100.0) == abroad)
+            .map(|row| row[2] * row[3])
+            .sum();
+        eprintln!(
+            "LAND {} {name}: hours factor {:.4}, batches {:.4} of the opening's, {:.1} million tons lost, {:.2} of them for others",
+            live.completed_tick(),
+            toil / of(3).max(1.0) / 1e9,
+            of(3) / of(6).max(1.0),
+            of(4) / 1e6,
+            of(5) / 1e6,
+        );
+    }
+    eprintln!(
+        "SOIL {}: {}",
+        live.completed_tick(),
+        lands
+            .iter()
+            .map(|row| format!("{:.0} {:.3}/{:.3}", row[0], row[1] / 1e9, row[7] / 1e9))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+}
+
 /// The imperial rent and where the country's workers stand, what each region sent, and the regions' politics.
 fn print_rent(live: &MaterialReplaySession<HypergraphStore>) {
     eprintln!("{}", region_politics::rent_line(live));
@@ -301,7 +367,7 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     let which = std::env::var("WORLD_DEFINES").unwrap_or_else(|_| "shipped".into());
     let mut defines = match which.as_str() {
         "rebuilt" | "adjusted" => REBUILT.to_vec(),
-        "game" => with_politics(game_defines()),
+        "game" => with_land(with_politics(game_defines())),
         _ => SHIPPED.to_vec(),
     };
     if which == "adjusted" {
@@ -358,6 +424,7 @@ fn read_the_world_economy_by_economy_on_the_tick() {
         advance(&mut live, &mut world);
         if which.starts_with("game") {
             print_rent(&live);
+            print_land(&live);
         }
         eprintln!(
             "world reading: closed period {} counties at work {}",

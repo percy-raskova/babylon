@@ -1708,6 +1708,7 @@ fn wayne_playthrough() {
             "people_by_economy_close": people_by_economy(&runtime),
             "corners_close": persons_by_corner(&runtime),
             "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
+            "land": serde_json::to_value(&snapshot.land).unwrap_or(Value::Null),
             "world_close": world,
             "money_close": total_money(&runtime),
             "recruit_close": recruit_record(&runtime),
@@ -1731,6 +1732,7 @@ fn wayne_playthrough() {
         let last = json!({
             "kind": "final",
             "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
+            "land": serde_json::to_value(&snapshot.land).unwrap_or(Value::Null),
             "snapshot": view_record(&snapshot),
             "organization_cash": organization_cash(&runtime),
             "people": people_at_work(&runtime, workplace_site),

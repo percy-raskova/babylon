@@ -592,6 +592,16 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
             Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Abroad)),
         );
     }
+    let land = super::land::page_at(&scope.client, dispatch.period);
+    if let Some(news) = land.and_then(super::land::news) {
+        let _ = writeln!(bulletin.copy, "{news}");
+        bulletin.link(
+            &scope.session,
+            dispatch.period,
+            "Read what the land has left".into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Land)),
+        );
+    }
     let _ = writeln!(
         bulletin.copy,
         "{}",

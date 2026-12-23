@@ -507,6 +507,10 @@ pub(crate) mod strike_fund_tests;
 #[path = "abroad_tests.rs"]
 mod abroad_tests;
 
+/// The land's tests, here for the same reason.
+#[path = "land_tests.rs"]
+mod land_tests;
+
 /// The report with `graph` read for the final period, as the class read leaves it.
 fn report_with(app: &App, graph: ClassGraph) -> String {
     let session = app.world().resource::<ObserverSession>();

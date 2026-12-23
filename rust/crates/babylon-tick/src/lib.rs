@@ -44,6 +44,7 @@ pub mod h3_runtime;
 
 pub mod kernel_slot;
 
+pub mod farmland;
 pub mod labour_access;
 pub mod material_replay;
 

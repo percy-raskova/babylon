@@ -8,6 +8,7 @@ pub(crate) mod portfolios;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours::{self, HouseholdWageHours};
+use crate::farmland::{self, FarmlandError, Harvest};
 use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
@@ -76,6 +77,7 @@ pub enum MaterialBaseError {
     Company(CompanyGraphError),
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
+    Farmland(FarmlandError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -130,6 +132,7 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
     pub(crate) region_writes: Vec<AuditReceipt>,
+    pub(crate) land_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts; empty unless the graph carries the class layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -485,6 +488,8 @@ impl MaterialBaseInputs<'_> {
                 .unwrap_or_default();
             let access = labour_access::read(graph, context, self.catalog)
                 .map_err(MaterialBaseError::LabourAccess)?;
+            let farmland = farmland::read(graph, context, composition, self.catalog)
+                .map_err(MaterialBaseError::Farmland)?;
             let closed = self.close(
                 &*graph,
                 context,
@@ -496,6 +501,7 @@ impl MaterialBaseInputs<'_> {
                     selections: &selections,
                     standing: None,
                     limits: access.limits(),
+                    grounds: farmland.grounds(),
                 },
             )?;
             let shipped = labour_access::shipped(&access, self.opening.state(), &closed)
@@ -520,6 +526,14 @@ impl MaterialBaseInputs<'_> {
             )?;
             let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
                 .map_err(MaterialBaseError::LabourAccess)?;
+            let harvests = Harvest::read(
+                &farmland,
+                composition,
+                self.catalog,
+                &transition,
+                self.opening.completed_tick() + 1,
+            )
+            .map_err(MaterialBaseError::Farmland)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -548,11 +562,14 @@ impl MaterialBaseInputs<'_> {
                 world.register().completed_tick(),
             )
             .map_err(MaterialBaseError::LabourAccess)?;
+            let land_writes = farmland::publish(graph, context, &farmland, &harvests)
+                .map_err(MaterialBaseError::Farmland)?;
             Ok(MaterialBaseClose {
                 world,
                 staffing: effects,
                 company_writes,
                 region_writes,
+                land_writes,
                 class_writes,
                 sanctuary,
                 informants,

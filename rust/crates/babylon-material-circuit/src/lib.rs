@@ -53,12 +53,14 @@ pub use pay_fight::{
     StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS,
     PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS, YEAR_PERIODS,
 };
+pub mod ground;
 mod payments;
 mod production;
 mod recurring;
 mod services;
 mod staffing;
 pub mod technique;
+pub use ground::{ProcessGround, MAX_HOURS_FACTOR_PPB};
 mod tiers;
 mod transition;
 mod valuation;

@@ -21,6 +21,7 @@ pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
+mod land;
 mod meeting;
 mod membership;
 pub(crate) mod navigation;
@@ -525,6 +526,7 @@ pub(crate) mod tests {
             county_review: None,
             government: None,
             abroad: None,
+            land: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1049,6 +1051,7 @@ pub(crate) mod tests {
                     county_review: None,
                     government: None,
                     abroad: None,
+                    land: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1183,6 +1186,7 @@ pub(crate) mod tests {
                         county_review: None,
                         government: None,
                         abroad: None,
+                        land: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

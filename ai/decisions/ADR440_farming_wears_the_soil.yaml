@@ -1,0 +1,107 @@
+ADR440_farming_wears_the_soil:
+  status: accepted
+  date: '2026-12-23'
+  title: Farms stand on land that somebody holds, working it harder than it can bear wears it out, part of that for good, and worn soil makes the same food take more hours
+  issue: PER-405
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-23, on the three older rules that had no system to
+      stand on (evictions, soil, prison revolt): "Then we need to build out
+      those systems. I agree. We should start parallel agents for each of
+      those 3 systems to get working on them. And then we can integrate them."
+    - >-
+      Director, 2026-08-17 (ADR208 R18, R19): the metabolic rift reaches
+      cropland and its soil, with no fourth terrain type, and farming is a
+      share of the land's tenure.
+    - >-
+      Director, ADR190: restoring land is mutual aid first; its scale is what
+      the organization's members can do and no threshold is written down.
+    - >-
+      Director, 2026-12-17: everything built is wired into the live game.
+      Director, 2026-12-18: only BSL changes the state.
+  context: |
+    The old pack `metabolism.bsl` wore a "biocapacity" number on test
+    territories. It never ran in the game: the game had no land for it to
+    wear. Its shape was right (soil comes back at a pace, use takes it, a
+    part of what is taken is gone for good) and this record keeps it.
+
+    The game's farms are workplaces of the food trade. They hold no land and
+    make the same food from the same hours for ever, so the country could
+    farm itself bare, or have other countries do it, and nobody would know.
+  decision: |
+    L1. LAND IS A THING THAT SOMEBODY HOLDS. Each place with farmland has a
+    `LAND` node: 49 states, Puerto Rico with the Virgin Islands, and the
+    twelve regions abroad. One `HOLDING` hyperedge joins it to every farm
+    that holds a part of it, each with its acres, and the parts add up to the
+    whole. A holding is one thing in one place and everyone who holds some of
+    it with how much. Homes can use the same form: the thing is a place's
+    homes, the holders are its landlords and owners, and the amount is homes.
+    What a holder takes for it (rent) is a field of the holder's membership.
+
+    L2. WEAR. The rule `metabolism/soil` runs in the metabolism slot, before
+    the material period, on what the last harvest was:
+      use   = batches the farms made / batches they were planned to make as
+              the game opened
+      wear  = pace x open wear x use x soil
+      back  = pace x ceiling
+      the ceiling falls by a tenth of the wear, and the soil goes to
+      soil + back - wear, never over the ceiling.
+    `open wear` is measured: the tons that a place's cropland loses to water
+    and wind over the tons it can lose and stay as it is. So there is a line
+    that no number of ours draws. Under one the soil holds; over it the soil
+    falls until it is thin enough to lose no more than comes back. That lower
+    level is a plateau and no recovery, and it keeps sinking with the ceiling,
+    because some of every loss is for good.
+
+    L3. WHAT WORN SOIL COSTS. It does not refuse to grow food. The same food
+    takes more work: hours a batch = (1 - farm share) + farm share / soil,
+    against the opening's. The engine holds that one factor for each process
+    (`ProcessGround`) and every plan, hire, cost, price and labour value
+    already reads a batch's hours from the one place it enters. Nothing else
+    is written by hand. The factor of a period takes effect once its work is
+    done, so a plan and its work stand on the same ground.
+
+    L4. UNEQUAL EXCHANGE MOVES SOIL AS WELL AS HOURS. The land abroad is in
+    the first version. Each place's rule keeps the tons that left its fields
+    in the period and, of those, the ones lost for food that crossed the
+    country's border. A country that eats from abroad wears another people's
+    land, and can read how much. When a region breaks away (ADR392) the food
+    it sent has to come off the land at home, which is worked harder and
+    wears faster.
+
+    L5. THE NUMBERS. Measured: acres and erosion by state in 2022 (USDA
+    National Resources Inventory, 5 tons an acre a year as the bearable
+    loss); arable land by country in 2021 (FAO by the World Bank); erosion
+    abroad by continent (Borrelli and others, 2017, against 10 tonnes a
+    hectare). `tools/farmland_2022_sources.json` names each with its license,
+    and `tools/make_farmland_reference.py` writes the table from them.
+    Derived: `farm_share_bps` 3,620, the farm part of the game's food jobs;
+    `lasting_bps` 1,000, which with the pace makes the measured loss of
+    topsoil (4 parts in 10,000 a period at the bearable rate) the part that
+    never comes back.
+    Designed for play (Amendment AO): `pace_ppm` 4,000. The hardest worked
+    soils show it within a year of play and the country's within a campaign,
+    so the player can see it and act. The measured pace is about a tenth of
+    that, so twenty years of play stand for about two hundred. It is one
+    number for every place, so a mod sets the true pace by dividing by ten.
+
+    L6. THE PLAYER. @@PLAYER@@
+
+    L7. LEFT OUT, with where each goes. Rent on farmland: about two acres in
+    five are rented, and the form of L1 takes it as a field when homes bring
+    rent in. Water, fertilizer and climate: each is another thing that a
+    place's land needs, and none is needed for the rift to be true. Land by
+    county: the survey publishes states. Alaska, the District of Columbia and
+    the Pacific dependencies have no figures, so no soil wears there.
+  consequences: |
+    @@RUNS@@
+
+    Saves from before this record do not open: the state holds one more table.
+  verification: |
+    `cargo test -p babylon-persistence --test national_farmland` plays the
+    game's own country; `--test national_world_reading -- --ignored` with
+    WORLD_DEFINES=game prints the land each period, and WORLD_LAND_PACE=0 is
+    the same game with soil that does not wear.
+    `tests/unit/tools/test_farmland_reference.py` checks the table against its
+    sources.

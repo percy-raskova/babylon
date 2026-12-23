@@ -16,6 +16,21 @@ pub(crate) const MOD_RULE: &str = r#"(rule mod-test/organization-period
     (update-node self organization/county-fips (set current-period))))
 "#;
 
+/// A mod that sums over every place's land and wears one.
+const MOD_LAND_RULE: &str = r#"(rule mod-test/dust
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: where the whole world farms, the wind takes half of a place's soil."
+  :fuel 8192
+  (anchor :after metabolism)
+  (bindings
+    (binding soil :field land/soil)
+    (binding farmed :expr (fold sum (nodes NodeType/LAND) (field-of it land/batches))))
+  (when (> farmed 0))
+  (effects
+    (update-node self land/soil (set (floor (/ (- soil 0c) 2))))))
+"#;
+
 /// A mechanic a modder adds over the regions abroad: after period 1 Mexico sends nothing and China a quarter.
 const MOD_REGION_RULE: &str = r#"(rule mod-test/shut-two
   :role mechanic
@@ -34,7 +49,7 @@ const MOD_REGION_RULE: &str = r#"(rule mod-test/shut-two
 "#;
 
 fn shipped() -> Vec<u8> {
-    preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::Left)
+    preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::LEFT)
 }
 
 fn with(added: &str) -> Vec<u8> {
@@ -158,12 +173,14 @@ fn an_added_intrinsic_is_refused() {
     assert_eq!(refusal.reason, RulePackReason::Intrinsic);
 }
 
-/// The class theory brings a rule that declares `floor` (ADR392): a mod is still admitted beside it, and an
+/// The regions abroad bring a file that declares `floor` (ADR392): a mod is still admitted beside it, and an
 /// intrinsic of its own is still refused.
 #[test]
 fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
-    let shipped =
-        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::Included);
+    let shipped = preset::national_county_review_rules(
+        NationalGraph::Companies,
+        ClassTheory::of(true, true, false),
+    );
     assert!(std::str::from_utf8(&shipped)
         .expect("the shipped rules are text")
         .contains("(intrinsic "));
@@ -184,14 +201,30 @@ fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
 #[test]
 fn a_mod_may_change_what_a_region_abroad_keeps() {
     // The shipped rules sum over the regions abroad (ADR392), so the check has to know how many can stand.
-    let shipped =
-        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::AndAbroad);
+    let shipped = preset::national_county_review_rules(
+        NationalGraph::Companies,
+        ClassTheory::of(true, true, false),
+    );
     let declarations =
         std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
     let mut pack = shipped.clone();
     pack.push(b'\n');
     pack.extend_from_slice(MOD_REGION_RULE.as_bytes());
     rule_pack::admit(&pack, &shipped, declarations, None).expect("a mod over the regions abroad");
+}
+
+#[test]
+fn a_mod_may_change_the_soil_of_a_place() {
+    let shipped = preset::national_county_review_rules(
+        NationalGraph::Companies,
+        ClassTheory::of(true, true, true),
+    );
+    let declarations =
+        std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
+    let mut pack = shipped.clone();
+    pack.push(b'\n');
+    pack.extend_from_slice(MOD_LAND_RULE.as_bytes());
+    rule_pack::admit(&pack, &shipped, declarations, None).expect("a mod over the places' land");
 }
 
 #[test]

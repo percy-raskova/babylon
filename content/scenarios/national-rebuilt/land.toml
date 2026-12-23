@@ -1,0 +1,450 @@
+# The farmland of the country and of the regions abroad (ADR440). Written by tools/make_farmland_reference.py from
+# the 2022 National Resources Inventory (USDA NRCS, public domain), the arable land of each country in 2021 (FAO by
+# the World Bank, CC BY 4.0) and the erosion of Borrelli and others (2017, CC BY 4.0); see
+# tools/farmland_2022_sources.json. The game captures this file after `abroad.toml`.
+#
+# A place's `open_wear_ppm` is how fast its farming wears the soil against how fast soil comes back, in millionths:
+# the tons that cropland there loses to water and wind over the tons it can lose and stay as it is. Above 1,000,000
+# the soil of the opening cannot last at the opening's work. `bearable_pounds` is that bearable loss, an acre a year.
+#
+# Alaska and the District of Columbia have no cropland in the survey, and the Pacific dependencies no row at all, so
+# no soil wears there.
+#
+# farm_share_bps: Derived. The part of a food batch's hours that is work on the land and not in a plant: 1,186,143
+#   of the 3,276,552 jobs of the game's food trade in the 2024 census of employment (NAICS 111, 112, 114, 1151 and
+#   1152 against 311 and 3121). The census counts hired hands and not the farmers themselves, so the true part is
+#   larger.
+# lasting_bps: Derived. The part of each loss that never comes back. An inch of topsoil takes centuries, so the
+#   whole bearable loss of 5 tons an acre a year, of a plough layer of about 1,000 tons, is 4 parts in 10,000 a
+#   period; pace_ppm times lasting_bps is that.
+# pace_ppm: Designed (Amendment AO). How much of the soil's yield a period of bearable work takes and rest gives
+#   back. Gameplay: at 4 parts in 1,000 the hardest worked soils show it within a year of play and the country's
+#   within the campaign, so the player can see what the land is losing and act. Realism: the measured pace is about
+#   a tenth of this, so a campaign of twenty years stands for what two centuries of the same farming would do.
+#   Effort: one number for every place, so a mod can set the true pace by dividing it by ten.
+[land]
+farm_share_bps = 3620
+lasting_bps = 1000
+pace_ppm = 4000
+
+# Alabama
+[[land.place]]
+place = "01"
+acres = 2290900
+open_wear_ppm = 646000
+bearable_pounds = 10000
+
+# Arizona
+[[land.place]]
+place = "04"
+acres = 974100
+open_wear_ppm = 2624000
+bearable_pounds = 10000
+
+# Arkansas
+[[land.place]]
+place = "05"
+acres = 7083800
+open_wear_ppm = 608000
+bearable_pounds = 10000
+
+# California
+[[land.place]]
+place = "06"
+acres = 9107400
+open_wear_ppm = 322000
+bearable_pounds = 10000
+
+# Colorado
+[[land.place]]
+place = "08"
+acres = 8150800
+open_wear_ppm = 1052000
+bearable_pounds = 10000
+
+# Connecticut
+[[land.place]]
+place = "09"
+acres = 169100
+open_wear_ppm = 690000
+bearable_pounds = 10000
+
+# Delaware
+[[land.place]]
+place = "10"
+acres = 379300
+open_wear_ppm = 304000
+bearable_pounds = 10000
+
+# Florida
+[[land.place]]
+place = "12"
+acres = 2307700
+open_wear_ppm = 218000
+bearable_pounds = 10000
+
+# Georgia
+[[land.place]]
+place = "13"
+acres = 4334300
+open_wear_ppm = 904000
+bearable_pounds = 10000
+
+# Hawaii
+[[land.place]]
+place = "15"
+acres = 80500
+open_wear_ppm = 428000
+bearable_pounds = 10000
+
+# Idaho
+[[land.place]]
+place = "16"
+acres = 5360300
+open_wear_ppm = 958000
+bearable_pounds = 10000
+
+# Illinois
+[[land.place]]
+place = "17"
+acres = 23835800
+open_wear_ppm = 848000
+bearable_pounds = 10000
+
+# Indiana
+[[land.place]]
+place = "18"
+acres = 13102500
+open_wear_ppm = 608000
+bearable_pounds = 10000
+
+# Iowa
+[[land.place]]
+place = "19"
+acres = 25751000
+open_wear_ppm = 1160000
+bearable_pounds = 10000
+
+# Kansas
+[[land.place]]
+place = "20"
+acres = 26364300
+open_wear_ppm = 1006000
+bearable_pounds = 10000
+
+# Kentucky
+[[land.place]]
+place = "21"
+acres = 5588300
+open_wear_ppm = 688000
+bearable_pounds = 10000
+
+# Louisiana
+[[land.place]]
+place = "22"
+acres = 4838600
+open_wear_ppm = 436000
+bearable_pounds = 10000
+
+# Maine
+[[land.place]]
+place = "23"
+acres = 350500
+open_wear_ppm = 242000
+bearable_pounds = 10000
+
+# Maryland
+[[land.place]]
+place = "24"
+acres = 1382400
+open_wear_ppm = 704000
+bearable_pounds = 10000
+
+# Massachusetts
+[[land.place]]
+place = "25"
+acres = 205500
+open_wear_ppm = 118000
+bearable_pounds = 10000
+
+# Michigan
+[[land.place]]
+place = "26"
+acres = 7897500
+open_wear_ppm = 546000
+bearable_pounds = 10000
+
+# Minnesota
+[[land.place]]
+place = "27"
+acres = 21281700
+open_wear_ppm = 1406000
+bearable_pounds = 10000
+
+# Mississippi
+[[land.place]]
+place = "28"
+acres = 4788500
+open_wear_ppm = 848000
+bearable_pounds = 10000
+
+# Missouri
+[[land.place]]
+place = "29"
+acres = 15166800
+open_wear_ppm = 990000
+bearable_pounds = 10000
+
+# Montana
+[[land.place]]
+place = "30"
+acres = 15212300
+open_wear_ppm = 722000
+bearable_pounds = 10000
+
+# Nebraska
+[[land.place]]
+place = "31"
+acres = 20174400
+open_wear_ppm = 766000
+bearable_pounds = 10000
+
+# Nevada
+[[land.place]]
+place = "32"
+acres = 668500
+open_wear_ppm = 1324000
+bearable_pounds = 10000
+
+# New Hampshire
+[[land.place]]
+place = "33"
+acres = 103800
+open_wear_ppm = 122000
+bearable_pounds = 10000
+
+# New Jersey
+[[land.place]]
+place = "34"
+acres = 449600
+open_wear_ppm = 490000
+bearable_pounds = 10000
+
+# New Mexico
+[[land.place]]
+place = "35"
+acres = 1496700
+open_wear_ppm = 4612000
+bearable_pounds = 10000
+
+# New York
+[[land.place]]
+place = "36"
+acres = 5010800
+open_wear_ppm = 410000
+bearable_pounds = 10000
+
+# North Carolina
+[[land.place]]
+place = "37"
+acres = 4998900
+open_wear_ppm = 638000
+bearable_pounds = 10000
+
+# North Dakota
+[[land.place]]
+place = "38"
+acres = 25416700
+open_wear_ppm = 1230000
+bearable_pounds = 10000
+
+# Ohio
+[[land.place]]
+place = "39"
+acres = 10959200
+open_wear_ppm = 468000
+bearable_pounds = 10000
+
+# Oklahoma
+[[land.place]]
+place = "40"
+acres = 8253900
+open_wear_ppm = 978000
+bearable_pounds = 10000
+
+# Oregon
+[[land.place]]
+place = "41"
+acres = 3583300
+open_wear_ppm = 554000
+bearable_pounds = 10000
+
+# Pennsylvania
+[[land.place]]
+place = "42"
+acres = 4814300
+open_wear_ppm = 638000
+bearable_pounds = 10000
+
+# Rhode Island
+[[land.place]]
+place = "44"
+acres = 18700
+open_wear_ppm = 192000
+bearable_pounds = 10000
+
+# South Carolina
+[[land.place]]
+place = "45"
+acres = 2007600
+open_wear_ppm = 424000
+bearable_pounds = 10000
+
+# South Dakota
+[[land.place]]
+place = "46"
+acres = 17811100
+open_wear_ppm = 458000
+bearable_pounds = 10000
+
+# Tennessee
+[[land.place]]
+place = "47"
+acres = 4944100
+open_wear_ppm = 784000
+bearable_pounds = 10000
+
+# Texas
+[[land.place]]
+place = "48"
+acres = 23093500
+open_wear_ppm = 1870000
+bearable_pounds = 10000
+
+# Utah
+[[land.place]]
+place = "49"
+acres = 1458900
+open_wear_ppm = 864000
+bearable_pounds = 10000
+
+# Vermont
+[[land.place]]
+place = "50"
+acres = 516300
+open_wear_ppm = 294000
+bearable_pounds = 10000
+
+# Virginia
+[[land.place]]
+place = "51"
+acres = 2874200
+open_wear_ppm = 476000
+bearable_pounds = 10000
+
+# Washington
+[[land.place]]
+place = "53"
+acres = 6511800
+open_wear_ppm = 1766000
+bearable_pounds = 10000
+
+# West Virginia
+[[land.place]]
+place = "54"
+acres = 745100
+open_wear_ppm = 172000
+bearable_pounds = 10000
+
+# Wisconsin
+[[land.place]]
+place = "55"
+acres = 10348100
+open_wear_ppm = 950000
+bearable_pounds = 10000
+
+# Wyoming
+[[land.place]]
+place = "56"
+acres = 1880800
+open_wear_ppm = 454000
+bearable_pounds = 10000
+
+# Puerto Rico and the US Virgin Islands
+[[land.place]]
+place = "caribbean"
+acres = 150600
+open_wear_ppm = 6388000
+bearable_pounds = 10000
+
+[[land.place]]
+place = "canada"
+acres = 94540048
+open_wear_ppm = 1011464
+bearable_pounds = 8922
+
+[[land.place]]
+place = "mexico"
+acres = 53554451
+open_wear_ppm = 1011464
+bearable_pounds = 8922
+
+[[land.place]]
+place = "china"
+acres = 269282526
+open_wear_ppm = 1573893
+bearable_pounds = 8922
+
+[[land.place]]
+place = "russia"
+acres = 300601225
+open_wear_ppm = 417286
+bearable_pounds = 8922
+
+[[land.place]]
+place = "india"
+acres = 381560682
+open_wear_ppm = 1573893
+bearable_pounds = 8922
+
+[[land.place]]
+place = "japan"
+acres = 10096726
+open_wear_ppm = 1573893
+bearable_pounds = 8922
+
+[[land.place]]
+place = "european_union"
+acres = 241187368
+open_wear_ppm = 417286
+bearable_pounds = 8922
+
+[[land.place]]
+place = "remaining_europe"
+acres = 129511164
+open_wear_ppm = 417286
+bearable_pounds = 8922
+
+[[land.place]]
+place = "latin_america_caribbean"
+acres = 339125612
+open_wear_ppm = 1601107
+bearable_pounds = 8922
+
+[[land.place]]
+place = "west_asia_north_africa"
+acres = 238319394
+open_wear_ppm = 1573893
+bearable_pounds = 8922
+
+[[land.place]]
+place = "sub_saharan_africa"
+acres = 541838851
+open_wear_ppm = 1592036
+bearable_pounds = 8922
+
+[[land.place]]
+place = "remaining_asia_pacific"
+acres = 464998909
+open_wear_ppm = 1573893
+bearable_pounds = 8922

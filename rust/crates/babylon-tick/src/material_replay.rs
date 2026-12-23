@@ -560,7 +560,8 @@ impl MaterialBaseInputs<'_> {
             let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
                 .map_err(MaterialBaseError::LabourAccess)?;
             let workplaces =
-                WorkplaceChanges::read(&transition).map_err(MaterialBaseError::Workplaces)?;
+                WorkplaceChanges::read(self.catalog, self.opening.state(), &transition)
+                    .map_err(MaterialBaseError::Workplaces)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -573,7 +574,7 @@ impl MaterialBaseInputs<'_> {
             let world = world
                 .with_pay_steps(pay_steps)
                 .with_workplace_changes(workplaces);
-            let company_writes = publish_companies(graph, context, &world)?;
+            let company_writes = publish_companies(graph, context, self.catalog, &world)?;
             let region_writes = labour_access::publish(
                 graph,
                 context,
@@ -604,12 +605,14 @@ impl MaterialBaseInputs<'_> {
 fn publish_companies(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
+    catalog: &MaterialCatalog,
     world: &PreparedMaterialWorld,
 ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
     Ok(world
         .register()
         .company_portfolios()
-        .map(|register| portfolios::publish(graph, context, register))
+        .zip(catalog.company_portfolios)
+        .map(|(register, policy)| portfolios::publish(graph, context, policy, register))
         .transpose()
         .map_err(MaterialBaseError::Company)?
         .unwrap_or_default())

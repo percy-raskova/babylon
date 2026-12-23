@@ -133,6 +133,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR400_pay_cuts_are_the_countys_news.yaml
+  ADR421_a_company_puts_money_where_profit_is_highest:
+    title: A company ranks its workplaces by their rate of profit and pays for machines from the best down until its money is gone; its script sets the least rate, and nothing is drawn
+    status: accepted
+    date: '2026-12-23'
+    file: ADR421_a_company_puts_money_where_profit_is_highest.yaml
   ADR420_one_ontology_for_actors_acts_and_contradictions:
     title: Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too
     status: accepted

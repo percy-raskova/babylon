@@ -19,7 +19,7 @@ use crate::national_transport::CargoClass;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_material_circuit::{CompanyConditionOrder, CompanyPortfolioPolicy};
+use babylon_material_circuit::CompanyPortfolioPolicy;
 
 use super::GameOrganizerPolicy;
 use super::{
@@ -472,10 +472,7 @@ struct RawCompanies {
     inherited_grain_policy_sha256: [u8; 32],
     opening_employment_bps: [u16; 3],
     opening_treasury_bps: u16,
-    portfolio_weights: [[u16; 4]; 4],
-    high_utilization_bps: u16,
-    history_periods: u8,
-    modest_expansion_bps: u16,
+    money_cost_ppm: u32,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1128,7 +1125,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let (source_digest, grain_identity_policy_digest) =
         source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
-        companies: companies(raw.companies, raw.schema_version)?,
+        companies: companies(raw.companies)?,
         grain,
         source_digest,
         grain_identity_policy_digest,
@@ -1249,26 +1246,15 @@ fn raw_keys(raw: &mut RawPolicy) -> RawKeys {
     }
 }
 
-/// Admit the optional company policy; schema 3 orders high demand before spare capacity.
-fn companies(
-    companies: Option<RawCompanies>,
-    schema_version: u16,
-) -> Result<Option<CompanyPolicy>, Error> {
+/// Admit the optional company policy.
+fn companies(companies: Option<RawCompanies>) -> Result<Option<CompanyPolicy>, Error> {
     companies
         .map(|c| {
             let mut terms = CompanyPolicy::try_new(
                 c.opening_employment_bps,
                 c.opening_treasury_bps,
                 CompanyPortfolioPolicy {
-                    condition_order: if schema_version == 3 {
-                        CompanyConditionOrder::HighDemandBeforeSpare
-                    } else {
-                        CompanyConditionOrder::FirstApplicable
-                    },
-                    rows: c.portfolio_weights,
-                    high_utilization_bps: c.high_utilization_bps,
-                    history_periods: c.history_periods,
-                    modest_expansion_bps: c.modest_expansion_bps,
+                    money_cost_ppm: c.money_cost_ppm,
                 },
             )?;
             terms.experiment = c
@@ -1662,7 +1648,7 @@ fn validate_globals(raw: &RawPolicy) -> Result<(), Error> {
             raw.county_review.is_some()
         ),
         (2, false, false, false, false, false)
-            | (3 | 4, true, false, false, false, false)
+            | (4, true, false, false, false, false)
             | (5, true, true, false, false, false)
             | (6, true, true, true, false, false)
             | (7 | 8, true, true, true, true, true)

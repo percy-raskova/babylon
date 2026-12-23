@@ -1,13 +1,13 @@
 //! Canonical immutable-catalog bytes; the digest travels with every state.
 
 use crate::AdjustmentRule;
+use crate::CapacitySupply;
 use crate::MaintenanceBinding;
 use crate::{
     AidMandate, AidTransport, HouseholdNeed, HouseholdTimeCommitment, HouseholdTimePolicy,
     HouseholdWant, MarketClearingPolicy, MaterialCatalogDefinition, MaterialCircuitError,
     ServiceInputPolicy,
 };
-use crate::{CapacitySupply, CompanyConditionOrder};
 
 /// Canonical domain for one immutable material catalog.
 pub const MATERIAL_CATALOG_DOMAIN_BYTES: &[u8] = b"babylon.material-catalog.v2";
@@ -163,6 +163,8 @@ const FUND_COUNTS_SAVINGS_CATALOG_SCHEMA_VERSION: u16 = 47;
 /// that is written, else after every version before it, and before every other version, then every byte the same
 /// catalog writes without it.
 const WANT_BUDGET_CATALOG_SCHEMA_VERSION: u16 = 48;
+/// Companies put money where the rate of profit is highest (ADR314 A19).
+const COMPANY_RANKING_CATALOG_SCHEMA_VERSION: u16 = 49;
 
 /// `households_limit_each_unit` (ADR407): a market policy that sets the switch writes this version after 48 where
 /// that is written, else after every version before it, and before every other version, then every byte the same
@@ -673,12 +675,8 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
     {
         out.extend_from_slice(&SPARE_MONEY_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
-    let version = match catalog
-        .company_portfolios
-        .map(|policy| policy.condition_order)
-    {
-        Some(CompanyConditionOrder::FirstApplicable) => 5,
-        Some(CompanyConditionOrder::HighDemandBeforeSpare) => 4,
+    let version = match catalog.company_portfolios {
+        Some(_) => COMPANY_RANKING_CATALOG_SCHEMA_VERSION,
         None if catalog.company_payouts.is_empty() => CATALOG_SCHEMA_VERSION,
         None => 3,
     };
@@ -723,14 +721,7 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
         }
     }
     if let Some(policy) = &catalog.company_portfolios {
-        for row in policy.rows {
-            for weight in row {
-                out.extend_from_slice(&weight.to_be_bytes());
-            }
-        }
-        out.extend_from_slice(&policy.high_utilization_bps.to_be_bytes());
-        out.push(policy.history_periods);
-        out.extend_from_slice(&policy.modest_expansion_bps.to_be_bytes());
+        out.extend_from_slice(&policy.money_cost_ppm.to_be_bytes());
     }
     if let Some(policy) = &catalog.market_clearing {
         let count = u32::try_from(policy.paying_order.len())

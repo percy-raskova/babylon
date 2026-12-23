@@ -16,9 +16,9 @@ use std::fmt::Write as _;
 use babylon_persistence::CampaignNames;
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EventActor, EventCause, EventDecision, EventId, EventKind,
-    EventPractice, EventTarget, COUNTY_DEBT_ORDER, COUNTY_DEBT_PAYMENT, EMPLOYER_CLOSED_WORKPLACE,
-    EMPLOYER_GAVE_WAY, EMPLOYER_RAISED_PAY, EMPLOYER_REFUSED, EMPLOYER_REOPENED_WORKPLACE,
-    FORCE_UNPAID, PUBLIC_DEBT_SKIP,
+    EventPractice, EventTarget, COUNTY_DEBT_ORDER, COUNTY_DEBT_PAYMENT, EMPLOYER_BOUGHT_MACHINES,
+    EMPLOYER_CLOSED_WORKPLACE, EMPLOYER_GAVE_WAY, EMPLOYER_MECHANIZED, EMPLOYER_RAISED_PAY,
+    EMPLOYER_REFUSED, EMPLOYER_REOPENED_WORKPLACE, FORCE_UNPAID, PUBLIC_DEBT_SKIP,
 };
 use serde_json::Value;
 
@@ -394,6 +394,11 @@ fn employer_words(event: &CausalEvent) -> Option<&'static str> {
         (EMPLOYER_RAISED_PAY, "raises pay"),
         (EMPLOYER_CLOSED_WORKPLACE, "closes the workplace"),
         (EMPLOYER_REOPENED_WORKPLACE, "opens the workplace again"),
+        (EMPLOYER_BOUGHT_MACHINES, "orders machines"),
+        (
+            EMPLOYER_MECHANIZED,
+            "chooses machines that need fewer hours",
+        ),
     ]
     .into_iter()
     .find(|(write, _)| event.writes.iter().any(|name| name.starts_with(write)))

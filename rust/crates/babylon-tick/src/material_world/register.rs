@@ -1525,14 +1525,7 @@ impl MaterialWorldRegister {
         let company_portfolios = catalog
             .company_portfolios
             .as_ref()
-            .map(|_| {
-                CompanyPortfolioRegister::observe(
-                    catalog,
-                    &self.state,
-                    transition,
-                    self.company_portfolios.as_ref(),
-                )
-            })
+            .map(|_| CompanyPortfolioRegister::observe(catalog, &self.state, transition))
             .transpose()?;
         // The close spent the orders the section held; it carries the book until the weighings of this close.
         let pay_fight = self

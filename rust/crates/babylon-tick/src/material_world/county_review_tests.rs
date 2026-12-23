@@ -8,11 +8,11 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CashAccount, CircuitAccounting, CompanyConditionOrder, CompanyId,
-    CompanyPayoutPolicy, CompanyPortfolioPolicy, DistributionPolicy, EquityCarryingValue,
-    FinalDemandPrincipalId, HistoricalCostBook, HouseholdTimeAccounting, MaterialCatalog,
-    MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, OwnershipClaim, PublicAccountId,
-    PublicAllocation, PublicBudget, PublicTransferTreatment,
+    AccountId, CashAccount, CircuitAccounting, CompanyId, CompanyPayoutPolicy,
+    CompanyPortfolioPolicy, DistributionPolicy, EquityCarryingValue, FinalDemandPrincipalId,
+    HistoricalCostBook, HouseholdTimeAccounting, MaterialCatalog, MaterialCircuitState,
+    MaterialCircuitTransition, MonetaryBook, OwnershipClaim, PublicAccountId, PublicAllocation,
+    PublicBudget, PublicTransferTreatment,
 };
 use babylon_practice_contract::{
     Band, CountyPeriodFacts, CountyReviewConfig, CountyReviewCrew, CountyReviewError,
@@ -383,18 +383,7 @@ fn company_world() -> (MaterialCatalog, MaterialCircuitState) {
     let owner = AccountId::Company(company);
     let issuer = agency_control::site(agency_control::EMPLOYER);
     let mut definition = catalog.into_definition();
-    definition.company_portfolios = Some(CompanyPortfolioPolicy {
-        condition_order: CompanyConditionOrder::FirstApplicable,
-        rows: [
-            [70, 30, 0, 0],
-            [10, 70, 15, 5],
-            [60, 25, 15, 0],
-            [10, 10, 60, 20],
-        ],
-        high_utilization_bps: 8000,
-        history_periods: 3,
-        modest_expansion_bps: 5000,
-    });
+    definition.company_portfolios = Some(CompanyPortfolioPolicy { money_cost_ppm: 0 });
     definition.company_payouts = vec![CompanyPayoutPolicy {
         company,
         earnings_bps: 0,

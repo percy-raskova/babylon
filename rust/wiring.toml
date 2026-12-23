@@ -193,7 +193,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/company-portfolio.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/company-portfolio.bsl"
-effect = "Companies choose where to invest (a 4-way sampled choice), the one BSL-authored mechanic in play."
+effect = "Each company's order for its money: the least rate of profit at which it puts any in. The engine pays its workplaces from the highest rate down (ADR421)."
 
 [[subsystem]]
 id = "rule/national/organizer-cycle"
@@ -957,6 +957,14 @@ status = "live"
 producer = "rust/crates/babylon-persistence/src/campaign_names.rs::insert"
 consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::CampaignNames"
 effect = "One stored name for each actor and workplace of a campaign, by which the event page says who did what to whom (ADR420)."
+
+[[subsystem]]
+id = "feature/employer-acts"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/workplace_events.rs::WorkplaceChanges"
+consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::EMPLOYER_BOUGHT_MACHINES"
+effect = "What the county's employers decide about their workplaces, as acts with a name and a target: closing, reopening, ordering machines and choosing machines that need fewer hours (ADR420 R1)."
 
 [[subsystem]]
 id = "feature/class-hypergraph-screen"

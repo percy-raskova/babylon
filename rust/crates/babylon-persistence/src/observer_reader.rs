@@ -27,7 +27,7 @@ pub use class_graph::{
 };
 
 pub use company_decision::CompanyDecisionReport;
-pub(crate) use company_decision::CompanyDraws;
+pub(crate) use company_decision::CompanyOrders;
 
 mod history;
 

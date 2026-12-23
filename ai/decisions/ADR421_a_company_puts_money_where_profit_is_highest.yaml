@@ -1,0 +1,110 @@
+ADR421_a_company_puts_money_where_profit_is_highest:
+  status: accepted
+  date: '2026-12-23'
+  title: A company ranks its workplaces by their rate of profit and pays for machines from the best down until its money is gone; its script sets the least rate, and nothing is drawn
+  issue: PER-425
+  evidence_class: The rate and the ranking are Derived; the least rate is the script's, and what money costs is Designed (zero until a bank lends)
+  authority:
+    - >-
+      Director, 2026-11-21, on the design of how the economy adjusts
+      (ADR314 A19): "Approve: plan and build". Its text: "The order and the
+      budget decide. Nothing is put where it would earn less than money
+      costs. A workplace that earns less than its owner's other uses gets no
+      new machines and runs down. This ranking takes the place of the
+      weighted draw in the companies' script; the choice stays in the
+      script."
+    - >-
+      Director, 2026-12-23 (ADR420 R1, build order 2): a business acts
+      through its owner, and its investments become acts.
+  context: |
+    ADR314 replaced the companies' draw over four portfolios (ADR297) in
+    November, and the live rule still drew. A company with one good
+    workplace and twenty poor ones rolled one set of dice for all of them:
+    defer, replace, grow a little or grow a lot. No workplace's own profit
+    entered. A loss-making workplace could get new machines while a
+    profitable one of the same company got none.
+  decision: |
+    C1. At each close every workplace of a company has a rate of profit for
+    the period: its operating income over the money tied up in it. That money
+    is its machines at today's price and what it spent on materials, wages
+    and wear.
+
+    C2. The company goes down its workplaces from the highest rate. Each
+    replaces its worn machines and then adds those it asked for, first from
+    its own free cash and then from the company's treasury, until the
+    treasury is empty. A workplace adds no more than its own earnings allow,
+    as before.
+
+    C3. The script `company/portfolio-investment` gives the company's order:
+    the least rate at which it puts money in. The shipped script says "what
+    money costs", which the company's node carries. A modder who wants a
+    company that demands 5 per cent, or one that never invests, writes that
+    number.
+
+    C4. Money costs a company nothing until a bank lends to it
+    (`money_cost_ppm = 0` in the defines). So today every workplace that made
+    no loss is in line, and one that made a loss gets no machines and runs
+    down. Business credit (ADR398) gives this number its first real value.
+
+    C5. Ordering machines and choosing machines that need fewer hours are
+    acts of the employer, with a target and a price, beside closing,
+    reopening, raising pay, giving way and refusing. The county's own
+    workplaces are news; the rest of the country is not.
+
+    C6. The dice are gone, with the four portfolios, their sixteen weights,
+    the three-period history and the utilization threshold. The kernel slot
+    stays reserved, as its ledger requires. The recorded studies of the draw
+    (`company_scale`, `company_conditions`, `company_divergence`,
+    `company_funded_expansion`, `company_governed_admission` and the cash
+    floor experiment) go with the rule they studied; their results stay in
+    `reports/economic-flows-qualification-2026-11-14.md`.
+  calls:
+    - >-
+      The rate is of one period, not a year or an average of several. A
+      single bad period costs a workplace one period's machines, and a good
+      one brings them back.
+    - >-
+      A workplace's own cash pays for its own machines even while a better
+      workplace of the same company goes short, because cash moves between
+      them only through the owner's payout. A strict ranking of all the
+      company's cash would need that transfer.
+    - >-
+      The engine works out the rate and the order, and the script sets the
+      bar. A rate on each workplace's node, for a script to rank, would add
+      thousands of fields to a graph that is near its size limit (ADR396 R2).
+    - >-
+      Buying a shut workplace and founding a new one are uses of the same
+      ranking in A19. They are not in it yet: restarts keep their own rule
+      (ADR314 A17), and founding is not built.
+  measured: |
+    MEASURED
+  alternatives_rejected:
+    - >-
+      Keep the dice and feed them the rate: ADR314 rules that the order and
+      the budget decide, and a company that gambles over its own profits is
+      not how capital moves.
+    - >-
+      Replace every worn machine first and rank only the additions: then a
+      losing workplace would be renewed for ever, and A19 says it runs down.
+  consequences: |
+    A campaign saved by an earlier build does not open in this one, as with
+    ADR420 step 1. The company evidence record is version 2, the material
+    catalog's schema with companies is 49, and the compilers
+    `national-world-v8` and `national-company-scale-v1`, which differed only
+    in the order of the old conditions, are gone with policy schema 3. What a
+    company does no longer depends on the campaign's seed or name.
+  verification:
+    - babylon-material-circuit src/portfolio/tests.rs
+    - babylon-material-circuit tests a_company_order_becomes_next_period_cash_and_purchase_after_restart
+    - babylon-tick src/workplace_events_tests.rs
+    - babylon-persistence tests/national_company_replay.rs
+    - babylon-persistence tests/observer_material_live/payment_flows.rs
+    - babylon-client company_investment.rs
+  partially_supersedes:
+    - ADR297_national_company_accounts_and_investment
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR318_who_carries_a_losing_workplace
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn
+    - ADR420_one_ontology_for_actors_acts_and_contradictions

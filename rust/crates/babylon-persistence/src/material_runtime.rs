@@ -65,9 +65,6 @@ mod city_pd_witness_tests;
 mod city_pd_odds_tests;
 
 #[cfg(test)]
-mod company_cash_floor_tests;
-
-#[cfg(test)]
 mod maintenance_tests;
 
 #[cfg(test)]

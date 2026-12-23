@@ -915,13 +915,13 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         &self,
         companies: bool,
     ) -> Result<(), ReplayTickError> {
-        use crate::company_graph::{FIELDS, SELECTED_PORTFOLIO, SELECTION_PERIOD};
+        use crate::company_graph::{FIELDS, LEAST_RATE, ORDER_PERIOD};
         use crate::food_stamps;
         use crate::material_replay::portfolios::DECISION_RULE;
         use crate::material_replay::MaterialBaseError;
         use crate::material_staffing::{STAFFING_FIELDS, STANDING_FIELDS};
         use babylon_bsl::causal_contract::EffectSignature;
-        let draw = self
+        let order = self
             .prepared
             .rules
             .iter()
@@ -929,11 +929,12 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         let close = self.prepared.rules.iter().position(|(_, r)| {
             r.execution == babylon_bsl::rule_pipeline::RuleExecution::MaterialCycle
         });
-        if draw.is_some() != companies || draw.is_some_and(|index| close.is_none_or(|j| j >= index))
+        if order.is_some() != companies
+            || order.is_some_and(|index| close.is_none_or(|j| j >= index))
         {
             return Err(ReplayTickError::Execution {
                 message:
-                    "company portfolio policy requires its governed draw after the material period"
+                    "companies require their governed investment order after the material period"
                         .to_owned(),
             });
         }
@@ -950,7 +951,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     if companies
                         && FIELDS.contains(&field.as_str())
                         && !(rule_id == DECISION_RULE
-                            && matches!(field.as_str(), SELECTED_PORTFOLIO | SELECTION_PERIOD))
+                            && matches!(field.as_str(), LEAST_RATE | ORDER_PERIOD))
                     {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::CompanyFieldOwner {

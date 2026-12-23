@@ -34,7 +34,7 @@ use crate::material_storage::LookupAnchor;
 use crate::material_storage::OpeningRegister;
 use crate::michigan_economy;
 use crate::money_journal::JournalPeriodSource;
-use crate::observer_reader::{CommittedMaterialReceipts, CompanyDraws};
+use crate::observer_reader::{CommittedMaterialReceipts, CompanyOrders};
 use crate::observer_reader::{
     ObserverEconomyError, ObserverVisibility, ProductionHistoryTarget, ProductionOutputPoint,
 };
@@ -215,7 +215,7 @@ pub struct ObserverMaterialCursor {
 pub(crate) struct ObserverFrameClose {
     pub(crate) register: PeriodRegister,
     pub(crate) identity: IdentifiedMaterialTick,
-    pub(crate) draws: CompanyDraws,
+    pub(crate) orders: CompanyOrders,
     pub(crate) receipts: MaterialReceiptHandle,
     opening: MaterialRegisterBoundary,
 }
@@ -1553,7 +1553,7 @@ fn frame_close(
     Ok(ObserverFrameClose {
         register: register.clone(),
         identity: current.identity,
-        draws: current.company_draws,
+        orders: CompanyOrders::read(current.graph.node_view().node_f64)?,
         opening: history
             .opening
             .clone()

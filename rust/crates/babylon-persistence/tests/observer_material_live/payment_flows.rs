@@ -697,41 +697,35 @@ fn check_company_decision(
         String::from_utf8_lossy(&output.stderr)
     );
     let decision: Value = serde_json::from_slice(&output.stdout).expect("one decision report");
-    assert_eq!(decision["version"], 1);
+    assert_eq!(decision["version"], 2);
     assert_eq!(decision["campaign"], campaign.as_uuid().to_string());
     assert_eq!(decision["tick_content_hash"], trade::hex(content_hash));
     assert_eq!(decision["company"], company);
     assert_eq!(decision["resolve_tick"], 1);
-    assert_eq!(
-        decision["evidence"]["operating_income_micros"][0],
-        evidence.history[0].micro_units().to_string()
-    );
-    assert_eq!(
-        decision["evidence"]["processes"]
-            .as_array()
-            .expect("process list")
-            .len(),
-        evidence.processes.len()
-    );
-    let alternatives = decision["alternatives"]
+    let uses = decision["evidence"]["processes"]
         .as_array()
-        .expect("four alternatives");
-    assert_eq!(alternatives.len(), 4);
-    for (i, row) in alternatives.iter().enumerate() {
-        assert_eq!(row["original_weight"], evidence.original_weights[i]);
-        assert_eq!(row["eligible_weight"], evidence.weights[i]);
-        assert_eq!(row["feasible"], evidence.feasible[i]);
+        .expect("process list");
+    assert_eq!(uses.len(), evidence.processes.len());
+    let least_rate: u64 = decision["least_rate_ppm"]
+        .as_str()
+        .expect("the order's rate")
+        .parse()
+        .expect("a whole rate");
+    assert_eq!(
+        least_rate, 0,
+        "money costs a company nothing until a bank lends to it"
+    );
+    for (row, ranked) in uses.iter().zip(evidence.ranked()) {
+        assert_eq!(row["site"], trade::hex(&ranked.site.as_bytes()));
         assert_eq!(
-            row["plan"].as_array().expect("process limits").len(),
-            evidence.plans[i].len()
+            row["income_micros"],
+            ranked.income.micro_units().to_string()
         );
     }
-    let winner = alternatives
-        .iter()
-        .find(|r| r["member"] == decision["selected_outcome"])
-        .expect("receipt selects one enumerated branch");
-    assert_eq!(winner["feasible"], true);
-    assert!(winner["eligible_weight"].as_u64().expect("eligible weight") > 0);
+    assert_eq!(
+        decision["plan"].as_array().expect("the plan").len(),
+        evidence.plan(least_rate).expect("a company's plan").len()
+    );
 }
 
 fn check_selected_company(
@@ -819,22 +813,16 @@ fn historical_site_decision(
         .site_company_decision_for_frame(campaign, 1, site, foundation.digest(), *content_hash)
         .expect("authenticate earlier period")
         .expect("whole-site parent membership");
-    let stored = owner.query_one(
-        "SELECT selected_outcome, draw_ticket::text, stable_carrier
-         FROM babylon_state.tick_choice_receipt_v1
-         WHERE campaign_id=$1 AND resolve_tick=1 AND encounter_ordinal=$2 AND rule_id='company/portfolio-investment'",
-        &[campaign.as_uuid(), &i64::from(report.encounter_ordinal)],
-    ).expect("the original committed draw for this company");
-    assert_eq!(stored.get::<_, String>(0), report.selected_outcome);
-    assert_eq!(stored.get::<_, String>(1), report.draw_ticket.to_string());
-    let carrier = babylon_tick::company_graph::company_key(
-        foundation.foundation_graph().scenario_scope(),
-        shop.company,
-    );
-    assert_eq!(
-        stored.get::<_, Vec<u8>>(2),
-        carrier.canonical_bytes().expect("company carrier")
-    );
+    let drawn: i64 = owner
+        .query_one(
+            "SELECT count(*) FROM babylon_state.tick_choice_receipt_v1
+             WHERE campaign_id=$1 AND rule_id='company/portfolio-investment'",
+            &[campaign.as_uuid()],
+        )
+        .expect("the campaign's draws")
+        .get(0);
+    assert_eq!(drawn, 0, "a company rolls no dice over its investment");
+    assert_eq!(report.least_rate_ppm, 0);
     assert_eq!(report.campaign, campaign);
     assert_eq!(report.foundation_sha256, foundation.digest());
     assert_eq!(&report.tick_content_hash, content_hash);

@@ -28,7 +28,7 @@ use crate::spatial_reference_products::SpatialReferenceProducts;
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::TradeSet;
-use babylon_material_circuit::{CompanyConditionOrder, FinalDemandPrincipalId, SiteId};
+use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
 use babylon_tick::h3_runtime::MichiganDynamicHexFoundation;
 use std::collections::BTreeSet;
 use std::fmt::Formatter;
@@ -571,22 +571,14 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
                     Ok("national-world-v13")
                 }
                 ("national-world", Some(terms)) if terms.experiment.is_none() => {
-                    Ok(match terms.portfolio.condition_order {
-                        CompanyConditionOrder::FirstApplicable if policy.city_pd.is_some() => {
-                            "national-world-v12"
-                        }
-                        CompanyConditionOrder::FirstApplicable
-                            if policy.household_support_claimant.is_some() =>
-                        {
-                            "national-world-v11"
-                        }
-                        CompanyConditionOrder::HighDemandBeforeSpare => "national-world-v8",
-                        CompanyConditionOrder::FirstApplicable
-                            if policy.household_lifecycle.is_some() =>
-                        {
-                            "national-world-v10"
-                        }
-                        CompanyConditionOrder::FirstApplicable => "national-world-v9",
+                    Ok(if policy.city_pd.is_some() {
+                        "national-world-v12"
+                    } else if policy.household_support_claimant.is_some() {
+                        "national-world-v11"
+                    } else if policy.household_lifecycle.is_some() {
+                        "national-world-v10"
+                    } else {
+                        "national-world-v9"
                     })
                 }
                 ("national-company-scale-experiment", Some(terms))
@@ -601,19 +593,12 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
                         && input.city_pd.is_none()
                         && input.county_review.is_none() =>
                 {
-                    Ok(match terms.portfolio.condition_order {
-                        CompanyConditionOrder::FirstApplicable
-                            if policy.household_support_claimant.is_some() =>
-                        {
-                            "national-company-scale-v4"
-                        }
-                        CompanyConditionOrder::HighDemandBeforeSpare => "national-company-scale-v1",
-                        CompanyConditionOrder::FirstApplicable
-                            if policy.household_lifecycle.is_some() =>
-                        {
-                            "national-company-scale-v3"
-                        }
-                        CompanyConditionOrder::FirstApplicable => "national-company-scale-v2",
+                    Ok(if policy.household_support_claimant.is_some() {
+                        "national-company-scale-v4"
+                    } else if policy.household_lifecycle.is_some() {
+                        "national-company-scale-v3"
+                    } else {
+                        "national-company-scale-v2"
                     })
                 }
                 _ => Err(EconomicCatalogError::Identity),

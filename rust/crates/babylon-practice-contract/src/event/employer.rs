@@ -11,3 +11,7 @@ pub const EMPLOYER_RAISED_PAY: &str = "business/raised-pay";
 pub const EMPLOYER_CLOSED_WORKPLACE: &str = "business/closed-workplace";
 /// An employer that put in the money to open a closed workplace again (ADR314).
 pub const EMPLOYER_REOPENED_WORKPLACE: &str = "business/reopened-workplace";
+/// An employer that ordered machines for a workplace, before the machines ordered (ADR314 A19).
+pub const EMPLOYER_BOUGHT_MACHINES: &str = "business/bought-machines";
+/// An employer that chose machines that need fewer hours for the same work (PER-388).
+pub const EMPLOYER_MECHANIZED: &str = "business/mechanized";

@@ -18,8 +18,8 @@ use crate::national_economy::companies::{CensusDivision, CompanyBand, CompanyKey
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_material_circuit::{
-    CompanyCondition, CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence,
-    CompanyProcessPlan, FinalDemandPrincipalId, ProcessId, SiteId,
+    CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence, FinalDemandPrincipalId, ProcessId,
+    SiteId,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -636,26 +636,10 @@ impl SavedCompany {
 #[derive(Serialize, Deserialize)]
 struct Decision {
     label: String,
-    encounter: u32,
-    selected: String,
-    ticket: u64,
-    history: Vec<i128>,
+    /// The least rate of profit the company's script asked for, in millionths a period.
+    least_rate_ppm: u64,
     treasury: i128,
     processes: Vec<MeasuredProcess>,
-    original_weights: [u16; 4],
-    weights: [u16; 4],
-    feasible: [bool; 4],
-    condition: Condition,
-    plans: [Vec<Plan>; 4],
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize)]
-enum Condition {
-    Loss,
-    Replacement,
-    Spare,
-    UnmetDemand,
-    NoMatchingRow,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -665,19 +649,8 @@ struct MeasuredProcess {
     process: [u8; 32],
     /// Produced, capacity, unmet accepted, used service, replacement and expansion.
     quantities: [u64; 6],
-    /// Unit price, free cash and the budget from earnings.
-    micros: [i128; 3],
-}
-
-#[derive(Serialize, Deserialize)]
-struct Plan {
-    #[serde(with = "wire::site")]
-    site: SiteId,
-    process: [u8; 32],
-    replacement: u64,
-    expansion: u64,
-    #[serde(with = "wire::micros")]
-    funding: Currency,
+    /// Unit price, free cash, the budget from earnings, income and the money tied up.
+    micros: [i128; 5],
 }
 
 impl From<CompanyDecisionReport> for Decision {
@@ -685,10 +658,7 @@ impl From<CompanyDecisionReport> for Decision {
         let evidence = report.evidence;
         Self {
             label: report.company_label,
-            encounter: report.encounter_ordinal,
-            selected: report.selected_outcome,
-            ticket: report.draw_ticket,
-            history: evidence.history.iter().map(|x| x.micro_units()).collect(),
+            least_rate_ppm: report.least_rate_ppm,
             treasury: evidence.treasury_available.micro_units(),
             processes: evidence
                 .processes
@@ -704,32 +674,16 @@ impl From<CompanyDecisionReport> for Decision {
                         row.replacement,
                         row.expansion,
                     ],
-                    micros: [row.unit_price, row.free_cash, row.earnings_budget]
-                        .map(Currency::micro_units),
+                    micros: [
+                        row.unit_price,
+                        row.free_cash,
+                        row.earnings_budget,
+                        row.income,
+                        row.capital,
+                    ]
+                    .map(Currency::micro_units),
                 })
                 .collect(),
-            original_weights: evidence.original_weights,
-            weights: evidence.weights,
-            feasible: evidence.feasible,
-            condition: match evidence.condition {
-                CompanyCondition::Loss => Condition::Loss,
-                CompanyCondition::Replacement => Condition::Replacement,
-                CompanyCondition::Spare => Condition::Spare,
-                CompanyCondition::UnmetDemand => Condition::UnmetDemand,
-                CompanyCondition::NoMatchingRow => Condition::NoMatchingRow,
-            },
-            plans: evidence.plans.map(|plans| {
-                plans
-                    .into_iter()
-                    .map(|plan| Plan {
-                        site: plan.site,
-                        process: plan.process.as_bytes(),
-                        replacement: plan.replacement,
-                        expansion: plan.expansion,
-                        funding: plan.funding,
-                    })
-                    .collect()
-            }),
         }
     }
 }
@@ -741,37 +695,17 @@ impl Decision {
             foundation_sha256: frame.foundation,
             tick_content_hash: frame.tick_hash,
             company_label: self.label,
-            encounter_ordinal: self.encounter,
-            selected_outcome: self.selected,
-            draw_ticket: self.ticket,
             evidence: CompanyPortfolioEvidence {
                 company,
                 period: frame.period,
-                history: self
-                    .history
-                    .into_iter()
-                    .map(Currency::from_micro_units)
-                    .collect(),
                 treasury_available: Currency::from_micro_units(self.treasury),
                 processes: self
                     .processes
                     .into_iter()
                     .map(MeasuredProcess::evidence)
                     .collect(),
-                original_weights: self.original_weights,
-                weights: self.weights,
-                feasible: self.feasible,
-                condition: match self.condition {
-                    Condition::Loss => CompanyCondition::Loss,
-                    Condition::Replacement => CompanyCondition::Replacement,
-                    Condition::Spare => CompanyCondition::Spare,
-                    Condition::UnmetDemand => CompanyCondition::UnmetDemand,
-                    Condition::NoMatchingRow => CompanyCondition::NoMatchingRow,
-                },
-                plans: self
-                    .plans
-                    .map(|plans| plans.into_iter().map(Plan::evidence).collect()),
             },
+            least_rate_ppm: self.least_rate_ppm,
         }
     }
 }
@@ -780,7 +714,8 @@ impl MeasuredProcess {
     fn evidence(self) -> CompanyProcessEvidence {
         let [produced_batches, capacity_batches, unmet_accepted_units, used_service_batches, replacement, expansion] =
             self.quantities;
-        let [unit_price, free_cash, earnings_budget] = self.micros.map(Currency::from_micro_units);
+        let [unit_price, free_cash, earnings_budget, income, capital] =
+            self.micros.map(Currency::from_micro_units);
         CompanyProcessEvidence {
             site: self.site,
             process: ProcessId::from_bytes(self.process),
@@ -793,18 +728,8 @@ impl MeasuredProcess {
             unit_price,
             free_cash,
             earnings_budget,
-        }
-    }
-}
-
-impl Plan {
-    fn evidence(self) -> CompanyProcessPlan {
-        CompanyProcessPlan {
-            site: self.site,
-            process: ProcessId::from_bytes(self.process),
-            replacement: self.replacement,
-            expansion: self.expansion,
-            funding: self.funding,
+            income,
+            capital,
         }
     }
 }

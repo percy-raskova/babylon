@@ -119,9 +119,9 @@ pub use payments::{
     MAX_MONEY_TRANSFERS_PER_PERIOD,
 };
 pub use portfolio::{
-    CompanyCondition, CompanyConditionOrder, CompanyPortfolio, CompanyPortfolioEvidence,
-    CompanyPortfolioPolicy, CompanyPortfolioRegister, CompanyPortfolioSelection,
-    CompanyProcessEvidence, CompanyProcessPlan, COMPANY_PORTFOLIO_DOMAIN,
+    CompanyPortfolioEvidence, CompanyPortfolioPolicy, CompanyPortfolioRegister,
+    CompanyPortfolioSelection, CompanyProcessEvidence, CompanyProcessPlan,
+    COMPANY_PORTFOLIO_DOMAIN,
 };
 pub use recurring::*;
 pub use services::{

@@ -3,7 +3,7 @@
 use super::{
     ProductionHiringCut, ProductionHiringLimit, ProductionInputShort, ProductionPlanFall,
     ProductionRestartCause, ProductionRestartOutcome, ProductionServiceFall, ProductionStopCause,
-    ProductionWorkplaceCause,
+    ProductionTechniqueStage, ProductionTechniqueStep, ProductionWorkplaceCause,
 };
 use crate::michigan_economy;
 use crate::test_support;
@@ -58,7 +58,10 @@ fn a_close_where_nothing_acted_has_no_causes() {
             limit: HiringLimit::None,
         }),
     ];
-    assert_eq!(super::project(&receipts, |_, _| None, |_| None), Vec::new());
+    assert_eq!(
+        super::project(&receipts, |_, _| None, |_| None, Vec::new()),
+        Vec::new()
+    );
 }
 
 /// A close where a stop held one workplace, the restart failed a quiet one, a bound cut a third's hiring, a
@@ -133,6 +136,7 @@ fn each_rule_that_acted_and_each_short_input_and_falling_plan_is_read_by_workpla
         &receipts,
         |g, u| (g == good && u == unit).then(|| ("parts".to_owned(), "crates".to_owned())),
         |_| None,
+        Vec::new(),
     );
     assert_eq!(
         causes,
@@ -270,6 +274,7 @@ fn a_service_where_people_were_let_go_and_a_plan_of_nothing_where_people_work_ar
         &receipts,
         |_, _| Some(("care".to_owned(), "days".to_owned())),
         |_| Some((30, 2)),
+        Vec::new(),
     );
     // 10 people at 40 hours offer 400 hours: 13 batches of 30 hours, 2 days a batch.
     let fall = |made, asked| ProductionServiceFall {
@@ -294,6 +299,69 @@ fn a_service_where_people_were_let_go_and_a_plan_of_nothing_where_people_work_ar
                 services_fell: vec![fall(0, 0)],
                 ..ProductionWorkplaceCause::default()
             },
+        ]
+    );
+}
+
+/// One worker's row at `site`: at work at the open and at the close.
+fn staffed(site: SiteId, open: u64, close: u64) -> StaffingMemberReceipt {
+    let force = open.max(close);
+    StaffingMemberReceipt {
+        period: 3,
+        pool_id: StaffingPoolId::from_bytes(site.as_bytes()),
+        site_id: site,
+        unit_id: UnitId::from_bytes([8; 32]),
+        member: StaffingMemberBinding::try_new(
+            StaffingMemberId::from_bytes(site.as_bytes()),
+            FinalDemandPrincipalId::from_bytes([5; 32]),
+            "county:26163".parse().expect("the fixture county parses"),
+            force,
+        )
+        .expect("the fixture member is admitted"),
+        hours_per_person: 160,
+        opening_employed: open,
+        opening_reserve: force - open,
+        hires: close.saturating_sub(open),
+        separations: open.saturating_sub(close),
+        closing_employed: close,
+        closing_reserve: force - close,
+        next_opening_hours: close * 160,
+    }
+}
+
+#[test]
+fn a_step_taken_shows_at_once_and_one_long_in_use_only_where_people_went() {
+    let (paid, came, shed, grew) = (site(1), site(2), site(3), site(4));
+    let step = |stage| ProductionTechniqueStep {
+        process_id: "process".to_owned(),
+        stage,
+        hours_before: 100,
+        hours_after: 90,
+    };
+    let mut receipts = test_support::material_receipts(3);
+    receipts.staffing_members = vec![staffed(shed, 10, 9), staffed(grew, 9, 10)];
+    let causes = super::project(
+        &receipts,
+        |_, _| None,
+        |_| None,
+        vec![
+            (paid, step(ProductionTechniqueStage::PaidFor)),
+            (came, step(ProductionTechniqueStage::CameIn)),
+            (shed, step(ProductionTechniqueStage::InUse)),
+            (grew, step(ProductionTechniqueStage::InUse)),
+        ],
+    );
+    let expected = |site, stage| ProductionWorkplaceCause {
+        site_id: hex(site),
+        techniques: vec![step(stage)],
+        ..ProductionWorkplaceCause::default()
+    };
+    assert_eq!(
+        causes,
+        vec![
+            expected(paid, ProductionTechniqueStage::PaidFor),
+            expected(came, ProductionTechniqueStage::CameIn),
+            expected(shed, ProductionTechniqueStage::InUse),
         ]
     );
 }

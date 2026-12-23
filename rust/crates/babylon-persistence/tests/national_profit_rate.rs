@@ -5,7 +5,7 @@
 //! raises the composition.
 //!
 //! The country is the one a new game plays (`national_game_catalog_input`), under the campaign and session of
-//! `national_adjusted_tick.rs`. `PROFIT_MECHANIZE=1` turns mechanization on; `PROFIT_PERIODS` sets how many
+//! `national_adjusted_tick.rs`. `PROFIT_MECHANIZE=0` turns mechanization off; `PROFIT_PERIODS` sets how many
 //! closes (52 unless set); `PROFIT_SESSION` names another session; `PROFIT_OUT` names a file for the print; without it the
 //! print goes to standard output.
 //!
@@ -37,10 +37,10 @@ const HOUR: u128 = 1_000_000;
 /// The country a new game plays, with or without mechanization on reinvestment.
 fn capture(mechanize: bool) -> CapturedEconomicCatalog {
     let input = if mechanize {
-        economic_catalog::national_mechanized_game_catalog_input()
-            .expect("the game's defines with the side file parse")
-    } else {
         economic_catalog::national_game_catalog_input()
+    } else {
+        economic_catalog::national_unmechanized_game_catalog_input()
+            .expect("the game's defines with the switch off parse")
     };
     // The campaign and session of the country's own tick (`national_adjusted_tick.rs`), so the pair reads the
     // same country the ADR343 count plays.
@@ -302,9 +302,9 @@ fn session_name() -> String {
     std::env::var("PROFIT_SESSION").unwrap_or_else(|_| "adjusted/national-tick".into())
 }
 
-/// `PROFIT_MECHANIZE=1` turns on mechanization on reinvestment (PER-388) in the game's country.
+/// The game mechanizes; `PROFIT_MECHANIZE=0` turns mechanization on reinvestment (PER-388) off.
 fn mechanize_from_env() -> bool {
-    std::env::var("PROFIT_MECHANIZE").as_deref() == Ok("1")
+    std::env::var("PROFIT_MECHANIZE").as_deref() != Ok("0")
 }
 
 /// The processes standing past step 0, the steps they stand at in all, and those with a step pending.
@@ -343,6 +343,50 @@ fn at_work(live: &MaterialReplaySession<HypergraphStore>, labels: &Labels, scope
         }
     }
     format!("{employed:.0}")
+}
+
+/// The hours the game itself wrote to its capital bodies (ADR396) are this reading's, to the hour, and the rate its
+/// rule worked out from them is this reading's rate.
+fn the_game_reads_the_same(live: &MaterialReplaySession<HypergraphStore>, summed: &Summed) {
+    let scope = |scope| summed.producing.get(&scope).copied().unwrap_or_default();
+    let abroad = scope(Scope::Abroad)
+        .checked_add(scope(Scope::Dependencies))
+        .expect("the sums stay in range");
+    let graph = live.graph_session().graph();
+    let resolver = live.graph_session().stable_resolver();
+    for (name, read) in [
+        ("world", summed.world),
+        ("country", scope(Scope::Counties)),
+        ("abroad", abroad),
+    ] {
+        let body = resolver
+            .node_handle_by_local_name(&format!("capital-body-{name}"))
+            .expect("the game's capital body");
+        let field = |field: &str| {
+            GraphSubstrate::node_attribute(graph, body, &format!("capital-body/{field}"))
+                .expect("the body holds the field")
+        };
+        for (hours, held) in [
+            ("hours-worked", read.living),
+            ("hours-used", read.constant_used),
+            ("hours-paid", read.variable),
+            ("hours-advanced", read.capital_advanced),
+        ] {
+            assert_eq!(
+                format!("{:.0}", field(hours)),
+                (held / HOUR).to_string(),
+                "{name} {hours}"
+            );
+        }
+        let ppm = read
+            .profit_rate_on_capital()
+            .map_or_else(|| "0".to_owned(), |rate| rate.to_string());
+        let written = field("profit-rate") * 1.0e6;
+        assert!(
+            (written - ppm.parse::<f64>().expect("a whole number")).abs() < 2.0,
+            "{name}: the rule wrote {written} for {ppm}"
+        );
+    }
 }
 
 /// The steps each industry has opened, in the order of its definitions.
@@ -402,6 +446,7 @@ fn run_as(mechanize: bool, periods: u64) -> Run {
     for _ in 0..periods {
         let period = advance(&mut live, &mut reading);
         let summed = sum(&labels, &period);
+        the_game_reads_the_same(&live, &summed);
         let (stepped, steps_taken, pending) = steps(&live);
         let counties = summed
             .producing

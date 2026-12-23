@@ -86,6 +86,14 @@ ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn:
     The composition rises throughout; the exploitation of labour rises with it
     and in some periods outweighs it, the first of the counteracting causes of
     chapter 14. Four years are too short to call either the tendency.
+
+    These 52-period figures were read before R7. With R7 one pair of games of
+    26 periods has been played, and it is mixed: the counties have 4 to 8
+    million more at work than without R7 in periods 18 to 23, and 2.7 million
+    fewer at period 26 (147.9 million against 150.6). One pair does not say
+    whether R7 raises or lowers jobs; it is kept because a stepped machine
+    does less work, not because of the count. The 52 periods are to be played
+    again with it.
   alternatives_rejected:
     - >-
       Work out the rate in the reader or the client: the game would show a

@@ -17,7 +17,8 @@ use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::{
-    AdjustmentReceipt, HiringLimit, MaterialCatalog, PeriodOrders, ProcessId, RestartTest, StopHold,
+    AdjustmentReceipt, HiringLimit, MaterialCatalog, PeriodOrders, ProcessId, RestartTest, SiteId,
+    StopHold,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
@@ -329,7 +330,7 @@ impl TickReaders {
             admitted_worth: i128,
             short_of_cash: i128,
             short_of_budget: i128,
-            idle_cash: BTreeMap<babylon_material_circuit::SiteId, i128>,
+            idle_cash: BTreeMap<SiteId, i128>,
             steps: u64,
             stepped: u64,
         }

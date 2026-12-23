@@ -3450,14 +3450,14 @@ fn captured_game() -> CapturedEconomicCatalog {
 /// The game's country, or with `BABYLON_TICK_MECHANIZE=0` the same country in which no business mechanizes (ADR396),
 /// so that a pair of readings shows what machines do.
 fn played_game() -> CapturedEconomicCatalog {
-    if std::env::var("BABYLON_TICK_MECHANIZE").as_deref() != Ok("0") {
-        return captured_game();
-    }
     const TERMS: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/scenarios/national-rebuilt/mechanization.toml"
     ));
     const ON: &str = "mechanize_on_reinvest = true";
+    if std::env::var("BABYLON_TICK_MECHANIZE").as_deref() != Ok("0") {
+        return captured_game();
+    }
     let defines = String::from_utf8(game_defines()).expect("the game's defines are text");
     assert_eq!(defines.matches(ON).count(), 1, "the game's one switch");
     captured_from(

@@ -612,7 +612,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     if let Some(news) = &homes.evictions {
         bulletin.tell(news);
     }
-    if homes != super::tenants::HomesNews::default() {
+    if homes.any() {
         bulletin.link(
             &scope.session,
             dispatch.period,

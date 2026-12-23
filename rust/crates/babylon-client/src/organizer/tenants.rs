@@ -246,6 +246,13 @@ pub(super) struct HomesNews {
     pub(super) evictions: Option<String>,
 }
 
+impl HomesNews {
+    /// Whether the period had any news of homes.
+    pub(super) const fn any(&self) -> bool {
+        !self.strikes.is_empty() || self.evictions.is_some()
+    }
+}
+
 fn households(count: u64) -> String {
     format!(
         "{} {}",

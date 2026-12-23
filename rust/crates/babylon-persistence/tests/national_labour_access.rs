@@ -138,15 +138,15 @@ fn session(mods: &ModRules) -> Live {
         .expect("a typed session")
 }
 
-/// The first period with nothing limited: every region sends goods, and the home measures are of the size they should be.
+/// The first period, before the mod's limits act: every region sends goods, and the home measures are of the size they should be.
 fn an_open_world(live: &Live) -> (BTreeMap<ForeignCounterpart, u64>, (u64, u64)) {
     let sent = read(live, labour_access::SHIPPED_GRAMS);
     assert!(
         sent.values().all(|grams| *grams > 0),
         "every region sends the country goods: {sent:?}"
     );
-    let limited = read(live, labour_access::LIMITED);
-    assert!(limited.values().all(|on| *on == 0), "{limited:?}");
+    let since = read(live, labour_access::LIMITED_SINCE);
+    assert!(since.values().all(|period| *period == 0), "{since:?}");
     let home = home(live);
     // Of 330 million residents about half are at work, and a person's food and clothes cost a period from some
     // tens to some hundreds of dollars.

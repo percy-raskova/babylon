@@ -26,7 +26,7 @@
 
 use babylon_interface::kit::{card_table, missing_state, TooltipAnchor};
 use babylon_interface::theme::{
-    text, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12, SPACE_4,
+    text, ColorToken, InterfaceFonts, Theme, ThemedBackground, TypeStyle, SPACE_4, SPACE_8,
 };
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -37,10 +37,11 @@ use bevy::state::state_scoped::DespawnOnExit;
 use bevy::window::PrimaryWindow;
 
 use super::drawn::{self, PartsDrawn};
-use super::mapping::{ClassScene, SceneNode};
+use super::mapping::{ClassScene, FlowEnd, FlowMedium, SceneNode};
 use super::scene::{self, ClassSceneModel, ClassesCamera};
 use super::survival;
 use super::tooltip::Tip;
+use super::visuals;
 use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::SurfaceId;
@@ -49,15 +50,31 @@ use crate::navigation::Workspace;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverViewport;
 
+/// The name of the plate.
+const PLATE_TITLE: &str = "The body of Wayne County";
 /// The line over the words that stand in place of the graph.
 const MISSING_KIND: &str = "Class hypergraph · Wayne County";
-/// The gap between the centre of a small node and the top of its label, in window pixels.
-const LABEL_DROP: f32 = 10.0;
+/// The gap between the foot of a node and the top of its label, in window pixels.
+const LABEL_DROP: f32 = 3.0;
 /// How near the pointer must be to the centre of a node to pin its label, in window pixels.
 const HOVER_REACH: f32 = 48.0;
 /// The gap between the pinned label and the edge of the scene it stands against, in window
 /// pixels.
 const TOOLTIP_MARGIN: f32 = 16.0;
+
+/// How far the words at the corners of the plate stand in from its edge, clear of its printed frame.
+const PLATE_MARGIN: f32 = 32.0;
+
+/// The paper either side of the words of a label.
+const SLIP_PADDING: f32 = 5.0;
+
+/// The width of the ink in the key of the plate, and its height for a flow and for a tendril.
+const KEY_WIDTH: f32 = 26.0;
+const KEY_HEIGHT: f32 = 6.0;
+const KEY_THREAD: f32 = 2.0;
+
+/// What the name of a workplace in the county ends in.
+const HERE: &str = " · in county";
 
 /// The root of the overlay.
 #[derive(Component)]
@@ -106,6 +123,7 @@ pub(crate) struct SceneNote;
 /// left and its lower edge. A label takes `Val::Auto` for both, and follows its node.
 fn pinned(left: Val, bottom: Val) -> impl Bundle {
     Node {
+        padding: UiRect::axes(px(SLIP_PADDING), Val::ZERO),
         position_type: PositionType::Absolute,
         left,
         bottom,
@@ -142,9 +160,12 @@ impl NodeLabel {
 }
 
 /// The words of a node's label at a glance: its name alone, so the labels of a crowded scene
-/// stand clear of one another. The figures show while the pointer pins the label.
+/// stand clear of one another. A workplace in the county is where it is expected, so only one
+/// outside it says where it stands. The figures and the whole name show while the pointer pins the
+/// label.
 pub(crate) fn glance_text(node: &SceneNode) -> String {
-    node.name.clone()
+    let name = node.name.as_str();
+    name.strip_suffix(HERE).unwrap_or(name).to_owned()
 }
 
 /// The lines of a node's pinned label: its name, its measured amount, and a class's hours.
@@ -163,9 +184,9 @@ fn spawn_label(
     fonts: &InterfaceFonts,
 ) {
     let (style, token) = match node.kind {
-        NodeKind::Class => (TypeStyle::BodySmStrong, ColorToken::Ink),
+        NodeKind::Class => (TypeStyle::Nameplate, ColorToken::Print),
         NodeKind::WorkforceGroup | NodeKind::Owner | NodeKind::OtherOwners => {
-            (TypeStyle::Caption, ColorToken::InkMuted)
+            (TypeStyle::Caption, ColorToken::Print)
         }
     };
     commands.spawn((
@@ -175,15 +196,100 @@ fn spawn_label(
             kind: node.kind,
             size: node.size,
             glance: text::displayed(style, &glance_text(node)),
-            full: text::displayed(style, &label_text(node)),
+            full: label_text(node).replacen(&node.name, &text::displayed(style, &node.name), 1),
         },
         text::text(&theme, fonts, style, token, &glance_text(node)),
         TextLayout::justify(Justify::Center),
+        // A slip of the plate's own paper, so no line of the graph runs through the words.
+        BackgroundColor(theme.color(ColorToken::Paper)),
+        ThemedBackground(ColorToken::Paper),
         pinned(Val::Auto, Val::Auto),
         Visibility::Hidden,
         TooltipAnchor(Tip::Node(node.id.clone()).key()),
         ChildOf(root),
     ));
+}
+
+/// Prints the name of the plate at its upper left, and under it the ink of each flow the plate shows.
+fn spawn_title(
+    commands: &mut Commands,
+    root: Entity,
+    scene: &ClassScene,
+    theme: Theme,
+    fonts: &InterfaceFonts,
+) {
+    let carries = |medium| {
+        scene
+            .flows
+            .iter()
+            .any(|flow| flow.from != FlowEnd::Periphery && flow.medium() == medium)
+    };
+    let reaches_in = scene
+        .flows
+        .iter()
+        .any(|flow| flow.from == FlowEnd::Periphery && flow.medium() == FlowMedium::Hours);
+    let keys = [
+        (
+            carries(FlowMedium::Hours),
+            FlowMedium::Hours,
+            KEY_HEIGHT,
+            "Hours of work",
+        ),
+        (
+            carries(FlowMedium::Money),
+            FlowMedium::Money,
+            KEY_HEIGHT,
+            "Money",
+        ),
+        (
+            reaches_in,
+            FlowMedium::Hours,
+            KEY_THREAD,
+            "Hours drawn in from the periphery",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(shown, ink, height, words)| shown.then_some((ink, height, words)));
+    commands
+        .spawn((
+            OverlayPart,
+            card_table::headed(card_table::file(SPACE_4), PLATE_MARGIN),
+            Pickable::IGNORE,
+            ChildOf(root),
+        ))
+        .with_children(|lines| {
+            lines.spawn((
+                text::text(
+                    &theme,
+                    fonts,
+                    TypeStyle::CardHeading,
+                    ColorToken::Print,
+                    PLATE_TITLE,
+                ),
+                Pickable::IGNORE,
+            ));
+            for (ink, height, words) in keys {
+                lines
+                    .spawn((card_table::rank(SPACE_8), Pickable::IGNORE))
+                    .with_children(|line| {
+                        line.spawn((
+                            card_table::high(card_table::wide(Node::default(), KEY_WIDTH), height),
+                            BackgroundColor(visuals::medium_colour(ink)),
+                            Pickable::IGNORE,
+                        ));
+                        line.spawn((
+                            text::text(
+                                &theme,
+                                fonts,
+                                TypeStyle::BodySmStrong,
+                                ColorToken::Print,
+                                words,
+                            ),
+                            Pickable::IGNORE,
+                        ));
+                    });
+            }
+        });
 }
 
 /// Spawns the note of the scene in the lower left corner of the overlay. It stands in the corner as a
@@ -204,7 +310,7 @@ fn spawn_note(
         .spawn((
             OverlayPart,
             SceneNote,
-            card_table::cornered(card_table::file(SPACE_4), SPACE_12),
+            card_table::cornered(card_table::file(SPACE_4), PLATE_MARGIN),
             Pickable::IGNORE,
             ChildOf(root),
         ))
@@ -215,7 +321,7 @@ fn spawn_note(
                         &theme,
                         fonts,
                         TypeStyle::BodySmStrong,
-                        ColorToken::Gold,
+                        ColorToken::PrintRed,
                         "What the arrows show",
                     ),
                     TooltipAnchor(Tip::Arrows.key()),
@@ -227,7 +333,7 @@ fn spawn_note(
                         &theme,
                         fonts,
                         TypeStyle::Caption,
-                        ColorToken::InkMuted,
+                        ColorToken::PrintMuted,
                         &note,
                     ),
                     Pickable::IGNORE,
@@ -285,6 +391,7 @@ fn fill(
                 spawn_label(&mut commands, root, node, theme, fonts);
             }
             if let Some(scene) = scene {
+                spawn_title(&mut commands, root, scene, theme, fonts);
                 spawn_note(&mut commands, root, scene, theme, fonts);
             }
         }
@@ -295,14 +402,10 @@ fn fill(
 /// The top-left corner of a label of `size` for a node the camera sees at `anchor`, measured
 /// from the corner of the scene's rectangle. All three are in window pixels.
 ///
-/// The label of a class is centred on its hull, which the eye sees through. The label of a
-/// smaller node hangs under its centre. A label whose node stands near an edge of the
+/// The label hangs under the node, whose radius on screen is `reach`. A label whose node stands near an edge of the
 /// rectangle moves inside it, so the overlay never cuts a label off.
-pub(crate) fn label_corner(anchor: Vec2, size: Vec2, kind: NodeKind, bounds: Rect) -> Vec2 {
-    let top = match kind {
-        NodeKind::Class => anchor.y - size.y * 0.5,
-        NodeKind::WorkforceGroup | NodeKind::Owner | NodeKind::OtherOwners => anchor.y + LABEL_DROP,
-    };
+pub(crate) fn label_corner(anchor: Vec2, size: Vec2, reach: f32, bounds: Rect) -> Vec2 {
+    let top = anchor.y + reach + LABEL_DROP;
     let corner = Vec2::new(anchor.x - size.x * 0.5, top) - bounds.min;
     let room = (bounds.size() - size).max(Vec2::ZERO);
     corner.clamp(Vec2::ZERO, room)
@@ -435,6 +538,7 @@ impl View<'_, '_> {
         let Some(((bounds, window), (camera, transform))) = seen else {
             return Vec::new();
         };
+        let up = transform.up();
         let transform = GlobalTransform::from(*transform);
         let mut labels: Vec<_> = sizes
             .iter()
@@ -442,7 +546,16 @@ impl View<'_, '_> {
                 let size = computed.size() / window.scale_factor();
                 let centre = *self.positions.nodes.get(&label.node)?;
                 let anchor = camera.world_to_viewport(&transform, centre).ok()?;
-                let corner = label_corner(anchor, size, label.kind, bounds);
+                let radius = self
+                    .positions
+                    .radii
+                    .get(&label.node)
+                    .copied()
+                    .unwrap_or(0.0);
+                let edge = camera
+                    .world_to_viewport(&transform, centre + up * radius)
+                    .ok()?;
+                let corner = label_corner(anchor, size, anchor.distance(edge), bounds);
                 (size.min_element() > 0.0).then_some((
                     entity,
                     LabelBox {
@@ -557,23 +670,15 @@ mod tests {
     use crate::classes::mapping::{fixture, ClassScene};
 
     #[test]
-    fn a_class_label_is_centred_on_its_node_and_a_small_label_hangs_under_it() {
+    fn a_label_hangs_under_its_node_however_wide_the_node_is() {
         let bounds = Rect::new(100.0, 50.0, 900.0, 650.0);
         let anchor = Vec2::new(500.0, 350.0);
         let size = Vec2::new(120.0, 40.0);
-        assert_eq!(
-            label_corner(anchor, size, NodeKind::Class, bounds),
-            Vec2::new(340.0, 280.0),
-            "the corner is measured from the corner of the scene"
-        );
-        for kind in [
-            NodeKind::WorkforceGroup,
-            NodeKind::Owner,
-            NodeKind::OtherOwners,
-        ] {
+        for reach in [0.0, 12.0, 60.0] {
             assert_eq!(
-                label_corner(anchor, size, kind, bounds),
-                Vec2::new(340.0, 300.0 + LABEL_DROP)
+                label_corner(anchor, size, reach, bounds),
+                Vec2::new(340.0, 300.0 + reach + LABEL_DROP),
+                "the corner is measured from the corner of the scene"
             );
         }
     }
@@ -584,28 +689,18 @@ mod tests {
         let size = Vec2::new(120.0, 30.0);
         // A small node by the right and the lower edge: its label hangs inside both.
         assert_eq!(
-            label_corner(
-                Vec2::new(490.0, 345.0),
-                size,
-                NodeKind::WorkforceGroup,
-                bounds
-            ),
+            label_corner(Vec2::new(490.0, 345.0), size, 8.0, bounds),
             Vec2::new(280.0, 270.0)
         );
-        // A class by the left and the upper edge.
+        // A node above the upper edge, by the left one.
         assert_eq!(
-            label_corner(Vec2::new(105.0, 52.0), size, NodeKind::Class, bounds),
+            label_corner(Vec2::new(105.0, 20.0), size, 0.0, bounds),
             Vec2::ZERO
         );
         // A label wider than the scene keeps its left edge on the scene's.
         assert_eq!(
-            label_corner(
-                Vec2::new(300.0, 200.0),
-                Vec2::new(500.0, 30.0),
-                NodeKind::Class,
-                bounds
-            ),
-            Vec2::new(0.0, 135.0)
+            label_corner(Vec2::new(300.0, 200.0), Vec2::new(500.0, 30.0), 0.0, bounds),
+            Vec2::new(0.0, 150.0 + LABEL_DROP)
         );
     }
 

@@ -213,6 +213,11 @@ screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact, `organizer/
 for the lines and `Tip::Arrows` in
 `classes/tooltip.rs` for the class arrows. Keep on the screen only what the player cannot undo.
 
+**The plate of the classes.** `classes/scene.rs` hangs one printed sheet behind the graph
+(`PlateSheet`) and gives every body a contour. Every colour there is a printing ink of
+`observer_theme.rs`, deep enough to read on paper, and the camera's own tone mapping is off so that
+an ink on the plate is the ink in the file. A label stands on a slip of the same paper.
+
 **Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
 painter of your own.
 

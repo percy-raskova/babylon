@@ -32,7 +32,7 @@ macro_rules! sheet {
     };
 }
 
-const EMBEDDED_SHEETS: [(&str, &[u8]); 11] = [
+const EMBEDDED_SHEETS: [(&str, &[u8]); 12] = [
     sheet!("handbill.png"),
     sheet!("form.png"),
     sheet!("ticket.png"),
@@ -44,6 +44,7 @@ const EMBEDDED_SHEETS: [(&str, &[u8]); 11] = [
     sheet!("back-state.png"),
     sheet!("glyphs.png"),
     sheet!("table.png"),
+    sheet!("plate.png"),
 ];
 
 /// What a card is made of. The material, its outline and its printed rules say the family before a word of it is read.
@@ -194,6 +195,7 @@ pub struct CardPrints {
     steel: Handle<Image>,
     glyphs: Handle<Image>,
     table: Handle<Image>,
+    plate: Handle<Image>,
 }
 
 impl CardPrints {
@@ -216,6 +218,12 @@ impl CardPrints {
     #[must_use]
     pub const fn table(&self) -> &Handle<Image> {
         &self.table
+    }
+
+    /// The sheet of an anatomy plate: aged paper with a printed frame.
+    #[must_use]
+    pub const fn plate(&self) -> &Handle<Image> {
+        &self.plate
     }
 
     /// A glyph, white until it is given a colour.
@@ -352,6 +360,7 @@ pub(super) fn install_embedded(app: &mut App) {
         steel: load("back-state.png"),
         glyphs: load("glyphs.png"),
         table: load("table.png"),
+        plate: load("plate.png"),
     };
     app.insert_resource(prints);
 }

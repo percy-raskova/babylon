@@ -110,6 +110,17 @@ pub fn printed(node: Node, stock: CardStock) -> Node {
     }
 }
 
+/// `node`, in the upper left corner of what it stands on, `inset` pixels in from its edges.
+#[must_use]
+pub fn headed(node: Node, inset: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(inset),
+        top: Val::Px(inset),
+        ..node
+    }
+}
+
 /// `node`, in the upper right corner of what it stands on, `inset` pixels in from its edges.
 #[must_use]
 pub fn pinned(node: Node, inset: f32) -> Node {

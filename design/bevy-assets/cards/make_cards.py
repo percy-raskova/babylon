@@ -153,6 +153,9 @@ def main() -> None:
     card_sheets.table().quantize(64, dither=Image.Dither.NONE).save(
         RUNTIME / "table.png", optimize=True
     )
+    card_sheets.plate().quantize(48, dither=Image.Dither.NONE).save(
+        RUNTIME / "plate.png", optimize=True
+    )
     card_sounds.main()
     (card_prints.REPOSITORY / "design/bevy-assets/cards/cards.toml").write_text(record())
 

@@ -15,7 +15,6 @@ use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::content_digest;
 use babylon_practice_contract::{PracticeId, VerbMode, VerbStem};
 use serde_json::Value;
-use std::path::Path;
 
 const PRACTICE_PRELUDE: &str = include_str!("../content/declarations/organization-practice.bscn");
 const PRACTICE_SCENARIO: &str =
@@ -23,38 +22,6 @@ const PRACTICE_SCENARIO: &str =
 const PRACTICE_SCHEMA: &str = include_str!("../../../../contracts/practice_budget_topology.yaml");
 const VECTOR_CORPUS: &str =
     include_str!("../../../../contracts/practice_budget_topology_vectors.jsonl");
-
-const PROMOTED_FIELDS: [&str; 6] = [
-    "organization/kind",
-    "organization/active",
-    "organization/cadre-level",
-    "organization/cohesion",
-    "organization/consciousness-tendency",
-    "organization/action-budget",
-];
-
-const PROMOTED_SCENARIOS: [(&str, &str); 8] = [
-    (
-        "community/carrier-collision",
-        "community-carrier-collision-conformance.bscn",
-    ),
-    ("community/conformance", "community-conformance.bscn"),
-    (
-        "community/cost-modifier",
-        "community-cost-modifier-conformance.bscn",
-    ),
-    (
-        "community/decay-arc",
-        "community-decay-arc-conformance.bscn",
-    ),
-    (
-        "community/degenerate",
-        "community-degenerate-conformance.bscn",
-    ),
-    ("community/empty", "community-empty-conformance.bscn"),
-    ("community/floor", "community-floor-conformance.bscn"),
-    ("community/tie", "community-tie-conformance.bscn"),
-];
 
 fn load_contract(prelude: &str, scenario: &str) -> LoadedScenario {
     let mut graph = MemoryGraph::new();
@@ -294,41 +261,6 @@ fn prelude_composition_is_ordered_and_bounded() {
             compose_declaration_preludes(&[invalid]).is_err(),
             "{invalid:?}"
         );
-    }
-}
-
-#[test]
-fn all_promoted_scenarios_use_the_shared_prelude() {
-    let content_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("content");
-    let manifest =
-        std::fs::read_to_string(content_root.join("content-sets.toml")).expect("content manifest");
-    for (set_id, scenario_path) in PROMOTED_SCENARIOS {
-        let scenario = std::fs::read_to_string(content_root.join("scenarios").join(scenario_path))
-            .expect("promoted scenario");
-        assert!(manifest.contains(&format!("id        = \"{set_id}\"")));
-        let row_start = manifest
-            .find(&format!("id        = \"{set_id}\""))
-            .expect("manifest row");
-        let row = &manifest[row_start..];
-        let row_end = row[1..]
-            .find("[[set]]")
-            .map_or(row.len(), |index| index + 1);
-        assert!(
-            row[..row_end].contains("declarations/organization-practice.bscn"),
-            "{set_id}"
-        );
-        for enum_name in ["OrgKind", "ConsciousnessTendency"] {
-            assert!(
-                !scenario.contains(&format!("(defenum {enum_name} ")),
-                "{set_id}"
-            );
-        }
-        for field in PROMOTED_FIELDS {
-            assert!(
-                !scenario.contains(&format!("(deffield {field} ")),
-                "{set_id}: {field}"
-            );
-        }
     }
 }
 

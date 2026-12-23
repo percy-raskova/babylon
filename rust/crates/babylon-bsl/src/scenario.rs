@@ -1672,8 +1672,8 @@ fn load_ratio_defconst(
         // itself a `Ratio`, whose constructor already refused a
         // non-positive value (and the reader's `E-LEX-027` refused it
         // earlier still) — re-checking it would be provably redundant, the
-        // same class of already-guaranteed check D-4 of
-        // `content/rules/lifecycle.bsl` records rather than re-asserting.
+        // same class of already-guaranteed check that D-4 of the retired
+        // `lifecycle.bsl` recorded rather than re-asserted.
         if value.get() <= floor.get() {
             return Err(coded_err(
                 "E-LOAD-052",
@@ -3275,7 +3275,7 @@ mod tests {
     fn a_scaled_literal_seeds_correctly_into_each_unit_interval_type() {
         // Exact-bit pins, NOT a tolerance. A `< 1e-12` comparison here would
         // hide exactly the transcription error it would appear to absorb —
-        // the repo's own rule (`vitality_conformance.rs`). The conversion
+        // the repo's own rule. The conversion
         // CONTRACT `attribute_value_unit_interval`'s doc comment documents is
         // bit-for-bit IEEE-754, not approximately-equal.
         //
@@ -4535,7 +4535,7 @@ mod tests {
         // A scenario with NO defenum/enum-deffield forms loads exactly as
         // it did before this train — an untouched, empty `EnumRegistry`.
         // `tick_goldens.rs` re-proves this at the byte level for
-        // vitality-conformance.bscn on every run; this is the same claim
+        // the engine's smallest fixture on every run; this is the same claim
         // at the unit level, for the fixture this test module already uses.
         let mut first = MemoryGraph::new();
         let mut second = MemoryGraph::new();

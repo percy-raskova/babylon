@@ -21,7 +21,7 @@ RATCHET_LINE = (
         ("rust/wiring.toml", True),
         ("rust/crates/babylon-tick/src/phase_order.rs", True),
         ("rust/crates/extra/Cargo.toml", True),
-        ("rust/crates/babylon-tick/content/rules/community.bsl", True),
+        ("rust/crates/babylon-tick/content/rules/control-ratio.bsl", True),
         ("content/scenarios/michigan/strike.bsl", True),
         ("docs/agents/wiring-gate.md", False),
         ("tools/wiring_gate.py", False),

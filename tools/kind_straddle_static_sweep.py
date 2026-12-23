@@ -37,14 +37,10 @@ CONTENT_SCENARIOS = REPO_ROOT / "rust/crates/babylon-tick/content/scenarios"
 # #491 T1's D183 sweep walked and that still exist. Add a row by hand when a
 # new pack lands.
 RULE_SCENARIO_PAIRS = [
-    ("lifecycle.bsl", "lifecycle-conformance.bscn"),
     ("decomposition.bsl", "decomposition-conformance.bscn"),
     ("control-ratio.bsl", "control-ratio-conformance.bscn"),
     ("dispossession.bsl", "dispossession-conformance.bscn"),
     ("metabolism.bsl", "metabolism-conformance.bscn"),
-    ("territory.bsl", "territory-conformance.bscn"),
-    ("fundamental-theorem.bsl", "two-classes.bscn"),
-    ("vitality.bsl", "vitality-conformance.bscn"),
 ]
 
 

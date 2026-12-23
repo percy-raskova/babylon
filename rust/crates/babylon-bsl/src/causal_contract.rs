@@ -295,24 +295,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-04",
         adr: "ADR342",
     },
-    governed_attribution("community/c00-census-reset", RuleRole::Mechanic),
-    governed_attribution("community/c01-member-census", RuleRole::Mechanic),
-    governed_attribution("community/c02-org-weight-reset", RuleRole::Mechanic),
-    governed_attribution("community/c03f-org-weight-push", RuleRole::Mechanic),
-    governed_attribution("community/c03l-org-weight-push", RuleRole::Mechanic),
-    governed_attribution("community/c03r-org-weight-push", RuleRole::Mechanic),
-    governed_attribution(
-        "community/c04-community-contribution-push",
-        RuleRole::Mechanic,
-    ),
-    governed_attribution("community/c05-normalize", RuleRole::Mechanic),
-    governed_attribution("community/c06a-floor-dispatch", RuleRole::Mechanic),
-    governed_attribution("community/c06b-floor-redistribute", RuleRole::Mechanic),
-    governed_attribution("community/c07-contestation", RuleRole::Mechanic),
-    governed_attribution("community/c08-dominant-tendency", RuleRole::Mechanic),
-    governed_attribution("community/c09-cost-modifier-reset", RuleRole::Mechanic),
-    governed_attribution("community/c10-cost-modifier-accumulate", RuleRole::Mechanic),
-    governed_attribution("community/c11-state-decay", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "company/portfolio-evidence",
         role: RuleRole::Mechanic,
@@ -348,7 +330,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-17",
         adr: "ADR365",
     },
-    governed_attribution("economics/fundamental-theorem", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "g4-workforce-staffing",
         role: RuleRole::Mechanic,
@@ -362,7 +343,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
     governed_attribution("imperial-rent/r02-extraction-credit", RuleRole::Mechanic),
     governed_attribution("imperial-rent/r03-tribute", RuleRole::Mechanic),
     governed_attribution("imperial-rent/r04-tribute-credit", RuleRole::Mechanic),
-    governed_attribution("lifecycle/dpd-circuit", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "material/period",
         role: RuleRole::Mechanic,
@@ -396,14 +376,8 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-10-29",
         adr: "ADR291",
     },
-    GovernedRuleAttribution {
-        rule_id: "struggle/spark-mechanic",
-        role: RuleRole::Mechanic,
-        evidence: EvidenceClass::Designed,
-        owner: PROBABILITY_OWNER,
-        date: PROBABILITY_DATE,
-        adr: PROBABILITY_ADR,
-    },
+    // The engine's own choice fixture, not a game rule: see its row in
+    // `GOVERNED_EFFECT_ALLOWANCES`.
     GovernedRuleAttribution {
         rule_id: "struggle/spark-recognizer",
         role: RuleRole::Recognizer,
@@ -412,12 +386,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: PROBABILITY_DATE,
         adr: PROBABILITY_ADR,
     },
-    governed_attribution("territory/p1-heat-dynamics", RuleRole::Mechanic),
-    governed_attribution("territory/p2-eviction-pipeline", RuleRole::Mechanic),
-    governed_attribution("territory/p3-spillover", RuleRole::Mechanic),
-    governed_attribution("territory/p4-camp-decay", RuleRole::Mechanic),
-    governed_attribution("territory/p4-penal-suppression", RuleRole::Mechanic),
-    governed_attribution("vitality/subsistence-and-death", RuleRole::Mechanic),
     governed_attribution("vitality/subsistence-clearing", RuleRole::Mechanic),
     governed_attribution("vitality/subsistence-mortality", RuleRole::Mechanic),
     GovernedRuleAttribution {
@@ -651,6 +619,9 @@ pub const GOVERNED_EFFECT_ALLOWANCES: &[GovernedEffectAllowance] = &[
         date: RECOGNITION_DATE,
         adr: RECOGNITION_ADR,
     },
+    // No game rule uses this row. `:projects-kernel` is legal only on a recognizer, and a recognizer
+    // is default-deny, so the engine's own choice fixture
+    // (`babylon-tick/tests/fixtures/engine_choice_recognizer.bsl`) needs one allowed event.
     GovernedEffectAllowance {
         rule_id: "struggle/spark-recognizer",
         role: RuleRole::Recognizer,
@@ -1599,7 +1570,7 @@ mod tests {
     #[test]
     fn governed_evidence_cannot_be_relabelled_by_content() {
         let ast = rule(
-            "(rule economics/fundamental-theorem :role mechanic :evidence designed \
+            "(rule economics/class-fundamental-theorem :role mechanic :evidence designed \
              :material-basis \"evidence relabelling probe\" :fuel 8 (bindings) (effects))",
         );
         let contract = parse_rule_contract(&ast).expect("the authored rule contract parses");
@@ -1607,7 +1578,7 @@ mod tests {
             validate_governed_attribution(&contract)
                 .expect_err("the malformed input is rejected by `validate_governed_attribution`"),
             ContractError::GovernedAttributionMismatch {
-                rule_id: "economics/fundamental-theorem".to_owned(),
+                rule_id: "economics/class-fundamental-theorem".to_owned(),
                 expected_role: RuleRole::Mechanic,
                 actual_role: RuleRole::Mechanic,
                 expected_evidence: EvidenceClass::Derived,
@@ -1824,13 +1795,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 78);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 31);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            72
+            25
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1870,7 +1841,6 @@ mod tests {
                 "welfare/county-review-session" => {
                     (EvidenceClass::Designed, "2026-11-19", "ADR301")
                 }
-                "struggle/spark-mechanic" => (EvidenceClass::Designed, "2026-09-01", "ADR248"),
                 "struggle/spark-recognizer" => (EvidenceClass::Derived, "2026-09-01", "ADR248"),
                 _ => (EvidenceClass::Derived, "2026-08-23", "ADR224"),
             };

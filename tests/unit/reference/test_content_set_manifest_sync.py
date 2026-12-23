@@ -78,16 +78,6 @@ ORGANIZATION_PRACTICE_PRELUDE = "declarations/organization-practice.bscn"
 ORGANIZATION_PRACTICE_CONTRACT_CONSUMER = (
     "rust/crates/babylon-tick/tests/organization_practice_contract.rs"
 )
-PROMOTED_PRACTICE_SET_IDS = (
-    "community/carrier-collision",
-    "community/conformance",
-    "community/cost-modifier",
-    "community/decay-arc",
-    "community/degenerate",
-    "community/empty",
-    "community/floor",
-    "community/tie",
-)
 
 
 def _read_manifest() -> dict[str, object]:
@@ -325,18 +315,8 @@ class TestTheManifestHasRowsAtAll:
         ]
 
 
-class TestOrganizationPracticePreludePromotion:
-    """The eight promoted sets must each declare the shared practice prelude."""
-
-    def test_each_promoted_set_declares_the_practice_prelude(self) -> None:
-        rows = {str(row["id"]): row for row in _rows()}
-        for set_id in PROMOTED_PRACTICE_SET_IDS:
-            assert set_id in rows, f"missing promoted content set: {set_id}"
-            prelude = rows[set_id]["prelude"]
-            assert isinstance(prelude, list)
-            assert ORGANIZATION_PRACTICE_PRELUDE in prelude, (
-                f"{set_id} must declare {ORGANIZATION_PRACTICE_PRELUDE}"
-            )
+class TestOrganizationPracticeContractRow:
+    """The practice prelude has one set: its own contract, with no rule."""
 
     def test_practice_contract_row_is_the_exact_no_rule_witness(self) -> None:
         rows = {str(row["id"]): row for row in _rows()}

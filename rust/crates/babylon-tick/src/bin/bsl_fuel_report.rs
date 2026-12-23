@@ -24,33 +24,13 @@
 //! does not enumerate that manifest. Its output describes the listed loads,
 //! not complete corpus fuel coverage.
 //!
-//! **Fix round 1 correction (`task-w3-review.md`, Medium finding #1):** the
-//! original text here claimed the two committed co-loads
-//! (`vitality+lifecycle`, `decomposition+control-ratio`) could be skipped
-//! because they "would only ever repeat the same rule ids… without adding
-//! new information." That is FALSE in general and was demonstrated false
-//! for `control-ratio/c02-publish-census`: its three `(fold sum (nodes
-//! NodeType/SOCIAL_CLASS) …)` bindings scale the computed bound 1:1 with
-//! the declared `SOCIAL_CLASS` ceiling (`fold_cost`, `bound_checker.rs:
-//! 361`), and the solo scenario (`control-ratio-conformance.bscn`, 6
-//! `SOCIAL_CLASS` nodes) differs from the real committed co-load scenario
-//! (`carceral-arc-conformance.bscn`, 5) — so the solo-only report printed
-//! a bound that never actually ships. **Bounds are per-SCENARIO, not
-//! per-rule**: `SOLO_PACKS` and `CO_LOADS` below are both included, and a
-//! rule that loads in more than one committed content set (every rule in
-//! `decomposition`/`control-ratio`; every rule in `vitality`/`lifecycle`)
-//! prints ONCE PER SET it actually loads in, each with that set's own real
-//! ceilings. Two rows sharing a rule-id with DIFFERING computed/headroom
-//! is the correct, honest output, not a duplicate to collapse —
-//! `vitality`+`lifecycle` happen to always agree between their solo and
-//! co-load rows (vacuously: neither file's rules contain a
-//! `nodes`/`neighbors`/`fold` form at all, confirmed by grep, so no
-//! ceiling is ever consulted), but that agreement is a fact about those
-//! two files specifically, not a property this report can assume holds
-//! for any other pair. The GREEN commit's own message asserted the false
-//! "no new information" claim as a blanket property; per the standing
-//! no-amend convention that message is not rewritten — this doc comment
-//! and the fix-round commit are the correction of record.
+//! **Bounds are per scenario, not per rule.** The three `(fold sum (nodes
+//! NodeType/SOCIAL_CLASS) …)` bindings of `control-ratio/c02-publish-census`
+//! scale its computed bound with the declared `SOCIAL_CLASS` ceiling, which
+//! differs between its solo world (six classes) and the co-load world (five).
+//! So a rule prints once for each content set it loads in, `SOLO_PACKS` and
+//! `CO_LOADS`, each time with that set's own ceilings. Two rows with one rule
+//! id and different computed bounds are the correct output.
 //!
 //! **Enumeration sentinel (Medium finding #2):**
 //! `tests::solo_packs_names_match_the_content_rules_directory_exactly`
@@ -58,74 +38,42 @@
 //! directory. It catches a missing pack, but does not prove coverage of
 //! every scenario or combination in `content-sets.toml`.
 
-use babylon_bsl::scenario;
 use std::process::ExitCode;
 
-const ORGANIZATION_PRACTICE_PRELUDE: &str =
-    include_str!("../../content/declarations/organization-practice.bscn");
-const NO_PRELUDES: &[&str] = &[];
-const ORGANIZATION_PRELUDES: &[&str] = &[ORGANIZATION_PRACTICE_PRELUDE];
-
-/// (pack name, scenario source, ordered declaration preludes, rule source)
-/// — the SAME scenario each pack's own dedicated conformance test loads it
+/// (pack name, scenario source, rule source) — the SAME scenario each pack's own dedicated conformance test loads it
 /// against (see this file's module doc for the citations backing each
 /// pairing). `name` doubles as the expected `content/rules/<name>.bsl`
 /// file stem the enumeration sentinel test cross-checks — keep it exactly
 /// equal to the file's own stem, or that test fails.
-const SOLO_PACKS: &[(&str, &str, &[&str], &str)] = &[
-    (
-        "fundamental-theorem",
-        include_str!("../../content/scenarios/two-classes.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/fundamental-theorem.bsl"),
-    ),
-    (
-        "vitality",
-        include_str!("../../content/scenarios/vitality-conformance.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/vitality.bsl"),
-    ),
-    (
-        "lifecycle",
-        include_str!("../../content/scenarios/lifecycle-conformance.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/lifecycle.bsl"),
-    ),
-    (
-        "territory",
-        include_str!("../../content/scenarios/territory-conformance.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/territory.bsl"),
-    ),
-    (
-        "struggle-spark",
-        include_str!("../../content/scenarios/struggle-spark-conformance.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/struggle-spark.bsl"),
-    ),
+const SOLO_PACKS: &[(&str, &str, &str)] = &[
     (
         "decomposition",
         include_str!("../../content/scenarios/decomposition-conformance.bscn"),
-        NO_PRELUDES,
         include_str!("../../content/rules/decomposition.bsl"),
     ),
     (
         "control-ratio",
         include_str!("../../content/scenarios/control-ratio-conformance.bscn"),
-        NO_PRELUDES,
         include_str!("../../content/rules/control-ratio.bsl"),
     ),
     (
         "dispossession",
         include_str!("../../content/scenarios/dispossession-conformance.bscn"),
-        NO_PRELUDES,
         include_str!("../../content/rules/dispossession.bsl"),
     ),
     (
         "metabolism",
         include_str!("../../content/scenarios/metabolism-conformance.bscn"),
-        NO_PRELUDES,
         include_str!("../../content/rules/metabolism.bsl"),
+    ),
+    (
+        // ImperialRent BSL port train (Task 1, plan
+        // `docs/superpowers/plans/2026-08-18-imperialrent-port.md`) — the
+        // pack's own conformance test loads it solo against this scenario
+        // (`imperial_rent_conformance.rs`'s SCENARIO/RULE pair).
+        "imperial-rent",
+        include_str!("../../content/scenarios/imperial-rent-conformance.bscn"),
+        include_str!("../../content/rules/imperial-rent.bsl"),
     ),
     (
         // #491 T5+T6 (the rung-ladder train): the pack's conformance test
@@ -133,68 +81,27 @@ const SOLO_PACKS: &[(&str, &str, &[&str], &str)] = &[
         // `run_once(SCENARIO, RULE)`).
         "vitality-attrition",
         include_str!("../../content/scenarios/vitality-attrition-conformance.bscn"),
-        NO_PRELUDES,
         include_str!("../../content/rules/vitality-attrition.bsl"),
-    ),
-    (
-        // Community port train (issue #667), Tasks 8-9: the pack over
-        // conformance world 1. The pack's per-world bounds (worlds 2/3 —
-        // D-NF+22) are measured by the declare-low/read-E-LOAD-040 cycle in
-        // tests/community_conformance.rs, which loads all three worlds at
-        // the declared fuel (a world whose bound exceeds it reds at load).
-        "community",
-        include_str!("../../content/scenarios/community-conformance.bscn"),
-        ORGANIZATION_PRELUDES,
-        include_str!("../../content/rules/community.bsl"),
     ),
 ];
 
-/// The two committed multi-file co-loads — see the module doc's fix-round
-/// correction for why these are here and why their computed bounds can
-/// legitimately differ from `SOLO_PACKS`' rows for the same rule-ids.
-/// `w2-preaudit-table.md` §1 is the same-tick-ordering checker's
-/// independent confirmation that these are the ONLY two cross-pack
-/// combinations any committed test loads together — no third co-load
-/// exists to add. Each `name` is a pack PAIR, not a file stem, so these
-/// entries are deliberately excluded from the enumeration sentinel below.
-const CO_LOADS: &[(&str, &str, &[&str], &str)] = &[
-    (
-        "vitality+lifecycle",
-        include_str!("../../content/scenarios/us-counties-lifecycle-demo.bscn"),
-        NO_PRELUDES,
-        concat!(
-            include_str!("../../content/rules/vitality.bsl"),
-            "\n",
-            include_str!("../../content/rules/lifecycle.bsl"),
-        ),
+/// The one multi-file co-load that a committed test loads. Its `name` is a
+/// pack pair, not a file stem, so the enumeration sentinel below does not
+/// read it.
+const CO_LOADS: &[(&str, &str, &str)] = &[(
+    "decomposition+control-ratio",
+    include_str!("../../content/scenarios/carceral-arc-conformance.bscn"),
+    concat!(
+        include_str!("../../content/rules/decomposition.bsl"),
+        "\n",
+        include_str!("../../content/rules/control-ratio.bsl"),
     ),
-    (
-        "decomposition+control-ratio",
-        include_str!("../../content/scenarios/carceral-arc-conformance.bscn"),
-        NO_PRELUDES,
-        concat!(
-            include_str!("../../content/rules/decomposition.bsl"),
-            "\n",
-            include_str!("../../content/rules/control-ratio.bsl"),
-        ),
-    ),
-];
+)];
 
 fn main() -> ExitCode {
     let mut rows = Vec::new();
-    for (pack, scenario, preludes, rule) in SOLO_PACKS.iter().chain(CO_LOADS) {
-        let composed = if preludes.is_empty() {
-            None
-        } else {
-            match scenario::compose_declaration_preludes(preludes) {
-                Ok(source) => Some(source),
-                Err(error) => {
-                    eprintln!("bsl-fuel-report: {pack}: {error}");
-                    return ExitCode::from(2);
-                }
-            }
-        };
-        match babylon_tick::fuel_bound_report(scenario, composed.as_deref(), rule) {
+    for (pack, scenario, rule) in SOLO_PACKS.iter().chain(CO_LOADS) {
+        match babylon_tick::fuel_bound_report(scenario, None, rule) {
             Ok(pack_rows) => rows.extend(pack_rows),
             Err(e) => {
                 eprintln!("bsl-fuel-report: {pack}: {e}");

@@ -3257,25 +3257,24 @@ mod tests {
     use babylon_graph::state_hash::CanonicalState;
     use babylon_graph::substrate::{GraphSubstrate, NodeId};
     use babylon_graph::working_copy::DetachedCopy;
-    const SCENARIO: &str = include_str!("../content/scenarios/two-classes.bscn");
-    const RULE: &str = include_str!("../content/rules/fundamental-theorem.bsl");
-    const STRUGGLE_SCENARIO: &str =
-        include_str!("../content/scenarios/struggle-spark-conformance.bscn");
-    const STRUGGLE_RULES: &str = include_str!("../content/rules/struggle-spark.bsl");
+    const SCENARIO: &str = include_str!("../tests/fixtures/engine_smallest_world.bscn");
+    const RULE: &str = include_str!("../tests/fixtures/engine_smallest_rule.bsl");
+    const CHOICE_SCENARIO: &str = include_str!("../tests/fixtures/engine_choice_recognizer.bscn");
+    const CHOICE_RULES: &str = include_str!("../tests/fixtures/engine_choice_recognizer.bsl");
 
     #[test]
     fn runtime_preparation_consumes_the_permanent_kernel_slot_ledger() {
         let mut exact_graph = HypergraphStore::new();
-        super::super::prepare_rules(STRUGGLE_SCENARIO, None, STRUGGLE_RULES, &mut exact_graph)
-            .expect("the bundled Struggle reservation is exact");
+        super::super::prepare_rules(CHOICE_SCENARIO, None, CHOICE_RULES, &mut exact_graph)
+            .expect("the bundled choice reservation is exact");
 
         for (changed_rules, expected) in [
             (
-                STRUGGLE_RULES.replacen(":slot 0", ":slot 1", 1),
+                CHOICE_RULES.replacen(":slot 0", ":slot 1", 1),
                 "must retain slot 0",
             ),
             (
-                STRUGGLE_RULES
+                CHOICE_RULES
                     .replacen("struggle/spark :slot", "struggle/renamed :slot", 1)
                     .replacen(
                         ":projects-kernel struggle/spark",
@@ -3292,7 +3291,7 @@ mod tests {
                 .as_bytes()
                 .to_vec();
             let error =
-                super::super::prepare_rules(STRUGGLE_SCENARIO, None, &changed_rules, &mut graph)
+                super::super::prepare_rules(CHOICE_SCENARIO, None, &changed_rules, &mut graph)
                     .expect_err("a permanent reservation cannot drift");
             assert!(matches!(error, PrepareError::KernelSlot(_)), "{error:?}");
             assert!(error.to_string().contains(expected), "{error}");
@@ -3312,9 +3311,9 @@ mod tests {
             .as_bytes()
             .to_vec();
         let error = super::super::prepare_rules_with_kernel_slots(
-            STRUGGLE_SCENARIO,
+            CHOICE_SCENARIO,
             None,
-            STRUGGLE_RULES,
+            CHOICE_RULES,
             &mut graph,
             &[],
         )
@@ -3340,9 +3339,9 @@ mod tests {
         ];
         let mut retained_graph = HypergraphStore::new();
         super::super::prepare_rules_with_kernel_slots(
-            STRUGGLE_SCENARIO,
+            CHOICE_SCENARIO,
             None,
-            STRUGGLE_RULES,
+            CHOICE_RULES,
             &mut retained_graph,
             &retained,
         )
@@ -3701,7 +3700,7 @@ mod tests {
     fn node_content_ids_reach_prepared_rules_through_the_real_wiring_seam() {
         let mut graph = babylon_graph::hypergraph_store::HypergraphStore::new();
         let prepared = super::super::prepare_rules(SCENARIO, None, RULE, &mut graph)
-            .expect("two-classes.bscn loads");
+            .expect("the smallest world loads");
         assert_eq!(
             prepared
                 .node_content_ids

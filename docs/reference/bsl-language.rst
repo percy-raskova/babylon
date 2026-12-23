@@ -4113,9 +4113,10 @@ The table is normative for all nine names.
 Except for ``floor`` and ``log``, every ``:cost`` cell below stays
 "author-declared." ``fuel.rs`` hard-codes no per-intrinsic cost. The first pack
 to declare a name sets its number, and its conformance vector then pins that
-number. The Community port's c07 first declared ``log`` with ``:cost 40``
-(``community.bsl``, D210's divisor note). ``exp`` and the sextet await their
-first declarations.
+number. The Community port's c07 first declared ``log`` with ``:cost 40`` (D210's
+divisor note). That pack is retired, and the engine fixture
+``engine_hyperedges.bsl`` keeps the declaration. ``exp`` and the sextet await
+their first declarations.
 
 .. list-table::
    :header-rows: 1
@@ -4206,17 +4207,16 @@ first declarations.
        bit-identical; a non-finite argument in any position is
        ``E-EVAL-044``; ADR219 / D228.
 
-**``:cost`` provenance.** Shipped content declares two intrinsics today:
+**``:cost`` provenance.** Shipped content declares one intrinsic today:
 ``floor`` — ``(intrinsic floor :params (real) :returns int :cost 5)``,
-declared byte-identically in THREE packs (``territory.bsl``,
-``decomposition.bsl``, ``vitality-attrition.bsl``; the co-load refusal that
-triplication courts is #646, a loader matter this table does not govern) —
-and ``log`` — ``(intrinsic log :params (real) :returns real :cost 40)``,
-``community.bsl``'s first declaration (the Community port's c07, D210's
-divisor note). The ``floor`` declarations are also the proof that the whole
-intrinsic path is production-wired end to end, not merely
-unit-tested. ``floor``'s row reads **5** and ``log``'s **40**, quoted from
-content.
+declared byte-identically in TWO packs (``decomposition.bsl`` and
+``vitality-attrition.bsl``; the co-load refusal that this duplication courts
+is #646, a loader matter this table does not govern). ``log`` —
+``(intrinsic log :params (real) :returns real :cost 40)`` — was first declared
+by the retired Community pack's c07 (D210's divisor note), and
+``rust/crates/babylon-tick/tests/fixtures/engine_hyperedges.bsl`` now declares
+it. Both run through the real driver in ``babylon-tick``'s tests. ``floor``'s
+row reads **5** and ``log``'s **40**, quoted from those declarations.
 
 ``fuel.rs`` hard-codes no per-intrinsic cost. No kernel-fixed number
 exists for ``exp`` or the ADR219 sextet. The first content pack to declare each
@@ -4336,7 +4336,7 @@ content escape hatch. A row keys the field, complete allowed writer superset,
 each allowed execution-earliest writer, and that writer's reset-relevant shape.
 A new or near-match field, writer, earliest writer, or changed reset shape
 refuses. Every row carries its reason, Director owner, date, and ADR224
-authority. The table contains 5 field rows. Every E-LOAD-058 finding refuses:
+authority. The table contains 4 field rows. Every E-LOAD-058 finding refuses:
 all 13 of its rows belonged to the pack ``consciousness.bsl``, which ADR366
 replaced, and they left with that pack.
 
@@ -10179,9 +10179,9 @@ the subtraction promotes the whole form to ``Real``:
 '\b0c\b'`` over ``rust/crates/babylon-tick/content/rules/*.bsl``,
 2026-08-18; four of those lines carry two ``0c`` tokens each, so the raw
 token count is 90, via ``rg -o``) — every one a clamp or a zero/one
-branch forced to agree with a Real sibling. The canonical write-up is
-``lifecycle.bsl``'s own header
-(``lifecycle.bsl:280-302``), cited forward from
+branch forced to agree with a Real sibling. The canonical write-up was the
+header of ``lifecycle.bsl`` (lines 280-302), a pack retired on 2026-12-23
+(``ai/decisions/LEDGER.md`` section 4 says where to read it), cited forward from
 ``dispossession.bsl:355-357`` and reused verbatim by every later pack. It
 records the two forms an
 earlier revision of this exact clamp shipped and Copilot review caught wrong
@@ -10199,7 +10199,7 @@ correctly-rounded operations composed in a different order are not
 guaranteed to agree, a real and measured divergence, not a promotion bug.
 
 Sources: ``dispossession.bsl:355-357`` (the header comment),
-``dispossession.bsl:361-364`` (the clamp code shown above),
+``dispossession.bsl:361-364`` (the clamp code shown above), the retired
 ``lifecycle.bsl:280-302``, ``metabolism.bsl:68-73,386-387``.
 
 Eager ``:expr`` bindings

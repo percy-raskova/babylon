@@ -41,88 +41,6 @@ consumers = [
 ]
 
 [[set]]
-id        = "community/carrier-collision"
-scenario  = "scenarios/community-carrier-collision-conformance.bscn"
-prelude   = ["declarations/organization-practice.bscn"]
-rules     = ["rules/control-ratio.bsl", "rules/community.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/community_arc_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
-id        = "community/conformance"
-scenario  = "scenarios/community-conformance.bscn"
-prelude   = ["declarations/organization-practice.bscn"]
-# The pack lands across Tasks 8-11 of the Community port train (issue
-# #667); c00-c04 landed at Task 8.
-rules     = ["rules/community.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/community_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
-id        = "community/cost-modifier"
-scenario  = "scenarios/community-cost-modifier-conformance.bscn"
-prelude   = ["declarations/organization-practice.bscn"]
-rules     = ["rules/community.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/community_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
-id        = "community/decay-arc"
-scenario  = "scenarios/community-decay-arc-conformance.bscn"
-prelude   = ["declarations/organization-practice.bscn"]
-rules     = ["rules/community.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/community_arc_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
-id        = "community/degenerate"
-scenario  = "scenarios/community-degenerate-conformance.bscn"
-prelude   = ["declarations/organization-practice.bscn"]
-rules     = ["rules/community.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/community_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
-id        = "community/empty"
-scenario  = "scenarios/community-empty-conformance.bscn"
-prelude   = ["declarations/organization-practice.bscn"]
-rules     = ["rules/community.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/community_arc_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
-id        = "community/floor"
-scenario  = "scenarios/community-floor-conformance.bscn"
-prelude   = ["declarations/organization-practice.bscn"]
-rules     = ["rules/community.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/community_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
-id        = "community/tie"
-scenario  = "scenarios/community-tie-conformance.bscn"
-prelude   = ["declarations/organization-practice.bscn"]
-rules     = ["rules/community.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/community_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
 id        = "control-ratio/conformance"
 scenario  = "scenarios/control-ratio-conformance.bscn"
 prelude   = []
@@ -246,37 +164,18 @@ rules     = []
 consumers = ["rust/crates/babylon-tick/tests/edge_write_lane_e2e.rs"]
 
 [[set]]
-id        = "fundamental-theorem/two-classes"
-scenario  = "scenarios/two-classes.bscn"
+id        = "imperial-rent/conformance"
+scenario  = "scenarios/imperial-rent-conformance.bscn"
 prelude   = []
-rules     = ["rules/fundamental-theorem.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/src/tick_runner.rs",
-    "rust/crates/babylon-tick/src/replay_session.rs",
-    "rust/crates/babylon-tick/tests/diagnose_seam.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
+rules     = ["rules/imperial-rent.bsl"]
+consumers = ["rust/crates/babylon-tick/tests/imperial_rent_conformance.rs"]
 
 [[set]]
-id        = "lifecycle/conformance"
-scenario  = "scenarios/lifecycle-conformance.bscn"
+id        = "imperial-rent/multi-tribute-conformance"
+scenario  = "scenarios/imperial-rent-multi-tribute-conformance.bscn"
 prelude   = []
-rules     = ["rules/lifecycle.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/lifecycle_conformance.rs"]
-
-[[set]]
-id        = "lifecycle/crisis"
-scenario  = "scenarios/lifecycle-crisis-conformance.bscn"
-prelude   = []
-rules     = ["rules/lifecycle.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/lifecycle_crisis_conformance.rs"]
-
-[[set]]
-id        = "lifecycle/zero-pop-p"
-scenario  = "scenarios/lifecycle-zero-pop-p-conformance.bscn"
-prelude   = []
-rules     = ["rules/lifecycle.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/lifecycle_zero_pop_p_conformance.rs"]
+rules     = ["rules/imperial-rent.bsl"]
+consumers = ["rust/crates/babylon-tick/tests/imperial_rent_conformance.rs"]
 
 [[set]]
 id        = "metabolism/ceiling"
@@ -345,49 +244,11 @@ rules     = []
 consumers = ["rust/crates/babylon-tick/tests/organization_practice_contract.rs"]
 
 [[set]]
-id        = "phase-anchor/conformance"
-scenario  = "scenarios/two-classes.bscn"
-prelude   = []
-rules     = []
-consumers = ["rust/crates/babylon-tick/tests/phase_anchor_conformance.rs"]
-
-[[set]]
 id        = "query-lane/e2e"
 scenario  = "scenarios/query-lane-e2e.bscn"
 prelude   = []
 rules     = []
 consumers = ["rust/crates/babylon-tick/tests/query_lane_e2e.rs"]
-
-[[set]]
-id        = "struggle/spark-conformance"
-scenario  = "scenarios/struggle-spark-conformance.bscn"
-prelude   = []
-rules     = ["rules/struggle-spark.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/src/tick_runner.rs",
-    "rust/crates/babylon-tick/src/diagnostic.rs",
-    "rust/crates/babylon-tick/tests/struggle_spark_conformance.rs",
-]
-
-[[set]]
-id        = "territory/conformance"
-scenario  = "scenarios/territory-conformance.bscn"
-prelude   = []
-rules     = ["rules/territory.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/territory_conformance.rs",
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-]
-
-[[set]]
-id        = "us-counties/lifecycle-demo"
-scenario  = "scenarios/us-counties-lifecycle-demo.bscn"
-prelude   = []
-rules     = ["rules/lifecycle.bsl", "rules/vitality.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-    "rust/crates/babylon-tick/tests/us_counties_demo.rs",
-]
 
 [[set]]
 id        = "vitality-attrition/conformance"
@@ -397,27 +258,6 @@ rules     = ["rules/vitality-attrition.bsl"]
 consumers = [
     "rust/crates/babylon-tick/tests/tick_goldens.rs",
     "rust/crates/babylon-tick/tests/vitality_attrition_conformance.rs",
-]
-
-[[set]]
-id        = "vitality-lifecycle/combined"
-scenario  = "scenarios/vitality-lifecycle-combined-conformance.bscn"
-prelude   = []
-rules     = ["rules/lifecycle.bsl", "rules/vitality.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/src/replay_identity.rs",
-    "rust/crates/babylon-tick/src/diagnostic.rs",
-    "rust/crates/babylon-tick/tests/multi_rule_conformance.rs",
-]
-
-[[set]]
-id        = "vitality/conformance"
-scenario  = "scenarios/vitality-conformance.bscn"
-prelude   = []
-rules     = ["rules/vitality.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-    "rust/crates/babylon-tick/tests/vitality_conformance.rs",
 ]
 
 # No content file is currently orphaned: every `.bsl` and `.bscn` under

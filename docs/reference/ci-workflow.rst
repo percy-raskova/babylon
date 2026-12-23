@@ -61,7 +61,8 @@ a pull request to ``dev`` that changes them, so a fault in the package shows
 before the release run. It keeps the package that it played for three days as
 the ``native-linux-x86_64-pr-test`` artifact, built from the branch. It does
 not replace Main Qualification, whose package is the one for players. Both
-build the database image with no cached layers, as a first launch does.
+build the database image with no cached layers, scan it, and pack that same
+image into the download.
 
 Nightly full suite
 ------------------
@@ -74,6 +75,14 @@ request does: ``Rust Lint`` and full ``Rust Validation`` together run
 titled "Nightly full suite failing on dev" with the ``nightly-red`` label, or
 comments on the open one. The issue names the failed jobs and the failing Rust
 tests. A later green run closes it.
+
+Nightly release run
+-------------------
+
+``nightly-release-run.yml`` starts ``main.yml`` on dev every night at 07:00
+UTC. When a dispatched release run on dev ends, it keeps one issue titled
+"Nightly release run failing on dev" in step with the result, in the same way
+as the full suite. The run publishes nothing.
 
 The Director controls main merges. Follow ``docs/agents/governance.md`` for
 exact-source qualification, the main-to-dev lineage sync, and release tagging.

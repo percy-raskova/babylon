@@ -1,0 +1,62 @@
+ADR392_a_release_carries_its_finished_parts:
+  status: accepted
+  date: '2026-12-23'
+  title: A download carries its database image finished and scanned, the release run is rehearsed every night, and one gate holds every pin
+  issue: PER-366
+  evidence_class: Engineering (no rule of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-23: "it should be professional enough that it can be
+      like automatedly maintained by an AI agent [...] so we don't ever have
+      to think about it again. But it still works as intended to make a
+      consistent installation".
+    - ADR390 for the package, ADR391 for the model, ADR230 for Dependabot.
+  context: |
+    Two release runs failed on 23 December on parts fetched fresh. The first
+    asked Alpine for exact package revisions that Alpine had deleted. The
+    second asked for minimum revisions from a list that missed one package.
+    A player's first launch did the same build, so the same faults would have
+    reached players. The publisher of City PD's model had also replaced its
+    file under the same name. The lock files for Rust and Python held.
+
+    Updates did not merge by themselves either. Tests held second copies of
+    action SHAs, so each action update was red. Dependabot did not read the
+    composite actions. The commit hooks ran an older Ruff than CI.
+  decision: |
+    D1. The release run builds the database image once, with every fix that
+    its Alpine release has published and no list of packages. It scans that
+    image and packs the same image into the download. The first launch loads
+    it into Docker. The packaged compose file names it by its own digest and
+    never builds or pulls.
+
+    D2. The package's jobs need the scan's job, so an image that fails the scan
+    is in no package. The download lists the image's packages and names the
+    source of each part.
+
+    D3. A nightly workflow starts Main Qualification on `dev` and keeps one
+    pinned issue in step with its result. It publishes nothing.
+
+    D4. `docs/agents/dependencies.md` holds the rules and the upkeep, and
+    `mise run check:pins` enforces them in CI. The gate also refuses a pin
+    that Dependabot cannot see.
+
+    D5. A version has one home. Ruff, Commitizen and yamllint hooks run from
+    `uv.lock`, and tests no longer copy an action's SHA.
+  alternatives_rejected:
+    - >-
+      Publish the image to a registry and pull it by digest: a second public
+      place to keep alive, a sign-in and rate limits to meet, and a first
+      launch that still needs the network for the database.
+    - >-
+      Exact versions for system packages: that broke the first run. Alpine
+      and Debian keep only the newest.
+    - >-
+      Renovate, which sees more kinds of pin than Dependabot: a second update
+      system beside the one that the merge gate already verifies.
+  consequences: |
+    A download grows by about 185 MB. A player gets a database fix with the
+    next version of the game and not before. The project now distributes the
+    image's parts, some under the GPL, so it must keep naming their source.
+    The model still comes from its publishers at first launch. If one deletes
+    its file, the nightly run is red the same day and the game plays on with
+    City PD's rotation (ADR391).

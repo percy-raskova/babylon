@@ -14,6 +14,7 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 
 - [Testing](testing.md) — proportionate native and data-tool validation
 - [Commands](commands.md) — mise tasks reference
+- [Dependencies and Updates](dependencies.md) — the pin rules, what is fetched, and the weekly and monthly upkeep
 - [Gotchas](gotchas.md) — Common pitfalls and debugging lessons
 
 ## Governance

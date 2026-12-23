@@ -5,7 +5,7 @@ use crate::national_economy::NationalGamePolicy;
 use crate::national_transport::{CargoClass, NationalTransportReference};
 use babylon_kernel::economic_identity::TradeSet;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_tick::labour_access::region_lane;
+use babylon_tick::labour_access;
 
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
@@ -252,8 +252,10 @@ fn capacities(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u64>> {
         .map(|pool| (corridor(&pool.id), pool.capacity_grams))
         .collect();
     if region_lanes(builder.policy) {
-        capacities
-            .extend(ForeignCounterpart::ALL.map(|region| (region_lane(region), REGION_LANE_GRAMS)));
+        capacities.extend(
+            ForeignCounterpart::ALL
+                .map(|region| (labour_access::region_lane(region), REGION_LANE_GRAMS)),
+        );
     }
     for site in &builder.opening.sites {
         if let Some(merchant) = &site.merchant {
@@ -494,7 +496,7 @@ fn add_stage(
     if let (EconomicLocation::Foreign(region), EconomicLocation::County(_), true) =
         (from, to, region_lanes(builder.policy))
     {
-        pools.insert(region_lane(region));
+        pools.insert(labour_access::region_lane(region));
     }
     let from_node = *builder
         .logistics_nodes

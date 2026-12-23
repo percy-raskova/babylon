@@ -20,7 +20,7 @@ pub use lookup::{IdentityEntry, IdentityKind, TypedLookup};
 #[path = "state_storage/register.rs"]
 mod register;
 
-pub(crate) use register::{class_hours_frame, restore_register, RestoredRegister};
+pub(crate) use register::class_hours_frame;
 use register::{columns, rows, MAX_BYTES};
 #[cfg(test)]
 pub(crate) use register::{decode_admitted, stored_sections};

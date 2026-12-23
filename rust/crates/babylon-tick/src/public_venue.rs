@@ -1117,6 +1117,12 @@ pub enum PublicVenueSourceProof<'a> {
         closed: &'a MaterialCircuitState,
         record: &'a PublicVenueRecord,
     },
+    /// A record of a period before the last, as the last period's register holds it. The host must have
+    /// authenticated that register against the world hash of the committed identity, and that identity's chain
+    /// back to the foundation (ADR388).
+    CommittedRegister {
+        record: &'a PublicVenueRecord,
+    },
 }
 /// Verified source token. Only reconstruction from original proof can make one.
 /// The host publishes tokens only with the corresponding committed history.
@@ -1268,6 +1274,15 @@ fn proven_record(
             closed,
             record,
         } => reconstructed_member_contacts(policy, config, organizer, entries, closed, record)?,
+        // The notice has its own proof and City PD's visits are no source, so neither stands on the register.
+        PublicVenueSourceProof::CommittedRegister { record }
+            if record.kind.organizer_receipt_id().is_some() =>
+        {
+            record.clone()
+        }
+        PublicVenueSourceProof::CommittedRegister { .. } => {
+            return Err(PublicVenueEvidenceError::InvalidPublicationAccess)
+        }
     })
 }
 /// The record of the campaign's public act `proof` proves, by the live proof or the cold one.

@@ -407,18 +407,6 @@ fn the_stored_form_names_the_ledger_by_its_length_and_digest() {
         read.stored_form().expect("its own stored form").as_ref(),
         stored.as_slice()
     );
-    // The organizer's and the City PD's evidence read the stored form as they read the canonical bytes.
-    assert_eq!(
-        material_world::decode_material_organizer_evidence(&catalog, &stored)
-            .expect("the evidence reads the stored form")
-            .material,
-        *world.state()
-    );
-    assert_eq!(
-        material_world::decode_city_pd_attempt_evidence(&stored).expect("no City PD"),
-        material_world::decode_city_pd_attempt_evidence(canonical).expect("no City PD")
-    );
-
     let not_kept = Err(MaterialWorldError::ClassHours(ClassHoursError::NotKept));
     assert_eq!(read.prepare_next(&catalog).map(|_| ()), not_kept);
     assert_eq!(

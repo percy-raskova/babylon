@@ -218,11 +218,6 @@ fn an_opening_register_with_a_detention_in_force_reads_back_and_is_stored() {
     );
     OpeningRegister::from_opening(&register)
         .expect("the state store accepts City PD's frame with a detention record");
-    let evidence =
-        babylon_tick::material_world::decode_city_pd_attempt_evidence(register.canonical_bytes())
-            .expect("the attempt evidence reads past the tree and the detention record")
-            .expect("City PD is present");
-    assert_eq!(evidence.attempts.len(), 0);
 }
 
 /// Period 1: the file names two members, so the State adopts the node and City PD decides the

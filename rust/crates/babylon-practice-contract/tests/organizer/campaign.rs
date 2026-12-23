@@ -13,7 +13,7 @@ use babylon_practice_contract as practice_contract;
 use practice_contract::{
     CountyDebtOrder, EventActor, EventCost, EventPractice, GridCell, LawJurisdiction, LawValue,
     Lever, MembershipDecision, OrganizationDetentions, OrganizationMemberId, OrganizationWorkplace,
-    OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
+    OrganizerActParties, OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
     OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms, OrganizerError,
     OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome, OrganizerPartyTerms,
     OrganizerPeriodJournal, OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState,
@@ -539,9 +539,14 @@ fn a_filing_pays_the_fee_from_the_organizations_account() {
     assert_eq!(campaign.candidacies[0].receipt_id, receipt.receipt_id);
     practice_contract::validate_organizer_period_entries(&config, &filed.journal)
         .expect("the period's evidence is valid");
-    let events =
-        practice_contract::organizer_receipt_events(receipt, Some(&filed.journal), [7; 32], 0)
-            .expect("the receipt's events");
+    let events = practice_contract::organizer_receipt_events(
+        receipt,
+        Some(&filed.journal),
+        &OrganizerActParties::of(&config),
+        [7; 32],
+        0,
+    )
+    .expect("the receipt's events");
     assert_eq!(
         events.act.cost,
         EventCost {
@@ -766,6 +771,8 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
             cell(GridCell::ROW_PROJECT_POWER, GridCell::COLUMN_OTHER_ACTORS),
         ),
     ];
+    let config = support::config();
+    let parties = OrganizerActParties::of(&config);
     for (choice, practice, expected) in cases {
         assert_eq!(
             practice_contract::organizer_choice_cell(choice),
@@ -792,8 +799,9 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
             contact_product_id: None,
             time_use: vec![],
         };
-        let events = practice_contract::organizer_receipt_events(&receipt, None, [7; 32], 0)
-            .expect("the receipt's events");
+        let events =
+            practice_contract::organizer_receipt_events(&receipt, None, &parties, [7; 32], 0)
+                .expect("the receipt's events");
         assert_eq!(events.act.cell, Some(expected), "{choice:?}");
         assert_eq!(
             events.act.practice,

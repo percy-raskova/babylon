@@ -639,7 +639,7 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
     }
 }
 
-fn partner_for_choice(
+pub(crate) fn partner_for_choice(
     config: &OrganizerConfig,
     choice: OrganizerChoice,
 ) -> Option<&OrganizerPartner> {

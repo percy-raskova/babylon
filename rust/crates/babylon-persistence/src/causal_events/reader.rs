@@ -6,6 +6,7 @@ use serde::de::IgnoredAny;
 
 use super::rows;
 use super::rows::{CausalEventError, StoredEventRow};
+use crate::campaign_names::{self, CampaignNames};
 use crate::identity::CampaignId;
 use crate::observer_reader::{ObserverEconomyReader, ObserverVisibility};
 
@@ -85,6 +86,24 @@ impl ObserverEconomyReader {
             tick_content_hash,
             events,
         })
+    }
+
+    /// The campaign's names: its actors, and the workplaces its acts can be done to.
+    ///
+    /// # Errors
+    ///
+    /// Refuses the known-preview reader and a row that is not canonical.
+    pub fn campaign_names(&self, campaign: CampaignId) -> Result<CampaignNames, CausalEventError> {
+        let mut client = self.open_full_observer()?;
+        let actors = client.query(
+            "SELECT actor_id,actor_kind,name FROM public.v_observer_actor_v1 WHERE campaign_id=$1",
+            &[campaign.as_uuid()],
+        )?;
+        let workplaces = client.query(
+            "SELECT site_id,unit_id,name FROM public.v_observer_workplace_v1 WHERE campaign_id=$1",
+            &[campaign.as_uuid()],
+        )?;
+        campaign_names::decode(&actors, &workplaces)?.ok_or(CausalEventError::Name)
     }
 
     /// The body of the decision `decision_digest` names, as a committed period

@@ -43,6 +43,11 @@ const MARKERS_SQL: &str = "SELECT \
     pg_catalog.to_regnamespace('babylon_ref') IS NOT NULL, \
     pg_catalog.to_regnamespace('babylon_state') IS NOT NULL, \
     pg_catalog.to_regnamespace('babylon_meta') IS NOT NULL";
+/// Whether the marker table is there with its digest column.
+const MARKER_TABLE_SQL: &str = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_attribute \
+    WHERE attrelid = pg_catalog.to_regclass('babylon_meta.current_schema') \
+    AND attname = 'schema_sha256' AND atttypid = 'pg_catalog.bytea'::pg_catalog.regtype)";
+const MARKER_SQL: &str = "SELECT schema_sha256 FROM babylon_meta.current_schema LIMIT 2";
 const SENTINELS_SQL: &str = "SELECT \
     NOT EXISTS (SELECT 1 FROM pg_catalog.pg_default_acl LIMIT 1), \
     NOT EXISTS (SELECT 1 FROM pg_catalog.pg_seclabel LIMIT 1), \
@@ -59,6 +64,12 @@ const WRITE_SETTINGS_SQL: &str = "SELECT \
     pg_catalog.current_setting('statement_timeout'), \
     pg_catalog.current_setting('lock_timeout'), \
     pg_catalog.current_setting('idle_in_transaction_session_timeout')";
+
+/// What a player reads when the saved games in the database are another version's.
+const ANOTHER_VERSION: &str =
+    "These saved games were made by another version of Babylon, and this \
+    version cannot open them. Nothing in them was changed: the version that made them still opens \
+    them. To play this version, start it with an empty database of its own.";
 
 /// Exact source identity admitted only after complete schema verification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +132,8 @@ pub enum CurrentSchemaError {
         actual: u32,
     },
     UnsupportedSchema,
+    /// The database holds the games of another version of Babylon: its marker names other sources.
+    AnotherVersion,
     NonCanonicalSession,
     IdentityMismatch,
     AuthoritySentinelResidue,
@@ -139,7 +152,10 @@ pub enum CurrentSchemaError {
 
 impl std::fmt::Display for CurrentSchemaError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
-        write!(formatter, "current schema refused: {self:?}")
+        match self {
+            Self::AnotherVersion => formatter.write_str(ANOTHER_VERSION),
+            _ => write!(formatter, "current schema refused: {self:?}"),
+        }
     }
 }
 impl std::error::Error for CurrentSchemaError {}
@@ -387,9 +403,33 @@ fn inspect(client: &mut impl GenericClient) -> Result<Presence, CurrentSchemaErr
         compare_fresh_census(&actual)?;
         Ok(Presence::Fresh)
     } else if markers == [true; 3] {
+        refuse_another_version(client)?;
         require_current_schema(client).map(Presence::Current)
     } else {
         Err(CurrentSchemaError::UnsupportedSchema)
+    }
+}
+
+/// Refuse a database whose one marker names the sources of another version.
+///
+/// A database without one readable marker passes: the exact census that follows refuses it.
+fn refuse_another_version(client: &mut impl GenericClient) -> Result<(), CurrentSchemaError> {
+    let named: bool = client
+        .query_one(MARKER_TABLE_SQL, &[])
+        .and_then(|row| row.try_get(0))
+        .map_err(|error| database(CurrentSchemaOperation::ReadIdentity, &error))?;
+    if !named {
+        return Ok(());
+    }
+    let markers: Vec<Vec<u8>> = client
+        .query(MARKER_SQL, &[])
+        .and_then(|rows| rows.iter().map(|row| row.try_get(0)).collect())
+        .map_err(|error| database(CurrentSchemaOperation::ReadIdentity, &error))?;
+    match markers.as_slice() {
+        [marker] if marker.len() == 32 && *marker != current_schema_sha256() => {
+            Err(CurrentSchemaError::AnotherVersion)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -703,6 +743,56 @@ mod live_tests {
             installed.identity
         );
         observer_db.cleanup();
+        db.cleanup();
+    }
+
+    /// A game saved before a change of the stored layout does not open after it, and the player
+    /// reads why in plain words. The database keeps everything it held.
+    #[test]
+    #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
+    fn live_another_versions_saved_games_are_refused_in_plain_words_and_kept() {
+        let base = validated_base_config();
+        let db = TestDatabase::create(&base, "another");
+        let config = db.config(&base);
+        install_current_schema(&config).expect("the test database installs the current schema");
+        let mut client = config
+            .connect(NoTls)
+            .expect("the test database accepts the connection");
+        client
+            .batch_execute(
+                "SET search_path TO pg_catalog; SET quote_all_identifiers TO off; SET jit TO off; \
+                 SET event_triggers TO off; SET session_replication_role TO replica; \
+                 DROP TABLE babylon_state.actor_v1 CASCADE; \
+                 UPDATE babylon_meta.current_schema SET schema_sha256 = decode(repeat('01',32),'hex')",
+            )
+            .expect("the test database takes another version's layout and marker");
+        let before = postgres_catalog::read_census_rows(&mut client)
+            .expect("the fixture source is readable");
+        for refused in [
+            preflight_current_schema(&config),
+            install_current_schema(&config).map(|_| ()),
+        ] {
+            assert_eq!(refused, Err(CurrentSchemaError::AnotherVersion));
+        }
+        let told = crate::bootstrap_current_runtime(&config)
+            .expect_err("the game does not start on another version's saves")
+            .to_string();
+        assert!(
+            told.starts_with("These saved games were made by another version of Babylon"),
+            "the player reads the reason first: {told}"
+        );
+        assert!(told.contains("Nothing in them was changed"), "{told}");
+        assert_eq!(
+            postgres_catalog::read_census_rows(&mut client)
+                .expect("the fixture source is readable"),
+            before
+        );
+        let marker: Vec<u8> = client
+            .query_one("SELECT schema_sha256 FROM babylon_meta.current_schema", &[])
+            .expect("the marker is present exactly once")
+            .get(0);
+        assert_eq!(marker, [1; 32]);
+        drop(client);
         db.cleanup();
     }
 

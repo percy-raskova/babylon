@@ -118,7 +118,10 @@ mod tests {
             panic!("the full view composes rows");
         };
         let shown = fixtures::text(&rows);
-        assert!(shown.contains("Organization 90 | Strike"), "{shown}");
+        assert!(
+            shown.contains("Workers' Collective | Strike | at Harbor Foods"),
+            "{shown}"
+        );
         assert!(
             shown.contains(fixtures::CASE_HEX),
             "the case City PD opened from the call came after it:\n{shown}"

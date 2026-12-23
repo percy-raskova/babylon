@@ -937,8 +937,16 @@ id = "feature/causal-event-page"
 kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-persistence/src/causal_events/rows.rs::insert_period_events"
-consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::PeriodEvents"
+consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::CausalEvent"
 effect = "The event page lists each period's acts and outcomes with their causes."
+
+[[subsystem]]
+id = "feature/campaign-names"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/campaign_names.rs::insert"
+consumer = "rust/crates/babylon-client/src/organizer/event_page.rs::CampaignNames"
+effect = "One stored name for each actor and workplace of a campaign, by which the event page says who did what to whom (ADR420)."
 
 [[subsystem]]
 id = "feature/class-hypergraph-screen"

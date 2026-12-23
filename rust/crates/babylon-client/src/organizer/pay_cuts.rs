@@ -11,7 +11,7 @@ use super::workspace::DispatchDestination;
 use super::OrganizerInspector;
 use crate::human_numbers;
 use babylon_persistence::runtime_session::OrganizerView;
-use babylon_practice_contract::{OrganizerPayCut, OrganizerStrikeTerms};
+use babylon_practice_contract::{OrganizerCountyWorkplace, OrganizerPayCut, OrganizerStrikeTerms};
 use std::cmp::Reverse;
 use std::fmt::Write as _;
 
@@ -252,6 +252,21 @@ pub(super) fn news(view: &OrganizerView) -> PayCutNews {
         ));
     }
     news
+}
+
+/// The county's workplaces in the order Where to organize lists them: those that cut pay at the close first, those
+/// of the most people before the rest, then every other as the campaign lists it.
+pub(super) fn cuts_first(view: &OrganizerView) -> Vec<&OrganizerCountyWorkplace> {
+    let hit = |workplace: OrganizerStrikeTerms| {
+        view.pay_cuts
+            .iter()
+            .flat_map(|cuts| &cuts.county)
+            .find(|cut| cut.workplace == workplace)
+            .map(|cut| cut.workers)
+    };
+    let mut rows: Vec<&OrganizerCountyWorkplace> = view.county_workplaces.iter().collect();
+    rows.sort_by_key(|row| Reverse(hit(row.workplace)));
+    rows
 }
 
 /// The line a board states under `workplace` where its employer cut pay at the close.

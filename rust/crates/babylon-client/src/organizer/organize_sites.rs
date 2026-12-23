@@ -254,7 +254,14 @@ pub(super) fn reading(
         "{QUESTION}\n\nRead at period {} · the workplaces of the county besides our own",
         view.period
     );
-    for row in &view.county_workplaces {
+    let rows = super::pay_cuts::cuts_first(view);
+    if rows
+        .first()
+        .is_some_and(|row| super::pay_cuts::board_line(view, Some(row.workplace)).is_some())
+    {
+        text.push_str(", those that cut pay at the close first");
+    }
+    for row in rows {
         append_workplace(&mut text, view, row.workplace, shown);
     }
     let _ = write!(text, "\n\n{ACTS}\n{}", super::organizing_demand::MEMBERS);
@@ -299,9 +306,8 @@ pub(super) fn sync_rows(
 ) {
     let shown = client.view.as_ref().map(|view| ShownPlaces {
         period: view.period,
-        places: view
-            .county_workplaces
-            .iter()
+        places: super::pay_cuts::cuts_first(view)
+            .into_iter()
             .map(|row| row.workplace)
             .collect(),
         hours: (view.inquiry_hours, view.contact_hours),
@@ -315,9 +321,8 @@ pub(super) fn sync_rows(
             commands.entity(panel).despawn_related::<Children>();
             continue;
         };
-        let names: Vec<(OrganizerStrikeTerms, String)> = view
-            .county_workplaces
-            .iter()
+        let names: Vec<(OrganizerStrikeTerms, String)> = super::pay_cuts::cuts_first(view)
+            .into_iter()
             .map(|row| (row.workplace, row.label.clone()))
             .collect();
         let hours = (view.inquiry_hours, view.contact_hours);

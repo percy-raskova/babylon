@@ -357,14 +357,19 @@ fn with_pay_cuts(cuts: OrganizerPayCuts) -> App {
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
         let view = client.view.as_mut().expect("fixture status");
-        view.county_workplaces = [(0x31, "Retail"), (0x32, "Transport"), (0x33, "Schools")]
-            .into_iter()
-            .chain([(0x34, "Hospitals"), (0x35, "Mills"), (0x36, "Offices")])
-            .map(|(id, trade)| OrganizerCountyWorkplace {
-                workplace: county_place(id),
-                label: format!("Fixture County: {trade}"),
-            })
-            .collect();
+        view.county_workplaces = [
+            (0x30, "Banks"),
+            (0x31, "Retail"),
+            (0x32, "Transport"),
+            (0x33, "Schools"),
+        ]
+        .into_iter()
+        .chain([(0x34, "Hospitals"), (0x35, "Mills"), (0x36, "Offices")])
+        .map(|(id, trade)| OrganizerCountyWorkplace {
+            workplace: county_place(id),
+            label: format!("Fixture County: {trade}"),
+        })
+        .collect();
         view.pay_cuts = Some(cuts);
     }
     app.update();
@@ -424,14 +429,25 @@ fn the_dispatch_tells_who_cut_pay_and_leads_to_the_board_that_answers_it() {
         &known(&app),
         &["Pay there · cut at the close from $20.00 to $19.50 an hour, a cut of 2.5%, for 14,000 people; 7.1% under what it was when the campaign opened"],
     );
+    let board = organize_sites::reading(
+        client,
+        app.world().resource::<ObserverSession>(),
+        Perspective::PlayerKnowledge,
+        GodMode::Off,
+    );
     assert_lines(
-        &organize_sites::reading(
-            client,
-            app.world().resource::<ObserverSession>(),
-            Perspective::PlayerKnowledge,
-            GodMode::Off,
-        ),
+        &board,
         &["Pay there · cut at the close from $36.04 to $35.14 an hour, a cut of 2.5%, for 5,589 people"],
+    );
+    assert!(board.contains("those that cut pay at the close first"));
+    let at = |trade: &str| {
+        board
+            .find(&format!("\nFixture County: {trade}\n"))
+            .expect("the board lists the workplace")
+    };
+    assert!(
+        at("Transport") < at("Retail") && at("Schools") < at("Banks"),
+        "a cut of the most people leads, and a workplace with no cut follows: {board}"
     );
 }
 

@@ -3453,10 +3453,20 @@ fn played_game() -> CapturedEconomicCatalog {
     if std::env::var("BABYLON_TICK_MECHANIZE").as_deref() != Ok("0") {
         return captured_game();
     }
-    let input = economic_catalog::national_unmechanized_game_catalog_input()
-        .expect("the game's defines with the switch off parse");
-    CapturedEconomicCatalog::capture_national_campaign(input, campaign())
-        .expect("the national campaign")
+    const TERMS: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/scenarios/national-rebuilt/mechanization.toml"
+    ));
+    const ON: &str = "mechanize_on_reinvest = true";
+    let defines = String::from_utf8(game_defines()).expect("the game's defines are text");
+    assert_eq!(defines.matches(ON).count(), 1, "the game's one switch");
+    captured_from(
+        defines
+            .strip_suffix(TERMS)
+            .expect("the terms end the game's defines")
+            .replace(ON, "mechanize_on_reinvest = false")
+            .as_bytes(),
+    )
 }
 
 /// The same country with the pay fight's weighings off, so that a run gives a period its orders.

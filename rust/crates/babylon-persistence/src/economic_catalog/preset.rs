@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -63,19 +63,20 @@ pub fn national_catalog_input_for(
 }
 
 /// The country a new national game plays: the rebuilt country's defines, the opening's side file, the economy
-/// abroad's tables (`abroad.toml`, PER-378) and the setting that asks for the adjusted economy, joined a line
-/// apart, on the twelve trades.
+/// abroad's tables (`abroad.toml`, PER-378), the settings of a game with the adjusted economy, and the terms on
+/// which its businesses mechanize (`mechanization.toml`, PER-388), joined a line apart, on the twelve trades.
 /// `national_catalog_input()` stays the shipped ten-trade world, which stored games still open as.
 /// The game ends after `NATIONAL_GAME_FINAL_PERIOD`.
 #[must_use]
 pub fn national_game_catalog_input() -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
-    // shape too: the four `include_bytes!` rows of the game's defines, one a line. Keep it.
+    // shape too: the five `include_bytes!` rows of the game's defines, one a line. Keep it.
     let rows: &[&[u8]] = &[
         include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/opening-game.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/abroad.toml"),
         include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/mechanization.toml"),
     ];
     let mut input = national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve);
     input.duration = CampaignDuration::Finite {
@@ -84,28 +85,38 @@ pub fn national_game_catalog_input() -> EconomicCatalogInput {
     input
 }
 
-/// The game's country with mechanization on reinvestment turned on (PER-388), an experiment's input: the
-/// game's defines with `mechanize_on_reinvest = true` added to their last table, `[economy_adjustment]`, and
-/// the side file `mechanization.toml` after it. The game never reads the side file, so its captured input and
-/// its digest stay as shipped.
+/// The game's country with mechanization on reinvestment turned off (PER-388), an experiment's input: the game's
+/// defines without `mechanization.toml`, and `mechanize_on_reinvest = false` in place of `true`. A run of it
+/// beside the game's shows what mechanizing does.
 ///
 /// # Errors
-/// `Source(NationalGamePolicy)` for defines that do not parse, or a game input without them.
-pub fn national_mechanized_game_catalog_input() -> Result<EconomicCatalogInput, EconomicCatalogError>
-{
+/// `Source(NationalGamePolicy)` for defines that do not end with the terms or do not ask for them once.
+pub fn national_unmechanized_game_catalog_input(
+) -> Result<EconomicCatalogInput, EconomicCatalogError> {
+    const ON: &str = "mechanize_on_reinvest = true\n";
+    let refused = || EconomicCatalogError::Source(Kind::NationalGamePolicy);
     let game = national_game_catalog_input();
-    let mut defines = game
+    let defines = game
         .sources
         .iter()
         .find(|source| source.kind() == Kind::NationalGamePolicy)
-        .ok_or(EconomicCatalogError::Source(Kind::NationalGamePolicy))?
+        .ok_or_else(refused)?
         .bytes()
-        .to_vec();
-    defines.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
-    defines.extend_from_slice(include_bytes!(
-        "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
-    ));
-    national_catalog_input_for(&defines)
+        .strip_suffix(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
+        ))
+        .ok_or_else(refused)?;
+    let defines = std::str::from_utf8(defines).map_err(|_| refused())?;
+    if defines.matches(ON).count() != 1 {
+        return Err(refused());
+    }
+    let mut input = national_catalog_input_for(
+        defines
+            .replace(ON, "mechanize_on_reinvest = false\n")
+            .as_bytes(),
+    )?;
+    input.duration = game.duration;
+    Ok(input)
 }
 
 /// The class game: since the Director's card of 2026-12-12 07:50Z the game itself switches the class
@@ -239,20 +250,30 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
 }
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
-/// Whether the national roster holds the theory rules on the class bodies.
+/// Whether the national roster holds the theory rules on the class bodies, and the rules on the regions abroad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClassTheory {
     Left,
+    /// The theory rules on the class bodies.
     Included,
+    /// Those, and the rules by which a region abroad breaks away (ADR392).
+    AndAbroad,
 }
 
 impl ClassTheory {
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand.
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
-        if policy.is_some_and(|policy| policy.class_hypergraph) {
-            Self::Included
-        } else {
-            Self::Left
+        policy.map_or(Self::Left, |policy| {
+            Self::of(policy.class_hypergraph, policy.abroad_politics.as_ref())
+        })
+    }
+
+    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand, and with the
+    /// regions' rules exactly when the defines give the regions a politics: a world without one may hold no region.
+    pub(super) const fn of(class_hypergraph: bool, politics: Option<&GameAbroadPolitics>) -> Self {
+        match (class_hypergraph, politics) {
+            (false, _) => Self::Left,
+            (true, None) => Self::Included,
+            (true, Some(_)) => Self::AndAbroad,
         }
     }
 }
@@ -260,6 +281,11 @@ impl ClassTheory {
 /// The theory rules on the class bodies, in the roster exactly when the class hypergraph is on.
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
+
+/// The rules by which a region abroad breaks away (ADR392), in the roster where the defines give the regions a
+/// politics.
+pub(super) const LABOUR_ACCESS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
 
 /// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
 /// rules on the class bodies when `classes` includes them (the class hypergraph of ADR342, declared only on the company
@@ -272,9 +298,13 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
-        if classes == ClassTheory::Included {
+        if classes != ClassTheory::Left {
             rules.push(b'\n');
             rules.extend_from_slice(CLASS_THEORY);
+        }
+        if classes == ClassTheory::AndAbroad {
+            rules.push(b'\n');
+            rules.extend_from_slice(LABOUR_ACCESS);
         }
     }
     rules
@@ -349,6 +379,6 @@ mod tests {
                 inside = opens(line);
             }
         }
-        assert_eq!(rows, 19, "the rows that `national_input_paths` reads");
+        assert_eq!(rows, 20, "the rows that `national_input_paths` reads");
     }
 }

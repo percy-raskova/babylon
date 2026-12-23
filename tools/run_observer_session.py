@@ -336,6 +336,23 @@ def preference_path(environment: Mapping[str, str]) -> Path:
     return base / "babylon" / "observer-campaign"
 
 
+def earlier_game_version(environment: Mapping[str, str], version: str) -> str | None:
+    """The newest version before this one that holds a game of the player's.
+
+    Each installed version keeps its own database and saves, and an update removes the version before
+    it, so a player whose game stands in another version is told so and not that they have none.
+    """
+    saves = Path(environment["XDG_STATE_HOME"]).parent
+    found = []
+    for folder in saves.iterdir() if saves.is_dir() else ():
+        numbers = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", folder.name)
+        if numbers and preference_path({"XDG_STATE_HOME": str(folder)}).is_file():
+            found.append(tuple(int(number) for number in numbers.groups()))
+    current = tuple(int(number) for number in version.split("."))
+    earlier = [candidate for candidate in found if candidate < current]
+    return ".".join(str(number) for number in max(earlier)) if earlier else None
+
+
 @dataclass(frozen=True)
 class NewCampaignTarget:
     """An explicit request to found one absent campaign after the runtime Hello."""
@@ -361,6 +378,8 @@ class NewCampaignTarget:
     ]
     # The player has no saved game: the campaign only stands behind the title.
     first_launch: bool = False
+    # The version that holds the player's earlier game, where this one has none.
+    earlier_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1178,6 +1197,8 @@ def run_pair(
             ]
             if initial_target.first_launch:
                 client_args.append("--first-launch")
+                if initial_target.earlier_version is not None:
+                    client_args += ["--earlier-game", initial_target.earlier_version]
         else:
             client_args = [str(client_binary), "--campaign", str(initial_target.campaign)]
         if qualification_control is not None:
@@ -1333,6 +1354,15 @@ def main(argv: list[str] | None = None) -> int:
                 new=args.new,
                 preset=args.preset,
             )
+            if (
+                args.distribution
+                and isinstance(initial_target, NewCampaignTarget)
+                and initial_target.first_launch
+            ):
+                version, _ = distribution_identity(ROOT)
+                initial_target = replace(
+                    initial_target, earlier_version=earlier_game_version(environment, version)
+                )
         runtime, client, credentials = prepare(
             ROOT, environment, no_build=args.no_build, distribution=args.distribution
         )

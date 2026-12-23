@@ -1,9 +1,11 @@
 //! Source-compatible directed paths, finite shared pools and coarse game journeys.
 use super::{Builder, NationalOpeningError, Result};
 use crate::economic_catalog::CatalogCapacity;
+use crate::national_economy::NationalGamePolicy;
 use crate::national_transport::{CargoClass, NationalTransportReference};
 use babylon_kernel::economic_identity::TradeSet;
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_tick::labour_access;
 
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
@@ -232,6 +234,16 @@ pub(super) fn finish(builder: &mut Builder<'_>) -> Result<()> {
     Ok(())
 }
 
+/// What a region's own lane to the country holds in one period: more than the ports and roads after it pass, so
+/// that it binds only where a rule limits it (ADR392). A billion tonnes.
+const REGION_LANE_GRAMS: u64 = 1_000_000_000_000_000;
+
+/// Whether the goods of each region abroad pass a lane of their own on the way to the country (ADR392): where the
+/// graph carries the regions' nodes, the game's twelve-trade country with the class hypergraph.
+pub(crate) fn region_lanes(policy: &NationalGamePolicy) -> bool {
+    policy.trades == TradeSet::Twelve && policy.class_hypergraph
+}
+
 fn capacities(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u64>> {
     let mut capacities: BTreeMap<_, _> = builder
         .transport
@@ -239,6 +251,12 @@ fn capacities(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u64>> {
         .iter()
         .map(|pool| (corridor(&pool.id), pool.capacity_grams))
         .collect();
+    if region_lanes(builder.policy) {
+        capacities.extend(
+            ForeignCounterpart::ALL
+                .map(|region| (labour_access::region_lane(region), REGION_LANE_GRAMS)),
+        );
+    }
     for site in &builder.opening.sites {
         if let Some(merchant) = &site.merchant {
             let actor = builder
@@ -473,8 +491,13 @@ fn add_stage(
     let Profile {
         periods,
         loss,
-        pools,
+        mut pools,
     } = profile(builder, network, from, to, cargo)?.ok_or(NationalOpeningError::Route)?;
+    if let (EconomicLocation::Foreign(region), EconomicLocation::County(_), true) =
+        (from, to, region_lanes(builder.policy))
+    {
+        pools.insert(labour_access::region_lane(region));
+    }
     let from_node = *builder
         .logistics_nodes
         .get(&from)

@@ -68,7 +68,19 @@ meta:
   # ADR386 = hours abroad are the country's own again (mainline).
   # ADR387 and ADR388 = opening a saved game; ADR389 = the budget of a want; ADR390 = the
   # Debian package (all mainline).
+  # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
+  # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
 decisions:
+  ADR400_pay_cuts_are_the_countys_news:
+    title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
+    status: accepted
+    date: '2026-12-23'
+    file: ADR400_pay_cuts_are_the_countys_news.yaml
+  ADR420_one_ontology_for_actors_acts_and_contradictions:
+    title: Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too
+    status: accepted
+    date: '2026-12-23'
+    file: ADR420_one_ontology_for_actors_acts_and_contradictions.yaml
   ADR402_babylon_keeps_a_copy_of_city_pds_model:
     title: Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone
     status: accepted
@@ -89,11 +101,21 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR390_babylon_ships_as_a_debian_package.yaml
+  ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn:
+    title: In the game a business may put its surplus into machines that need fewer hours, and each turn a BSL rule works out the rate of profit in hours of work from sums the engine writes to capital's own nodes
+    status: accepted
+    date: '2026-12-23'
+    file: ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn.yaml
   ADR391_the_first_launch_fetches_city_pds_model:
     title: The first launch fetches City PD's decision model, and a computer that cannot run it keeps the rotation
     status: accepted
     date: '2026-12-23'
     file: ADR391_the_first_launch_fetches_city_pds_model.yaml
+  ADR392_a_rule_cuts_a_region_off:
+    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
+    status: accepted
+    date: '2026-12-23'
+    file: ADR392_a_rule_cuts_a_region_off.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

@@ -960,6 +960,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     }
                     if STAFFING_FIELDS.contains(&field.as_str())
                         || STANDING_FIELDS.contains(&field.as_str())
+                        || crate::labour_access::ENGINE_FIELDS.contains(&field.as_str())
                     {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::StaffingFieldOwner {
@@ -1833,8 +1834,8 @@ mod tests {
     use babylon_bsl::rule_pipeline;
     use babylon_practice_contract;
 
-    const SCENARIO: &str = include_str!("../content/scenarios/two-classes.bscn");
-    const RULE: &str = include_str!("../content/rules/fundamental-theorem.bsl");
+    const SCENARIO: &str = include_str!("../tests/fixtures/engine_smallest_world.bscn");
+    const RULE: &str = include_str!("../tests/fixtures/engine_smallest_rule.bsl");
     const EVENT_RULE: &str = r#"
 (rule economics/retention-allocation
   :role mechanic

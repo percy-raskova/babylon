@@ -31,7 +31,8 @@
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
-    ClassNode, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, PublicClassGraph,
+    CapitalReading, ClassNode, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
+    PublicClassGraph,
 };
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
@@ -116,6 +117,15 @@ impl ClassGraph {
         match self {
             Self::Full(graph) => &graph.classes,
             Self::Public(graph) => &graph.classes,
+        }
+    }
+
+    /// The rate of profit of the period, the same in both views; `None` for a period kept before the
+    /// capital bodies were seeded.
+    pub(crate) fn capital(&self) -> Option<&CapitalReading> {
+        match self {
+            Self::Full(graph) => graph.capital.as_deref(),
+            Self::Public(graph) => graph.capital.as_deref(),
         }
     }
 
@@ -405,13 +415,17 @@ fn read(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     }
 }
 
-/// Whether a page that reads the class hypergraph shows: the Classes workspace, or the closing
-/// report of a completed campaign, whose verdict counts where the county's persons survive.
+/// Whether a page that reads the class hypergraph shows: the Classes workspace, the reading of the
+/// world abroad, or the closing report of a completed campaign, whose verdict counts where the
+/// county's persons survive.
 fn asks_for_classes(session: &ObserverSession, position: &Navigation) -> bool {
     position.workspace() == Some(Workspace::Classes)
         || (position.workspace() == Some(Workspace::Organizer)
-            && position.inspector() == OrganizerInspector::ClosingReport
-            && session.phase == SessionPhase::Complete)
+            && match position.inspector() {
+                OrganizerInspector::Abroad => true,
+                OrganizerInspector::ClosingReport => session.phase == SessionPhase::Complete,
+                _ => false,
+            })
 }
 
 /// Whether the organizing home shows in an organizer campaign's own view: the class hypergraph is
@@ -658,6 +672,7 @@ mod tests {
             owners: Vec::new(),
             other_owners: None,
             links: Vec::new(),
+            capital: None,
         }
     }
 
@@ -674,6 +689,7 @@ mod tests {
             owners: None,
             withheld_owners: 0,
             links: Vec::new(),
+            capital: None,
         }
     }
 

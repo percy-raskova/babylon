@@ -82,3 +82,7 @@ qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a distri
 enabled = true
 pay_fight_weighings = true
 member_dues = true
+# Mechanization on reinvestment (PER-388; ADR396): a business may put its own surplus into machines that need
+# fewer hours, where they make its goods for less at the wage it pays. The terms are in `mechanization.toml`,
+# which the game reads after this file.
+mechanize_on_reinvest = true

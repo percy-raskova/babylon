@@ -782,12 +782,11 @@ mod tests {
     use babylon_bsl::canonical_ast;
     use babylon_bsl::identity_sections;
 
-    const SCENARIO: &str =
-        include_str!("../content/scenarios/vitality-lifecycle-combined-conformance.bscn");
+    const SCENARIO: &str = include_str!("../tests/fixtures/engine_two_files.bscn");
     const RULES: &str = concat!(
-        include_str!("../content/rules/lifecycle.bsl"),
+        include_str!("../tests/fixtures/engine_two_files_lifecycle.bsl"),
         "\n",
-        include_str!("../content/rules/vitality.bsl")
+        include_str!("../tests/fixtures/engine_two_files_vitality.bsl")
     );
 
     fn push_str32(output: &mut Vec<u8>, value: &str) {

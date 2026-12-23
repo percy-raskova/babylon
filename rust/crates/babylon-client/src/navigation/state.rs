@@ -187,6 +187,9 @@ pub enum OrganizerInspector {
     Government,
     /// The notice of a count that is news: what it said, and why, row by row (ADR364, design G.3).
     Election,
+    /// The regions abroad: what each sends the country, which are cut off, and what the loss does at home
+    /// (ADR392).
+    Abroad,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

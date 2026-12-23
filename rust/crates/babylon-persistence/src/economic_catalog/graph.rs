@@ -3,14 +3,16 @@
 use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
-use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
+use crate::national_economy::{GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant};
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::stable_element::StableElementKey;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
+use babylon_tick::labour_access::{self, Holder};
 use babylon_tick::material_staffing::STANDING_FIELDS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -69,6 +71,129 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
         .collect()
 }
 
+/// The regions abroad whose goods pass a lane of their own (ADR392), each with who holds it and the movement and
+/// prices that its politics open with; and beside them the country's own measures.
+fn region_nodes(
+    scope: &str,
+    opening: &EconomicOpening,
+    sources: &NationalSources,
+) -> Result<Vec<NodeSeed>> {
+    let lanes: BTreeSet<_> = opening
+        .logistics
+        .shared_capacity
+        .iter()
+        .map(|row| row.corridor_id)
+        .collect();
+    let mut nodes = ForeignCounterpart::ALL
+        .into_iter()
+        .filter(|region| lanes.contains(&labour_access::region_lane(*region)))
+        .map(|region| {
+            let politics = sources.abroad_politics.as_ref();
+            let movement_opens = politics.and_then(|p| p.rulers_on_a_cut.get(&region));
+            let holder = if movement_opens.is_some() {
+                Holder::RulersOnACut
+            } else {
+                Holder::OwnOwners
+            };
+            let members = match (politics, movement_opens) {
+                (Some(politics), Some(true)) => {
+                    let persons = opening
+                        .households
+                        .iter()
+                        .filter(|row| row.location == EconomicLocation::Foreign(region))
+                        .try_fold(0_u64, |sum, row| sum.checked_add(row.persons));
+                    persons
+                        .and_then(|persons| {
+                            persons.checked_mul(politics.opening_members_per_million.into())
+                        })
+                        .ok_or(EconomicCatalogError::Opening("a movement abroad"))?
+                        / 1_000_000
+                }
+                _ => 0,
+            };
+            let price = |read: fn(&GameAbroadPolitics) -> u16| politics.map_or(0, read).into();
+            node(
+                scope,
+                &labour_access::region_key(scope, region),
+                labour_access::REGION,
+                vec![
+                    attribute(labour_access::CODE, region as u64)?,
+                    attribute(labour_access::SHIPPED_GRAMS, 0)?,
+                    attribute(labour_access::LIMITED, 0)?,
+                    attribute(labour_access::LIMIT_GRAMS, 0)?,
+                    attribute(labour_access::PERSONS, 0)?,
+                    attribute(labour_access::HOURS_GIVEN, 0)?,
+                    attribute(labour_access::HOURS_BACK, 0)?,
+                    attribute(labour_access::STATE_HOURS, 0)?,
+                    attribute(labour_access::HOLDER, holder as u64)?,
+                    attribute(labour_access::MEMBERS, members)?,
+                    attribute(labour_access::MOVEMENT_HOURS, 0)?,
+                    attribute(labour_access::AID_HOURS, 0)?,
+                    attribute(labour_access::POLICE_HOURS, 0)?,
+                    attribute(labour_access::POLICE_HOURS_BEFORE, 0)?,
+                    attribute(labour_access::SENT_HOURS, 0)?,
+                    attribute(labour_access::NEEDS_AID, 0)?,
+                    attribute(labour_access::CAUSE, 0)?,
+                    attribute(labour_access::MEMBER_HOURS, price(|p| p.member_hours))?,
+                    attribute(labour_access::RECRUIT_HOURS, price(|p| p.recruit_hours))?,
+                    attribute(labour_access::ARREST_HOURS, price(|p| p.arrest_hours))?,
+                    attribute(labour_access::POLICE_BPS, price(|p| p.police_bps))?,
+                    attribute(labour_access::LIMITED_SINCE, 0)?,
+                    attribute(labour_access::OPEN_GRAMS, 0)?,
+                    attribute(labour_access::OPEN_AT_WORK, 0)?,
+                    attribute(labour_access::OPEN_NEEDS_PRICE, 0)?,
+                    attribute(labour_access::OPEN_RENT, 0)?,
+                ],
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if !nodes.is_empty() {
+        nodes.push(node(
+            scope,
+            &labour_access::country_key(scope),
+            labour_access::COUNTRY,
+            vec![
+                attribute(labour_access::AT_WORK, 0)?,
+                attribute(labour_access::NEEDS_PRICE, 0)?,
+            ],
+        )?);
+    }
+    Ok(nodes)
+}
+
+/// The households, and the people of each workplace's hiring pool.
+fn append_residents(
+    scope: &str,
+    opening: &EconomicOpening,
+    nodes: &mut Vec<NodeSeed>,
+) -> Result<()> {
+    for household in &opening.households {
+        nodes.push(node(
+            scope,
+            &household.subject,
+            "HOUSEHOLD",
+            vec![
+                attribute("household/persons", household.persons)?,
+                attribute("household/households", household.households)?,
+            ],
+        )?);
+    }
+    for pool in &opening.staffing {
+        for member in &pool.members {
+            nodes.push(node(
+                scope,
+                &member.subject,
+                "SOCIAL_CLASS",
+                vec![
+                    attribute("social-class/employed-population", member.employed)?,
+                    attribute("social-class/reserve-population", member.reserve)?,
+                ],
+            )?);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn national_seed(
     scope: &str,
     opening: &EconomicOpening,
@@ -119,30 +244,7 @@ pub(super) fn national_seed(
     if sites != pools.keys().copied().collect() {
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
     }
-    for household in &opening.households {
-        nodes.push(node(
-            scope,
-            &household.subject,
-            "HOUSEHOLD",
-            vec![
-                attribute("household/persons", household.persons)?,
-                attribute("household/households", household.households)?,
-            ],
-        )?);
-    }
-    for pool in &opening.staffing {
-        for member in &pool.members {
-            nodes.push(node(
-                scope,
-                &member.subject,
-                "SOCIAL_CLASS",
-                vec![
-                    attribute("social-class/employed-population", member.employed)?,
-                    attribute("social-class/reserve-population", member.reserve)?,
-                ],
-            )?);
-        }
-    }
+    append_residents(scope, opening, &mut nodes)?;
     append_aid_classes(scope, opening, &sources.aid, &mut nodes)?;
     let mut edges = Vec::new();
     let mut hyperedges = Vec::new();
@@ -157,6 +259,8 @@ pub(super) fn national_seed(
             scope, opening, sources,
         )?);
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
+        nodes.extend(region_nodes(scope, opening, sources)?);
+        nodes.extend(super::class_graph::capital_bodies()?);
     }
     if city_pd.is_some() {
         nodes.push(node(

@@ -6,8 +6,8 @@
 use super::ProductionProjectionError;
 use crate::michigan_economy;
 use babylon_material_circuit::{
-    AdjustmentReceipt, GoodId, HiringLimit, MaterialCatalog, MaterialCircuitState, ProcessId,
-    RestartTest, SiteId, StopHold, UnitId,
+    technique, AdjustmentReceipt, GoodId, HiringLimit, MaterialCatalog, MaterialCircuitState,
+    ProcessId, RestartTest, SiteId, StopHold, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,32 @@ pub struct ProductionWorkplaceCause {
     /// service's plan is never below what its buyers asked, so its fall shows in the people let go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub services_fell: Vec<ProductionServiceFall>,
+    /// Steps to a technique of fewer hours a batch (PER-388): one the workplace paid for at this close, one whose
+    /// machines came into use at this close, or one it already works at, where it let people go at this close.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub techniques: Vec<ProductionTechniqueStep>,
+}
+
+/// Where a step of a process stands at a close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum ProductionTechniqueStage {
+    /// Paid for out of its surplus at this close; it waits for its machines.
+    PaidFor,
+    /// Its machines came in at this close; the next period works at it.
+    CameIn,
+    /// The workplace already worked at it as the period opened.
+    InUse,
+}
+
+/// One step of one process: the hours a batch took before it and takes with it. For a step in use, `hours_before`
+/// is the opening's.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProductionTechniqueStep {
+    pub process_id: String,
+    pub stage: ProductionTechniqueStage,
+    pub hours_before: u64,
+    pub hours_after: u64,
 }
 
 /// The stop rule at one workplace.
@@ -163,7 +189,7 @@ pub(super) fn batches(
     state: &MaterialCircuitState,
 ) -> Result<BTreeMap<ProcessId, (u64, u64)>, ProductionProjectionError> {
     let mut labour: BTreeMap<ProcessId, Option<u64>> = BTreeMap::new();
-    for row in babylon_material_circuit::technique::labour_rows(catalog, state)
+    for row in technique::labour_rows(catalog, state)
         .map_err(ProductionProjectionError::of_technique)?
         .iter()
     {
@@ -183,6 +209,77 @@ pub(super) fn batches(
         .into_iter()
         .filter_map(|(process, hours)| Some((process, (hours?, output.get(&process).copied()??))))
         .collect())
+}
+
+/// Every step to a technique of fewer hours a batch that stands between the period's opening state and its closing
+/// one, with the workplace of its process: none where no process has stepped.
+///
+/// # Errors
+/// A step without a range, or a process with no workplace.
+pub(super) fn techniques(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    closing: &MaterialCircuitState,
+) -> Result<Vec<(SiteId, ProductionTechniqueStep)>, ProductionProjectionError> {
+    let before = &opening.capacity_reservations.equipment;
+    let after = &closing.capacity_reservations.equipment;
+    let mut steps = Vec::new();
+    if after.techniques.is_empty() {
+        return Ok(steps);
+    }
+    let sites: BTreeMap<ProcessId, SiteId> = catalog
+        .process_outputs
+        .iter()
+        .map(|output| (output.process_id, output.site_id))
+        .collect();
+    for row in &after.techniques {
+        let process = row.process_id;
+        let site = *sites
+            .get(&process)
+            .ok_or(ProductionProjectionError::Content)?;
+        let was = technique::standing(before, process);
+        let hours = |step: u16| hours_at(catalog, process, step);
+        let mut push = |stage, from: u16, to: u16| -> Result<(), ProductionProjectionError> {
+            steps.push((
+                site,
+                ProductionTechniqueStep {
+                    process_id: michigan_economy::digest_hex(&process.as_bytes()),
+                    stage,
+                    hours_before: hours(from)?,
+                    hours_after: hours(to)?,
+                },
+            ));
+            Ok(())
+        };
+        if row.step > was.step {
+            push(ProductionTechniqueStage::CameIn, was.step, row.step)?;
+        } else if row.step > 0 {
+            push(ProductionTechniqueStage::InUse, 0, row.step)?;
+        }
+        if row.pending && (!was.pending || row.step > was.step) {
+            push(
+                ProductionTechniqueStage::PaidFor,
+                row.step,
+                row.step.saturating_add(1),
+            )?;
+        }
+    }
+    Ok(steps)
+}
+
+/// The hours of a batch of a process at a step of its range.
+fn hours_at(
+    catalog: &MaterialCatalog,
+    process: ProcessId,
+    step: u16,
+) -> Result<u64, ProductionProjectionError> {
+    let rows = &catalog.labor_coefficients;
+    let index = rows
+        .binary_search_by_key(&process, |row| row.process_id)
+        .map_err(|_| ProductionProjectionError::Content)?;
+    let range = technique::range_of(catalog, process).ok_or(ProductionProjectionError::Content)?;
+    technique::hours(range, rows[index].quantity_per_batch, step)
+        .map_err(ProductionProjectionError::of_technique)
 }
 
 const fn restart_outcome(test: RestartTest) -> Option<ProductionRestartOutcome> {
@@ -219,10 +316,13 @@ fn row(
 
 /// The causes of one closed period, one row a workplace that something acted on, in site order.
 /// A good without a label is named by its identity; `batch` gives a process's labour hours and output a batch.
+///
+/// `techniques` are the steps of the close (`techniques`), with the workplace of each.
 pub(super) fn project(
     receipts: &MaterialTickReceipts,
     labels: impl Fn(GoodId, UnitId) -> Option<(String, String)>,
     batch: impl Fn(ProcessId) -> Option<(u64, u64)>,
+    techniques: Vec<(SiteId, ProductionTechniqueStep)>,
 ) -> Vec<ProductionWorkplaceCause> {
     let labels = |good: GoodId, unit: UnitId| {
         labels(good, unit).unwrap_or_else(|| {
@@ -238,12 +338,19 @@ pub(super) fn project(
     inputs_short(&mut rows, receipts, &labels);
     plans_fell(&mut rows, receipts, &people);
     services_fell(&mut rows, receipts, &people, (&labels, &batch));
+    for (site, step) in techniques {
+        // A step long in use explains a close only where people went.
+        if step.stage != ProductionTechniqueStage::InUse || people.shed(site) {
+            row(&mut rows, site).techniques.push(step);
+        }
+    }
     rows.into_values()
         .map(|mut cause| {
             cause.hiring_cuts.sort_unstable();
             cause.inputs_short.sort_unstable();
             cause.plans_fell.sort_unstable();
             cause.services_fell.sort_unstable();
+            cause.techniques.sort_unstable();
             cause
         })
         .collect()

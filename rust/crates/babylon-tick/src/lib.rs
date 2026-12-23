@@ -23,6 +23,7 @@
     reason = "the error carries the full authored refusal context"
 )]
 
+pub mod capital_reading;
 pub mod causal_events;
 #[cfg(test)]
 mod causal_events_tests;
@@ -44,6 +45,7 @@ pub mod h3_runtime;
 
 pub mod kernel_slot;
 
+pub mod labour_access;
 pub mod material_replay;
 
 pub mod material_staffing;

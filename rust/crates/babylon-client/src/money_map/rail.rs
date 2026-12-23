@@ -31,6 +31,24 @@ pub(super) fn amount(micros: &str) -> String {
     )
 }
 
+/// A region abroad in words.
+pub(crate) const fn region_name(region: ForeignCounterpart) -> &'static str {
+    match region {
+        ForeignCounterpart::Canada => "Canada",
+        ForeignCounterpart::Mexico => "Mexico",
+        ForeignCounterpart::China => "China",
+        ForeignCounterpart::Russia => "Russia",
+        ForeignCounterpart::India => "India",
+        ForeignCounterpart::Japan => "Japan",
+        ForeignCounterpart::EuropeanUnion => "European Union",
+        ForeignCounterpart::RemainingEurope => "Remaining Europe",
+        ForeignCounterpart::LatinAmericaCaribbean => "Latin America and the Caribbean",
+        ForeignCounterpart::WestAsiaNorthAfrica => "West Asia and North Africa",
+        ForeignCounterpart::SubSaharanAfrica => "Sub-Saharan Africa",
+        ForeignCounterpart::RemainingAsiaPacific => "Remaining Asia-Pacific",
+    }
+}
+
 pub(super) fn location(key: Option<&str>, atlas: &CountyAtlas) -> String {
     let Some(key) = key else {
         return "Location unreported".into();
@@ -46,21 +64,7 @@ pub(super) fn location(key: Option<&str>, atlas: &CountyAtlas) -> String {
                     |c| format!("{} · {geoid}", c.name),
                 )
         }
-        Ok(EconomicLocation::Foreign(region)) => match region {
-            ForeignCounterpart::Canada => "Canada",
-            ForeignCounterpart::Mexico => "Mexico",
-            ForeignCounterpart::China => "China",
-            ForeignCounterpart::Russia => "Russia",
-            ForeignCounterpart::India => "India",
-            ForeignCounterpart::Japan => "Japan",
-            ForeignCounterpart::EuropeanUnion => "European Union",
-            ForeignCounterpart::RemainingEurope => "Remaining Europe",
-            ForeignCounterpart::LatinAmericaCaribbean => "Latin America and the Caribbean",
-            ForeignCounterpart::WestAsiaNorthAfrica => "West Asia and North Africa",
-            ForeignCounterpart::SubSaharanAfrica => "Sub-Saharan Africa",
-            ForeignCounterpart::RemainingAsiaPacific => "Remaining Asia-Pacific",
-        }
-        .into(),
+        Ok(EconomicLocation::Foreign(region)) => region_name(region).into(),
         Ok(EconomicLocation::Dependency(region)) => match region {
             UsDependency::AmericanSamoa => "American Samoa",
             UsDependency::Guam => "Guam",

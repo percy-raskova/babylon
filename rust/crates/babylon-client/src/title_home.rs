@@ -333,7 +333,7 @@ mod tests {
     use crate::kit_surface::support;
     use crate::navigation::support as navigation_support;
     use crate::navigation::{Launch, Navigate, Navigation, NavigationSnapshot, TitlePage};
-    use crate::observer::SessionPhase;
+    use crate::observer::{FirstLaunch, SessionPhase};
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy, ObserverFocusTarget};
     use crate::observer_progress::OperationProgress;
     use crate::observer_title::{self, OpenSmallWorld};
@@ -870,9 +870,9 @@ mod tests {
     #[test]
     fn a_first_launch_selects_new_game_and_keeps_continue_closed() {
         let mut waiting = fresh_session();
-        waiting.mark_placeholder();
+        waiting.mark_placeholder(FirstLaunch::default());
         let mut opened = navigation_support::continuable_session();
-        opened.mark_placeholder();
+        opened.mark_placeholder(FirstLaunch::default());
         let mut app = app_at(waiting, NavigationSnapshot::title_home());
         app.update();
         let new_game = row_named(&mut app, "New Game · Wayne in the national world");

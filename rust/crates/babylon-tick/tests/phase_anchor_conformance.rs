@@ -6,7 +6,7 @@ use babylon_graph::state_hash::CanonicalState;
 use babylon_tick::ContentRuleSource;
 use babylon_tick::TickReport;
 
-const SCENARIO: &str = include_str!("../content/scenarios/two-classes.bscn");
+const SCENARIO: &str = include_str!("fixtures/engine_smallest_world.bscn");
 
 const VITALITY_RULE: &str = r#"
 (rule vitality/z-default-home

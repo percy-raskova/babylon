@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import tarfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -151,6 +152,7 @@ def test_a_player_who_turned_the_model_off_is_not_made_to_fetch_it(
 
 
 def test_the_pinned_weights_are_the_ones_the_live_checks_measure() -> None:
+    assert re.search(r"/resolve/[0-9a-f]{40}/", model.WEIGHTS.url), "a branch changes its file"
     root = Path(model.__file__).resolve().parents[1]
     for check in ("live_server.rs", "live_lane.rs"):
         source = (root / "rust/crates/babylon-decision/tests" / check).read_text(encoding="utf-8")

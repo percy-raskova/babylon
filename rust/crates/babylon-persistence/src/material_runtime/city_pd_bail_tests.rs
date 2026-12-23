@@ -87,7 +87,7 @@ pub(super) fn game_foundation(name: &str) -> MaterialRuntimeFoundation {
 }
 
 /// Walk the national campaign to the period in which City PD first holds a supporter a public
-/// record names (as `city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go_cold`
+/// record names (as `city_pd_watches_a_member_a_captured_record_names_then_detains_after_a_second_act_and_the_ties_go_cold`
 /// does, without its checks). Returns the supporter and the period the detention began.
 fn walk_to_a_detention(session: &mut Session, household: [u8; 32]) -> (OrganizationMemberId, u64) {
     let organization = session
@@ -100,6 +100,10 @@ fn walk_to_a_detention(session: &mut Session, household: [u8; 32]) -> (Organizat
     let record = fixture::p1_contact_source(session.material());
     detention::join_named_supporter(session, household, record);
     for period in 2..=(2 + DETENTION_WATCH_PERIODS + 3) {
+        // The supporter stands beside the organizer at each contact, so City PD files another act of theirs
+        // with each record it captures, and meets nobody new through them.
+        let latest = fixture::contact_source(session.material(), period - 1);
+        detention::name_supporter(session, supporter, latest);
         contact_paying(session, None);
         let held = session
             .material()
@@ -135,6 +139,13 @@ fn a_meeting_that_pays_support_frees_the_member_sooner_and_pays_the_county_bail(
     );
     let mut session = fixture::controlled_session(foundation, register, None);
     let (supporter, began) = walk_to_a_detention(&mut session, household);
+    let police = detention::contradictions_of(&session)
+        .police
+        .expect("the game has a movement");
+    assert!(
+        police.police_hours > 0 && police.member_hours > 0,
+        "the police's hours and the members' are both read: {police:?}"
+    );
     let support = terms.support_hourly_micros * 8;
     assert!(
         organization_cash(&session) >= support,

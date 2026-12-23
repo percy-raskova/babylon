@@ -1123,10 +1123,18 @@ effect = "City PD's visit is a roll on the odds of a pinned decision model, whic
 [[subsystem]]
 id = "feature/opposition-registry"
 kind = "feature"
-status = "not-built"
-effect = "The game's contradictions as first-class, measured oppositions (ADR361)."
-reason = "No Rust code on dev; the contradiction phase slots are empty."
-tracking = "PER-408"
+status = "live"
+producer = "rust/crates/babylon-kernel/src/opposition.rs::Reading"
+consumer = "rust/crates/babylon-practice-contract/src/detention.rs::watch_against_detain"
+effect = "The game's contradictions as measured oppositions (ADR361): City PD detains the first member whose public acts outrun the new ties that watching brings."
+
+[[subsystem]]
+id = "feature/contradictions-reading"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/contradictions.rs::ContradictionsPage"
+consumer = "rust/crates/babylon-client/src/organizer/contradictions.rs::ContradictionsPage"
+effect = "God mode's reading of four contradictions, with who leads and the gap, and the sheet of every force and owner: what it could do, what stopped it and what it chose (ADR422)."
 
 [[subsystem]]
 id = "feature/city-pd-paid-first"

@@ -39,6 +39,7 @@ const fn member(tail: u8) -> [u8; 32] {
     identity
 }
 
+/// A documented member who acted in public once in the window and led City PD to nobody new.
 const fn participant(tail: u8, organization_id: u64, ties: [u64; 3]) -> DocumentedParticipant {
     DocumentedParticipant {
         participant_id: member(tail),
@@ -48,6 +49,8 @@ const fn participant(tail: u8, organization_id: u64, ties: [u64; 3]) -> Document
         commitments: ties[1],
         public_activities: ties[2],
         recent_records: 0,
+        new_ties: 0,
+        new_acts: 1,
     }
 }
 
@@ -440,42 +443,45 @@ fn a_second_detention_from_the_same_decision_is_named_apart_in_the_record() {
     );
 }
 
+/// ADR361 R1.1: the opposition decides, member by member, and a different reading changes the decision.
 #[test]
-fn city_pd_watches_while_the_best_documented_member_yields_records_and_detains_when_they_stop() {
+fn city_pd_detains_the_first_member_whose_acts_outrun_what_watching_them_yields() {
     assert_eq!(DETENTION_WATCH_PERIODS, 3);
     let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
     let available = cost(100, 1_000_000_000);
-    let file = |top_yield, second_yield| {
-        [
+    // The best documented is member 2, then member 3. Each pair is a member's new ties and new acts.
+    let file = |first: (u64, u64), second: (u64, u64)| {
+        [(2, [5, 0, 0], first), (3, [1, 1, 1], second)].map(|(tail, ties, (new_ties, new_acts))| {
             DocumentedParticipant {
-                recent_records: top_yield,
-                ..participant(2, ORGANIZATION, [5, 0, 0])
-            },
-            DocumentedParticipant {
-                recent_records: second_yield,
-                ..participant(3, ORGANIZATION, [1, 1, 1])
-            },
-        ]
+                new_ties,
+                new_acts,
+                ..participant(tail, ORGANIZATION, ties)
+            }
+        })
     };
-    let watching = practice_contract::decide_detention(&cases, &file(1, 0), available, PRICE)
-        .expect("the file is well formed");
-    let DetentionDecision::Hold { reason, ranking } = &watching else {
-        panic!("one new record on the best-documented member keeps PD watching");
+    let decide = |first, second, available| {
+        practice_contract::decide_detention(&cases, &file(first, second), available, PRICE)
+            .expect("the file is well formed")
     };
-    assert_eq!(*reason, DetentionHold::Watching);
+    let taken = |first, second| match decide(first, second, available) {
+        DetentionDecision::Detain { target, .. } => Some(target.participant_id),
+        DetentionDecision::Hold { reason, .. } => {
+            assert_eq!(reason, DetentionHold::Watching);
+            None
+        }
+    };
+    assert_eq!(taken((0, 1), (0, 1)), Some(member(2)));
     assert_eq!(
-        ranking
-            .iter()
-            .map(|row| (row.participant_id, row.recent_records))
-            .collect::<Vec<_>>(),
-        vec![(member(2), 1), (member(3), 0)],
-        "the ranking keeps each member's yield, and PD does not pass to the next member"
+        taken((2, 1), (0, 1)),
+        Some(member(3)),
+        "it passes one it watches"
     );
-    let broke = practice_contract::decide_detention(&cases, &file(1, 0), cost(0, 0), PRICE)
-        .expect("the file is well formed");
+    assert_eq!(taken((2, 2), (1, 1)), None, "acts must outrun the yield");
+    assert_eq!(taken((2, 3), (1, 1)), Some(member(2)));
+    assert_eq!(taken((0, 0), (0, 0)), None, "one with neither is watched");
     assert!(
         matches!(
-            broke,
+            decide((1, 1), (0, 0), cost(0, 0)),
             DetentionDecision::Hold {
                 reason: DetentionHold::Watching,
                 ..
@@ -483,26 +489,18 @@ fn city_pd_watches_while_the_best_documented_member_yields_records_and_detains_w
         ),
         "a force that watches needs no money for it"
     );
-
-    let dried = practice_contract::decide_detention(&cases, &file(0, 4), available, PRICE)
-        .expect("the file is well formed");
-    let DetentionDecision::Detain { target, ranking } = &dried else {
-        panic!("with no new record on the best-documented member PD detains them");
-    };
-    assert_eq!(target.participant_id, member(2));
-    assert_eq!(
-        ranking[1].recent_records, 4,
-        "only the best-documented member's yield is weighed"
-    );
-    assert_ne!(
-        practice_contract::detention_decision_digest(&dried, available, PRICE),
+    let digest = |first, second| {
         practice_contract::detention_decision_digest(
-            &practice_contract::decide_detention(&cases, &file(0, 5), available, PRICE)
-                .expect("the file is well formed"),
+            &decide(first, second, available),
             available,
-            PRICE
-        ),
-        "the decision's digest binds each member's yield"
+            PRICE,
+        )
+    };
+    assert_ne!(digest((0, 1), (0, 1)), digest((0, 1), (1, 1)));
+    assert_ne!(
+        digest((0, 1), (0, 1)),
+        digest((0, 1), (0, 2)),
+        "the decision's digest binds each member's two counts"
     );
 }
 

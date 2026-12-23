@@ -583,3 +583,7 @@ fn the_known_only_view_withholds_where_the_county_survives() {
     );
     assert!(!report.contains("liberal"), "{report}");
 }
+
+/// The contradictions reading's tests, here for the same reason.
+#[path = "contradictions_tests.rs"]
+mod contradictions_tests;

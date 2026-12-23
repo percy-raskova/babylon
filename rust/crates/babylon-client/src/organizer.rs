@@ -41,6 +41,7 @@ mod closing_report;
 mod contact;
 mod contact_table;
 mod contact_tips;
+mod contradictions;
 mod county_debt_ledger;
 mod county_debt_panel;
 mod county_government_panel;
@@ -541,6 +542,7 @@ pub(crate) mod tests {
             county_review: None,
             government: None,
             abroad: None,
+            contradictions: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1066,6 +1068,7 @@ pub(crate) mod tests {
                     county_review: None,
                     government: None,
                     abroad: None,
+                    contradictions: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1201,6 +1204,7 @@ pub(crate) mod tests {
                         county_review: None,
                         government: None,
                         abroad: None,
+                        contradictions: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

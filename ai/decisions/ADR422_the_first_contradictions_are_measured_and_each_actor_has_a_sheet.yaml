@@ -1,0 +1,107 @@
+ADR422_the_first_contradictions_are_measured_and_each_actor_has_a_sheet:
+  status: accepted
+  date: '2026-12-23'
+  title: City PD detains the first member whose public acts outrun the new ties that watching brings; four contradictions are measured, and god mode shows them beside what each organization could do and what it chose
+  issue: PER-425
+  evidence_class: The sides are counts and amounts the rules already compare (Observed in state); the watch window is Designed (ADR344); the gap is Babylon's own measure (ADR361)
+  authority:
+    - >-
+      Director, 2026-12-23, by decision card "Choose which decision reads
+      the contradiction registry first", choosing "City PD: watch or detain"
+      (ADR361 R1.1).
+    - >-
+      Director, 2026-12-23 17:25Z, "Go with all four" (ADR420): R2, a
+      contradiction is measured inside an organization too, shown and not
+      acted on at first; R3, three more contradictions; and build order 3,
+      one sheet for every agent.
+  context: |
+    ADR361 fixed what a contradiction is and how it is read. No Rust held
+    it. City PD watched a member until its file had gained nothing on them
+    for three periods, whatever they did in the open. ADR420 K5 asked for one
+    sheet for every organization; only City PD's visits had one, for its
+    decision model.
+  decision: |
+    M1. THE MEASURE. `babylon_kernel::opposition` reads any contradiction
+    from its two sides: who leads, the balance and the gap, as exact
+    fractions of whole numbers. A whole's sides are the sums of its parts'
+    (ADR361 O1, O2, O5). A sum past 128 bits is refused.
+
+    M2. CITY PD WATCHES OR DETAINS BY ITS OWN (ADR361 R1.1). For each member
+    its file documents, over the last three periods: side A is the ties the
+    file first linked through them, and side B the public acts it documented.
+    It detains the first in its order whose acts are more than the new ties.
+    While nobody's are, it watches. A member with neither is watched. The
+    state and federal forces keep their rule.
+
+    M3. THREE MORE ARE MEASURED, AND THEIR RULES DECIDE AS BEFORE (ADR420
+    R3). An owner against its strikers: a year of what is asked against what
+    stoppages cost within the year, workplace by workplace. The police
+    against the organization: the paid police hours spent against it, and
+    the hours its members gave. A region's rulers against its movement:
+    police hours times the hours back, against the movement's hours times the
+    hours given. Each pair is the pair its rule compares, so the side that
+    leads is the side the rule goes by.
+
+    M4. INSIDE AN ORGANIZATION. An owner's fight is measured over its
+    workplaces, City PD's over the members it weighs, and the rulers' over
+    all the regions they hold. The gap of the whole keeps what its total
+    hides: an owner losing at one plant and winning at another reads as
+    level, with a wide gap. No rule reads a gap.
+
+    M5. ONE SHEET. For each force and each owner in the county that had
+    something to answer, a sheet lists what it could do, with a wait always
+    first, the price, what stopped it, and what it chose. It is read from the
+    decision the rule made. It decides nothing.
+
+    M6. WHERE IT SHOWS. One reading of the organizing page, "Contradictions",
+    in god mode's full view alone, because City PD's file, an owner's books
+    and a movement's strength are not public. The board does not offer it in
+    the player's own view.
+  calls:
+    - >-
+      Nothing is stored. The sides are read afresh from the period that
+      closed. ADR361 O3's rate and O4's ranking need a memory of the last
+      gap, and no decision reads either yet (R1.4), so neither is built.
+    - >-
+      A tie counts once for a member even when several records show it, and a
+      record can count on both sides, as an act and as the source of a tie.
+    - >-
+      Where a region's wages bring back more hours than it gives, the hours
+      back count as the hours given, as in the rule that breaks it away.
+    - >-
+      County extraction (ADR361 R1.2) and the labour aristocracy against the
+      lumpen (R1.3) are not in this step. They stay with PER-408.
+    - >-
+      A sheet shows a call that still stands. The period an owner gives way,
+      the call is over, and the news says so.
+  consequences: |
+    City PD's detentions fall on other members and in other periods than
+    before. A member who only brings it new names stays free, and one who
+    keeps acting in public beside the same people is taken. The player can
+    use both. The detention record's decision digest is version 2, so a
+    campaign saved by an earlier build does not open, as with step 1.
+  alternatives_rejected:
+    - >-
+      Count every record that names a member as what watching yields: it
+      holds each act too, so acts could never be more (ADR361 Q1).
+    - >-
+      Let the gap decide something now: the Director chose to see it in play
+      first (ADR420 R2).
+    - >-
+      Store each reading with the period: nothing reads a past one yet.
+  verification:
+    - babylon-kernel src/opposition_tests.rs (the laws of ADR361 O2, and ADR420 K6's zoom law on 4,000 cases)
+    - babylon-practice-contract tests/detention.rs (the mutation test of ADR361 O7)
+    - babylon-practice-contract tests/detention_record.rs
+    - babylon-tick src/material_world/city_pd_detention.rs
+    - babylon-persistence src/material_runtime/city_pd_detention_tests.rs
+    - babylon-persistence src/organizer_runtime/pay_fight_tests.rs
+    - babylon-client src/organizer/contradictions_tests.rs
+  amends:
+    - ADR344_city_pd_detains_known_organizers, its rule that City PD detains once its file stops growing, only as M2 says.
+  related:
+    - ADR323_the_pay_fight
+    - ADR361_oppositions_read_from_measured_sides
+    - ADR366_class_orientation_from_what_each_household_survives_on
+    - ADR392_a_rule_cuts_a_region_off
+    - ADR420_one_ontology_for_actors_acts_and_contradictions

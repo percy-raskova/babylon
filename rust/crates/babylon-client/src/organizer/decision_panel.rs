@@ -31,7 +31,7 @@ pub(super) fn panel(decision: &EventDecision) -> Option<String> {
             serde_json::from_slice::<DetentionDecisionBody>(&decision.body_json)
                 .ok()
                 .and_then(|body| {
-                    let mut text = who_was_chosen(&body.pending())?;
+                    let mut text = who_was_chosen(&body.pending(), RANKING_RULE)?;
                     text.push_str(&odds(&body.odds));
                     Some(text)
                 })
@@ -41,7 +41,7 @@ pub(super) fn panel(decision: &EventDecision) -> Option<String> {
             serde_json::from_slice::<ForceDecisionBody>(&decision.body_json)
                 .ok()
                 .and_then(|body| {
-                    let mut text = who_was_chosen(&body.pending())?;
+                    let mut text = who_was_chosen(&body.pending(), FORCE_RANKING_RULE)?;
                     text.push_str(&odds(&body.odds));
                     Some(text)
                 })
@@ -87,17 +87,20 @@ fn member(id: [u8; 32]) -> String {
     OrganizationMemberId::from_bytes(id).party_name()
 }
 
-const RANKING_RULE: &str = "City PD ranks the members its file documents by their documented ties, most first, and takes the first. A tie breaks to the lower member id.";
+const RANKING_RULE: &str = "City PD ranks the members its file documents by their documented ties, most first, and a tie breaks to the lower member id. It takes the first whose public acts outrun the new ties that watching them brings.";
 
-/// The ranking City PD detained from, in its stored order, with the chosen member marked.
+/// The state and federal forces keep the rule they had (ADR347 C.4).
+const FORCE_RANKING_RULE: &str = "The force ranks the members the file documents by their documented ties, most first, and takes the first. A tie breaks to the lower member id.";
+
+/// The ranking a force detained from, in its stored order, with the chosen member marked.
 /// `None` when the body's decision is not a detention.
-fn who_was_chosen(pending: &PendingDetention) -> Option<String> {
+fn who_was_chosen(pending: &PendingDetention, rule: &str) -> Option<String> {
     let CityPdDecision::Detain(intent) = &pending.decision.decision else {
         return None;
     };
     let mut text = String::new();
     line(&mut text, "WHO WAS CHOSEN");
-    line(&mut text, RANKING_RULE);
+    line(&mut text, rule);
     for (index, row) in pending.ranking.iter().enumerate() {
         let chosen = if row.participant_id == intent.target_member_id {
             " · CHOSEN"
@@ -107,12 +110,13 @@ fn who_was_chosen(pending: &PendingDetention) -> Option<String> {
         line(
             &mut text,
             &format!(
-                "{} · {} · organization {} · {} · {} in the last {DETENTION_WATCH_PERIODS} periods{chosen}",
+                "{} · {} · organization {} · {} · in the last {DETENTION_WATCH_PERIODS} periods {} and {}{chosen}",
                 index + 1,
                 member(row.participant_id),
                 row.organization_id,
                 counted(row.documented_ties, "documented tie", "documented ties"),
-                counted(row.recent_records, "record", "records"),
+                counted(row.new_ties, "new tie", "new ties"),
+                counted(row.new_acts, "public act", "public acts"),
             ),
         );
     }

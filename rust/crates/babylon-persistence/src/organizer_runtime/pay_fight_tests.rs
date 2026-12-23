@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog, SourceArtifactKind};
 use crate::identity::CampaignId;
+use crate::organizer_runtime::{Barred, SheetAct};
 use crate::state_storage::{self, OpeningRegister, TypedLookup};
 
 type Session = MaterialReplaySession<HypergraphStore>;
@@ -369,13 +370,11 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         .expect("the foundation")
         .into_session()
         .expect("the session");
-    assert!(live
-        .material()
-        .canonical_bytes()
-        .starts_with(b"babylon.material-world-register.pf\0"));
+    assert!(live.material().pay_fight().is_some());
     let authority =
         OpeningRegister::from_opening(live.material()).expect("the store walks the opening");
     let call = call_at_the_workplace(1);
+    declare_the_line_that_opens_the_strike(&mut live, call);
     assert_eq!(
         refused(&live, call),
         Some(OrganizerRefusal::ReadinessShort),
@@ -405,6 +404,28 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         SiteId::from_bytes(terms.site_id),
         UnitId::from_bytes(terms.unit_id)
     )));
+    let page = super::contradictions::read(
+        live.graph_session().graph(),
+        live.graph_session().stable_resolver(),
+        closed,
+    )
+    .expect("the contradictions read");
+    let [workplaces] = page.owners.as_slice() else {
+        panic!("one owner faces a call: {:?}", page.owners);
+    };
+    let [struck] = workplaces.as_slice() else {
+        panic!("a call stands at one workplace: {workplaces:?}");
+    };
+    assert_eq!(struck.workplace, terms);
+    assert!(struck.year_of_ask_micros > 0);
+    assert_eq!(struck.stoppages_micros, 0, "nobody has stopped yet");
+    let answer = page
+        .sheets
+        .iter()
+        .flat_map(|sheet| &sheet.options)
+        .find(|option| option.act == SheetAct::GiveWay(terms))
+        .expect("the owner may give way");
+    assert_eq!(answer.barred, Some(Barred::CostsLessThanTheAsk));
     let read = stored_and_read_back(&live, &authority, closed);
     assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
     assert_eq!(read.pay_fight(), Some(section));

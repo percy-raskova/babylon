@@ -133,6 +133,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR400_pay_cuts_are_the_countys_news.yaml
+  ADR422_the_first_contradictions_are_measured_and_each_actor_has_a_sheet:
+    title: City PD detains the first member whose public acts outrun the new ties that watching brings; four contradictions are measured, and god mode shows them beside what each organization could do and what it chose
+    status: accepted
+    date: '2026-12-23'
+    file: ADR422_the_first_contradictions_are_measured_and_each_actor_has_a_sheet.yaml
   ADR421_a_company_puts_money_where_profit_is_highest:
     title: A company ranks its workplaces by their rate of profit and pays for machines from the best down until its money is gone; its script sets the least rate, and nothing is drawn
     status: accepted

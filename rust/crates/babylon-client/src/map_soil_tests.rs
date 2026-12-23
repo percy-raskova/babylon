@@ -1,6 +1,6 @@
 //! The soil lens (ADR440): each county reads its state's land, and what the page does not say stays unknown.
-use super::project;
 use crate::map_economy_lens::{CountyLensReading, LensUnavailable};
+use crate::map_soil;
 use babylon_persistence::observer_reader::ObserverCountyEconomy;
 use babylon_persistence::runtime_session::{LandPage, LandPlace};
 
@@ -39,7 +39,7 @@ fn page() -> LandPage {
 #[test]
 fn every_county_reads_the_soil_its_state_has_lost() {
     let counties = ["26163", "26099", "35001", "72127", "78030"].map(county);
-    let lens = project(Some(&counties), Some(&page()));
+    let lens = map_soil::project(Some(&counties), Some(&page()));
     let lost = |geoid| lens.county(geoid).value();
     assert_eq!(lost("26163"), Some(9), "Wayne reads Michigan");
     assert_eq!(lost("26099"), Some(9), "and so does Macomb");
@@ -60,7 +60,7 @@ fn every_county_reads_the_soil_its_state_has_lost() {
 #[test]
 fn a_state_without_surveyed_farmland_is_not_modeled() {
     let counties = ["02020", "26163"].map(county);
-    let lens = project(Some(&counties), Some(&page()));
+    let lens = map_soil::project(Some(&counties), Some(&page()));
     let unavailable = CountyLensReading::Unavailable(LensUnavailable::NotModeled);
     assert_eq!(lens.county("02020"), unavailable);
 }
@@ -69,7 +69,13 @@ fn a_state_without_surveyed_farmland_is_not_modeled() {
 fn a_period_without_a_page_is_not_known() {
     let counties = ["26163"].map(county);
     let unknown = CountyLensReading::Unavailable(LensUnavailable::NotKnown);
-    assert_eq!(project(Some(&counties), None).county("26163"), unknown);
+    assert_eq!(
+        map_soil::project(Some(&counties), None).county("26163"),
+        unknown
+    );
     let loading = CountyLensReading::Unavailable(LensUnavailable::Loading);
-    assert_eq!(project(None, Some(&page())).county("26163"), loading);
+    assert_eq!(
+        map_soil::project(None, Some(&page())).county("26163"),
+        loading
+    );
 }

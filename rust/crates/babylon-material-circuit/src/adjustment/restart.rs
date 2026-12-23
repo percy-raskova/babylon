@@ -27,7 +27,7 @@ use super::standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};
 use crate::custom::SharedCustom;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    HistoricalCostBook, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
+    HistoricalCostBook, IncomeReceipt, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, MonetaryCircuit,
     MoneyTransferReceipt, PricePolicy, ProcessId, PublicTransferTreatment, RecurringEconomy,
     ServiceInputPolicy, SiteId, UnitId,
@@ -186,18 +186,25 @@ pub(crate) fn seat(
         .collect()
 }
 
-/// An owner's capital paid into a workplace: the money moves with its receipt and the cost book carries it.
+/// An owner's capital paid into a workplace at the end of a close: the money moves with its receipt, the cost
+/// book carries it, and the workplace's income of the period, which the close has written by then, counts it as
+/// received, so its books close on what the receipt says.
 ///
 /// # Errors
-/// A circuit refusal when the owner holds less than `money` or the book does not hold the accounts.
+/// A circuit refusal when the owner holds less than `money`, the book does not hold the accounts or the
+/// workplace has no income receipt.
 pub(crate) fn put_in(
     book: &mut MonetaryBook,
     costs: &mut HistoricalCostBook,
-    owner: AccountId,
-    site: SiteId,
-    money: i128,
+    income: &mut [IncomeReceipt],
+    (owner, site, money): (AccountId, SiteId, i128),
 ) -> Result<MoneyTransferReceipt> {
     let amount = Currency::from_micro_units(money);
+    income
+        .iter_mut()
+        .find(|row| row.account == AccountId::Site(site))
+        .ok_or(MaterialCircuitError::ValuationInvariant)?
+        .receive_contribution(amount)?;
     let receipt = book.transfer_cash(
         owner,
         AccountId::Site(site),
@@ -1452,9 +1459,8 @@ fn settle_tests(
             let transfer = put_in(
                 &mut economy.book,
                 &mut economy.costs,
-                owner,
-                row.site,
-                money,
+                &mut transition.income,
+                (owner, row.site, money),
             )?;
             transition.money_transfers.push(transfer);
             let kept = standing.row_mut(row.site);
@@ -1680,7 +1686,38 @@ mod tests {
         ])?;
         let mut costs = HistoricalCostBook::open(&book, vec![], vec![], vec![], vec![])?;
         let before = book.total_cash_and_reserves()?;
-        let receipt = put_in(&mut book, &mut costs, owner, workplace, dollars(25))?;
+        let zero = Currency::from_micro_units(0);
+        let mut income = vec![IncomeReceipt {
+            account: AccountId::Site(workplace),
+            period: 1,
+            opening_capital: Currency::from_micro_units(dollars(15)),
+            opening_retained_earnings: zero,
+            opening_contributed_capital: zero,
+            contributions_received: zero,
+            closing_contributed_capital: zero,
+            distributions_paid: zero,
+            statement: crate::IncomeStatement::empty(),
+            net_income: zero,
+            closing_retained_earnings: zero,
+        }];
+        assert_eq!(
+            put_in(
+                &mut book,
+                &mut costs,
+                &mut [],
+                (owner, workplace, dollars(25))
+            ),
+            Err(MaterialCircuitError::ValuationInvariant),
+            "a workplace without an income receipt is no place for capital"
+        );
+        let receipt = put_in(
+            &mut book,
+            &mut costs,
+            &mut income,
+            (owner, workplace, dollars(25)),
+        )?;
+        income[0].validate()?;
+        assert_eq!(income[0].contributions_received.micro_units(), dollars(25));
         assert_eq!(receipt.credit.delta.micro_units(), dollars(25));
         assert_eq!(receipt.debit.delta.micro_units(), -dollars(25));
         assert_eq!(book.cash(owner)?.micro_units(), dollars(75));
@@ -1967,7 +2004,50 @@ mod tests {
             }
         }
 
-        /// A period's transition with no receipt but its state.
+        /// The income receipt of a period in which each workplace earned and spent nothing, as a close writes one
+        /// for every account before its restart.
+        fn quiet_income(state: &MaterialCircuitState) -> Vec<IncomeReceipt> {
+            let zero = Currency::from_micro_units(0);
+            let CircuitAccounting::Monetary(economy) = &state.accounting else {
+                return vec![];
+            };
+            economy
+                .costs
+                .snapshot()
+                .accounts
+                .iter()
+                .map(|row| IncomeReceipt {
+                    account: row.account,
+                    period: state.period,
+                    opening_capital: row.opening_capital,
+                    opening_retained_earnings: row.retained_earnings,
+                    opening_contributed_capital: row.contributed_capital,
+                    contributions_received: zero,
+                    closing_contributed_capital: row.contributed_capital,
+                    distributions_paid: zero,
+                    statement: crate::IncomeStatement::empty(),
+                    net_income: zero,
+                    closing_retained_earnings: row.retained_earnings,
+                })
+                .collect()
+        }
+
+        /// The books close on what the income receipts say: each account's contributed capital is the receipt's.
+        fn assert_books_match_income(transition: &MaterialCircuitTransition) -> Result<()> {
+            let costs = economy_of(&transition.state)?.0.costs.snapshot();
+            for row in &transition.income {
+                row.validate()?;
+                let kept = costs
+                    .accounts
+                    .iter()
+                    .find(|account| account.account == row.account)
+                    .map(|account| account.contributed_capital);
+                assert_eq!(kept, Some(row.closing_contributed_capital));
+            }
+            Ok(())
+        }
+
+        /// A period's transition with no receipt but its state and its quiet income.
         fn transition(state: MaterialCircuitState) -> MaterialCircuitTransition {
             MaterialCircuitTransition {
                 household_lifecycle: vec![],
@@ -1994,7 +2074,7 @@ mod tests {
                 household_services: vec![],
                 service_markets: vec![],
                 service_outputs: vec![],
-                income: vec![],
+                income: quiet_income(&state),
                 state,
                 household_demand: vec![],
                 household_consumption: vec![],
@@ -2975,6 +3055,15 @@ mod tests {
                 })
                 .collect();
             assert_eq!(contributions.len(), 1, "one contribution and no debt");
+            assert_books_match_income(&transition)?;
+            assert_eq!(
+                transition
+                    .income
+                    .iter()
+                    .find(|row| row.account == AccountId::Site(workplace(1)))
+                    .map(|row| row.contributions_received.micro_units()),
+                Some(dollars(6))
+            );
             let after = economy_of(&transition.state)?
                 .0
                 .book

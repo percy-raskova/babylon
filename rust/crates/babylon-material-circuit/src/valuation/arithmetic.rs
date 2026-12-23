@@ -154,6 +154,15 @@ impl IncomeStatement {
 }
 
 impl IncomeReceipt {
+    /// Count capital that an owner put in after the period's income was reckoned.
+    /// # Errors
+    /// `Arithmetic` for a sum that does not fit.
+    pub(crate) fn receive_contribution(&mut self, amount: Currency) -> Result<()> {
+        self.contributions_received = add(self.contributions_received, amount)?;
+        self.closing_contributed_capital = add(self.closing_contributed_capital, amount)?;
+        Ok(())
+    }
+
     /// Validate the equations this standalone receipt can establish.
     /// # Errors
     /// Refuses a zero period, invalid flows or inconsistent retained earnings.

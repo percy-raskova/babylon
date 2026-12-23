@@ -194,8 +194,12 @@ pub(super) fn put_in_wages(
             let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
                 return Err(MaterialCircuitError::MonetaryInvariant);
             };
-            let transfer =
-                restart::put_in(&mut economy.book, &mut economy.costs, owner, ask.site, paid)?;
+            let transfer = restart::put_in(
+                &mut economy.book,
+                &mut economy.costs,
+                &mut transition.income,
+                (owner, ask.site, paid),
+            )?;
             transition.money_transfers.push(transfer);
             moved = true;
         }

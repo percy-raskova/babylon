@@ -44,7 +44,13 @@ fn workplace_label(
         );
     }
     if trades == TradeSet::Twelve {
-        let (trade, owner) = (target.function.label(), target.ownership.words());
+        let trade = target.function.label();
+        // A county holds one such place beside the private workplaces of the same trade.
+        let owner = if target.source == ResidentWorkplaceSource::HouseholdEnterprise {
+            "households' own"
+        } else {
+            target.ownership.words()
+        };
         format!("{county_name}: {trade} ({owner})")
     } else {
         format!(

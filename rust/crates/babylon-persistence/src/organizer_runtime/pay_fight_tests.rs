@@ -949,10 +949,10 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
         .expect("what is asked is above the rate");
     let year_of_ask = babylon_material_circuit::year_of_ask(rise, asked.hours_before)
         .expect("a year of what is asked");
-    assert_eq!(
-        rise.micro_units() * 5,
-        asked.rate_before.micro_units(),
-        "eight steps of 250 basis points on the rate"
+    let short = asked.rate_before.micro_units() - rise.micro_units() * 5;
+    assert!(
+        (0..5 * i128::from(ORGANIZER_MAX_ASKED_STEPS)).contains(&short),
+        "eight steps of 250 basis points on the rate, each rounded down to a micro"
     );
     assert_the_stoppage_costs_the_workplace_its_profit(&closes, year_of_ask);
 }

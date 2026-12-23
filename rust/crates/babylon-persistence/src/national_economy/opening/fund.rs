@@ -30,6 +30,8 @@ const FUND_COUNTY: &str = "11001";
 /// The county whose City PD keeps its payroll site's grant wholly its own body's.
 const CITY_PD_COUNTY: &str = "26163";
 const BPS: u128 = 10_000;
+/// The four-week periods of a year.
+const PERIODS_PER_YEAR: u64 = 13;
 
 /// The priority of a place grant in the fund's budget: above 255, the most a program's rank may be, so a
 /// short fund cuts every grant before any program.
@@ -227,7 +229,9 @@ pub(super) fn recipients(
 ) -> Result<Vec<FinalDemandPrincipalId>> {
     let mut found = Vec::new();
     for household in &builder.opening.households {
-        if !matches!(household.location, EconomicLocation::County(_)) {
+        if matches!(household.location, EconomicLocation::County(_))
+            == (rule == GameProgramRecipients::DependencyAtOpening)
+        {
             continue;
         }
         let key = builder
@@ -242,6 +246,10 @@ pub(super) fn recipients(
             ),
             GameProgramRecipients::EarningOrResidenceAtOpening => key.earning() || key.collective(),
             GameProgramRecipients::CollectiveResidenceAtOpening => key.collective(),
+            GameProgramRecipients::DependencyAtOpening => {
+                key.pooled_external()
+                    && matches!(household.location, EconomicLocation::Dependency(_))
+            }
         };
         if hit {
             found.push(household.principal_id);
@@ -540,10 +548,30 @@ pub(super) fn own_amount(
     )
 }
 
+/// The own amount a person of a sum owed a year: a thirteenth of it over the persons, rounded down. `None`
+/// for no persons, or for a sum that comes to nothing a person.
+fn yearly_own_amount(a_year: Currency, persons: u64) -> Option<Currency> {
+    let own = a_year
+        .micro_units()
+        .checked_div(i128::from(PERIODS_PER_YEAR) * i128::from(persons))?;
+    (own > 0).then(|| Currency::from_micro_units(own))
+}
+
 /// One program as the engine holds it, with what it owes a period at the opening.
 struct Compiled {
     program: PublicProgram,
     due: i128,
+}
+
+/// `due` and what an account is owed: `floor(own x persons x share_bps / 10_000)`, as the engine reckons it.
+fn add_owed(due: i128, own: Currency, persons: u64, share_bps: u32) -> Result<i128> {
+    u128::try_from(own.micro_units())
+        .ok()
+        .and_then(|own| own.checked_mul(u128::from(persons)))
+        .and_then(|n| n.checked_mul(u128::from(share_bps)))
+        .and_then(|n| i128::try_from(n / BPS).ok())
+        .and_then(|owed| due.checked_add(owed))
+        .ok_or(NationalOpeningError::Arithmetic)
 }
 
 fn compile_program(
@@ -560,16 +588,10 @@ fn compile_program(
             .ok_or(NationalOpeningError::Identity)
     };
     let mut due = 0_i128;
-    let (terms, recipients, own_amounts) = match game.terms {
-        GameProgramTerms::PerPerson { amount_per_person } => {
+    let (terms, recipients, own_amounts) = match &game.terms {
+        &GameProgramTerms::PerPerson { amount_per_person } => {
             for id in &ids {
-                let owed = amount_per_person
-                    .micro_units()
-                    .checked_mul(i128::from(persons(id)?))
-                    .ok_or(NationalOpeningError::Arithmetic)?;
-                due = due
-                    .checked_add(owed)
-                    .ok_or(NationalOpeningError::Arithmetic)?;
+                due = add_owed(due, amount_per_person, persons(id)?, 10_000)?;
             }
             (
                 PublicProgramTerms::PerPerson { amount_per_person },
@@ -577,7 +599,7 @@ fn compile_program(
                 vec![],
             )
         }
-        GameProgramTerms::AfterLayoff {
+        &GameProgramTerms::AfterLayoff {
             wage_share_bps,
             half_periods,
         } => (
@@ -588,7 +610,7 @@ fn compile_program(
             ids,
             vec![],
         ),
-        GameProgramTerms::OwnNeeds { share_bps } => {
+        &GameProgramTerms::OwnNeeds { share_bps } => {
             let residence = game.recipients == GameProgramRecipients::CollectiveResidenceAtOpening;
             let mut kept = Vec::new();
             let mut amounts = Vec::new();
@@ -597,21 +619,36 @@ fn compile_program(
                 let Some(own) = own_amount(builder, household, residence)? else {
                     continue;
                 };
-                let owed = u128::try_from(own.micro_units())
-                    .ok()
-                    .and_then(|own| own.checked_mul(u128::from(household.persons)))
-                    .and_then(|n| n.checked_mul(u128::from(share_bps)))
-                    .map(|n| n / BPS)
-                    .and_then(|n| i128::try_from(n).ok())
-                    .ok_or(NationalOpeningError::Arithmetic)?;
-                due = due
-                    .checked_add(owed)
-                    .ok_or(NationalOpeningError::Arithmetic)?;
+                due = add_owed(due, own, household.persons, share_bps)?;
                 kept.push(id);
                 amounts.push(own);
             }
             (
                 PublicProgramTerms::PerPersonOwn { share_bps },
+                kept,
+                amounts,
+            )
+        }
+        GameProgramTerms::YearlyByDependency { a_year } => {
+            let mut kept = Vec::new();
+            let mut amounts = Vec::new();
+            for id in ids {
+                let household = households.get(&id).ok_or(NationalOpeningError::Identity)?;
+                let EconomicLocation::Dependency(place) = household.location else {
+                    return Err(NationalOpeningError::Policy);
+                };
+                let Some(own) = a_year
+                    .get(&place)
+                    .and_then(|sum| yearly_own_amount(*sum, household.persons))
+                else {
+                    continue;
+                };
+                due = add_owed(due, own, household.persons, 10_000)?;
+                kept.push(id);
+                amounts.push(own);
+            }
+            (
+                PublicProgramTerms::PerPersonOwn { share_bps: 10_000 },
                 kept,
                 amounts,
             )
@@ -820,6 +857,21 @@ mod tests {
             own_need_amount(micros(i128::MAX), micros(0), 2, Some(2)),
             Err(NationalOpeningError::Arithmetic)
         );
+    }
+
+    #[test]
+    fn a_yearly_sum_is_dealt_over_people_and_periods() {
+        // $1,300 a year over 4 people: $100 a period, $25 each.
+        assert_eq!(
+            yearly_own_amount(micros(1_300_000_000), 4),
+            Some(micros(25_000_000))
+        );
+        assert_eq!(
+            yearly_own_amount(micros(13 * 4 * 5 + 51), 4),
+            Some(micros(5))
+        );
+        assert_eq!(yearly_own_amount(micros(51), 4), None);
+        assert_eq!(yearly_own_amount(micros(1_300), 0), None);
     }
 
     #[test]

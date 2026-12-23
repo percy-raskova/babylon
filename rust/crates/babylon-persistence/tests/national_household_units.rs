@@ -6,6 +6,7 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::PublicProgramTerms;
 use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentReceipt, CircuitAccounting, EmploymentTerms,
     FinalDemandPrincipalId, GoodId, LaborCompensation, MaterialCircuitState,
@@ -3665,6 +3666,83 @@ fn a_buyer_abroad_can_order_from_every_region() {
         trading += usize::from(ways.own);
     }
     assert!(trading > 500, "{trading} buyers of a good abroad");
+}
+
+/// ADR403: the country's fund owes each dependency's working household a thirteenth of its yearly food aid and
+/// pensions a period, less the fractions of a micro a person, and opens holding its reserve of what it owes.
+/// The Minor Outlying Islands have no program, and no region abroad is paid.
+#[test]
+fn the_fund_owes_the_dependencies_their_food_aid_and_pensions() {
+    let game = captured_game();
+    let opening = game.opening();
+    let households: BTreeMap<_, _> = opening
+        .households
+        .iter()
+        .map(|household| (household.principal_id, household))
+        .collect();
+    let program = |key: &str| {
+        opening
+            .institutions
+            .programs
+            .iter()
+            .find(|program| program.key.as_str() == key)
+            .unwrap_or_else(|| panic!("the program {key}"))
+    };
+    let dollars = |key: &str| -> BTreeMap<&str, i128> {
+        let program = program(key);
+        assert_eq!(program.payer, national_economy::fund_account());
+        assert_eq!(
+            program.terms,
+            PublicProgramTerms::PerPersonOwn { share_bps: 10_000 }
+        );
+        program
+            .recipients
+            .iter()
+            .zip(&program.own_amounts)
+            .map(|(id, own)| {
+                let household = households[id];
+                let EconomicLocation::Dependency(place) = household.location else {
+                    panic!("{key} pays {}", household.location);
+                };
+                let year = own.micro_units() * i128::from(household.persons) * 13;
+                (place.m49(), (year + 500_000) / 1_000_000)
+            })
+            .collect()
+    };
+    // Rounding a person's amount down to the micro loses at most 13 micros a person a year.
+    for (key, expected) in [
+        (
+            "dependency_food_aid",
+            [
+                ("016", 11_739_000),
+                ("316", 144_566_172),
+                ("580", 34_812_000),
+                ("630", 2_922_936_000),
+                ("850", 64_867_548),
+            ],
+        ),
+        (
+            "dependency_pensions",
+            [
+                ("016", 84_000_000),
+                ("316", 354_000_000),
+                ("580", 55_000_000),
+                ("630", 12_769_000_000),
+                ("850", 440_000_000),
+            ],
+        ),
+    ] {
+        let paid = dollars(key);
+        println!("{key}: {paid:?}");
+        assert_eq!(paid.len(), expected.len());
+        for (place, sum) in expected {
+            assert!(
+                (sum - 50..=sum).contains(&paid[place]),
+                "{key} {place}: {}",
+                paid[place]
+            );
+        }
+    }
 }
 
 /// ADR395: under the setting a buyer in a dependency that takes a stored good from its own place can also order

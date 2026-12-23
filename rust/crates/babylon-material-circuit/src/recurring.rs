@@ -1,5 +1,6 @@
 //! Recurring household needs and purchases share the authoritative material close.
 
+pub(crate) mod crews;
 pub(crate) mod firms;
 
 pub(crate) mod households;

@@ -1,0 +1,99 @@
+ADR382_a_workplace_saves_only_what_a_machine_still_lacks:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a workplace sets aside for machines, those that wear out with those it wants more, only what they still lack beyond the money it has saved, and pays its owners the rest
+  issue: PER-370
+  evidence_class: Derived (PER-370, accumulation; Capital II ch. 8 and 20)
+  authority:
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "A slump is fine, a one-way slide
+      is not."
+    - >-
+      ADR314 A19: "CAPITAL GOES WHERE PROFIT IS, in rank order under a
+      budget."
+    - >-
+      The rule of the equipment fund (PER-370): "A workplace whose plan asks
+      for no more machines sets nothing aside", and funds too small for a
+      machine "add up until they reach one".
+    - >-
+      Marx, *Capital* II, ch. 8 and ch. 20 section 11: the worn out part of
+      fixed capital is put by in money until it is replaced in kind. That a
+      replacement costs what a machine costs then, and not what it once
+      cost, is this record's reading.
+  context: |
+    A workplace that turns buyers away wants more machines, and keeps the
+    price of them back from its owners before it pays them. It did so again
+    in every period in which it still wanted them, whatever it had kept
+    before. It may go on wanting them for a long time: the company that
+    owns it weighs its workplaces together and expands in about one period
+    in five, and a maker may have no machine to send. Under
+    `adjusted/tick-third` at period 19 one leisure workplace held 8.4
+    (thousand million dollars) above its floor and a period's costs, wanted
+    machines for 1.4, and kept back all of that period's 0.55. What is kept
+    is never paid out later, so the money left the country's circulation
+    for good. ADR376 saw their cash rise by about 45 a period and left the
+    cause open. With ADR379 to ADR381 the private workplaces' cash rose from
+    1,931 at period 2 to 2,400 at period 18.
+
+    The fund also left the machines that wear out aside, because wear is
+    charged as a cost and its money stays. But wear is charged at what a
+    machine once cost, a workplace without an income keeps none of it, and
+    since ADR381 R3 all the rest is paid out. With the savings counted and
+    nothing else, private workplaces and the regions abroad bought fewer
+    machines than wore out. Abroad, 5.8 million of 69 million machines
+    waited for a replacement at period 46, against 1.6 million at period 2;
+    the counties' homes lost 13 in a hundred of their machines in 41
+    periods, and work slid with the machines, from 160 million at period 39
+    to 148 million at period 58.
+  decision: |
+    R1. (`equipment_fund_counts_savings`) What a workplace's machines still
+    lack is the price of every machine its plan runs and it does not hold,
+    those that wore out or are about to with those it wants more, less the
+    cash it held above its equipment floor and its need of a period before
+    this period's income came in. The fund is the least of the period's net
+    income, that figure and the cash above the floor. The owners are paid of
+    the rest, as before.
+
+    R2. A plan is cut to the machines there are. A workplace whose plan runs
+    every machine it holds therefore saves for all it would replace, up to
+    the force of machines its policy keeps, and not for what the shrunk plan
+    runs. A machine that a plan leaves idle is not saved for. It is replaced
+    from what wear put by, as before.
+
+    R3. When and where a company expands does not change.
+  measured: |
+    With ADR379 to ADR381, `adjusted/tick-third` had 164.1 million people at
+    work in the counties at period 13, 161.8 at 26 and 160.1 at 39 before
+    R2; without this record 162.5, 154.4 and about 152. It still slid after
+    period 45, to 149.8 at 52 and 130.2 at 70, because worn machines were
+    not replaced; R2 answers that part. ADR383's `measured` has the readings
+    of the whole set.
+  alternatives_rejected:
+    - >-
+      Save only for the machines the standing plan runs. It was run first.
+      Public workplaces kept their machines, and housing did not: the
+      counties' homes ran every machine they had, their plan shrank with
+      the machines, and at period 34 their owners were paid 22 of an income
+      of 23 while 271,000 machines waited for a replacement.
+    - >-
+      Make a company expand at every workplace that is full: how a company
+      weighs its workplaces is the captured policy of an actor in the game,
+      and the money would leave circulation all the same where no maker has
+      a machine.
+    - >-
+      Pay out what was saved before: a workplace would lose the money of a
+      machine it is about to buy, and it is not needed to stop the leak.
+  consequences: |
+    Owners are paid more when the machines are there and less when they wear
+    out, so the makers of machines have orders in a slump too. Catalogs
+    that do not set the flag keep every byte.
+  verification:
+    - equipment/fund.rs a_workplace_saves_only_what_its_machines_still_lack
+    - equipment/investment.rs a_plan_lacks_what_it_runs_and_does_not_hold_and_no_more_than_is_asked
+    - tests/equipment_orders/fund.rs a_workplace_that_counts_its_savings_puts_by_the_price_of_a_machine_that_wears_out and nothing_is_put_by_for_a_machine_the_plan_leaves_idle
+    - catalog.rs a_fund_that_counts_savings_writes_version_forty_seven
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR381_a_grant_covers_what_a_public_workplace_needs

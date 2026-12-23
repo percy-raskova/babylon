@@ -117,12 +117,20 @@ const HOURS_WORKED_CATALOG_SCHEMA_VERSION: u16 = 37;
 /// every other version, then every byte the same catalog writes without it.
 const WORKPLACES_FIRST_CATALOG_SCHEMA_VERSION: u16 = 39;
 
+/// `makers_close_the_gap_in_parts` (ADR379): a market policy that sets the flag writes this version after 39 and
+/// before every other version, then every byte the same catalog writes without it.
+const GAP_IN_PARTS_CATALOG_SCHEMA_VERSION: u16 = 43;
+
+/// `owners_restart_in_part` (ADR380): a market policy that sets the flag writes this version after 43 and before
+/// every other version, then every byte the same catalog writes without it.
+const RESTART_IN_PART_CATALOG_SCHEMA_VERSION: u16 = 44;
+
 /// `equipment_ordered_ahead`: a market policy that sets the flag writes this version after 35 and before every
 /// other version, then every byte the same catalog writes without it.
 const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
 
 /// `mechanize_on_reinvest`: a market policy that sets the switch writes this version after every flag version
-/// (36 to 39) and before every other version, then every byte the same catalog writes without it, then its
+/// (36 to 44) and before every other version, then every byte the same catalog writes without it, then its
 /// mechanization ranges and industries as the very last tail.
 const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 40;
 
@@ -135,6 +143,21 @@ const EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION: u16 = 41;
 /// written, else after every version before it, and before every other version, then every byte the same catalog
 /// writes without it, then its terms as the very last tail.
 const PUBLIC_DEBT_CATALOG_SCHEMA_VERSION: u16 = 42;
+
+/// `public_grants_cover_shortfalls` (ADR381): a market policy that sets the switch writes this version after 42
+/// where that is written, else after every version before it, and before every other version, then every byte
+/// the same catalog writes without it.
+const GRANTS_COVER_SHORTFALLS_CATALOG_SCHEMA_VERSION: u16 = 45;
+
+/// `payouts_without_period_cap` (ADR381): a market policy that sets the switch writes this version after 45 where
+/// that is written, else after every version before it, and before every other version, then every byte the same
+/// catalog writes without it.
+const PAYOUTS_WITHOUT_CAP_CATALOG_SCHEMA_VERSION: u16 = 46;
+
+/// `equipment_fund_counts_savings` (ADR382): a market policy that sets the switch writes this version after 46 where
+/// that is written, else after every version before it, and before every other version, then every byte the same
+/// catalog writes without it.
+const FUND_COUNTS_SAVINGS_CATALOG_SCHEMA_VERSION: u16 = 47;
 
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
@@ -452,7 +475,7 @@ fn append_policy(out: &mut Vec<u8>, policy: &CapacitySupply) -> Result<(), Mater
 
 /// The flags of a market policy that write a version and nothing else, each with its version, in the order they
 /// are written.
-fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 23] {
+fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 25] {
     [
         (
             policy.equipment_from_free_cash,
@@ -540,6 +563,14 @@ fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 23] {
             policy.services_serve_workplaces_first,
             WORKPLACES_FIRST_CATALOG_SCHEMA_VERSION,
         ),
+        (
+            policy.makers_close_the_gap_in_parts,
+            GAP_IN_PARTS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.owners_restart_in_part,
+            RESTART_IN_PART_CATALOG_SCHEMA_VERSION,
+        ),
     ]
 }
 
@@ -574,6 +605,15 @@ fn append_tail_versions(
         }
         if policy.public_debt.is_some() {
             out.extend_from_slice(&PUBLIC_DEBT_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.public_grants_cover_shortfalls {
+            out.extend_from_slice(&GRANTS_COVER_SHORTFALLS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.payouts_without_period_cap {
+            out.extend_from_slice(&PAYOUTS_WITHOUT_CAP_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.equipment_fund_counts_savings {
+            out.extend_from_slice(&FUND_COUNTS_SAVINGS_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
     }
     let blocks = catalog

@@ -1,0 +1,107 @@
+ADR381_a_grant_covers_what_a_public_workplace_needs:
+  status: accepted
+  date: '2026-12-22'
+  title: In the adjusted economy a public workplace is granted what it needs and no more, what is left of a public budget goes to the people out of work, and no workplace holds back earnings above a cap, so public money stops piling up
+  issue: PER-380
+  evidence_class: Derived (PER-380, ADR266); what a grant covers is the workplace's own floor, the cost of its standing plan and the machines that plan lacks
+  authority:
+    - >-
+      ADR343 G1.3 (Director, 2026-12-05): "It can turn. At least one fall
+      recovers by itself. A slump is fine, a one-way slide is not."
+    - >-
+      PER-380 ruling (2026-12-03, coordinator under the Director's
+      delegation, recorded in ADR341 P13 and ADR362's authority): a public
+      budget follows its receipts; a deficit is covered by debt.
+    - >-
+      ADR266: household support and provider operating grants are the two
+      uses of a public budget; owners are paid within the captured fraction,
+      cap and cash floor.
+    - >-
+      ADR376 R2, which built these rules, measured them and did not adopt
+      them. This record finds the fault in what was measured and mends it.
+  context: |
+    A public budget offered each of its rows a share in proportion to their
+    opening amounts, and nearly all of it is operating grants. A public
+    workplace made far more than it cost: at period 40 grants were 274
+    (thousand million dollars a period) and the public accounts got 138 of
+    it back as their workplaces' payouts. Above its opening cap a workplace
+    may not pay out, so about 12 a period stayed in public workplaces for
+    good: their cash rose from 555 at period 2 to 1,502 at period 79. That
+    is about one dollar in a hundred of what the counties sell in a period,
+    and nothing put it back. Sales, work and wages fell with it, period
+    after period.
+
+    ADR376 closed this loop and the country fell faster. Two things were
+    wrong with that measurement. The regions abroad were collapsing for
+    reasons of their own (ADR373 to ADR378). And a grant was capped at what
+    a workplace's cash lacked of its payout floor. A workplace plans its
+    hours only from cash above that floor, so a workplace kept exactly at it
+    planned nothing: the public workplaces' hours fell from 1,287 million at
+    period 1 to 7 million at period 18.
+
+    Two other suspects were run and are not the cause. With employers' pay
+    cuts switched off (ADR323 PF4) the counties employed the same 147
+    million at period 25. With the steadier plans of ADR379 alone they
+    employed 138 million at period 48.
+  decision: |
+    R1. (`public_grants_cover_shortfalls`) From the second period an
+    operating grant is offered no more than its workplace's cash lacks of
+    its payout floor, its need of a period (the wages and inputs of its
+    standing plan at their prices, the figure the equipment decision already
+    keeps back, PER-379) and the price of the machines that plan runs and it
+    does not hold. ADR384 says what that floor is and what its purchase of
+    machines keeps back.
+
+    R2. What the grants leave of a budget is offered to the account's
+    household support rows in proportion to their amounts. Those rows pay
+    the people of a county who are out of work. An account with a debt book
+    keeps it (ADR362 R3), and the county the player organizes pays each
+    line its session wrote and no more, so relief there is still won.
+
+    R3. (`payouts_without_period_cap`) A workplace pays its owners its
+    fraction of what it earned in the period after its equipment fund, as
+    far as its cash above its floor pays. The opening's period cap holds
+    nothing back. ADR383 says what the floor of a workplace that has grown
+    is.
+  measured: |
+    With ADR379 and ADR380, `adjusted/tick-third` had 162.5 million people
+    at work in the counties at period 13, 154.4 at 26 and 151.9 at 41;
+    without the three, 153.2, 145.5 and about 141.8. The worst turn went
+    from 5.2% to 2.5%. ADR383's `measured` has the readings of the whole
+    set.
+  alternatives_rejected:
+    - >-
+      A grant for wages and inputs alone. It was run first: a public
+      workplace never had the price of a machine, and in 41 periods the
+      country's schools, hospitals and offices lost 28 in a hundred of their
+      machines, with four in ten of the rest waiting for a replacement.
+    - >-
+      Take the payout cap away and leave the grants: every dollar comes
+      back to the public account and is granted again, so grants run away
+      and buy nothing (ADR376).
+    - >-
+      Switch employers' pay cuts off: it changes little here, and a cut is
+      the capital strike of the demo (PER-385).
+    - >-
+      Give the rest to every household alike: ADR266 has one kind of
+      household support, and it is for people out of work.
+  consequences: |
+    People out of work in a county live on public support as well as on what
+    others of their household earn, so their households buy more when work is
+    short: a slump meets a floor. Public accounts still spend only what they
+    receive and a part of their idle cash. Catalogs that do not set the
+    flags keep every byte. ADR376 R1 stands; its R2 is replaced.
+  verification:
+    - tests/equipment_orders/fund.rs a_grant_covers_the_machine_that_wears_out_with_the_need_of_a_period
+    - tests/support/public_budgets_follow.rs a_grant_to_a_workplace_above_its_floor_asks_nothing_and_household_support_takes_the_budget, a_grant_to_a_workplace_short_of_its_floor_is_offered_up_to_what_it_lacks and a_grant_is_cut_to_what_the_workplace_lacks_and_the_rest_goes_to_household_support
+    - catalog.rs grants_that_cover_a_shortfall_need_a_following_budget_and_write_version_forty_five and payouts_without_a_period_cap_write_version_forty_six
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR266
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR362_a_short_county_chooses_creditors_or_city_pd
+    - ADR376_local_fulfillments_and_the_public_money_loop
+    - ADR379_makers_close_their_gap_a_part_a_period
+    - ADR380_an_owner_restarts_the_part_it_can_pay
+    - ADR383_owners_are_paid_after_the_money_a_workplace_opens_on
+    - ADR384_a_public_workplace_holds_the_money_of_its_next_crew

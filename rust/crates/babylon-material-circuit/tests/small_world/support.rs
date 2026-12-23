@@ -196,6 +196,8 @@ pub(crate) struct World {
     /// Rule A6 on the market policy: a workplace with spare money plans for what was asked of it.
     /// Set with `with_spare_money`, which also sets `market`.
     pub spare_money: bool,
+    /// Asks for payouts with no period cap, which keep the money a workplace runs on first (ADR381, ADR383).
+    pub uncapped: bool,
     /// How many periods a run lasts: `PERIODS` unless a test asks for a longer look.
     pub periods: u64,
     /// A second clinic in the place and each account's care shared between the two. Set with `two_clinics`.
@@ -220,6 +222,7 @@ impl World {
             market: false,
             tiers: false,
             spare_money: false,
+            uncapped: false,
             periods: PERIODS,
             second_clinic: None,
         }
@@ -635,6 +638,11 @@ impl World {
                 limits_share_the_margin: false,
                 restock_by_shares: false,
                 employers_move_pay: false,
+                makers_close_the_gap_in_parts: false,
+                owners_restart_in_part: false,
+                public_grants_cover_shortfalls: false,
+                payouts_without_period_cap: self.uncapped,
+                equipment_fund_counts_savings: false,
                 public_debt: None,
                 household_shares,
                 seller_reaches,

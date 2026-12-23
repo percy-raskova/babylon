@@ -288,6 +288,7 @@ impl CostClose {
             .net_income()?
             .max(super::zero()))
     }
+
     /// Sets aside a workplace's fund for equipment at this close (PER-370). The fund stays in the workplace's
     /// cash and earnings: the owners' pay and the equipment decision read it.
     ///

@@ -7,13 +7,16 @@
 //! budget to the account's standing rows, each its share of the rows' amounts, as far as the account's cash
 //! pays. The first period spends the opening's cap as before. Every number is whole.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     CompanyDistributionReceipt, DistributionReceipt, PublicAllocation, PublicBudget,
-    PublicSpendingRule, Result, TaxReceipt,
+    PublicSpendingRule, PublicTransferTreatment, Result, TaxReceipt,
 };
-use crate::{AccountId, MaterialCatalog, MaterialCircuitError, PublicAccountId};
+use crate::{
+    AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    PublicAccountId, SiteId,
+};
 use babylon_kernel::currency::Currency;
 
 /// Whether the catalog's market policy lets public budgets follow receipts.
@@ -121,6 +124,226 @@ pub(super) fn offers(budget: Currency, rows: &[PublicAllocation]) -> Result<Vec<
         .collect())
 }
 
+/// Whether the catalog's market policy sizes operating grants to their recipients' shortfalls (ADR381).
+pub(crate) fn covers_shortfalls(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.public_grants_cover_shortfalls)
+}
+
+/// The money every workplace opens the next period on. Where payouts are `uncapped` that is the money of the crew it
+/// has, or where that is more the wages and services of its standing plan, or a merchant's wages for `handling`, the
+/// hours that everything asked of it takes (ADR383). For a workplace with a public grant that covers its need it is the
+/// money it plans its next crew on (ADR384). Its owners are paid after it.
+///
+/// # Errors
+/// What the reading of the plans refuses; a sum that does not fit.
+pub(super) fn opens_on(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    handling: &BTreeMap<SiteId, i128>,
+    uncapped: bool,
+) -> Result<BTreeMap<SiteId, Currency>> {
+    let crews = crew_money(catalog, state)?;
+    if !uncapped {
+        return Ok(crews
+            .into_iter()
+            .map(|(site, money)| (site, money.kept()))
+            .collect());
+    }
+    let mut opens = crate::recurring::crews::standing(catalog, state)?;
+    let planned = crate::equipment::need::of_crews(catalog, state)?;
+    for (&site, &asked) in planned.iter().chain(handling) {
+        if !crews.contains_key(&site) {
+            let money = opens.entry(site).or_insert(0);
+            *money = asked.max(*money);
+        }
+    }
+    Ok(opens
+        .into_iter()
+        .map(|(site, money)| (site, Currency::from_micro_units(money)))
+        .collect())
+}
+
+/// The workplaces whose need of a period a public grant covers at the next open (ADR381): those with a standing
+/// operating grant, where the market policy asks for it; else none.
+pub(crate) fn granted(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> BTreeSet<SiteId> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return BTreeSet::new();
+    };
+    if !covers_shortfalls(catalog) {
+        return BTreeSet::new();
+    }
+    economy
+        .financial
+        .public_allocations
+        .iter()
+        .filter(|row| row.treatment == PublicTransferTreatment::ProviderOperatingGrant)
+        .filter_map(|row| match row.recipient {
+            AccountId::Site(site) => Some(site),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The money a workplace with a public grant plans its next crew on (ADR384). It plans at the close and its grant comes
+/// at the open, so it must hold that money as it plans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CrewMoney {
+    /// The captured floor under which it pays its owners nothing.
+    floor: Currency,
+    /// What its standing plan pays as a period opens, in wages and services.
+    crew: Currency,
+}
+
+impl CrewMoney {
+    /// What it holds back at a close: its floor, or the crew's money where that is more.
+    pub(crate) fn kept(self) -> Currency {
+        self.floor.max(self.crew)
+    }
+    /// What it holds back above its floor.
+    ///
+    /// # Errors
+    /// `Arithmetic` for a difference that does not fit.
+    pub(crate) fn above_floor(self) -> Result<i128> {
+        Ok(super::sub(self.kept(), self.floor)?.micro_units())
+    }
+}
+
+/// The money of the next crew of every workplace with a public grant that covers its need; none where the market
+/// policy does not ask for such grants.
+///
+/// # Errors
+/// What the reading of the plans refuses.
+pub(crate) fn crew_money(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, CrewMoney>> {
+    let granted = granted(catalog, state);
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(BTreeMap::new());
+    };
+    if granted.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let crews = crate::equipment::need::of_crews(catalog, state)?;
+    Ok(economy
+        .financial
+        .distributions
+        .iter()
+        .filter(|row| granted.contains(&row.issuer_site_id))
+        .map(|row| {
+            let crew = crews.get(&row.issuer_site_id).copied().unwrap_or(0);
+            let money = CrewMoney {
+                floor: row.cash_floor,
+                crew: Currency::from_micro_units(crew),
+            };
+            (row.issuer_site_id, money)
+        })
+        .collect())
+}
+
+/// What each workplace that has owners keeps where grants cover a shortfall (ADR381): the money it plans its next crew
+/// on, its floor at least (ADR384), what its standing plan costs it in a period, in wages and inputs, and the price of
+/// the machines that plan runs and it does not hold.
+///
+/// # Errors
+/// What the reading of the plans refuses; a sum that does not fit.
+pub(super) fn keeps(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, Currency>> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(BTreeMap::new());
+    };
+    let needs = crate::equipment::need::with_machines(catalog, state)?;
+    let crews = crew_money(catalog, state)?;
+    economy
+        .financial
+        .distributions
+        .iter()
+        .map(|row| {
+            let site = row.issuer_site_id;
+            let need = needs.get(&site).copied().unwrap_or(0);
+            let holds = crews
+                .get(&site)
+                .map_or(row.cash_floor, |money| money.kept());
+            Ok((site, super::add(holds, Currency::from_micro_units(need))?))
+        })
+        .collect()
+}
+
+/// What a provider's cash lacks of what it keeps (ADR381): the money it plans its next crew on (ADR384), its need of a
+/// period and the price of the machines its plan runs and it does not hold, less its cash, never under nothing.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn shortfall(kept: Currency, cash: Currency) -> Result<Currency> {
+    Ok(super::sub(kept, cash)?.max(super::zero()))
+}
+
+/// One row's offer and what its receipt asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct RowOffer {
+    pub offer: Currency,
+    pub requested: Currency,
+}
+
+/// What a budget offers each row of one account, in the rows' order, and what each row's receipt asks for
+/// (PER-380): each row its share of the budget (`offers`), asking for its standing amount or the offer where
+/// that is more.
+///
+/// Where `caps` holds a cap for a row (ADR381, an operating grant's recipient's shortfall), the row is offered
+/// no more than its cap and asks for no more. Where `pass_on` is set, what the capped rows leave is offered to
+/// the account's household support rows, each its share by their amounts, and each of them asks for at least
+/// what it is offered; without such rows, or without `pass_on`, it is offered to no row.
+///
+/// # Errors
+/// As `offers`; `FinancialInvariant` when `caps` is not one entry a row.
+pub(super) fn row_offers(
+    budget: Currency,
+    rows: &[PublicAllocation],
+    caps: Option<&[Option<Currency>]>,
+    pass_on: bool,
+) -> Result<Vec<RowOffer>> {
+    let mut sized: Vec<RowOffer> = offers(budget, rows)?
+        .into_iter()
+        .zip(rows)
+        .map(|(offer, r)| RowOffer {
+            offer,
+            requested: r.amount_per_period.max(offer),
+        })
+        .collect();
+    let Some(caps) = caps else {
+        return Ok(sized);
+    };
+    if caps.len() != rows.len() {
+        return Err(MaterialCircuitError::FinancialInvariant);
+    }
+    let mut left = super::zero();
+    for (row, cap) in sized.iter_mut().zip(caps) {
+        if let Some(cap) = cap {
+            left = super::add(left, super::sub(row.offer, row.offer.min(*cap))?)?;
+            row.offer = row.offer.min(*cap);
+            row.requested = row.requested.min(*cap);
+        }
+    }
+    let support: Vec<usize> = (0..rows.len())
+        .filter(|&i| rows[i].treatment == PublicTransferTreatment::HouseholdIncomeSupport)
+        .collect();
+    if !pass_on || support.is_empty() || left <= super::zero() {
+        return Ok(sized);
+    }
+    let support_rows: Vec<PublicAllocation> = support.iter().map(|&i| rows[i].clone()).collect();
+    for (&i, extra) in support.iter().zip(offers(left, &support_rows)?) {
+        let row = &mut sized[i];
+        row.offer = super::add(row.offer, extra)?;
+        row.requested = row.requested.max(row.offer);
+    }
+    Ok(sized)
+}
+
 /// What each public account received in the period the receipts close: the taxes collected for it, and what
 /// the workplaces and the companies it owns paid it. An account that received nothing has no entry.
 ///
@@ -170,7 +393,10 @@ pub(super) fn write_budgets(
 
 #[cfg(test)]
 mod tests {
-    use super::{idle_cash_budget, offers, received, standing, write_budgets};
+    use super::{
+        idle_cash_budget, offers, received, row_offers, shortfall, standing, write_budgets,
+        RowOffer,
+    };
     use crate::{
         AccountId, CompanyDistributionReceipt, CompanyId, DistributionReceipt,
         FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId, PublicAllocation,
@@ -276,6 +502,72 @@ mod tests {
         let rows = [row(300), row(100)];
         assert_eq!(micros(&offers(money(0), &rows).expect("offers")), [0, 0]);
         assert_eq!(micros(&offers(money(7), &[]).expect("offers")), [0_i128; 0]);
+    }
+
+    fn support(amount: i128) -> PublicAllocation {
+        PublicAllocation {
+            recipient: AccountId::Household(FinalDemandPrincipalId::from_bytes([4; 32])),
+            treatment: PublicTransferTreatment::HouseholdIncomeSupport,
+            priority: 1,
+            ..row(amount)
+        }
+    }
+
+    fn sized(offered: &[RowOffer]) -> Vec<(i128, i128)> {
+        offered
+            .iter()
+            .map(|o| (o.offer.micro_units(), o.requested.micro_units()))
+            .collect()
+    }
+
+    #[test]
+    fn without_caps_each_row_asks_its_amount_or_its_offer() {
+        let rows = [row(300), support(100)];
+        let offered = row_offers(money(800), &rows, None, true).expect("offers");
+        assert_eq!(sized(&offered), [(600, 600), (200, 200)]);
+        let offered = row_offers(money(200), &rows, None, true).expect("offers");
+        assert_eq!(sized(&offered), [(150, 300), (50, 100)]);
+    }
+
+    #[test]
+    fn a_grant_is_capped_at_its_shortfall_and_the_rest_goes_to_household_support() {
+        // 1,000 offered 600 / 200 / 200; the first grant lacks 100, the second nothing.
+        let rows = [row(300), row(100), support(60), support(40)];
+        let caps = [Some(money(100)), Some(money(0)), None, None];
+        let offered = row_offers(money(1_000), &rows, Some(&caps), true).expect("offers");
+        // 600 - 100 + 200 left: 700, dealt 60:40 to the support rows on top of their 120 and 80.
+        assert_eq!(
+            sized(&offered),
+            [(100, 100), (0, 0), (540, 540), (360, 360)]
+        );
+        let total: i128 = offered.iter().map(|o| o.offer.micro_units()).sum();
+        assert_eq!(total, 1_000, "the budget is offered whole");
+    }
+
+    #[test]
+    fn a_book_or_an_account_without_support_keeps_what_the_grants_leave() {
+        let rows = [row(300), support(100)];
+        let caps = [Some(money(50)), None];
+        let kept = row_offers(money(400), &rows, Some(&caps), false).expect("offers");
+        assert_eq!(sized(&kept), [(50, 50), (100, 100)]);
+        let only =
+            row_offers(money(300), &[row(300)], Some(&[Some(money(50))]), true).expect("offers");
+        assert_eq!(sized(&only), [(50, 50)]);
+    }
+
+    #[test]
+    fn a_shortfall_is_what_the_cash_lacks_of_the_floor() {
+        assert_eq!(shortfall(money(100), money(30)), Ok(money(70)));
+        assert_eq!(shortfall(money(100), money(130)), Ok(money(0)));
+        assert_eq!(shortfall(money(0), money(0)), Ok(money(0)));
+    }
+
+    #[test]
+    fn caps_are_one_a_row() {
+        assert_eq!(
+            row_offers(money(10), &[row(1), row(1)], Some(&[None]), true),
+            Err(MaterialCircuitError::FinancialInvariant)
+        );
     }
 
     #[test]

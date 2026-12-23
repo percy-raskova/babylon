@@ -885,6 +885,20 @@ fn unshipped_quantities(
     Ok(unshipped)
 }
 
+/// The periods over which a maker brings its stock to its buffer (ADR379): Designed.
+const GAP_PARTS: u64 = 4;
+
+/// What a maker plans to make: what its buyers took and wait for, and one part in `GAP_PARTS` of what its stock
+/// lacks of its buffer, rounded up, or less one part of what its stock holds beyond it, rounded down. A stock
+/// above the buffer is let down as slowly as one below it is built up.
+fn closed_in_parts(flow: u64, buffer: u64, stock: u64) -> u64 {
+    if stock > buffer {
+        flow.saturating_sub((stock - buffer) / GAP_PARTS)
+    } else {
+        flow.saturating_add((buffer - stock).div_ceil(GAP_PARTS))
+    }
+}
+
 pub(crate) fn plan_production(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
@@ -936,6 +950,10 @@ pub(crate) fn plan_production(
     let Some(recurring) = &mut economy.recurring else {
         return Ok(Vec::new());
     };
+    let in_parts = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|rule| rule.makers_close_the_gap_in_parts);
     let mut receipts = Vec::new();
     for policy in &mut recurring.production {
         let output = catalog
@@ -958,7 +976,11 @@ pub(crate) fn plan_production(
             .checked_add(waiting)
             .and_then(|value| value.checked_add(policy.output_buffer))
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        let wanted = target.saturating_sub(stock);
+        let wanted = if in_parts {
+            closed_in_parts(sent.saturating_add(waiting), policy.output_buffer, stock)
+        } else {
+            target.saturating_sub(stock)
+        };
         // Checked ceil division: a partial batch is not a production operation.
         policy.planned_batches =
             wanted / output.quantity_per_batch + u64::from(wanted % output.quantity_per_batch != 0);
@@ -1061,7 +1083,7 @@ pub(crate) fn plan_attendance(
     if !active(state) {
         return Ok(());
     }
-    let mut hours = planned_hours(
+    let (mut hours, mut left) = planned_hours(
         catalog,
         state,
         wanted,
@@ -1078,7 +1100,7 @@ pub(crate) fn plan_attendance(
     {
         let extension = super::spare_money::extend(catalog, state, &hours, wanted, next_period)?;
         if extension.raised_batches {
-            hours = planned_hours(
+            (hours, left) = planned_hours(
                 catalog,
                 state,
                 wanted,
@@ -1090,6 +1112,9 @@ pub(crate) fn plan_attendance(
             )?;
         }
         for ((site, unit), extra) in extension.handling {
+            let extra = left
+                .get(&(site, unit))
+                .map_or(extra, |&room| extra.min(room));
             add_hours(&mut hours, site, unit, extra)?;
         }
     }
@@ -1097,7 +1122,7 @@ pub(crate) fn plan_attendance(
 }
 
 /// Today's hours: production through `derive_shared_labor_requests`, equipment work, merchant
-/// handling and maintenance.
+/// handling and maintenance; and the hours each merchant's room still takes beside its own.
 #[allow(
     clippy::too_many_arguments,
     reason = "the closed period's moves and the step down's gains are read beside the plans"
@@ -1111,15 +1136,63 @@ fn planned_hours(
     maintenance: Option<&MaintenanceReceipt>,
     gains: &StockLedger,
     next_period: u64,
-) -> Result<BTreeMap<(SiteId, UnitId), u64>, MaterialCircuitError> {
+) -> Result<(LaborHours, LaborHours), MaterialCircuitError> {
     let production = crate::production::derive_shared_labor_requests(catalog, state, next_period)?;
-    let mut hours = BTreeMap::<(SiteId, UnitId), u64>::new();
+    let mut hours = LaborHours::new();
     for request in production {
         add_hours(&mut hours, request.site_id, request.unit_id, request.hours)?;
     }
     for (_, site, unit, requested) in crate::equipment::work_requests(catalog, state)? {
         add_hours(&mut hours, site, unit, requested)?;
     }
+    let merchants = merchant_hours(catalog, state, wanted, dispatches, sold, gains, next_period)?;
+    for ((site, unit), requested) in merchants.asked {
+        add_hours(&mut hours, site, unit, requested)?;
+    }
+    if let Some(receipt) = maintenance {
+        let requested = receipt
+            .requested_jobs
+            .checked_mul(receipt.binding.labor_units_per_job)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        add_hours(
+            &mut hours,
+            receipt.binding.provider_site_id,
+            receipt.binding.labor_unit_id,
+            requested,
+        )?;
+    }
+    Ok((hours, merchants.left))
+}
+
+/// Hours by workplace and labour unit.
+type LaborHours = BTreeMap<(SiteId, UnitId), u64>;
+
+/// The hours merchants plan.
+#[derive(Default)]
+pub(crate) struct MerchantHours {
+    /// What handling everything asked of each merchant takes, as far as its room handles it.
+    pub(crate) asked: LaborHours,
+    /// What its room still takes beside that; no row where the catalog does not bound a merchant by its room.
+    left: LaborHours,
+}
+
+/// The hours that handling everything asked of each merchant takes, by site and labour unit. Where workplaces hold the
+/// money of their crews back (ADR383), a merchant asked for more goods than its room handles in a period plans the
+/// hours for the part that its room takes: hours beyond it would stand idle.
+///
+/// # Errors
+/// A merchant without a handling coefficient for a product; `Arithmetic` for a sum that does not fit.
+pub(crate) fn merchant_hours(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    wanted: Wanted<'_>,
+    dispatches: &[RoutedDispatchReceipt],
+    sold: (&[LocalTransferReceipt], &[LocalRetailFulfillmentReceipt]),
+    gains: &StockLedger,
+    next_period: u64,
+) -> Result<MerchantHours, MaterialCircuitError> {
+    let mut hours = LaborHours::new();
+    let mut grams: BTreeMap<SiteId, u128> = BTreeMap::new();
     let merchants: BTreeMap<_, _> = catalog
         .merchants
         .iter()
@@ -1147,6 +1220,13 @@ fn planned_hours(
             .get(&key)
             .ok_or(MaterialCircuitError::MerchantInvariant)?;
         let quantity = if room { with_room(quantity)? } else { quantity };
+        let mass = u128::from(catalog.grams_per_unit(key.1, key.2)?)
+            .checked_mul(u128::from(quantity))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let row = grams.entry(merchant.site_id).or_insert(0);
+        *row = row
+            .checked_add(mass)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
         let mut requested = crate::transition::merchant_admission::block_hours(
             coefficient.0,
             coefficient.1,
@@ -1164,19 +1244,47 @@ fn planned_hours(
             requested,
         )?;
     }
-    if let Some(receipt) = maintenance {
-        let requested = receipt
-            .requested_jobs
-            .checked_mul(receipt.binding.labor_units_per_job)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        add_hours(
-            &mut hours,
-            receipt.binding.provider_site_id,
-            receipt.binding.labor_unit_id,
-            requested,
-        )?;
+    let mut planned = MerchantHours {
+        asked: hours,
+        left: LaborHours::new(),
+    };
+    if super::crews::asked_for(catalog) {
+        for (site, mass) in grams {
+            let merchant = merchants[&site];
+            let room = crate::capacity::shared_available(
+                catalog,
+                state,
+                next_period,
+                merchant.capacity_id,
+            )?;
+            planned.within_room((site, merchant.labor_unit_id), mass, room)?;
+        }
     }
-    Ok(hours)
+    Ok(planned)
+}
+
+impl MerchantHours {
+    /// Cuts one merchant's hours to the part of the `grams` asked that its `room` takes, or notes what the room takes
+    /// beside them, both in the proportion of its hours to the grams asked.
+    fn within_room(
+        &mut self,
+        key: (SiteId, UnitId),
+        grams: u128,
+        room: u64,
+    ) -> Result<(), MaterialCircuitError> {
+        let asked = self.asked.get(&key).copied().unwrap_or(0);
+        let Some(takes) = u128::from(asked)
+            .checked_mul(u128::from(room))
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            .checked_div(grams)
+        else {
+            return Ok(());
+        };
+        let takes = u64::try_from(takes).unwrap_or(u64::MAX);
+        self.asked.insert(key, asked.min(takes));
+        self.left.insert(key, takes.saturating_sub(asked));
+        Ok(())
+    }
 }
 
 /// Units raised by the merchants' planning room: `ceil(quantity x (1,000,000 + MERCHANTS_PLAN_ROOM_PPM) /
@@ -1282,4 +1390,53 @@ pub(crate) fn retire_resolved_purchases(
     }
     state.final_demand_orders = retained;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{closed_in_parts, MerchantHours};
+    use crate::{SiteId, UnitId};
+
+    #[test]
+    fn a_maker_closes_its_gap_a_part_a_period() {
+        // Sold 100 with a buffer of 40. Empty shelves ask for 10 more, not 40, and a part is rounded up.
+        assert_eq!(closed_in_parts(100, 40, 0), 110);
+        assert_eq!(closed_in_parts(100, 40, 39), 101);
+        assert_eq!(closed_in_parts(100, 40, 40), 100);
+        // Stock beyond the buffer is let down as slowly, a part rounded down.
+        assert_eq!(closed_in_parts(100, 40, 80), 90);
+        assert_eq!(closed_in_parts(100, 40, 43), 100);
+        // Nothing sold and stock beyond the buffer plans nothing; nothing sold and too little refills the shelf.
+        assert_eq!(closed_in_parts(0, 40, 80), 0);
+        assert_eq!(closed_in_parts(0, 40, 0), 10);
+        assert_eq!(closed_in_parts(u64::MAX, 40, 0), u64::MAX);
+    }
+
+    #[test]
+    fn stock_reaches_its_buffer_without_passing_it() {
+        let (flow, buffer) = (100, 40);
+        let mut stock = 0;
+        for _ in 0..40 {
+            stock = stock + closed_in_parts(flow, buffer, stock) - flow;
+            assert!(stock <= buffer);
+        }
+        assert_eq!(stock, buffer);
+    }
+
+    #[test]
+    fn a_merchant_plans_no_hours_that_its_room_cannot_use() {
+        let key = (SiteId::from_bytes([1; 32]), UnitId::from_bytes([2; 32]));
+        let within = |asked: u64, grams: u128, room: u64| {
+            let mut hours = MerchantHours::default();
+            hours.asked.insert(key, asked);
+            hours.within_room(key, grams, room).expect("the sums fit");
+            (hours.asked[&key], hours.left.get(&key).copied())
+        };
+        // Twice what the room takes is asked: half the hours are of use.
+        assert_eq!(within(100, 2_000, 1_000), (50, Some(0)));
+        // Half of what the room takes is asked: as many hours again would be of use.
+        assert_eq!(within(100, 500, 1_000), (100, Some(100)));
+        // Nothing asked says nothing of the room.
+        assert_eq!(within(0, 0, 1_000), (0, None));
+    }
 }

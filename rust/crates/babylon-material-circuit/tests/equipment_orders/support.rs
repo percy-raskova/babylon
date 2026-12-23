@@ -99,6 +99,12 @@ pub struct Rules {
     pub fund: bool,
     pub on_order_at_opening: bool,
     pub ahead: bool,
+    /// The fund counts what was saved and the machines that wear out (ADR382).
+    pub saves: bool,
+    /// Grants cover what the buyer lacks (ADR381); the public account also spends its idle cash.
+    pub covers: bool,
+    /// Payouts have no period cap (ADR381), after the money of the next period (ADR383).
+    pub uncapped: bool,
     /// Mechanization on reinvestment (PER-388), with `mechanization_range` for the buyer's process.
     pub mechanize: bool,
 }
@@ -260,7 +266,7 @@ impl World {
             households_budget_each_need: false,
             equipment_fund_before_payout: self.rules.fund,
             restock_moves_to_other_makers: false,
-            public_budgets_spend_idle_cash: false,
+            public_budgets_spend_idle_cash: self.rules.covers,
             restart_reads_every_supplier: false,
             restart_prices_unoffered_input_free: false,
             owners_put_in_wages: false,
@@ -289,6 +295,11 @@ impl World {
             limits_share_the_margin: false,
             restock_by_shares: false,
             employers_move_pay: false,
+            makers_close_the_gap_in_parts: false,
+            owners_restart_in_part: false,
+            public_grants_cover_shortfalls: self.rules.covers,
+            payouts_without_period_cap: self.rules.uncapped,
+            equipment_fund_counts_savings: self.rules.saves,
             public_debt: None,
             adjustments: Vec::new(),
             household_shares: Vec::new(),

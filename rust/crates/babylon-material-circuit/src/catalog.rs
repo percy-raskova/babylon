@@ -397,6 +397,12 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
+        // Grants that cover a shortfall (ADR381) size the offers of budgets that follow receipts or spend idle cash.
+        if policy.public_grants_cover_shortfalls
+            && !(policy.public_budgets_follow_receipts || policy.public_budgets_spend_idle_cash)
+        {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
         // Public debt (ADR362) is paid from budgets that follow receipts or spend idle cash.
         if let Some(terms) = &policy.public_debt {
             let funded =
@@ -681,6 +687,11 @@ mod tests {
             limits_share_the_margin: false,
             restock_by_shares: false,
             employers_move_pay: false,
+            makers_close_the_gap_in_parts: false,
+            owners_restart_in_part: false,
+            public_grants_cover_shortfalls: false,
+            payouts_without_period_cap: false,
+            equipment_fund_counts_savings: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1016,6 +1027,77 @@ mod tests {
         let bytes = crate::wire::catalog_bytes(&moved).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 41_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 2..],
+            &plain[head..],
+            "the switch adds its version and changes no other byte"
+        );
+    }
+
+    #[test]
+    fn grants_that_cover_a_shortfall_need_a_following_budget_and_write_version_forty_five() {
+        let covering = |idle: bool| {
+            let mut definition = asking(&[]);
+            let policy = definition.market_clearing.as_mut().expect("a policy");
+            policy.public_budgets_spend_idle_cash = idle;
+            policy.public_grants_cover_shortfalls = true;
+            definition
+        };
+        assert_eq!(
+            MaterialCatalog::try_new(covering(false)).map(|_| ()),
+            Err(MaterialCircuitError::MarketClearingInvariant),
+            "a grant is sized where the budget follows receipts or spends idle cash"
+        );
+        let mut idle = asking(&[]);
+        idle.market_clearing
+            .as_mut()
+            .expect("a policy")
+            .public_budgets_spend_idle_cash = true;
+        let quiet = MaterialCatalog::try_new(idle).expect("valid");
+        let sized = MaterialCatalog::try_new(covering(true)).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&sized).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 26_u16.to_be_bytes());
+        assert_eq!(bytes[head + 2..head + 4], 45_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 4..],
+            &plain[head + 2..],
+            "the switch adds its version and changes no other byte"
+        );
+    }
+
+    #[test]
+    fn a_fund_that_counts_savings_writes_version_forty_seven() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .equipment_fund_counts_savings = true;
+        let saving = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&saving).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 47_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain[head..]);
+    }
+
+    #[test]
+    fn payouts_without_a_period_cap_write_version_forty_six() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .payouts_without_period_cap = true;
+        let uncapped = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&uncapped).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 46_u16.to_be_bytes());
         assert_eq!(
             &bytes[head + 2..],
             &plain[head..],
@@ -1456,9 +1538,9 @@ mod tests {
     /// fund before the owners are paid, restocking that moves to other makers, and public accounts that spend their
     /// idle cash, the two rules of the restart, owners who put in wages, machines on order at the opening, and the
     /// merchants' plan with room and with the hours their offer holds back, machines ordered ahead, services
-    /// that follow the hours worked, bills between businesses, and workplaces' standing orders first, with the
-    /// version each writes.
-    fn equipment_and_growth_flags() -> [(SetFlag, u16); 23] {
+    /// that follow the hours worked, bills between businesses, workplaces' standing orders first, makers who close
+    /// the gap in parts, and owners who restart in part, with the version each writes.
+    fn equipment_and_growth_flags() -> [(SetFlag, u16); 25] {
         [
             (|policy| policy.equipment_from_free_cash = true, 15),
             (|policy| policy.equipment_from_any_maker = true, 16),
@@ -1486,6 +1568,8 @@ mod tests {
             (|policy| policy.services_follow_hours_worked = true, 37),
             (|policy| policy.bills_between_businesses = true, 38),
             (|policy| policy.services_serve_workplaces_first = true, 39),
+            (|policy| policy.makers_close_the_gap_in_parts = true, 43),
+            (|policy| policy.owners_restart_in_part = true, 44),
         ]
     }
 
@@ -1508,7 +1592,7 @@ mod tests {
         }
         digests.sort_unstable();
         digests.dedup();
-        assert_eq!(digests.len(), 24, "no flag and each flag give 24 digests");
+        assert_eq!(digests.len(), 26, "no flag and each flag give 26 digests");
     }
 
     #[test]
@@ -1527,7 +1611,7 @@ mod tests {
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         for (slot, version) in [
             14_u16, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 32, 33, 34, 35, 36,
-            37, 38, 39, 8,
+            37, 38, 39, 43, 44, 8,
         ]
         .into_iter()
         .enumerate()
@@ -1535,7 +1619,7 @@ mod tests {
             let at = head + 2 * slot;
             assert_eq!(bytes[at..at + 2], version.to_be_bytes());
         }
-        assert_eq!(&bytes[head + 48..], &spare_bytes[head..]);
+        assert_eq!(&bytes[head + 52..], &spare_bytes[head..]);
     }
 
     fn process(n: u8) -> ProcessId {

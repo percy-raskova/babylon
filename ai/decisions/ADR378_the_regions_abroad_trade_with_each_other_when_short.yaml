@@ -59,8 +59,12 @@ ADR378_the_regions_abroad_trade_with_each_other_when_short:
     at 33 and stopped at 38. With ways between the regions, the same name:
     its stock of materials, which ran out at period 26 before, came back to
     6.4 thousand million units by period 25, and every region was at work at
-    period 50, where the run was stopped for the final one. The three names of
-    ADR343 are run to 90 periods and their reading is entered here.
+    period 50, where the run was stopped for the final one. The long
+    reading, with ADR377 in: under `adjusted/tick-read` every region was at
+    work through period 80, the worst turn fell 5.1 per cent, and the
+    counties still slid from 162 to 134 million at work. Under
+    `adjusted/tick-third` the European Union stopped at period 61. ADR379 to
+    ADR382 are the answer to both, and hold the reading of the three names.
   alternatives_rejected:
     - >-
       Deal the regions the largest makers first instead of the nearest: each

@@ -1,6 +1,6 @@
 use super::cut;
 use super::debt;
-use super::follow;
+use super::follow::{self, RowOffer};
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
@@ -64,6 +64,25 @@ fn group_by_payer(
         grouped.entry(due.0.public_account).or_default().push(due);
     }
     grouped
+}
+
+/// The cap of each row of one account (ADR381): an operating grant to a workplace is capped at what the
+/// workplace's cash lacks of what it keeps, its floor, its need of a period and the price of the machines it
+/// lacks; every other row has no cap. A workplace without a payout policy keeps nothing, so its grant is capped at nothing.
+fn grant_caps(
+    rows: &[PublicAllocation],
+    keeps: &BTreeMap<SiteId, Currency>,
+    book: &MonetaryBook,
+) -> Result<Vec<Option<Currency>>> {
+    rows.iter()
+        .map(|r| match (r.treatment, r.recipient) {
+            (PublicTransferTreatment::ProviderOperatingGrant, AccountId::Site(site)) => {
+                let kept = keeps.get(&site).copied().unwrap_or_else(super::zero);
+                Ok(Some(follow::shortfall(kept, book.cash(r.recipient)?)?))
+            }
+            _ => Ok(None),
+        })
+        .collect()
 }
 
 pub(crate) struct FinancialClose {
@@ -160,6 +179,12 @@ impl FinancialClose {
         };
         let period = state.period;
         let follows = follow::applies(catalog, period);
+        let covers = follows && follow::covers_shortfalls(catalog);
+        let keeps = if covers {
+            follow::keeps(catalog, state)?
+        } else {
+            BTreeMap::new()
+        };
         let dues_of = group_by_payer(dues);
         let terms = catalog
             .market_clearing
@@ -184,6 +209,12 @@ impl FinancialClose {
             let start = allocations.partition_point(|r| r.public_account < account);
             let end = allocations.partition_point(|r| r.public_account <= account);
             let rows = &allocations[start..end];
+            // Each grant's cap, read as this account funds, after the accounts before it have paid (ADR381).
+            let caps = if covers {
+                Some(grant_caps(rows, &keeps, &e.book)?)
+            } else {
+                None
+            };
             let mut run = FundingRun {
                 period,
                 book: &mut e.book,
@@ -210,10 +241,15 @@ impl FinancialClose {
                         lenders,
                         policies,
                     };
-                    self.fund_with_book(&mut run, rows, budget.period_cap, free, books)?;
+                    // A book keeps what the grants leave: it repays from idle cash (ADR362 R3).
+                    let offers =
+                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), false)?;
+                    self.fund_with_book(&mut run, rows, &offers, free, books)?;
                 }
                 PublicSpendingRule::CappedInOrder if follows => {
-                    self.fund_from_receipts(&mut run, rows, budget.period_cap, free)?;
+                    let offers =
+                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), true)?;
+                    self.fund_from_receipts(&mut run, rows, &offers, free)?;
                 }
                 PublicSpendingRule::CappedInOrder => {
                     self.fund_capped(&mut run, rows, budget.period_cap.min(free))?;
@@ -249,13 +285,13 @@ impl FinancialClose {
         &mut self,
         run: &mut FundingRun<'_>,
         rows: &[PublicAllocation],
-        budget: Currency,
+        offers: &[RowOffer],
         mut remaining: Currency,
     ) -> Result<()> {
-        for (r, offer) in rows.iter().zip(follow::offers(budget, rows)?) {
-            let amount = offer.min(remaining);
+        for (r, offer) in rows.iter().zip(offers) {
+            let amount = offer.offer.min(remaining);
             remaining = super::sub(remaining, amount)?;
-            self.pay_public(run, r, r.amount_per_period.max(offer), amount)?;
+            self.pay_public(run, r, offer.requested, amount)?;
         }
         Ok(())
     }
@@ -265,7 +301,7 @@ impl FinancialClose {
         &mut self,
         run: &mut FundingRun<'_>,
         rows: &[PublicAllocation],
-        budget: Currency,
+        sized: &[follow::RowOffer],
         free: Currency,
         funding: BookedFunding<'_>,
     ) -> Result<()> {
@@ -275,7 +311,7 @@ impl FinancialClose {
             lenders,
             policies,
         } = funding;
-        let offers = follow::offers(budget, rows)?;
+        let offers: Vec<Currency> = sized.iter().map(|o| o.offer).collect();
         let service = book.service_due()?.micro_units();
         let first_event = self.debt.len();
         let need = offers
@@ -303,18 +339,13 @@ impl FinancialClose {
             debt::ordered_payments(rows, &offers, service, free.micro_units(), book.protects)?;
         let mut spent = service_paid;
         let (mut force_asked, mut force_paid) = (0_i128, 0_i128);
-        for ((r, offer), amount) in rows.iter().zip(&offers).zip(paid) {
+        for ((r, offer), amount) in rows.iter().zip(sized).zip(paid) {
             spent += amount;
             if r.treatment == PublicTransferTreatment::AgencyPayroll {
-                force_asked += r.amount_per_period.max(*offer).micro_units();
+                force_asked += offer.requested.micro_units();
                 force_paid += amount;
             }
-            self.pay_public(
-                run,
-                r,
-                r.amount_per_period.max(*offer),
-                Currency::from_micro_units(amount),
-            )?;
+            self.pay_public(run, r, offer.requested, Currency::from_micro_units(amount))?;
         }
         let mut debt_run = debt::DebtRun {
             period: run.period,
@@ -468,6 +499,14 @@ impl FinancialClose {
         requested: Currency,
         paid: Currency,
     ) -> Result<()> {
+        // A grant capped at nothing (ADR381) asks nothing, is paid nothing and writes no receipt.
+        if requested == super::zero() {
+            return if paid == super::zero() {
+                Ok(())
+            } else {
+                Err(MaterialCircuitError::FinancialInvariant)
+            };
+        }
         if paid > super::zero() {
             let sender = AccountId::Public(r.public_account);
             run.movements.push(run.book.transfer_cash(
@@ -539,13 +578,22 @@ impl FinancialClose {
         }
         Ok(())
     }
+    /// Pays the owners. `handling` is what the hours that were asked of each merchant would cost it in wages (ADR383).
     pub(crate) fn distribute(
         &mut self,
         catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
+        handling: &BTreeMap<SiteId, i128>,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
     ) -> Result<()> {
+        // Without a period cap (ADR381) an issuer pays its owners all its fraction of its earnings that its cash pays,
+        // but for the money it opens the next period on (ADR383, ADR384).
+        let uncapped = catalog
+            .market_clearing
+            .as_ref()
+            .is_some_and(|policy| policy.payouts_without_period_cap);
+        let opens_on = follow::opens_on(catalog, state, handling, uncapped)?;
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
         };
@@ -568,12 +616,18 @@ impl FinancialClose {
                     costs.eligible_earnings(issuer)?
                 };
                 let earnings = super::sub(before_fund, fund)?.max(super::zero());
-                let free = super::sub(super::available(e.book.cash(issuer)?, r.cash_floor)?, fund)?
+                let kept = opens_on
+                    .get(&r.issuer_site_id)
+                    .map_or(r.cash_floor, |&money| r.cash_floor.max(money));
+                let free = super::sub(super::available(e.book.cash(issuer)?, kept)?, fund)?
                     .max(super::zero());
-                let declared =
-                    super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?
-                        .min(r.period_cap)
-                        .min(free);
+                let owed = super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?;
+                let declared = if uncapped {
+                    owed
+                } else {
+                    owed.min(r.period_cap)
+                }
+                .min(free);
                 Ok((r.issuer_site_id, earnings, declared))
             })
             .collect::<Result<Vec<_>>>()?;

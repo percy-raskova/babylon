@@ -159,18 +159,26 @@ fn validate_procurement(row: &ProcurementReceipt, period: u64) -> Result<(), Mat
 }
 
 fn validate_plan(row: &ProductionPlanReceipt, period: u64) -> Result<(), MaterialWorldError> {
-    let target = row
+    let flow = row
         .dispatched_quantity
         .checked_add(row.unshipped_quantity)
-        .and_then(|value| value.checked_add(row.output_buffer))
         .ok_or(MaterialWorldError::Wire)?;
-    let wanted = target.saturating_sub(row.closing_output_stock);
+    let target = flow
+        .checked_add(row.output_buffer)
+        .ok_or(MaterialWorldError::Wire)?;
+    // What the whole gap in one period asks for, and the most a plan that closes it in parts asks for (ADR379):
+    // the two are one where the stock stands at its buffer or under it. The receipt does not say which rule
+    // planned it, so a plan stands between them.
+    let least = target.saturating_sub(row.closing_output_stock);
+    let most = flow
+        .checked_add(row.output_buffer.saturating_sub(row.closing_output_stock))
+        .ok_or(MaterialWorldError::Wire)?;
     // Output per batch is absent. Any positive integer batch size entails only
     // these bounds; exact ceil division needs the captured process recipe.
     if row.period != period
         || period.checked_add(1) != Some(row.next_period)
-        || (row.planned_batches == 0) != (wanted == 0)
-        || row.planned_batches > wanted
+        || (row.planned_batches == 0 && least > 0)
+        || row.planned_batches > most
     {
         return Err(MaterialWorldError::Wire);
     }
@@ -650,5 +658,27 @@ mod tests {
         row.next_period = 8;
         // Exact batch admission requires the absent process coefficient.
         assert!(validate_plan(&row, 7).is_ok());
+    }
+
+    #[test]
+    fn a_plan_stands_between_the_whole_gap_and_a_part_of_it() {
+        let plan = |closing_output_stock, planned_batches| ProductionPlanReceipt {
+            period: 7,
+            next_period: 8,
+            process_id: ProcessId::from_bytes([1; 32]),
+            site_id: SiteId::from_bytes([2; 32]),
+            dispatched_quantity: 8,
+            unshipped_quantity: 0,
+            closing_output_stock,
+            output_buffer: 10,
+            planned_batches,
+        };
+        let valid = |stock, batches| validate_plan(&plan(stock, batches), 7).is_ok();
+        // Stock 2 of 10: the whole gap asks for 16, and no rule asks for more or for nothing.
+        assert!(valid(2, 16) && valid(2, 10));
+        assert!(!valid(2, 17) && !valid(2, 0));
+        // Stock 30 of 10: the whole gap asks for nothing, a part of it for 3, and neither for more than was sent.
+        assert!(valid(30, 0) && valid(30, 3) && valid(30, 8));
+        assert!(!valid(30, 9));
     }
 }

@@ -16,6 +16,8 @@ use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+type Live = MaterialReplaySession<HypergraphStore>;
+
 /// The game's own defines with one change, and the mods after its rules.
 fn capture(
     change: (&str, &str),
@@ -39,7 +41,7 @@ fn capture(
     )
 }
 
-fn advance(live: &mut MaterialReplaySession<HypergraphStore>) {
+fn advance(live: &mut Live) {
     let actions = babylon_practice_contract::organizer_action_batch(
         live.material()
             .organizer_config()
@@ -64,10 +66,7 @@ fn whole(value: f64) -> u64 {
 }
 
 /// One field of each region's node, by region.
-fn read(
-    live: &MaterialReplaySession<HypergraphStore>,
-    field: &str,
-) -> BTreeMap<ForeignCounterpart, u64> {
+fn read(live: &Live, field: &str) -> BTreeMap<ForeignCounterpart, u64> {
     let graph = live.graph_session().graph();
     let read = |node, field| {
         whole(
@@ -127,7 +126,7 @@ const MOD: &str = r#"(rule mod-test/shut-two
     (update-node self region/members (set (floor (/ persons 2))))))
 "#;
 
-fn session(mods: &ModRules) -> MaterialReplaySession<HypergraphStore> {
+fn session(mods: &ModRules) -> Live {
     capture(AS_SHIPPED, mods)
         .expect("the game with a mod captures")
         .create_foundation(
@@ -139,114 +138,132 @@ fn session(mods: &ModRules) -> MaterialReplaySession<HypergraphStore> {
         .expect("a typed session")
 }
 
-/// A mod shuts China and Mexico, and then India's movement outweighs its police: each sends only what is left from
-/// the period it acts in, no other region is limited, and the region that broke away changes hands.
+/// The first period with nothing limited: every region sends goods, and the home measures are of the size they should be.
+fn an_open_world(live: &Live) -> (BTreeMap<ForeignCounterpart, u64>, (u64, u64)) {
+    let sent = read(live, labour_access::SHIPPED_GRAMS);
+    assert!(
+        sent.values().all(|grams| *grams > 0),
+        "every region sends the country goods: {sent:?}"
+    );
+    let limited = read(live, labour_access::LIMITED);
+    assert!(limited.values().all(|on| *on == 0), "{limited:?}");
+    let home = home(live);
+    // Of 330 million residents about half are at work, and a person's food and clothes cost a period from some
+    // tens to some hundreds of dollars.
+    assert!((100_000_000..250_000_000).contains(&home.0), "{home:?}");
+    assert!((10_000_000..5_000_000_000).contains(&home.1), "{home:?}");
+    (sent, home)
+}
+
+/// China sends at most the quarter the mod leaves it, Mexico nothing, and no other region is limited.
+fn only_the_mods_regions_are_limited(live: &Live, before: &BTreeMap<ForeignCounterpart, u64>) {
+    let mut limited = read(live, labour_access::LIMITED);
+    let sent = read(live, labour_access::SHIPPED_GRAMS);
+    let limits = read(live, labour_access::LIMIT_GRAMS);
+    let [china, mexico] = [ForeignCounterpart::China, ForeignCounterpart::Mexico];
+    assert_eq!(
+        (limited.remove(&china), limited.remove(&mexico)),
+        (Some(1), Some(1))
+    );
+    assert!(limited.values().all(|on| *on == 0), "{limited:?}");
+    assert_eq!(limits[&china], before[&china] * 2_500 / 10_000);
+    assert!((1..=limits[&china]).contains(&sent[&china]), "{sent:?}");
+    assert_eq!(sent[&mexico], 0, "the mod shut Mexico out");
+}
+
+/// A limited region keeps what stood in its last open period, and an open one goes on being measured.
+fn a_limited_region_keeps_its_last_open_period(
+    live: &Live,
+    (sent_before, home_before): &(BTreeMap<ForeignCounterpart, u64>, (u64, u64)),
+) {
+    let [since, open, sent, rent, at_work, price] = [
+        labour_access::LIMITED_SINCE,
+        labour_access::OPEN_GRAMS,
+        labour_access::SHIPPED_GRAMS,
+        labour_access::OPEN_RENT,
+        labour_access::OPEN_AT_WORK,
+        labour_access::OPEN_NEEDS_PRICE,
+    ]
+    .map(|field| read(live, field));
+    let now = home(live);
+    for region in ForeignCounterpart::ALL {
+        let shut = [ForeignCounterpart::China, ForeignCounterpart::Mexico].contains(&region);
+        let expected = if shut {
+            (2, sent_before[&region], *home_before)
+        } else {
+            (0, sent[&region], now)
+        };
+        assert_eq!(
+            (
+                since[&region],
+                open[&region],
+                (at_work[&region], price[&region])
+            ),
+            expected,
+            "{region:?}"
+        );
+        assert!(!shut || rent[&region] > 0, "the rent of period 1");
+    }
+}
+
+/// Who holds a region, and the hours its people give, over the whole people.
+fn each_region_is_held_and_works(live: &Live) {
+    let holders = read(live, labour_access::HOLDER);
+    assert_eq!(holders[&ForeignCounterpart::India], 2, "rulers on a cut");
+    assert_eq!(holders[&ForeignCounterpart::China], 1, "its own owners");
+    let given = read(live, labour_access::HOURS_GIVEN);
+    let persons = read(live, labour_access::PERSONS);
+    for (region, hours) in &given {
+        // A person gives from some hours a week to a full week's work, over the whole people.
+        let each = hours / persons[region].max(1);
+        assert!((20..160).contains(&each), "{region:?}: {each} hours");
+    }
+}
+
+/// A mod shuts China and Mexico: each sends only what is left from the period it acts in, and keeps its last open
+/// period's measures. India's movement, which the mod grew, then outweighs its police: the region changes hands, sends
+/// nothing, and gives its hours to the movements that still fight.
 #[test]
 fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
     let mods = ModRules::from_files(vec![("abroad.bsl".into(), MOD.into())])
         .expect("the mod file reads as rules");
     let mut live = session(&mods);
     advance(&mut live);
-    let first = read(&live, labour_access::SHIPPED_GRAMS);
-    assert!(
-        first.values().all(|grams| *grams > 0),
-        "every region sends the country goods: {first:?}"
-    );
-    let limited = read(&live, labour_access::LIMITED);
-    assert!(limited.values().all(|on| *on == 0), "{limited:?}");
-    let home_before = home(&live);
-    // Of 330 million residents about half are at work, and a person's food and clothes cost a period from some
-    // tens to some hundreds of dollars.
-    assert!(
-        (100_000_000..250_000_000).contains(&home_before.0),
-        "{home_before:?}"
-    );
-    assert!(
-        (10_000_000..5_000_000_000).contains(&home_before.1),
-        "{home_before:?}"
-    );
+    let before = an_open_world(&live);
+    advance(&mut live);
+    only_the_mods_regions_are_limited(&live, &before.0);
+    a_limited_region_keeps_its_last_open_period(&live, &before);
+    each_region_is_held_and_works(&live);
 
     advance(&mut live);
-    let limited = read(&live, labour_access::LIMITED);
-    let second = read(&live, labour_access::SHIPPED_GRAMS);
-    for (region, on) in limited {
-        match region {
-            ForeignCounterpart::China => {
-                assert_eq!(on, 1);
-                let limit = read(&live, labour_access::LIMIT_GRAMS)[&region];
-                assert_eq!(limit, first[&region] * 2_500 / 10_000);
-                let sent = second[&region];
-                assert!(sent > 0 && sent <= limit, "{sent} grams of {limit}");
-            }
-            ForeignCounterpart::Mexico => {
-                assert_eq!(on, 1);
-                assert_eq!(second[&region], 0, "the mod shut Mexico out");
-            }
-            _ => assert_eq!(on, 0, "{region:?} is not limited"),
-        }
-    }
-
-    // A limited region keeps what stood in its last open period, and an open one goes on being measured.
-    let (since, open) = (
-        read(&live, labour_access::LIMITED_SINCE),
-        read(&live, labour_access::OPEN_GRAMS),
-    );
-    let (at_work, price) = home(&live);
-    for (region, since) in since {
-        let kept = [labour_access::OPEN_AT_WORK, labour_access::OPEN_NEEDS_PRICE]
-            .map(|field| read(&live, field)[&region]);
-        if matches!(
-            region,
-            ForeignCounterpart::China | ForeignCounterpart::Mexico
-        ) {
-            assert_eq!((since, open[&region]), (2, first[&region]));
-            assert_eq!(kept, [home_before.0, home_before.1]);
-            assert!(
-                read(&live, labour_access::OPEN_RENT)[&region] > 0,
-                "the rent of period 1"
-            );
-        } else {
-            assert_eq!((since, open[&region]), (0, second[&region]));
-            assert_eq!(kept, [at_work, price]);
-        }
-    }
-
-    let holders = read(&live, labour_access::HOLDER);
-    assert_eq!(holders[&ForeignCounterpart::India], 2, "rulers on a cut");
-    assert_eq!(holders[&ForeignCounterpart::China], 1, "its own owners");
-    let given = read(&live, labour_access::HOURS_GIVEN);
-    let persons = read(&live, labour_access::PERSONS);
-    for (region, hours) in &given {
-        // A person gives from some hours a week to a full week's work, over the whole people.
-        let each = hours / persons[region].max(1);
-        assert!((20..160).contains(&each), "{region:?}: {each} hours");
-    }
-
-    advance(&mut live);
-    let india = |field| read(&live, field)[&ForeignCounterpart::India];
+    let [holder, cause, since, sent, members] = [
+        labour_access::HOLDER,
+        labour_access::CAUSE,
+        labour_access::LIMITED_SINCE,
+        labour_access::SHIPPED_GRAMS,
+        labour_access::MEMBERS,
+    ]
+    .map(|field| read(&live, field)[&ForeignCounterpart::India]);
     assert_eq!(
-        india(labour_access::HOLDER),
-        3,
-        "its working people hold it"
+        [holder, cause, since, sent],
+        [3, 1, 3, 0],
+        "its working people hold it, through its own movement"
     );
-    assert_eq!(india(labour_access::CAUSE), 1, "its own movement tipped it");
-    assert_eq!(india(labour_access::LIMITED_SINCE), 3);
-    assert_eq!(india(labour_access::SHIPPED_GRAMS), 0);
     let mexico = |live: &_, field| read(live, field)[&ForeignCounterpart::Mexico];
     assert_eq!(
         mexico(&live, labour_access::MEMBERS),
         0,
         "no movement opens in Mexico"
     );
-    let sender = india(labour_access::MEMBERS) * 2;
 
     advance(&mut live);
+    let hours = members * 2;
     let sent = read(&live, labour_access::SENT_HOURS);
-    assert_eq!(sent[&ForeignCounterpart::India], sender);
-    assert_eq!(sent.values().sum::<u64>(), sender, "one region has won");
+    assert_eq!(sent[&ForeignCounterpart::India], hours);
+    assert_eq!(sent.values().sum::<u64>(), hours, "one region has won");
     assert_eq!(
         mexico(&live, labour_access::AID_HOURS),
-        sender / 5,
+        hours / 5,
         "five movements still fight and share it"
     );
 }
@@ -272,7 +289,7 @@ fn no_region_breaks_away_at_the_opening() {
 }
 
 /// The counties' people at work and what a person's needed goods cost, as the country's node keeps them.
-fn home(live: &MaterialReplaySession<HypergraphStore>) -> (u64, u64) {
+fn home(live: &Live) -> (u64, u64) {
     let graph = live.graph_session().graph();
     let countries = graph.nodes(labour_access::COUNTRY);
     let [country] = countries[..] else {

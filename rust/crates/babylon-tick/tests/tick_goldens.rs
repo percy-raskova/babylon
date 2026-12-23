@@ -45,12 +45,12 @@ fn the_two_file_fixture_hashes_are_pinned() {
         babylon_tick::run_once(TWO_FILES_WORLD, TWO_FILES_RULES).expect("two-file fixture tick");
     assert_eq!(
         hex(&report.before),
-        "MEASURE_TWO_BEFORE",
+        "55767a8a813b25efdfd4780be97b333a08db6d96e7513abbf6d00bd19cfc4aac",
         "pre-tick hash moved"
     );
     assert_eq!(
         hex(&report.after),
-        "MEASURE_TWO_AFTER",
+        "67f9fc17eeeedb7bb501844bd6e7a2c04dc07a6039594f1e67c38fab4c5b8687",
         "post-tick hash moved"
     );
     assert_eq!(report.fired, 3, "one active class and two places");
@@ -64,12 +64,12 @@ fn the_hyperedge_fixture_hashes_are_pinned() {
         babylon_tick::run_once(HYPEREDGE_WORLD, HYPEREDGE_RULES).expect("hyperedge fixture tick");
     assert_eq!(
         hex(&report.before),
-        "MEASURE_HYPER_BEFORE",
+        "9eb4d0aa65c8ac34cdd45dc1e4cc5f28c2efbc983a057064f3d90d1c79d0689b",
         "pre-tick hash moved"
     );
     assert_eq!(
         hex(&report.after),
-        "MEASURE_HYPER_AFTER",
+        "6ff15256f813cd9180f73a0513996b4fd3208a6d9fe38b01916fad17acb09dcf",
         "post-tick hash moved"
     );
     assert_eq!(

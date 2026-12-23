@@ -249,6 +249,12 @@ HOUSEHOLD_LOCATIONS: Final[Mapping[str, tuple[int, bool]]] = {
     "national-world": (187, False),
     "national-world-classes": (187, False),
 }
+# A national game reaches its verdict at period 260 (ADR341 P3); the observer's national economy has no end.
+CAMPAIGN_DURATIONS: Final[Mapping[str, Mapping[str, object]]] = {
+    "national-economy": {"kind": "continuous"},
+    "national-world": {"kind": "finite", "final_period": 260},
+    "national-world-classes": {"kind": "finite", "final_period": 260},
+}
 
 
 class ObserverLaunchError(ValueError):
@@ -887,7 +893,7 @@ def _national_economy_status(
         "foundation_digest": expected[0],
         "tick_content_hash": expected[1]["tick_content_hash"],
         "visibility": "full_observer",
-        "duration": {"kind": "continuous"},
+        "duration": dict(CAMPAIGN_DURATIONS[preset]),
         "county_count": 3144,
         "exact_national_roster": True,
         "domestic_household_locations": HOUSEHOLD_LOCATIONS[preset][0],

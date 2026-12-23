@@ -10,6 +10,8 @@
 //! party affiliation, filed only once the petition holds the signatures the statute asks).
 //! `BABYLON_ELECTION_RELIEF_BPS` pledges county relief at that share of the unit price, which a
 //! seat then moves (ADR364 R24), and `BABYLON_ELECTION_CYCLE` runs for a later cycle than 2028's.
+//! Each period also prints the politics of the regions abroad and the country's people at work, so the same play
+//! shows a movement at home while regions break away (ADR392).
 //!
 //! `cargo test -p babylon-persistence --test national_elections_play -- --ignored --nocapture`
 use std::fmt::Write as _;
@@ -38,6 +40,9 @@ use babylon_practice_contract::{
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
+
+#[path = "support/region_politics.rs"]
+mod region_politics;
 
 type Live = MaterialReplaySession<HypergraphStore>;
 
@@ -1042,6 +1047,9 @@ fn the_county_election_over_the_periods() {
             hex(&hash),
             at.elapsed().as_secs_f64()
         ));
+        for line in region_politics::lines(&live) {
+            say(&line);
+        }
         if !refused.is_empty() {
             say(&format!(
                 "ELECTION {period} REFUSED BEFORE: {}",

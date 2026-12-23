@@ -11,16 +11,22 @@
 //! (`[[abroad.ownership]]`), `WORLD_OWNERSHIP=bea` the table from BEA's positions (the claims of the game's
 //! `abroad.toml`). `WORLD_BASKET=engel` adds the designed basket `PERIPHERY_NEEDS`
 //! to the periphery switch; without it every need per head falls with the region's whole factor.
+//! `WORLD_POLITICS=police_bps:400,recruit_hours:6` sets numbers of `[abroad.politics]` (ADR392) under `game`;
+//! `WORLD_POLITICS=police_bps:10000` holds every region. Under `game`, each close also prints the imperial rent of
+//! the class bodies, the persons who sell labour power by corner, what each region sent and its politics.
 //! `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`);
 //! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
 //! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
+#[path = "support/region_politics.rs"]
+mod region_politics;
 #[path = "support/world_reading.rs"]
 mod world_reading;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
@@ -175,6 +181,22 @@ fn game_defines() -> Vec<u8> {
         .to_vec()
 }
 
+/// The defines with the numbers of `[abroad.politics]` that `WORLD_POLITICS` sets.
+fn with_politics(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(sets) = std::env::var("WORLD_POLITICS") else {
+        return defines;
+    };
+    let mut text = String::from_utf8(defines).expect("the defines are text");
+    for set in sets.split(',') {
+        let (key, value) = set.split_once(':').expect("a key and a number");
+        let table = text.find("[abroad.politics]").expect("the table");
+        let at = table + text[table..].find(&format!("\n{key} = ")).expect("the key") + 1;
+        let end = at + text[at..].find('\n').expect("the line's end");
+        text.replace_range(at..end, &format!("{key} = {value}"));
+    }
+    text.into_bytes()
+}
+
 /// The adjusted country is captured as the campaign captures it.
 fn adjusted_capture(defines: &[u8]) -> CapturedEconomicCatalog {
     let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
@@ -245,13 +267,95 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
     }
 }
 
+/// The hours of imperial rent on the class bodies, in millions, and the persons who sell labour power (the
+/// proletariat and the labour aristocracy) by corner.
+fn print_rent(live: &MaterialReplaySession<HypergraphStore>) {
+    const CORNERS: [(f64, &str); 5] = [
+        (0.0, "unread"),
+        (1.0, "liberal"),
+        (2.0, "revolutionary"),
+        (3.0, "fascist"),
+        (4.0, "stranded"),
+    ];
+    let graph = live.graph_session().graph();
+    let rent: f64 = graph
+        .nodes("CLASS_BODY")
+        .into_iter()
+        .map(|body| {
+            graph
+                .node_attribute(body, "class-body/imperial-rent")
+                .expect("a class body's rent")
+        })
+        .sum();
+    let mut persons = [0.0; CORNERS.len()];
+    for class in graph.hyperedges("CLASS") {
+        let relation = graph
+            .hyperedge_attribute(class, "class/relation")
+            .expect("a class's relation");
+        if relation > 1.0 {
+            continue;
+        }
+        for member in graph.members_of(class).expect("the class's members") {
+            let read = |field| graph.membership_attribute(class, member, field);
+            let amount = |field| read(field).expect("the orientation's field");
+            if read("class/corner").is_err() {
+                continue;
+            }
+            let without = amount("class/without");
+            for (corner, count) in [
+                ("class/corner", amount("class/persons") - without),
+                ("class/corner-without", without),
+            ] {
+                let at = CORNERS
+                    .iter()
+                    .position(|(code, _)| code.total_cmp(&amount(corner)).is_eq())
+                    .expect("a corner's code");
+                persons[at] += count;
+            }
+        }
+    }
+    eprintln!(
+        "RENT {} {:.1}m hours; {}",
+        live.completed_tick(),
+        rent / 1e12,
+        CORNERS
+            .iter()
+            .zip(persons)
+            .map(|((_, name), persons)| format!("{name} {:.1}m", persons / 1e6))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let mut regions: Vec<_> = graph
+        .nodes("REGION")
+        .into_iter()
+        .map(|node| {
+            let read = |field| graph.node_attribute(node, field).expect("a region's field");
+            (read("region/code"), read("region/shipped-grams") / 1e12)
+        })
+        .collect();
+    regions.sort_by(|a, b| a.0.total_cmp(&b.0));
+    eprintln!(
+        "SHIPPED {} in million tonnes: {}",
+        live.completed_tick(),
+        ForeignCounterpart::ALL
+            .iter()
+            .zip(&regions)
+            .map(|(region, (_, tonnes))| format!("{} {tonnes:.2}", region.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    for line in region_politics::lines(live) {
+        eprintln!("{line}");
+    }
+}
+
 #[test]
 #[ignore = "a long national run; read, never asserted"]
 fn read_the_world_economy_by_economy_on_the_tick() {
     let which = std::env::var("WORLD_DEFINES").unwrap_or_else(|_| "shipped".into());
     let mut defines = match which.as_str() {
         "rebuilt" | "adjusted" => REBUILT.to_vec(),
-        "game" => game_defines(),
+        "game" => with_politics(game_defines()),
         _ => SHIPPED.to_vec(),
     };
     if which == "adjusted" {
@@ -306,6 +410,9 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     let mut world = World::read(capture.opening(), live.catalog(), live.material().state());
     for _ in 0..periods {
         advance(&mut live, &mut world);
+        if which.starts_with("game") {
+            print_rent(&live);
+        }
         eprintln!(
             "world reading: closed period {} counties at work {}",
             live.completed_tick(),

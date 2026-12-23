@@ -6,7 +6,7 @@ use crate::InstalledProcessCapacity;
 use crate::{
     CapacityRow, CapacitySupply, CorridorCapacity, CorridorId, FutureCapacityReservation,
     MaterialCatalog, MaterialCircuitError, MaterialCircuitState, ProcessId, RollingProcessSupply,
-    SiteId, MAX_MATERIAL_CIRCUIT_ROWS,
+    SharedCapacitySupply, SiteId, MAX_MATERIAL_CIRCUIT_ROWS,
 };
 use std::result::Result as StdResult;
 
@@ -304,6 +304,28 @@ pub(crate) fn reserve(
         .binary_search_by_key(&(period, corridor), |r| (r.period, r.corridor_id))
         .map_err(|_| MaterialCircuitError::CapacityInvariant)?;
     state.corridor_capacities[i].available_grams = remaining;
+    Ok(())
+}
+
+/// Hold each shared corridor that `limits` names to its grams for the period in hand. A limit only lowers what the
+/// installed supply left; the next period opens on the installed supply again.
+///
+/// # Errors
+/// `CapacityInvariant` for a limit on a corridor that this period does not have.
+pub(crate) fn limit(
+    state: &mut MaterialCircuitState,
+    limits: &[SharedCapacitySupply],
+) -> Result<()> {
+    for limit in limits {
+        let i = state
+            .corridor_capacities
+            .binary_search_by_key(&(state.period, limit.corridor_id), |r| {
+                (r.period, r.corridor_id)
+            })
+            .map_err(|_| MaterialCircuitError::CapacityInvariant)?;
+        let row = &mut state.corridor_capacities[i];
+        row.available_grams = row.available_grams.min(limit.grams_per_period);
+    }
     Ok(())
 }
 

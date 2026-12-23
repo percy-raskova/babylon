@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::observer::Perspective;
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
+mod abroad;
 mod action_style;
 mod amount_editor;
 mod archive_nav;
@@ -525,6 +526,7 @@ pub(crate) mod tests {
         let snapshot = OrganizerSnapshot {
             county_review: None,
             government: None,
+            abroad: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1048,6 +1050,7 @@ pub(crate) mod tests {
                 OrganizerSnapshot {
                     county_review: None,
                     government: None,
+                    abroad: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1181,6 +1184,7 @@ pub(crate) mod tests {
                     OrganizerSnapshot {
                         county_review: None,
                         government: None,
+                        abroad: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

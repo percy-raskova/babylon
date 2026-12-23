@@ -586,6 +586,16 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     for news in &pay_cuts.ours {
         let _ = writeln!(bulletin.copy, "{news}");
     }
+    let abroad = super::abroad::page_at(&scope.client, dispatch.period);
+    if let Some(news) = abroad.and_then(super::abroad::news) {
+        let _ = writeln!(bulletin.copy, "{news}");
+        bulletin.link(
+            &scope.session,
+            dispatch.period,
+            "Read what the loss does here".into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Abroad)),
+        );
+    }
     let _ = writeln!(
         bulletin.copy,
         "{}",

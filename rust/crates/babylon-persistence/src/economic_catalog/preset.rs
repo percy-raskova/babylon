@@ -261,6 +261,11 @@ impl ClassTheory {
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
 
+/// The rule that takes away the labour of a region abroad (ADR392), in the roster with the class theory: the
+/// regions' nodes stand on the class game's graph.
+pub(super) const LABOUR_ACCESS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
+
 /// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
 /// rules on the class bodies when `classes` includes them (the class hypergraph of ADR342, declared only on the company
 /// graph).
@@ -275,6 +280,8 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         if classes == ClassTheory::Included {
             rules.push(b'\n');
             rules.extend_from_slice(CLASS_THEORY);
+            rules.push(b'\n');
+            rules.extend_from_slice(LABOUR_ACCESS);
         }
     }
     rules

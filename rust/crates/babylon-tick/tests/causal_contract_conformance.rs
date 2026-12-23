@@ -24,6 +24,7 @@ use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_tick::class_orientation;
 use babylon_tick::class_reading;
 use babylon_tick::company_graph;
+use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
 use babylon_tick::ContentRuleSource;
 use babylon_tick::TickReport;
@@ -500,6 +501,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("county-review-cycle.bsl"),
         national.join("company-portfolio.bsl"),
         national.join("class-theory.bsl"),
+        national.join("labour-access.bsl"),
     ]));
 
     let mut parsed_rule_count = 0_usize;
@@ -559,6 +561,10 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
     assert!(
         production_ids.insert(company_graph::EVIDENCE_RULE.to_owned()),
         "native company evidence duplicates a production BSL rule ID"
+    );
+    assert!(
+        production_ids.insert(labour_access::EVIDENCE_RULE.to_owned()),
+        "the native measure of shipments duplicates a production BSL rule ID"
     );
     assert!(
         production_ids.insert(class_reading::CLASS_READING_ID.to_owned()),

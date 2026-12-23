@@ -280,6 +280,14 @@ const fn governed_attribution(rule_id: &'static str, role: RuleRole) -> Governed
 /// this table.
 pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
     GovernedRuleAttribution {
+        rule_id: "capital/reading",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR396",
+    },
+    GovernedRuleAttribution {
         rule_id: "class/orientation",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Derived,
@@ -329,6 +337,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         owner: "Director",
         date: "2026-12-17",
         adr: "ADR365",
+    },
+    GovernedRuleAttribution {
+        rule_id: "economics/rate-of-profit",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR396",
     },
     GovernedRuleAttribution {
         rule_id: "g4-workforce-staffing",
@@ -1822,13 +1838,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 30);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 32);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            24
+            26
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1850,6 +1866,9 @@ mod tests {
         for row in GOVERNED_RULE_ATTRIBUTIONS {
             assert_eq!(row.owner, "Director");
             let (evidence, date, adr) = match row.rule_id {
+                "capital/reading" | "economics/rate-of-profit" => {
+                    (EvidenceClass::Derived, "2026-12-23", "ADR396")
+                }
                 "class/orientation" => (EvidenceClass::Derived, "2026-12-17", "ADR366"),
                 "class/reading" => (EvidenceClass::Derived, "2026-12-04", "ADR342"),
                 "economics/class-fundamental-theorem" => {

@@ -20,3 +20,59 @@
   (effects
     (update-node self class-body/imperial-rent
       (set (if (> commanded given) (- commanded given) (- given given))))))
+
+; The rate of profit (Capital III, parts 1 and 3), read in hours of work on each of capital's own nodes
+; (CAPITAL_BODY). The capital reading writes the sums; this rule says what they come to. Surplus value is
+; the hours worked beyond the hours the wages brought back, s = L - v. The rate of profit sets it against
+; the capital advanced, r = s / (K + v); the composition of capital is K / v and the rate of exploitation
+; s / v, so r = (s / v) / (K / v + 1): machines in place of workers press r down through K / v, and a
+; harder exploitation of those left holds it up through s / v. Nothing here sets, bounds or aims at a
+; rate. In a country whose wages bring back more hours than its workers give, s and r fall below zero: its
+; profits are made of hours worked elsewhere.
+; The jobs machines took are the hours the period's goods would have needed at the opening's technique
+; beyond the hours they needed, over the hours a job is on the clock now.
+; A body with no capital and no wages this period has no rate, and reads zero.
+(rule economics/rate-of-profit
+  :role mechanic
+  :evidence derived
+  :material-basis "The rate of profit is surplus value over the capital advanced (Capital III, chapters 2 and 13), read in hours of work: the hours worked beyond the hours the wages brought back, over the hours held as machines and stock and the hours the wages brought back. All are sums of the period's recorded labour over the workplaces that make goods (ADR396); the rate is read and never set."
+  :fuel 512
+  (bindings
+    (binding worked :field capital-body/hours-worked)
+    (binding paid :field capital-body/hours-paid)
+    (binding advanced :field capital-body/hours-advanced)
+    (binding attended :field capital-body/hours-attended)
+    (binding replaced :field capital-body/hours-replaced)
+    (binding people :field capital-body/people)
+    (binding read :field capital-body/periods-read)
+    (binding rate-last :field capital-body/profit-rate)
+    (binding composition-last :field capital-body/composition)
+    (binding exploitation-last :field capital-body/exploitation)
+    (binding jobs-last :field capital-body/jobs-replaced)
+    (binding rate-first :field capital-body/profit-rate-first)
+    (binding composition-first :field capital-body/composition-first)
+    (binding exploitation-first :field capital-body/exploitation-first)
+    (binding surplus :expr (- worked paid))
+    (binding rate :expr
+      (if (> (+ advanced paid) 0) (/ (- worked paid) (+ advanced paid)) (- rate-last rate-last)))
+    (binding composition :expr
+      (if (> paid 0) (/ advanced paid) (- composition-last composition-last)))
+    (binding exploitation :expr
+      (if (> paid 0) (/ (- worked paid) paid) (- exploitation-last exploitation-last)))
+    (binding jobs :expr
+      (if (> attended 0) (* replaced (/ people attended)) (- replaced replaced))))
+  (when #t)
+  (effects
+    (update-node self capital-body/surplus-hours (set surplus))
+    (update-node self capital-body/profit-rate (set rate))
+    (update-node self capital-body/composition (set composition))
+    (update-node self capital-body/exploitation (set exploitation))
+    (update-node self capital-body/jobs-replaced (set jobs))
+    (update-node self capital-body/profit-rate-before (set rate-last))
+    (update-node self capital-body/composition-before (set composition-last))
+    (update-node self capital-body/exploitation-before (set exploitation-last))
+    (update-node self capital-body/jobs-replaced-before (set jobs-last))
+    (update-node self capital-body/profit-rate-first (set (if (= read 0) rate rate-first)))
+    (update-node self capital-body/composition-first (set (if (= read 0) composition composition-first)))
+    (update-node self capital-body/exploitation-first (set (if (= read 0) exploitation exploitation-first)))
+    (update-node self capital-body/periods-read (set (+ read 1)))))

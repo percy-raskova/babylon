@@ -161,6 +161,39 @@ fn region_nodes(
     Ok(nodes)
 }
 
+/// The households, and the people of each workplace's hiring pool.
+fn append_residents(
+    scope: &str,
+    opening: &EconomicOpening,
+    nodes: &mut Vec<NodeSeed>,
+) -> Result<()> {
+    for household in &opening.households {
+        nodes.push(node(
+            scope,
+            &household.subject,
+            "HOUSEHOLD",
+            vec![
+                attribute("household/persons", household.persons)?,
+                attribute("household/households", household.households)?,
+            ],
+        )?);
+    }
+    for pool in &opening.staffing {
+        for member in &pool.members {
+            nodes.push(node(
+                scope,
+                &member.subject,
+                "SOCIAL_CLASS",
+                vec![
+                    attribute("social-class/employed-population", member.employed)?,
+                    attribute("social-class/reserve-population", member.reserve)?,
+                ],
+            )?);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn national_seed(
     scope: &str,
     opening: &EconomicOpening,
@@ -211,30 +244,7 @@ pub(super) fn national_seed(
     if sites != pools.keys().copied().collect() {
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
     }
-    for household in &opening.households {
-        nodes.push(node(
-            scope,
-            &household.subject,
-            "HOUSEHOLD",
-            vec![
-                attribute("household/persons", household.persons)?,
-                attribute("household/households", household.households)?,
-            ],
-        )?);
-    }
-    for pool in &opening.staffing {
-        for member in &pool.members {
-            nodes.push(node(
-                scope,
-                &member.subject,
-                "SOCIAL_CLASS",
-                vec![
-                    attribute("social-class/employed-population", member.employed)?,
-                    attribute("social-class/reserve-population", member.reserve)?,
-                ],
-            )?);
-        }
-    }
+    append_residents(scope, opening, &mut nodes)?;
     append_aid_classes(scope, opening, &sources.aid, &mut nodes)?;
     let mut edges = Vec::new();
     let mut hyperedges = Vec::new();
@@ -250,6 +260,7 @@ pub(super) fn national_seed(
         )?);
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
         nodes.extend(region_nodes(scope, opening, sources)?);
+        nodes.extend(super::class_graph::capital_bodies()?);
     }
     if city_pd.is_some() {
         nodes.push(node(

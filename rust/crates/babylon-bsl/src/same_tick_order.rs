@@ -212,12 +212,10 @@ pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
             "decomposition/p04-enforcer-intake",
             "decomposition/p05-ip-intake",
         ],
-        allowed_earliest_writers: &[
-            GovernedEarliestWriter {
-                rule_id: "decomposition/p04-enforcer-intake",
-                semantics: CONDITIONAL_NON_SET,
-            },
-        ],
+        allowed_earliest_writers: &[GovernedEarliestWriter {
+            rule_id: "decomposition/p04-enforcer-intake",
+            semantics: CONDITIONAL_NON_SET,
+        }],
         reason: "wealth is a durable stock changed by transfers and decomposition",
         owner: DISPOSITION_OWNER,
         date: DISPOSITION_DATE,

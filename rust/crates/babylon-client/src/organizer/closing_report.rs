@@ -9,7 +9,7 @@
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::class_graph::read::{ClassGraph, ClassGraphReading, NOT_READ};
-use crate::classes::mapping;
+use crate::classes::{mapping, profit};
 use crate::human_numbers;
 use crate::navigation::{Navigation, Workspace};
 use crate::observer::{ObserverSession, SessionPhase};
@@ -194,6 +194,16 @@ fn append_verdict(
         }
     }
     text.push('\n');
+    if let Some(capital) = classes
+        .and_then(|reading| reading.graph_at(last))
+        .and_then(ClassGraph::capital)
+    {
+        text.push_str("THE RATE OF PROFIT\n");
+        for line in profit::lines(capital) {
+            let _ = writeln!(text, "{line}");
+        }
+        text.push('\n');
+    }
 }
 
 /// The county's persons by corner at `period`, then each class that has persons on a corner.

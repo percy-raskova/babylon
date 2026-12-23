@@ -241,7 +241,8 @@ pub(crate) fn can_continue(session: &ObserverSession) -> bool {
 
 /// Whether `action` can run now: Quit and Quit game always (a kit list needs one row it can
 /// select while a quit is under way); every other action not while a quit is requested;
-/// Continue and Resume only when the session can continue and no launch is pending; the two
+/// Continue and Resume only when the session can continue and no launch is pending, and Continue
+/// not for the placeholder that a first launch opens; the two
 /// new-campaign actions only when no launch or lifecycle is pending and the command is enabled.
 pub(crate) fn action_enabled(
     action: TitleAction,
@@ -256,7 +257,8 @@ pub(crate) fn action_enabled(
         return false;
     }
     match action {
-        TitleAction::Continue | TitleAction::Resume => !launching && can_continue(session),
+        TitleAction::Continue => !launching && can_continue(session) && !session.is_placeholder(),
+        TitleAction::Resume => !launching && can_continue(session),
         TitleAction::NewGame | TitleAction::MichiganControl => {
             let command = if action == TitleAction::MichiganControl {
                 ObserverCommand::NewOrganizerCampaign
@@ -346,6 +348,8 @@ impl TitleInput<'_, '_> {
 }
 /// The reason a row gives when the status sentence is empty.
 const NOT_AVAILABLE: &str = "Not available now";
+/// Why Continue is closed before the player's first game.
+const NO_SAVED_GAME: &str = "You have no saved game yet";
 
 /// What decides whether a row can run: the position, the session and the running operation.
 #[derive(SystemParam)]
@@ -384,7 +388,11 @@ impl Standing<'_> {
             return None;
         }
         Some(if sentence.is_empty() {
-            NOT_AVAILABLE.to_owned()
+            if action == TitleAction::Continue && self.session.is_placeholder() {
+                NO_SAVED_GAME.to_owned()
+            } else {
+                NOT_AVAILABLE.to_owned()
+            }
         } else {
             sentence.to_owned()
         })

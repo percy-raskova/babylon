@@ -44,8 +44,7 @@ Python launcher dependency set is included; Rust owns simulation and persistence
 
 Choose **Continue** on the warning, then watch or skip the production card to
 reach the start menu. **New Game** starts the main game: Wayne in the national
-world. **Continue** enters the campaign that the launcher prepared or reopened
-when it is ready. **Load Game** lists saves with **Open** and **Compare**
+world. **Continue** reopens your last game, and stays closed until you have one. **Load Game** lists saves with **Open** and **Compare**
 controls. **Michigan · organizer control** and **Observer Campaigns** are smaller
 worlds for study, and **A test economy** is the smallest.
 

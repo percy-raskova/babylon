@@ -75,9 +75,12 @@ jobs:
     # cancelled at 45. On 22 December, after the elections lane merged, two
     # runs with an unchanged lockfile took 55 and 59, and a run that changed
     # Cargo.lock compiled for 33 and was cancelled at 60 with its tests still
-    # running. Eighty lets a lockfile change finish. The test pass alone is
-    # 31, held open by two 15-minute City PD bail tests.
-    timeout-minutes: 80
+    # running. The test pass alone is 31, held open by two 15-minute City
+    # PD bail tests. On 23 December the nightly run of dev, which compiles
+    # more tests than a pull request, took 48 to compile and 27 to test, and
+    # was cancelled at 80 in its last step with every test passed. A hundred
+    # and ten holds that run on a slow runner.
+    timeout-minutes: 110
     # Include the dev/test debug settings in the hosted cache key.
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -234,6 +237,24 @@ jobs:
         # The dynamic-linking fence admits this exact physical audit command.
         # yamllint disable-line rule:line-length
         run: cargo-deny --log-level warn --manifest-path rust/Cargo.toml --all-features check advisories bans licenses sources
+
+      # A checkout gives every source a new modification time, so Cargo builds
+      # the workspace's own crates again whatever the cache holds. Only the
+      # dependencies are ever reused. On 23 December the workspace's outputs
+      # had carried the payload to 10.8 GB, past the bound below: nothing was
+      # published, and each run compiled Bevy and wgpu again. Every test and
+      # check of the job is over when this runs.
+      - name: Keep only the dependencies in the cargo cache
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
+          success() && steps.cargo-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          rm -rf rust/target/doc
+          find rust/target/debug/.fingerprint rust/target/debug/build \
+            -mindepth 1 -maxdepth 1 \( -name 'babylon-*' -o -name 'bsl-*' \) -exec rm -rf {} +
+          find rust/target/debug rust/target/debug/deps -maxdepth 1 -type f \
+            \( -name 'babylon[-_]*' -o -name 'libbabylon_*' -o -name 'bsl[-_]*' -o -name 'libbsl_*' \) -delete
 
       # Cache reusable compiler outputs, not multi-gigabyte test executables or
       # incremental state. Oversized caches never weaken the gate: validation

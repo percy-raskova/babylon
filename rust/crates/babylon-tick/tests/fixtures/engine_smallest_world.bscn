@@ -1,3 +1,6 @@
+; ENGINE FIXTURE, not game content: the smallest world that makes a guard
+; discriminate. engine_smallest_rule.bsl runs on it.
+;
 ; The Fundamental Theorem's two cases in one world.
 ;
 ; A core class whose wages exceed the value its labour produces (the gap is

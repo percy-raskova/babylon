@@ -62,16 +62,14 @@ fn the_shared_harness_double_run_hash_matches() {
 }
 
 /// Exercises `run_conformance_with_sink` — the second `run_*` shape (the
-/// one `dispossession_conformance.rs`/`lifecycle_conformance.rs`/
-/// `vitality_conformance.rs` share) — against the same fixture.
+/// one `dispossession_conformance.rs` and `decomposition_conformance.rs` share) — against the same fixture.
 #[test]
 fn the_shared_harness_with_sink_variant_reproduces_the_same_fixture() {
     let (graph, _sink): (MemoryGraph, _) = support::run_conformance_with_sink(SCENARIO, RULE);
     assert_eq!(attribute(&graph, 0u64, "territory/biocapacity"), 0.0);
 }
 
-/// Exercises `run_conformance_with_report` — the third `run_*` shape (the
-/// one `production_conformance.rs`/`territory_conformance.rs` share) —
+/// Exercises `run_conformance_with_report` — the third `run_*` shape, which keeps the report —
 /// against the same fixture.
 #[test]
 fn the_shared_harness_with_report_variant_reproduces_the_same_fixture() {

@@ -341,6 +341,13 @@ actually bridge depends on the membership composition at runtime.
 The Class-Surface Ternary Port (W10)
 ------------------------------------
 
+.. note::
+
+   This section is history. The pack ``consciousness.bsl`` was deleted on
+   2026-12-23: each household's orientation is now read every period from
+   what it survives on (ADR366). ``ai/decisions/LEDGER.md`` section 4 says
+   where to read the old pack.
+
 ADR204's W10 ruling ports the ternary onto the Rust engine's class
 surface: ``social_class`` nodes carry the measured ``(r, l, f)`` shares
 as first-class declared fields — the first ``probability``-lane

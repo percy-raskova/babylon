@@ -312,6 +312,7 @@ mod tests {
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
+            pay_cuts: None,
         }
     }
 

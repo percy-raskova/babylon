@@ -1,4 +1,6 @@
-; Amendment AJ's narrow Struggle spark pilot. The kernel changes material
+; ENGINE FIXTURE, not game content (Amendment AJ, ADR248). It keeps the rule
+; and sample ids of the retired pilot pack `struggle-spark`, because the
+; permanent kernel-slot ledger reserves them. The kernel changes material
 ; state; the adjacent recognizer observes that state. Probability is never an
 ; event field, and the no-incident branch still realizes a receipted choice.
 (rule struggle/spark-mechanic

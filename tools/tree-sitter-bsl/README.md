@@ -78,7 +78,7 @@ Against the in-tree estate, as of this grammar's landing:
 - `empty_when.bsl` **does not parse**, and must not: `(when)` is
   `E-PARSE-020`, a rejecting vector by design. The parser reports a missing
   `#t`, which is the language's own advice for spelling "always";
-- `two-classes.bscn` parses entirely through the `generic_form` fallback —
+- `engine_smallest_world.bscn` parses entirely through the `generic_form` fallback —
   see the next section.
 
 ## Known limitations, each deliberate

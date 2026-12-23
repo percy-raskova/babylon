@@ -59,6 +59,17 @@ pub fn backdrop(inset: f32) -> Node {
     }
 }
 
+/// `node`, in the lower left corner of what it stands on, `inset` pixels in from its edges.
+#[must_use]
+pub fn cornered(node: Node, inset: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(inset),
+        bottom: Val::Px(inset),
+        ..node
+    }
+}
+
 /// `node`, taking the room its neighbours leave.
 #[must_use]
 pub fn filling(node: Node) -> Node {

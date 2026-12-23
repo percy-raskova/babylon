@@ -281,7 +281,7 @@ const FOOT_RULE: f32 = 2.0;
 
 fn print_foot(card: &mut ChildSpawnerCommands, press: Press, spec: &CardFaceSpec, set: &Setting) {
     let rule = match spec.stock {
-        CardStock::Handbill | CardStock::Bill => FOOT_RULE,
+        CardStock::Handbill | CardStock::Bill | CardStock::Form => FOOT_RULE,
         _ => 0.0,
     };
     card.spawn((

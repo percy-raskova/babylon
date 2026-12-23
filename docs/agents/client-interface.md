@@ -204,6 +204,9 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
+**Rules.** A rule of the game is told by a tooltip over the thing it rules, not by a paragraph on the
+screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact and `Tip::Arrows` in
+`classes/tooltip.rs` for the class arrows. Keep on the screen only what the player cannot undo.
 **Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
 painter of your own.
 

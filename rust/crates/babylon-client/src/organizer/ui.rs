@@ -204,7 +204,6 @@ pub(super) enum TextPart {
     ReviewAvailability,
     Approach(OrganizerChoice),
     ChoiceMarker(OrganizerChoice),
-    SceneModeMarker(OrganizerSceneMode),
     Review,
     Message,
     Notes,
@@ -282,12 +281,6 @@ pub(crate) fn button(
                     ..default()
                 },
             ));
-            if let OrganizerAction::SetSceneMode(mode) = action {
-                children.spawn((
-                    text("", 15.0, theme::PAPER),
-                    TextPart::SceneModeMarker(mode),
-                ));
-            }
         })
         .id()
 }
@@ -2350,7 +2343,6 @@ fn paint_text(
                         )
                 }
             }
-            TextPart::SceneModeMarker(mode) => if *mode == scope.client.scene_mode { " · SELECTED".into() } else { String::new() },
             TextPart::Review => presentation::review(&scope.client, historical, complete, scope.session.phase == SessionPhase::Advancing),
             TextPart::ReferenceSummary => format!("{} report reference(s) in this personal draft. References help you review evidence; they never execute a practice.", scope.client.draft.as_ref().map_or(0, |draft| draft.references.len())),
             TextPart::DraftStatus => if !scope.client.draft_writable { "Draft saving unavailable · original file retained".into() } else if scope.client.draft_dirty { "Draft changes awaiting save".into() } else { "Personal draft saved".into() },

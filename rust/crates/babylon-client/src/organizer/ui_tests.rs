@@ -1243,24 +1243,20 @@ fn scene_review_mode_selection_has_persistent_text_cue() {
                 .1,
         )
     };
-    let caption = |app: &App, entity| {
-        let world = app.world();
-        world
-            .get::<Children>(entity)
-            .expect("mode caption")
-            .iter()
-            .filter_map(|child| world.get::<Text>(child).map(|text| text.0.as_str()))
-            .collect::<Vec<_>>()
-            .join(" ")
+    // The block of the mode that is on stays down.
+    let latched = |app: &App, entity| {
+        let interaction = *app.world().get::<Interaction>(entity).expect("interaction");
+        let block = *app.world().get::<Block>(entity).expect("block");
+        block.drawing(interaction).rise == Rise::Latched
     };
-    assert!(caption(&app, places).contains("SELECTED"));
-    assert!(!caption(&app, relationships).contains("SELECTED"));
+    assert!(latched(&app, places));
+    assert!(!latched(&app, relationships));
     *app.world_mut()
         .get_mut::<Interaction>(relationships)
         .expect("hover") = Interaction::Hovered;
     app.update();
-    assert!(caption(&app, places).contains("SELECTED"));
-    assert!(!caption(&app, relationships).contains("SELECTED"));
+    assert!(latched(&app, places));
+    assert!(!latched(&app, relationships));
     let context = app.world().resource::<ObserverSession>().context();
     app.world_mut().trigger(ObserverKeyboardActivate {
         entity: relationships,
@@ -1271,8 +1267,8 @@ fn scene_review_mode_selection_has_persistent_text_cue() {
         app.world().resource::<OrganizerClient>().scene_mode,
         OrganizerSceneMode::Relationships
     );
-    assert!(!caption(&app, places).contains("SELECTED"));
-    assert!(caption(&app, relationships).contains("SELECTED"));
+    assert!(!latched(&app, places));
+    assert!(latched(&app, relationships));
 }
 
 #[test]

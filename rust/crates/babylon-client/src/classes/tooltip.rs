@@ -42,10 +42,13 @@ pub(crate) enum Tip {
     Node(String),
     /// The wiki page of a class.
     Page(ClassRelation),
+    /// How to read the arrows of the scene.
+    Arrows,
 }
 
 const NODE_PREFIX: &str = "classes/node/";
 const PAGE_PREFIX: &str = "classes/page/";
+const ARROWS_KEY: &str = "classes/arrows";
 
 impl Tip {
     /// The tooltip key that spells this tip.
@@ -53,11 +56,15 @@ impl Tip {
         TooltipKey::new(match self {
             Self::Node(id) => format!("{NODE_PREFIX}{id}"),
             Self::Page(relation) => format!("{PAGE_PREFIX}{}", relation.tag()),
+            Self::Arrows => ARROWS_KEY.to_owned(),
         })
     }
 
     /// The tip a key spells, or `None` for a key this module did not write.
     pub(crate) fn from_key(key: &TooltipKey) -> Option<Self> {
+        if key.as_str() == ARROWS_KEY {
+            return Some(Self::Arrows);
+        }
         if let Some(id) = key.as_str().strip_prefix(NODE_PREFIX) {
             return (!id.is_empty()).then(|| Self::Node(id.to_owned()));
         }
@@ -78,6 +85,7 @@ impl Tip {
         match self {
             Self::Page(relation) => Some(*relation),
             Self::Node(id) => scene?.nodes.iter().find(|node| &node.id == id)?.class,
+            Self::Arrows => None,
         }
     }
 }
@@ -161,6 +169,16 @@ pub(crate) fn compose(tip: &Tip, scene: Option<&ClassScene>) -> Composed {
             lines: vec![vec![words(
                 "The wiki page of this class: how many household groups stand in it, and whom it shares them with. Click to open it.",
             )]],
+        },
+        Tip::Arrows => Composed {
+            heading: "What the arrows show".into(),
+            lines: scene
+                .and_then(ClassScene::flows_note)
+                .as_deref()
+                .unwrap_or("The scene on screen draws no arrows.")
+                .lines()
+                .map(|line| vec![words(line)])
+                .collect(),
         },
         Tip::Node(id) => scene
             .and_then(|scene| {

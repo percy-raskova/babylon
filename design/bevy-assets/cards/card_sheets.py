@@ -127,7 +127,6 @@ def form():
     a = np.asarray(im).astype(float)
     p = paper((186, 195, 183), rng, fibre=0.7, stain=0.7)
     B = (26, 37, 46, 255)
-    T = (26, 37, 46, 150)
 
     def ink(d):
         R(d, 56, 28, W - 84, 31, B)
@@ -135,10 +134,6 @@ def form():
         R(d, 56, 28, 58, H - 28, B)
         R(d, W - 28, 98, W - 26, H - 28, B)
         R(d, 56, H - 30, W - 26, H - 28, B)
-        for y in range(462, H - 40, 34):
-            R(d, 66, y, W - 36, y + 1, T)
-        R(d, 56, 430, W - 26, 432, B)
-        R(d, 250, 432, 251.5, H - 28, T)
         for i in range(11):
             R(d, 66 + i * 7, H - 22, 66 + i * 7 + (2 if i % 3 else 4), H - 15, B)
 

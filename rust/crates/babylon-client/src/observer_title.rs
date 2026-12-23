@@ -6,7 +6,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Launch, Navigate, Navigation, Overlay, Screen, TitleMenu, TitlePage};
-use crate::observer::{ObserverSession, SessionPhase};
+use crate::observer::{FirstLaunch, ObserverSession, SessionPhase};
 use crate::observer_controls;
 use crate::observer_controls::ControlAvailability;
 use crate::observer_focus::{
@@ -351,6 +351,14 @@ const NOT_AVAILABLE: &str = "Not available now";
 /// Why Continue is closed before the player's first game.
 const NO_SAVED_GAME: &str = "You have no saved game yet";
 
+/// Why Continue is closed after a launch that found no saved game of this version.
+fn no_saved_game(launch: &FirstLaunch) -> String {
+    launch.earlier_version.as_ref().map_or_else(
+        || NO_SAVED_GAME.to_owned(),
+        |version| format!("Your saved game is from version {version} and only opens in it"),
+    )
+}
+
 /// What decides whether a row can run: the position, the session and the running operation.
 #[derive(SystemParam)]
 pub(crate) struct Standing<'w> {
@@ -388,10 +396,9 @@ impl Standing<'_> {
             return None;
         }
         Some(if sentence.is_empty() {
-            if action == TitleAction::Continue && self.session.is_placeholder() {
-                NO_SAVED_GAME.to_owned()
-            } else {
-                NOT_AVAILABLE.to_owned()
+            match self.session.first_launch() {
+                Some(launch) if action == TitleAction::Continue => no_saved_game(launch),
+                _ => NOT_AVAILABLE.to_owned(),
             }
         } else {
             sentence.to_owned()
@@ -680,6 +687,21 @@ mod tests {
     /// Opens of the small world, counted by the test's observer.
     #[derive(Resource, Default)]
     struct SmallWorldOpened(u32);
+
+    #[test]
+    fn a_closed_continue_says_which_version_holds_the_players_game() {
+        assert_eq!(
+            super::no_saved_game(&FirstLaunch::default()),
+            "You have no saved game yet"
+        );
+        let earlier = FirstLaunch {
+            earlier_version: Some("0.5.0".into()),
+        };
+        assert_eq!(
+            super::no_saved_game(&earlier),
+            "Your saved game is from version 0.5.0 and only opens in it"
+        );
+    }
 
     #[test]
     fn the_small_world_action_opens_it_once_and_sends_no_command() {

@@ -12,6 +12,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::{RuntimeSessionPreset, RuntimeSessionTarget};
 
 use crate::navigation::GodMode;
+use crate::observer::FirstLaunch;
 use babylon_material_circuit::SiteId;
 use fmt::Formatter;
 use fmt::Result as FmtResult;
@@ -27,6 +28,9 @@ pub const CAMPAIGN_FLAG: &str = "--campaign";
 pub const NEW_CAMPAIGN_FLAG: &str = "--new-campaign";
 /// The player has no saved game, so the new campaign is only what the title opens behind it.
 pub const FIRST_LAUNCH_FLAG: &str = "--first-launch";
+/// The version that holds the player's earlier game, where this one opens none; needs
+/// [`FIRST_LAUNCH_FLAG`].
+pub const EARLIER_GAME_FLAG: &str = "--earlier-game";
 /// Scenario preset, valid only alongside [`NEW_CAMPAIGN_FLAG`].
 pub const PRESET_FLAG: &str = "--preset";
 /// Explicit local control socket for automated windowed qualification only.
@@ -95,6 +99,7 @@ options:
   --campaign    open an existing canonical campaign UUID; falls back to BABYLON_CAMPAIGN_ID.
   --new-campaign create an absent campaign with this canonical UUID.
   --first-launch the player has no saved game: Continue stays closed until one starts.
+  --earlier-game the version that holds the player's earlier game; needs --first-launch.
   --god-mode    on or off; falls back to BABYLON_GOD_MODE, then to [debug]
                 god_mode in the settings file, then on. On, every campaign
                 may switch to the full view, an organizer campaign included.
@@ -267,8 +272,8 @@ pub enum CliRequest {
     Windowed {
         /// Submitted through the normal lifecycle Switch path after Hello.
         initial_target: RuntimeSessionTarget,
-        /// The player has no saved game yet, from [`FIRST_LAUNCH_FLAG`].
-        first_launch: bool,
+        /// The player has no saved game in this version, from [`FIRST_LAUNCH_FLAG`].
+        first_launch: Option<FirstLaunch>,
         /// Disabled in ordinary play; the owned harness supplies this private socket.
         qualification_control: Option<PathBuf>,
         /// The global debug setting, from [`GOD_MODE_FLAG`] or [`GOD_MODE_ENV`]. `None` when
@@ -334,6 +339,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
     let mut new_campaign: Option<String> = None;
     let mut preset: Option<String> = None;
     let mut first_launch = false;
+    let mut earlier_version: Option<String> = None;
     let mut qualification_control: Option<String> = None;
     let mut god_mode: Option<String> = None;
     let mut small_world = false;
@@ -345,6 +351,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             HEADLESS_FLAG => headless = true,
             SMALL_WORLD_FLAG => small_world = true,
             FIRST_LAUNCH_FLAG => first_launch = true,
+            EARLIER_GAME_FLAG => read_flag_value(&mut earlier_version, &word, &mut iter)?,
             SMALL_WORLD_SCRIPT_FLAG => {
                 read_flag_value(&mut small_world_script, &word, &mut iter)?;
             }
@@ -374,6 +381,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             format!("{FIRST_LAUNCH_FLAG} needs {NEW_CAMPAIGN_FLAG} and the campaign window"),
         ));
     }
+    if earlier_version.is_some() && !first_launch {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{EARLIER_GAME_FLAG} needs {FIRST_LAUNCH_FLAG}"),
+        ));
+    }
     if small_world || small_world_script.is_some() {
         return small_world_request(
             small_world,
@@ -394,7 +407,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
         }
         return Ok(CliRequest::Windowed {
             initial_target: windowed_target(campaign, new_campaign, preset)?,
-            first_launch,
+            first_launch: first_launch.then_some(FirstLaunch { earlier_version }),
             qualification_control: qualification_control
                 .map(|raw| control_path(raw, "qualification control socket"))
                 .transpose()?,
@@ -988,7 +1001,9 @@ mod tests {
         assert!(matches!(
             request,
             Ok(CliRequest::Windowed {
-                first_launch: true,
+                first_launch: Some(FirstLaunch {
+                    earlier_version: None
+                }),
                 initial_target: RuntimeSessionTarget::New { .. },
                 ..
             })
@@ -996,7 +1011,7 @@ mod tests {
         assert!(matches!(
             parse(os(&[NEW_CAMPAIGN_FLAG, CAMPAIGN])),
             Ok(CliRequest::Windowed {
-                first_launch: false,
+                first_launch: None,
                 ..
             })
         ));
@@ -1004,9 +1019,34 @@ mod tests {
             vec![FIRST_LAUNCH_FLAG],
             vec![CAMPAIGN_FLAG, CAMPAIGN, FIRST_LAUNCH_FLAG],
             vec![SMALL_WORLD_FLAG, FIRST_LAUNCH_FLAG],
+            vec![NEW_CAMPAIGN_FLAG, CAMPAIGN, EARLIER_GAME_FLAG, "0.5.0"],
+            vec![
+                NEW_CAMPAIGN_FLAG,
+                CAMPAIGN,
+                FIRST_LAUNCH_FLAG,
+                EARLIER_GAME_FLAG,
+            ],
         ] {
             assert!(parse(os(&refused)).is_err(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn a_first_launch_names_the_version_that_holds_an_earlier_game() {
+        let request = parse(os(&[
+            NEW_CAMPAIGN_FLAG,
+            CAMPAIGN,
+            FIRST_LAUNCH_FLAG,
+            EARLIER_GAME_FLAG,
+            "0.5.0",
+        ]));
+        assert!(matches!(
+            request,
+            Ok(CliRequest::Windowed {
+                first_launch: Some(FirstLaunch { earlier_version: Some(version) }),
+                ..
+            }) if version == "0.5.0"
+        ));
     }
 
     #[test]

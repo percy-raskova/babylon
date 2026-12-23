@@ -68,7 +68,7 @@ pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
 
 /// One line a region whose rulers live on a cut of what leaves, broken away or not: the movement's hours over the
 /// police's, the part of its hours that wages bring back, its members, the hours sent to it, and what broke it. The
-/// last line is the country's people at work.
+/// last line is the country's people at work, what a person paid for needed goods and how many went without.
 pub fn lines(live: &MaterialReplaySession<HypergraphStore>) -> Vec<String> {
     let graph = live.graph_session().graph();
     let period = live.completed_tick();
@@ -101,10 +101,17 @@ pub fn lines(live: &MaterialReplaySession<HypergraphStore>) -> Vec<String> {
         ));
     }
     for node in graph.nodes(labour_access::COUNTRY) {
-        let at_work = graph
-            .node_attribute(node, labour_access::AT_WORK)
-            .expect("the country's people at work");
-        lines.push(format!("POLITICS {period} home: at work {at_work:.0}"));
+        let read = |field| {
+            graph
+                .node_attribute(node, field)
+                .expect("the country's measure")
+        };
+        lines.push(format!(
+            "POLITICS {period} home: at work {:.0}, paid ${:.2} for needed goods, went without {:.0}",
+            read(labour_access::AT_WORK),
+            read(labour_access::NEEDS_PAID) / 1e6,
+            read(labour_access::WENT_WITHOUT),
+        ));
     }
     lines
 }

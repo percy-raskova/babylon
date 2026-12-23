@@ -130,14 +130,17 @@
   (deffield region/arrest-hours int intensive)
   (deffield region/police-bps int intensive)
   ; What the engine keeps of a region's last open period, so that the player can see what the loss does at home:
-  ; what the region sent, the counties' people at work, what a person's needed goods cost (in millionths of a
-  ; dollar) and the classes' imperial rent (in millionths of an hour), with the period in which the limit began,
-  ; 0 while the region is open.
+  ; what the region sent, the counties' people at work, what a person paid for needed goods (in millionths of a
+  ; dollar), the people who went without one and the classes' imperial rent (in millionths of an hour), with the
+  ; period in which the limit began, 0 while the region is open.
   (deffield region/limited-since int intensive)
   (deffield region/open-grams int extensive)
   (deffield region/open-at-work int extensive)
-  (deffield region/open-needs-price int intensive)
+  (deffield region/open-needs-paid int intensive)
+  (deffield region/open-went-without int extensive)
   (deffield region/open-rent int extensive)
-  ; The country as the last period closed: its counties' people at work, and what a person's needed goods cost.
+  ; The country as the last period closed: its counties' people at work, what a person paid for needed goods, and
+  ; the people who went without one.
   (deffield country/at-work int extensive)
-  (deffield country/needs-price int intensive))
+  (deffield country/needs-paid int intensive)
+  (deffield country/went-without int extensive))

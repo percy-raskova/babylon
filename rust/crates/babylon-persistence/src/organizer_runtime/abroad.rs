@@ -21,8 +21,10 @@ type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
 pub struct HomeMeasures {
     /// The counties' people at work.
     pub at_work: u64,
-    /// What a person's needed goods cost, in millionths of the currency unit; 0 where nobody asked a shop for any.
-    pub needs_price_micros: u64,
+    /// What a person paid for the needed goods that came, in millionths of the currency unit.
+    pub needs_paid_micros: u64,
+    /// The counties' people who went without a needed good.
+    pub went_without: u64,
     /// The imperial rent of every class of the country, in millionths of an hour.
     pub rent_micro_hours: u64,
 }
@@ -137,7 +139,8 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
             open_grams: read(labour_access::OPEN_GRAMS)?,
             home: HomeMeasures {
                 at_work: read(labour_access::OPEN_AT_WORK)?,
-                needs_price_micros: read(labour_access::OPEN_NEEDS_PRICE)?,
+                needs_paid_micros: read(labour_access::OPEN_NEEDS_PAID)?,
+                went_without: read(labour_access::OPEN_WENT_WITHOUT)?,
                 rent_micro_hours: read(labour_access::OPEN_RENT)?,
             },
             cause: match read(labour_access::CAUSE)? {
@@ -206,7 +209,8 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<Ab
         period,
         home: HomeMeasures {
             at_work: whole(graph, country, labour_access::AT_WORK)?,
-            needs_price_micros: whole(graph, country, labour_access::NEEDS_PRICE)?,
+            needs_paid_micros: whole(graph, country, labour_access::NEEDS_PAID)?,
+            went_without: whole(graph, country, labour_access::WENT_WITHOUT)?,
             rent_micro_hours: rent,
         },
         regions,

@@ -141,7 +141,8 @@ fn region_nodes(
                     attribute(labour_access::LIMITED_SINCE, 0)?,
                     attribute(labour_access::OPEN_GRAMS, 0)?,
                     attribute(labour_access::OPEN_AT_WORK, 0)?,
-                    attribute(labour_access::OPEN_NEEDS_PRICE, 0)?,
+                    attribute(labour_access::OPEN_NEEDS_PAID, 0)?,
+                    attribute(labour_access::OPEN_WENT_WITHOUT, 0)?,
                     attribute(labour_access::OPEN_RENT, 0)?,
                 ],
             )
@@ -154,7 +155,8 @@ fn region_nodes(
             labour_access::COUNTRY,
             vec![
                 attribute(labour_access::AT_WORK, 0)?,
-                attribute(labour_access::NEEDS_PRICE, 0)?,
+                attribute(labour_access::NEEDS_PAID, 0)?,
+                attribute(labour_access::WENT_WITHOUT, 0)?,
             ],
         )?);
     }

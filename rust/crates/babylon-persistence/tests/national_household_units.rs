@@ -3556,11 +3556,14 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         .collect();
     let mut own = adjusted.logistics.supplier_routes.clone();
     own.retain(|way| {
-        // The ways between two regions abroad are ADR378's.
+        // The ways between two regions abroad are ADR378's, and the added ways into a dependency ADR395's.
         let (from, to) = (places[&way.supplier_site_id], places[&way.buyer_site_id]);
         from == to
-            || !matches!(from, EconomicLocation::Foreign(_))
-            || !matches!(to, EconomicLocation::Foreign(_))
+            || match to {
+                EconomicLocation::County(_) => true,
+                EconomicLocation::Foreign(_) => !matches!(from, EconomicLocation::Foreign(_)),
+                EconomicLocation::Dependency(_) => ways.logistics.supplier_routes.contains(way),
+            }
     });
     assert!(
         own == ways.logistics.supplier_routes,
@@ -3870,7 +3873,10 @@ fn the_setting_writes_the_seekers_the_bench_makes() {
                 && member.reserve == 0
                 && member.member.labor_force() == 0));
     }
-    assert!(adjusted.sites == ways.sites, "the sites are the same");
+    for (with, without) in adjusted.sites.iter().zip(&ways.sites) {
+        assert_eq!(with, without, "the sites are the same");
+    }
+    assert_eq!(adjusted.sites.len(), ways.sites.len());
     assert!(
         adjusted.households == ways.households,
         "the households are the same"

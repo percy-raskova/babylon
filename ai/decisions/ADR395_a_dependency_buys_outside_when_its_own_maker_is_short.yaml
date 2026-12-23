@@ -40,7 +40,10 @@ ADR395_a_dependency_buys_outside_when_its_own_maker_is_short:
     the order to the makers that have stock, at the posted price, as far as
     the buyer's cash and their stock go (ADR378).
 
-    D3. A dependency still sells nothing outside itself, and gets no relief
+    D3. The opening does not move. A dependency's shop still opens at what its
+    own place's makers charge.
+
+    D4. A dependency still sells nothing outside itself, and gets no relief
     from the national fund. What it buys outside drains its money.
   measured: |
     With the three county makers alone, over 33 turns: American Samoa's farms
@@ -48,7 +51,8 @@ ADR395_a_dependency_buys_outside_when_its_own_maker_is_short:
     shop still ran out of food by turn 30. Three counties' stock is small beside the need of
     3.2 million people, as ADR378 found for a region. The regions' makers are
     added for that. The 52-turn reading with both is owed: it waits for the
-    national opening that counts public support, which moves every figure.
+    change by which a shop short of staff or room covers every need before it
+    sells extras.
   alternatives_rejected:
     - >-
       Three county makers and no regions: built and run, see `measured`.

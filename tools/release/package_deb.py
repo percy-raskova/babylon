@@ -36,9 +36,15 @@ INSTALL_ROOT = Path("usr/lib/babylon")
 # alternatives. `docker-compose` is Compose 2 on Debian 13; Ubuntu's package of that name is the old one.
 DEPENDS = (
     "python3 (>= 3.12)",
+    # The first launch fetches City PD's model over https, and the model's program is C++.
+    "ca-certificates",
+    "libstdc++6",
+    "libgcc-s1",
     "libpq5",
     "docker.io | docker-ce",
-    "docker-cli | docker-ce-cli | docker.io",
+    # Debian ships the `docker` command apart from docker.io, Ubuntu inside it. apt counts a docker.io
+    # that it installs anyway, so an open alternative would leave Debian without the command.
+    "docker-cli | docker-ce-cli | docker.io (>= 27)",
     "docker-compose (>= 2) | docker-compose-v2 | docker-compose-plugin",
     "libasound2t64 | libasound2",
     "libudev1",

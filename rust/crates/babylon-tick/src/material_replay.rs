@@ -557,7 +557,7 @@ impl MaterialBaseInputs<'_> {
                     lives: &lives,
                     home,
                 },
-                world.register().state().period,
+                world.register().completed_tick(),
             )
             .map_err(MaterialBaseError::LabourAccess)?;
             Ok(MaterialBaseClose {

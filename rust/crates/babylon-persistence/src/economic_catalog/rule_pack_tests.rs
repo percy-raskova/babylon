@@ -16,18 +16,18 @@ pub(crate) const MOD_RULE: &str = r#"(rule mod-test/organization-period
     (update-node self organization/county-fips (set current-period))))
 "#;
 
-/// A mechanic a modder adds over the regions abroad: from period 2 Mexico sends nothing and China a quarter.
+/// A mechanic a modder adds over the regions abroad: after period 1 Mexico sends nothing and China a quarter.
 const MOD_REGION_RULE: &str = r#"(rule mod-test/shut-two
   :role mechanic
   :evidence designed
   :material-basis "A test mod: from period 2 China sends the country a quarter and Mexico nothing."
   :fuel 128
-  (anchor :after imperial-rent)
+  (anchor :after metabolism)
   (bindings
     (binding period :tick)
     (binding shipped :field region/shipped-grams)
     (binding code :field region/code))
-  (when (and (= period 2) (or (= code 2) (= code 3))))
+  (when (and (= period 1) (or (= code 2) (= code 3))))
   (effects
     (update-node self region/limited (set 1))
     (update-node self region/limit-grams (set (if (= code 3) (floor (/ (* shipped 2500) 10000)) 0)))))
@@ -185,7 +185,7 @@ fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
 fn a_mod_may_change_what_a_region_abroad_keeps() {
     // The shipped rules sum over the regions abroad (ADR392), so the check has to know how many can stand.
     let shipped =
-        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::Included);
+        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::AndAbroad);
     let declarations =
         std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
     let mut pack = shipped.clone();

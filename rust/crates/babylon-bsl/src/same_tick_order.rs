@@ -1765,8 +1765,8 @@ mod tests {
     fn refusal_2_inventory_over_the_whole_landed_corpus() {
         assert_eq!(
             AUDITED_SOLO_PACKS.len(),
-            6,
-            "six landed rule-bearing packs are auditable as solo content sets"
+            5,
+            "five landed rule-bearing packs are auditable as solo content sets"
         );
 
         let mut got: Vec<(&str, String)> = Vec::new();
@@ -1798,7 +1798,7 @@ mod tests {
 
     #[test]
     fn the_governed_table_has_exact_cardinality_unique_keys_and_provenance() {
-        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 4);
+        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 3);
         assert!(e059_table_is_valid(GOVERNED_E059_DISPOSITIONS));
 
         let e059_keys: HashSet<&str> = GOVERNED_E059_DISPOSITIONS

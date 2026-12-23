@@ -1,0 +1,126 @@
+ADR389_a_want_pays_at_most_twice_its_posted_cost:
+  status: accepted
+  date: '2026-12-23'
+  title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
+  issue: PER-370
+  evidence_class: Designed (the square root and the twice are design numbers)
+  authority:
+    - >-
+      Director, 2026-11-20, on a short market: "i want the full price form
+      where prices rise within the period until what buyers can pay for equals
+      is what there is" (ADR312).
+    - >-
+      Director, 2026-11-20, in rounds of answers: "in a short market money
+      decides", so a comfort can outbid a need (ADR313).
+    - >-
+      Capital, Volume III, chapter 10, as ADR312 quotes it: "one buyer outbids
+      another, within certain limits".
+    - >-
+      Director, 2026-12-04, that households can be gouged in a shortage:
+      "thats part of the interesting gameplay mechanics"; and on a budget for
+      each need: "the only thing i'd add to this is supply and demand too
+      possibly?" (PER-378).
+    - >-
+      Director, 2026-12-03, on the economy: "i'll let you decide as long as it
+      makes an engaging, dynamic, and emergent game" (ADR341).
+  context: |
+    Since PER-378 a household's bid for a need spends at most the posted cost
+    of what it asks. Its bids for comforts and luxuries still offered all the
+    money it had left, with no limit price, and that record said so: "Still
+    gouged as before: wants, which bid the household's spare money."
+
+    So a small shortage of something comfortable took its buyers' savings. In
+    the first period of a new game one business services office could do 40,130
+    of the 60,016 units its fourteen buyers asked for. The price rose to
+    33,183 times the posted one, ten buyers were served, and the four poorest
+    got nothing. In a played game's fourth period 108 of 8,228 selling
+    workplaces sold for over a hundred times what their goods cost, 118 of
+    16,800 thousand million dollars of sales. An office that sold three
+    million dollars a period took thirteen thousand million in that one. The
+    player reads these sums on the workplaces' money pages.
+
+    The price a shortage of that size asks is another matter from the money
+    the buyers happen to hold.
+  decision: |
+    R1. THE BUDGET OF A WANT. Where a household bids for a want, that part of
+    its bid spends, out of the money its reserve leaves, at most the quantity it
+    asks times the square root of the posted price and the price paid. At the
+    posted price that is what the quantity costs. It grows as the price does.
+
+    R2. TWICE AT MOST. It is never more than twice the posted cost, which it
+    reaches at four times the posted price.
+
+    R3. WHAT STAYS. The bid has no limit price, so the price of a short market
+    still rises to where what the buyers can pay for equals what there is. In
+    a market of wants, one in a hundred missing makes it 2% dearer, a third
+    missing 2.25 times as dear, half missing four times, and past that the
+    price goes as the shortage does. A need spends its posted cost and no more
+    (PER-378), so a comfort outbids a need where there is little.
+
+    R4. A want the budget does not fill holds all of it, as a need does, so the
+    wants after it are not reached with its last units' change.
+
+    R5. The policy's `households_budget_each_want` asks for it. The adjusted
+    economy, which the game plays, sets it. Every other world keeps its bytes.
+  alternatives_rejected:
+    - >-
+      The budget of a need, the posted cost and no more: a rich household's
+      comfort could then not outbid a poor household's need, against the
+      answer of 2026-11-20.
+    - >-
+      A highest price for households: the Director ruled on 2026-12-04 that
+      they can be gouged in a shortage. None is set here.
+    - >-
+      Leave the wants as they are, as PER-378 did: one unit missing in a
+      hundred takes the buyers' spare money.
+  measured: |
+    The same driven game with and without the rule, period by period: what the
+    counties' sellers among the twenty largest of the period at ten times the
+    posted price or more took, in thousand millions of dollars.
+
+      period     1     2     3     4     5     6     7
+      without   5.5  96.4  13.7  48.9  47.0  38.6  42.5
+      with      0.0   1.3   2.9   2.9   3.6   2.2   2.1
+
+    What is left is seven to nineteen workplaces a period of the 8,200 that
+    sell, most of them leisure places that are nearly sold out.
+
+    52 periods with nobody acting, two session names, without and with. People
+    at work in the counties, millions; goods and services made in the counties,
+    a mean of periods 2 to 49 in thousand millions at posted prices.
+
+                          tick-third        tick-read
+                        without  with    without  with
+      period 13          165.5  159.4     165.4  162.9
+      period 26          164.6  159.4     164.5  160.5
+      period 39          162.1  157.2     159.7  159.0
+      period 52          158.3  155.5     158.3  155.4
+      worst period       -1.8%  -1.5%     -2.2%  -1.5%
+      worst year         -3.6%  -3.5%     -3.8%  -3.0%
+      goods, services  202, 932  194, 1007  201, 913  196, 1012
+
+    So two to six million fewer people are at work in the counties, and they
+    make six to eight per cent more, all of it services. Both runs stay inside
+    the limits of ADR343 G1.
+  consequences: |
+    What is short is still dear, and a shop that is nearly sold out still sells
+    its last units for whatever its buyers' budgets come to: two units left for
+    a whole region abroad take that region's budget for the good. What the
+    buyers do not spend stays with them for the next thing on their lists, and
+    for the next period. Sellers that ran short earn less over the posted
+    price. Catalogs that do not ask for the flag keep every byte.
+  verification:
+    - >-
+      babylon-material-circuit: clearing/ladder.rs
+      (a_want_a_little_short_costs_a_little_more,
+      a_want_never_spends_over_twice_its_posted_cost, a_comfort_outbids_a_need),
+      clearing/budget.rs (what_a_want_buys_never_rises_with_the_price),
+      tests/market_clearing wants.rs and service_wants.rs.
+    - >-
+      The nightly playthrough's record, `world_close.shortage_prices`: how far
+      each period's short markets cleared over their posted prices, and the
+      money they took.
+  related:
+    - ADR312_the_price_of_a_short_market
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR343_the_economy_is_good_enough_for_a_game

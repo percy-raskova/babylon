@@ -300,6 +300,7 @@ impl World {
             public_grants_cover_shortfalls: self.rules.covers,
             payouts_without_period_cap: self.rules.uncapped,
             equipment_fund_counts_savings: self.rules.saves,
+            households_budget_each_want: false,
             public_debt: None,
             adjustments: Vec::new(),
             household_shares: Vec::new(),

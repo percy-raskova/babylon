@@ -32,7 +32,8 @@ pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
 /// (ADR379), owners who restart a stopped workplace at the size they can pay (ADR380), operating grants that cover
 /// a provider's shortfall alone, the rest of a public account's budget offered to its household support, and
 /// owners paid without a period cap (ADR381), and workplaces that save for a machine only what they still lack
-/// (ADR382).
+/// (ADR382), and a budget for each want beside the one for each need, so a market a little short does not take all
+/// of its buyers' spare money (ADR389).
 /// It leaves `equipment_from_realized_surplus` and
 /// `public_budgets_follow_receipts` as they are, with every term the scenario wrote (the paying order, the
 /// shares, the reaches and the wants).
@@ -66,4 +67,5 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.public_grants_cover_shortfalls = true;
     policy.payouts_without_period_cap = true;
     policy.equipment_fund_counts_savings = true;
+    policy.households_budget_each_want = true;
 }

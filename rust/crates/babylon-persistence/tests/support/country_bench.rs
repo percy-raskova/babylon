@@ -247,8 +247,10 @@ impl Parts {
     pub const NO_PAYOUT_CAP: Self = Self(67_108_864);
     /// Part 28, the equipment fund counts what was saved (ADR382).
     pub const FUND_COUNTS_SAVINGS: Self = Self(134_217_728);
+    /// Part 29, a household's bid for a want spends at most the posted cost of what it asks (ADR389).
+    pub const WANT_BUDGET: Self = Self(268_435_456);
     /// The rules after the twelfth, each with the suffix it adds to a set's name.
-    const LATEST: [(Self, &'static str); 16] = [
+    const LATEST: [(Self, &'static str); 17] = [
         (Self::RESTART_SUPPLIERS, "-every-supplier"),
         (Self::RESTART_UNOFFERED, "-unoffered-free"),
         (Self::OWNER_WAGES, "-owner-wages"),
@@ -265,6 +267,7 @@ impl Parts {
         (Self::GRANTS_COVER_NEEDS, "-grants-cover-needs"),
         (Self::NO_PAYOUT_CAP, "-no-payout-cap"),
         (Self::FUND_COUNTS_SAVINGS, "-fund-counts-savings"),
+        (Self::WANT_BUDGET, "-want-budget"),
     ];
 
     /// Both sets of rules.

@@ -212,6 +212,11 @@ pub struct MarketClearingPolicy {
     /// the machines its plan asks. Read only with `equipment_fund_before_payout`. `false` sets aside up to the
     /// whole price each period, and keeps bytes.
     pub equipment_fund_counts_savings: bool,
+    /// A budget for each want (ADR389): where a household bids for a want, in goods, utilities and local services
+    /// alike, the most that rung spends, out of the money its reserve leaves, is what it asks there times the
+    /// square root of the posted price and the price, and no more than twice its posted cost. The bid still has no
+    /// limit price, so a short market's price rises as far as the shortage goes, and a want outbids a need. `false` lets a want bid all the money its reserve leaves, and keeps bytes.
+    pub households_budget_each_want: bool,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.

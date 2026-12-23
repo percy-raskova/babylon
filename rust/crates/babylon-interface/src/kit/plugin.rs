@@ -8,6 +8,7 @@ use bevy::ui_widgets::ButtonPlugin;
 
 use crate::theme::{InterfaceSystems, InterfaceThemePlugin};
 
+use super::card_motion::{self, Motion};
 use super::tooltip::{
     self, TooltipBodyRequested, TooltipPageRequested, TooltipSettings, TooltipState, TooltipSystems,
 };
@@ -74,6 +75,12 @@ impl Plugin for KitPlugin {
                     tooltip::step_tooltips.in_set(TooltipSystems::Step),
                     tooltip::place_tooltips.in_set(TooltipSystems::Place),
                 ),
+            );
+        app.init_resource::<Motion>()
+            .init_resource::<bevy::prelude::Time>()
+            .add_systems(
+                Update,
+                card_motion::move_cards.after(InterfaceSystems::Follow),
             );
         // The keeper writes `InputFocus` and `InputFocusVisible`, which the follow
         // systems read: it runs before them, so a restored focus shows in the same update.

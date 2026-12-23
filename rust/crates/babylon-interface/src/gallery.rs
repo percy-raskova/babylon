@@ -1,9 +1,10 @@
-//! The gallery: three pages that show every kit widget.
+//! The gallery: four pages that show every kit widget.
 //!
 //! `parts` shows the small parts, `menus` the plate and the card in each state
 //! and a menu list, and `dialogs` a menu dialog and a critical statement dialog
-//! over the `parts` page. The example in `examples/gallery.rs` opens one.
+//! over the `parts` page. `cards` shows a card of every kind. The example in `examples/gallery.rs` opens one.
 
+mod cards;
 mod dialogs;
 mod menus;
 mod options;

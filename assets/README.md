@@ -7,6 +7,8 @@ needs no source checkout or runtime synthesizer.
 - `map/`: the deterministic county atlas.
 - `visual/`: the interface rasters and illustration estate tracked by
   `design/bevy-assets/manifest.toml`.
+- `cards/`: the sheets, glyphs, pictures and sounds of the cards, recorded in
+  `design/bevy-assets/cards/cards.toml`.
 - `music/`: all 36 authored MIDI masters and their `Ogg Vorbis` renders.
 - `sfx/`: 59 MIDI cues, including the production fanfare, and seven rendered cues.
 

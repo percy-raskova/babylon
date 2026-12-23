@@ -152,6 +152,8 @@ fn start(time: &Time, page: GalleryPage, reader: &Reader) -> Start {
         GalleryPage::Parts => parts::steps(reader),
         GalleryPage::Menus => menus::steps(reader),
         GalleryPage::Dialogs => dialogs::steps(reader),
+        // The cards hold no control, so there is nothing to press.
+        GalleryPage::Cards => Vec::new(),
     };
     if steps.is_empty() {
         return Start::Failed(format!(

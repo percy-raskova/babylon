@@ -5,6 +5,9 @@
 //! group cannot take keyboard focus.
 
 pub mod card;
+pub mod card_face;
+pub mod card_motion;
+pub mod card_table;
 pub mod chip;
 mod cut_part;
 pub mod dialog;
@@ -25,6 +28,10 @@ pub mod view_badge;
 pub mod well;
 
 pub use card::{Card, CardBody, CardFooter, CardNameplate, CardSlots, CardSpec};
+pub use card_face::{
+    CardDrawing, CardFaceSpec, Press, Stroke, CARD_HEIGHT, CARD_STRIP, CARD_WIDTH,
+};
+pub use card_motion::{CardCue, CardMotion, Gait, Motion, Pose};
 pub use chip::Chip;
 pub use cut_part::PartState;
 pub use dialog::{

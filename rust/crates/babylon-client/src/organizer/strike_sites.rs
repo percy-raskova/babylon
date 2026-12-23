@@ -354,7 +354,7 @@ fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
 }
 
 /// The most a call is sure to win at a workplace, in steps, and the periods it takes.
-fn most_won(row: &OrganizerStrikeForecast) -> Option<(u16, u32)> {
+pub(super) fn most_won(row: &OrganizerStrikeForecast) -> Option<(u16, u32)> {
     row.asks
         .iter()
         .filter_map(|ask| {
@@ -415,10 +415,12 @@ fn append_workplace(
     };
     let _ = write!(
         text,
-        "\n\n{}{}\n{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
+        "\n\n{}{}\n{}{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
         workplace_name(view, workplace),
         if workplace.is_none() { " · our workplace" } else { "" },
         verdict(row),
+        super::pay_cuts::board_line(view, workplace)
+            .map_or_else(String::new, |line| format!("\n{line}")),
         human_numbers::currency_to_cent(row.strikers_pay_micros),
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::currency(row.rate_micros_per_hour),

@@ -1,3 +1,7 @@
+; ENGINE FIXTURE, not game content: the smallest rule with a guard and one
+; write. The game's own form of this theorem is
+; content/scenarios/national/class-theory.bsl (ADR365).
+;
 ; W_c > V_c: while core wages exceed the value core labour produces, the
 ; difference is imperial rent and revolution in the core is materially
 ; foreclosed. The first rule the Rust engine ever ran.

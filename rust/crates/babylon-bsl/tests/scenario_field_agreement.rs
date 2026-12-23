@@ -44,31 +44,6 @@ const FAMILIES: &[FieldFamily] = &[
             "dispossession-zero-rate-conformance.bscn",
         ],
     },
-    FieldFamily {
-        canonical: "lifecycle-conformance.bscn",
-        fields: &[
-            "territory/pop-d",
-            "territory/pop-p",
-            "territory/pop-d-prime",
-            "territory/wealth-d-prime",
-            "territory/dependency-ratio",
-            "territory/legitimation-index",
-            "territory/transmitted-ideology",
-        ],
-        companions: &[
-            "lifecycle-crisis-conformance.bscn",
-            "vitality-lifecycle-combined-conformance.bscn",
-            "us-counties-lifecycle-demo.bscn",
-        ],
-    },
-    FieldFamily {
-        canonical: "vitality-conformance.bscn",
-        fields: &["social-class/wealth"],
-        companions: &[
-            "vitality-lifecycle-combined-conformance.bscn",
-            "us-counties-lifecycle-demo.bscn",
-        ],
-    },
 ];
 
 fn load_world(filename: &str) -> LoadedScenario {

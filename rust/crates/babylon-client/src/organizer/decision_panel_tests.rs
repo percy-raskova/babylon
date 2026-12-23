@@ -5,7 +5,7 @@ use crate::organizer::event_page::{self, PeriodRecord};
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, DecisionKind,
     DetentionDecisionBody, DetentionDraw, DrawOdds, DrawOutcomeOdds, EventActor, EventCause,
-    EventCost, EventDecision, EventKind, ForceKind, PendingDetention, PerceivedThreat,
+    EventCost, EventDecision, EventKind, EventTarget, ForceKind, PendingDetention, PerceivedThreat,
     RankedParticipant, StateTreeDecisionBasis, StateTreeMemory,
 };
 use serde_json::json;
@@ -20,7 +20,7 @@ fn act(ordinal: u32, digest: [u8; 32]) -> CausalEvent {
         actor: Some(EventActor::StateApparatus(4)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::StateApparatus(4))),
         site: None,
         causes: vec![EventCause::Decision(digest)],
         draws: vec![],
@@ -126,6 +126,7 @@ fn page(events: &[CausalEvent], decisions: &[EventDecision], god_mode: GodMode) 
             period: 15,
             events,
             decisions,
+            names: &babylon_persistence::CampaignNames::default(),
         },
         None,
         god_mode,

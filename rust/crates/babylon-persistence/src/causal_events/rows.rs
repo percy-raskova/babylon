@@ -9,10 +9,13 @@ use postgres::{Error as PostgresError, Transaction};
 use crate::identity::CampaignId;
 use crate::observer_reader::ObserverEconomyError;
 
-/// The full observer's views of stored events and decision bodies.
-pub const VIEWS: [&str; 2] = [
+/// The full observer's views of stored events, decision bodies and the names of what
+/// events name.
+pub const VIEWS: [&str; 4] = [
     "public.v_observer_causal_event_v1",
     "public.v_observer_event_decision_v1",
+    crate::campaign_names::ACTOR_VIEW,
+    crate::campaign_names::WORKPLACE_VIEW,
 ];
 
 /// The column bound on one event's stored JSON.
@@ -38,6 +41,8 @@ pub enum CausalEventError {
     PeriodAbsent,
     /// No committed period stored a body for that digest.
     DecisionAbsent,
+    /// A stored name's id or kind is not one an event can carry.
+    Name,
     /// A row is out of its period or append order.
     Order,
     /// A row is not bound to its period's marker.

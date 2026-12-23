@@ -3,7 +3,7 @@
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EarlierEvent, EventActor, EventCause, EventCost, EventDecision,
-    EventError, EventId, EventKind, PeriodEvents, PeriodEventsError,
+    EventError, EventId, EventKind, EventTarget, PeriodEvents, PeriodEventsError,
 };
 
 const ORDER: [u8; 32] = [9; 32];
@@ -14,7 +14,7 @@ fn act(period: u64, ordinal: u32) -> CausalEvent {
         actor: Some(EventActor::Organization(7)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::Organization(7))),
         site: None,
         causes: vec![EventCause::Decision(ORDER)],
         draws: vec![],

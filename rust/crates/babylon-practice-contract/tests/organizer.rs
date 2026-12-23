@@ -25,6 +25,9 @@ mod support;
 #[path = "organizer/strike.rs"]
 mod strike;
 
+#[path = "organizer/targets.rs"]
+mod targets;
+
 #[path = "organizer/detention.rs"]
 mod detention;
 

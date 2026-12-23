@@ -33,6 +33,7 @@ const fn name(event: BillEvent) -> &'static str {
         BillEvent::Cancelled => "cancelled",
         BillEvent::Paid => "paid",
         BillEvent::Overdue => "fell overdue",
+        BillEvent::WrittenOff => "written off",
     }
 }
 

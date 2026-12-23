@@ -658,6 +658,7 @@ pub(crate) fn replenish(
     transfers: &mut Vec<MoneyTransferReceipt>,
     costs: &CostClose,
     markets: &mut MarketTable,
+    settled: &[BillReceipt],
 ) -> Result<Restocked, MaterialCircuitError> {
     if !active(state) {
         return Ok((BTreeSet::new(), Vec::new(), Vec::new(), OnTerms::default()));
@@ -687,7 +688,7 @@ pub(crate) fn replenish(
         moving: moved::asked_for(catalog).then(Moving::default),
         moved_asks: BTreeMap::new(),
         credit: crate::financial::credit::asked_for(catalog)
-            .then(|| Lending::of(catalog, state, &policies))
+            .then(|| Lending::of(catalog, state, &policies, settled))
             .transpose()?,
         owing: Owing::of(&economy_of(state)?.0.financial.bills)?,
         drawn: BTreeMap::new(),

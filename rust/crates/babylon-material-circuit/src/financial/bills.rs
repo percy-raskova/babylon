@@ -11,13 +11,14 @@
 //! One record a pair of maker and buyer holds what falls due at the next open and what is overdue. At the open
 //! the bills of two businesses that owe each other cancel first (Marx's bills that cancel out, III ch.25), the
 //! overdue part before the part due; then each debtor, in the order of the debtors, pays what its cash pays,
-//! overdue bills before bills due, its makers in their order. What is still due becomes overdue, and the maker
-//! extends the buyer no credit while any of it is unpaid. The design writes a bill off one period after it fell
-//! overdue, a loss to the maker and a gain to the buyer; the income statement has no line for either yet, so in
-//! this first step an overdue bill stays owed until it is paid. Bills move no money themselves; every movement is an ordinary cash transfer,
-//! so the conservation of money is unchanged. No premium is charged until a bank rate exists.
+//! overdue bills before bills due, its makers in their order. What was overdue before the open and is still unpaid
+//! is written off, a loss to the maker and a gain to the buyer in their income statements (ADR398). What is still
+//! due becomes overdue, and the maker extends the buyer no credit while any of it is unpaid. No maker extends
+//! credit to a business in the period its debt is written off. Bills move no money themselves; every movement is an
+//! ordinary cash transfer, so the conservation of money is unchanged. No premium is charged until a bank rate exists.
 
 use super::Result;
+use crate::valuation::CostClose;
 use crate::OrderId;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, MaterialCatalog, MaterialCircuitError,
@@ -25,7 +26,7 @@ use crate::{
     MAX_MATERIAL_CIRCUIT_ROWS,
 };
 use babylon_kernel::currency::Currency;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What one buyer owes one maker on bills: what falls due at the next open and what is overdue since the last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +37,7 @@ pub struct Bill {
     pub debtor: SiteId,
     /// Falls due at the next open, before wages.
     pub due: Currency,
-    /// Fell due at an open and was not paid; owed until it is paid.
+    /// Fell due at an open and was not paid; paid or written off at the next.
     pub overdue: Currency,
 }
 
@@ -54,6 +55,9 @@ pub enum BillEvent {
     /// This much fell due at the open and was not paid: it is overdue, and the maker extends the buyer nothing
     /// more until the buyer has paid all it owes.
     Overdue = 5,
+    /// The buyer had not paid this much one period after it fell overdue, and the maker wrote it off: the maker's
+    /// loss and the buyer's gain (ADR398).
+    WrittenOff = 6,
 }
 
 impl BillEvent {
@@ -72,6 +76,7 @@ impl BillEvent {
             3 => Some(Self::Cancelled),
             4 => Some(Self::Paid),
             5 => Some(Self::Overdue),
+            6 => Some(Self::WrittenOff),
             _ => None,
         }
     }
@@ -189,6 +194,8 @@ impl Owing {
 pub(crate) struct Lending {
     /// The money each maker opens its next period on (ADR383), its captured payroll floor at least.
     keeps: BTreeMap<SiteId, i128>,
+    /// The businesses a maker wrote debt off for at this period's open: nobody sells to them on terms in it.
+    failed: BTreeSet<SiteId>,
 }
 
 impl Lending {
@@ -200,7 +207,13 @@ impl Lending {
         catalog: &MaterialCatalog,
         state: &MaterialCircuitState,
         policies: &[ReplenishmentPolicy],
+        settled: &[BillReceipt],
     ) -> Result<Self> {
+        let failed = settled
+            .iter()
+            .filter(|row| row.event == BillEvent::WrittenOff)
+            .map(|row| row.debtor)
+            .collect();
         let mut keeps = if crate::recurring::crews::asked_for(catalog) {
             crate::recurring::crews::standing(catalog, state)?
         } else {
@@ -210,13 +223,13 @@ impl Lending {
             let kept = keeps.entry(policy.buyer_site_id).or_insert(0);
             *kept = policy.cash_floor.micro_units().max(*kept);
         }
-        Ok(Self { keeps })
+        Ok(Self { keeps, failed })
     }
 }
 
 /// What a maker may extend this buyer on terms now: its cash above what it opens its next period on and owes on
-/// its own bills, nothing where the buyer owes it an overdue bill or the maker is the buyer. Credit extended
-/// earlier in the pass has already left its cash.
+/// its own bills, nothing where the buyer owes it an overdue bill, had debt written off at this period's open or
+/// is the maker itself. Credit extended earlier in the pass has already left its cash.
 pub(crate) fn room(
     state: &MaterialCircuitState,
     lending: &Lending,
@@ -228,6 +241,7 @@ pub(crate) fn room(
         return Err(MaterialCircuitError::MonetaryInvariant);
     };
     if maker == buyer
+        || lending.failed.contains(&buyer)
         || economy
             .financial
             .bills
@@ -384,13 +398,14 @@ fn owed(bill: &Bill) -> Result<i128> {
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 
-/// Settle the bills at the open, before wages: bills that cancel, then payments in cash, and what is still due
-/// becomes overdue.
+/// Settle the bills at the open, before wages: bills that cancel, then payments in cash; what was overdue and is
+/// still unpaid is written off, and what is still due becomes overdue.
 ///
 /// # Errors
-/// The book's refusals; `Arithmetic` on overflow.
+/// The book's and the cost register's refusals; `Arithmetic` on overflow.
 pub(crate) fn settle(
     state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
     transfers: &mut Vec<MoneyTransferReceipt>,
 ) -> Result<Vec<BillReceipt>> {
     let period = state.period;
@@ -461,9 +476,17 @@ pub(crate) fn settle(
             }
         }
     }
-    // What is still due becomes overdue. What was overdue stays owed: writing it off needs a loss in the maker's
-    // income statement and a gain in the buyer's, which the statement has no line for yet (a later step).
+    // What was overdue has had its period: the maker writes it off. What is still due becomes overdue.
     for bill in bills.iter_mut() {
+        if bill.overdue.micro_units() > 0 {
+            costs.write_off(bill.creditor, bill.debtor, bill.overdue)?;
+            receipts.push(receipt(
+                bill.creditor,
+                bill.debtor,
+                BillEvent::WrittenOff,
+                bill.overdue.micro_units(),
+            ));
+        }
         if bill.due.micro_units() > 0 {
             receipts.push(receipt(
                 bill.creditor,
@@ -472,7 +495,7 @@ pub(crate) fn settle(
                 bill.due.micro_units(),
             ));
         }
-        bill.overdue = plus(bill.overdue, bill.due.micro_units())?;
+        bill.overdue = bill.due;
         bill.due = money(0);
     }
     bills.retain(|bill| bill.overdue.micro_units() > 0);

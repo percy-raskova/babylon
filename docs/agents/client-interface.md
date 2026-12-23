@@ -195,8 +195,7 @@ after a control's name, and do not write a control's `BackgroundColor` or `Borde
 `ui::sheet()` is printed paper. A screen that is still laid out by hand takes one of the three.
 
 **Cards.** `CardStock` is what a card is made of: handbill, form, ticket, clipping, bill, index
-or pamphlet.
-ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
+or pamphlet. ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
 `kit/card_face.rs` print a card on the node that keeps its place. `CardMotion` moves the drawing
 and never the place, so the pointer and the layout do not feel it. It triggers `CardCue` when a card
 lands, and the client plays the sound. `kit/card_table.rs` lays cards out. `PrintedStock` stretches
@@ -213,6 +212,7 @@ call `table_room::boards` for the next one.
 screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact, `organizer/doctrine_tips.rs`
 for the lines and `Tip::Arrows` in
 `classes/tooltip.rs` for the class arrows. Keep on the screen only what the player cannot undo.
+
 **Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
 painter of your own.
 

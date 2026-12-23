@@ -1,0 +1,55 @@
+ADR388_opening_a_saved_game_reads_its_last_periods_alone:
+  status: accepted
+  date: '2026-12-23'
+  title: Opening a saved game reads the last period and the one before it, and stands on the last period's register for everything older
+  issue: PER-366
+  amends: ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it
+  evidence_class: Engineering (no rule of the game changes)
+  authority:
+    - >-
+      AGENTS.md: the committed tail is authenticated before a campaign resumes,
+      and corrupt evidence refuses instead of being repaired.
+  context: |
+    ADR387 stopped proving old periods whole, but R3 still read the register
+    and the receipts of every period with a public act, a visit or an attempt
+    by City PD. In a game that is played, that is every period. A save of 20
+    periods took over six minutes to open on a busy machine of four cores, and
+    the wait grew with each period, so a save of 52 would take a quarter of an
+    hour. The opening also unpacked the identities of every period, some 14 MB
+    each, to follow the link from one to the next.
+
+    The last period's register holds all those records and attempts already.
+    Its digest gives the world hash of the period's identity, and the
+    identities form one chain back to the campaign's foundation. Reading the
+    old periods proved the same records a second time.
+  decision: |
+    R1 and R2 of ADR387 stand: the last period is proved whole, and the
+    identities of all periods form one chain on the foundation. R3 is
+    replaced:
+
+    R3. A public record of the last period is proved from that period's own
+    organizer, journal and books. An older record stands on the last period's
+    register. No older register or receipt is read.
+
+    R4. The register must keep the organizer, the venue and City PD the
+    campaign was founded with.
+
+    R5. A period's packed identities are linked to the period before by the
+    front of their package: the domain, the version, the foundation's digest,
+    the period, the link before it, and the length and digest of the
+    identities. An opening reads only that front of the older periods, and
+    follows the links to the last period and the one before it, which it reads
+    whole. Whoever reads an older period reads its package whole and proves it
+    against the link.
+  alternatives_rejected:
+    - >-
+      Read the old periods on several cores at once: the work still grows with
+      the game, and each period takes hundreds of megabytes while it is read.
+    - >-
+      Keep a list of proved records in a table of its own: it would be a second
+      copy of what the register holds.
+  consequences: |
+    A changed register or receipt of an older period no longer stops a
+    campaign from opening. It is refused when a page, a report or the money
+    journal reads it. A changed identity, link or last period still refuses at
+    once. The readers that only this proof used are gone.

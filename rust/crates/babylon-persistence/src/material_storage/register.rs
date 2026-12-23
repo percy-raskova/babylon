@@ -284,6 +284,74 @@ impl<'a> Cursor<'a> {
     }
 }
 
+/// The bytes at the front of a period's lookup that link it to the lookup before it: the domain, the version,
+/// the opening's digest, the period, the previous link, and the length and the digest of its own identities.
+pub(crate) const LOOKUP_LINK_BYTES: usize = LOOKUP_DOMAIN.len() + 2 + 32 + 8 + 32 + 8 + 32;
+
+/// What the front of a period's lookup says, under the opening and the period it must name.
+struct LookupLink {
+    previous_chain: [u8; 32],
+    /// The length and the digest of the period's packed identities.
+    length: usize,
+    digest: [u8; 32],
+}
+
+impl LookupLink {
+    fn read(cursor: &mut Cursor<'_>, opening: &OpeningRegister, tick: u64) -> Result<Self> {
+        if tick == 0 {
+            return Err(Error::Tick);
+        }
+        if cursor.take(LOOKUP_DOMAIN.len())? != LOOKUP_DOMAIN {
+            return Err(Error::Domain);
+        }
+        if u16::from_be_bytes(cursor.array()?) != LOOKUP_VERSION {
+            return Err(Error::Version);
+        }
+        if cursor.array::<32>()? != opening.digest() {
+            return Err(Error::Opening);
+        }
+        if u64::from_be_bytes(cursor.array()?) != tick {
+            return Err(Error::Tick);
+        }
+        Ok(Self {
+            previous_chain: cursor.array()?,
+            length: cursor.number()?,
+            digest: cursor.array()?,
+        })
+    }
+
+    fn follows(&self, previous: [u8; 32]) -> Result<()> {
+        if self.previous_chain == previous {
+            Ok(())
+        } else {
+            Err(Error::LookupChain)
+        }
+    }
+
+    fn chain(&self, opening: &OpeningRegister, tick: u64) -> [u8; 32] {
+        period_lookup_chain(opening, tick, self.previous_chain, self.digest)
+    }
+}
+
+/// The link after `previous`, from the first [`LOOKUP_LINK_BYTES`] of a period's lookup. The identities the link
+/// names by their digest are not read here: whoever reads them proves them by [`read_period_lookup`].
+/// # Errors
+/// Refuses a short front, a wrong opening or period, and a link that does not follow `previous`.
+pub(crate) fn follow_period_lookup(
+    opening: &OpeningRegister,
+    tick: u64,
+    front: &[u8],
+    previous: [u8; 32],
+) -> Result<[u8; 32]> {
+    let mut cursor = Cursor {
+        bytes: front,
+        position: 0,
+    };
+    let link = LookupLink::read(&mut cursor, opening, tick)?;
+    link.follows(previous)?;
+    Ok(link.chain(opening, tick))
+}
+
 /// Decode one independent period lookup against its immutable opening authority.
 /// No preceding or future period entries are admitted or retained.
 /// # Errors
@@ -294,9 +362,6 @@ pub fn read_period_lookup(
     encoded_delta: &[u8],
     anchor: LookupAnchor,
 ) -> Result<DecodedPeriodLookup> {
-    if tick == 0 {
-        return Err(Error::Tick);
-    }
     if encoded_delta.len() > MAX_LOOKUP_PACKAGE_BYTES {
         return Err(Error::Bounds);
     }
@@ -304,25 +369,11 @@ pub fn read_period_lookup(
         bytes: encoded_delta,
         position: 0,
     };
-    if cursor.take(LOOKUP_DOMAIN.len())? != LOOKUP_DOMAIN {
-        return Err(Error::Domain);
-    }
-    if u16::from_be_bytes(cursor.array()?) != LOOKUP_VERSION {
-        return Err(Error::Version);
-    }
-    if cursor.array::<32>()? != opening.digest() {
-        return Err(Error::Opening);
-    }
-    if u64::from_be_bytes(cursor.array()?) != tick {
-        return Err(Error::Tick);
-    }
-    let previous_chain: [u8; 32] = cursor.array()?;
+    let link = LookupLink::read(&mut cursor, opening, tick)?;
     if let LookupAnchor::Previous(expected) = anchor {
-        if previous_chain != expected {
-            return Err(Error::LookupChain);
-        }
+        link.follows(expected)?;
     }
-    let length = cursor.number()?;
+    let (length, digest) = (link.length, link.digest);
     if length > MAX_LOOKUP_BYTES {
         return Err(Error::Bounds);
     }
@@ -331,7 +382,6 @@ pub fn read_period_lookup(
     }
     let expected_count = (length - 4) / 33;
     admitted_count(opening.lookup().entries().len(), expected_count)?;
-    let digest = cursor.array()?;
     let descriptor_length = cursor.number()?;
     if descriptor_length > MAX_LOOKUP_BYTES {
         return Err(Error::Bounds);
@@ -364,12 +414,7 @@ pub fn read_period_lookup(
         return Err(Error::State(StorageError::DigestMismatch));
     }
     let lookup = appended(opening.lookup(), &additions)?;
-    let chain = period_lookup_chain(
-        opening,
-        tick,
-        previous_chain,
-        content_digest::sha256_of(&packed),
-    );
+    let chain = link.chain(opening, tick);
     if let LookupAnchor::Current(expected) = anchor {
         if chain != expected {
             return Err(Error::LookupChain);
@@ -377,7 +422,7 @@ pub fn read_period_lookup(
     }
     Ok(DecodedPeriodLookup {
         lookup,
-        previous_chain,
+        previous_chain: link.previous_chain,
         chain,
     })
 }
@@ -526,7 +571,7 @@ pub(crate) fn decode_typed_with_witness<'w>(
         return Err(Error::Tick);
     }
     let register = if let Some(witness) = witnesses.register {
-        if !opening.accepts_city_pd(witness) {
+        if !opening.accepts_authority(witness) {
             return Err(Error::State(state_storage::StorageError::ParentMismatch));
         }
         // A kept ledger frame is the witness's own, which the package is compared with.

@@ -659,11 +659,6 @@ fn unfunded_and_cancelled_agency_inputs_do_not_forge_paid_evidence() {
                 .len(),
             0
         );
-        material_world::validate_committed_nonpaid(&result.agency_attendance[0], &canonical)
-            .expect("the original nonpaid result joins its committed material receipts");
-        let mut forged = result.agency_attendance[0].clone();
-        forged.input.shift_id = babylon_material_circuit::agency_shift_id(1, [76; 32]);
-        assert!(material_world::validate_committed_nonpaid(&forged, &canonical).is_err());
     }
 }
 

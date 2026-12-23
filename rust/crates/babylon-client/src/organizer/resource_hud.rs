@@ -59,10 +59,11 @@ impl ResourceChip {
         };
         match self {
             Self::Cash => (
-                means
-                    .cash_micros
-                    .map_or_else(|| "Unavailable".into(), crate::human_numbers::currency),
-                format!("P{} committed · currency", means.period),
+                means.cash_micros.map_or_else(
+                    || "Unavailable".into(),
+                    crate::human_numbers::currency_to_cent,
+                ),
+                format!("P{} committed", means.period),
             ),
             Self::OrganizerHours => (
                 format!(
@@ -263,8 +264,8 @@ mod tests {
         };
         let (cash, _) = ResourceChip::Cash.reading(Some(means), 3);
         assert_eq!(
-            cash, "-$170,141,183,460,469,231,731,687,303,715,884.105728",
-            "no rounded treasury balance"
+            cash, "-$170,141,183,460,469,231,731,687,303,715,884.11",
+            "the balance to the cent"
         );
         let (hours, _) = ResourceChip::OrganizerHours.reading(Some(means), 3);
         assert_eq!(

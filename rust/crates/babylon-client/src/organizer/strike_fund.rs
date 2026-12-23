@@ -49,7 +49,7 @@ pub(super) fn control_visible(
     open: OrganizerInspector,
 ) -> Option<bool> {
     (action == OrganizerAction::Inspect(OrganizerInspector::StrikeFund))
-        .then(|| !open.is_reading() && has_entry(client, session))
+        .then(|| open.lists_boards() && has_entry(client, session))
 }
 
 /// A count of households our slices hold.

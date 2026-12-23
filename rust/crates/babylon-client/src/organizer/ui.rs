@@ -1160,13 +1160,10 @@ pub(super) fn visible(
     if matches!(action, OrganizerAction::Open) {
         return !open.is_reading();
     }
-    if let Some(shown) = super::county::control_visible(action, client, open) {
-        return view == Some(Workspace::Organizer) && shown;
-    }
-    if let Some(shown) = super::meeting::control_visible(action, client, session, open) {
-        return view == Some(Workspace::Organizer) && shown;
-    }
-    if let Some(shown) = super::reading_entry::control_visible(action, client, session, open) {
+    let by_its_board = super::county::control_visible(action, client, open)
+        .or_else(|| super::meeting::control_visible(action, client, session, open))
+        .or_else(|| super::reading_entry::control_visible(action, client, session, open));
+    if let Some(shown) = by_its_board {
         return view == Some(Workspace::Organizer) && shown;
     }
     if session.viewed_tick != session.durable_tick
@@ -1198,7 +1195,7 @@ pub(super) fn visible(
     }
     if action == OrganizerAction::Inspect(OrganizerInspector::Hearing) {
         return view == Some(Workspace::Organizer)
-            && !open.is_reading()
+            && open.lists_boards()
             && super::hearing::has_entry(client, session);
     }
     if action == OrganizerAction::DraftFromReport {
@@ -1249,6 +1246,9 @@ pub(super) fn visible(
             | OrganizerAction::OpenOrganizationWiki
     ) {
         return open.is_reading();
+    }
+    if matches!(action, OrganizerAction::Inspect(reading) if board::lists(reading)) {
+        return view == Some(Workspace::Organizer) && open.lists_boards();
     }
     // A tooltip link is followed from the board and from a reading alike.
     let from_a_reading_too = matches!(action, OrganizerAction::OpenWikiPage(_));

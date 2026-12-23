@@ -300,6 +300,18 @@ fn agitation_requires_the_held_receipt_and_its_closed_debit() {
     let mut forged = publication.clone();
     forged.source_id = [83; 32];
     assert!(public_venue::admit_public_venue_source(&history, cold(&forged)).is_err());
+    // A later period's authenticated register holds the same record, and proves it alone (ADR388).
+    let kept = |record| PublicVenueSourceProof::CommittedRegister { record };
+    assert_eq!(
+        public_venue::admit_public_venue_source(&history, kept(&publication))
+            .expect("the record the register holds is the same source"),
+        source
+    );
+    assert!(public_venue::admit_public_venue_source(&history, kept(&forged)).is_err());
+    assert!(
+        public_venue::admit_public_venue_source(&history, kept(&history.records[0])).is_err(),
+        "the opening notice has its own proof"
+    );
     // A contact proof never admits an agitation record.
     assert!(public_venue::admit_public_venue_source(
         &history,

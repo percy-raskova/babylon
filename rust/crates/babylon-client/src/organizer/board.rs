@@ -521,6 +521,11 @@ const BOARDS: [(&str, OrganizerInspector); 15] = [
     ("Food run", OrganizerInspector::FoodRun),
 ];
 
+/// Whether `reading` is one of the boards.
+pub(super) fn lists(reading: OrganizerInspector) -> bool {
+    BOARDS.iter().any(|(_, board)| *board == reading)
+}
+
 fn boards(parent: &mut ChildSpawnerCommands) {
     parent.spawn(ui::row()).with_children(|row| {
         for (label, board) in BOARDS {

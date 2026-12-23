@@ -655,15 +655,6 @@ fn the_class_game_prepares_its_first_periods_for_storage() {
         let candidate = live.prepare_advance(&actions).expect("a closed period");
         let sizes = prepare_for_storage(campaign, period, &candidate);
         stores_its_ledger_by_reference(period, &opening, candidate.material().register());
-        // Reopening reads each period a visit of the City PD names through this view.
-        let stored = candidate.material().register();
-        let evidence = babylon_tick::material_world::decode_material_organizer_evidence(
-            live.catalog(),
-            stored.canonical_bytes(),
-        )
-        .expect("the stored period gives its organizer evidence");
-        assert_eq!(evidence.completed_tick, period);
-        assert_eq!(evidence.public_venue.as_ref(), stored.public_venue());
         // The graph section is past the bound it had before the ceremony; the rows name it.
         assert!(sizes.largest_section > 67_108_864);
         assert!(sizes.largest_section <= MAX_CHECKPOINT_SECTION_BYTES);

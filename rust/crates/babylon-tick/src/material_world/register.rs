@@ -4,7 +4,6 @@ use super::adjustment_receipt::{self, Rests};
 use super::agency_paid_receipt;
 use super::aid_receipt;
 use super::campaign_fee;
-use super::city_pd::DecodedCityPdAttemptEvidence;
 use super::city_pd::{self, CityPdRegister, CityPdRegisterError};
 use super::city_pd_detention;
 use super::class_hours::{self, ClassHoursError, ClassHoursRegister};
@@ -2367,106 +2366,6 @@ fn decode_organizer_frame(bytes: &[u8]) -> Result<DecodedOrganizerFrame, Materia
         }
         _ => Err(MaterialWorldError::Wire),
     }
-}
-
-/// Narrow material and organizer bytes decoded from a historical register.
-/// This value is not evidence of a commit: callers must first authenticate the
-/// complete original register and receipt bytes against its marker and envelope,
-/// and compare its organizer config with the captured campaign authority.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DecodedMaterialOrganizerEvidence {
-    pub completed_tick: u64,
-    pub material: MaterialCircuitState,
-    pub organizer: Option<(OrganizerConfig, OrganizerState, OrganizerPeriodJournal)>,
-    pub public_venue: Option<PublicVenueHistory>,
-}
-
-/// Decode only material and organizer frames while keeping City PD opaque.
-///
-/// # Errors
-/// Refuses unsupported framing, noncanonical bytes, or invalid material/organizer joins.
-pub fn decode_material_organizer_evidence(
-    catalog: &MaterialCatalog,
-    bytes: &[u8],
-) -> Result<DecodedMaterialOrganizerEvidence, MaterialWorldError> {
-    let header = REGISTER_DOMAIN.len() + 12;
-    if bytes.len() < header || bytes.len() > MAX_MATERIAL_WORLD_REGISTER_BYTES {
-        return Err(MaterialWorldError::Wire);
-    }
-    let start = REGISTER_DOMAIN.len();
-    let version = register_version(bytes)?;
-    let tick = u64::from_be_bytes(
-        bytes[start + 4..header]
-            .try_into()
-            .map_err(|_| MaterialWorldError::Wire)?,
-    );
-    let mut sections = bytes.get(header..).ok_or(MaterialWorldError::Wire)?;
-    let state_wire = take_organizer_section(&mut sections)?;
-    let organizer_wire = take_organizer_section(&mut sections)?;
-    let private_wire = take_organizer_section(&mut sections)?;
-    let company_frame = take_trailing_frames(version, &mut sections)?.company;
-    if (catalog.company_portfolios.is_some() && tick > 0) != company_frame.is_some()
-        // The City PD's frame leads with 1, with 2 beside the State's tree, or with 3 beside the
-        // tree and the detention act (`city_pd::decode`).
-        || !matches!(private_wire.first(), Some(0..=3))
-        || (private_wire.first() == Some(&0) && private_wire.len() != 1)
-    {
-        return Err(MaterialWorldError::Wire);
-    }
-    let decoded =
-        babylon_material_circuit::decode_material_circuit_state_for_encoding(catalog, state_wire)?;
-    if tick.checked_add(1) != Some(decoded.state().period) {
-        return Err(MaterialWorldError::PeriodMismatch);
-    }
-    let (organizer, public_venue) = decode_organizer_frame(organizer_wire)?;
-    let material = {
-        // Serialize the same admitted state and release its bytes before organizer binding.
-        let (material, canonical_state) = decoded.into_state_and_canonical_bytes()?;
-        if canonical_state != state_wire {
-            return Err(MaterialWorldError::Wire);
-        }
-        material
-    };
-    if let Some(frame) = company_frame {
-        CompanyPortfolioRegister::decode(catalog, &material, tick, frame)?;
-    }
-    if encode_bound_organizer(
-        catalog,
-        tick,
-        &material,
-        organizer.as_ref(),
-        public_venue.as_ref(),
-    )? != organizer_wire
-    {
-        return Err(MaterialWorldError::Wire);
-    }
-    Ok(DecodedMaterialOrganizerEvidence {
-        completed_tick: tick,
-        material,
-        organizer,
-        public_venue,
-    })
-}
-
-/// Read handle-free original opponent attempt evidence from authenticated bytes.
-/// The caller must attest the complete original register and receipt envelope
-/// before treating this decoded data as a committed-period witness.
-///
-/// # Errors
-/// Refuses invalid outer framing or malformed/noncanonical attempt data.
-pub fn decode_city_pd_attempt_evidence(
-    bytes: &[u8],
-) -> Result<Option<DecodedCityPdAttemptEvidence>, MaterialWorldError> {
-    let header = REGISTER_DOMAIN.len() + 12;
-    if bytes.len() < header || bytes.len() > MAX_MATERIAL_WORLD_REGISTER_BYTES {
-        return Err(MaterialWorldError::Wire);
-    }
-    let mut sections = bytes.get(header..).ok_or(MaterialWorldError::Wire)?;
-    let _state = take_organizer_section(&mut sections)?;
-    let _organizer = take_organizer_section(&mut sections)?;
-    let city_pd = take_organizer_section(&mut sections)?;
-    take_trailing_frames(register_version(bytes)?, &mut sections)?;
-    Ok(city_pd::decode_attempt_evidence(city_pd)?)
 }
 
 pub(crate) fn take_organizer_section<'a>(

@@ -124,6 +124,24 @@ fn current_generated_table_is_compact_and_exact_without_prior_period_dependency(
         chain,
         period_lookup_chain(&opening, 2, previous, content_digest::sha256_of(&logical))
     );
+    // The front of the package links it to the one before, without its identities (ADR388).
+    let front = &package[..register::LOOKUP_LINK_BYTES];
+    assert_eq!(
+        register::follow_period_lookup(&opening, 2, front, previous),
+        Ok(chain)
+    );
+    assert_eq!(
+        register::follow_period_lookup(&opening, 2, front, [9; 32]),
+        Err(register::Error::LookupChain)
+    );
+    assert_eq!(
+        register::follow_period_lookup(&opening, 3, front, previous),
+        Err(register::Error::Tick)
+    );
+    assert_eq!(
+        register::follow_period_lookup(&opening, 2, &front[..front.len() - 1], previous),
+        Err(register::Error::Truncated)
+    );
     assert_eq!(
         register::read_period_lookup(&opening, 2, &package, LookupAnchor::Current(chain))
             .expect("the committed lookup table reads")

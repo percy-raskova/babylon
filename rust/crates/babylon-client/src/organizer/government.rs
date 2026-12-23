@@ -50,7 +50,7 @@ pub(super) fn control_visible(
 ) -> Option<bool> {
     match action {
         OrganizerAction::Inspect(OrganizerInspector::Government) => {
-            Some(!open.is_reading() && has_entry(client, session))
+            Some(open.lists_boards() && has_entry(client, session))
         }
         OrganizerAction::Choose(OrganizerChoice::MoveBill { .. })
             if open == OrganizerInspector::Government =>

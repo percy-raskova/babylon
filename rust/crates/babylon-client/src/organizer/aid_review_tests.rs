@@ -415,8 +415,8 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             for term in [
                 label,
                 "8 food units",
-                "Independent cash cap: $0.00001 currency",
-                "0.00012 currency",
+                "Independent cash cap: $0.00001",
+                "0.00012",
                 "2 household hours",
                 "3 hours",
             ] {
@@ -492,7 +492,7 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
         let review = painted_text(&mut app, false);
         for term in [
             "Fixture contributor",
-            "up to $280.00 currency",
+            "up to $280.00",
             "2 shared material hours",
             "consent: accepted",
             "Protected consumption",
@@ -530,7 +530,7 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
         app.update();
         let accepted = painted_text(&mut app, false);
         assert!(
-            accepted.contains("Fixture contributor") && accepted.contains("up to $280.00 currency"),
+            accepted.contains("Fixture contributor") && accepted.contains("up to $280.00"),
             "{accepted}"
         );
         assert!(
@@ -595,7 +595,7 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
             matches!(part, TextPart::Approach(OrganizerChoice::Collect)).then(|| text.0.clone())
         })
         .expect("the fixture yields the searched value");
-    assert!(card.contains("up to $280.00 currency; 2 shared material hours"));
+    assert!(card.contains("up to $280.00; 2 shared material hours"));
     assert!(card.contains(
         "If a fully funded essential need remains unmet, the household keeps its refund"
     ));

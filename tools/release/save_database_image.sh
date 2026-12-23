@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write a built and scanned database image to one folder for the download (ADR392): the image, named by
+# Write a built and scanned database image to one folder for the download (ADR401): the image, named by
 # its own digest, and the list of the Alpine packages in it with their versions, sources and licences.
 # The local copy goes, so whoever plays the download next takes the image out of it.
 

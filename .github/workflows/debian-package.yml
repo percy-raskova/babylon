@@ -182,7 +182,7 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
           cache: "true"
-      # The download carries this image finished, so what passed the scan is what a player runs (ADR392).
+      # The download carries this image finished, so what passed the scan is what a player runs (ADR401).
       - name: Write the scanned image for the download
         run: tools/release/save_database_image.sh babylon-pg:ci dist/image
       - name: Hand the scanned image to the package

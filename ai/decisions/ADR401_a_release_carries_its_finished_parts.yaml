@@ -1,4 +1,4 @@
-ADR392_a_release_carries_its_finished_parts:
+ADR401_a_release_carries_its_finished_parts:
   status: accepted
   date: '2026-12-23'
   title: A download carries its database image finished and scanned, the release run is rehearsed every night, and one gate holds every pin

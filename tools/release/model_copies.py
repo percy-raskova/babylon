@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find what Babylon's own copy of City PD's model lacks, and lay it out for upload (ADR393).
+"""Find what Babylon's own copy of City PD's model lacks, and lay it out for upload (ADR402).
 
 The game takes a file from the copy only when its publisher no longer has the pinned one. This fetches
 each file from the copy as a player's computer would, and holds it to its digest. A file that is missing

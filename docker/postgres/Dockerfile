@@ -14,7 +14,7 @@
 # on the day Alpine replaces it, and a list of packages misses the one nobody
 # added. APK packages are repository-resolved inside the pinned base, so this
 # does not claim byte-identical image rebuilds. A release therefore builds this
-# image once, scans it and ships it finished (ADR392): no player builds it.
+# image once, scans it and ships it finished (ADR401): no player builds it.
 # Build-time and health behavioral version checks prove the required runtime
 # interface. Changing a declared input is a reviewed change: record it and
 # re-run the PostgreSQL integration gates and blocking image scan.

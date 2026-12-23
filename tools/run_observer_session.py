@@ -93,7 +93,7 @@ def distribution_compose(root: Path) -> list[str]:
 def load_database_image(root: Path, environment: Mapping[str, str]) -> None:
     """Give Docker the finished database image that came with this download, once.
 
-    The image was built, scanned and played before release (ADR392), so the player's computer builds and
+    The image was built, scanned and played before release (ADR401), so the player's computer builds and
     fetches nothing. Its name carries its own digest: a changed image has another name.
     """
     try:

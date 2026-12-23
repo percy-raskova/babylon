@@ -1,7 +1,7 @@
 # Dependencies and Updates
 
 What Babylon fetches, how each part is held in place, and how an agent keeps it current without the
-Director (ADR392). `mise run check:pins` enforces the rules below in `mise run check` and in CI.
+Director (ADR401). `mise run check:pins` enforces the rules below in `mise run check` and in CI.
 
 ## The rules
 
@@ -35,7 +35,7 @@ Director (ADR392). `mise run check:pins` enforces the rules below in `mise run c
 | Reference data | This repository's releases | SHA-256 | No, it is ours | By hand |
 | **Player:** the game and its database | This repository's releases | SHA-256 | No, it is ours | Each release |
 | **Player:** Docker and desktop libraries | Debian or Ubuntu | `Depends`, by name | Keeps them for the release's life | The player's `apt` |
-| **Player:** City PD's model and its program | Hugging Face, GitHub | Address of one revision, SHA-256 | Yes, so the `model-copies` release here keeps both (ADR393) | Never by itself (ADR391) |
+| **Player:** City PD's model and its program | Hugging Face, GitHub | Address of one revision, SHA-256 | Yes, so the `model-copies` release here keeps both (ADR402) | Never by itself (ADR391) |
 
 ## How an update arrives
 

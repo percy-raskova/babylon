@@ -87,7 +87,7 @@ as the full suite. The run publishes nothing.
 ``model-copies.yml`` fetches City PD's model from Babylon's own copy every
 Monday at 08:00 UTC and checks its digest. The copy is the ``model-copies``
 release. When a pin changes on dev, the same run uploads the new file with
-its licence (ADR393).
+its licence (ADR402).
 
 The Director controls main merges. Follow ``docs/agents/governance.md`` for
 exact-source qualification, the main-to-dev lineage sync, and release tagging.

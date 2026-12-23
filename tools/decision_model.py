@@ -32,7 +32,7 @@ STALL_SECONDS: Final = 60
 SPARE_BYTES: Final = 1 << 30
 
 
-# Where Babylon keeps its own copy of both files (ADR393): the one place that names it. The digest is part of
+# Where Babylon keeps its own copy of both files (ADR402): the one place that names it. The digest is part of
 # each name there, so a new pin never replaces an old one.
 COPIES: Final = "https://github.com/percy-raskova/babylon/releases/download/model-copies"
 # The server says so for now, and the same address can work later.

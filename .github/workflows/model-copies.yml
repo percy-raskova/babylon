@@ -1,7 +1,7 @@
 name: Weekly — Model Copies
 
 # Babylon's own copy of City PD's model and of the program that runs it
-# (ADR393), as files of this repository's `model-copies` release. Every week,
+# (ADR402), as files of this repository's `model-copies` release. Every week,
 # and whenever a pin changes on dev, this fetches both from there as a player's
 # computer would and checks their digests. What is missing or wrong comes from
 # its publisher, is checked and goes up with both licences. Then it checks the

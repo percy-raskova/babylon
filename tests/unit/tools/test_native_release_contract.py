@@ -173,6 +173,33 @@ def test_native_artifact_upload_requires_unpacked_runtime_exercise() -> None:
     assert steps[upload]["with"]["if-no-files-found"] == "error"
 
 
+def test_the_debian_package_is_built_from_the_download_and_exercised_before_upload() -> None:
+    steps = _steps("main.yml", "native-package")
+    runs = [step.get("run", "") for step in steps]
+    smoke = next(index for index, run in enumerate(runs) if "./babylon --smoke" in run)
+    build = next(index for index, run in enumerate(runs) if "package_deb.py" in run)
+    exercise = next(index for index, run in enumerate(runs) if "/exercise-deb /babylon.deb" in run)
+    upload = next(
+        index
+        for index, step in enumerate(steps)
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    )
+    assert smoke < build < exercise < upload
+    assert "linux-x86_64.tar.gz" in runs[build]
+    assert "dist/release/*.deb" in steps[upload]["with"]["path"]
+    script = (ROOT / "tools/release/exercise_deb.sh").read_text()
+    order = [
+        '/install-packages "$PACKAGE"',
+        "play --smoke --preset national-world",
+        "dpkg --verify babylon",
+        "apt-get remove --yes babylon",
+        "docker volume rm",
+    ]
+    assert [script.index(step) for step in order] == sorted(script.index(step) for step in order)
+    promotion = "\n".join(step.get("run", "") for step in _steps("release.yml", "release"))
+    assert "release-download/*.deb" in promotion
+
+
 def test_native_package_has_no_arbitrary_checkout_input() -> None:
     assert not (ROOT / ".github/workflows/native-package.yml").exists()
     workflow = yaml.safe_load((ROOT / ".github/workflows/main.yml").read_text())

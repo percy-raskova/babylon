@@ -1,0 +1,23 @@
+#!/bin/sh
+# Stop and remove this version's database containers before its files go. The Docker volumes that hold
+# the players' saves are never touched; README.md says how to delete them.
+set -e
+
+stop_databases() {
+    command -v docker >/dev/null 2>&1 || return 0
+    docker ps --all --format '{{.ID}} {{.Label "com.docker.compose.project"}}' 2>/dev/null |
+        while read -r container project; do
+            case "$project" in
+                babylon-preview-*-@PROJECT_VERSION@)
+                    docker stop --time 60 "$container" >/dev/null 2>&1 || true
+                    docker rm "$container" >/dev/null 2>&1 || true
+                    ;;
+            esac
+        done
+}
+
+case "$1" in
+    remove | deconfigure | upgrade)
+        stop_databases || true
+        ;;
+esac

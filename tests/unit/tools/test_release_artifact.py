@@ -181,6 +181,7 @@ def make_download(
     source: str = SOURCE,
     version: str = "0.4.0",
     bad_checksum: bool = False,
+    bad_package_checksum: bool = False,
     extra: bool = False,
 ) -> tuple[Path, Selection]:
     archive_name = "babylon-0.4.0-linux-x86_64.tar.gz"
@@ -198,6 +199,11 @@ def make_download(
     with zipfile.ZipFile(path, "w") as zip_file:
         zip_file.writestr(archive_name, contents)
         zip_file.writestr(archive_name + ".sha256", f"{digest}  {archive_name}\n")
+        package_name = "babylon_0.4.0_amd64.deb"
+        package = b"fixture package"
+        package_digest = "0" * 64 if bad_package_checksum else hashlib.sha256(package).hexdigest()
+        zip_file.writestr(package_name, package)
+        zip_file.writestr(package_name + ".sha256", f"{package_digest}  {package_name}\n")
         if extra:
             zip_file.writestr("../outside", "refuse")
     return path, replace(
@@ -211,6 +217,7 @@ def test_verified_download_preserves_qualified_archive_bytes(tmp_path: Path) -> 
     destination.mkdir()
     verify_download(path, selected, destination)
     assert (destination / "babylon-0.4.0-linux-x86_64.tar.gz").is_file()
+    assert (destination / "babylon_0.4.0_amd64.deb").read_bytes() == b"fixture package"
 
 
 @pytest.mark.parametrize(
@@ -219,6 +226,7 @@ def test_verified_download_preserves_qualified_archive_bytes(tmp_path: Path) -> 
         {"source": RELEASE},
         {"version": "0.5.0"},
         {"bad_checksum": True},
+        {"bad_package_checksum": True},
         {"extra": True},
     ],
 )

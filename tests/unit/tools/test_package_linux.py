@@ -46,6 +46,10 @@ def test_distribution_contains_the_complete_pinned_statewide_authority(
     assert (content / "NOTICE").read_bytes() == (
         package.ROOT / "content/scenarios/michigan/NOTICE"
     ).read_bytes()
+    # The launcher gives a new game this folder's guide to copy into the player's own mods folder.
+    assert (destination / "content/mods/README.md").read_bytes() == (
+        package.ROOT / "content/mods/README.md"
+    ).read_bytes()
 
 
 @pytest.mark.parametrize("ambient_adapter", [None, "c", "binary"])
@@ -79,6 +83,31 @@ def test_download_entrypoint_selects_its_bundled_adapter_before_import(
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_a_failed_start_from_the_menu_waits_before_its_window_closes(tmp_path: Path) -> None:
+    entrypoint = tmp_path / "babylon"
+    entrypoint.write_bytes((package.ROOT / "tools/release/distribution/babylon").read_bytes())
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools/run_observer_session.py").write_text(
+        "def main(arguments):\n    return 1 if arguments == ['--distribution'] else 2\n"
+    )
+
+    def start(*arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-I", "-B", str(entrypoint), *arguments],
+            input="\n",
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+
+    from_menu, from_terminal = start("--from-menu"), start()
+
+    assert (from_menu.returncode, from_terminal.returncode) == (1, 1)
+    assert "Press Enter to close this window." in from_menu.stdout
+    assert from_terminal.stdout == ""
 
 
 def test_locked_launcher_bytes_are_checked_before_extraction(tmp_path: Path) -> None:

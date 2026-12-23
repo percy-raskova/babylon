@@ -81,6 +81,74 @@ def distribution_compose(root: Path) -> list[str]:
     ]
 
 
+def player_data(environment: Mapping[str, str]) -> Path:
+    """The player's own data folder, which no version of the game replaces."""
+    base = Path(environment.get("XDG_DATA_HOME", str(Path.home() / ".local/share")))
+    if not base.is_absolute():
+        raise ObserverLaunchError("XDG_DATA_HOME must be absolute")
+    return base / "babylon"
+
+
+def distribution_mods(root: Path, environment: Mapping[str, str]) -> Path:
+    """The player's own mods folder, made with its guide on the first launch.
+
+    An installed game is read-only and the next version replaces it, so the folder that a new game reads
+    its added rules from belongs to the player and outlives the installation.
+    """
+    folder = player_data(environment) / "mods"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        guide = folder / "README.md"
+        if not guide.exists():
+            guide.write_bytes((root / "content" / "mods" / "README.md").read_bytes())
+    except OSError as error:
+        raise ObserverLaunchError(f"cannot prepare the mods folder {folder}: {error}") from error
+    return folder
+
+
+DOCKER_ACCESS_HELP = """your account cannot use Docker yet.
+Babylon keeps its saves in a local Docker database. To allow it, run:
+
+  sudo usermod -aG docker "$USER"
+
+then sign out and sign in again. Anyone in the docker group can control this
+computer as root, so add only an account you trust with that."""
+DOCKER_SERVICE_HELP = """the Docker service is not running.
+Start it with:
+
+  sudo systemctl enable --now docker"""
+
+
+def require_docker(root: Path, environment: Mapping[str, str]) -> None:
+    """Refuse with what to run when Docker is missing, stopped or closed to this account."""
+    for command, missing in (
+        (["docker", "version", "--format", "{{.Server.Version}}"], "Docker is not installed."),
+        (["docker", "compose", "version"], "Docker's Compose plugin is not installed."),
+    ):
+        try:
+            result = subprocess.run(
+                command,
+                cwd=root,
+                env=dict(environment),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+        except FileNotFoundError as error:
+            raise ObserverLaunchError(f"{missing} See README.md.") from error
+        except (OSError, subprocess.SubprocessError) as error:
+            raise ObserverLaunchError("Docker does not answer") from error
+        if result.returncode == 0:
+            continue
+        detail = result.stderr.strip()
+        if "permission denied" in detail.lower():
+            raise ObserverLaunchError(DOCKER_ACCESS_HELP)
+        if "daemon" in detail.lower():
+            raise ObserverLaunchError(DOCKER_SERVICE_HELP)
+        raise ObserverLaunchError(f"{missing} See README.md.\n{detail}")
+
+
 def distribution_docker_environment(root: Path, environment: Mapping[str, str]) -> dict[str, str]:
     """Ignore other compose projects and require a local Docker daemon."""
     common = {
@@ -104,6 +172,8 @@ def distribution_docker_environment(root: Path, environment: Mapping[str, str]) 
             ).stdout.strip()
         if not endpoint.startswith("unix://"):
             raise ValueError("Docker must use a local Unix socket")
+    except FileNotFoundError as error:
+        raise ObserverLaunchError("Docker is not installed. See README.md.") from error
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         raise ObserverLaunchError(
             "the preview requires a local Docker Unix-socket context"
@@ -115,6 +185,11 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
     """Start the packaged local database and resolve its assigned loopback port."""
     version, _ = distribution_identity(root)
     common = distribution_docker_environment(root, environment)
+    require_docker(root, common)
+    # City PD's optional model is one download for every version, so it stays out of the version's folder.
+    models = player_data(environment) / "models"
+    common.setdefault("BABYLON_LLAMA_SERVER", str(models / "llama-server"))
+    common.setdefault("BABYLON_D1_WEIGHTS", str(models / "d1-2B-Q8_0.gguf"))
     for variable, default in (
         ("XDG_STATE_HOME", ".local/state"),
         ("XDG_DATA_HOME", ".local/share"),
@@ -576,6 +651,7 @@ def run_lifecycle(
     timings_us: dict[str, int] | None = None,
     *,
     operation_timeout: float = RUNTIME_SHUTDOWN_GRACE_SECONDS,
+    mods: Path | None = None,
 ) -> tuple[str, dict[str, object]]:
     """Exercise the installed lifecycle protocol with one bounded native process."""
     if (
@@ -585,7 +661,14 @@ def run_lifecycle(
     ):
         raise ObserverLaunchError("lifecycle operation deadline must be finite and positive")
     child = subprocess.Popen(
-        [str(runtime), "session", "--stdio", "--defines", str(defines)],
+        [
+            str(runtime),
+            "session",
+            "--stdio",
+            "--defines",
+            str(defines),
+            *(["--mods", str(mods)] if mods is not None else []),
+        ],
         cwd=root,
         env=dict(environment),
         stdin=subprocess.PIPE,
@@ -860,12 +943,13 @@ def check_installation(
     reader: Mapping[str, str],
     defines: Path,
     preset: str | None,
+    mods: Path | None = None,
 ) -> int:
     """Prove New, one period, process restart, Open, and the real native reader."""
     campaign = uuid4()
     target = _new_target(campaign, preset)
     timings_us: dict[str, int] = {}
-    first = run_lifecycle(runtime, root, writer, defines, target, timings_us=timings_us)
+    first = run_lifecycle(runtime, root, writer, defines, target, timings_us=timings_us, mods=mods)
     reopened = run_lifecycle(
         runtime,
         root,
@@ -1077,7 +1161,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--mods",
         type=Path,
-        default=DEFAULT_MODS,
         help="folder of .bsl rule files a new national game adds; Open runs its saved rules",
     )
     parser.add_argument(
@@ -1117,6 +1200,8 @@ def main(argv: list[str] | None = None) -> int:
                 "preview database stop",
             )
             return 0
+        if args.mods is None:
+            args.mods = distribution_mods(ROOT, environment) if args.distribution else DEFAULT_MODS
         if args.distribution:
             environment = distribution_environment(ROOT, environment)
         initial_target = None
@@ -1143,6 +1228,7 @@ def main(argv: list[str] | None = None) -> int:
                 reader_environment,
                 args.defines.expanduser().resolve(),
                 args.preset,
+                args.mods.expanduser().resolve(),
             )
         assert initial_target is not None
         # Never echo the ambient filter: field selectors may contain private values.

@@ -210,7 +210,9 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     let sum =
         |field: fn(&OrganizerLandlord) -> u64| -> u64 { view.landlords.iter().map(field).sum() };
     let mut text = format!("{QUESTION}\n\nRead at period {}", view.period);
-    if !view.landlords.is_empty() {
+    if view.landlords.is_empty() {
+        text.push_str(" · rents, debts and evictions show once the first period closes");
+    } else {
         let _ = write!(
             text,
             " · of the county's {} let, {} behind on rent; landlords filed on {} and the court's officers put {} out this period",
@@ -225,7 +227,9 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     }
     let _ = write!(text, "\n\n{ACTS}");
     for landlord in view.county_landlords.iter().filter(|row| row.many) {
-        append_landlord(&mut text, known(view, landlord.landlord), landlord);
+        if let Some(row) = known(view, landlord.landlord) {
+            append_landlord(&mut text, Some(row), landlord);
+        }
     }
     text.push_str("\n\nLANDLORDS WE CAN ORGANIZE AGAINST");
     text

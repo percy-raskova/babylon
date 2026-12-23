@@ -1,11 +1,13 @@
-# Class-hours keyframe ceremony — 2026-12-17 (open)
+# Class-hours keyframe ceremony — 2026-12-17 (closed)
 
 Part of PER-412. Slug `la-ledger-2026-12-17`. Branch
 `claude/project-thread-wu0rku` (PR #1230), with dev merged in at `a9c5f47`.
 
 The census below was taken in the cloud container, where the pinned runner
 image does not build; the census commit carries no `Baselines:` trailer.
-The steps at the end confirm the census on the Director's computer, and the
+The pinned image confirmed it on GitHub on 2026-12-19, and the record is
+closed on that run (see "Closed on the pinned image" below). The steps at the
+end, for the Director's computer, were not run and are no longer needed. The
 commit that closes this record carries the trailer.
 
 An earlier session took this census on 2026-12-12 against an older dev. That
@@ -58,7 +60,7 @@ table grants nothing to the reader or the observer, so its row is the same
 in all four. `tick_commit` changes because the new foreign key references
 it.
 
-## The census (in the cloud, to be confirmed)
+## The census (in the cloud, confirmed on 2026-12-19)
 
 Taken through an uncommitted copy of `tools/run_rust_postgres.sh` (focus
 `reference_integrity`, with `mise run db:bootstrap` replaced by
@@ -162,7 +164,43 @@ no census row changes.
 Not run in the cloud: the live focus `class_graph` (the class game's
 keyframes, below) and `reference_catalog` (needs h3).
 
-## Steps that close this on the Director's computer
+## Closed on the pinned image (2026-12-23)
+
+The Nightly Full Suite builds `docker/postgres/Dockerfile` and runs the focus
+`reference_integrity` on dev. Its fresh-install test installs the schema and
+compares the database with the fixtures in all four role variants. The
+comparison is exact, so a pass confirms the four fixtures. No capture was
+taken: the capture block of step 1 was not needed.
+
+| run | dev at | layout | `reference_integrity` | `reference_catalog` |
+| --- | --- | --- | --- | --- |
+| 50438469844, 2026-12-19 | `73af6bd26` | this record's (`68726bba...`) | 9 passed | 3 passed |
+| 50576373601, 2026-12-20 | `5562c8e38` | current (`937df9e3...`) | 9 passed | 3 passed |
+| 50964494594, 2026-12-22 | `5562c8e38` | current (`937df9e3...`) | 9 passed | 3 passed |
+
+Each run used the image
+`sha256:a2251b3c793a2fb94fd94acf7e4980c5dedf271067a7e4dfe1e48055c674b716`
+(PostgreSQL 17.11, h3 4.5.0). At `73af6bd26` the schema source and the owner
+fixture have the digests this record gives (`92b42b3e...`, `37b4a3e0...`).
+Other shards of these nightly runs failed; the suite as a whole was red.
+
+This layout is no longer the current one. `54ad25c37` (PR #1289, ADR370) added
+the table of the player's continuation on 2026-12-18, and dev's marker is now
+`937df9e3e62da55de0713e7a550ec21569d60b728d0fb3a97b92ab9ceacfb792`. The
+class-hours keyframe table and its delete guard have the same digests in the
+current fixtures.
+
+The focus `class_graph`, which this record listed as not run, ran on
+2026-12-23 in a cloud container at dev `1d1134106` on the current layout:
+3 passed, 0 failed (376 s), among them
+`class_graph::the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two`.
+That container used an image built like the one above, without h3, not the
+pinned image. The focus `money_journal` was not run again.
+
+## Steps for the Director's computer (superseded, not run)
+
+The section above replaces these steps. They stay as the record of what was
+asked.
 
 ### 0. Prepare
 

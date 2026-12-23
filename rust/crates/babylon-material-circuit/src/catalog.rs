@@ -693,6 +693,7 @@ mod tests {
             payouts_without_period_cap: false,
             equipment_fund_counts_savings: false,
             households_budget_each_want: false,
+            households_limit_each_unit: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1099,6 +1100,23 @@ mod tests {
         let bytes = crate::wire::catalog_bytes(&budgeted).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 48_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain[head..]);
+    }
+
+    #[test]
+    fn a_limit_on_a_unit_writes_version_forty_nine() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .households_limit_each_unit = true;
+        let limited = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&limited).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 49_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &plain[head..]);
     }
 

@@ -69,6 +69,11 @@ meta:
   # ADR387 and ADR388 = opening a saved game; ADR389 = the budget of a want; ADR390 = the
   # Debian package (all mainline).
 decisions:
+  ADR393_babylon_keeps_a_copy_of_city_pds_model:
+    title: Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone
+    status: accepted
+    date: '2026-12-23'
+    file: ADR393_babylon_keeps_a_copy_of_city_pds_model.yaml
   ADR392_a_release_carries_its_finished_parts:
     title: A download carries its database image finished and scanned, the release run is rehearsed every night, and one gate holds every pin
     status: accepted

@@ -130,6 +130,10 @@ disk.
 - The program that runs it is **llama.cpp b13171** (37 MB), from
   `github.com/ggml-org/llama.cpp`, under the MIT licence.
 
+If a publisher takes its file down or replaces it, the launch says so and fetches
+an unchanged copy from the `model-copies` release of `github.com/percy-raskova/babylon`,
+held to the same SHA-256.
+
 ## The database
 
 Saves live in a PostgreSQL database that Docker runs on your computer. Its image is

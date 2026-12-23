@@ -84,6 +84,11 @@ UTC. When a dispatched release run on dev ends, it keeps one issue titled
 "Nightly release run failing on dev" in step with the result, in the same way
 as the full suite. The run publishes nothing.
 
+``model-copies.yml`` fetches City PD's model from Babylon's own copy every
+Monday at 08:00 UTC and checks its digest. The copy is the ``model-copies``
+release. When a pin changes on dev, the same run uploads the new file with
+its licence (ADR393).
+
 The Director controls main merges. Follow ``docs/agents/governance.md`` for
 exact-source qualification, the main-to-dev lineage sync, and release tagging.
 ``release.yml`` currently creates release notes; it does not yet package the

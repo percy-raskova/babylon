@@ -35,7 +35,7 @@ Director (ADR392). `mise run check:pins` enforces the rules below in `mise run c
 | Reference data | This repository's releases | SHA-256 | No, it is ours | By hand |
 | **Player:** the game and its database | This repository's releases | SHA-256 | No, it is ours | Each release |
 | **Player:** Docker and desktop libraries | Debian or Ubuntu | `Depends`, by name | Keeps them for the release's life | The player's `apt` |
-| **Player:** City PD's model and its program | Hugging Face, GitHub | Address of one revision, SHA-256 | Yes, either can go | Never by itself (ADR391) |
+| **Player:** City PD's model and its program | Hugging Face, GitHub | Address of one revision, SHA-256 | Yes, so the `model-copies` release here keeps both (ADR393) | Never by itself (ADR391) |
 
 ## How an update arrives
 
@@ -81,4 +81,5 @@ Dependabot cannot see these. Do them in one pull request, or say in it why one w
 - **The Debian 13 test image:** `DEBIAN_IMAGE` in `main.yml` and `debian-package.yml`.
 
 City PD's model is not on the list. The game's odds were measured with that one file, so a new one is
-a change to the game.
+a change to the game. When a pin does change, `model-copies.yml` adds the new file to our copy. Never
+delete that release or an old file in it: installed games ask for them.

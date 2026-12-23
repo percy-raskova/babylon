@@ -169,6 +169,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR393](ADR393_babylon_keeps_a_copy_of_city_pds_model.yaml) | 2026-12-23 | accepted | Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone |  |
 | [ADR392](ADR392_a_release_carries_its_finished_parts.yaml) | 2026-12-23 | accepted | A download carries its database image finished and scanned, the release run is rehearsed every night, and one gate holds every pin |  |
 | [ADR391](ADR391_the_first_launch_fetches_city_pds_model.yaml) | 2026-12-23 | accepted | The first launch fetches City PD's decision model, and a computer that cannot run it keeps the rotation |  |
 | [ADR390](ADR390_babylon_ships_as_a_debian_package.yaml) | 2026-12-23 | accepted | Babylon ships as a Debian package built from the qualified download, and it changes no account and no save |  |

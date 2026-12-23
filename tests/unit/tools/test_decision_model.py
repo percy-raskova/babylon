@@ -6,12 +6,16 @@ import hashlib
 import io
 import re
 import tarfile
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 from tools import decision_model as model
+from tools.release import model_copies
 
 
 def _published(body: bytes) -> model.Download:
@@ -82,6 +86,138 @@ def test_another_file_of_the_same_size_is_refused_and_deleted(tmp_path: Path) ->
             _published(body), tmp_path / "weights", io.StringIO(), opener=Publisher(body[::-1])
         )
     assert list(tmp_path.iterdir()) == []
+
+
+class Addresses:
+    """Several servers, each known by its address; an int is the refusal that one answers."""
+
+    def __init__(self, answers: dict[str, Publisher | int]) -> None:
+        self.answers = answers
+        self.asked: list[str] = []
+
+    def __call__(self, request: Any, *, timeout: float) -> Any:
+        address = request.full_url
+        self.asked.append(address)
+        answer = self.answers[address]
+        if isinstance(answer, int):
+            raise urllib.error.HTTPError(address, answer, "refused", Message(), None)
+        return answer(request, timeout=timeout)
+
+
+COPIES = "https://copies.invalid"
+BODY = bytes(range(256)) * 40
+
+
+@pytest.mark.parametrize(
+    "publisher",
+    [404, 401, 410, Publisher(BODY[::-1]), Publisher(BODY + b"longer")],
+    ids=["gone", "closed", "withdrawn", "replaced", "replaced-longer"],
+)
+def test_our_copy_stands_in_once_the_publisher_has_the_file_no_more(
+    tmp_path: Path, publisher: Publisher | int
+) -> None:
+    pinned = _published(BODY)
+    copy = f"{COPIES}/{pinned.sha256[:16]}-file"
+    web = Addresses({pinned.url: publisher, copy: Publisher(BODY)})
+    out = io.StringIO()
+    model.fetch(pinned, tmp_path / "weights", out, opener=web, copies=COPIES)
+    assert web.asked == [pinned.url, copy]
+    assert (tmp_path / "weights").read_bytes() == BODY
+    assert "Taking Babylon's own copy" in out.getvalue()
+
+
+def test_a_fetch_from_our_copy_goes_on_where_the_last_launch_stopped(tmp_path: Path) -> None:
+    pinned = _published(BODY)
+    ours = Publisher(BODY, cut=6_000)
+    web = Addresses({pinned.url: 404, pinned.copy(COPIES): ours})
+    with pytest.raises(model.DecisionModelError, match="stopped at 6,000 bytes"):
+        model.fetch(pinned, tmp_path / "weights", io.StringIO(), opener=web, copies=COPIES)
+    ours.cut = None
+    model.fetch(pinned, tmp_path / "weights", io.StringIO(), opener=web, copies=COPIES)
+    assert (tmp_path / "weights").read_bytes() == BODY
+    assert ours.asked == [None, "bytes=6000-"]
+
+
+def test_our_copy_is_held_to_the_same_digest(tmp_path: Path) -> None:
+    pinned = _published(BODY)
+    copy = f"{COPIES}/{pinned.sha256[:16]}-file"
+    web = Addresses({pinned.url: 404, copy: Publisher(BODY[::-1])})
+    with pytest.raises(model.DecisionModelError, match="not the file that the game was tested"):
+        model.fetch(pinned, tmp_path / "weights", io.StringIO(), opener=web, copies=COPIES)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("trouble", [503, 429, Publisher(BODY, cut=6_000)])
+def test_trouble_on_the_line_keeps_to_the_publisher(
+    tmp_path: Path, trouble: Publisher | int
+) -> None:
+    pinned = _published(BODY)
+    web = Addresses({pinned.url: trouble})
+    with pytest.raises(model.DecisionModelError):
+        model.fetch(pinned, tmp_path / "weights", io.StringIO(), opener=web, copies=COPIES)
+    assert web.asked == [pinned.url]
+
+
+def test_both_gone_says_so(tmp_path: Path) -> None:
+    pinned = _published(BODY)
+    web = Addresses({pinned.url: 404, pinned.copy(COPIES): 404})
+    with pytest.raises(model.DecisionModelError, match="no longer published"):
+        model.fetch(pinned, tmp_path / "w", io.StringIO(), opener=web, copies=COPIES)
+
+
+def test_only_what_the_copy_lacks_is_laid_out_with_licences_and_origin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fetch_from(address: str, _download: object, destination: Path, _out: object) -> None:
+        if address == model.WEIGHTS.copy(model.COPIES):
+            raise model.PinnedFileGoneError("gone")
+        destination.write_text(address)
+
+    monkeypatch.setattr(model, "fetch_from", fetch_from)
+    assert model_copies.lay_out_missing(tmp_path / "up") == [model.WEIGHTS]
+    assert (tmp_path / "up" / model.WEIGHTS.copy_name).read_text() == model.WEIGHTS.url
+    assert {path.name for path in (tmp_path / "up").iterdir()} == {
+        model.WEIGHTS.copy_name,
+        "d1-2B-LFM-Open-License-1.0.txt",
+        "llama.cpp-MIT.txt",
+        "model-copies-NOTICE.md",
+    }
+
+
+def test_trouble_on_the_line_to_the_copy_uploads_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fetch_from(*_: object) -> None:
+        raise model.DecisionModelError("did not arrive")
+
+    monkeypatch.setattr(model, "fetch_from", fetch_from)
+    with pytest.raises(model.DecisionModelError):
+        model_copies.lay_out_missing(tmp_path / "up")
+    assert not (tmp_path / "up").exists()
+
+
+def test_the_notice_names_the_pinned_files() -> None:
+    notice = model_copies.NOTICE.read_text()
+    for download in model_copies.FILES:
+        assert download.copy_name in notice
+        assert download.url in notice
+        # GitHub takes release files under 2 GiB.
+        assert download.size < 2**31
+
+
+def test_the_copy_is_never_taken_for_a_version_of_the_game() -> None:
+    root = Path(model.__file__).resolve().parents[1]
+    text = (root / ".github/workflows/model-copies.yml").read_text()
+    workflow = yaml.safe_load(text)
+    # No pull request may write to a release.
+    assert set(workflow[True]) == {"push", "schedule", "workflow_dispatch"}
+    assert workflow[True]["push"]["branches"] == ["dev"]
+    (job,) = workflow["jobs"].values()
+    assert job["if"] == "github.ref == 'refs/heads/dev'"
+    tag = model.COPIES.rpartition("/")[2]
+    assert f"TAG: {tag}\n" in text
+    assert not tag.startswith("v")
+    assert text.count("--prerelease --latest=false") == 2
 
 
 def _archive(path: Path) -> None:

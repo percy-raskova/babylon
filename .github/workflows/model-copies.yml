@@ -1,0 +1,68 @@
+name: Weekly — Model Copies
+
+# Babylon's own copy of City PD's model and of the program that runs it
+# (ADR393), as files of this repository's `model-copies` release. Every week,
+# and whenever a pin changes on dev, this fetches both from there as a player's
+# computer would and checks their digests. What is missing or wrong comes from
+# its publisher, is checked and goes up with both licences. Then it checks the
+# release again. A red run means that players would lose the model if the
+# publisher's file went too.
+#
+# The release is a prerelease that never becomes the latest one, and its tag
+# does not begin with v, so nothing takes it for a version of the game.
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/model-copies.yml
+      - tools/decision_model.py
+      - tools/release/distribution/model-copies-NOTICE.md
+      - tools/release/model_copies.py
+  schedule:
+    - cron: "0 8 * * 1"  # Monday 08:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-copies
+  cancel-in-progress: false
+
+jobs:
+  copies:
+    name: Check and fill the copy
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write  # The release and its files.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Find what the copy lacks
+        id: copy
+        run: python3 tools/release/model_copies.py "$RUNNER_TEMP/copies" | tee -a "$GITHUB_OUTPUT"
+      - name: Upload it with the licences
+        if: steps.copy.outputs.missing != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: model-copies
+        run: |
+          notice="$RUNNER_TEMP/copies/model-copies-NOTICE.md"
+          title="Not a game download: a copy of City PD's AI model"
+          if ! gh release view "$TAG" > /dev/null; then
+            gh release create "$TAG" --target dev --draft --prerelease --latest=false \
+              --title "$title" --notes-file "$notice"
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP"/copies/* --clobber
+          gh release edit "$TAG" --draft=false --prerelease --latest=false \
+            --title "$title" --notes-file "$notice"
+      - name: Check the copy again as a player would
+        if: steps.copy.outputs.missing != '0'
+        run: |
+          python3 tools/release/model_copies.py "$RUNNER_TEMP/again" | tee "$RUNNER_TEMP/again.txt"
+          grep --quiet --line-regexp missing=0 "$RUNNER_TEMP/again.txt"

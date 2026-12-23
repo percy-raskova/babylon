@@ -829,7 +829,7 @@ mod tests {
         );
     }
     /// The game's input is the rebuilt country with the economy abroad's tables and the adjusted economy asked
-    /// for, assembled by hand: defines, side file, abroad's tables and setting, a line apart. It
+    /// for, assembled by hand: defines, side file, abroad's tables, farmland and setting, a line apart. It
     /// ends after period 260. The best stack holds the ownership claims across a border and the pay fight's weighings.
     #[test]
     fn the_game_s_input_is_the_adjusted_country_on_twelve_trades() {
@@ -858,6 +858,10 @@ mod tests {
         by_hand.push(b'\n');
         by_hand.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national-rebuilt/abroad.toml"
+        ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/land.toml"
         ));
         by_hand.push(b'\n');
         by_hand.extend_from_slice(include_bytes!(
